@@ -61,7 +61,7 @@ class FileApi(Resource):
     @console_ns.response(201, "File uploaded successfully", console_ns.models[FileResponse.__name__])
     def post(self):
         current_user, _ = current_account_with_tenant()
-        source_str = request.form.get("source")
+        source_str = request.args.get("source") or request.form.get("source")
         source: Literal["datasets"] | None = "datasets" if source_str == "datasets" else None
 
         if "file" not in request.files:

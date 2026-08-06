@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask
+from sqlalchemy import Engine
 from werkzeug.exceptions import Forbidden
 
 from constants import DOCUMENT_EXTENSIONS
@@ -132,26 +133,37 @@ class TestFileApiPost:
             with pytest.raises(FilenameNotExistsError):
                 post_method(api)
 
-    def test_dataset_upload_without_permission(self, app, mock_current_user):
+    @pytest.mark.parametrize(
+        ("query", "form"),
+        [({"source": "datasets"}, {}), ({}, {"source": "datasets"}), ({"source": "datasets"}, {"source": "other"})],
+    )
+    def test_dataset_upload_without_permission(
+        self, app, mock_account_context, mock_current_user, mock_file_service, query, form
+    ):
         mock_current_user.is_dataset_editor = False
+        api = FileApi()
+        data = {"file": (io.BytesIO(b"abc"), "test.txt"), **form}
 
-        with patch(
-            "controllers.console.files.current_account_with_tenant",
-            return_value=(mock_current_user, None),
+        with app.test_request_context(method="POST", query_string=query, data=data):
+            with pytest.raises(Forbidden):
+                unwrap(api.post)(api)
+        mock_file_service.upload_file.assert_not_called()
+
+    def test_dataset_query_enforces_document_extensions(self, app, mock_account_context, mock_db):
+        mock_db.engine = MagicMock(spec=Engine)
+        api = FileApi()
+        data = {"file": (io.BytesIO(b"abc"), "image.jpg")}
+
+        with (
+            app.test_request_context("/files/upload?source=datasets", method="POST", data=data),
+            patch("services.file_service.storage") as storage,
         ):
-            api = FileApi()
-            post_method = unwrap(api.post)
+            with pytest.raises(UnsupportedFileTypeError):
+                unwrap(api.post)(api)
+        storage.save.assert_not_called()
 
-            data = {
-                "file": (io.BytesIO(b"abc"), "test.txt"),
-                "source": "datasets",
-            }
-
-            with app.test_request_context(method="POST", data=data):
-                with pytest.raises(Forbidden):
-                    post_method(api)
-
-    def test_successful_upload(self, app, mock_account_context, mock_file_service):
+    @pytest.mark.parametrize("source", [None, "datasets"])
+    def test_successful_upload(self, app, mock_account_context, mock_file_service, source):
         api = FileApi()
         post_method = unwrap(api.post)
 
@@ -178,10 +190,12 @@ class TestFileApiPost:
             "file": (io.BytesIO(b"hello"), "test.txt"),
         }
 
-        with app.test_request_context(method="POST", data=data):
+        query = {"source": source} if source else {}
+        with app.test_request_context(method="POST", query_string=query, data=data):
             response, status = post_method(api)
 
         assert status == 201
+        assert mock_file_service.upload_file.call_args.kwargs["source"] == source
         assert response["id"] == "file-id-123"
         assert response["name"] == "test.txt"
 
