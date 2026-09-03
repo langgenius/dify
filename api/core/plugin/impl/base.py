@@ -8,7 +8,7 @@ from asyncio import CancelledError
 from collections.abc import Callable, Generator, Mapping
 from contextlib import closing, contextmanager
 from contextvars import ContextVar, copy_context
-from typing import Any, cast
+from typing import Any, NoReturn, cast
 from urllib.parse import unquote
 
 import httpx
@@ -621,7 +621,7 @@ class BasePluginClient:
                 raise PluginDaemonInternalServerError("got empty data from plugin daemon")
             yield rep.data
 
-    def _raise_for_plugin_daemon_http_error(self, error: httpx.HTTPStatusError) -> None:
+    def _raise_for_plugin_daemon_http_error(self, error: httpx.HTTPStatusError) -> NoReturn:
         """Classify a plugin-daemon HTTP error from its JSON body, not status alone.
 
         Dispatch can return HTTP 404 with ``PluginDaemonInternalServerError``
