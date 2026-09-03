@@ -1,7 +1,7 @@
 from collections.abc import Generator
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, JsonValue
 
 from configs import dify_config
 
@@ -15,7 +15,11 @@ from core.plugin.entities.plugin_daemon import (
     as_plugin_daemon_json_object,
     validate_plugin_daemon_json_value,
 )
-from core.plugin.impl.base import BasePluginClient
+from core.plugin.impl.base import (
+    BasePluginClient,
+    keep_declaration_items_with_identity,
+    plugin_daemon_item_identity_hint,
+)
 from core.plugin.utils.chunk_merger import merge_blob_chunks
 from core.schemas.resolver import resolve_dify_schema_refs
 from core.tools.entities.tool_entities import ToolInvokeMessage, ToolParameter
@@ -25,6 +29,12 @@ from models.provider_ids import GenericProviderID, ToolProviderID
 _TOOL_PROVIDER_PAGE_SIZE = 256
 # Bound the scan if the daemon never returns a final page.
 _MAX_TOOL_PROVIDER_PAGES = 40
+
+
+def _resolve_output_schema_refs(item: dict[str, JsonValue]) -> None:
+    output_schema = as_plugin_daemon_json_object(item.get("output_schema"))
+    if output_schema:
+        item["output_schema"] = validate_plugin_daemon_json_value(resolve_dify_schema_refs(output_schema))
 
 
 class PluginToolManager(BasePluginClient):
@@ -71,19 +81,22 @@ class PluginToolManager(BasePluginClient):
         """Fetch one ``management/tools`` page with stable ``plugin_id/provider`` names."""
 
         def transformer(json_response: PluginDaemonRawResponse) -> PluginDaemonRawResponse:
-            """Precondition: validated envelope. Postcondition: enrich identities/schemas; resolver errors propagate."""
+            """Precondition: validated envelope. Postcondition: enrich valid items and skip malformed ones."""
             for provider_value in as_plugin_daemon_json_array(json_response.data):
-                provider = as_plugin_daemon_json_object(provider_value)
-                declaration = as_plugin_daemon_json_object(provider.get("declaration"))
-                provider_name = as_plugin_daemon_json_object(declaration.get("identity")).get("name")
-                for tool_value in as_plugin_daemon_json_array(declaration.get("tools")):
-                    tool = as_plugin_daemon_json_object(tool_value)
-                    as_plugin_daemon_json_object(tool.get("identity"))["provider"] = provider_name
-                    output_schema = as_plugin_daemon_json_object(tool.get("output_schema"))
-                    if output_schema:
-                        tool["output_schema"] = validate_plugin_daemon_json_value(
-                            resolve_dify_schema_refs(output_schema)
-                        )
+                if not isinstance(provider_value, dict):
+                    continue
+                declaration = provider_value.get("declaration")
+                if not isinstance(declaration, dict):
+                    continue
+                identity = declaration.get("identity")
+                provider_name = identity.get("name") if isinstance(identity, dict) else None
+                declaration["tools"] = keep_declaration_items_with_identity(
+                    declaration.get("tools"),
+                    provider_name,
+                    item_kind="tool",
+                    provider_hint=plugin_daemon_item_identity_hint(provider_value),
+                    mutate_item=_resolve_output_schema_refs,
+                )
 
             return json_response
 

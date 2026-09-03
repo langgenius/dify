@@ -1,6 +1,8 @@
 from collections.abc import Generator, Mapping
 from typing import Any
 
+from pydantic import JsonValue
+
 from core.datasource.entities.datasource_entities import (
     DatasourceMessage,
     GetOnlineDocumentPageContentRequest,
@@ -19,11 +21,41 @@ from core.plugin.entities.plugin_daemon import (
     as_plugin_daemon_json_object,
     validate_plugin_daemon_json_value,
 )
-from core.plugin.impl.base import BasePluginClient
+from core.plugin.impl.base import (
+    BasePluginClient,
+    keep_declaration_items_with_identity,
+    plugin_daemon_item_identity_hint,
+)
 from core.schemas.resolver import resolve_dify_schema_refs
 from models.provider_ids import DatasourceProviderID, GenericProviderID
 from services.plugin.dispatch_identity import plugin_dispatch_headers
 from services.tools.tools_transform_service import ToolTransformService
+
+
+def _resolve_output_schema_refs(item: dict[str, JsonValue]) -> None:
+    output_schema = as_plugin_daemon_json_object(item.get("output_schema"))
+    if output_schema:
+        item["output_schema"] = validate_plugin_daemon_json_value(resolve_dify_schema_refs(output_schema))
+
+
+def _datasource_providers_list_transformer(json_response: PluginDaemonRawResponse) -> PluginDaemonRawResponse:
+    """Precondition: validated envelope. Postcondition: enrich valid identities/schemas and skip malformed items."""
+    for provider_value in as_plugin_daemon_json_array(json_response.data):
+        if not isinstance(provider_value, dict):
+            continue
+        declaration = provider_value.get("declaration")
+        if not isinstance(declaration, dict):
+            continue
+        identity = declaration.get("identity")
+        provider_name = identity.get("name") if isinstance(identity, dict) else None
+        declaration["datasources"] = keep_declaration_items_with_identity(
+            declaration.get("datasources"),
+            provider_name,
+            item_kind="datasource",
+            provider_hint=plugin_daemon_item_identity_hint(provider_value),
+            mutate_item=_resolve_output_schema_refs,
+        )
+    return json_response
 
 
 class PluginDatasourceManager(BasePluginClient):
@@ -32,29 +64,12 @@ class PluginDatasourceManager(BasePluginClient):
         Fetch datasource providers for the given tenant.
         """
 
-        def transformer(json_response: PluginDaemonRawResponse) -> PluginDaemonRawResponse:
-            """Precondition: validated envelope. Postcondition: enrich identities/schemas; resolver errors propagate."""
-            for provider_value in as_plugin_daemon_json_array(json_response.data):
-                provider = as_plugin_daemon_json_object(provider_value)
-                declaration = as_plugin_daemon_json_object(provider.get("declaration"))
-                provider_name = as_plugin_daemon_json_object(declaration.get("identity")).get("name")
-                for datasource_value in as_plugin_daemon_json_array(declaration.get("datasources")):
-                    datasource = as_plugin_daemon_json_object(datasource_value)
-                    as_plugin_daemon_json_object(datasource.get("identity"))["provider"] = provider_name
-                    output_schema = as_plugin_daemon_json_object(datasource.get("output_schema"))
-                    if output_schema:
-                        datasource["output_schema"] = validate_plugin_daemon_json_value(
-                            resolve_dify_schema_refs(output_schema)
-                        )
-
-            return json_response
-
         response = self._request_with_plugin_daemon_response(
             "GET",
             f"plugin/{tenant_id}/management/datasources",
             list[PluginDatasourceProviderEntity],
             params={"page": 1, "page_size": 256},
-            transformer=transformer,
+            transformer=_datasource_providers_list_transformer,
         )
         local_file_datasource_provider = PluginDatasourceProviderEntity.model_validate(
             self._get_local_file_datasource_provider()
@@ -78,29 +93,12 @@ class PluginDatasourceManager(BasePluginClient):
         Fetch datasource providers for the given tenant.
         """
 
-        def transformer(json_response: PluginDaemonRawResponse) -> PluginDaemonRawResponse:
-            """Precondition: validated envelope. Postcondition: enrich identities/schemas; resolver errors propagate."""
-            for provider_value in as_plugin_daemon_json_array(json_response.data):
-                provider = as_plugin_daemon_json_object(provider_value)
-                declaration = as_plugin_daemon_json_object(provider.get("declaration"))
-                provider_name = as_plugin_daemon_json_object(declaration.get("identity")).get("name")
-                for datasource_value in as_plugin_daemon_json_array(declaration.get("datasources")):
-                    datasource = as_plugin_daemon_json_object(datasource_value)
-                    as_plugin_daemon_json_object(datasource.get("identity"))["provider"] = provider_name
-                    output_schema = as_plugin_daemon_json_object(datasource.get("output_schema"))
-                    if output_schema:
-                        datasource["output_schema"] = validate_plugin_daemon_json_value(
-                            resolve_dify_schema_refs(output_schema)
-                        )
-
-            return json_response
-
         response = self._request_with_plugin_daemon_response(
             "GET",
             f"plugin/{tenant_id}/management/datasources",
             list[PluginDatasourceProviderEntity],
             params={"page": 1, "page_size": 256},
-            transformer=transformer,
+            transformer=_datasource_providers_list_transformer,
         )
 
         for provider in response:

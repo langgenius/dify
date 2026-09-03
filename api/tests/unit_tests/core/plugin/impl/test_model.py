@@ -116,10 +116,9 @@ class TestModelClientCases:
             client = PluginModelClient()
             model_provider_daemon.listing_body = model_provider_daemon.envelope([{"provider": "incomplete"}])
 
-            with pytest.raises(ValueError, match="Failed to parse response from plugin daemon"):
-                client.fetch_model_providers("tenant-1")
-            with pytest.raises(ValueError, match="Failed to parse response from plugin daemon"):
-                client.fetch_model_providers("tenant-1")
+            # An invalid declaration is skipped instead of failing the whole listing.
+            assert client.fetch_model_providers("tenant-1") == ()
+            assert client.fetch_model_providers("tenant-1") == ()
 
             model_provider_daemon.serve_providers(_model_provider("openai"))
             assert [provider.provider for provider in client.fetch_model_providers("tenant-1")] == ["openai"]
