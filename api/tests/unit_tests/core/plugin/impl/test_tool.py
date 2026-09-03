@@ -20,6 +20,7 @@ from tests.helpers.installed_tool_inventory import (
     FakeToolDaemon,
     provider_payload,
 )
+from tests.unit_tests.core.plugin.impl.test_base import _issue_41605_management_tools_list
 
 
 class DaemonOptions(TypedDict, total=False, closed=True):
@@ -215,6 +216,21 @@ class TestPluginToolManager:
         assert [provider.plugin_id for provider in result] == ["langgenius/weather", "langgenius/search"]
         assert [tool.identity.name for tool in result[0].declaration.tools] == ["get_weather"]
         assert result[1].declaration.identity.name == "langgenius/search/search"
+
+    def test_fetch_tool_providers_skips_multiple_true_on_non_select_parameter(self) -> None:
+        payload = {"code": 0, "message": "", "data": _issue_41605_management_tools_list()}
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, json=payload, request=request))
+        manager = PluginToolManager(httpx_client=httpx.Client(transport=transport))
+
+        result = manager.fetch_tool_providers("tenant-1")
+
+        assert [provider.plugin_id for provider in result] == [
+            "langgenius/provider-0",
+            "langgenius/provider-1",
+            "langgenius/provider-2",
+            "langgenius/search",
+        ]
+        assert result[-1].declaration.identity.name == "langgenius/search/search"
 
     def test_fetch_tool_provider(self, mocker: MockerFixture) -> None:
         manager = PluginToolManager()
