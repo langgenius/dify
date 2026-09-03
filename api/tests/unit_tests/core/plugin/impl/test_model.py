@@ -22,6 +22,7 @@ from core.plugin.entities.plugin_daemon import (
 from core.plugin.impl import base as client_module
 from core.plugin.impl.exc import (
     PluginDaemonInternalServerError,
+    PluginDaemonUnavailableError,
     PluginInvokeError,
     PluginLLMPollingUnsupportedError,
 )
@@ -378,6 +379,29 @@ class TestModelClientCases:
             mocker.patch.object(client, "_request_with_plugin_daemon_response_stream", return_value=_boom())
 
             with pytest.raises(ValueError, match="invoke failed-500"):
+                list(
+                    client.invoke_llm(
+                        tenant_id="tenant-1",
+                        user_id="user-1",
+                        plugin_id="org/plugin",
+                        provider="provider-a",
+                        model="gpt-test",
+                        credentials={},
+                        prompt_messages=[],
+                        plugin_unique_identifier=PLUGIN_IDENTIFIER,
+                    )
+                )
+
+        def test_invoke_llm_maps_runtime_not_found_to_unavailable(self, mocker: MockerFixture) -> None:
+            client = PluginModelClient()
+
+            def _boom() -> Iterator[Never]:
+                raise PluginDaemonInnerError(code=-500, message="no available node, plugin runtime not found")
+                yield  # pragma: no cover
+
+            mocker.patch.object(client, "_request_with_plugin_daemon_response_stream", return_value=_boom())
+
+            with pytest.raises(PluginDaemonUnavailableError, match="plugin runtime not found"):
                 list(
                     client.invoke_llm(
                         tenant_id="tenant-1",

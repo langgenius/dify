@@ -10,8 +10,13 @@ import pytest
 from clients.plugin.auth import PluginCredentialAuthClient
 from clients.plugin.auth_entities import CredentialCheckResult, OAuthRevokeResult
 from clients.plugin.errors import PluginNotImplementedError
-from core.plugin.entities.plugin_daemon import CredentialType, PluginDaemonInnerError
-from core.plugin.impl.exc import PluginDaemonClientSideError, PluginDaemonInternalServerError, PluginInvokeError
+from core.plugin.entities.plugin_daemon import CredentialType
+from core.plugin.impl.exc import (
+    PluginDaemonClientSideError,
+    PluginDaemonInternalServerError,
+    PluginDaemonUnavailableError,
+    PluginInvokeError,
+)
 from core.plugin.impl.tool import PluginToolManager
 
 ARTIFACT = "org/plugin:1.0.0@" + "a" * 64
@@ -247,7 +252,7 @@ def test_failure_before_result_propagates(exception: Exception) -> None:
         raise exception
 
     with _daemon(respond):
-        expected_error = PluginDaemonInnerError if isinstance(exception, httpx.RequestError) else type(exception)
+        expected_error = PluginDaemonUnavailableError if isinstance(exception, httpx.RequestError) else type(exception)
         with pytest.raises(expected_error) as exc_info:
             _check(PluginCredentialAuthClient())
     if isinstance(exception, httpx.RequestError):

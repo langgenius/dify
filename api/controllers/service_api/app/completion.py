@@ -42,6 +42,7 @@ from core.errors.error import (
     QuotaExceededError,
 )
 from core.helper.trace_id_helper import get_external_trace_id, get_trace_session_id, omit_trace_session_id_from_payload
+from core.plugin.impl.exc import PluginDaemonUnavailableError
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
@@ -290,6 +291,8 @@ class CompletionApi(Resource):
             raise InvokeRateLimitHttpError(ex.description or None) from ex
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e
+        except PluginDaemonUnavailableError:
+            raise
         except ValueError as e:
             raise e
         except Exception as caught_error:
@@ -485,6 +488,8 @@ class ChatApi(Resource):
             raise InvokeRateLimitHttpError(ex.description) from ex
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e
+        except PluginDaemonUnavailableError:
+            raise
         except ValueError as e:
             raise e
         except Exception as caught_error:
