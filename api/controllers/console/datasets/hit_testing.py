@@ -97,7 +97,7 @@ class HitTestingApi(Resource):
     @console_ns.response(503, "Knowledge index is temporarily unavailable")
     @console_account_admission(
         billing_rate_limit="knowledge",
-        rbac_checks=(RBACCheck(RBACPermission.DATASET_PIPELINE_TEST, DatasetId()),),
+        rbac_checks=(RBACCheck(RBACPermission.DATASET_RETRIEVAL_RECALL, DatasetId()),),
     )
     @validate_hit_testing_payload
     def post(

@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from configs import dify_config
 from constants import HIDDEN_VALUE
 from controllers.common.errors import InternalServerError, NotFoundError
-from controllers.common.rbac import RBACPermission
+from controllers.common.rbac import DatasetId, RBACPermission
 from controllers.common.schema import JsonResponseWithStatus
 from controllers.console import flask_admission, wraps
 from controllers.console.datasets import external as controller
@@ -36,6 +36,7 @@ from services.knowledge.external.application import (
     ExternalHitTestingError,
     ExternalKnowledgeApplicationService,
 )
+from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 from tests.helpers.unit.model_factories import make_account
 
 CONTEXT = RequestContext("request-1", None, "actor-1", "tenant-1")
@@ -442,3 +443,10 @@ def test_hit_testing_access_denial_matches_the_actual_route_contract(template_ro
     assert "409" not in responses
     schema = responses["403"]["content"]["application/json"]["schema"]
     assert {"$ref": "#/components/schemas/DatasetAccessDeniedError"} in schema["anyOf"]
+
+
+def test_external_hit_testing_requires_retrieval_recall_permission() -> None:
+    [check] = rbac_checks(controller.ExternalKnowledgeHitTestingApi.post)
+
+    assert check.scene is RBACPermission.DATASET_RETRIEVAL_RECALL
+    assert isinstance(check.locator, DatasetId)
