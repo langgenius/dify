@@ -2400,9 +2400,8 @@ class WorkflowService:
             executable_nodes.append((node, node_data))
 
         # start node and trigger node cannot coexist
-        if BuiltinNodeTypes.START in node_types:
-            if any(is_trigger_node_type(nt) for nt in node_types):
-                raise ValueError("Start node and trigger nodes cannot coexist in the same workflow")
+        if BuiltinNodeTypes.START in node_types and any(is_trigger_node_type(nt) for nt in node_types):
+            raise ValueError("Start node and trigger nodes cannot coexist in the same workflow")
 
         for node, node_data in executable_nodes:
             if node_data.get("type") == BuiltinNodeTypes.HUMAN_INPUT:

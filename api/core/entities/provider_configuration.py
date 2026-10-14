@@ -262,22 +262,21 @@ class ProviderConfiguration(BaseModel):
             registry = ProviderConfigurateMethodsRegistry(original_provider_configurate_methods)
         registry.register_initial_methods(provider_id=self.provider.provider, methods=self.provider.configurate_methods)
 
-        if list(self._original_provider_configurate_methods) == [ConfigurateMethod.CUSTOMIZABLE_MODEL]:
-            if (
-                any(
-                    len(quota_configuration.restrict_models) > 0
-                    for quota_configuration in self.system_configuration.quota_configurations
-                )
-                and ConfigurateMethod.PREDEFINED_MODEL not in self.provider.configurate_methods
-            ):
-                self.provider = self.provider.model_copy(
-                    update={
-                        "configurate_methods": [
-                            *self.provider.configurate_methods,
-                            ConfigurateMethod.PREDEFINED_MODEL,
-                        ]
-                    },
-                )
+        if list(self._original_provider_configurate_methods) == [ConfigurateMethod.CUSTOMIZABLE_MODEL] and (
+            any(
+                len(quota_configuration.restrict_models) > 0
+                for quota_configuration in self.system_configuration.quota_configurations
+            )
+            and ConfigurateMethod.PREDEFINED_MODEL not in self.provider.configurate_methods
+        ):
+            self.provider = self.provider.model_copy(
+                update={
+                    "configurate_methods": [
+                        *self.provider.configurate_methods,
+                        ConfigurateMethod.PREDEFINED_MODEL,
+                    ]
+                },
+            )
         return self
 
     def bind_model_runtime(self, model_runtime: ModelRuntime) -> None:
@@ -549,11 +548,12 @@ class ProviderConfiguration(BaseModel):
                     original_credentials = {}
 
             for key, value in credentials.items():
-                if key in provider_credential_secret_variables:
-                    if value == HIDDEN_VALUE and key in original_credentials:
-                        credentials[key] = encrypter.decrypt_token(
-                            tenant_id=self.tenant_id, token=original_credentials[key]
-                        )
+                if (key in provider_credential_secret_variables) and (
+                    value == HIDDEN_VALUE and key in original_credentials
+                ):
+                    credentials[key] = encrypter.decrypt_token(
+                        tenant_id=self.tenant_id, token=original_credentials[key]
+                    )
 
         model_provider_factory = self.get_model_provider_factory()
         validated_credentials = model_provider_factory.provider_credentials_validate(
@@ -1211,11 +1211,12 @@ class ProviderConfiguration(BaseModel):
                     original_credentials = {}
 
             for key, value in credentials.items():
-                if key in provider_credential_secret_variables:
-                    if value == HIDDEN_VALUE and key in original_credentials:
-                        credentials[key] = encrypter.decrypt_token(
-                            tenant_id=self.tenant_id, token=original_credentials[key]
-                        )
+                if (key in provider_credential_secret_variables) and (
+                    value == HIDDEN_VALUE and key in original_credentials
+                ):
+                    credentials[key] = encrypter.decrypt_token(
+                        tenant_id=self.tenant_id, token=original_credentials[key]
+                    )
 
         model_provider_factory = self.get_model_provider_factory()
         validated_credentials = model_provider_factory.model_credentials_validate(
