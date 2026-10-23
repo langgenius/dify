@@ -1,6 +1,6 @@
 import logging
 
-from celery import current_app, group, shared_task
+from celery import current_app, shared_task
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -87,7 +87,10 @@ def _fetch_due_schedules(session: Session) -> list[WorkflowSchedulePlan]:
 
 
 def _process_schedules(session: Session, schedules: list[WorkflowSchedulePlan], producer=None) -> int:
-    """Process schedules: check quota, update next run time and dispatch to Celery in parallel."""
+    """Publish due schedules individually and commit their next run times.
+
+    Independent tasks avoid registering Redis result subscriptions for a Celery group.
+    """
     if not schedules:
         return 0
 
@@ -102,8 +105,8 @@ def _process_schedules(session: Session, schedules: list[WorkflowSchedulePlan], 
         tasks_to_dispatch.append(schedule.id)
 
     if tasks_to_dispatch:
-        job = group(run_schedule_trigger.s(schedule_id) for schedule_id in tasks_to_dispatch)
-        job.apply_async(producer=producer)
+        for schedule_id in tasks_to_dispatch:
+            run_schedule_trigger.apply_async(args=(schedule_id,), producer=producer)
 
         logger.debug("Dispatched %d tasks in parallel", len(tasks_to_dispatch))
 
