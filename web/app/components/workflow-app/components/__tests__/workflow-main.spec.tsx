@@ -648,13 +648,36 @@ describe('WorkflowMain', () => {
     await waitFor(() => {
       expect(mockFetchWorkflowDraft).toHaveBeenCalledWith('/apps/app-1/workflows/draft')
       expect(mockSetFeatures).toHaveBeenCalled()
-      expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('imported-hash')
+      expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('imported-hash', {
+        nodes: [{ id: 'n-1' }],
+        edges: [{ id: 'e-1' }],
+        viewport: { x: 3, y: 4, zoom: 1.2 },
+      })
       expect(mockHandleUpdateWorkflowCanvas).toHaveBeenCalledWith({
         nodes: [{ id: 'n-1' }],
         edges: [{ id: 'e-1' }],
         viewport: { x: 3, y: 4, zoom: 1.2 },
       })
     })
+  })
+
+  it('records the empty graph received from another collaborator', async () => {
+    collaborationRuntime.isEnabled = true
+    const graph = { nodes: [], edges: [] }
+    mockFetchWorkflowDraft.mockResolvedValue({
+      hash: 'empty-remote-hash',
+      graph,
+      features: {},
+      conversation_variables: [],
+      environment_variables: [],
+    })
+    render(<WorkflowMain nodes={[]} edges={[]} viewport={{ x: 0, y: 0, zoom: 1 }} />)
+
+    await act(async () => {
+      await collaborationListeners.workflowUpdate?.()
+    })
+
+    expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('empty-remote-hash', graph)
   })
 
   it('syncs the leader only after applying a follower environment update', async () => {

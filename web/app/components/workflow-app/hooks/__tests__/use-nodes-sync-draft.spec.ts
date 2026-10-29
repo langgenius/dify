@@ -2,6 +2,8 @@ import type { WorkflowSliceShape } from '@/app/components/workflow/store/workflo
 import type { EnvironmentVariablePatch } from '@/service/workflow'
 import { act } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { createStore } from 'zustand'
+import { createWorkflowDraftSlice } from '@/app/components/workflow/store/workflow/workflow-draft-slice'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { markAppDeletionFailed, markAppDeletionStarted } from '@/service/app-deletion'
 import { renderHookWithConsoleQuery } from '@/test/console/query-data'
@@ -9,7 +11,7 @@ import { useNodesSyncDraft } from '../use-nodes-sync-draft'
 
 const mockGetNodes = vi.fn()
 const mockPostWithKeepalive = vi.fn()
-const mockSetSyncWorkflowDraftHash = vi.fn()
+let draftStore = createStore(createWorkflowDraftSlice)
 const mockSetDraftUpdatedAt = vi.fn()
 const mockGetNodesReadOnly = vi.fn()
 const mockCollaborationIsConnected = vi.fn()
@@ -30,9 +32,7 @@ let reactFlowState: {
 let workflowStoreState: {
   appId: string
   isWorkflowDataLoaded: boolean
-  syncWorkflowDraftHash: string | null
   conversationVariables: Array<Record<string, unknown>>
-  setSyncWorkflowDraftHash: typeof mockSetSyncWorkflowDraftHash
   setDraftUpdatedAt: typeof mockSetDraftUpdatedAt
   showConfirm: WorkflowSliceShape['showConfirm']
   setShowConfirm: typeof mockSetShowConfirm
@@ -56,7 +56,7 @@ vi.mock('reactflow', () => ({
 
 vi.mock('@/app/components/workflow/store', () => ({
   useWorkflowStore: () => ({
-    getState: () => workflowStoreState,
+    getState: () => ({ ...draftStore.getState(), ...workflowStoreState }),
   }),
 }))
 
@@ -83,8 +83,10 @@ vi.mock('@/app/components/workflow/collaboration/core/collaboration-manager', ()
   },
 }))
 
+const mockFetchWorkflowDraft = vi.fn()
 const mockSyncWorkflowDraft = vi.fn()
 vi.mock('@/service/workflow', () => ({
+  fetchWorkflowDraft: (url: string) => mockFetchWorkflowDraft(url),
   syncWorkflowDraft: (p: unknown) => mockSyncWorkflowDraft(p),
 }))
 
@@ -110,6 +112,35 @@ const renderUseNodesSyncDraft = () =>
     systemFeatures: { enable_collaboration_mode: isCollaborationEnabled },
   })
 
+const startNode = { id: 'n1', position: { x: 0, y: 0 }, data: { type: BlockEnum.Start } }
+const draftRequest = (params: unknown) => ({ url: '/apps/app-1/workflows/draft', params })
+
+const createPendingDraftRefresh = () => {
+  type Draft = { hash: string; graph: { nodes: unknown[]; edges: unknown[] } }
+  let resolve!: (draft: Draft) => void
+  const promise = new Promise<Draft>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
+const enableCollaborativeFollower = () => {
+  isCollaborationEnabled = true
+  mockCollaborationIsConnected.mockReturnValue(true)
+  mockCollaborationGetIsLeader.mockReturnValue(false)
+}
+
+const startDraftSave = async (
+  result: { current: ReturnType<typeof useNodesSyncDraft> },
+  ...args: Parameters<ReturnType<typeof useNodesSyncDraft>['doSyncWorkflowDraft']>
+) => {
+  let syncPromise!: ReturnType<ReturnType<typeof useNodesSyncDraft>['doSyncWorkflowDraft']>
+  await act(async () => {
+    syncPromise = result.current.doSyncWorkflowDraft(...args)
+  })
+  return { syncPromise }
+}
+
 describe('useNodesSyncDraft', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -121,12 +152,12 @@ describe('useNodesSyncDraft', () => {
       edges: [],
       transform: [0, 0, 1],
     }
+    draftStore = createStore(createWorkflowDraftSlice)
+    draftStore.setState({ syncWorkflowDraftHash: 'hash-123' })
     workflowStoreState = {
       appId: 'app-1',
       isWorkflowDataLoaded: true,
-      syncWorkflowDraftHash: 'hash-123',
       conversationVariables: [],
-      setSyncWorkflowDraftHash: mockSetSyncWorkflowDraftHash,
       setDraftUpdatedAt: mockSetDraftUpdatedAt,
       showConfirm: undefined,
       setShowConfirm: mockSetShowConfirm,
@@ -143,9 +174,11 @@ describe('useNodesSyncDraft', () => {
       },
     }
     mockGetNodesReadOnly.mockReturnValue(false)
-    mockGetNodes.mockReturnValue([
-      { id: 'n1', position: { x: 0, y: 0 }, data: { type: BlockEnum.Start } },
-    ])
+    mockGetNodes.mockReturnValue([startNode])
+    mockFetchWorkflowDraft.mockResolvedValue({
+      hash: 'hash-123',
+      graph: { nodes: mockGetNodes(), edges: [] },
+    })
     mockSyncWorkflowDraft.mockResolvedValue({ hash: 'new', updated_at: 1 })
     mockCollaborationIsConnected.mockReturnValue(false)
     mockCollaborationGetIsLeader.mockReturnValue(true)
@@ -159,6 +192,316 @@ describe('useNodesSyncDraft', () => {
     isCollaborationEnabled = false
   })
 
+  it.each([
+    { scenario: 'no nodes', nodes: [] },
+    {
+      scenario: 'only the local start placeholder',
+      nodes: [
+        {
+          id: 'start-placeholder',
+          position: { x: 0, y: 0 },
+          data: { type: BlockEnum.StartPlaceholder },
+        },
+      ],
+    },
+  ])('saves an already empty draft with $scenario without confirmation', async ({ nodes }) => {
+    const callbacks = { onSuccess: vi.fn(), onSettled: vi.fn() }
+    draftStore.setState({ syncWorkflowDraftIsEmpty: true })
+    mockGetNodes.mockReturnValue(nodes)
+    const { result } = renderUseNodesSyncDraft()
+    const { syncPromise } = await startDraftSave(result, false, callbacks)
+
+    expect(workflowStoreState.showConfirm).toBeUndefined()
+
+    await act(async () => {
+      await expect(syncPromise).resolves.toEqual({ hash: 'new', updatedAt: 1 })
+    })
+
+    expect(mockSyncWorkflowDraft).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        params: expect.objectContaining({
+          graph: expect.objectContaining({ nodes: [], edges: [] }),
+          force: true,
+        }),
+      }),
+    )
+    expect(callbacks.onSuccess).toHaveBeenCalledOnce()
+    expect(callbacks.onSettled).toHaveBeenCalledOnce()
+  })
+
+  it('does not confirm again when another hook saves the successfully cleared draft', async () => {
+    draftStore.setState({ syncWorkflowDraftIsEmpty: false })
+    mockGetNodes.mockReturnValue([])
+    const first = renderUseNodesSyncDraft().result
+    const second = renderUseNodesSyncDraft().result
+    const { syncPromise: firstSave } = await startDraftSave(first)
+
+    expect(workflowStoreState.showConfirm).toBeDefined()
+
+    await act(async () => {
+      workflowStoreState.showConfirm?.onConfirm()
+      await firstSave
+    })
+
+    const { syncPromise: secondSave } = await startDraftSave(second)
+
+    expect(workflowStoreState.showConfirm).toBeUndefined()
+
+    await act(async () => {
+      await expect(secondSave).resolves.toEqual({ hash: 'new', updatedAt: 1 })
+    })
+
+    expect(mockSyncWorkflowDraft).toHaveBeenCalledTimes(2)
+  })
+
+  it('requires confirmation again when clearing the draft failed to save', async () => {
+    mockSyncWorkflowDraft.mockRejectedValueOnce(new Error('Draft save failed'))
+    draftStore.setState({ syncWorkflowDraftIsEmpty: false })
+    mockGetNodes.mockReturnValue([])
+    const { result } = renderUseNodesSyncDraft()
+    const { syncPromise: firstSave } = await startDraftSave(result)
+
+    await act(async () => {
+      workflowStoreState.showConfirm?.onConfirm()
+      await expect(firstSave).resolves.toBeNull()
+    })
+
+    const { syncPromise: retry } = await startDraftSave(result)
+
+    expect(workflowStoreState.showConfirm).toBeDefined()
+    expect(mockSyncWorkflowDraft).toHaveBeenCalledOnce()
+
+    await act(async () => {
+      workflowStoreState.showConfirm?.onCancel?.()
+      await expect(retry).resolves.toBeNull()
+    })
+  })
+
+  it('confirms clearing a previously empty draft after another hook saved nodes', async () => {
+    draftStore.setState({ syncWorkflowDraftIsEmpty: true })
+    const first = renderUseNodesSyncDraft().result
+    const second = renderUseNodesSyncDraft().result
+
+    await act(async () => {
+      await first.current.doSyncWorkflowDraft()
+    })
+    mockGetNodes.mockReturnValue([])
+
+    const { syncPromise } = await startDraftSave(second)
+
+    expect(workflowStoreState.showConfirm).toBeDefined()
+    expect(mockSyncWorkflowDraft).toHaveBeenCalledOnce()
+
+    await act(async () => {
+      workflowStoreState.showConfirm?.onConfirm()
+      await syncPromise
+    })
+
+    expect(mockSyncWorkflowDraft).toHaveBeenCalledTimes(2)
+  })
+
+  it('confirms a queued clear when an earlier save populates an initially empty draft', async () => {
+    let finishEarlierSave!: (response: { hash: string; updated_at: number }) => void
+    mockSyncWorkflowDraft.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishEarlierSave = resolve
+        }),
+    )
+    draftStore.setState({ syncWorkflowDraftIsEmpty: true })
+    const { result } = renderUseNodesSyncDraft()
+    const { syncPromise: earlierSave } = await startDraftSave(result)
+    mockGetNodes.mockReturnValue([])
+    const { syncPromise: emptySave } = await startDraftSave(result)
+
+    expect(workflowStoreState.showConfirm).toBeUndefined()
+
+    await act(async () => {
+      await expect(result.current.doSyncWorkflowDraft()).resolves.toBeNull()
+    })
+
+    await act(async () => {
+      finishEarlierSave({ hash: 'populated-draft', updated_at: 1 })
+      await earlierSave
+    })
+
+    expect(workflowStoreState.showConfirm).toBeDefined()
+    expect(mockSyncWorkflowDraft).toHaveBeenCalledOnce()
+
+    await act(async () => {
+      workflowStoreState.showConfirm?.onConfirm()
+      await emptySave
+    })
+
+    expect(mockSyncWorkflowDraft).toHaveBeenCalledTimes(2)
+  })
+
+  it('skips repeated saves from the same hook while confirmation is open', async () => {
+    draftStore.setState({ syncWorkflowDraftIsEmpty: false })
+    mockGetNodes.mockReturnValue([])
+    const { result } = renderUseNodesSyncDraft()
+    const callbacks = { onSettled: vi.fn() }
+    const { syncPromise: firstSave } = await startDraftSave(result)
+    const { syncPromise: repeatedSave } = await startDraftSave(result, false, callbacks)
+
+    expect(callbacks.onSettled).toHaveBeenCalledOnce()
+
+    await act(async () => {
+      workflowStoreState.showConfirm?.onCancel?.()
+      await expect(firstSave).resolves.toBeNull()
+      await expect(repeatedSave).resolves.toBeNull()
+    })
+
+    expect(workflowStoreState.showConfirm).toBeUndefined()
+    expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
+  })
+
+  it('saves without confirmation after another collaborator has already cleared the draft', async () => {
+    enableCollaborativeFollower()
+    draftStore.setState({ syncWorkflowDraftIsEmpty: false })
+    const { result } = renderUseNodesSyncDraft()
+    // The peer's committed clear arrives through CRDT without updating this client's save metadata.
+    mockFetchWorkflowDraft.mockResolvedValue({
+      hash: 'peer-empty-hash',
+      graph: { nodes: [], edges: [] },
+    })
+    mockGetNodes.mockReturnValue([])
+    const { syncPromise } = await startDraftSave(result)
+
+    expect(workflowStoreState.showConfirm).toBeUndefined()
+
+    await act(async () => {
+      await expect(syncPromise).resolves.toEqual({ hash: 'new', updatedAt: 1 })
+    })
+
+    expect(mockFetchWorkflowDraft).toHaveBeenCalledExactlyOnceWith('/apps/app-1/workflows/draft')
+    expect(mockSyncWorkflowDraft).toHaveBeenCalledExactlyOnceWith(
+      draftRequest(
+        expect.objectContaining({
+          hash: 'peer-empty-hash',
+          graph: expect.objectContaining({ nodes: [], edges: [] }),
+          force: true,
+        }),
+      ),
+    )
+    expect(mockCollaborationRequestWorkflowSync).not.toHaveBeenCalled()
+  })
+
+  it('confirms a newly populated server draft even when the last local save was empty', async () => {
+    enableCollaborativeFollower()
+    mockFetchWorkflowDraft.mockResolvedValue({
+      hash: 'peer-populated-hash',
+      graph: { nodes: [startNode], edges: [] },
+    })
+    draftStore.setState({ syncWorkflowDraftIsEmpty: true })
+    mockGetNodes.mockReturnValue([])
+    const { result } = renderUseNodesSyncDraft()
+    const { syncPromise } = await startDraftSave(result)
+
+    expect(workflowStoreState.showConfirm).toBeDefined()
+    expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
+
+    await act(async () => {
+      workflowStoreState.showConfirm?.onConfirm()
+      await syncPromise
+    })
+
+    // Refreshing persisted metadata must leave the initiating client's empty canvas intact.
+    expect(mockSyncWorkflowDraft).toHaveBeenCalledExactlyOnceWith(
+      draftRequest(
+        expect.objectContaining({
+          hash: 'peer-populated-hash',
+          graph: expect.objectContaining({ nodes: [], edges: [] }),
+          force: true,
+        }),
+      ),
+    )
+  })
+
+  it('does not clear a collaborative draft when its persisted state cannot be refreshed', async () => {
+    enableCollaborativeFollower()
+    mockFetchWorkflowDraft.mockRejectedValue(new Error('Draft refresh failed'))
+    const callbacks = { onError: vi.fn(), onSettled: vi.fn() }
+    draftStore.setState({ syncWorkflowDraftIsEmpty: true })
+    mockGetNodes.mockReturnValue([])
+    const { result } = renderUseNodesSyncDraft()
+
+    await act(async () => {
+      await expect(result.current.doSyncWorkflowDraft(false, callbacks)).resolves.toBeNull()
+    })
+
+    expect(workflowStoreState.showConfirm).toBeUndefined()
+    expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
+    expect(callbacks.onError).toHaveBeenCalledOnce()
+    expect(callbacks.onSettled).toHaveBeenCalledOnce()
+  })
+
+  it('keeps a newer successful save when another hook finishes an older metadata refresh', async () => {
+    enableCollaborativeFollower()
+    const olderRefresh = createPendingDraftRefresh()
+    const newerRefresh = createPendingDraftRefresh()
+    mockFetchWorkflowDraft
+      .mockReturnValueOnce(olderRefresh.promise)
+      .mockReturnValueOnce(newerRefresh.promise)
+    draftStore.setState({ syncWorkflowDraftIsEmpty: true })
+    mockGetNodes.mockReturnValue([])
+    const first = renderUseNodesSyncDraft().result
+    const second = renderUseNodesSyncDraft().result
+    const { syncPromise: firstSave } = await startDraftSave(first)
+    const { syncPromise: secondSave } = await startDraftSave(second)
+
+    await act(async () => {
+      newerRefresh.resolve({ hash: 'peer-empty-hash', graph: { nodes: [], edges: [] } })
+      await secondSave
+    })
+    await act(async () => {
+      olderRefresh.resolve({
+        hash: 'hash-123',
+        graph: { nodes: [startNode], edges: [] },
+      })
+    })
+
+    expect(workflowStoreState.showConfirm).toBeUndefined()
+
+    await act(async () => {
+      await firstSave
+    })
+
+    expect(mockSyncWorkflowDraft).toHaveBeenLastCalledWith(
+      draftRequest(
+        expect.objectContaining({ hash: 'new', graph: expect.objectContaining({ nodes: [] }) }),
+      ),
+    )
+  })
+
+  it.each(['a node is restored', 'the hook unmounts', 'the graph becomes untrusted'] as const)(
+    'skips a collaborative clear when %s during persisted-state refresh',
+    async (change) => {
+      enableCollaborativeFollower()
+      const refresh = createPendingDraftRefresh()
+      mockFetchWorkflowDraft.mockReturnValue(refresh.promise)
+      const callbacks = { onError: vi.fn(), onSettled: vi.fn() }
+      draftStore.setState({ syncWorkflowDraftIsEmpty: true })
+      mockGetNodes.mockReturnValue([])
+      const { result, unmount } = renderUseNodesSyncDraft()
+      const { syncPromise } = await startDraftSave(result, false, callbacks)
+
+      if (change === 'a node is restored') mockGetNodes.mockReturnValue([startNode])
+      else if (change === 'the hook unmounts') unmount()
+      else mockCollaborationCanPersistLocalGraph.mockReturnValue(false)
+
+      await act(async () => {
+        refresh.resolve({ hash: 'peer-empty-hash', graph: { nodes: [], edges: [] } })
+        await expect(syncPromise).resolves.toBeNull()
+      })
+
+      expect(workflowStoreState.showConfirm).toBeUndefined()
+      expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
+      expect(callbacks.onError).not.toHaveBeenCalled()
+      expect(callbacks.onSettled).toHaveBeenCalledOnce()
+    },
+  )
+
   it('should wait for confirmation before saving an empty graph with force', async () => {
     mockGetNodes.mockReturnValue([])
     const callbacks = {
@@ -169,7 +512,7 @@ describe('useNodesSyncDraft', () => {
     const { result } = renderUseNodesSyncDraft()
     let syncPromise!: ReturnType<typeof result.current.doSyncWorkflowDraft>
 
-    act(() => {
+    await act(async () => {
       syncPromise = result.current.doSyncWorkflowDraft(false, callbacks)
     })
 
@@ -212,7 +555,7 @@ describe('useNodesSyncDraft', () => {
     const { result } = renderUseNodesSyncDraft()
     let syncPromise!: ReturnType<typeof result.current.doSyncWorkflowDraft>
 
-    act(() => {
+    await act(async () => {
       syncPromise = result.current.doSyncWorkflowDraft(false, callbacks)
     })
 
@@ -268,7 +611,7 @@ describe('useNodesSyncDraft', () => {
     const { result } = renderUseNodesSyncDraft()
     let syncPromise!: ReturnType<typeof result.current.doSyncWorkflowDraft>
 
-    act(() => {
+    await act(async () => {
       syncPromise = result.current.doSyncWorkflowDraft()
     })
 
@@ -309,7 +652,7 @@ describe('useNodesSyncDraft', () => {
     const secondCallbacks = { onError: vi.fn(), onSettled: vi.fn() }
     let firstSave!: ReturnType<typeof first.result.current.doSyncWorkflowDraft>
 
-    act(() => {
+    await act(async () => {
       firstSave = first.result.current.doSyncWorkflowDraft()
     })
     const confirmation = workflowStoreState.showConfirm
@@ -339,7 +682,7 @@ describe('useNodesSyncDraft', () => {
     const { result } = renderUseNodesSyncDraft()
     let syncPromise!: ReturnType<typeof result.current.doSyncWorkflowDraft>
 
-    act(() => {
+    await act(async () => {
       syncPromise = result.current.doSyncWorkflowDraft(false, callbacks)
     })
 
@@ -357,7 +700,7 @@ describe('useNodesSyncDraft', () => {
     expect(callbacks.onSettled).toHaveBeenCalledOnce()
   })
 
-  it('should recheck a confirmed empty graph after an earlier save finishes', async () => {
+  it('should recheck a queued empty graph after an earlier save finishes', async () => {
     let finishEarlierSave!: (response: { hash: string; updated_at: number }) => void
     let notifySaveStarted!: () => void
     const saveStarted = new Promise<void>((resolve) => {
@@ -385,9 +728,7 @@ describe('useNodesSyncDraft', () => {
       emptySave = result.current.doSyncWorkflowDraft(false, callbacks)
     })
 
-    await act(async () => {
-      workflowStoreState.showConfirm?.onConfirm()
-    })
+    expect(workflowStoreState.showConfirm).toBeUndefined()
 
     mockGetNodes.mockReturnValue([
       { id: 'restored-node', position: { x: 0, y: 0 }, data: { type: BlockEnum.Start } },
@@ -409,7 +750,7 @@ describe('useNodesSyncDraft', () => {
     const { result } = renderUseNodesSyncDraft()
     let syncPromise!: ReturnType<typeof result.current.doSyncWorkflowDraft>
 
-    act(() => {
+    await act(async () => {
       syncPromise = result.current.doSyncWorkflowDraft()
     })
 
@@ -428,7 +769,7 @@ describe('useNodesSyncDraft', () => {
     const { result, unmount } = renderUseNodesSyncDraft()
     let syncPromise!: ReturnType<typeof result.current.doSyncWorkflowDraft>
 
-    act(() => {
+    await act(async () => {
       syncPromise = result.current.doSyncWorkflowDraft(false, callbacks)
     })
     expect(workflowStoreState.showConfirm).toBeDefined()
@@ -450,7 +791,7 @@ describe('useNodesSyncDraft', () => {
     const { result } = renderUseNodesSyncDraft()
     let syncPromise!: ReturnType<typeof result.current.doSyncWorkflowDraft>
 
-    act(() => {
+    await act(async () => {
       syncPromise = result.current.doSyncWorkflowDraft()
     })
 
@@ -662,9 +1003,9 @@ describe('useNodesSyncDraft', () => {
         data: { type: BlockEnum.Answer, _isTempNode: true },
       },
     ])
+    draftStore.setState({ syncWorkflowDraftHash: 'latest-hash' })
     workflowStoreState = {
       ...workflowStoreState,
-      syncWorkflowDraftHash: 'latest-hash',
       conversationVariables: [{ id: 'conversation-1', value: 'conversation' }],
     }
     featuresState = {
@@ -715,7 +1056,10 @@ describe('useNodesSyncDraft', () => {
         hash: 'latest-hash',
       },
     })
-    expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('new')
+    expect(draftStore.getState()).toMatchObject({
+      syncWorkflowDraftHash: 'new',
+      syncWorkflowDraftIsEmpty: false,
+    })
     expect(mockSetDraftUpdatedAt).toHaveBeenCalledWith(1)
     expect(callbacks.onSuccess).toHaveBeenCalled()
     expect(callbacks.onError).not.toHaveBeenCalled()
@@ -910,7 +1254,7 @@ describe('useNodesSyncDraft', () => {
     const { result } = renderUseNodesSyncDraft()
     let syncPromise!: ReturnType<typeof result.current.doSyncWorkflowDraft>
 
-    act(() => {
+    await act(async () => {
       syncPromise = result.current.doSyncWorkflowDraft(false, callbacks)
     })
     await started
@@ -978,7 +1322,10 @@ describe('useNodesSyncDraft', () => {
 
     expect(mockCollaborationRequestWorkflowSync).toHaveBeenCalled()
     expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
-    expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('remote-hash')
+    expect(draftStore.getState()).toMatchObject({
+      syncWorkflowDraftHash: 'remote-hash',
+      syncWorkflowDraftIsEmpty: false,
+    })
     expect(mockSetDraftUpdatedAt).toHaveBeenCalledWith(2)
     expect(callbacks.onSuccess).toHaveBeenCalled()
     expect(callbacks.onError).not.toHaveBeenCalled()
