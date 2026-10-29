@@ -12,6 +12,7 @@ import { renderWorkflowComponent } from './workflow-test-env'
 type WorkflowUpdateEvent = {
   type: string
   payload: {
+    hash?: string
     nodes: Node[]
     edges: Edge[]
   }
@@ -659,6 +660,22 @@ describe('Workflow edge event wiring', () => {
     })
 
     expect(store.getState().contextMenuTarget).toBeUndefined()
+  })
+
+  it('records the persisted graph from a workflow import', () => {
+    const { store } = renderSubject({ initialStoreState: { syncWorkflowDraftIsEmpty: true } })
+
+    act(() => {
+      eventEmitterState.subscription?.({
+        type: WORKFLOW_DATA_UPDATE,
+        payload: { hash: 'imported-hash', nodes: baseNodes, edges: [] },
+      })
+    })
+
+    expect(store.getState()).toMatchObject({
+      syncWorkflowDraftHash: 'imported-hash',
+      syncWorkflowDraftIsEmpty: false,
+    })
   })
 
   it('should show a persistent error toast when saving the draft on unmount fails', () => {

@@ -182,7 +182,7 @@ describe('useWorkflowRefreshDraft — notUpdateCanvas parameter', () => {
       result.current.handleRefreshWorkflowDraft(true)
     })
     await waitFor(() => {
-      expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('server-hash')
+      expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('server-hash', draftResponse.graph)
     })
   })
 
@@ -249,6 +249,10 @@ describe('useWorkflowRefreshDraft — notUpdateCanvas parameter', () => {
     })
 
     await waitFor(() => {
+      expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('server-hash', {
+        nodes: [],
+        edges: [],
+      })
       expect(mockHandleUpdateWorkflowCanvas).toHaveBeenCalledWith({
         nodes: [
           expect.objectContaining({

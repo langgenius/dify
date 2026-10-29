@@ -196,8 +196,11 @@ describe('useWorkflowInit', () => {
         }),
       }),
     )
-    expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('new-hash')
-    expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('new-workflow-hash')
+    expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('new-hash', { nodes: [], edges: [] })
+    expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('new-workflow-hash', {
+      nodes: [],
+      edges: [],
+    })
   })
 
   it('should keep creating the first backend draft for advanced chat apps', async () => {
@@ -237,7 +240,10 @@ describe('useWorkflowInit', () => {
         hasShownOnboarding: false,
       }),
     )
-    expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('new-hash')
+    expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('new-hash', {
+      nodes: [{ id: 'start', data: { type: BlockEnum.Start } }],
+      edges: [],
+    })
   })
 
   it('should keep readonly users local when the first workflow draft does not exist', async () => {
@@ -269,7 +275,7 @@ describe('useWorkflowInit', () => {
         isWorkflowDataLoaded: true,
       }),
     )
-    expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('')
+    expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('', { nodes: [], edges: [] })
     expect(result.current.data?.graph.viewport).toBeUndefined()
   })
 
@@ -289,7 +295,10 @@ describe('useWorkflowInit', () => {
     })
 
     expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
-    expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('empty-draft-hash')
+    expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('empty-draft-hash', {
+      nodes: [],
+      edges: [],
+    })
   })
 
   it('should preserve existing draft nodes when restoring the local start placeholder', async () => {
@@ -366,7 +375,7 @@ describe('useWorkflowInit', () => {
         start: { title: 'Start Config' },
       },
     })
-    expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('server-hash')
+    expect(mockSetSyncWorkflowDraftHash).toHaveBeenCalledWith('server-hash', draftResponse.graph)
     expect(mockSetDraftUpdatedAt).toHaveBeenCalledWith(9)
     expect(mockSetToolPublished).toHaveBeenCalledWith(true)
     expect(mockSetPublishedAt).toHaveBeenCalledWith(99)
