@@ -135,14 +135,18 @@ class DatasetListApi(DatasetApiResource):
 
     @service_api_ns.doc(
         summary="List Knowledge Bases",
-        description="Returns a paginated list of knowledge bases. Supports filtering by keyword and tags.",
+        description=(
+            "Returns a paginated list of knowledge bases. Keys bound to legacy knowledge bases return only "
+            "their authorized legacy datasets, including mixed legacy and KnowledgeFS keys. Keys bound only "
+            "to KnowledgeFS spaces are not authorized for this endpoint. Unrestricted workspace keys return "
+            "all legacy datasets in the workspace. Supports filtering by keyword and tags."
+        ),
         tags=["Knowledge Bases"],
         responses={
             HTTPStatus.OK: "List of knowledge bases.",
         },
     )
     @service_api_ns.doc("list_datasets")
-    @service_api_ns.doc(description="List all datasets")
     @service_api_ns.doc(
         responses={
             HTTPStatus.OK: "Datasets retrieved successfully",
@@ -155,6 +159,7 @@ class DatasetListApi(DatasetApiResource):
         "Datasets retrieved successfully",
         service_api_ns.models[DatasetListResponse.__name__],
     )
+    @dataset_admission(allow_scoped_list=True)
     def get(self, request_context: RequestContext):
         """Resource for getting datasets."""
         query_params: dict[str, str | list[str]] = dict(request.args.to_dict())

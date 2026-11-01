@@ -143,6 +143,20 @@ def test_bound_key_cannot_call_unscoped_or_other_dataset_endpoints(dataset_id: s
     assert not store.limit_checks
 
 
+@pytest.mark.parametrize("allow_scoped_list", [False, True])
+def test_bound_key_can_access_its_bound_dataset_without_collection_scope(allow_scoped_list: bool) -> None:
+    store = AdmissionStore(bindings={"dataset"})
+    policy = DatasetAdmissionPolicy(allow_scoped_list=allow_scoped_list)
+
+    context = admit(store, dataset_id="dataset", policy=policy)
+
+    assert context.account_id == "owner"
+    assert context.active_workspace_id == "workspace"
+    assert context.resource_dataset_ids is None
+    assert store.scope_reads == 1
+    assert store.limit_checks == [("workspace", False, (), False)]
+
+
 def test_key_restricted_only_to_knowledge_fs_cannot_access_legacy_datasets() -> None:
     store = AdmissionStore(key_restricted=True)
 
@@ -312,3 +326,45 @@ def test_existing_segment_update_is_allowed_for_sandbox_while_create_is_paid() -
             remote_ip=None,
             policy=create_policy,
         )
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_dataset_list_policy_admits_only_bound_legacy_datasets(mixed: bool) -> None:
+    from controllers.service_api.dataset.dataset import DatasetListApi
+
+    store = AdmissionStore(bindings={"dataset", "second"}, key_restricted=mixed)
+    policy = vars(DatasetListApi.get).get("__dataset_admission_policy__", DEFAULT_POLICY)
+    context = admit(store, dataset_id=None, policy=policy)
+
+    assert context.resource_dataset_ids == frozenset({"dataset", "second"})
+    assert context.active_workspace_id == "workspace"
+
+
+def test_dataset_list_policy_keeps_workspace_keys_unrestricted() -> None:
+    from controllers.service_api.dataset.dataset import DatasetListApi
+
+    policy = vars(DatasetListApi.get).get("__dataset_admission_policy__", DEFAULT_POLICY)
+    assert admit(AdmissionStore(), dataset_id=None, policy=policy).resource_dataset_ids is None
+
+
+def test_dataset_list_policy_rechecks_mixed_scope_and_revocation() -> None:
+    from controllers.service_api.dataset.dataset import DatasetListApi
+
+    policy = vars(DatasetListApi.get).get("__dataset_admission_policy__", DEFAULT_POLICY)
+    store = AdmissionStore(bindings={"dataset"}, key_restricted=True)
+    assert admit(store, dataset_id=None, policy=policy).resource_dataset_ids == frozenset({"dataset"})
+    store.bindings.clear()
+    with pytest.raises(DatasetAdmissionScopeError, match="not authorized"):
+        admit(store, dataset_id=None, policy=policy)
+    store.key_exists = False
+    with pytest.raises(DatasetAdmissionIdentityError, match="no longer exists"):
+        admit(store, dataset_id=None, policy=policy)
+    assert store.scope_reads == 3
+
+
+def test_scoped_dataset_key_still_cannot_create_datasets() -> None:
+    from controllers.service_api.dataset.dataset import DatasetListApi
+
+    policy = vars(DatasetListApi.post).get("__dataset_admission_policy__", DEFAULT_POLICY)
+    with pytest.raises(DatasetAdmissionScopeError, match="not authorized"):
+        admit(AdmissionStore(bindings={"dataset"}), dataset_id=None, policy=policy)
