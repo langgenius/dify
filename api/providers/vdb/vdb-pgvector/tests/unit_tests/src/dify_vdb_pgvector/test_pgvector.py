@@ -670,3 +670,20 @@ def test_pgvector_factory_initializes_expected_collection_name(monkeypatch: pyte
     assert vector_cls.call_args_list[0].kwargs["collection_name"] == "EXISTING_COLLECTION"
     assert vector_cls.call_args_list[1].kwargs["collection_name"] == "AUTO_COLLECTION"
     assert dataset_without_index.index_struct is not None
+
+
+def test_search_by_full_text_bigm_passes_query_without_unicode_unescaping(monkeypatch: pytest.MonkeyPatch) -> None:
+    # unistr() rejects any backslash that is not a Unicode escape, so a query
+    # like `what is "dify"` (escaped to `\"dify\"` upstream) or `C:\path`
+    # failed with "invalid Unicode escape" and broke the whole retrieval.
+    cursor = _RecordingCursor()
+    vector, _ = _build_vector(monkeypatch, cursor, pg_bigm=True)
+
+    query = 'what is \\"dify\\" in C:\\docs'
+    vector.search_by_full_text(query, top_k=2)
+
+    sql = cursor.executed_sql[1]
+    assert "unistr" not in sql
+    assert "bigm_similarity(%s, coalesce(text, ''))" in sql
+    assert "WHERE text =%% %s" in sql
+    assert cursor.executed_params[1] == (f"'{query}'", f"'{query}'")
