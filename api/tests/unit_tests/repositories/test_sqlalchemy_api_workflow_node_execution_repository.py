@@ -429,3 +429,245 @@ def test_workflow_tool_children_are_scoped_to_exact_parent_and_run(
         "nested-child"
     ]
     assert repository.get_workflow_tool_executions("tenant", "run", "unknown") == []
+
+
+def test_resolve_visible_node_ids_walks_nested_workflow_tools_and_guards_cycles(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    root_direct_id = str(uuid4())
+    root_legacy_id = str(uuid4())
+    outer_tool_id = str(uuid4())
+    inner_tool_id = str(uuid4())
+    leaf_form_id = str(uuid4())
+    recursive_tool_id = str(uuid4())
+    recursive_leaf_id = str(uuid4())
+    cycle_a_id = str(uuid4())
+    cycle_b_id = str(uuid4())
+    other_app_root_id = str(uuid4())
+    non_tool_parent_id = str(uuid4())
+    non_tool_child_id = str(uuid4())
+    wrong_wf_child_id = str(uuid4())
+
+    rows = (
+        # Top-level node matched by logical node_execution_id
+        (
+            root_direct_id,
+            "root-direct-exec",
+            "root-app",
+            "direct-approval",
+            "human-input",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            None,
+            None,
+        ),
+        # Top-level legacy node where node_execution_id is None (fallback to id)
+        (
+            root_legacy_id,
+            None,
+            "root-app",
+            "legacy-approval",
+            "human-input",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            None,
+            None,
+        ),
+        # 2-level nested Workflow Tool: root(outer-tool) -> mid(inner-tool) -> leaf(child-approval)
+        (
+            outer_tool_id,
+            "outer-tool-exec",
+            "root-app",
+            "outer-tool",
+            "tool",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            None,
+            None,
+        ),
+        (
+            inner_tool_id,
+            "inner-tool-exec",
+            "mid-app",
+            "inner-tool",
+            "tool",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            "root-app-workflow",
+            "outer-tool-exec",
+        ),
+        (
+            leaf_form_id,
+            "leaf-form-exec",
+            "leaf-app",
+            "child-approval",
+            "human-input",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            "mid-app-workflow",
+            "inner-tool-exec",
+        ),
+        # Recursive self-calling Workflow Tool: same app_id == root-app, triggered_from == WORKFLOW_TOOL
+        (
+            recursive_tool_id,
+            "recursive-tool-exec",
+            "root-app",
+            "recursive-outer",
+            "tool",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            None,
+            None,
+        ),
+        (
+            recursive_leaf_id,
+            "recursive-leaf-exec",
+            "root-app",
+            "recursive-inner",
+            "human-input",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            "root-app-workflow",
+            "recursive-tool-exec",
+        ),
+        # Cycle must terminate without returning a node_id
+        (
+            cycle_a_id,
+            "cycle-a-exec",
+            "mid-app",
+            "cycle-a",
+            "tool",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            "mid-app-workflow",
+            "cycle-b-exec",
+        ),
+        (
+            cycle_b_id,
+            "cycle-b-exec",
+            "mid-app",
+            "cycle-b",
+            "tool",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            "mid-app-workflow",
+            "cycle-a-exec",
+        ),
+        # Different root app in same run must not resolve for root-app
+        (
+            other_app_root_id,
+            "other-app-exec",
+            "other-app",
+            "foreign-node",
+            "human-input",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            None,
+            None,
+        ),
+        # Non-Tool parent must not be accepted as a Workflow Tool caller
+        (
+            non_tool_parent_id,
+            "non-tool-parent-exec",
+            "root-app",
+            "root-llm",
+            "llm",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            None,
+            None,
+        ),
+        (
+            non_tool_child_id,
+            "non-tool-child-exec",
+            "leaf-app",
+            "child-under-llm",
+            "human-input",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            "root-app-workflow",
+            "non-tool-parent-exec",
+        ),
+        # Mismatched triggered_from_workflow_id must not project onto parent tool
+        (
+            wrong_wf_child_id,
+            "wrong-wf-child-exec",
+            "leaf-app",
+            "child-wrong-wf",
+            "human-input",
+            WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            "different-workflow",
+            "outer-tool-exec",
+        ),
+    )
+
+    with sqlite_session_factory.begin() as session:
+        for index, (
+            row_id,
+            exec_id,
+            app_id,
+            node_id,
+            node_type,
+            origin,
+            parent_wf_id,
+            parent_exec_id,
+        ) in enumerate(rows, start=1):
+            execution = WorkflowNodeExecutionModel(
+                id=row_id,
+                tenant_id="tenant",
+                app_id=app_id,
+                workflow_id=f"{app_id}-workflow",
+                workflow_run_id="run",
+                node_execution_id=exec_id,
+                node_id=node_id,
+                node_type=node_type,
+                title=node_id,
+                index=index,
+                triggered_from=origin,
+                triggered_from_workflow_id=parent_wf_id,
+                triggered_from_node_execution_id=parent_exec_id,
+                status=WorkflowNodeExecutionStatus.SUCCEEDED,
+                created_by_role=CreatorUserRole.ACCOUNT,
+                created_by="account",
+            )
+            execution.created_at = datetime(2026, 1, 1) + timedelta(seconds=index)
+            session.add(execution)
+
+    repository = DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory)
+    resolved = repository.resolve_visible_node_ids(
+        tenant_id="tenant",
+        root_app_id="root-app",
+        workflow_run_id="run",
+        node_execution_ids=[
+            "root-direct-exec",
+            root_legacy_id,
+            "leaf-form-exec",
+            "recursive-leaf-exec",
+            "cycle-a-exec",
+            "other-app-exec",
+            "non-tool-child-exec",
+            "wrong-wf-child-exec",
+            "missing-exec",
+        ],
+    )
+
+    assert resolved == {
+        "root-direct-exec": "direct-approval",
+        root_legacy_id: "legacy-approval",
+        "leaf-form-exec": "outer-tool",
+        "recursive-leaf-exec": "recursive-outer",
+    }
+    assert (
+        repository.resolve_visible_node_ids(
+            tenant_id="other-tenant",
+            root_app_id="root-app",
+            workflow_run_id="run",
+            node_execution_ids=["leaf-form-exec"],
+        )
+        == {}
+    )
+    assert (
+        repository.resolve_visible_node_ids(
+            tenant_id="tenant",
+            root_app_id="root-app",
+            workflow_run_id="run",
+            node_execution_ids=[],
+        )
+        == {}
+    )
+    # Existing visibility filter on get_executions_by_workflow_run remains unchanged.
+    visible_ids = {
+        row.id
+        for row in repository.get_executions_by_workflow_run(
+            tenant_id="tenant", app_id="root-app", workflow_run_id="run"
+        )
+    }
+    assert visible_ids == {root_direct_id, root_legacy_id, outer_tool_id, recursive_tool_id, non_tool_parent_id}

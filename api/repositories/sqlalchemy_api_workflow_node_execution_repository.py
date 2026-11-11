@@ -7,6 +7,7 @@ using SQLAlchemy 2.0 style queries for WorkflowNodeExecutionModel operations.
 
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from itertools import batched
 from typing import Any, cast, override
@@ -31,6 +32,19 @@ from repositories.api_workflow_node_execution_repository import (
     WorkflowNodeExecutionSnapshot,
     WorkflowNodeExecutionSnapshotRow,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class _ExecutionVisibilityLink:
+    id: str
+    node_execution_id: str | None
+    app_id: str
+    workflow_id: str
+    node_id: str
+    node_type: str
+    triggered_from: WorkflowNodeExecutionTriggeredFrom
+    triggered_from_workflow_id: str | None
+    triggered_from_node_execution_id: str | None
 
 
 class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecutionRepository):
@@ -202,6 +216,92 @@ class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecut
 
         with self._session_maker() as session:
             return session.execute(stmt).scalars().all()
+
+    def resolve_visible_node_ids(
+        self,
+        *,
+        tenant_id: str,
+        root_app_id: str,
+        workflow_run_id: str,
+        node_execution_ids: Sequence[str],
+    ) -> dict[str, str]:
+        """Map run-owned node execution IDs onto the caller's outermost visible node IDs.
+
+        Projects only lightweight ownership/link columns without loading offloaded payloads.
+        Hidden ``WORKFLOW_TOOL`` rows walk up ``triggered_from_node_execution_id`` until they
+        reach a visible ``root_app_id`` node execution. Unresolved or cyclic chains are omitted.
+        """
+        requested_ids = tuple(dict.fromkeys(execution_id for execution_id in node_execution_ids if execution_id))
+        if not requested_ids:
+            return {}
+
+        stmt = select(
+            WorkflowNodeExecutionModel.id,
+            WorkflowNodeExecutionModel.node_execution_id,
+            WorkflowNodeExecutionModel.app_id,
+            WorkflowNodeExecutionModel.workflow_id,
+            WorkflowNodeExecutionModel.node_id,
+            WorkflowNodeExecutionModel.node_type,
+            WorkflowNodeExecutionModel.triggered_from,
+            WorkflowNodeExecutionModel.triggered_from_workflow_id,
+            WorkflowNodeExecutionModel.triggered_from_node_execution_id,
+        ).where(
+            WorkflowNodeExecutionModel.tenant_id == tenant_id,
+            WorkflowNodeExecutionModel.workflow_run_id == workflow_run_id,
+        )
+        with self._session_maker() as session:
+            rows = session.execute(stmt).all()
+
+        by_id: dict[str, _ExecutionVisibilityLink] = {}
+        by_node_execution_id: dict[str, _ExecutionVisibilityLink] = {}
+        for (
+            row_id,
+            node_execution_id,
+            app_id,
+            workflow_id,
+            node_id,
+            node_type,
+            triggered_from,
+            triggered_from_workflow_id,
+            triggered_from_node_execution_id,
+        ) in rows:
+            link = _ExecutionVisibilityLink(
+                id=row_id,
+                node_execution_id=node_execution_id,
+                app_id=app_id,
+                workflow_id=workflow_id,
+                node_id=node_id,
+                node_type=node_type,
+                triggered_from=triggered_from,
+                triggered_from_workflow_id=triggered_from_workflow_id,
+                triggered_from_node_execution_id=triggered_from_node_execution_id,
+            )
+            by_id[row_id] = link
+            if node_execution_id:
+                by_node_execution_id[node_execution_id] = link
+
+        resolved: dict[str, str] = {}
+        for execution_id in requested_ids:
+            current = by_node_execution_id.get(execution_id) or by_id.get(execution_id)
+            visited: set[str] = set()
+            while current is not None:
+                if current.id in visited:
+                    break
+                visited.add(current.id)
+                if current.triggered_from != WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL:
+                    if current.app_id == root_app_id:
+                        resolved[execution_id] = current.node_id
+                    break
+                parent_id = current.triggered_from_node_execution_id
+                if not parent_id:
+                    break
+                parent = by_node_execution_id.get(parent_id) or by_id.get(parent_id)
+                if parent is None or parent.node_type != BuiltinNodeTypes.TOOL:
+                    break
+                if current.triggered_from_workflow_id and parent.workflow_id != current.triggered_from_workflow_id:
+                    break
+                current = parent
+        return resolved
 
     @override
     def get_workflow_tool_executions(

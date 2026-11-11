@@ -336,6 +336,7 @@ def test_customized_workflow_uses_pinned_version_and_keeps_row_errors(
     assert generated[0]["workflow"] is workflow
     assert generated[0]["args"] == {"inputs": {"prompt": "first"}}
     assert generated[1]["args"] == {"inputs": {"prompt": "second"}}
+    assert all(call["allow_human_input"] is False for call in generated)
     assert results[0].metrics[0].name == "score"
     assert results[0].metrics[0].value == 0.8
     _assert_public_error(results[1].error, EvaluationErrorCode.CUSTOM_EVALUATOR_FAILED)
