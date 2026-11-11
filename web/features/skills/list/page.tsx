@@ -35,7 +35,7 @@ export default function SkillsPage() {
   const { t } = useTranslation(['skill'])
   const describeRequestError = useRequestErrorDescriber()
   const router = useRouter()
-  const { canDelete, canEdit } = useSkillPermissions()
+  const { canDeleteSkill, canEdit } = useSkillPermissions()
   const [importOpen, setImportOpen] = useState(false)
   const listViewportRef = useRef<HTMLDivElement>(null)
   const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
@@ -212,7 +212,7 @@ export default function SkillsPage() {
                       }
                     : { status: 'none' },
                   cardActions: {
-                    canDelete,
+                    canDeleteSkill,
                     canEdit,
                     onOpenTagManagement: () => setShowTagManagementDialog(true),
                   },
