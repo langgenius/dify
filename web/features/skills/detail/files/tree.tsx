@@ -1267,8 +1267,10 @@ export function SkillFileTree({
                   </>
                 )}
               </div>
-              {!readonly && !detail && <Skeleton className="mt-px size-6 rounded-md" />}
-              {!readonly &&
+              {(!readonly || canDelete) && !detail && (
+                <Skeleton className="mt-px size-6 rounded-md" />
+              )}
+              {(!readonly || canDelete) &&
                 detail &&
                 (canEdit || canDelete || !!detail.latest_published_version_id) && (
                   <SkillDetailSidebarActions

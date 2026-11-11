@@ -25,7 +25,7 @@ export default function SkillsPage() {
   const { t } = useTranslation(['skill'])
   const describeRequestError = useRequestErrorDescriber()
   const navigate = useNavigate()
-  const { canDelete, canEdit } = useSkillPermissions()
+  const { canDeleteSkill, canEdit } = useSkillPermissions()
   const [importHandle] = useState(() => createDialogHandle())
   const [tagManagementHandle] = useState(() => createDialogHandle())
   const listViewportRef = useRef<HTMLDivElement>(null)
@@ -213,7 +213,7 @@ export default function SkillsPage() {
                       }
                     : { status: 'none' },
                   cardActions: {
-                    canDelete,
+                    canDeleteSkill,
                     canEdit,
                     onOpenTagManagement: () => tagManagementHandle.open(null),
                   },

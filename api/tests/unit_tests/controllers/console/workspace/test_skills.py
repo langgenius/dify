@@ -5,7 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from inspect import signature
 from inspect import unwrap as inspect_unwrap
-from typing import cast
+from typing import TYPE_CHECKING, cast
 from unittest.mock import PropertyMock, patch
 
 import pytest
@@ -53,6 +53,11 @@ from services.skill_management_service import (
     SkillVersionUpdatePayload,
 )
 from tests.helpers.unit.controllers.error_body import raised_error
+
+if TYPE_CHECKING:
+    from sqlalchemy import Engine
+
+    from extensions.ext_application_services import ApplicationServices
 
 
 @dataclass(frozen=True)
@@ -1322,3 +1327,133 @@ def test_invalid_requests_are_rejected(
 
     assert status == 400
     assert payload["code"] == "invalid_request"
+
+
+def test_creator_delete_through_admission(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    account_application_services: ApplicationServices,
+    sqlite_engine: Engine,
+) -> None:
+    """Creator exemption is tenant-scoped, follows admission, avoids nested sessions, and precedes body validation."""
+    from sqlalchemy import delete, event
+
+    from controllers.console import wraps
+    from core.db.session_factory import session_factory
+    from core.rbac import RBACPermission
+    from libs import login
+    from libs.external_api import ExternalApi
+    from models.account import Account, AccountStatus, Tenant, TenantAccountRole
+    from models.skill import Skill
+    from services.enterprise.rbac_service import RBACService
+
+    cases: list[tuple[bool, str, str | None, bool, bool, bool, bool, int]] = [
+        (True, "normal", "user-1", False, False, False, False, 200),
+        (True, "normal", "other", False, False, False, False, 403),
+        (True, "normal", None, False, False, False, False, 403),
+        (True, "normal", "other", False, True, False, False, 200),
+        (True, "normal", "user-1", True, False, False, False, 403),
+        (True, "normal", "user-1", True, True, False, False, 404),
+        (True, "normal", "user-1", False, False, True, False, 403),
+        (True, "normal", "user-1", False, True, True, False, 404),
+        (True, "normal", "other", False, False, False, True, 403),
+        (True, "normal", "user-1", False, False, False, True, 400),
+        (False, "normal", "user-1", False, False, False, False, 403),
+        (False, "editor", "other", False, False, False, False, 200),
+    ]
+
+    app.extensions["application_services"] = account_application_services
+    account = Account(name="User", email="user@example.com", status=AccountStatus.ACTIVE)
+    account.id = "user-1"
+    account._current_tenant = Tenant(name="Workspace")
+    account._current_tenant.id = "tenant-1"
+    monkeypatch.setattr(wraps, "_is_setup_completed", lambda: True)
+    monkeypatch.setattr(login, "_resolve_current_user", lambda: account)
+    monkeypatch.setattr(login, "check_csrf_token", lambda _request, _user_id: None)
+    ExternalApi(app).add_resource(WorkspaceSkillApi, "/skills/<string:skill_id>")
+    skill_id = "11111111-1111-4111-8111-111111111111"
+    real_enter = Session.__enter__
+    real_exit = Session.__exit__
+    remote = CallRecorder(result=False)
+    open_sessions = 0
+    max_session_depth = 0
+    remote_session_depths: list[int] = []
+    queries: list[str] = []
+
+    def track_enter(self: Session) -> Session:
+        nonlocal open_sessions, max_session_depth
+        entered = real_enter(self)
+        open_sessions += 1
+        max_session_depth = max(max_session_depth, open_sessions)
+        return entered
+
+    def track_exit(self: Session, exc_type: object, exc_val: object, exc_tb: object) -> None:
+        nonlocal open_sessions
+        try:
+            real_exit(self, exc_type, exc_val, exc_tb)
+        finally:
+            open_sessions -= 1
+
+    def check_access(*args: object, **kwargs: object) -> object:
+        remote_session_depths.append(open_sessions)
+        return remote(*args, **kwargs)
+
+    def record(
+        _conn: object, _cursor: object, statement: str, _parameters: object, _context: object, _executemany: bool
+    ) -> None:
+        queries.append(statement)
+
+    monkeypatch.setattr(RBACService.CheckAccess, "check", check_access)
+    client = app.test_client()
+
+    for rbac, role, creator, foreign, grant, bad_id, bad_body, expected in cases:
+        config_overrides(RBAC_ENABLED=rbac, LOGIN_DISABLED=False, INIT_PASSWORD="")
+        account.role = TenantAccountRole(role)
+        with session_factory.create_session() as session, session.begin():
+            session.execute(delete(Skill))
+            session.add(
+                Skill(
+                    id=skill_id,
+                    tenant_id="other-tenant" if foreign else "tenant-1",
+                    name="sample",
+                    display_name="Sample",
+                    created_by=creator,
+                )
+            )
+        remote = CallRecorder(result=grant)
+        open_sessions = 0
+        max_session_depth = 0
+        remote_session_depths.clear()
+        queries.clear()
+        target = "not-a-uuid" if bad_id else skill_id
+
+        monkeypatch.setattr(Session, "__enter__", track_enter)
+        monkeypatch.setattr(Session, "__exit__", track_exit)
+        event.listen(sqlite_engine, "before_cursor_execute", record)
+        try:
+            response = client.delete(f"/skills/{target}", json={"unexpected": True} if bad_body else {})
+        finally:
+            event.remove(sqlite_engine, "before_cursor_execute", record)
+            monkeypatch.setattr(Session, "__enter__", real_enter)
+            monkeypatch.setattr(Session, "__exit__", real_exit)
+        assert response.status_code == expected
+        assert open_sessions == 0
+        assert max_session_depth <= 1
+        assert all(depth == 0 for depth in remote_session_depths)
+        if bad_id:
+            assert not queries
+        if expected == 404:
+            assert response.json is not None
+            assert response.json["code"] == "skill_not_found"
+        if rbac and (creator != account.id or foreign or bad_id):
+            assert remote.calls == [
+                RecordedCall(
+                    args=("tenant-1", "user-1"),
+                    kwargs={"scene": RBACPermission.SKILL_DELETE, "resource_type": None, "resource_id": None},
+                )
+            ]
+        else:
+            assert remote.calls == []
+        with session_factory.create_session() as session:
+            assert (session.get(Skill, skill_id) is None) == (expected == 200)
