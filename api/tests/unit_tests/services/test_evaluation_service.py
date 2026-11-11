@@ -2742,6 +2742,7 @@ def test_run_single_app_target_loads_pinned_workflow_version(
     assert generated_requests[0]["workflow"] is workflow
     assert generated_requests[0]["task_id"] == EvaluationService.workflow_task_id("run-1", "target", 0)
     assert generated_requests[0]["capture_agent_evaluation_trace"] is True
+    assert generated_requests[0]["allow_human_input"] is False
     assert execution_drivers == [WorkflowRunAgg.run]
     identity = generated_requests[0]["execution_identity"]
     assert isinstance(identity, WorkflowExecutionIdentity)
