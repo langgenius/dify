@@ -53,6 +53,7 @@
   "nodes.llm.jsonSchema.warningTips.saveSchema": "Rond eerst het bewerken van het huidige veld af voordat je het schema opslaat",
   "nodes.llm.model": "model",
   "nodes.llm.notSetContextInPromptTip": "Vul de contextvariabele in bij PROMPT om de contextfunctie in te schakelen.",
+  "nodes.llm.outputVars.finish_reason": "Reden waarom het model stopte met genereren",
   "nodes.llm.outputVars.output": "Gegenereerde inhoud",
   "nodes.llm.outputVars.reasoning_content": "Redeneerinhoud",
   "nodes.llm.outputVars.usage": "Informatie over modelgebruik",
