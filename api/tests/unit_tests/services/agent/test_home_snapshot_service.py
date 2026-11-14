@@ -1,3 +1,5 @@
+from contextlib import nullcontext
+
 import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -222,3 +224,17 @@ def test_home_snapshot_collection_final_delete_failure_propagates(
     assert deleted_refs == ["snapshot-ref-1"]
     with sqlite_session_factory() as session:
         assert session.scalar(select(AgentHomeSnapshot).where(AgentHomeSnapshot.id == "home-1")) is not None
+
+
+def test_home_snapshot_service_delete_delegates_to_backend_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    deleted_refs: list[str] = []
+
+    class _Client:
+        def delete_home_snapshot_sync(self, snapshot_ref: str) -> None:
+            deleted_refs.append(snapshot_ref)
+
+    monkeypatch.setattr(AgentHomeSnapshotService, "_client", lambda: nullcontext(_Client()))
+
+    AgentHomeSnapshotService.delete(snapshot_ref="snapshot-ref-test")
+
+    assert deleted_refs == ["snapshot-ref-test"]
