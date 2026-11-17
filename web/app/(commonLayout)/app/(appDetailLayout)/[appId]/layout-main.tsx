@@ -20,7 +20,6 @@ import useDocumentTitle from '@/hooks/use-document-title'
 import { redirect, usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
-import { AppModeEnum } from '@/types/app'
 import { getRedirectionPath } from '@/utils/app-redirection'
 import { getAppACLCapabilities } from '@/utils/permission'
 
@@ -35,6 +34,7 @@ const appDetailPageTitle = (pathname: string, t: ReturnType<typeof useTranslatio
   if (pathname.endsWith('/access-point'))
     return t(($) => $['appMenus.accessPoint'], { ns: 'common' })
   if (pathname.endsWith('/deploy')) return t(($) => $['appMenus.deploy'], { ns: 'common' })
+  if (pathname.endsWith('/evaluation')) return t(($) => $.title, { ns: 'evaluation' })
   if (pathname.endsWith('/logs')) return t(($) => $['appMenus.logs'], { ns: 'common' })
   if (pathname.endsWith('/annotations'))
     return t(($) => $['appMenus.annotations'], { ns: 'common' })
@@ -50,9 +50,11 @@ const getAppDetailRedirectPath = (
   pathname: string,
   permissionOptions: ResourceMaintainerPermissionOptions,
 ) => {
+  if (appDetail.mode === 'agent' && pathname.endsWith('/access-point'))
+    return appDetail.bound_agent_id ? `/agents/${appDetail.bound_agent_id}/access` : '/agents'
+
   const appACLCapabilities = getAppACLCapabilities(appDetail.permission_keys, permissionOptions)
-  const isWorkflowApp =
-    appDetail.mode === AppModeEnum.WORKFLOW || appDetail.mode === AppModeEnum.ADVANCED_CHAT
+  const isWorkflowApp = appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat'
   const isLayoutPath = pathname.endsWith('configuration') || pathname.endsWith('workflow')
   const isLogsPath = pathname.endsWith('logs')
   const isAnnotationsPath = pathname.endsWith('annotations')
@@ -60,14 +62,18 @@ const getAppDetailRedirectPath = (
   const isAccessConfigPath = pathname.endsWith('access-config')
   const isAccessPointPath = pathname.endsWith('access-point')
   const isDeployPath = pathname.endsWith('deploy')
+  const isEvaluationPath = pathname.endsWith('evaluation')
   if (
     (isLayoutPath && !appACLCapabilities.canAccessLayout) ||
     (isLogsPath && !appACLCapabilities.canAccessLogAndAnnotation) ||
     (isAnnotationsPath && !appACLCapabilities.canAccessLogAndAnnotation) ||
     (isOverviewPath && !appACLCapabilities.canMonitor) ||
-    (isAccessConfigPath &&
-      (appDetail.mode === AppModeEnum.AGENT || !appACLCapabilities.canAccessConfig)) ||
+    (isAccessConfigPath && (appDetail.mode === 'agent' || !appACLCapabilities.canAccessConfig)) ||
     (isAccessPointPath && !appACLCapabilities.canViewAccessPoint) ||
+    (isEvaluationPath &&
+      (appDetail.mode !== 'workflow' ||
+        !appDetail.workflow ||
+        !appACLCapabilities.canViewLayout)) ||
     (isDeployPath && (!isWorkflowApp || !appACLCapabilities.canDeploy))
   )
     return getRedirectionPath(appDetail, permissionOptions)
@@ -80,7 +86,7 @@ const AppDetailLayout: FC<IAppDetailLayoutProps> = (props) => {
     children,
     appId, // get appId in path
   } = props
-  const { t } = useTranslation(['common', 'navigation'])
+  const { t } = useTranslation(['common', 'navigation', 'evaluation'])
   const pathname = usePathname()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const isLoadingCurrentWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
@@ -131,7 +137,7 @@ const AppDetailLayout: FC<IAppDetailLayoutProps> = (props) => {
       <div
         className={cn(
           'relative flex h-0 min-h-0 min-w-0 grow overflow-hidden',
-          !isWorkflowPage && 'pt-1 pr-1 pb-1',
+          !isWorkflowPage && 'pe-1 pt-1 pb-1',
         )}
       >
         <div
