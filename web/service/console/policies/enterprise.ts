@@ -3,6 +3,14 @@ import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { addCreatedKeyToLists } from './shared'
 
 export function enterprisePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['enterprise'] {
+  const deploymentKeys = ({ app_id, environment_id }: { app_id: string; environment_id: string }) => {
+    const deployments = consoleQuery.enterprise.appDeploy.deploymentService
+    return [
+      deployments.listEnvironmentDeployments.queryKey({ input: { params: { app_id } } }),
+      deployments.getEnvironmentDeployment.queryKey({ input: { params: { app_id, environment_id } } }),
+    ]
+  }
+
   return {
     appDeploy: {
       accessService: {
@@ -64,6 +72,18 @@ export function enterprisePolicies(consoleQuery: ConsoleQuery): ConsolePolicies[
               )
               void invalidateQueryKeys(context.client, [list.queryKey, detail.queryKey])
             },
+          },
+        },
+        updateEnvironmentMcpServer: {
+          mutationOptions: {
+            onSuccess: (_updated, { params }, _result, { client }) =>
+              invalidateQueryKeys(client, deploymentKeys(params)),
+          },
+        },
+        updateEnvironmentTrigger: {
+          mutationOptions: {
+            onSuccess: (_updated, { params }, _result, { client }) =>
+              invalidateQueryKeys(client, deploymentKeys(params)),
           },
         },
         updateEnvironmentSite: {
