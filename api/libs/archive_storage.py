@@ -19,6 +19,7 @@ from botocore.client import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from configs import dify_config
+from libs.stream import close_stream
 
 logger = logging.getLogger(__name__)
 
@@ -143,7 +144,11 @@ class ArchiveStorage:
         """
         try:
             response = self.client.get_object(Bucket=self.bucket, Key=key)
-            return response["Body"].read()
+            body = response["Body"]
+            try:
+                return body.read()
+            finally:
+                close_stream(body)
         except ClientError as e:
             if _is_object_not_found_error(e):
                 raise FileNotFoundError(f"Archive object not found: {key}") from e
@@ -167,7 +172,11 @@ class ArchiveStorage:
         """
         try:
             response = self.client.get_object(Bucket=self.bucket, Key=key)
-            yield from response["Body"].iter_chunks()
+            body = response["Body"]
+            try:
+                yield from body.iter_chunks()
+            finally:
+                close_stream(body)
         except ClientError as e:
             if _is_object_not_found_error(e):
                 raise FileNotFoundError(f"Archive object not found: {key}") from e
