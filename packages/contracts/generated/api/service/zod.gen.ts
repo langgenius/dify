@@ -1462,6 +1462,14 @@ export const zHumanInputFormSubmittedError = zErrorResponse.and(
 )
 
 /**
+ * HumanInputUploadTokenResponse
+ */
+export const zHumanInputUploadTokenResponse = z.object({
+  expires_at: z.int(),
+  upload_token: z.string(),
+})
+
+/**
  * IndexInfoResponse
  */
 export const zIndexInfoResponse = z.object({
@@ -1506,6 +1514,18 @@ export const zInvalidMetadataError = zErrorResponse.and(
   z.object({
     code: z.literal('invalid_metadata'),
     status: z.literal(400),
+  }),
+)
+
+/**
+ * InvalidUploadTokenError
+ *
+ * Upload token is invalid or expired.
+ */
+export const zInvalidUploadTokenError = zErrorResponse.and(
+  z.object({
+    code: z.literal('invalid_upload_token'),
+    status: z.literal(403),
   }),
 )
 
@@ -7114,6 +7134,15 @@ export const zPostFormHumanInputByFormTokenPath = z.object({
  * Form submitted successfully. The response body is an empty object.
  */
 export const zPostFormHumanInputByFormTokenResponse = zHumanInputFormSubmitResponse
+
+export const zPostFormHumanInputByFormTokenUploadTokenPath = z.object({
+  form_token: z.string(),
+})
+
+/**
+ * Upload grant issued
+ */
+export const zPostFormHumanInputByFormTokenUploadTokenResponse = zHumanInputUploadTokenResponse
 
 /**
  * Basic information of the application.

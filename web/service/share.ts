@@ -639,6 +639,7 @@ type HumanInputFormRemoteFileUploadResponse = {
 
 type HumanInputFormLocalFileUploadParams = {
   formToken: string
+  formVersion?: WorkflowHumanInputFormData['form_version']
   file: File
   onProgressCallback: (progress: number) => void
   onSuccessCallback: (res: HumanInputFormLocalFileUploadResponse) => void
@@ -648,24 +649,31 @@ type HumanInputFormLocalFileUploadParams = {
 const humanInputFormUploadTokenCache = new Map<string, HumanInputFormUploadTokenResponse>()
 const UPLOAD_TOKEN_REFRESH_BUFFER_SECONDS = 30
 
-const getHumanInputFormUploadToken = async (formToken: string) => {
-  const cachedToken = humanInputFormUploadTokenCache.get(formToken)
+const getHumanInputFormUploadToken = async (
+  formToken: string,
+  formVersion?: WorkflowHumanInputFormData['form_version'],
+) => {
+  const tokenPath = formVersion === '2'
+    ? `/form/human-input/v2/${encodeURIComponent(formToken)}/upload-token`
+    : `/form/human_input/${encodeURIComponent(formToken)}/upload-token`
+  const cachedToken = humanInputFormUploadTokenCache.get(tokenPath)
   const now = Math.floor(Date.now() / 1000)
 
   if (cachedToken && cachedToken.expires_at > now + UPLOAD_TOKEN_REFRESH_BUFFER_SECONDS)
     return cachedToken.upload_token
 
-  const tokenResponse: HumanInputFormUploadTokenResponse =
-    await webAppClient.form.humanInput.byFormToken.uploadToken.post({
-      params: { form_token: formToken },
-    })
-  humanInputFormUploadTokenCache.set(formToken, tokenResponse)
+  const params = { form_token: formToken }
+  const tokenResponse: HumanInputFormUploadTokenResponse = formVersion === '2'
+    ? await webAppClient.form.humanInput.v2.byFormToken.uploadToken.post({ params })
+    : await webAppClient.form.humanInput.byFormToken.uploadToken.post({ params })
+  humanInputFormUploadTokenCache.set(tokenPath, tokenResponse)
   return tokenResponse.upload_token
 }
 
 const uploadHumanInputFormFile = async (
   formToken: string,
   body: { file: File } | { url: string },
+  formVersion?: WorkflowHumanInputFormData['form_version'],
   onUploadProgress?: OnUploadProgress,
 ) => {
   const scope = captureAppAccessScope()
@@ -677,35 +685,31 @@ const uploadHumanInputFormFile = async (
 
   let uploadToken: string
   try {
-    uploadToken = await getHumanInputFormUploadToken(formToken)
+    uploadToken = await getHumanInputFormUploadToken(formToken, formVersion)
   } catch (error) {
     if (!isAppAccessError(error)) ensureCanUpload()
     throw error
   }
   ensureCanUpload()
+  const headers = { Authorization: `bearer ${uploadToken}` }
+  // Remote URLs finish only after the server fetches the file.
+  const context = { onUploadProgress, timeout: false as const }
 
-  return webAppClient.humanInputForms.files.post(
-    { body },
-    {
-      context: {
-        headers: { Authorization: `bearer ${uploadToken}` },
-        onUploadProgress,
-        // The legacy XHR upload had no time limit; remote URLs finish only after the server fetches the file.
-        timeout: false,
-      },
-    },
-  )
+  if (uploadToken.startsWith('hitl_v2_upload_'))
+    return webAppClient.humanInput.v2.files.post({ body, headers }, { context })
+  return webAppClient.humanInputForms.files.post({ body }, { context: { ...context, headers } })
 }
 
 export const uploadHumanInputFormLocalFile = async ({
   formToken,
+  formVersion,
   file,
   onProgressCallback,
   onSuccessCallback,
   onErrorCallback,
 }: HumanInputFormLocalFileUploadParams) => {
   try {
-    const response = (await uploadHumanInputFormFile(formToken, { file }, ({ loaded, total }) => {
+    const response = (await uploadHumanInputFormFile(formToken, { file }, formVersion, ({ loaded, total }) => {
       onProgressCallback(Math.floor((loaded / total) * 100))
     })) as HumanInputFormLocalFileUploadResponse
 
@@ -718,10 +722,9 @@ export const uploadHumanInputFormLocalFile = async ({
 export const uploadHumanInputFormRemoteFileInfo = async (
   formToken: string,
   url: string,
+  formVersion?: WorkflowHumanInputFormData['form_version'],
 ): Promise<HumanInputFormRemoteFileUploadResponse> => {
-  return uploadHumanInputFormFile(formToken, {
-    url,
-  }) as Promise<HumanInputFormRemoteFileUploadResponse>
+  return uploadHumanInputFormFile(formToken, { url }, formVersion) as Promise<HumanInputFormRemoteFileUploadResponse>
 }
 
 export const submitHumanInputForm = (

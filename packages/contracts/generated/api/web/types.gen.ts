@@ -3265,6 +3265,32 @@ export type PostFormHumanInputV2ByFormTokenResponses = {
 export type PostFormHumanInputV2ByFormTokenResponse =
   PostFormHumanInputV2ByFormTokenResponses[keyof PostFormHumanInputV2ByFormTokenResponses]
 
+export type PostFormHumanInputV2ByFormTokenUploadTokenData = {
+  body?: never
+  path: {
+    form_token: string
+  }
+  query?: never
+  url: '/form/human-input/v2/{form_token}/upload-token'
+}
+
+export type PostFormHumanInputV2ByFormTokenUploadTokenErrors = {
+  403: InvalidUploadTokenError | ErrorResponse
+  409: AlreadySubmittedError | ErrorResponse
+  410: ExpiredError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostFormHumanInputV2ByFormTokenUploadTokenError =
+  PostFormHumanInputV2ByFormTokenUploadTokenErrors[keyof PostFormHumanInputV2ByFormTokenUploadTokenErrors]
+
+export type PostFormHumanInputV2ByFormTokenUploadTokenResponses = {
+  200: HumanInputUploadTokenResponse
+}
+
+export type PostFormHumanInputV2ByFormTokenUploadTokenResponse =
+  PostFormHumanInputV2ByFormTokenUploadTokenResponses[keyof PostFormHumanInputV2ByFormTokenUploadTokenResponses]
+
 export type GetFormHumanInputByFormTokenData = {
   body?: never
   path: {

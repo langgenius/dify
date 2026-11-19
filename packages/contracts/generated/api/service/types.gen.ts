@@ -1494,6 +1494,11 @@ export type HumanInputStringSourceResponse = {
   value: string
 }
 
+export type HumanInputUploadTokenResponse = {
+  expires_at: number
+  upload_token: string
+}
+
 export type IndexInfoResponse = {
   api_version: string
   server_version: string
@@ -1515,6 +1520,11 @@ export type InvalidFormDataError = ErrorResponse & {
 export type InvalidMetadataError = ErrorResponse & {
   code: 'invalid_metadata'
   status: 400
+}
+
+export type InvalidUploadTokenError = ErrorResponse & {
+  code: 'invalid_upload_token'
+  status: 403
 }
 
 export type JsonObject = {
@@ -6894,6 +6904,31 @@ export type PostFormHumanInputByFormTokenResponses = {
 
 export type PostFormHumanInputByFormTokenResponse =
   PostFormHumanInputByFormTokenResponses[keyof PostFormHumanInputByFormTokenResponses]
+
+export type PostFormHumanInputByFormTokenUploadTokenData = {
+  body?: never
+  path: {
+    form_token: string
+  }
+  query?: never
+  url: '/form/human_input/{form_token}/upload-token'
+}
+
+export type PostFormHumanInputByFormTokenUploadTokenErrors = {
+  403: InvalidUploadTokenError | ErrorResponse
+  412: HumanInputFormExpiredError | HumanInputFormSubmittedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostFormHumanInputByFormTokenUploadTokenError =
+  PostFormHumanInputByFormTokenUploadTokenErrors[keyof PostFormHumanInputByFormTokenUploadTokenErrors]
+
+export type PostFormHumanInputByFormTokenUploadTokenResponses = {
+  200: HumanInputUploadTokenResponse
+}
+
+export type PostFormHumanInputByFormTokenUploadTokenResponse =
+  PostFormHumanInputByFormTokenUploadTokenResponses[keyof PostFormHumanInputByFormTokenUploadTokenResponses]
 
 export type GetInfoData = {
   body?: never

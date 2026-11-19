@@ -3627,6 +3627,15 @@ export const zPostFormHumanInputV2ByFormTokenPath = z.object({
  */
 export const zPostFormHumanInputV2ByFormTokenResponse = zWebAppHumanInputV2SubmitResponse
 
+export const zPostFormHumanInputV2ByFormTokenUploadTokenPath = z.object({
+  form_token: z.string(),
+})
+
+/**
+ * Upload grant issued
+ */
+export const zPostFormHumanInputV2ByFormTokenUploadTokenResponse = zHumanInputUploadTokenResponse
+
 export const zGetFormHumanInputByFormTokenPath = z.object({
   form_token: z.string(),
 })

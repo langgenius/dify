@@ -14,18 +14,19 @@ vi.mock('../base', () => ({
   ) => {
     const routePath = new URL(url).pathname.replace(/^\/api/, '')
     // The HITL upload contract: record the token header, multipart or JSON fields and progress hook.
-    if (routePath === '/human-input-forms/files') {
+    if (routePath === '/human-input-forms/files' || routePath === '/human-input/v2/files') {
       const contentType = options.request.headers.get('content-type') ?? ''
       const body = contentType.startsWith('multipart/form-data')
         ? Object.fromEntries((await options.request.formData()).entries())
         : await options.request.json()
       const result = await mockUpload({
+        routePath,
         authorization: options.request.headers.get('authorization'),
         body,
         onUploadProgress: options.onUploadProgress,
         timeout: options.timeout,
       })
-      return Response.json(result ?? {})
+      return Response.json(result ?? {}, { status: 201 })
     }
     const text = await options.request.text()
     const result = await mockPublicRequest(
@@ -54,6 +55,26 @@ describe('human input form upload services', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it.each(['1', '2'] as const)('routes a v%s projected form upload by the returned storage grant', async (version) => {
+    const { uploadHumanInputFormRemoteFileInfo } = await import('../share')
+    mockPublicRequest.mockResolvedValueOnce({
+      upload_token: 'hitl_v2_upload_signed',
+      expires_at: Math.floor(Date.now() / 1000) + 60,
+    })
+    mockUpload.mockResolvedValueOnce({ id: 'uploaded-file' })
+
+    await uploadHumanInputFormRemoteFileInfo(`projected-form-${version}`, 'https://example.com/file.txt', version)
+
+    expect(mockPublicRequest).toHaveBeenCalledWith(version === '2'
+      ? '/form/human-input/v2/projected-form-2/upload-token'
+      : '/form/human_input/projected-form-1/upload-token', 'POST')
+    expect(mockUpload).toHaveBeenCalledWith(expect.objectContaining({
+      routePath: '/human-input/v2/files',
+      authorization: 'bearer hitl_v2_upload_signed',
+      body: { url: 'https://example.com/file.txt' },
+    }))
   })
 
   it('should preserve the legacy underscore definition and submit endpoints', async () => {
@@ -115,6 +136,7 @@ describe('human input form upload services', () => {
       ['/form/human_input/local-form-token/upload-token', 'POST'],
     ])
     expect(mockUpload).toHaveBeenCalledExactlyOnceWith({
+      routePath: '/human-input-forms/files',
       authorization: 'bearer hitl-upload-token',
       body: { file: expect.objectContaining({ name: 'test.txt', size: 7 }) },
       onUploadProgress: expect.any(Function),
@@ -154,6 +176,7 @@ describe('human input form upload services', () => {
       ['/form/human_input/remote-form-token/upload-token', 'POST'],
     ])
     expect(mockUpload).toHaveBeenCalledExactlyOnceWith({
+      routePath: '/human-input-forms/files',
       authorization: 'bearer hitl-remote-token',
       body: { url: 'https://example.com/file.txt' },
       onUploadProgress: undefined,
