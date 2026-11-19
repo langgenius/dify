@@ -4,6 +4,7 @@ import pytest
 
 import core.tools.utils.message_transformer as mt
 from core.tools.entities.tool_entities import ToolInvokeMessage
+from core.tools.tool_engine import ToolEngine
 from models.tools import ToolFile
 
 
@@ -59,13 +60,14 @@ def _gen(messages):
     yield from messages
 
 
-def test_transform_tool_invoke_messages_mimetype_key_present_but_none():
+@pytest.mark.parametrize("mime_type", [None, ""])
+def test_transform_tool_invoke_messages_with_empty_mimetype(mime_type):
     # Arrange: a BLOB message whose meta contains a mime_type key set to None
     blob = b"hello"
     msg = ToolInvokeMessage(
         type=ToolInvokeMessage.MessageType.BLOB,
         message=ToolInvokeMessage.BlobMessage(blob=blob),
-        meta={"mime_type": None, "filename": "greeting"},
+        meta={"mime_type": mime_type, "filename": "greeting"},
     )
 
     # Act
@@ -90,7 +92,10 @@ def test_transform_tool_invoke_messages_mimetype_key_present_but_none():
     assert o.message.text.endswith(".bin")
     # meta is preserved (still contains mime_type: None)
     assert "mime_type" in (o.meta or {})
-    assert o.meta["mime_type"] is None
+    assert o.meta["mime_type"] == mime_type
+    (binary,) = ToolEngine._extract_tool_response_binary_and_text(out)
+    assert binary.mimetype == "application/octet-stream"
+    assert binary.url == o.message.text
     assert o.meta["tool_file_id"] == "fake-tool-file-id"
 
 
