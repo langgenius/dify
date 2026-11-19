@@ -5,6 +5,7 @@ import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
 import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow/types'
+import { WorkflowHumanInputForm } from '@/features/human-input/form/loaded-form-content'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { installFakeApi, route } from '@/test/fake-api'
@@ -63,6 +64,73 @@ beforeEach(() => {
   })
   onTestFinished(fake)
 })
+
+it.each(['1', '2'] as const)(
+  'uploads selected files through the v%s form grant in chatflow and workflow',
+  async (version) => {
+    window.history.replaceState({}, '', '/environment/chat/approval-app')
+    onTestFinished(() => window.history.replaceState({}, '', '/'))
+    const grant = 'hitl_v2_upload_signed-ui-grant'
+    const tokenPath = version === '2'
+      ? '/environment/approval-app/form/human-input/v2/:token/upload-token'
+      : '/environment/approval-app/form/human_input/:token/upload-token'
+    const filePath = '/human-input/v2/files'
+    fake.use({ routes: [
+      route('POST', 'public', tokenPath, () => ({
+        upload_token: grant,
+        expires_at: currentTimestamp + 3600,
+      })),
+      route('POST', 'public', filePath, ({ body }) => Response.json({
+        id: `uploaded-${uploadedFile(body).name}`,
+      }, { status: 201 })),
+    ] })
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    for (const [surface, Form] of [
+      ['chatflow', HumanInputForm],
+      ['workflow', WorkflowHumanInputForm],
+    ] as const) {
+      const token = `${surface}-upload-${version}`
+      const view = await renderWithQueries(
+        <Form
+          formData={formData({
+            form_token: token,
+            form_version: version,
+            form_content: '{{#$output.evidence#}}',
+            inputs: [
+              {
+                type: InputVarType.singleFile,
+                output_variable_name: 'evidence',
+                allowed_file_extensions: ['.png'],
+                allowed_file_types: [SupportUploadFileTypes.image],
+                allowed_file_upload_methods: [TransferMethod.local_file],
+              },
+            ],
+          })}
+          onSubmit={onSubmit}
+        />,
+      )
+      const picker = page.elementLocator(
+        document.querySelector<HTMLInputElement>('input[type="file"]')!,
+      )
+      await picker.upload(new File(['evidence'], 'review.png', { type: 'image/png' }))
+      const tokenRequest = fake.route('POST', 'public', tokenPath)
+      const fileRequest = fake.route('POST', 'public', filePath)
+      await expect.poll(() => fileRequest.mock.calls.length).toBe(surface === 'chatflow' ? 1 : 2)
+      await expect.element(page.getByRole('button', { name: 'Approve' })).toBeEnabled()
+      expect(tokenRequest.mock.lastCall?.[0].params).toEqual({ token })
+      expect(fileRequest.mock.lastCall?.[0].request.headers.get('authorization')).toBe(`bearer ${grant}`)
+      await page.getByRole('button', { name: 'Approve' }).click()
+      expect(onSubmit).toHaveBeenLastCalledWith(
+        token,
+        expect.objectContaining({
+          form_version: version,
+          inputs: { evidence: expect.objectContaining({ upload_file_id: 'uploaded-review.png' }) },
+        }),
+      )
+      await view.unmount()
+    }
+  },
+)
 
 it('submits the visible form values and keeps them available after a failed attempt', async () => {
   const firstAttempt = createDeferred<void>()
