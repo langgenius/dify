@@ -148,6 +148,10 @@ def test_settings_are_injected_and_url_is_normalized(service: DatasetApplication
     }
 
 
+def test_aerospike_retrieval_setting() -> None:
+    assert retrieval_methods("aerospike") == {"retrieval_method": ["semantic_search"]}
+
+
 @pytest.mark.parametrize("fulltext", [True, False])
 def test_tidb_retrieval_setting(fulltext: bool) -> None:
     result = retrieval_methods("tidb_vector", tidb_fulltext=fulltext)

@@ -20,6 +20,10 @@ services:
     ports:
       - "${EXPOSE_CHROMA_PORT:-8000}:8000"
 
+  aerospike:
+    ports:
+      - "${EXPOSE_AEROSPIKE_PORT:-3000}:3000"
+
   couchbase-server:
     ports:
       - "${EXPOSE_COUCHBASE_WEB_PORT_RANGE:-8091-8096}:8091-8096"

@@ -77,6 +77,7 @@ def test_gen_index_struct_dict(vector_factory_module):
 @pytest.mark.parametrize(
     ("vector_type", "module_path", "class_name"),
     [
+        ("AEROSPIKE", "dify_vdb_aerospike.factory", "AerospikeVectorFactory"),
         ("CHROMA", "dify_vdb_chroma.chroma_vector", "ChromaVectorFactory"),
         ("MILVUS", "dify_vdb_milvus.milvus_vector", "MilvusVectorFactory"),
         (

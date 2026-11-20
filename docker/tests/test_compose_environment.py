@@ -291,6 +291,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
     def test_bundled_vector_defaults_and_isolated_overrides(self):
         cases = {
             "weaviate": {"WEAVIATE_ENDPOINT": "http://weaviate:8080"},
+            "aerospike": {"AEROSPIKE_HOST": "aerospike"},
             "qdrant": {
                 "QDRANT_URL": "http://qdrant:6333",
                 "QDRANT_API_KEY": "difyai123456",

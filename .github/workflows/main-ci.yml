@@ -140,6 +140,7 @@ jobs:
               - 'api/conftest.py'
               - 'api/tests/pytest_dify.py'
               - 'api/providers/vdb/*/tests/**'
+              - 'api/providers/vdb/vdb-aerospike/**'
               - '.github/workflows/vdb-tests.yml'
               - 'docker/.env.example'
               - 'docker/envs/middleware.env.example'

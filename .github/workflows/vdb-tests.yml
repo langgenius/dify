@@ -65,3 +65,16 @@ jobs:
             api/providers/vdb/vdb-pgvector/tests/e2e_tests \
             api/providers/vdb/vdb-qdrant/tests/e2e_tests \
             api/providers/vdb/vdb-weaviate/tests/e2e_tests
+
+      - name: Test Aerospike Vector Store
+        env:
+          # Overrides must provide vector-capable Aerospike Server 8.2.1+.
+          AEROSPIKE_IMAGE: ${{ vars.AEROSPIKE_IMAGE }}
+          AEROSPIKE_TEST_DISPOSABLE: "1"
+          AEROSPIKE_TEST_HOST: 127.0.0.1
+        run: |
+          uv run --project api pytest \
+            --start-vdb \
+            --vdb-services aerospike \
+            --timeout "${PYTEST_TIMEOUT:-180}" \
+            api/providers/vdb/vdb-aerospike/tests/e2e_tests/test_aerospike_vector.py
