@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any
 
@@ -289,3 +290,39 @@ def test_do_http_request_handles_file_upload_and_invoke_paths(monkeypatch: pytes
     messages = list(tool.invoke(session=sqlite_session, user_id="u1", tool_parameters={}))
     assert len(messages) == 1
     assert messages[0].message.text == "plain"
+
+
+@pytest.mark.parametrize("content_type", ["application/json; charset=utf-8", "Application/JSON"])
+def test_do_http_request_serializes_json_body_when_content_type_has_parameters(
+    monkeypatch: pytest.MonkeyPatch, content_type: str
+) -> None:
+    openapi: dict[str, Any] = {
+        "parameters": [],
+        "requestBody": {
+            "content": {
+                content_type: {
+                    "schema": {
+                        "type": "object",
+                        "properties": {"name": {"type": "string"}, "count": {"type": "integer"}},
+                    }
+                }
+            }
+        },
+    }
+    tool = _build_tool(openapi=openapi)
+    captured: dict[str, Any] = {}
+
+    def _fake_post(url: str, **kwargs: object) -> httpx.Response:
+        captured["kwargs"] = kwargs
+        return httpx.Response(200, text="ok")
+
+    monkeypatch.setattr("core.tools.custom_tool.tool.ssrf_proxy.post", _fake_post)
+    tool.do_http_request(
+        "https://api.example.com/items",
+        "POST",
+        headers={},
+        parameters={"name": "widget", "count": "2"},
+    )
+
+    assert captured["kwargs"]["headers"]["Content-Type"] == content_type
+    assert json.loads(captured["kwargs"]["data"]) == {"name": "widget", "count": 2}
