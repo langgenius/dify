@@ -15,7 +15,9 @@ from pydantic import ValidationError
 from sqlalchemy import inspect
 from sqlalchemy.orm import Session, sessionmaker
 
+from controllers import mcp as mcp_controller
 import controllers.mcp.mcp as module
+from enums import DeploymentEdition
 from models.engine import db
 from models.enums import EndUserType
 from models.model import App, AppAnnotationSetting, AppMCPServer, AppModelConfig, EndUser, IconType
@@ -795,3 +797,84 @@ class TestMCPProtocolVersionNegotiationApi:
         result = response.get_json()["result"]
         assert "structuredContent" not in result
         assert result["content"][0]["text"] == "test answer"
+
+
+class TestForwardedMCPIdentity:
+    @pytest.fixture
+    def client(self, app, monkeypatch):
+        db.session.add_all([_app(module.AppMode.CHAT, with_model_config=True), _server(module.AppMCPServerStatus.ACTIVE)])
+        db.session.commit()
+        monkeypatch.setattr(module, "mcp_ns", mcp_controller.mcp_ns)
+        app.register_blueprint(mcp_controller.bp)
+        return app.test_client()
+
+    @pytest.fixture(autouse=True)
+    def enterprise_edition(self, config_overrides):
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+
+    @pytest.fixture
+    def headers(self):
+        return {module.FORWARDED_IDENTITY_HEADER: "id.token.jwt"}
+
+    @patch("extensions.ext_application_services.application_services")
+    def test_runs_as_verified_user(self, application_services, client, headers):
+        run_as: list[str] = []
+
+        def generate(**kwargs):
+            run_as.append(kwargs["user"].id)
+            return {"answer": "ok"}
+
+        application_services.return_value.app_generation.generate.side_effect = generate
+        with patch.object(module.EnterpriseService, "verify_mcp_identity_token", return_value="alice@example.com"):
+            for _ in range(2):
+                response = client.post("/mcp/server/server-1/mcp", json=_tools_call_payload(), headers=headers)
+                assert response.get_json()["result"]["content"][0]["text"] == "ok"
+
+        users = db.session.query(EndUser).all()
+        assert len(users) == 1
+        user = users[0]
+        assert run_as == [user.id, user.id]
+        assert (user.tenant_id, user.app_id, user.type) == (_TENANT_ID, _APP_ID, EndUserType.MCP)
+        assert user.session_id == user.name == "alice@example.com"
+
+    @patch("extensions.ext_application_services.application_services")
+    def test_rejected_identity_does_not_run_tool(self, application_services, client, headers):
+        payload = _tools_call_payload()
+        with patch.object(
+            module.EnterpriseService,
+            "verify_mcp_identity_token",
+            side_effect=module.MCPTokenError("user is not allowed to access this app"),
+        ):
+            response = client.post("/mcp/server/server-1/mcp", json=payload, headers=headers)
+
+        body = response.get_json()
+        assert body["id"] == payload["id"]
+        assert body["error"]["code"] == module.mcp_types.INVALID_REQUEST
+        assert "user is not allowed to access this app" in body["error"]["message"]
+        application_services.return_value.app_generation.generate.assert_not_called()
+        assert db.session.query(EndUser).all() == []
+
+    def test_only_tool_calls_verify_identity(self, client, headers):
+        with patch.object(module.EnterpriseService, "verify_mcp_identity_token") as verify:
+            for payload in (_initialize_payload(), _tools_list_payload()):
+                response = client.post("/mcp/server/server-1/mcp", json=payload, headers=headers)
+                assert "result" in response.get_json()
+        verify.assert_not_called()
+
+    @patch("extensions.ext_application_services.application_services")
+    def test_community_edition_ignores_forwarded_identity(self, application_services, client, headers, config_overrides):
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
+        run_as: list[str] = []
+
+        def generate(**kwargs):
+            run_as.append(kwargs["user"].session_id)
+            return {"answer": "ok"}
+
+        application_services.return_value.app_generation.generate.side_effect = generate
+        with patch.object(module.EnterpriseService, "verify_mcp_identity_token") as verify:
+            client.post("/mcp/server/server-1/mcp", json=_initialize_payload(), headers=headers)
+            response = client.post("/mcp/server/server-1/mcp", json=_tools_call_payload(), headers=headers)
+
+        assert response.get_json()["result"]["content"][0]["text"] == "ok"
+        verify.assert_not_called()
+        assert run_as == [_SERVER_ID]
