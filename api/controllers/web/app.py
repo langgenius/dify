@@ -29,6 +29,8 @@ from models.model import App, EndUser
 from services.app_definition_query_service import AppDefinitionNotPublishedError, AppDefinitionUnavailableError
 from services.web_passport_service import WebAppAuthType
 from services.webapp_access_query_service import (
+import utils.transport
+import utils.session
     WebAppAccessAppNotFoundError,
     WebAppAccessReferenceRequiredError,
     WebAppAccessUnavailableError,
