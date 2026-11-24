@@ -12,11 +12,11 @@ from uuid import uuid4
 import pytest
 from flask import Flask, Response
 from pydantic import ValidationError
-from sqlalchemy import inspect
+from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from controllers import mcp as mcp_controller
 import controllers.mcp.mcp as module
+from controllers import mcp as mcp_controller
 from enums import DeploymentEdition
 from models.engine import db
 from models.enums import EndUserType
@@ -802,7 +802,9 @@ class TestMCPProtocolVersionNegotiationApi:
 class TestForwardedMCPIdentity:
     @pytest.fixture
     def client(self, app, monkeypatch):
-        db.session.add_all([_app(module.AppMode.CHAT, with_model_config=True), _server(module.AppMCPServerStatus.ACTIVE)])
+        db.session.add_all(
+            [_app(module.AppMode.CHAT, with_model_config=True), _server(module.AppMCPServerStatus.ACTIVE)]
+        )
         db.session.commit()
         monkeypatch.setattr(module, "mcp_ns", mcp_controller.mcp_ns)
         app.register_blueprint(mcp_controller.bp)
@@ -825,12 +827,15 @@ class TestForwardedMCPIdentity:
             return {"answer": "ok"}
 
         application_services.return_value.app_generation.generate.side_effect = generate
-        with patch.object(module.EnterpriseService, "verify_mcp_identity_token", return_value="alice@example.com"):
+        with patch.object(
+            module.EnterpriseService, "verify_mcp_identity_token", return_value="alice@example.com"
+        ) as verify:
             for _ in range(2):
                 response = client.post("/mcp/server/server-1/mcp", json=_tools_call_payload(), headers=headers)
                 assert response.get_json()["result"]["content"][0]["text"] == "ok"
 
-        users = db.session.query(EndUser).all()
+        verify.assert_called_with("id.token.jwt", _APP_ID)
+        users = db.session.scalars(select(EndUser)).all()
         assert len(users) == 1
         user = users[0]
         assert run_as == [user.id, user.id]
@@ -843,16 +848,16 @@ class TestForwardedMCPIdentity:
         with patch.object(
             module.EnterpriseService,
             "verify_mcp_identity_token",
-            side_effect=module.MCPTokenError("user is not allowed to access this app"),
+            side_effect=module.MCPTokenError("forwarded identity token is invalid or expired"),
         ):
             response = client.post("/mcp/server/server-1/mcp", json=payload, headers=headers)
 
         body = response.get_json()
         assert body["id"] == payload["id"]
         assert body["error"]["code"] == module.mcp_types.INVALID_REQUEST
-        assert "user is not allowed to access this app" in body["error"]["message"]
+        assert "forwarded identity token is invalid or expired" in body["error"]["message"]
         application_services.return_value.app_generation.generate.assert_not_called()
-        assert db.session.query(EndUser).all() == []
+        assert db.session.scalars(select(EndUser)).all() == []
 
     def test_only_tool_calls_verify_identity(self, client, headers):
         with patch.object(module.EnterpriseService, "verify_mcp_identity_token") as verify:
@@ -862,7 +867,9 @@ class TestForwardedMCPIdentity:
         verify.assert_not_called()
 
     @patch("extensions.ext_application_services.application_services")
-    def test_community_edition_ignores_forwarded_identity(self, application_services, client, headers, config_overrides):
+    def test_community_edition_ignores_forwarded_identity(
+        self, application_services, client, headers, config_overrides
+    ):
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
         run_as: list[str] = []
 
