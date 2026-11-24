@@ -19,7 +19,6 @@ from core.db.session_factory import session_factory
 from core.mcp import types as mcp_types
 from core.mcp.types import negotiate_protocol_version
 from core.tools.mcp_tool.tool import FORWARDED_IDENTITY_HEADER
-from enums import DeploymentEdition
 from fields.base import ResponseModel
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from libs import helper
@@ -29,6 +28,7 @@ from services.app.mcp_server_service import AppMCPServerStatus
 from services.enterprise.base import MCPTokenError
 from services.enterprise.enterprise_service import EnterpriseService
 from services.errors.app import TriggerWorkflowServiceModeUnavailableError
+from services.feature_service import FeatureService
 
 _MCP_METHODS = frozenset(
     method
@@ -347,7 +347,7 @@ class MCPAppApi(Resource):
         forwarded_identity_token = request.headers.get(FORWARDED_IDENTITY_HEADER)
         if (
             forwarded_identity_token
-            and dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
+            and FeatureService.is_mcp_identity_forwarding_enabled()
             and isinstance(mcp_request.root, mcp_types.CallToolRequest)
         ):
             try:
