@@ -14,8 +14,7 @@ type SnippetDetailSectionProps = {
 
 export function SnippetDetailSection({ expand }: SnippetDetailSectionProps) {
   const pathname = usePathname()
-  const { isVisible: isEvaluationVisible, requiresUpgrade: evaluationRequiresUpgrade } =
-    useEvaluationAccess()
+  const { isVisible: isEvaluationVisible } = useEvaluationAccess()
   const section =
     isEvaluationVisible && pathname.endsWith('/evaluation') ? 'evaluation' : 'orchestrate'
   const snippetNavigation = useSnippetDetailStore(
@@ -35,7 +34,6 @@ export function SnippetDetailSection({ expand }: SnippetDetailSectionProps) {
         section={section}
         isPublished={snippetNavigation.snippet?.is_published}
         evaluationEnabled={isEvaluationVisible}
-        evaluationRequiresUpgrade={evaluationRequiresUpgrade}
       />
     )
 
@@ -53,7 +51,6 @@ export function SnippetDetailSection({ expand }: SnippetDetailSectionProps) {
       readonly={snippetNavigation.readonly}
       onFieldsChange={snippetNavigation.onFieldsChange}
       evaluationEnabled={isEvaluationVisible}
-      evaluationRequiresUpgrade={evaluationRequiresUpgrade}
     />
   )
 }

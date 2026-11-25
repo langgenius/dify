@@ -64,8 +64,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
     ],
   })
   const systemFeatures = featuresQuery.data
-  const { isVisible: isEvaluationVisible, requiresUpgrade: evaluationRequiresUpgrade } =
-    useEvaluationAccess()
+  const { isVisible: isEvaluationVisible } = useEvaluationAccess()
   const currentUserId = profileQuery.data?.profile.id
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const isRbacEnabled = systemFeatures?.rbac_enabled
@@ -103,10 +102,8 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
               href: `/app/${appId}/evaluation`,
               icon: 'i-ri-flask-line',
               selectedIcon: 'i-ri-flask-fill',
-              disabled: evaluationRequiresUpgrade || !appDetail.workflow,
-              disabledReason: evaluationRequiresUpgrade
-                ? t(($) => $['compliance.sandboxUpgradeTooltip'], { ns: 'common' })
-                : t(($) => $.unavailableUntilPublished, { ns: 'evaluation' }),
+              disabled: !appDetail.workflow,
+              disabledReason: t(($) => $.unavailableUntilPublished, { ns: 'evaluation' }),
             },
           ]
         : []),
@@ -179,7 +176,6 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
     isRbacEnabled,
     systemFeatures,
     isEvaluationVisible,
-    evaluationRequiresUpgrade,
   ])
 
   const failedQuery = [detailQuery, featuresQuery, profileQuery].find(

@@ -74,8 +74,7 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
     return !datasetRes.is_published
   }, [datasetRes])
 
-  const { isVisible: isEvaluationVisible, requiresUpgrade: evaluationRequiresUpgrade } =
-    useEvaluationAccess()
+  const { isVisible: isEvaluationVisible } = useEvaluationAccess()
   const navigation = useMemo(() => {
     if (!datasetId) return []
 
@@ -121,13 +120,7 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
           href: `/datasets/${datasetId}/evaluation`,
           icon: 'i-ri-flask-line',
           selectedIcon: 'i-ri-flask-fill',
-          disabled:
-            evaluationRequiresUpgrade ||
-            isButtonDisabledWithPipeline ||
-            !datasetACLCapabilities.canPipelineTest,
-          disabledReason: evaluationRequiresUpgrade
-            ? t(($) => $['compliance.sandboxUpgradeTooltip'], { ns: 'common' })
-            : undefined,
+          disabled: isButtonDisabledWithPipeline || !datasetACLCapabilities.canPipelineTest,
         })
       }
       baseNavigation.unshift({
@@ -154,7 +147,6 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
     datasetRes?.provider,
     datasetACLCapabilities,
     isEvaluationVisible,
-    evaluationRequiresUpgrade,
   ])
 
   if (!datasetRes) return null

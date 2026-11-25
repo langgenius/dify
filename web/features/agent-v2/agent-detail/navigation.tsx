@@ -174,12 +174,10 @@ export function AgentDetailTop({ expand = true, onToggle }: AgentDetailTopProps)
 
 export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
   const { t } = useTranslation(['agentV2'])
-  const { t: tCommon } = useTranslation(['common'])
   const pathname = usePathname()
   const agentId = getAgentIdFromPathname(pathname)
   const { agentQuery, ...capabilities } = useAgentPermissions(agentId)
-  const { isVisible: isEvaluationVisible, requiresUpgrade: evaluationRequiresUpgrade } =
-    useEvaluationAccess()
+  const { isVisible: isEvaluationVisible } = useEvaluationAccess()
 
   if (!agentId) return null
 
@@ -258,15 +256,7 @@ export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
             name={t(($) => $[item.labelKey])}
             href={item.href}
             pathname={pathname}
-            disabled={
-              (item.requiresPublishedAgent && agent?.access_ready !== true) ||
-              (item.labelKey === 'agentDetail.sections.evaluation' && evaluationRequiresUpgrade)
-            }
-            disabledReason={
-              item.labelKey === 'agentDetail.sections.evaluation' && evaluationRequiresUpgrade
-                ? tCommon(($) => $['compliance.sandboxUpgradeTooltip'])
-                : undefined
-            }
+            disabled={item.requiresPublishedAgent && agent?.access_ready !== true}
           />
         ))}
       </nav>
