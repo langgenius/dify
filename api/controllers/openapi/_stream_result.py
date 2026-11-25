@@ -5,6 +5,9 @@ A ``Kind.SSE`` handler returns its raw SSE frames, never a response. With the re
 job's state; with any other value, or none, the frames stream back. Handlers hand back frames because Flask's
 ``stream_with_context`` ties a response to the request thread, and a chat-type job's reader reads on a thread of its
 own.
+
+A handler uses its file inputs before it returns its frames: the request lets go of the file parts it loaded from
+transfers, and their slot, as soon as the handler has returned, before the first frame is read.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from pydantic import BaseModel, ValidationError
 
 from constants import HEADER_NAME_IDEMPOTENCY_KEY, HEADER_NAME_JOB_WAIT_SECONDS, HEADER_NAME_STREAM_RESULT
 from controllers.openapi._errors import refuse_invalid_request
+from controllers.openapi._transfer import let_go_of_transfer_inputs
 from controllers.openapi.auth.spec import AdmissionContext
 from services.run_job import JobStartFields
 
@@ -112,10 +116,10 @@ def answers_stream_or_job(op: str) -> Callable[[Callable[..., Any]], Callable[..
     """Wrap a stream operation's handler so it answers its stream, or its run as a job when asked.
 
     Precondition: the handler takes ``ctx`` (see ``check_stream_op``) and returns its run's SSE frames.
-    Postcondition: without ``X-Dify-Stream-Result: job``, the handler's frames as ``stream_response``. With it, the
-    job start fields are read from the headers first, so a bad value answers 422 and the handler never runs; then
-    ``jobs.start_job`` runs the handler as the launch of a job of op and its answer is returned. A handler whose path
-    takes ``RUN_PATH_PARAM`` follows the run it names.
+    Postcondition: without ``X-Dify-Stream-Result: job``, the handler's frames as ``stream_response``, after the
+    request let go of its transfer inputs. With it, the job start fields are read from the headers first, so a bad
+    value answers 422 and the handler never runs; then ``jobs.start_job`` runs the handler as the launch of a job of
+    op and its answer is returned. A handler whose path takes ``RUN_PATH_PARAM`` follows the run it names.
     """
 
     def decorator(view: Callable[..., Any]) -> Callable[..., Any]:
@@ -124,7 +128,9 @@ def answers_stream_or_job(op: str) -> Callable[[Callable[..., Any]], Callable[..
         @wraps(view)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             if request.headers.get(HEADER_NAME_STREAM_RESULT) != StreamResult.JOB:
-                return stream_response(view(*args, **kwargs))
+                frames = view(*args, **kwargs)
+                let_go_of_transfer_inputs()
+                return stream_response(frames)
             fields = job_start_fields()
             # `jobs` imports `_contract`, which imports this module.
             from controllers.openapi.jobs import start_job

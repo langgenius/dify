@@ -17,6 +17,7 @@ from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
 from controllers.openapi._errors import AppModeMismatch, JobCapacityReached, JobNotFound, require_uuid
 from controllers.openapi._files import end_read_transaction
 from controllers.openapi._models import Hint, JobState
+from controllers.openapi._transfer import let_go_of_transfer_inputs
 from controllers.openapi.app_run import JOB_GUARDS, reply_hint, takes_reply
 from controllers.openapi.auth.context import Context
 from controllers.openapi.human_input_form import (
@@ -184,8 +185,9 @@ def start_job(
     Postcondition: a job of op exists and the handler ran once, or the handler's error was raised and no job remains.
     A repeated idempotency key returns the first job and the handler does not run. 422 app_mode_mismatch, with nothing
     run, when the app's mode cannot run as a job; 429 JobCapacityReached with Retry-After at the background cap. The
-    read transaction is ended before the handler runs and again after it returned or was skipped, so reading and
-    waiting, up to fields.wait_seconds together, hold no database connection.
+    read transaction is ended before the handler runs. Once the handler returned or was skipped, the transaction is
+    ended again and the request lets go of its transfer inputs, so reading and waiting, up to fields.wait_seconds
+    together, hold no database connection and no transfer slot.
     """
     owner = job_owner(ctx)
     opening = JobOpening(
@@ -200,13 +202,14 @@ def start_job(
         ctx.run_plan = plan
         return handler()
 
+    def after_launch() -> None:
+        end_read_transaction(ctx.session)
+        let_go_of_transfer_inputs()
+
     end_read_transaction(ctx.session)
     try:
         view = application_services().run_jobs.start(
-            opening,
-            launch,
-            wait_seconds=fields.wait_seconds,
-            after_launch=lambda: end_read_transaction(ctx.session),
+            opening, launch, wait_seconds=fields.wait_seconds, after_launch=after_launch
         )
     except JobModeNotSupportedError as ex:
         raise AppModeMismatch() from ex
