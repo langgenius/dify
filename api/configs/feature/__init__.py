@@ -1468,6 +1468,11 @@ class OpenApiAgentConfig(BaseSettings):
         default=24 * 60 * 60,
     )
 
+    OPENAPI_MCP_RESULT_MAX_CHARS: PositiveInt = Field(
+        description="Characters of one MCP tool result. A longer result is cut there, with a note that says so.",
+        default=40_000,
+    )
+
 
 class SkillConfig(BaseSettings):
     ENABLE_SKILL: bool = Field(

@@ -97,6 +97,9 @@ class EndpointSpec:
     not `ExternalSsoPipeline`'s own gate, which 403s a token kind after
     authentication.
 
+    `mcp` is false for an operation the MCP tools must not offer: no token kind sees it there, while the
+    catalog and difyctl still list it.
+
     `context` selects the handler's `ctx` argument and admission Session lifetime.
     `"orm"` keeps the Session open for the handler; all other values commit and
     close it before the handler runs. `None` omits the `ctx` argument; admission
@@ -108,6 +111,7 @@ class EndpointSpec:
     edition: frozenset[DeploymentEdition] | None = None
     context: AdmissionContext | None = "orm"
     pat_policy: PersonalAccessTokenPolicy | None = None
+    mcp: bool = True
 
     def allows(self, edition: DeploymentEdition) -> bool:
         """Whether this deployment exposes the route at all. `edition is None`
