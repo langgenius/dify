@@ -569,3 +569,18 @@ def test_account_passport_environment_setting_overrides_edition(
     config = DifyConfig(_env_file=None)
     expected = edition == DeploymentEdition.CLOUD if value is None else value == "true"
     assert config.WEBAPP_ACCOUNT_PASSPORT_ENABLED is expected
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ({}, 10),
+        ({"SERVER_WORKER_CONNECTIONS": 40}, 40),
+        ({"SERVER_WORKER_CONNECTIONS": 40, "RUN_JOB_MAX_BACKGROUND_RUNS": 3}, 3),
+    ],
+    ids=["both unset", "unset follows the worker connections", "set wins"],
+)
+def test_the_background_run_cap_follows_the_worker_connections_unless_it_is_set(
+    values: dict[str, int], expected: int
+) -> None:
+    assert _make_config(**values).run_job_max_background_runs == expected

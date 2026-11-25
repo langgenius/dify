@@ -92,6 +92,13 @@ class DifyConfig(
     # for better readability and maintainability.
     # Thanks for your concentration and consideration.
 
+    @property
+    def run_job_max_background_runs(self) -> int:
+        """Postcondition: RUN_JOB_MAX_BACKGROUND_RUNS when set; SERVER_WORKER_CONNECTIONS, one to one, otherwise."""
+        if self.RUN_JOB_MAX_BACKGROUND_RUNS is not None:
+            return self.RUN_JOB_MAX_BACKGROUND_RUNS
+        return self.SERVER_WORKER_CONNECTIONS
+
     @model_validator(mode="after")
     def resolve_edition_defaults(self) -> Self:
         """Fill omitted settings after validation; explicit overrides survive revalidation."""

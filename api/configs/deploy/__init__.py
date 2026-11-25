@@ -1,7 +1,7 @@
 from enum import StrEnum
 from typing import Final, NamedTuple
 
-from pydantic import Field
+from pydantic import Field, PositiveInt
 from pydantic_settings import BaseSettings
 
 from enums import DeploymentEdition
@@ -66,6 +66,12 @@ class DeploymentConfig(BaseSettings):
     INIT_PASSWORD: str = Field(
         description="Password required before initializing a self-hosted deployment",
         default="",
+    )
+
+    # api/docker/entrypoint.sh passes the same default to gunicorn's --worker-connections.
+    SERVER_WORKER_CONNECTIONS: PositiveInt = Field(
+        description="Connections one API worker process serves at the same time.",
+        default=10,
     )
 
     DEPLOY_ENV: str = Field(

@@ -157,6 +157,14 @@ LOG_DATEFORMAT=${LOG_DATEFORMAT-%Y-%m-%d %H:%M:%S}
 # SINGLE_CHUNK_ATTACHMENT_LIMIT=10
 
 # ------------------------------
+# Agents on /openapi/v1: run jobs
+# ------------------------------
+# Chat, agent-chat and completion runs one API process reads in the background; unset means SERVER_WORKER_CONNECTIONS.
+# RUN_JOB_MAX_BACKGROUND_RUNS=10
+# How long a job's state is kept after its last change.
+# RUN_JOB_TTL_SECONDS=86400
+
+# ------------------------------
 # File malware scanning
 # ------------------------------
 # Expose file malware scanning. Each knowledge base still turns it on in its own settings.

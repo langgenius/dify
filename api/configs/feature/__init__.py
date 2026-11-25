@@ -1458,6 +1458,23 @@ class DataSetConfig(BaseSettings):
     )
 
 
+class OpenApiAgentConfig(BaseSettings):
+    """Settings for agents that work through /openapi/v1: run jobs."""
+
+    RUN_JOB_MAX_BACKGROUND_RUNS: PositiveInt | None = Field(
+        description="Max chat, agent-chat and completion runs that one API process reads in the background for run "
+        "jobs; workflow and chatflow jobs hold nothing after their start call and do not count. Unset means "
+        "SERVER_WORKER_CONNECTIONS.",
+        default=None,
+    )
+
+    RUN_JOB_TTL_SECONDS: PositiveInt = Field(
+        description="How long a run job's state is kept after its last change, in seconds. Waiting on or stopping a "
+        "job after that answers job_not_found.",
+        default=24 * 60 * 60,
+    )
+
+
 class SkillConfig(BaseSettings):
     ENABLE_SKILL: bool = Field(
         description="Enable or disable Skill feature entry points",
@@ -1917,6 +1934,7 @@ class FeatureConfig(
     ModelLoadBalanceConfig,
     ModerationConfig,
     MultiModalTransferConfig,
+    OpenApiAgentConfig,
     OpsTraceConfig,
     PositionConfig,
     RagEtlConfig,
