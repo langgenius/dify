@@ -1,14 +1,13 @@
 """The generic MCP tools over the op catalog: which ops a caller can use, found and described.
 
 A caller's token decides which catalog ops it can call. The filter hides, per entry,
-what an agent could not use anyway (files, internal or deprecated ops) and,
+what an agent could not use anyway (internal or deprecated ops) and,
 when the token kind is known, what the op itself would refuse that kind. The refusal
 stays the op's: an unknown token or none sees every entry that passes the first rules.
 """
 
 from __future__ import annotations
 
-import copy
 import json
 import re
 from collections.abc import Callable, Mapping
@@ -22,7 +21,6 @@ from constants.oauth_bearer import TokenType
 from controllers.mcp.mcp import STRUCTURED_OUTPUT_MIN_VERSION
 from controllers.openapi._catalog import Bind, CatalogOp, RegisteredOp, op_registry
 from controllers.openapi._mcp_call import (
-    FileInputUnsupported,
     OpCall,
     OpResult,
     RouteMismatch,
@@ -31,6 +29,7 @@ from controllers.openapi._mcp_call import (
     UnsafePathValue,
     call_op,
 )
+from controllers.openapi._upload import is_binary_leaf, is_part_mapping
 from controllers.openapi.auth.spec import Effect, Kind
 from core.mcp import types as mcp_types
 from services.run_job import JobStartFields
@@ -57,6 +56,19 @@ _EXAMPLES_KEY: Final = "examples"
 _PROPERTIES_KEY: Final = "properties"
 _REQUIRED_KEY: Final = "required"
 _PLACEHOLDER: Final = "<{name}>"
+UPLOAD_ID_SCHEMA: Final = {
+    "type": "string",
+    "description": "An upload id from prepare.upload, or the id of a file result",
+}
+FOLDER_UPLOAD_ID_SCHEMA: Final = {
+    "type": "string",
+    "description": (
+        'The id of a folder upload (prepare.upload with "folder": true); '
+        "the server unpacks it and its paths become the keys"
+    ),
+}
+UPLOAD_ID_EXAMPLE: Final = "<upload id>"
+_MAPPING_SHAPE_KEYS: Final = ("type", "additionalProperties")
 # A word is a run of letters or digits; everything else separates words.
 _WORD: Final = re.compile(r"[^\W_]+")
 _PLURAL_IES: Final = "ies"
@@ -120,23 +132,11 @@ class McpCaller:
 type _HiddenWhen = Callable[[RegisteredOp, TokenType | None], bool]
 
 
-def _hides_files(registered: RegisteredOp, token_type: TokenType | None) -> bool:
-    """Hides ops whose response is a file: a tool call returns one JSON-text result. A stream op answers its job's
-    state instead, as the in-process call asks for one."""
-    return registered.entry["kind"] == Kind.FILE.value
-
-
 def _hides_flagged_ops(registered: RegisteredOp, token_type: TokenType | None) -> bool:
     """Hides internal and deprecated ops: they are not part of the surface agents should use."""
     if registered.entry["internal"]:
         return True
     return registered.entry["deprecated"]
-
-
-def _hides_required_file_input(registered: RegisteredOp, token_type: TokenType | None) -> bool:
-    """Hides ops that cannot run without a file upload: a tool call carries JSON only."""
-    required = set(registered.entry["input"]["required"])
-    return bool(required & _file_names(registered.entry))
 
 
 def _hides_refused_kinds(registered: RegisteredOp, token_type: TokenType | None) -> bool:
@@ -147,15 +147,13 @@ def _hides_refused_kinds(registered: RegisteredOp, token_type: TokenType | None)
 
 
 _RULES: Final[tuple[_HiddenWhen, ...]] = (
-    _hides_files,
     _hides_flagged_ops,
-    _hides_required_file_input,
     _hides_refused_kinds,
 )
 
 
 def _file_names(entry: CatalogOp) -> set[str]:
-    """Postcondition: the input names the entry binds as file uploads."""
+    """Postcondition: the input names the entry binds as files."""
     return {name for name, bind in entry["bind"].items() if bind == Bind.FILE}
 
 
@@ -250,29 +248,26 @@ def find_ops(query: str, *, token: str | None, offset: int = 0) -> dict[str, Any
 
 
 def describe_op(op: str, *, token: str | None) -> dict[str, Any]:
-    """One op's input schema and examples, without its file-bound fields.
+    """One op's input schema and examples, its file fields shown as upload ids.
 
     Precondition: inside a Flask request. Postcondition: returns
-    ``{"op", "summary", "effect", "tool", "input", "examples"}``; raises ``UnknownOp``
-    when the op is missing or hidden from this token. The input also holds the fields the op's kind adds
-    (``_KIND_INPUTS``), and every example names every required input (``_with_placeholders``). The shared
-    registry entry is not changed.
+    ``{"op", "summary", "effect", "tool", "input", "examples"}``; raises ``UnknownOp`` when the op is missing or
+    hidden from this token. The input also holds the fields the op's kind adds (``_KIND_INPUTS``), and every
+    example names every required input (``_with_placeholders``). The shared registry entry is not changed.
     """
     entry = callable_ops(token).get(op)
     if entry is None:
         raise UnknownOp(op)
-    schema = copy.deepcopy(entry["input"])
-    for name in _file_names(entry):
-        schema[_PROPERTIES_KEY].pop(name, None)
-    schema[_REQUIRED_KEY] = [name for name in schema[_REQUIRED_KEY] if name in schema[_PROPERTIES_KEY]]
-    schema[_PROPERTIES_KEY].update(_KIND_INPUTS.get(entry["kind"], {}))
+    viewed, examples = _input_as_upload_ids(entry, _file_names(entry))
+    required: list[str] = viewed[_REQUIRED_KEY]
+    schema = {**viewed, _PROPERTIES_KEY: {**viewed[_PROPERTIES_KEY], **_KIND_INPUTS.get(entry["kind"], {})}}
     return {
         _OP_KEY: op,
         "summary": entry["summary"],
         "effect": entry["effect"],
         _TOOL_KEY: _tool_for(entry),
         _INPUT_KEY: schema,
-        _EXAMPLES_KEY: _with_placeholders(entry[_EXAMPLES_KEY], schema[_REQUIRED_KEY]),
+        _EXAMPLES_KEY: _with_placeholders(examples, required),
     }
 
 
@@ -280,6 +275,50 @@ def describe_op(op: str, *, token: str | None) -> dict[str, Any]:
 _KIND_INPUTS: Final[Mapping[str, Mapping[str, Any]]] = {
     Kind.SSE.value: JobStartFields.model_json_schema()[_PROPERTIES_KEY],
 }
+
+
+def _input_as_upload_ids(entry: CatalogOp, files: set[str]) -> tuple[Any, list[dict[str, Any]]]:
+    """Postcondition: every file part in the schema is ``UPLOAD_ID_SCHEMA`` and every string inside an example's
+    file field is ``UPLOAD_ID_EXAMPLE``, the shapes a JSON body carries."""
+    examples = [{**example, _INPUT_KEY: _example_input(example[_INPUT_KEY], files)} for example in entry["examples"]]
+    return _with_upload_ids(entry["input"]), examples
+
+
+def _with_upload_ids(node: Any) -> Any:
+    """Postcondition: a copy of the schema ``node`` with every file part replaced by ``UPLOAD_ID_SCHEMA``, and
+    every mapping of file parts also taking one folder upload id, as the parse layer accepts."""
+    if isinstance(node, list):
+        return [_with_upload_ids(item) for item in node]
+    if not isinstance(node, Mapping):
+        return node
+    if is_binary_leaf(node):
+        return dict(UPLOAD_ID_SCHEMA)
+    rewritten = {key: _with_upload_ids(value) for key, value in node.items()}
+    if is_part_mapping(node):
+        return _or_folder_upload_id(rewritten)
+    return rewritten
+
+
+def _or_folder_upload_id(mapping: dict[str, Any]) -> dict[str, Any]:
+    """Postcondition: ``mapping`` or one folder upload id; the field's title and description stay outside."""
+    shape = {key: mapping.pop(key) for key in _MAPPING_SHAPE_KEYS}
+    return {**mapping, "anyOf": [dict(FOLDER_UPLOAD_ID_SCHEMA), shape]}
+
+
+def _example_input(input: Mapping[str, Any], files: set[str]) -> dict[str, Any]:
+    """Postcondition: the example input with every string inside a file field replaced by ``UPLOAD_ID_EXAMPLE``,
+    as the parse layer reads every string there as an id; other fields as they are."""
+    return {name: _upload_id_leaves(value) if name in files else value for name, value in input.items()}
+
+
+def _upload_id_leaves(value: Any) -> Any:
+    if isinstance(value, str):
+        return UPLOAD_ID_EXAMPLE
+    if isinstance(value, list):
+        return [_upload_id_leaves(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _upload_id_leaves(item) for key, item in value.items()}
+    return value
 
 
 def _with_placeholders(examples: list[dict[str, Any]], required: list[str]) -> list[dict[str, Any]]:
@@ -308,7 +347,7 @@ MCP_INSTRUCTIONS: Final = """This server runs operations of a Dify server. Four 
 4. Call an operation with the tool that dify_find names for it. dify_destructive operations cannot be undone: confirm with the human first.
 5. To run or test an app, call the operation dify_find shows for it, then call wait.job with the returned job id until the status is final. One call waits at most 10 seconds. To stop a job, call stop.job. A status of "paused" means the run needs human input: follow the hints, or tell the human what the note says. Repeating an idempotency_key returns the same job, also when it failed (for example as interrupted or not confirmed): to run again, use a new key.
 6. Every result may carry "hints": ready-made next calls. Prefer them over building a call yourself.
-7. A file variable of an app takes a file mapping with a URL in "inputs": {"transfer_method": "remote_url", "url": "https://...", "type": "document"}.
+7. Files travel beside a call, never inside it. To send a local file: call prepare.upload, run the returned upload command for your shell before upload_before, then put the returned id in the operation's file field. To send a folder: call prepare.upload with "folder": true; its command zips the folder's contents and sends the zip, and the server unpacks it. For a file variable of an app, the field is "files": {"<variable name>": "<id>"} on the run or test operation. An operation that returns a file answers {"file": {"id", "download_url", ...}}: pass that id to another operation's file field, or save the file at once with curl -fsSL -o <name> "<download_url>". The link stops working at download_before and the id at expires_at: keep the id, not the link. When an id is refused, the answer says why; usually, prepare and send again. A file variable also takes a URL in "inputs": {"transfer_method": "remote_url", "url": "https://...", "type": "document"}.
 8. An operation that dify_find does not list is not available to this login.
 9. A busy server answers 429 with the seconds to wait in a "Retry after" line: wait that long, then call again."""  # noqa: E501
 
@@ -497,9 +536,6 @@ _REFUSAL_MESSAGES: Final[Mapping[type[Exception], Callable[[Exception], str]]] =
     UnsafePathValue: lambda exc: f"Nothing ran: the input is not usable ({exc}).",
     UnsafeHeaderValue: lambda exc: f"Nothing ran: the input is not usable ({exc}).",
     RouteMismatch: lambda exc: "Nothing ran: the input does not address this operation.",
-    FileInputUnsupported: lambda exc: (
-        "Nothing ran: this operation takes a file upload, which a tool call cannot carry."
-    ),
 }
 
 
