@@ -163,6 +163,8 @@ LOG_DATEFORMAT=${LOG_DATEFORMAT-%Y-%m-%d %H:%M:%S}
 # RUN_JOB_MAX_BACKGROUND_RUNS=10
 # How long a job's state is kept after its last change.
 # RUN_JOB_TTL_SECONDS=86400
+# Characters of one MCP tool result.
+# OPENAPI_MCP_RESULT_MAX_CHARS=40000
 
 # ------------------------------
 # File malware scanning
