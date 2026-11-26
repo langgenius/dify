@@ -119,6 +119,7 @@ export class DifyWorld extends World {
     renamedName?: string
     invitedEmail?: string
   } = {}
+  workspaceInvitation: { email: string; path: string } | undefined
 
   constructor(options: IWorldOptions) {
     super(options)
@@ -128,6 +129,7 @@ export class DifyWorld extends World {
   resetScenarioState() {
     this.workspace = {}
     this.appPackage = undefined
+    this.workspaceInvitation = undefined
     this.workflowPreview = undefined
     this.consoleErrors = []
     this.pageErrors = []
