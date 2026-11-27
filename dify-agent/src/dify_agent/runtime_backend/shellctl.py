@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 import logging
 import ssl
@@ -20,7 +20,8 @@ from dify_agent.agent_stub.tunnel.types import (
     TunnelDialConfig,
     derive_tunnel_ws_base_url,
 )
-from dify_agent.runtime_backend.protocols import RuntimeLayout
+from dify_agent.runtime_backend.errors import PortEntrypointUnsupportedError
+from dify_agent.runtime_backend.protocols import PortEntrypoint, RuntimeLayout
 
 _CONTROL_COMMAND_OUTPUT_LIMIT = 256 * 1024
 logger = logging.getLogger(__name__)
@@ -40,6 +41,7 @@ class ShellctlRuntimeLease:
     commands: ShellCommandProtocol
     owned_transport: AsyncCloseable | None = None
     tunnel_dial_config: TunnelDialConfig | None = None
+    port_entrypoint_factory: Callable[[int], PortEntrypoint] | None = None
     _closed: bool = field(default=False, init=False)
 
     @property
@@ -47,6 +49,11 @@ class ShellctlRuntimeLease:
         if self.tunnel_dial_config is None:
             return None
         return AgentStubTunnelTarget(client=self.client, dial_config=self.tunnel_dial_config)
+
+    def port_entrypoint(self, port: int) -> PortEntrypoint:
+        if self.port_entrypoint_factory is None:
+            raise PortEntrypointUnsupportedError("This RuntimeLease cannot expose sandbox ports.")
+        return self.port_entrypoint_factory(port)
 
     async def close(self) -> None:
         if self._closed:
@@ -104,6 +111,7 @@ def create_shellctl_lease(
     tunnel_headers: Mapping[str, str] | None = None,
     tunnel_ssl_context: ssl.SSLContext | None = None,
     tunnel_use_env_proxy: bool = True,
+    port_entrypoint_factory: Callable[[int], PortEntrypoint] | None = None,
 ) -> ShellctlRuntimeLease:
     """Create adapters around one new shellctl client without owning control-plane lifecycle."""
     factory = client_factory or create_default_shellctl_client_factory(entrypoint=entrypoint, token=token)
@@ -127,6 +135,7 @@ def create_shellctl_lease(
         ),
         owned_transport=owned_transport,
         tunnel_dial_config=tunnel_dial_config,
+        port_entrypoint_factory=port_entrypoint_factory,
     )
 
 
@@ -142,6 +151,7 @@ async def create_owned_shellctl_lease(
     tunnel_headers: Mapping[str, str] | None = None,
     tunnel_ssl_context: ssl.SSLContext | None = None,
     tunnel_use_env_proxy: bool = True,
+    port_entrypoint_factory: Callable[[int], PortEntrypoint] | None = None,
 ) -> ShellctlRuntimeLease:
     """Create a lease that owns an injected transport, closing it if construction fails."""
     try:
@@ -156,6 +166,7 @@ async def create_owned_shellctl_lease(
             tunnel_headers=tunnel_headers,
             tunnel_ssl_context=tunnel_ssl_context,
             tunnel_use_env_proxy=tunnel_use_env_proxy,
+            port_entrypoint_factory=port_entrypoint_factory,
         )
     except BaseException:
         try:

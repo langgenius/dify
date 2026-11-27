@@ -7,11 +7,25 @@ only invocation-local object and must never be serialized or persisted.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from dify_agent.adapters.shell.protocols import ShellCommandProtocol
 from dify_agent.agent_stub.tunnel.types import AgentStubTunnelTarget
+
+
+@dataclass(frozen=True, slots=True)
+class PortEntrypoint:
+    """Invocation-local reachability of one sandbox port from the agent process.
+
+    ``base_url`` is scheme-qualified (``http://host:port`` or
+    ``https://host:port``); ``headers`` carries the per-lease credentials a
+    gateway-style backend requires for port traffic (for example E2B's
+    traffic access token).
+    """
+
+    base_url: str
+    headers: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +55,15 @@ class RuntimeLease(Protocol):
     @property
     def agent_stub_tunnel_target(self) -> AgentStubTunnelTarget | None:
         return None
+
+    def port_entrypoint(self, port: int) -> PortEntrypoint:
+        """Return how the agent process reaches one port listening in the runtime.
+
+        Implementations without port exposure (no host mapping or tunneling)
+        must raise ``PortEntrypointUnsupportedError`` rather than guess a
+        reachable address.
+        """
+        ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,6 +192,7 @@ __all__ = [
     "ExecutionBindingDestroySpec",
     "HomeSnapshotBackend",
     "HomeSnapshotCreateSpec",
+    "PortEntrypoint",
     "RuntimeBackendProfile",
     "RuntimeLayout",
     "RuntimeLease",
