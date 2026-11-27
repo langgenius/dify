@@ -127,6 +127,7 @@ class OpenApiErrorCode(StrEnum):
     TEST_CREDENTIALS_NOT_READY = "test_credentials_not_ready"
     END_USER_AUTH_IN_TRIGGER_WORKFLOW = "end_user_auth_in_trigger_workflow"
     END_USER_AUTH_IN_WORKFLOW_TOOL = "end_user_auth_in_workflow_tool"
+    PRIVATE_APP_ACCESS_DENIED = "private_app_access_denied"
     SKILLS_DISABLED = "skills_disabled"
     SKILL_NOT_FOUND = "skill_not_found"
     SKILL_VERSION_NOT_FOUND = "skill_version_not_found"
@@ -615,6 +616,15 @@ class EndUserAuthInWorkflowTool(OpenApiError):  # noqa: N818
     error_code = OpenApiErrorCode.END_USER_AUTH_IN_WORKFLOW_TOOL
     description = "EndUser tool credentials cannot be published while this app is registered as a workflow tool."
     hint = "Switch those tool nodes to workspace credentials, or stop exposing this app as a workflow tool."
+
+
+class PrivateAppAccessDenied(OpenApiError):  # noqa: N818
+    """The hint names the operations that change web access; it carries no hints entry, as choosing one would tell
+    a refused caller the app's mode."""
+
+    code = 403
+    error_code = OpenApiErrorCode.PRIVATE_APP_ACCESS_DENIED
+    description = "This app's web access is private, and this login is not on its list."
 
 
 class SkillsDisabled(OpenApiError):  # noqa: N818
