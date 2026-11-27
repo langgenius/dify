@@ -3168,6 +3168,21 @@ class TestAuthMatrixCases:
             "webapp_access.set",
             "webapp_access.describe.agent",
             "webapp_access.set.agent",
+            "workspaces.describe",
+            "skills.list",
+            "skills.describe",
+            "skills.versions",
+            "skills.export",
+            "skills.publish",
+            "skills.import",
+            "knowledge_bases.list",
+            "knowledge_fs.ls",
+            "knowledge_fs.tree",
+            "knowledge_fs.grep",
+            "knowledge_fs.find",
+            "knowledge_fs.diff",
+            "knowledge_fs.cat",
+            "knowledge_fs.stat",
         }
 
     @staticmethod
