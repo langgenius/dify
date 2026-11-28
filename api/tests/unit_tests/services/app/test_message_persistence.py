@@ -119,7 +119,7 @@ def initialize(
 ) -> tuple[MessageIdentity, EasyUIBasedGenerateTaskPipeline]:
     config = _make_app_config(mode)
     model = _make_model_conf()
-    payload = {
+    payload: dict[str, object] = {
         "task_id": "task",
         "app_config": config,
         "model_conf": model,
