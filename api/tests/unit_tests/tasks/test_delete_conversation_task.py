@@ -13,8 +13,8 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.workflow.human_input_adapter import DeliveryMethodType
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
+from core.app.entities.app_invoke_entities import InvokeFrom
+from enums.human_input import DeliveryMethodType, HumanInputFormKind, HumanInputFormStatus, RecipientType
 from graphon.file import FileTransferMethod, FileType
 from models import (
     AgentDebugConversation,
@@ -46,10 +46,9 @@ from models.enums import (
     CreatorUserRole,
     FeedbackFromSource,
     FeedbackRating,
-    InvokeFrom,
     MessageChainType,
 )
-from models.human_input import HumanInputDelivery, HumanInputFormRecipient, RecipientType
+from models.human_input import HumanInputDelivery, HumanInputFormRecipient
 from models.tools import ToolConversationVariables, ToolFile
 from services.agent.workspace_service import AgentWorkspaceService
 from tasks.collect_agent_resources_task import collect_agent_resources
