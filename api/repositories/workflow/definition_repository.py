@@ -25,7 +25,7 @@ from models import Account, App
 from models.dataset import AppDatasetJoin, Pipeline
 from models.snippet import CustomizedSnippet
 from models.tools import WorkflowToolProvider
-from models.workflow import Workflow, WorkflowKind, WorkflowType
+from models.workflow import Workflow, WorkflowKind, WorkflowType, resolve_workflow_kind
 from repositories.agent.workflow_binding_repository import WorkflowAgentBindingRepository, workflow_binding_scope
 from repositories.trigger.workflow_repository import WorkflowTriggerRepository
 from repositories.workflow.version_repository import allocate_version_number
@@ -547,6 +547,33 @@ class WorkflowDefinitionStore:
         return workflow
 
     @staticmethod
+    def resolve_publish_workflow_kind(
+        *,
+        session: Session,
+        app_model: App,
+        requested_kind: WorkflowKind | None,
+    ) -> WorkflowKind:
+        """Keep evaluator apps as evaluators across ordinary draft publishes."""
+        if requested_kind is not None:
+            return requested_kind
+        if not app_model.workflow_id:
+            return WorkflowKind.STANDARD
+
+        active_kind = session.scalar(
+            select(Workflow.kind).where(
+                Workflow.tenant_id == app_model.tenant_id,
+                Workflow.app_id == app_model.id,
+                Workflow.id == app_model.workflow_id,
+                Workflow.version != Workflow.VERSION_DRAFT,
+            )
+        )
+        return (
+            WorkflowKind.EVALUATION
+            if resolve_workflow_kind(active_kind) == WorkflowKind.EVALUATION
+            else WorkflowKind.STANDARD
+        )
+
+    @staticmethod
     def publish_workflow(
         *,
         session: Session,
@@ -565,12 +592,9 @@ class WorkflowDefinitionStore:
         if draft_workflow is None:
             raise ValueError("No valid workflow found.")
 
-        from services.workflow_service import WorkflowService
-
-        kind = WorkflowService._resolve_publish_workflow_kind(session=session, app_model=app_model, requested_kind=None)
-        if kind == WorkflowKind.EVALUATION:
-            WorkflowService._require_evaluation_paid_plan(app_model.tenant_id)
-            WorkflowService._validate_evaluation_workflow_nodes(draft_workflow)
+        kind = WorkflowDefinitionStore.resolve_publish_workflow_kind(
+            session=session, app_model=app_model, requested_kind=None
+        )
 
         # create new workflow
         workflow = Workflow.new(
@@ -875,7 +899,7 @@ class WorkflowDefinitionRepository:
 
     @contextmanager
     def publication(
-        self, context: RequestContext, app_id: str, draft: WorkflowSnapshot
+        self, context: RequestContext, app_id: str, draft: WorkflowSnapshot, expected_kind: WorkflowKind
     ) -> Generator[WorkflowPublicationTransaction[WorkflowAgentBindingRepository]]:
         from repositories.app.console_repository import console_app_actor
 
@@ -885,7 +909,10 @@ class WorkflowDefinitionRepository:
         with self._sessions.begin() as session:
             app = WorkflowDefinitionStore.lock_app(session, context, app_id)
             current = WorkflowDefinitionStore.get_draft_workflow(app, session=session, for_update=True)
-            if current is None or workflow_snapshot(current) != draft:
+            kind = WorkflowDefinitionStore.resolve_publish_workflow_kind(
+                session=session, app_model=app, requested_kind=None
+            )
+            if current is None or workflow_snapshot(current) != draft or kind != expected_kind:
                 raise WorkflowHashNotEqualError()
             yield _PublicationTransaction(
                 session,

@@ -1,1 +1,1 @@
-"""Agent persistence adapters."""
+"""Agent persistence adapters and session-scoped queries."""

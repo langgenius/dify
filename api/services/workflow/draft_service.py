@@ -1,10 +1,12 @@
 """One draft-write use case for the editor and atomic DSL imports."""
 
 from collections.abc import Callable
+from contextlib import nullcontext
 from contextlib import AbstractContextManager
 from typing import Protocol
 
 from machinery.context import RequestContext
+from services.workflow.draft_creation_lock import lock_draft_creation
 from services.workflow.contracts import (
     DraftBindingTransaction,
     DraftImportResult,
@@ -75,12 +77,24 @@ class WorkflowDraftService[BindingStore]:
         if owner.kind == "snippet" and materialize is None:
             validate_snippet_graph_forbidden_nodes(command.graph)
         prepared = self._lifecycle.prepare_sync(context, owner, command, environment)
-        with self._definitions.draft_sync(context, owner, command, prepared) as transaction:
+        initializing = (
+            owner.kind == "app" and prepared.source is None and command.check_hash
+            and command.unique_hash is None and materialize is None
+        )
+        with (
+            lock_draft_creation(tenant_id=context.active_workspace_id, app_id=owner.id)
+            if initializing else nullcontext(),
+            self._definitions.draft_sync(context, owner, command, prepared) as transaction,
+        ):
             agents = self._agent_services(repository=transaction.bindings)
             if owner.kind == "pipeline":
                 retired: set[str] = set()
             elif materialize is None:
-                retired = agents.synchronize_draft(draft_workflow=transaction.workflow, account_id=context.account_id)
+                retired, graph = agents.synchronize_draft(
+                    draft_workflow=transaction.workflow, account_id=context.account_id
+                )
+                transaction.replace_graph(graph)
+                agents.validate_agent_nodes_for_draft_sync(draft_workflow=transaction.workflow)
             else:
                 imported = materialize(transaction.workflow)
                 if owner.kind == "snippet":

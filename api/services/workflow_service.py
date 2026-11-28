@@ -1,11 +1,14 @@
 import time
 import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
+from datetime import datetime
 from typing import Any, Protocol, cast
 
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from constants.trigger import is_trigger_node_type
 from core.app.file_access import DatabaseFileAccessController
 from core.entities import PluginCredentialType
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly, create_plugin_provider_manager
@@ -27,6 +30,7 @@ from core.workflow.system_variables import (
 from core.workflow.variable_pool_initializer import add_node_inputs_to_pool, add_variables_to_pool
 from enterprise.telemetry.draft_trace import enqueue_draft_node_execution_trace
 from enums import CloudPlan, DeploymentEdition
+from events.app_event import app_published_workflow_was_updated
 from extensions.ext_database import db
 from factories.file_factory import build_from_mapping, build_from_mappings
 from graphon.engine_events import NodeEvent, NodeRunFailedEvent, NodeRunStartedEvent, NodeRunSucceededEvent
@@ -51,17 +55,30 @@ from graphon.variables import VariableBase
 from graphon.variables.input_entities import VariableEntityType
 from graphon.variables.variables import Variable
 from libs.datetime_utils import naive_utc_now, to_utc_timestamp
+from libs.helper import escape_like_pattern
 from models import Account
 from models.human_input_entities import HumanInputNodeData
 from models.model import App, AppMode
-from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowType
+from models.workflow import (
+    Workflow,
+    WorkflowKind,
+    WorkflowNodeExecutionModel,
+    WorkflowNodeExecutionTriggeredFrom,
+    WorkflowType,
+)
 from repositories.factory import DifyAPIRepositoryFactory
 from repositories.workflow.definition_repository import WorkflowDefinitionStore
+from services.app.access import AppRunAccessFilter
 from services.billing_service import BillingService
 from services.credentials.query import CredentialQuery
 from services.errors.app import (
     TriggerNodeLimitExceededError,
+    WorkflowNotFoundError,
 )
+from services.errors.billing import BillingError
+from services.feature_service import FeatureService
+from services.errors.evaluation import EvaluationDisabledError
+from services.errors.evaluation import EvaluationEntitlementUnavailableError, EvaluationPlanRequiredError
 from services.system_feature_service import SystemFeatureService
 from services.workflow.contracts import WorkflowSnapshot
 from services.workflow.execution.adapters.chatflow.app_config_manager import AdvancedChatAppConfigManager
@@ -74,6 +91,7 @@ from services.workflow.execution.adapters.workflow.app_config_manager import Wor
 from services.workflow.execution.adapters.workflow_entry import WorkflowEntry
 from services.workflow.execution.ports import WorkflowRuntime
 from services.workflow.variable_contracts import WorkflowExecutionVariables, environment_variable_values
+from services.workflow_version_number_service import allocate_version_number
 
 _file_access_controller = DatabaseFileAccessController()
 
@@ -81,22 +99,6 @@ _file_access_controller = DatabaseFileAccessController()
 class WorkflowIdentity(Protocol):
     @property
     def id(self) -> str: ...
-
-
-from datetime import datetime
-
-from sqlalchemy import and_, or_, select
-
-from constants.trigger import is_trigger_node_type
-from events.app_event import app_published_workflow_was_updated
-from libs.helper import escape_like_pattern
-from models.workflow import WorkflowKind, resolve_workflow_kind
-from repositories.credentials.query_repository import CredentialQueryRepository
-from repositories.workflow.version_repository import allocate_version_number
-from services.app.access import AppRunAccessFilter
-from services.errors.app import WorkflowNotFoundError
-from services.errors.billing import BillingError
-from services.errors.evaluation import EvaluationEntitlementUnavailableError, EvaluationPlanRequiredError
 
 
 class WorkflowService:
@@ -232,6 +234,7 @@ class WorkflowService:
         session: Session,
         app_model: App,
         account: Account,
+        credentials: CredentialQuery,
         marked_name: str = "",
         marked_comment: str = "",
         workflow_kind: WorkflowKind | None = None,
@@ -239,25 +242,25 @@ class WorkflowService:
         """Publish an existing draft, preserving the active kind unless one is requested.
 
         The caller supplies the app, account and session. A successful call adds
-        a version with the resolved kind; Cloud evaluator publication requires a
-        paid plan. Entitlement failures add no published version.
+        a version with the resolved kind. Evaluator publication requires Evaluation
+        to be enabled and a paid plan on Cloud.
+
+        Preconditions: the caller has admitted the App and account. Postconditions:
+        the refreshed draft is locked until the caller commits or rolls back, so
+        the copied graph and Agent node jobs represent the same session-policy
+        generation. Validation or entitlement failure publishes no version.
         """
-        draft_workflow_stmt = select(Workflow).where(
-            Workflow.tenant_id == app_model.tenant_id,
-            Workflow.app_id == app_model.id,
-            Workflow.version == Workflow.VERSION_DRAFT,
-        )
-        draft_workflow = session.scalar(draft_workflow_stmt)
+        draft_workflow = WorkflowDefinitionStore.get_draft_workflow(app_model, session=session, for_update=True)
         if not draft_workflow:
             raise ValueError("No valid workflow found.")
 
-        workflow_kind = self._resolve_publish_workflow_kind(
+        workflow_kind = WorkflowDefinitionStore.resolve_publish_workflow_kind(
             session=session,
             app_model=app_model,
             requested_kind=workflow_kind,
         )
         if workflow_kind == WorkflowKind.EVALUATION:
-            self._require_evaluation_paid_plan(app_model.tenant_id)
+            self._require_evaluation_workflow_access(app_model.tenant_id)
 
         validate_llm_environment_model_references(
             graph=draft_workflow.graph_dict,
@@ -266,9 +269,7 @@ class WorkflowService:
 
         # Validate credentials before publishing, for credential policy check
         if SystemFeatureService.is_plugin_manager_enabled():
-            self._validate_workflow_credentials(
-                draft_workflow, credentials=CredentialQueryRepository(session_factory=self._sessions)
-            )
+            self._validate_workflow_credentials(draft_workflow, credentials=credentials)
 
         # validate graph structure
         self.validate_graph_structure(graph=draft_workflow.graph_dict)
@@ -294,8 +295,7 @@ class WorkflowService:
         # Evaluators already passed the Cloud paid-plan check above; only standard
         # workflows need the Sandbox trigger limit lookup.
         if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and workflow_kind != WorkflowKind.EVALUATION:
-            limit_info = BillingService.get_info(app_model.tenant_id)
-            if limit_info.subscription.plan == CloudPlan.SANDBOX:
+            if FeatureService.get_workspace_plan(app_model.tenant_id) == CloudPlan.SANDBOX:
                 # Check trigger node count limit for SANDBOX plan
                 trigger_node_count = sum(
                     1
@@ -344,47 +344,22 @@ class WorkflowService:
         return workflow
 
     @staticmethod
-    def _resolve_publish_workflow_kind(
-        *,
-        session: Session,
-        app_model: App,
-        requested_kind: WorkflowKind | None,
-    ) -> WorkflowKind:
-        """Keep evaluator apps as evaluators across ordinary draft publishes."""
-        if requested_kind is not None:
-            return requested_kind
-        if not app_model.workflow_id:
-            return WorkflowKind.STANDARD
+    def _require_evaluation_workflow_access(tenant_id: str) -> None:
+        """Check deployment availability and Cloud billing for a trusted tenant.
 
-        active_kind = session.scalar(
-            select(Workflow.kind).where(
-                Workflow.tenant_id == app_model.tenant_id,
-                Workflow.app_id == app_model.id,
-                Workflow.id == app_model.workflow_id,
-                Workflow.version != Workflow.VERSION_DRAFT,
-            )
-        )
-        return (
-            WorkflowKind.EVALUATION
-            if resolve_workflow_kind(active_kind) == WorkflowKind.EVALUATION
-            else WorkflowKind.STANDARD
-        )
-
-    @staticmethod
-    def _require_evaluation_paid_plan(tenant_id: str) -> None:
-        """Allow a trusted tenant's Evaluation operation only with Cloud paid billing.
-
-        Non-Cloud editions make no billing call. Cloud Sandbox raises a plan
-        error and billing failures raise an unavailable error. Neither changes
-        workflow state; controllers translate these failures to HTTP responses.
+        A disabled deployment raises an error before billing. When enabled,
+        Cloud Sandbox raises a plan error and billing failures raise an unavailable
+        error. The check performs no workflow writes.
         """
+        if not dify_config.ENABLE_EVALUATION:
+            raise EvaluationDisabledError()
         if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
             return
         try:
-            paid = BillingService.is_cloud_paid_plan(tenant_id)
+            plan = FeatureService.get_workspace_plan(tenant_id)
         except BillingError as exc:
             raise EvaluationEntitlementUnavailableError() from exc
-        if not paid:
+        if plan is None or not plan.is_paid:
             raise EvaluationPlanRequiredError()
 
     def publish_evaluation_workflow(
@@ -393,6 +368,7 @@ class WorkflowService:
         session: Session,
         app_model: App,
         account: Account,
+        credentials: CredentialQuery,
         marked_name: str = "",
         marked_comment: str = "",
     ) -> Workflow:
@@ -401,6 +377,7 @@ class WorkflowService:
             session=session,
             app_model=app_model,
             account=account,
+            credentials=credentials,
             marked_name=marked_name,
             marked_comment=marked_comment,
             workflow_kind=WorkflowKind.EVALUATION,
@@ -411,6 +388,7 @@ class WorkflowService:
         *,
         app_model: App,
         account: Account,
+        credentials: CredentialQuery,
         marked_name: str = "",
         marked_comment: str = "",
     ) -> datetime:
@@ -420,6 +398,7 @@ class WorkflowService:
                 session=session,
                 app_model=app_model,
                 account=account,
+                credentials=credentials,
                 marked_name=marked_name,
                 marked_comment=marked_comment,
             )
@@ -441,13 +420,13 @@ class WorkflowService:
         """Convert a published version between standard and evaluation kinds.
 
         The caller supplies a valid target kind, app, account and session. Both
-        conversion directions require Cloud paid billing; denied requests leave
-        the published workflow unchanged. Publication receivers receive the same
-        session; receiver failures propagate without committing the conversion.
+        conversion directions require Evaluation to be enabled and a paid plan on
+        Cloud. Denied requests leave the published workflow unchanged. Publication
+        receivers use the same session, so their failures do not commit a conversion.
         """
         if target_kind not in {WorkflowKind.STANDARD, WorkflowKind.EVALUATION}:
             raise ValueError("target_kind must be either 'standard' or 'evaluation'")
-        self._require_evaluation_paid_plan(app_model.tenant_id)
+        self._require_evaluation_workflow_access(app_model.tenant_id)
         if not app_model.workflow_id:
             raise WorkflowNotFoundError("Published workflow not found")
 
@@ -518,7 +497,9 @@ class WorkflowService:
         if not has_declared_output:
             raise ValueError("Evaluation workflows must declare at least one End node output.")
 
-    def validate_publication(self, app_model: App, draft_workflow: Workflow, *, credentials: CredentialQuery) -> None:
+    def validate_publication(
+        self, app_model: App, draft_workflow: Workflow, *, credentials: CredentialQuery
+    ) -> WorkflowKind:
         """Validate an already loaded revision without changing workflow state."""
         validate_llm_environment_model_references(
             graph=draft_workflow.graph_dict,
@@ -538,10 +519,8 @@ class WorkflowService:
 
         cloud = dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
         with self._sessions() as session:
-            kind = (
-                self._resolve_publish_workflow_kind(session=session, app_model=app_model, requested_kind=None)
-                if cloud
-                else None
+            kind = WorkflowDefinitionStore.resolve_publish_workflow_kind(
+                session=session, app_model=app_model, requested_kind=None
             )
             validate_control_space_references(
                 session=session,
@@ -550,9 +529,11 @@ class WorkflowService:
             )
 
         # billing check
-        if cloud and kind != WorkflowKind.EVALUATION:
-            limit_info = BillingService.get_info(app_model.tenant_id)
-            if limit_info.subscription.plan == CloudPlan.SANDBOX:
+        if kind == WorkflowKind.EVALUATION:
+            self._require_evaluation_workflow_access(app_model.tenant_id)
+            self._validate_evaluation_workflow_nodes(draft_workflow)
+        elif cloud:
+            if FeatureService.get_workspace_plan(app_model.tenant_id) == CloudPlan.SANDBOX:
                 # Check trigger node count limit for SANDBOX plan
                 trigger_node_count = sum(
                     1
@@ -563,6 +544,8 @@ class WorkflowService:
                 )
                 if trigger_node_count > 2:
                     raise TriggerNodeLimitExceededError(count=trigger_node_count, limit=2)
+
+        return kind
 
     def _validate_workflow_credentials(self, workflow: Workflow, *, credentials: CredentialQuery) -> None:
         """

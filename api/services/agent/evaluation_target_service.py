@@ -23,6 +23,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import AppStatus
 from models.model import App, AppMode
+from repositories.agent.agent_workspace_repository import validate_binding_generation
 from services.agent.workspace_service import AgentWorkspaceService, WorkspaceOwnerScope
 from services.app.generation.adapters.agent_request_builder import (
     AgentAppRuntimeBuildContext,
@@ -129,7 +130,7 @@ class AgentEvaluationTargetService:
                 expected_owner_scope=scope,
             )
             if binding is not None and binding.agent_id == target.agent_id:
-                AgentWorkspaceService.validate_binding_generation(
+                validate_binding_generation(
                     binding,
                     base_home_snapshot_id=target.home_snapshot_id,
                     agent_config_version_id=target.config_snapshot_id,

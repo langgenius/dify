@@ -4,11 +4,12 @@ import json
 from collections.abc import Callable, Generator, Iterator
 from typing import cast
 from unittest.mock import Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 from zipfile import ZipFile
 
 import pytest
 import yaml
+from flask import Flask
 from sqlalchemy import Engine, event, select
 from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.orm import Session, sessionmaker
@@ -18,6 +19,7 @@ from core.plugin.impl.plugin import PluginInstaller
 from enums import CloudPlan, DeploymentEdition
 from extensions.application_services.app import AppServices
 from extensions.application_services.workflow import build_app_dsl_service
+from extensions.ext_application_services import ApplicationServices
 from machinery.context import AppRequestContext, RequestContext
 from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.agent import (
@@ -31,7 +33,7 @@ from models.agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
-from models.agent_config_entities import AgentSoulConfig
+from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from models.model import App, AppMode, AppModelConfig, IconType
 from models.tool_runtime_contracts import WorkflowToolQueries
 from models.workflow import Workflow, WorkflowType
@@ -61,12 +63,13 @@ from services.entities.dsl_entities import (
     Import,
     ImportStatus,
 )
+from services.evaluation_service import EvaluationService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.recommended_app_package_service import RecommendedAppPackageService
 from services.system_feature_service import SystemFeatureService
 from services.tools.provider_queries import ToolProviders
 from tests.helpers.unit.audio_runtime_fixtures import record_calls
-from tests.helpers.unit.model_factories import make_account, make_tenant, make_upload_file
+from tests.helpers.unit.model_factories import make_account, make_tenant, make_upload_file, make_workflow
 from tests.helpers.unit.rbac_fakes import RBACDomain
 
 
@@ -74,11 +77,14 @@ from tests.helpers.unit.rbac_fakes import RBACDomain
 def test_copy_preserves_shared_roster_bindings_and_clones_owned_inline_agents(
     app_services: AppServices,
     sqlite_session_factory: sessionmaker[Session],
+    app: Flask,
+    account_application_services: ApplicationServices,
     copy_source: tuple[RequestContext, str],
     monkeypatch: pytest.MonkeyPatch,
     mode: AppMode,
     include_inline: bool,
 ) -> None:
+    monkeypatch.setitem(app.extensions, "application_services", account_application_services)
     context, app_id = copy_source
     tenant_id, actor_id = context.active_workspace_id, context.account_id
     workflow_id, roster_id, roster_snapshot_id, inline_id, inline_snapshot_id = [str(uuid4()) for _ in range(5)]
@@ -224,7 +230,11 @@ def test_copy_preserves_shared_roster_bindings_and_clones_owned_inline_agents(
             assert bindings[node_id].agent_id == roster_id
             assert bindings[node_id].current_snapshot_id == roster_snapshot_id
         for node_id in node_ids:
-            assert bindings[node_id].node_job_config_dict == source_jobs[node_id]
+            copied_job = WorkflowNodeJobConfig.model_validate(bindings[node_id].node_job_config_dict)
+            source_job = WorkflowNodeJobConfig.model_validate(source_jobs[node_id])
+            assert str(UUID(copied_job.session_generation)) == copied_job.session_generation
+            assert copied_job.session_generation != source_job.session_generation
+            assert copied_job == source_job.model_copy(update={"session_generation": copied_job.session_generation})
         if include_inline:
             binding = bindings["inline"]
             assert binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
@@ -814,19 +824,24 @@ def test_create_draft_saves_the_starter_graph_of_the_apps_mode(
         app = session.get(App, app_id)
         assert app is not None
         app.mode = mode
+    locks: list[dict[str, object]] = []
+    monkeypatch.setattr(console_gateway, "lock_draft_creation", record_calls(console_gateway.lock_draft_creation, locks))
     syncs: list[dict[str, object]] = []
     monkeypatch.setattr(
         WorkflowDefinitionStore,
         "sync_draft_workflow",
         record_calls(WorkflowDefinitionStore.sync_draft_workflow, syncs),
     )
+
     AppLifecycleGateway(
         session_factory=sqlite_session_factory,
         tool_providers=tool_providers,
         workflow_queries=workflow_queries,
+        stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
     ).create_draft(context, app_id)
 
     assert [sync["graph"] for sync in syncs] == [console_gateway._STARTER_DRAFT_GRAPHS[mode]]
+    assert locks == [{"tenant_id": context.active_workspace_id, "app_id": app_id}]
     assert syncs[0]["graph"] is not console_gateway._STARTER_DRAFT_GRAPHS[mode]
     with sqlite_session_factory() as session:
         draft = session.scalar(
@@ -834,6 +849,36 @@ def test_create_draft_saves_the_starter_graph_of_the_apps_mode(
         )
         assert draft is not None
         assert draft.graph_dict == console_gateway._STARTER_DRAFT_GRAPHS[mode]
+
+
+def test_create_draft_keeps_an_existing_first_save(
+    sqlite_session_factory: sessionmaker[Session],
+    copy_source: tuple[RequestContext, str],
+    tool_providers: ToolProviders,
+    workflow_queries: WorkflowToolQueries,
+) -> None:
+    context, app_id = copy_source
+    graph: dict[str, object] = {"nodes": [{"id": "existing-start", "data": {"type": "start"}}], "edges": []}
+    with sqlite_session_factory.begin() as session:
+        app = session.get(App, app_id)
+        assert app is not None
+        app.mode = AppMode.WORKFLOW
+        draft = make_workflow(workflow_id=str(uuid4()), app_id=app.id, tenant_id=app.tenant_id, graph=graph)
+        session.add(draft)
+
+    AppLifecycleGateway(
+        session_factory=sqlite_session_factory,
+        tool_providers=tool_providers,
+        workflow_queries=workflow_queries,
+        stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+    ).create_draft(context, app_id)
+
+    with sqlite_session_factory() as session:
+        stored = session.scalars(
+            select(Workflow).where(Workflow.app_id == app_id, Workflow.version == Workflow.VERSION_DRAFT)
+        ).one()
+        assert stored.id == draft.id
+        assert stored.graph_dict == graph
 
 
 def test_chatflow_starter_draft_is_start_llm_answer_as_the_editor_saves_it() -> None:

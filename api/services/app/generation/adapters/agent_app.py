@@ -41,12 +41,10 @@ from core.credit_usage import CreditUsageAppType
 from extensions.tracing import application_tracing_hooks, create_trace_scope
 from factories import file_factory
 from models import Account, App, EndUser, Message
-from models.agent import (
-    AgentConfigVersionKind,
-)
 from models.annotation_reply import AnnotationReplies, AnnotationReply
 from models.enums import ConversationFromSource
 from models.tool_runtime_contracts import WorkflowToolQueries
+from services.agent.agent_config_contracts import AgentConfigVersionKind
 from services.app.generation.adapters.agent_request_builder import AgentAppRuntimeRequestBuilder
 from services.app.generation.adapters.agent_runner import AgentAppRunner
 from services.app.generation.agent_config import AgentAppConfigurations
@@ -177,7 +175,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
             trace_scope=trace_scope,
             agent_id=config.agent_id,
             agent_config_snapshot_id=config.version_id,
-            agent_config_version_kind=config.version_kind,
+            agent_config_version_kind=config.version_kind.value,
             agent_session_scope_config_version_id=config.version_id,
             agent_llm_gateway_enabled=True,
         )
@@ -284,7 +282,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                     app_id=app_config.app_id,
                     agent_id=application_generate_entity.agent_id,
                     version_id=application_generate_entity.agent_config_snapshot_id,
-                    version_kind=application_generate_entity.agent_config_version_kind,
+                    version_kind=AgentConfigVersionKind(application_generate_entity.agent_config_version_kind),
                     account_id=application_generate_entity.user_id if user_from == UserFrom.ACCOUNT else None,
                 )
 
@@ -301,7 +299,9 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                     dify_context=dify_context,
                     agent_id=application_generate_entity.agent_id,
                     agent_config_snapshot_id=application_generate_entity.agent_config_snapshot_id,
-                    agent_config_version_kind=application_generate_entity.agent_config_version_kind,
+                    agent_config_version_kind=AgentConfigVersionKind(
+                        application_generate_entity.agent_config_version_kind
+                    ),
                     agent_soul=config.soul,
                     home_snapshot_id=config.home_snapshot_id,
                     conversation_id=conversation.id,

@@ -15,7 +15,7 @@ from sqlalchemy.pool import QueuePool
 
 from core.db import session_factory
 from core.tools.entities.tool_entities import ApiProviderSchemaType
-from extensions.application_services.agent import build_agent_app_services
+from extensions.application_services.agent import build_agent_app_repository, build_agent_app_services
 from graphon.file import FileTransferMethod, FileType
 from machinery.context import RequestContext
 from models.account import Account
@@ -201,7 +201,10 @@ def store(
             )
         )
     service = build_agent_app_services(
-        database_client=sessions, variables=workflow_variables, rbac_members=rbac_domain.rbac.members
+        database_client=sessions,
+        rbac_members=rbac_domain.rbac.members,
+        apps=build_agent_app_repository(database_client=sessions),
+        variables=workflow_variables,
     ).logs
     try:
         yield sessions, service

@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from importlib import import_module
 from queue import Empty
 from types import SimpleNamespace
+from typing import TypedDict
 from unittest.mock import MagicMock, Mock, patch
 from zoneinfo import ZoneInfo
 
@@ -12,6 +13,7 @@ import pytest
 from celery import Celery
 from celery.contrib.testing.app import TestApp, setup_default_app
 from celery.exceptions import Retry
+from kombu.simple import SimpleQueue
 
 from configs.feature import LoggingConfig
 from dify_app import DifyApp
@@ -29,6 +31,13 @@ from tasks.trace_delivery_task import deliver_trace_event, retry_trace_export
 from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
 
 """Tests for Celery SSL configuration."""
+
+
+class _CeleryTaskAnnotation(TypedDict, total=False):
+    """Test-side shape of one CELERY_TASK_ANNOTATIONS entry: task name to Task option overrides."""
+
+    rate_limit: str | float | None
+    queue: str | None
 
 
 @pytest.mark.parametrize(
@@ -139,7 +148,7 @@ def test_tracing_dispatch_and_beat_use_configured_queue(tracing_celery: Celery) 
             tracing_celery.send_task("tasks.ops_trace_task.process_trace_tasks", args=({},), queue="ops_trace")
         for name, args in calls.items():
             tracing_celery.tasks[name].apply_async(args=args)
-        with connection.SimpleQueue(queue) as inbox:
+        with SimpleQueue(connection.channel(), queue) as inbox:
             for name, args in calls.items():
                 message = inbox.get(block=False)
                 assert message.headers["task"] == name
@@ -148,7 +157,7 @@ def test_tracing_dispatch_and_beat_use_configured_queue(tracing_celery: Celery) 
             with pytest.raises(Empty):
                 inbox.get(block=False)
         if queue != "ops_trace":
-            with connection.SimpleQueue("ops_trace") as legacy:
+            with SimpleQueue(connection.channel(), "ops_trace") as legacy:
                 message = legacy.get(block=False)
                 assert message.headers["task"] == "tasks.ops_trace_task.process_trace_tasks"
                 message.ack()
@@ -169,12 +178,12 @@ def test_redelivery_stays_on_original_queue_during_switchback(tracing_celery: Ce
         with pytest.raises(Retry):
             task.retry(countdown=5)
         with tracing_celery.connection_for_read() as connection:
-            with connection.SimpleQueue("ops_trace_v2") as original:
+            with SimpleQueue(connection.channel(), "ops_trace_v2") as original:
                 message = original.get(block=False)
                 assert message.headers["task"] == task.name
                 assert message.headers["retries"] == 1
                 message.ack()
-            with connection.SimpleQueue("ops_trace") as restored:
+            with SimpleQueue(connection.channel(), "ops_trace") as restored:
                 with pytest.raises(Empty):
                     restored.get(block=False)
     finally:
@@ -403,7 +412,7 @@ class TestCelerySslCases:
             mock_config.LOG_FORMAT = "%(message)s"
             mock_config.LOG_TZ = "UTC"
             mock_config.LOG_FILE = None
-            mock_config.CELERY_TASK_ANNOTATIONS = dict[str, object]()
+            mock_config.CELERY_TASK_ANNOTATIONS = dict[str, _CeleryTaskAnnotation]()
 
             mock_config.CELERY_BEAT_SCHEDULER_TIME = 1
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False

@@ -1,7 +1,9 @@
 """Workflow collaboration visibility and asset delivery adapters."""
 
+from collections.abc import Sequence
+
 from configs import dify_config
-from graphon.file import helpers as file_helpers
+from services.account_avatar_service import AccountAvatarService
 from machinery.context import RequestContext
 from services.app.access import resolve_app_access_filter
 from services.app.console_service import ConsoleAppAccess
@@ -9,7 +11,8 @@ from services.rbac.members import MemberService
 
 
 class WorkflowAccessGateway:
-    def __init__(self, *, apps: ConsoleAppAccess, members: MemberService) -> None:
+    def __init__(self, *, avatars: AccountAvatarService, apps: ConsoleAppAccess, members: MemberService) -> None:
+        self._avatars = avatars
         self._apps = apps
         self._members = members
 
@@ -31,5 +34,5 @@ class WorkflowAccessGateway:
     def permission_keys(self, context: RequestContext, app_id: str) -> list[str]:
         return self._apps.created_permissions(context, app_id)
 
-    def avatar_url(self, avatar: str) -> str:
-        return file_helpers.get_signed_file_url(avatar)
+    def avatar_urls(self, account_ids: Sequence[str]) -> dict[str, str]:
+        return self._avatars.resolve_current_for_accounts(account_ids=account_ids)

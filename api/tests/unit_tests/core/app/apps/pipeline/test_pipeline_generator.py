@@ -374,7 +374,6 @@ def test_generate_published_pipeline_prepares_inputs_once(generator, mocker: Moc
 
     mocker.patch.object(generator, "_format_datasource_info_list", return_value=[{"name": "file1"}, {"name": "file2"}])
     prepare_inputs = mocker.patch.object(generator, "_prepare_user_inputs", return_value={"k": "v"})
-    mocker.patch("services.knowledge.dataset_service.DocumentService.get_documents_position", return_value=1)
     mocker.patch("services.feature_service.FeatureService.get_features", return_value=FeatureModel())
     mocker.patch("services.knowledge.dataset_service.DocumentService.check_document_creation_limits")
     generator._runtime = _stub_runtime_writers(generator._runtime)
