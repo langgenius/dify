@@ -328,17 +328,24 @@ def test_agent_thought_deltas_append_to_supported_fields(
             "created_by": "user",
             "thought": None,
             "tool_input": "tool-prefix",
+            "tool_meta_str": json.dumps({"label": "kept"}),
             "answer": "answer-prefix",
         },
     )
 
-    records.update_agent_thought(
+    assert records.update_agent_thought(
         identity,
         thought_id,
         values={},
+        metadata={"activity": {"status": "started"}},
         deltas={"thought": "thought", "tool_input": "-suffix", "answer": "-suffix"},
     )
 
+    assert not records.update_agent_thought(
+        identity, thought_id, values={}, deltas={}, metadata={"activity": {"status": "started"}}
+    )
+    [restored] = records.agent_thoughts(identity)
+    assert restored.tool_meta == {"label": "kept", "activity": {"status": "started"}}
     with sessions() as session:
         thought = session.get(MessageAgentThought, thought_id)
         assert thought is not None

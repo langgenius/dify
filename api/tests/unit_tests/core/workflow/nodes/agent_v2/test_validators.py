@@ -290,7 +290,7 @@ def test_draft_validation_allows_non_upstream_previous_output_ref(sqlite_session
     )
 
 
-def test_draft_validation_allows_missing_agent_soul_model(sqlite_session: Session):
+def test_draft_validation_allows_missing_agent_soul_model(sqlite_session: Session) -> None:
     node_job = WorkflowNodeJobConfig.model_validate({})
     snapshot = AgentConfigSnapshot(
         id="snapshot-1",

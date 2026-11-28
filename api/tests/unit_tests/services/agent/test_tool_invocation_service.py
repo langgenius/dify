@@ -16,10 +16,10 @@ from core.tools.errors import (
     ToolProviderCredentialValidationError,
     ToolProviderNotFoundError,
 )
+from extensions.application_services.agent import build_agent_app_repository
 from extensions.application_services.workflow import WorkflowExecutionDependencies
 from models.enums import AppStatus
 from models.model import App, AppMode
-from repositories.app.agent_app_repository import AgentAppRepository
 from services.agent.tool_invocation_service import AgentToolInnerService
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.entities.agent_tool_inner import AgentToolInvokeRequest
@@ -110,7 +110,7 @@ def _service(
     variables: WorkflowExecutionVariables | None = None,
 ) -> AgentToolInnerService:
     return AgentToolInnerService(
-        apps=AgentAppRepository(session_factory=sessionmaker(bind=session.get_bind(), expire_on_commit=False)),
+        apps=build_agent_app_repository(database_client=sessionmaker(bind=session.get_bind(), expire_on_commit=False)),
         tools=AgentToolInvocationGateway(
             variables=variables if variables is not None else _variables(),
             runtime=runtime,
