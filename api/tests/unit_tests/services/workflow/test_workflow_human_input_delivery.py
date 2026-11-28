@@ -116,7 +116,7 @@ def test_preview_and_submission_use_injected_database(
                 WorkflowDraftVariable.app_id == "app-1", WorkflowDraftVariable.node_id == "human"
             )
         ).all()
-        assert {variable.name: variable.get_value().value for variable in variables}["answer"] == "yes"
+        assert {variable.name: variable.get_value(session=session).value for variable in variables}["answer"] == "yes"
 
 
 @pytest.mark.parametrize("submit", [False, True])

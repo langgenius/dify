@@ -9,6 +9,7 @@ import pytest
 from flask import Flask
 from redis.exceptions import LockNotOwnedError, RedisError
 from redis.lock import Lock
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.inner_api import bp as inner_api_bp
@@ -22,8 +23,9 @@ from models.model import App, AppMode
 from models.tools import BuiltinToolProvider
 from repositories.app.agent_app_repository import AgentAppRepository
 from services.agent.tool_invocation_service import AgentToolInnerService
+from repositories.credentials.query_repository import CredentialQueryRepository
 from services.credentials.refresh import CredentialRefreshUnavailableError
-from services.credentials.tool_runtime import ToolCredentialRefreshError
+from services.credentials.tool_runtime import RefreshedToolCredential, ToolCredentialRefreshError
 from services.credentials.tool_runtime_adapters import ProviderToolCredentialRuntime
 from services.entities.agent_tool_inner import AgentToolInvokeRequest, AgentToolInvokeResponse
 from services.errors.agent_tool_inner import AgentToolInnerServiceError
@@ -279,7 +281,18 @@ def test_post_preserves_refresh_error_classification_through_runtime_ports(
         ),
         patch.object(Lock, "reacquire", side_effect=LockNotOwnedError("expired") if failure == "lost" else None),
         patch.object(Lock, "release"),
-        patch.object(ProviderToolCredentialRuntime, "refresh", side_effect=rejected) as refresh,
+        patch.object(
+            ProviderToolCredentialRuntime,
+            "refresh",
+            return_value=RefreshedToolCredential({"access_token": "refreshed-token"}, expires_at=2_000_000_000),
+            side_effect=rejected if failure == "rejected" else None,
+        ) as refresh,
+        patch.object(ProviderToolCredentialRuntime, "encrypt", return_value='{"access_token":"encrypted"}'),
+        patch.object(
+            CredentialQueryRepository,
+            "update_tool_credential_if_unchanged",
+            side_effect=OperationalError(None, None, RuntimeError("database unavailable")),
+        ) as persist,
     ):
         response = app.test_client().post(
             "/inner/api/agent/tools/invoke",
@@ -294,7 +307,8 @@ def test_post_preserves_refresh_error_classification_through_runtime_ports(
         "message": str(rejected) if failure == "rejected" else str(CredentialRefreshUnavailableError()),
         "status": expected_status,
     }
-    assert refresh.call_count == (1 if failure == "rejected" else 0)
+    assert refresh.call_count == (1 if failure in {"rejected", "persist"} else 0)
+    assert persist.call_count == (1 if failure == "persist" else 0)
     sqlite_session.refresh(credential)
     assert credential.encrypted_credentials == "{}"
     assert credential.expires_at == 1

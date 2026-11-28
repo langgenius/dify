@@ -15,6 +15,7 @@ from models.account import Account, Tenant
 from models.model import App, AppMode
 from models.trigger import AppTrigger, WorkflowPluginTrigger, WorkflowSchedulePlan
 from models.workflow import Workflow
+from repositories.credentials.query_repository import CredentialQueryRepository
 from services.workflow_service import WorkflowService
 
 
@@ -122,7 +123,10 @@ def test_publish_signal_shares_workflow_and_binding_transaction(
         assert published_app is not None
         assert publishing_account is not None
         workflow = WorkflowService(sessions).publish_workflow(
-            session=publisher, app_model=published_app, account=publishing_account
+            session=publisher,
+            app_model=published_app,
+            account=publishing_account,
+            credentials=CredentialQueryRepository(session_factory=sessions),
         )
         new_workflow_id = workflow.id
         published_app.workflow_id = workflow.id

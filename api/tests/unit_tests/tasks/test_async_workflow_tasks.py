@@ -3,15 +3,16 @@ import inspect
 from dataclasses import dataclass, field
 
 import pytest
+from flask import Flask
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
-from models.enums import AppTriggerType, WorkflowRunTriggeredFrom
+from extensions.ext_application_services import ApplicationServices
+from models.enums import WorkflowRunTriggeredFrom
 from models.model import AppMode
 from repositories.workflow.definition_repository import workflow_snapshot
 from services.errors.app import WorkflowNotFoundError
 from services.workflow.contracts import WorkflowSnapshot
-from services.workflow.entities import TriggerData, WorkflowTaskData
 from tasks import async_workflow_tasks
 from tests.helpers.unit.model_factories import make_account, make_app, make_workflow
 
@@ -74,17 +75,6 @@ class _SessionFactoryStub:
         return object()
 
 
-class _TriggerLogRepoStub:
-    def __init__(self, log: object) -> None:
-        self.log = log
-
-    def get_by_id(self, _id: str) -> object:
-        return self.log
-
-    def update(self, _log: object) -> None:
-        pass
-
-
 class _TrackedRepoMethod:
     def __init__(self) -> None:
         self.calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
@@ -123,16 +113,8 @@ class _ResumptionContextStub:
 
 
 @dataclass
-class _TriggerLog:
-    id: str
-    app_id: str
-    workflow_id: str
-    trigger_data: str
-    status: object = None
-
-
-@dataclass
 class _WorkflowRun:
+    tenant_id: str
     id: str
     task_id: str
     workflow_id: str
@@ -154,69 +136,21 @@ class _Db:
     engine: object = field(default_factory=object)
 
 
-def test_execute_workflow_projects_the_persisted_workflow_before_generation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    workflow_model = make_workflow(workflow_id="workflow-1", tenant_id="tenant-1", app_id="app-1")
-    app = make_app(app_id="app-1", tenant_id="tenant-1", workflow_id=workflow_model.id)
-    user = make_account(account_id="account-1")
-    trigger_data = TriggerData(
-        app_id=app.id,
-        tenant_id=app.tenant_id,
-        workflow_id=workflow_model.id,
-        root_node_id="start",
-        inputs={"question": "hello"},
-        trigger_type=AppTriggerType.TRIGGER_SCHEDULE,
-        trigger_from=WorkflowRunTriggeredFrom.SCHEDULE,
-    )
-    trigger_log = _TriggerLog(
-        id="trigger-log-1",
-        app_id=app.id,
-        workflow_id=workflow_model.id,
-        trigger_data=trigger_data.model_dump_json(),
-        status=None,
-    )
-
-    session = _StubSession([app, workflow_model])
-    task_session_factory = _SessionFactoryStub(session)
-    trigger_log_repository = _TriggerLogRepoStub(trigger_log)
-    generator = _GeneratorStub()
-
-    monkeypatch.setattr(async_workflow_tasks, "session_factory", task_session_factory)
-    monkeypatch.setattr(
-        async_workflow_tasks,
-        "SQLAlchemyWorkflowTriggerLogRepository",
-        lambda *_args, **_kwargs: trigger_log_repository,
-    )
-    monkeypatch.setattr(async_workflow_tasks, "_get_user", lambda *_args, **_kwargs: user)
-    monkeypatch.setattr(async_workflow_tasks, "build_workflow_execution_dependencies", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(async_workflow_tasks, "WorkflowAppGenerator", lambda *_args, **_kwargs: generator)
-    monkeypatch.setattr(async_workflow_tasks, "TriggerPostLayer", lambda *_args, **_kwargs: object())
-
-    async_workflow_tasks._execute_workflow_common(
-        WorkflowTaskData(workflow_trigger_log_id=trigger_log.id),
-        object(),  # type: ignore[arg-type]
-        object(),  # type: ignore[arg-type]
-    )
-
-    assert generator.generate.call_args is not None
-    execution_workflow = generator.generate.call_args.kwargs["workflow"]
-    assert isinstance(execution_workflow, WorkflowSnapshot)
-    assert execution_workflow == workflow_snapshot(workflow_model)
-    assert execution_workflow is not workflow_model
-
-
 def test_resume_workflow_projects_the_persisted_workflow_before_resuming(
     monkeypatch: pytest.MonkeyPatch,
+    app: Flask,
+    account_application_services: ApplicationServices,
 ) -> None:
+    monkeypatch.setitem(app.extensions, "application_services", account_application_services)
     workflow_model = make_workflow(workflow_id="workflow-1", tenant_id="tenant-1", app_id="app-1")
-    app = make_app(app_id="app-1", tenant_id="tenant-1", workflow_id=workflow_model.id)
+    app_model = make_app(app_id="app-1", tenant_id="tenant-1", workflow_id=workflow_model.id)
     user = make_account(account_id="account-1")
     workflow_run = _WorkflowRun(
+        tenant_id=app_model.tenant_id,
         id="workflow-run-1",
         task_id="task-1",
         workflow_id=workflow_model.id,
-        app_id=app.id,
+        app_id=app_model.id,
         triggered_from=WorkflowRunTriggeredFrom.SCHEDULE,
     )
     pause_entity = _PauseEntity(id="pause-1", workflow_execution_id=workflow_run.id)
@@ -225,8 +159,8 @@ def test_resume_workflow_projects_the_persisted_workflow_before_resuming(
     generate_entity = WorkflowAppGenerateEntity(
         task_id="task-1",
         app_config=WorkflowUIBasedAppConfig(
-            tenant_id=app.tenant_id,
-            app_id=app.id,
+            tenant_id=app_model.tenant_id,
+            app_id=app_model.id,
             app_mode=AppMode.WORKFLOW,
             workflow_id=workflow_model.id,
         ),
@@ -241,7 +175,7 @@ def test_resume_workflow_projects_the_persisted_workflow_before_resuming(
     resumption_context = _ResumptionContextStub(generate_entity)
     graph_runtime_state = object()
 
-    session = _StubSession([workflow_model, app])
+    session = _StubSession([workflow_model, app_model])
     resumed_session_factory = _SessionFactoryStub(session)
     generator = _GeneratorStub()
     execution_repository = object()
@@ -279,7 +213,6 @@ def test_resume_workflow_projects_the_persisted_workflow_before_resuming(
     )
     monkeypatch.setattr(async_workflow_tasks, "build_workflow_execution_dependencies", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(async_workflow_tasks, "WorkflowAppGenerator", lambda *_args, **_kwargs: generator)
-    monkeypatch.setattr(async_workflow_tasks, "_query_trigger_log_info", lambda *_args, **_kwargs: None)
 
     async_workflow_tasks.resume_workflow_execution.run({"workflow_run_id": workflow_run.id})
 

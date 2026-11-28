@@ -698,6 +698,7 @@ class TestAppGenerateServiceCases(_RealSessionTest):
     def test_specific_start_workflow_version_remains_runnable(
         self,
         mocker: MockerFixture,
+        sqlite_session: Session,
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
@@ -714,7 +715,6 @@ class TestAppGenerateServiceCases(_RealSessionTest):
             side_effect=lambda value: value,
         )
         app = _make_app(AppMode.WORKFLOW)
-        session = MagicMock(spec=Session, expire_on_commit=True)
 
         result = AppGenerateService.generate(
             app_model=app,
@@ -722,13 +722,15 @@ class TestAppGenerateServiceCases(_RealSessionTest):
             args={"inputs": {}, "workflow_id": workflow_id},
             invoke_from=InvokeFrom.SERVICE_API,
             streaming=False,
-            session=session,
+            session=sqlite_session,
             variables=workflow_variables,
             runtime=workflow_runtime,
         )
 
         assert result == {"result": "version"}
-        get_workflow.assert_called_once_with(app, InvokeFrom.SERVICE_API, workflow_id, session=session, snapshot=None)
+        get_workflow.assert_called_once_with(
+            app, InvokeFrom.SERVICE_API, workflow_id, session=sqlite_session, snapshot=None
+        )
 
     # -- WORKFLOW streaming -------------------------------------------------
     def test_workflow_streaming(

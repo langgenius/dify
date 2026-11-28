@@ -6,12 +6,16 @@ TestContainers to ensure realistic database interactions and proper isolation.
 """
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from threading import Event
 
 import pytest
 from faker import Faker
-from sqlalchemy.orm import Session
+from sqlalchemy import event, select
+from sqlalchemy.orm import Session, sessionmaker
 
+from events.app_event import app_draft_workflow_was_synced
 from extensions.application_services.workflow import build_app_dsl_service
 from graphon.enums import BuiltinNodeTypes, ErrorStrategy, WorkflowNodeExecutionStatus
 from machinery.context import RequestContext
@@ -20,6 +24,7 @@ from models.enums import CreatorUserRole
 from models.model import AppMode
 from models.workflow import WorkflowType
 from repositories.workflow.definition_repository import WorkflowDefinitionStore
+from services.errors.app import WorkflowHashNotEqualError
 from services.workflow.contracts import DraftSyncCommand, WorkflowOwner
 from services.workflow_ref_service import WorkflowRef
 from services.workflow_service import WorkflowService
@@ -227,7 +232,7 @@ class TestWorkflowService:
         # Assert
         assert result is None
 
-    def test_is_workflow_exist_true(self, db_session_with_containers: Session):
+    def test_existing_workflow_draft_is_found(self, db_session_with_containers: Session):
         """
         Test workflow existence check when a draft workflow exists.
 
@@ -243,12 +248,12 @@ class TestWorkflowService:
         workflow_service = WorkflowService()
 
         # Act
-        result = workflow_service.is_workflow_exist(app, session=db_session_with_containers)
+        result = workflow_service.get_draft_workflow(app, session=db_session_with_containers) is not None
 
         # Assert
         assert result is True
 
-    def test_is_workflow_exist_false(self, db_session_with_containers: Session):
+    def test_uninitialized_workflow_has_no_draft(self, db_session_with_containers: Session):
         """
         Test workflow existence check when no draft workflow exists.
 
@@ -263,7 +268,7 @@ class TestWorkflowService:
         workflow_service = WorkflowService()
 
         # Act
-        result = workflow_service.is_workflow_exist(app, session=db_session_with_containers)
+        result = workflow_service.get_draft_workflow(app, session=db_session_with_containers) is not None
 
         # Assert
         assert result is False
@@ -734,6 +739,76 @@ class TestWorkflowService:
         assert result.graph == json.dumps(graph)
         assert result.features == json.dumps(features)
         assert result.created_by == account.id
+
+    @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+    def test_competing_first_saves_create_one_draft(self, db_session_with_containers: Session, mode: AppMode) -> None:
+        """The Redis lease covers commit and the next save sees the committed first draft."""
+        account = self._create_test_account(db_session_with_containers)
+        app = self._create_test_app(db_session_with_containers)
+        app.mode = mode
+        db_session_with_containers.commit()
+        app_id, tenant_id, account_id = app.id, app.tenant_id, account.id
+        sessions = sessionmaker(bind=db_session_with_containers.get_bind(), expire_on_commit=False)
+        from extensions.application_services.workflow import build_workflow_drafts
+        from services.workflow.contracts import WorkflowSnapshot
+
+        context = RequestContext("first-save", None, account_id, tenant_id)
+        first_sessions = sessionmaker(bind=db_session_with_containers.get_bind(), expire_on_commit=False)
+        first_ready = Event()
+        allow_commit = Event()
+        contender_started = Event()
+
+        def pause_before_commit(_session: Session) -> None:
+            first_ready.set()
+            assert allow_commit.wait(timeout=10)
+
+        event.listen(first_sessions, "before_commit", pause_before_commit, once=True)
+
+        def sync(title: str, *, first: bool) -> WorkflowSnapshot | None:
+            service = build_workflow_drafts(first_sessions if first else sessions)
+            request = DraftSyncCommand(
+                graph={"nodes": [{"id": "start", "data": {"type": "start", "title": title}}], "edges": []},
+                features={},
+                unique_hash=None,
+                is_collaborative=False,
+                environment_upserts=None,
+                environment_deletions=[],
+                conversation_variables=[],
+            )
+            if not first:
+                contender_started.set()
+            try:
+                return service.sync(context, WorkflowOwner(app_id), request)
+            except WorkflowHashNotEqualError:
+                return None
+
+        with (
+            app_draft_workflow_was_synced.muted(),
+            ThreadPoolExecutor(max_workers=2) as executor,
+            sessions() as observer,
+        ):
+            initializer = executor.submit(sync, "First save", first=True)
+            try:
+                assert first_ready.wait(timeout=5)
+                contender = executor.submit(sync, "Competing save", first=False)
+                assert contender_started.wait(timeout=5)
+                with pytest.raises(TimeoutError):
+                    contender.result(timeout=0.25)
+            finally:
+                allow_commit.set()
+
+            first = initializer.result(timeout=5)
+            assert first is not None
+            assert contender.result(timeout=5) is None
+            stored = observer.scalars(
+                select(Workflow).where(
+                    Workflow.tenant_id == tenant_id,
+                    Workflow.app_id == app_id,
+                    Workflow.version == Workflow.VERSION_DRAFT,
+                )
+            ).one()
+            assert stored.id == first.id
+            assert stored.graph_dict == first.graph_dict
 
     def test_sync_draft_workflow_update_existing(self, db_session_with_containers: Session):
         """

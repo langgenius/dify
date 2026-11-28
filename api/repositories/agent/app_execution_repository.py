@@ -1,7 +1,5 @@
 """Short Agent App configuration transactions, shared with Composer's config persistence."""
 
-from typing import Literal
-
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -13,17 +11,20 @@ from models.agent import (
     AgentConfigDraft,
     AgentConfigDraftType,
     AgentConfigSnapshot,
-    AgentConfigVersionKind,
     AgentScope,
     AgentStatus,
     AgentWorkingResourceStatus,
     AgentWorkspaceBinding,
     AgentWorkspaceOwnerType,
 )
+from models.agent import (
+    AgentConfigVersionKind as StoredConfigVersionKind,
+)
 from models.agent_config_entities import AgentSoulConfig
 from models.model import Conversation
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
 from repositories.agent.config_repository import AgentConfigRepository
-from repositories.agent_workspace_repository import AgentWorkspaceRepository
+from services.agent.agent_config_contracts import AgentConfigVersionKind
 from services.app.generation.agent_config import AgentAppConfiguration
 from services.app.generation.errors import AgentAppGeneratorError, AgentAppNotPublishedError
 
@@ -56,9 +57,13 @@ class AgentAppExecutionRepository:
         return AgentAppConfiguration(
             agent_id=agent.id,
             version_id=version.id,
-            version_kind=("build_draft" if version.draft_type == AgentConfigDraftType.DEBUG_BUILD else "draft")
+            version_kind=(
+                AgentConfigVersionKind.BUILD_DRAFT
+                if version.draft_type == AgentConfigDraftType.DEBUG_BUILD
+                else AgentConfigVersionKind.DRAFT
+            )
             if isinstance(version, AgentConfigDraft)
-            else "snapshot",
+            else AgentConfigVersionKind.SNAPSHOT,
             soul=AgentSoulConfig.model_validate(version.config_snapshot_dict),
             home_snapshot_id=version.home_snapshot_id,
         )
@@ -122,11 +127,11 @@ class AgentAppExecutionRepository:
                         )
                         if binding is None or binding.agent_id != agent.id:
                             raise AgentAppGeneratorError("Build participant Binding is unavailable")
-                        AgentWorkspaceRepository.validate_binding_generation(
+                        validate_binding_generation(
                             binding,
                             base_home_snapshot_id=resumed_draft.home_snapshot_id,
                             agent_config_version_id=resumed_draft.id,
-                            agent_config_version_kind=AgentConfigVersionKind.BUILD_DRAFT,
+                            agent_config_version_kind=StoredConfigVersionKind.BUILD_DRAFT,
                         )
                         draft_id = resumed_draft.id
                     draft_type = AgentConfigDraftType.DEBUG_BUILD if draft_id else AgentConfigDraftType.DRAFT
@@ -173,11 +178,11 @@ class AgentAppExecutionRepository:
             if snapshot is None:
                 raise AgentAppGeneratorError("Agent published version not found")
             if binding is not None:
-                AgentWorkspaceRepository.validate_binding_generation(
+                validate_binding_generation(
                     binding,
                     base_home_snapshot_id=snapshot.home_snapshot_id,
                     agent_config_version_id=snapshot.id,
-                    agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
+                    agent_config_version_kind=StoredConfigVersionKind.SNAPSHOT,
                 )
             return self._configuration(agent, snapshot)
 
@@ -188,7 +193,7 @@ class AgentAppExecutionRepository:
         app_id: str,
         agent_id: str,
         version_id: str,
-        version_kind: Literal["snapshot", "draft", "build_draft"],
+        version_kind: AgentConfigVersionKind,
         account_id: str | None,
     ) -> AgentAppConfiguration:
         """Reload the requested generation under the same complete app and actor ownership."""

@@ -1,6 +1,7 @@
 import pytest
 from sqlalchemy.orm import Session
 
+from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError
 from models.agent import (
     Agent,
     AgentConfigSnapshot,
@@ -92,7 +93,7 @@ def test_resolve_pinned_snapshot_does_not_follow_a_later_publication(sqlite_sess
     assert resolved.app_id == app.id
 
 
-@pytest.mark.parametrize("binding_state", ["matching", "wrong_agent", "missing", "new"])
+@pytest.mark.parametrize("binding_state", ["matching", "wrong_agent", "wrong_generation", "missing", "new"])
 def test_ensure_row_binding_reuses_only_a_matching_active_generation(
     sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, binding_state: str
 ) -> None:
@@ -110,7 +111,8 @@ def test_ensure_row_binding_reuses_only_a_matching_active_generation(
         app_id="app-1",
         workspace_id="workspace-1",
         agent_id="agent-1" if binding_state != "wrong_agent" else "other-agent",
-        agent_config_version_id="snapshot-1",
+        base_home_snapshot_id="home-1",
+        agent_config_version_id="other" if binding_state == "wrong_generation" else "snapshot-1",
         agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
         backend_binding_ref="backend-1",
     )
@@ -125,7 +127,6 @@ def test_ensure_row_binding_reuses_only_a_matching_active_generation(
         backend_binding_ref="backend-2",
     )
     looked_up: list[str] = []
-    validated: list[str] = []
     created_scopes: list[WorkspaceOwnerScope] = []
 
     def get_binding(**kwargs: object) -> AgentWorkspaceBinding | None:
@@ -139,12 +140,19 @@ def test_ensure_row_binding_reuses_only_a_matching_active_generation(
         return created
 
     monkeypatch.setattr(AgentWorkspaceService, "get_active_binding", get_binding)
-    monkeypatch.setattr(
-        AgentWorkspaceService,
-        "validate_binding_generation",
-        lambda binding, **_kwargs: validated.append(binding.id),
-    )
     monkeypatch.setattr(AgentWorkspaceService, "create_binding", create_binding)
+
+    if binding_state == "wrong_generation":
+        with pytest.raises(AgentWorkspaceBindingGenerationMismatchError):
+            AgentEvaluationTargetService.ensure_row_binding(
+                session=sqlite_session,
+                tenant_id="tenant-1",
+                target=target,
+                run_item_id="item-1",
+                binding_id="binding-1",
+            )
+        assert not created_scopes
+        return
 
     result = AgentEvaluationTargetService.ensure_row_binding(
         session=sqlite_session,
@@ -156,7 +164,6 @@ def test_ensure_row_binding_reuses_only_a_matching_active_generation(
 
     assert result is (existing if binding_state == "matching" else created)
     assert looked_up == ([] if binding_state == "new" else ["binding-1"])
-    assert validated == (["binding-1"] if binding_state == "matching" else [])
     assert len(created_scopes) == (0 if binding_state == "matching" else 1)
     if created_scopes:
         scope = created_scopes[0]

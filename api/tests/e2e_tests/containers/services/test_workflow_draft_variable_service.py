@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from faker import Faker
 from sqlalchemy.orm import Session, sessionmaker
@@ -284,11 +286,11 @@ class TestWorkflowVariableService:
         assert "var3" in var_names
         for var in retrieved_variables:
             if var.name == "var1":
-                assert var.get_value(session=db_session_with_containers).value == var1_value.value
+                assert json.loads(var.value) == var1_value.value
             elif var.name == "var2":
-                assert var.get_value(session=db_session_with_containers).value == var2_value.value
+                assert json.loads(var.value) == var2_value.value
             elif var.name == "var3":
-                assert var.get_value(session=db_session_with_containers).value == var3_value.value
+                assert json.loads(var.value) == var3_value.value
 
     def test_list_variables_without_values_success(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -456,7 +458,7 @@ class TestWorkflowVariableService:
             persisted = verify.get(WorkflowDraftVariable, variable.id)
             assert persisted is not None
             assert persisted.name == "new_name"
-            assert persisted.get_value().value == new_value.value
+            assert persisted.get_value(session=db_session_with_containers).value == new_value.value
             assert persisted.last_edited_at is not None
 
     def test_update_variable_not_editable(
@@ -542,7 +544,7 @@ class TestWorkflowVariableService:
         assert reset_variable.last_edited_at is None
         persisted = db_session_with_containers.get(WorkflowDraftVariable, variable.id)
         assert persisted is not None
-        assert persisted.get_value().value == "default_value"
+        assert persisted.get_value(session=db_session_with_containers).value == "default_value"
         assert persisted.last_edited_at is None
 
     def test_delete_variable_success(self, db_session_with_containers: Session, mock_external_service_dependencies):
@@ -945,21 +947,16 @@ class TestWorkflowVariableService:
             variable_type=DraftVariableType.NODE,
             fake=fake,
         )
-        service = build_workflow_variable_service(
-            database_client=sessionmaker(bind=db_session_with_containers.get_bind(), expire_on_commit=False)
+        repo = WorkflowDraftVariableRepository(
+            sessions=sessionmaker(bind=db_session_with_containers.get_bind(), expire_on_commit=False)
         )
-        retrieved_conv_var = service.get_conversation_variable(app.id, "test_conv_var", user_id=app.created_by)
-        assert retrieved_conv_var is not None
-        assert retrieved_conv_var.name == "test_conv_var"
-        assert retrieved_conv_var.node_id == CONVERSATION_VARIABLE_NODE_ID
-        retrieved_sys_var = service.get_system_variable(app.id, "test_sys_var", user_id=app.created_by)
-        assert retrieved_sys_var is not None
-        assert retrieved_sys_var.name == "test_sys_var"
-        assert retrieved_sys_var.node_id == SYSTEM_VARIABLE_NODE_ID
-        retrieved_node_var = service.get_node_variable(app.id, "test_node", "test_node_var", user_id=app.created_by)
-        assert retrieved_node_var is not None
-        assert retrieved_node_var.name == "test_node_var"
-        assert retrieved_node_var.node_id == "test_node"
+        selectors = [
+            [CONVERSATION_VARIABLE_NODE_ID, "test_conv_var"],
+            [SYSTEM_VARIABLE_NODE_ID, "test_sys_var"],
+            ["test_node", "test_node_var"],
+        ]
+        records = repo.get_draft_variables_by_selectors(app.id, selectors, user_id=app.created_by)
+        assert {(r.node_id, r.name) for r in records} == {tuple(selector) for selector in selectors}
 
     def test_get_variable_by_name_not_found(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -973,17 +970,12 @@ class TestWorkflowVariableService:
         """
         fake = Faker()
         app = self._create_test_app(db_session_with_containers, mock_external_service_dependencies, fake=fake)
-        service = build_workflow_variable_service(
-            database_client=sessionmaker(bind=db_session_with_containers.get_bind(), expire_on_commit=False)
+        repo = WorkflowDraftVariableRepository(
+            sessions=sessionmaker(bind=db_session_with_containers.get_bind(), expire_on_commit=False)
         )
-        retrieved_conv_var = service.get_conversation_variable(app.id, "non_existent_conv_var", user_id=app.created_by)
-        assert retrieved_conv_var is None
-        retrieved_sys_var = service.get_system_variable(app.id, "non_existent_sys_var", user_id=app.created_by)
-        assert retrieved_sys_var is None
-        retrieved_node_var = service.get_node_variable(
-            app.id,
-            "test_node",
-            "non_existent_node_var",
-            user_id=app.created_by,
-        )
-        assert retrieved_node_var is None
+        selectors = [
+            [CONVERSATION_VARIABLE_NODE_ID, "non_existent_conv_var"],
+            [SYSTEM_VARIABLE_NODE_ID, "non_existent_sys_var"],
+            ["test_node", "non_existent_node_var"],
+        ]
+        assert not repo.get_draft_variables_by_selectors(app.id, selectors, user_id=app.created_by)

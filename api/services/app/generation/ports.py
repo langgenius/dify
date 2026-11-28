@@ -141,9 +141,17 @@ class AgentMessageRecords(MessageFileWriter, Protocol):
 
     def create_agent_thought(self, identity: MessageIdentity, fields: Mapping[str, Any]) -> str: ...
 
+    def agent_thoughts(self, identity: MessageIdentity) -> list[MessageAgentThought]: ...
+
     def update_agent_thought(
-        self, identity: MessageIdentity, thought_id: str, *, values: Mapping[str, Any], deltas: Mapping[str, str]
-    ) -> None: ...
+        self,
+        identity: MessageIdentity,
+        thought_id: str,
+        *,
+        values: Mapping[str, Any],
+        deltas: Mapping[str, str],
+        metadata: Mapping[str, Any] | None = None,
+    ) -> bool: ...
 
     def delete_agent_thought(self, identity: MessageIdentity, thought_id: str) -> None: ...
 

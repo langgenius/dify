@@ -710,7 +710,7 @@ class TestRagPipelineWorkflowCases:
                 # Invalid caller input must surface as-is so the shared handler answers 400.
                 (ValueError("source_files is required in input form"), ValueError),
                 # Already-mapped HTTP errors keep their own status code.
-                (NotFound("Workflow not found"), NotFound),
+                (NotFoundError("Workflow not found"), NotFoundError),
                 # Anything unexpected is still reported as a pipeline execution failure (500).
                 (RuntimeError("boom"), PipelineRunError),
             ],

@@ -7,6 +7,7 @@ from contextlib import AbstractContextManager
 from dataclasses import replace
 from typing import Any, Protocol
 
+from enums import WorkflowKind
 from machinery.context import RequestContext
 from services.errors.app import WorkflowNotFoundError
 from services.errors.base import NoPermissionError
@@ -44,7 +45,7 @@ class WorkflowDefinitions[BindingStore](Protocol):
         self, context: RequestContext, app_id: str
     ) -> AbstractContextManager[DraftWorkflowRead[BindingStore] | None]: ...
     def publication(
-        self, context: RequestContext, app_id: str, draft: WorkflowSnapshot
+        self, context: RequestContext, app_id: str, draft: WorkflowSnapshot, expected_kind: WorkflowKind
     ) -> AbstractContextManager[WorkflowPublicationTransaction[BindingStore]]: ...
     def published(self, context: RequestContext, app_id: str) -> WorkflowRecord | None: ...
     def versions(
@@ -133,7 +134,7 @@ class WorkflowPresence(Protocol):
 class WorkflowAccess(Protocol):
     def accessible_app_ids(self, context: RequestContext, maintainers: dict[str, str | None]) -> set[str]: ...
     def permission_keys(self, context: RequestContext, app_id: str) -> list[str]: ...
-    def avatar_url(self, avatar: str) -> str: ...
+    def avatar_urls(self, account_ids: Sequence[str]) -> dict[str, str]: ...
 
 
 class ConsoleWorkflowService[BindingStore]:
@@ -215,7 +216,7 @@ class ConsoleWorkflowService[BindingStore]:
         validated = self._lifecycle.validate_publish(context, app_id)
         draft = validated.workflow
         configuration = prepare_publication(draft)
-        with self._definitions.publication(context, app_id, draft) as transaction:
+        with self._definitions.publication(context, app_id, draft, validated.kind) as transaction:
             workflow = publish_workflow(
                 transaction,
                 configuration,
@@ -315,24 +316,30 @@ class ConsoleWorkflowService[BindingStore]:
         accessible = self._access.accessible_app_ids(context, maintainers)
         ordered = [app_id for app_id in app_ids if app_id in accessible]
         users_by_app = self._presence.online_users(ordered)
-        results = []
+        users_by_id: dict[str, list[dict[str, str]]] = {}
+        account_ids: dict[str, None] = {}
         for app_id in ordered:
             users = []
             for info in users_by_app.get(app_id, []):
                 user_id, username = info.get("user_id"), info.get("username")
-                if not isinstance(user_id, str) or not isinstance(username, str):
-                    continue
-                avatar = info.get("avatar")
-                if not isinstance(avatar, str):
-                    avatar = None
-                if avatar and not avatar.startswith(("http://", "https://")):
-                    try:
-                        avatar = self._access.avatar_url(avatar)
-                    except Exception:
-                        logger.warning("Failed to sign workflow online user avatar; app_id=%s", app_id, exc_info=True)
-                users.append({"user_id": user_id, "username": username, "avatar": avatar})
-            results.append({"app_id": app_id, "users": users})
-        return results
+                if isinstance(user_id, str) and isinstance(username, str):
+                    users.append({"user_id": user_id, "username": username})
+                    account_ids[user_id] = None
+            users_by_id[app_id] = users
+
+        avatar_urls: dict[str, str] = {}
+        if account_ids:
+            try:
+                avatar_urls = self._access.avatar_urls(tuple(account_ids))
+            except Exception:
+                logger.warning("Failed to resolve workflow online user avatars", exc_info=True)
+        return [
+            {
+                "app_id": app_id,
+                "users": [{**user, "avatar": avatar_urls.get(user["user_id"])} for user in users_by_id[app_id]],
+            }
+            for app_id in ordered
+        ]
 
 
 def advisory_variable_reference_warning(graph_text: str | None) -> str | None:
