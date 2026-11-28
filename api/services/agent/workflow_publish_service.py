@@ -60,11 +60,6 @@ class WorkflowAgentPublishService:
         self._repository = repository
         self._validator = WorkflowAgentNodeValidator(repository=repository)
 
-    def synchronize_draft(self, *, draft_workflow: WorkflowBindingScope, account_id: str) -> set[str]:
-        retired = self._synchronize_bindings(draft_workflow=draft_workflow, account_id=account_id)
-        self.validate_agent_nodes_for_draft_sync(draft_workflow=draft_workflow)
-        return retired
-
     _DRAFT_WORKFLOW_VERSION = "draft"
     _AGENT_BINDING_KEY = "agent_binding"
     _AGENT_TASK_KEY = "agent_task"
@@ -224,13 +219,15 @@ class WorkflowAgentPublishService:
                 f"Workflow Agent node {binding.node_id} has invalid Agent Soul config refs: {'; '.join(missing_refs)}"
             )
 
-    def _synchronize_bindings(
+    def synchronize_draft(
         self,
         *,
         draft_workflow: WorkflowBindingScope,
         account_id: str,
-    ) -> set[str]:
-        agent_nodes = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(draft_workflow.graph_dict))
+    ) -> tuple[set[str], dict[str, Any]]:
+        """Given a locked draft, stage its bindings and return retirement candidates and the trusted graph."""
+        graph = draft_workflow.graph_dict
+        agent_nodes = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(graph))
         existing_bindings = self._repository.list_bindings(draft_workflow)
         existing_by_node_id = {binding.node_id: binding for binding in existing_bindings}
         retirement_candidates: set[str] = set()
@@ -267,6 +264,7 @@ class WorkflowAgentPublishService:
                 existing_binding=existing_binding,
                 account_id=account_id,
             )
+            existing_by_node_id[node_id] = updated_binding
             if (
                 replaced_inline_agent_id
                 and existing_binding is not None
@@ -276,7 +274,16 @@ class WorkflowAgentPublishService:
                 )
             ):
                 retirement_candidates.add(replaced_inline_agent_id)
-        return retirement_candidates
+        for node_id, node_data in agent_nodes.items():
+            binding = existing_by_node_id.get(node_id)
+            if isinstance(node_data, dict):
+                if binding is None:
+                    node_data.pop("agent_session_generation", None)
+                else:
+                    apply_workflow_agent_session_policy_to_node_data(
+                        node_data=node_data, node_job=binding.node_job_config
+                    )
+        return retirement_candidates, graph
 
     def _sync_agent_binding_for_node(
         self,
