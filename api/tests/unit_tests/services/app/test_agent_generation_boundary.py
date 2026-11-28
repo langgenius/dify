@@ -1,6 +1,6 @@
 """Public Agent generation uses only the injected database and releases it before I/O."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Literal, TypedDict, override
 
@@ -34,6 +34,7 @@ from models.model import Account, App, AppMode, Conversation, EndUser, Message
 from models.tool_runtime_contracts import WorkflowToolQueries
 from repositories.agent.app_execution_repository import AgentAppExecutionRepository
 from repositories.app.generation_repository import AppGenerationRepository
+from services.agent.agent_config_contracts import AgentConfigVersionKind
 from services.app.generation.adapters import agent_app
 from services.app.generation.adapters.agent_app import AgentAppGenerator
 from services.app.generation.adapters.agent_runner import AgentAppRunner
@@ -62,6 +63,7 @@ class BackendCall(TypedDict):
     agent_config_snapshot_id: str
     session_scope_snapshot_id: object
     query: str
+    inputs: Mapping[str, object] | None
 
 
 class TraceRecorder:
@@ -88,11 +90,12 @@ class Backend(AgentAppRunner):
         dify_context: DifyRunContext,
         agent_id: str,
         agent_config_snapshot_id: str,
-        agent_config_version_kind: Literal["snapshot", "draft", "build_draft"] = "snapshot",
+        agent_config_version_kind: AgentConfigVersionKind = AgentConfigVersionKind.SNAPSHOT,
         agent_soul: AgentSoulConfig,
         home_snapshot_id: str | None,
         conversation_id: str,
         query: str,
+        inputs: Mapping[str, object] | None = None,
         message_id: str,
         model_name: str,
         queue_manager: AppQueueManager,
@@ -108,6 +111,7 @@ class Backend(AgentAppRunner):
                 "agent_config_snapshot_id": agent_config_snapshot_id,
                 "session_scope_snapshot_id": session_scope_snapshot_id,
                 "query": query,
+                "inputs": inputs,
             }
         )
         if self.failure is not None:
@@ -230,6 +234,7 @@ def test_generate_closes_config_and_message_transactions(
             assert session.get(AgentConfigDraft, first["agent_config_snapshot_id"]) is not None
     assert first["session_scope_snapshot_id"] == first["agent_config_snapshot_id"]
     assert first["query"] == "original question"
+    assert first["inputs"] == {}
     [trace_scope] = backend.trace_scopes
     assert trace_scope is not None
     assert (trace_scope.emitter, trace_scope.tenant_id, trace_scope.app_id, trace_scope.user_id) == (
