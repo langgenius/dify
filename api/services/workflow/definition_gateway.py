@@ -6,6 +6,7 @@ from typing import Any, Protocol
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums import WorkflowKind
 from events.app_event import app_draft_workflow_was_synced
 from factories import variable_factory
 from machinery.context import RequestContext
@@ -47,7 +48,7 @@ class WorkflowDefinitionValidator(Protocol):
     def validate_graph_structure(self, graph: Mapping[str, Any]) -> None: ...
     def validate_publication(
         self, app_model: App, draft_workflow: Workflow, *, credentials: CredentialQuery
-    ) -> None: ...
+    ) -> WorkflowKind: ...
 
 
 class WorkflowDefinitionGateway:
@@ -86,7 +87,7 @@ class WorkflowDefinitionGateway:
             draft = self._drafts.snapshot(context, owner)
             if owner.kind == "snippet":
                 validate_snippet_graph_forbidden_nodes(command.graph)
-        if command.check_hash and draft is not None and draft.hash != command.unique_hash:
+        if command.check_hash and (draft.hash if draft is not None else None) != command.unique_hash:
             raise WorkflowHashNotEqualError()
         if owner.kind == "snippet":
             return PreparedDraftSync(draft, None)
@@ -109,11 +110,13 @@ class WorkflowDefinitionGateway:
         app, snapshot = self._definitions.validation_state(context, app_id)
         if snapshot is None:
             raise ValueError("No valid workflow found.")
-        self._workflows.validate_publication(app, workflow_from_snapshot(snapshot), credentials=self._credentials)
+        kind = self._workflows.validate_publication(
+            app, workflow_from_snapshot(snapshot), credentials=self._credentials
+        )
         with self._definitions.binding_reader() as bindings:
             agents = WorkflowAgentPublishService(repository=bindings).publication_state(draft_workflow=snapshot)
         WorkflowAgentPublishService.validate_publication_state(agents, skills=self._skills)
-        return ValidatedWorkflowPublication(snapshot, agents)
+        return ValidatedWorkflowPublication(snapshot, agents, kind)
 
     def validate_restore(self, context: RequestContext, owner: WorkflowOwner, workflow_id: str) -> WorkflowSnapshot:
         if owner.kind == "app":

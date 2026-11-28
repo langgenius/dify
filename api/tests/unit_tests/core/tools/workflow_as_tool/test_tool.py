@@ -1148,7 +1148,7 @@ def test_composed_tool_fork_runs_real_generator_with_injected_draft_saver(
             assert saved is not None
             assert saved.user_id == account.id
             assert saved.app_id == app.id
-            assert saved.get_value().value == outputs["result"]
+            assert saved.get_value(session=session).value == outputs["result"]
         else:
             assert saved is None
 

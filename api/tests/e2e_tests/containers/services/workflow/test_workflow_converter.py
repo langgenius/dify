@@ -80,6 +80,7 @@ def test_conversion_creates_complete_target_before_notification(
         assert app is not None
         app.mode = mode
     observed: list[str] = []
+    inheritance: list[tuple[str, str]] = []
 
     def created(*, event: AppEvent, account_id: str, backing_agent_id: str | None) -> None:
         assert (account_id, backing_agent_id) == (context.account_id, None)
@@ -94,9 +95,11 @@ def test_conversion_creates_complete_target_before_notification(
         converter=WorkflowConverter(),
         decrypt_token=lambda *_: "key",
         notify_created=created,
+        inherit_access=lambda source, target: inheritance.append((source, target)),
     )
     new_id = service.convert(context, app_id, {"name": "Converted", "icon": "🚀"})
     assert observed == [new_id]
+    assert inheritance == [(app_id, new_id)]
     with sessions() as session:
         app = session.get(App, new_id)
         assert app is not None
@@ -135,6 +138,7 @@ def test_workflow_write_failure_rolls_back_target_and_required_records(
         converter=WorkflowConverter(),
         decrypt_token=lambda *_: "key",
         notify_created=notify_created,
+        inherit_access=lambda *_: pytest.fail("a failed conversion must not copy ACLs"),
     )
     with pytest.raises(RuntimeError, match="workflow write failed"):
         service.convert(context, app_id, {})
