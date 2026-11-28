@@ -1,3 +1,4 @@
+import json
 from collections.abc import Iterator
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -15,8 +16,9 @@ from core.workflow.nodes.agent_v2.session_store import (
     WorkflowAgentWorkspaceStore,
     resolve_workflow_agent_workspace_owner_scope,
 )
-from graphon.enums import WorkflowNodeExecutionStatus
+from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from models.agent import (
+    WORKFLOW_EXECUTION_BINDING_VERSION,
     Agent,
     AgentConfigRevision,
     AgentConfigRevisionOperation,
@@ -34,9 +36,23 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, WorkflowNodeJobConfig
-from models.enums import CreatorUserRole
-from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom
+from models.agent_runtime_contracts import WorkflowAgentRuntimeBindings
+from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun, WorkflowType
+from repositories.agent.runtime_repository import WorkflowAgentBindingResolver as RepositoryResolver
+from repositories.agent.runtime_repository import WorkflowAgentExecutionRepository
+from repositories.agent.workflow_binding_repository import WorkflowAgentBindingRepository
 from services.agent.workspace_service import AgentWorkspaceService
+from services.workflow.contracts import WorkflowBindingScope
+
+
+@pytest.fixture(params=["core", "repository"])
+def resolver(
+    request: pytest.FixtureRequest, sqlite_session_factory: sessionmaker[Session]
+) -> WorkflowAgentRuntimeBindings:
+    if request.param == "repository":
+        return RepositoryResolver(sqlite_session_factory)
+    return WorkflowAgentBindingResolver()
 
 
 class _ResolverIds(TypedDict, closed=True):
@@ -119,6 +135,7 @@ def _conversation_participant(
 @pytest.mark.parametrize("sqlite_session", [CHATFLOW_MODELS], indirect=True)
 @pytest.mark.parametrize("binding_type", [WorkflowAgentBindingType.ROSTER_AGENT, WorkflowAgentBindingType.INLINE_AGENT])
 def test_chatflow_keeps_participant_config_and_home_after_agent_update(
+    resolver: WorkflowAgentRuntimeBindings,
     sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
     binding_type: WorkflowAgentBindingType,
@@ -142,7 +159,6 @@ def test_chatflow_keeps_participant_config_and_home_after_agent_update(
     sqlite_session.flush()
     participant = _conversation_participant(sqlite_session, ids=ids, binding=binding, snapshot=original)
     sqlite_session.commit()
-    resolver = WorkflowAgentBindingResolver()
     assert resolver.resolve(**ids).snapshot.id == original.id
 
     published = _snapshot(tenant_id=ids["tenant_id"], agent_id=agent.id)
@@ -214,7 +230,7 @@ def test_chatflow_keeps_participant_config_and_home_after_agent_update(
 
 @pytest.mark.parametrize("binding_type", [WorkflowAgentBindingType.ROSTER_AGENT, WorkflowAgentBindingType.INLINE_AGENT])
 def test_chatflow_disable_and_reenable_only_pin_the_requested_session_generation(
-    sqlite_session: Session, binding_type: WorkflowAgentBindingType
+    resolver: WorkflowAgentRuntimeBindings, sqlite_session: Session, binding_type: WorkflowAgentBindingType
 ) -> None:
     """Given an old participant, fresh modes use current config while explicit resumes retain their pin."""
     ids: _ChatflowResolverIds = {**_resolve_ids(), "conversation_id": str(uuid4())}
@@ -237,7 +253,6 @@ def test_chatflow_disable_and_reenable_only_pin_the_requested_session_generation
     sqlite_session.flush()
     _conversation_participant(sqlite_session, ids=ids, binding=binding, snapshot=original)
     sqlite_session.commit()
-    resolver = WorkflowAgentBindingResolver()
     new_generation = str(uuid4())
 
     assert resolver.resolve(**ids).snapshot.id == original.id
@@ -274,7 +289,9 @@ def test_chatflow_disable_and_reenable_only_pin_the_requested_session_generation
     )
 
 
-def test_disabled_chatflow_repeated_execution_pins_only_its_current_run_generation(sqlite_session: Session) -> None:
+def test_disabled_chatflow_repeated_execution_pins_only_its_current_run_generation(
+    resolver: WorkflowAgentRuntimeBindings, sqlite_session: Session
+) -> None:
     """Given a participant from this run, repeat visits keep its config without leaking it to other runs."""
     ids: _ChatflowResolverIds = {**_resolve_ids(), "conversation_id": str(uuid4())}
     agent = _agent(tenant_id=ids["tenant_id"], scope=AgentScope.ROSTER, source=AgentSource.ROSTER)
@@ -303,7 +320,6 @@ def test_disabled_chatflow_repeated_execution_pins_only_its_current_run_generati
     workspace.owner_type = AgentWorkspaceOwnerType.WORKFLOW_RUN
     workspace.owner_id = run_id
     sqlite_session.commit()
-    resolver = WorkflowAgentBindingResolver()
 
     repeated = resolver.resolve(
         **ids, workflow_run_id=run_id, continue_agent_session=False, session_generation=generation
@@ -327,7 +343,7 @@ def test_disabled_chatflow_repeated_execution_pins_only_its_current_run_generati
 
 @pytest.mark.parametrize("continue_agent_session", [True, False])
 def test_chatflow_config_pin_is_isolated_to_its_parallel_branch(
-    sqlite_session: Session, continue_agent_session: bool
+    resolver: WorkflowAgentRuntimeBindings, sqlite_session: Session, continue_agent_session: bool
 ) -> None:
     """Given an active branch participant, only that branch can inherit its config and Home generation."""
     ids: _ChatflowResolverIds = {**_resolve_ids(), "conversation_id": str(uuid4())}
@@ -363,7 +379,6 @@ def test_chatflow_config_pin_is_isolated_to_its_parallel_branch(
         workspace.owner_type = AgentWorkspaceOwnerType.WORKFLOW_RUN
         workspace.owner_id = run_id
     sqlite_session.commit()
-    resolver = WorkflowAgentBindingResolver()
 
     same_branch = resolver.resolve(
         **ids,
@@ -390,6 +405,7 @@ def test_chatflow_config_pin_is_isolated_to_its_parallel_branch(
 @pytest.mark.parametrize("mismatch", ["tenant", "app", "conversation", "node", "agent", "retired"])
 @pytest.mark.parametrize("sqlite_session", [CHATFLOW_MODELS], indirect=True)
 def test_chatflow_pin_is_scoped_to_active_conversation_node_participant(
+    resolver: WorkflowAgentRuntimeBindings,
     sqlite_session: Session,
     mismatch: str,
 ) -> None:
@@ -425,12 +441,13 @@ def test_chatflow_pin_is_scoped_to_active_conversation_node_participant(
             participant.status = AgentWorkingResourceStatus.RETIRED
     sqlite_session.commit()
 
-    assert WorkflowAgentBindingResolver().resolve(**ids).snapshot.id == current.id
+    assert resolver.resolve(**ids).snapshot.id == current.id
 
 
 @pytest.mark.parametrize("version_kind", [AgentConfigVersionKind.DRAFT, AgentConfigVersionKind.SNAPSHOT])
 @pytest.mark.parametrize("sqlite_session", [CHATFLOW_MODELS], indirect=True)
 def test_chatflow_never_falls_back_from_invalid_pinned_generation(
+    resolver: WorkflowAgentRuntimeBindings,
     sqlite_session: Session,
     version_kind: AgentConfigVersionKind,
 ) -> None:
@@ -453,7 +470,7 @@ def test_chatflow_never_falls_back_from_invalid_pinned_generation(
     sqlite_session.commit()
 
     with pytest.raises(WorkflowAgentBindingError) as exc_info:
-        WorkflowAgentBindingResolver().resolve(**ids)
+        resolver.resolve(**ids)
     expected = (
         "agent_binding_generation_invalid"
         if version_kind == AgentConfigVersionKind.DRAFT
@@ -562,6 +579,7 @@ def orm_statements(sqlite_session_factory: sessionmaker[Session]) -> Iterator[li
 
 @pytest.mark.parametrize("sqlite_session", [RESOLVER_MODELS], indirect=True)
 def test_binding_resolver_returns_detached_binding_bundle(
+    resolver: WorkflowAgentRuntimeBindings,
     sqlite_session: Session,
 ) -> None:
     ids = _resolve_ids()
@@ -579,7 +597,7 @@ def test_binding_resolver_returns_detached_binding_bundle(
     )
     sqlite_session.add(binding)
     sqlite_session.commit()
-    bundle = WorkflowAgentBindingResolver().resolve(**ids)
+    bundle = resolver.resolve(**ids)
 
     assert bundle.binding.id == binding.id
     assert bundle.agent.id == agent.id
@@ -591,6 +609,7 @@ def test_binding_resolver_returns_detached_binding_bundle(
 
 @pytest.mark.parametrize("sqlite_session", [RESOLVER_MODELS], indirect=True)
 def test_binding_resolver_uses_active_snapshot_for_roster_agent(
+    resolver: WorkflowAgentRuntimeBindings,
     sqlite_session: Session,
 ) -> None:
     ids = _resolve_ids()
@@ -613,7 +632,7 @@ def test_binding_resolver_uses_active_snapshot_for_roster_agent(
     )
     sqlite_session.add(binding)
     sqlite_session.commit()
-    bundle = WorkflowAgentBindingResolver().resolve(**ids)
+    bundle = resolver.resolve(**ids)
 
     assert bundle.snapshot.id == active_snapshot.id
 
@@ -627,6 +646,7 @@ def test_binding_resolver_uses_active_snapshot_for_roster_agent(
 )
 @pytest.mark.parametrize("sqlite_session", [RESOLVER_MODELS], indirect=True)
 def test_binding_resolver_uses_pinned_snapshot_for_existing_node_execution(
+    resolver: WorkflowAgentRuntimeBindings,
     sqlite_session: Session,
     orm_statements: list[ClauseElement],
     binding_type: WorkflowAgentBindingType,
@@ -653,7 +673,7 @@ def test_binding_resolver_uses_pinned_snapshot_for_existing_node_execution(
     )
     sqlite_session.add(binding)
     sqlite_session.commit()
-    bundle = WorkflowAgentBindingResolver().resolve(
+    bundle = resolver.resolve(
         **ids,
         binding_id=binding.id,
         snapshot_id=pinned_snapshot.id,
@@ -670,6 +690,7 @@ def test_binding_resolver_uses_pinned_snapshot_for_existing_node_execution(
 
 @pytest.mark.parametrize("sqlite_session", [RESOLVER_MODELS], indirect=True)
 def test_binding_resolver_does_not_fallback_from_an_explicit_empty_snapshot(
+    resolver: WorkflowAgentRuntimeBindings,
     sqlite_session: Session,
 ) -> None:
     ids = _resolve_ids()
@@ -693,7 +714,7 @@ def test_binding_resolver_does_not_fallback_from_an_explicit_empty_snapshot(
     sqlite_session.add(binding)
     sqlite_session.commit()
     with pytest.raises(WorkflowAgentBindingError) as exc_info:
-        WorkflowAgentBindingResolver().resolve(**ids, binding_id=binding.id, snapshot_id="")
+        resolver.resolve(**ids, binding_id=binding.id, snapshot_id="")
 
     assert exc_info.value.error_code == "agent_config_snapshot_not_found"
 
@@ -703,11 +724,12 @@ def test_binding_resolver_does_not_fallback_from_an_explicit_empty_snapshot(
     [("binding-1", None), (None, "snapshot-1")],
 )
 def test_binding_resolver_rejects_half_pinned_generation(
+    resolver: WorkflowAgentRuntimeBindings,
     binding_id: str | None,
     snapshot_id: str | None,
 ) -> None:
     with pytest.raises(WorkflowAgentBindingError) as exc_info:
-        WorkflowAgentBindingResolver().resolve(
+        resolver.resolve(
             **_resolve_ids(),
             binding_id=binding_id,
             snapshot_id=snapshot_id,
@@ -718,6 +740,7 @@ def test_binding_resolver_rejects_half_pinned_generation(
 
 @pytest.mark.parametrize("sqlite_session", [RESOLVER_MODELS], indirect=True)
 def test_binding_resolver_rejects_unpublished_roster_agent(
+    resolver: WorkflowAgentRuntimeBindings,
     sqlite_session: Session,
 ) -> None:
     ids = _resolve_ids()
@@ -741,7 +764,7 @@ def test_binding_resolver_rejects_unpublished_roster_agent(
     sqlite_session.add(binding)
     sqlite_session.commit()
     with pytest.raises(WorkflowAgentBindingError) as exc_info:
-        WorkflowAgentBindingResolver().resolve(**ids)
+        resolver.resolve(**ids)
 
     assert exc_info.value.error_code == "agent_not_available"
     assert "not been published" in str(exc_info.value)
@@ -749,6 +772,7 @@ def test_binding_resolver_rejects_unpublished_roster_agent(
 
 @pytest.mark.parametrize("sqlite_session", [RESOLVER_MODELS], indirect=True)
 def test_binding_resolver_requires_publish_provenance_for_active_roster_snapshot(
+    resolver: WorkflowAgentRuntimeBindings,
     sqlite_session: Session,
 ) -> None:
     ids = _resolve_ids()
@@ -785,7 +809,7 @@ def test_binding_resolver_requires_publish_provenance_for_active_roster_snapshot
     )
     sqlite_session.commit()
     with pytest.raises(WorkflowAgentBindingError) as exc_info:
-        WorkflowAgentBindingResolver().resolve(**ids)
+        resolver.resolve(**ids)
     assert exc_info.value.error_code == "agent_not_available"
 
     sqlite_session.add(
@@ -799,21 +823,24 @@ def test_binding_resolver_requires_publish_provenance_for_active_roster_snapshot
     )
     sqlite_session.commit()
 
-    bundle = WorkflowAgentBindingResolver().resolve(**ids)
+    bundle = resolver.resolve(**ids)
 
     assert bundle.agent.id == agent.id
     assert bundle.snapshot.id == snapshot.id
 
 
-def test_binding_resolver_raises_when_binding_missing() -> None:
+def test_binding_resolver_raises_when_binding_missing(
+    resolver: WorkflowAgentRuntimeBindings,
+) -> None:
     with pytest.raises(WorkflowAgentBindingError) as exc_info:
-        WorkflowAgentBindingResolver().resolve(**_resolve_ids())
+        resolver.resolve(**_resolve_ids())
 
     assert exc_info.value.error_code == "agent_binding_not_found"
 
 
 @pytest.mark.parametrize("sqlite_session", [RESOLVER_MODELS], indirect=True)
 def test_binding_resolver_raises_when_agent_archived(
+    resolver: WorkflowAgentRuntimeBindings,
     sqlite_session: Session,
 ) -> None:
     ids = _resolve_ids()
@@ -829,13 +856,14 @@ def test_binding_resolver_raises_when_agent_archived(
     sqlite_session.add(binding)
     sqlite_session.commit()
     with pytest.raises(WorkflowAgentBindingError) as exc_info:
-        WorkflowAgentBindingResolver().resolve(**ids)
+        resolver.resolve(**ids)
 
     assert exc_info.value.error_code == "agent_not_available"
 
 
 @pytest.mark.parametrize("sqlite_session", [RESOLVER_MODELS], indirect=True)
 def test_binding_resolver_raises_when_snapshot_missing(
+    resolver: WorkflowAgentRuntimeBindings,
     sqlite_session: Session,
 ) -> None:
     ids = _resolve_ids()
@@ -851,6 +879,150 @@ def test_binding_resolver_raises_when_snapshot_missing(
     sqlite_session.add(binding)
     sqlite_session.commit()
     with pytest.raises(WorkflowAgentBindingError) as exc_info:
-        WorkflowAgentBindingResolver().resolve(**ids)
+        resolver.resolve(**ids)
 
     assert exc_info.value.error_code == "agent_config_snapshot_not_found"
+
+
+def test_frozen_run_keeps_its_binding_and_resumes_the_conversations_own_generation(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    ids: _ChatflowResolverIds = {**_resolve_ids(), "conversation_id": str(uuid4())}
+    agent = _agent(tenant_id=ids["tenant_id"])
+    sqlite_session.add(agent)
+    sqlite_session.flush()
+    previous = _snapshot(tenant_id=agent.tenant_id, agent_id=agent.id)
+    frozen = _snapshot(tenant_id=agent.tenant_id, agent_id=agent.id)
+    frozen.version = 2
+    sqlite_session.add_all([previous, frozen])
+    sqlite_session.flush()
+    binding = _binding(
+        ids=ids, agent_id=agent.id, snapshot_id=frozen.id, binding_type=WorkflowAgentBindingType.INLINE_AGENT
+    )
+    sqlite_session.add(binding)
+    sqlite_session.flush()
+    _conversation_participant(sqlite_session, ids=ids, binding=binding, snapshot=previous)
+    run_id = str(uuid4())
+    scope = WorkflowBindingScope(
+        id=ids["workflow_id"], tenant_id=ids["tenant_id"], app_id=ids["app_id"], version="draft", graph="{}"
+    )
+    captured = WorkflowAgentBindingRepository(sqlite_session).execution_bindings(scope)
+    run = WorkflowRun(
+        id=run_id,
+        app_id=scope.app_id,
+        tenant_id=scope.tenant_id,
+        workflow_id=scope.id,
+        type=WorkflowType.WORKFLOW,
+        version="draft",
+        graph=json.dumps({"_agent_bindings": {"execution_id": run_id, "bindings": captured}}),
+        status=WorkflowExecutionStatus.RUNNING,
+        triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by=str(uuid4()),
+    )
+    sqlite_session.add(run)
+    sqlite_session.commit()
+
+    repository = RepositoryResolver(sqlite_session_factory)
+    assert repository.resolve(**ids, workflow_run_id=run_id).snapshot.id == previous.id
+    assert (
+        repository.resolve(**ids, workflow_run_id=run_id, binding_id=binding.id, snapshot_id=previous.id).snapshot.id
+        == previous.id
+    )
+    assert repository.resolve(**ids, workflow_run_id=run_id, session_generation=str(uuid4())).snapshot.id == frozen.id
+    with pytest.raises(WorkflowAgentBindingError, match="Pinned Agent generation differs"):
+        repository.resolve(**ids, workflow_run_id=run_id, binding_id=binding.id, snapshot_id=str(uuid4()))
+    with pytest.raises(WorkflowAgentBindingError, match="Pinned Agent generation differs"):
+        repository.resolve(**ids, workflow_run_id=run_id, binding_id=str(uuid4()), snapshot_id=frozen.id)
+
+
+def test_binding_cleanup_preserves_running_and_paused_executions(sqlite_session_factory: sessionmaker[Session]) -> None:
+    repository = WorkflowAgentExecutionRepository(sqlite_session_factory)
+    run = WorkflowRun(
+        id="run",
+        app_id="app",
+        tenant_id="tenant",
+        workflow_id="published",
+        type=WorkflowType.WORKFLOW,
+        version="published-v1",
+        graph="{}",
+        status=WorkflowExecutionStatus.RUNNING,
+        triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="owner",
+    )
+
+    def binding(version: str, workflow_id: str, node: str, agent: str) -> WorkflowAgentNodeBinding:
+        return WorkflowAgentNodeBinding(
+            id=f"{workflow_id}-{node}",
+            app_id="app",
+            tenant_id="tenant",
+            workflow_id=workflow_id,
+            workflow_version=version,
+            node_id=node,
+            binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+            agent_id=agent,
+            current_snapshot_id="snapshot",
+            node_job_config=WorkflowNodeJobConfig(),
+        )
+
+    capture = binding(WORKFLOW_EXECUTION_BINDING_VERSION, "run", "node", "agent")
+    draft = binding("draft", "draft-workflow", "node", "agent")
+    other = binding("draft", "draft-workflow", "other", "other-agent")
+    owner = {"tenant_id": "tenant", "app_id": "app", "workflow_id": "published", "execution_id": "run"}
+    with sqlite_session_factory.begin() as session:
+        session.add_all([run, capture, draft, other])
+    with sqlite_session_factory.begin() as session:
+        definitions = WorkflowAgentBindingRepository(session)
+        scope = WorkflowBindingScope(id="draft-workflow", tenant_id="tenant", app_id="app", version="draft", graph="{}")
+        assert [item.node_id for item in definitions.lock_bindings(scope, node_ids={"other"})] == ["other"]
+        removed = definitions.delete_workflow_bindings(scope)
+        assert {item.agent_id for item in removed} == {"agent", "other-agent"}
+        assert session.get(WorkflowAgentNodeBinding, "run-node") is not None
+        assert definitions.delete_workflow_bindings(scope) == []
+    assert repository.finished_agent_ids(**owner) == set()
+    with sqlite_session_factory.begin() as session:
+        persisted = session.get(WorkflowRun, "run")
+        assert persisted is not None
+        persisted.status = WorkflowExecutionStatus.PAUSED
+    with sqlite_session_factory.begin() as session:
+        assert repository.retained_execution_agent_ids(session, "tenant", ["agent", "other-agent"]) == {"agent"}
+        assert repository.retained_execution_agent_ids(session, "tenant", []) == set()
+    assert repository.finished_agent_ids(**owner) == set()
+    with sqlite_session_factory.begin() as session:
+        persisted = session.get(WorkflowRun, "run")
+        assert persisted is not None
+        persisted.status = WorkflowExecutionStatus.SUCCEEDED
+    assert repository.finished_agent_ids(**owner) == {"agent"}
+    assert repository.finished_agent_ids(**{**owner, "tenant_id": "foreign"}) == set()
+
+
+def test_freezing_a_workflow_rejects_unavailable_agents_and_missing_snapshots(sqlite_session: Session) -> None:
+    ids = _resolve_ids()
+    agent = _agent(tenant_id=ids["tenant_id"])
+    sqlite_session.add(agent)
+    sqlite_session.flush()
+    missing = str(uuid4())
+    binding = _binding(
+        ids=ids, agent_id=agent.id, snapshot_id=missing, binding_type=WorkflowAgentBindingType.INLINE_AGENT
+    )
+    sqlite_session.add(binding)
+    sqlite_session.commit()
+    scope = WorkflowBindingScope(
+        id=ids["workflow_id"], tenant_id=ids["tenant_id"], app_id=ids["app_id"], version="draft", graph="{}"
+    )
+    repository = WorkflowAgentBindingRepository(sqlite_session)
+    with pytest.raises(WorkflowAgentBindingError, match="config is unavailable"):
+        repository.execution_bindings(scope)
+    binding.current_snapshot_id = None
+    sqlite_session.commit()
+    with pytest.raises(WorkflowAgentBindingError, match="config is unavailable"):
+        repository.execution_bindings(scope)
+    agent.status = AgentStatus.ARCHIVED
+    sqlite_session.commit()
+    with pytest.raises(WorkflowAgentBindingError, match="Agent is unavailable"):
+        repository.execution_bindings(scope)
+    assert repository.missing_dataset_ids(ids["tenant_id"], ["legacy-dataset-key", missing]) == [
+        "legacy-dataset-key",
+        missing,
+    ]
