@@ -16,6 +16,8 @@ from core.app.file_access import FileAccessScope, bind_file_access_scope, grant_
 from core.datasource.datasource_manager import DatasourceManager
 from core.db import session_factory
 from core.model_manager import ModelInstance
+from core.tools.entities.tool_entities import ToolInvokeMessage
+from core.workflow.nodes.agent.exceptions import ToolFileNotFoundError
 from core.workflow.nodes.agent.strategy_protocols import ResolvedAgentStrategy
 from core.workflow.nodes.datasource.datasource_node import DatasourceNode
 from core.workflow.system_variables import build_system_variables
@@ -28,6 +30,7 @@ from models.dataset import Dataset, Document, DocumentSegment, SegmentAttachment
 from models.enums import ConversationFromSource
 from models.model import App, Conversation, Message, MessageFile, UploadFile
 from models.oauth import DatasourceProvider
+from models.tools import ToolFile
 from services.data_source.entities.credential import DatasourceCredentialRecord
 from services.workflow.execution.adapters.node_factory import DifyNodeFactory
 from tests.helpers.unit.model_factories import (
@@ -56,6 +59,7 @@ def databases(monkeypatch: pytest.MonkeyPatch) -> Generator[sessionmaker[Session
             DocumentSegment,
             SegmentAttachmentBinding,
             UploadFile,
+            ToolFile,
             DatasourceProvider,
         )
         if isinstance(model.__table__, Table)
@@ -118,6 +122,30 @@ def llm_data() -> LLMNodeData:
             "vision": {"enabled": False},
         }
     )
+
+
+def test_agent_link_uses_the_workflow_database_and_hides_other_tenants_files(databases: sessionmaker[Session]) -> None:
+    with databases.begin() as session:
+        tool_file = ToolFile(
+            user_id="account",
+            tenant_id="owner",
+            conversation_id=None,
+            file_key="tools/report.pdf",
+            mimetype="application/pdf",
+        )
+        session.add(tool_file)
+        session.flush()
+        file_id = tool_file.id
+    runtime = build_workflow_execution_dependencies(databases)
+    assert runtime.tools.tool_file_mimetype("owner", file_id) == "application/pdf"
+    node_factory = factory(databases, rebind=True)
+    message = ToolInvokeMessage(
+        type=ToolInvokeMessage.MessageType.LINK,
+        message=ToolInvokeMessage.TextMessage(text="/files/tools/report.pdf"),
+        meta={"tool_file_id": file_id},
+    )
+    with pytest.raises(ToolFileNotFoundError, match=file_id):
+        node_factory._agent_message_transformer._file_from_link_message(message=message, tenant_id="foreign")
 
 
 @pytest.mark.parametrize("rebind", [False, True])
