@@ -42,8 +42,8 @@ from core.app.entities.app_invoke_entities import (
 )
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.entities.agent_entities import PlanningStrategy
-from core.entities.model_entities import ModelStatus
-from core.model_manager import ModelInstance
+from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
+from core.model_manager import ModelInstance, ModelManager
 from core.rag.data_post_processor.data_post_processor import WeightsDict
 from core.rag.datasource.retrieval_service import RetrievalService
 from core.rag.embedding.retrieval import RetrievalSegments
@@ -2657,7 +2657,9 @@ class TestDatasetRetrievalCases:
         10. No available datasets
         """
 
-        def test_single_routing_preserves_request_and_separates_provider_stop_tokens(self, sqlite_session_factory):
+        def test_single_routing_preserves_request_and_separates_provider_stop_tokens(
+            self, sqlite_session_factory: sessionmaker[Session]
+        ) -> None:
             retrieval = build_dataset_retrieval(sqlite_session_factory)()
             assert isinstance(retrieval, DatasetRetrieval)
             request = KnowledgeRetrievalRequest(
@@ -2674,19 +2676,24 @@ class TestDatasetRetrievalCases:
             )
             config = make_model_config(provider="openai", model="gpt-4", mode="chat")
             bundle = config.provider_model_bundle
-            instance = SimpleNamespace(
-                provider_model_bundle=bundle, model_type_instance=bundle.model_type_instance, credentials={}
+            instance = ModelInstance(bundle, model=config.model, credentials={"api_key": "test"})
+            provider_model = ModelWithProviderEntity(
+                model=config.model,
+                label=config.model_schema.label,
+                model_type=config.model_schema.model_type,
+                fetch_from=config.model_schema.fetch_from,
+                model_properties=config.model_schema.model_properties,
+                status=ModelStatus.ACTIVE,
+                provider=SimpleModelProviderEntity(bundle.configuration.provider),
             )
-            managers = MagicMock()
-            managers.get_model_instance.return_value = instance
             with (
                 patch.object(retrieval, "_check_knowledge_rate_limit"),
                 patch.object(retrieval._records, "available_datasets", return_value=[_dataset(id="knowledge")]),
-                patch("services.knowledge.retrieval.dataset_retrieval.ModelManager.for_tenant", return_value=managers),
+                patch.object(ModelManager, "get_model_instance", return_value=instance),
                 patch.object(
                     type(bundle.configuration),
                     "get_provider_model",
-                    return_value=SimpleNamespace(status=ModelStatus.ACTIVE),
+                    return_value=provider_model,
                 ),
                 patch.object(type(bundle.model_type_instance), "get_model_schema", return_value=config.model_schema),
                 patch.object(retrieval, "single_retrieve", return_value=[]) as router,
