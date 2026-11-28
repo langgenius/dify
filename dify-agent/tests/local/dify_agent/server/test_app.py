@@ -447,3 +447,9 @@ def test_optional_metering_never_starts_a_collector_or_blocks_runtime_startup(
         )
         assert response.status_code == 503
     assert FakeRunScheduler.created[-1].shutdown_called
+
+
+def test_default_outbound_http_keepalive_limits_avoid_api_pool_exhaustion() -> None:
+    settings = ServerSettings(_env_file=None)
+    assert settings.outbound_http_max_keepalive_connections == 4
+    assert settings.outbound_http_keepalive_expiry == 5.0

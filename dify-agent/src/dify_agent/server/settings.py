@@ -145,8 +145,8 @@ class ServerSettings(BaseSettings):
     outbound_http_write_timeout: float = Field(default=30.0, ge=0)
     outbound_http_pool_timeout: float = Field(default=10.0, ge=0)
     outbound_http_max_connections: int = Field(default=100, ge=1)
-    outbound_http_max_keepalive_connections: int = Field(default=20, ge=0)
-    outbound_http_keepalive_expiry: float = Field(default=30.0, ge=0)
+    outbound_http_max_keepalive_connections: int = Field(default=4, ge=0)
+    outbound_http_keepalive_expiry: float = Field(default=5.0, ge=0)
     observability_dotenv: dict[str, SecretStr] = Field(default_factory=dict, exclude=True, repr=False)
 
     model_config: ClassVar[SettingsConfigDict] = SettingsConfigDict(
