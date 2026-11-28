@@ -30,6 +30,7 @@ from models.agent_config_entities import AgentSoulConfig
 from models.enums import AppStatus, ConversationFromSource
 from models.model import App, AppMode, Conversation, Message, MessageAnnotation
 from models.tool_runtime_contracts import WorkflowToolQueries
+from services.agent.agent_config_contracts import AgentConfigVersionKind
 from services.app.generation.adapters import agent_app as module
 from services.app.generation.adapters.agent_app import (
     AgentAppGenerator,
@@ -185,9 +186,11 @@ def generator(tool_providers, mocker: MockerFixture, *, annotation_replies, app_
     mocker.patch(f"{MODULE}.current_app", new=mocker.MagicMock(_get_current_object=mocker.MagicMock()))
     mocker.patch(f"{MODULE}.contextvars.copy_context", return_value="ctx")
     gen._agent_configs.resolve.return_value = AgentAppConfiguration(
-        "agent1", "snap1", "snapshot", AgentSoulConfig(), "home-1"
+        "agent1", "snap1", AgentConfigVersionKind.SNAPSHOT, AgentSoulConfig(), "home-1"
     )
-    gen._agent_configs.version.return_value = AgentAppConfiguration("a", "s", "snapshot", AgentSoulConfig(), "home-1")
+    gen._agent_configs.version.return_value = AgentAppConfiguration(
+        "a", "s", AgentConfigVersionKind.SNAPSHOT, AgentSoulConfig(), "home-1"
+    )
     return gen
 
 
