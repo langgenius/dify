@@ -27,6 +27,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import ConversationFromSource
 from repositories.agent.app_execution_repository import AgentAppExecutionRepository
+from services.agent.agent_config_contracts import AgentConfigVersionKind as RequestedVersionKind
 from services.app.generation.agent_config import AgentAppConfiguration
 from services.app.generation.errors import AgentAppGeneratorError, AgentAppNotPublishedError
 from tests.helpers.unit.model_factories import make_conversation
@@ -397,7 +398,7 @@ def test_worker_reload_requires_same_owner_and_version_kind(
         app_id=app_id,
         agent_id="agent",
         version_id="build",
-        version_kind=version_kind,
+        version_kind=RequestedVersionKind(version_kind),
         account_id=account_id,
     )
     assert result.version_kind == "build_draft"
@@ -415,6 +416,6 @@ def test_worker_reload_requires_same_owner_and_version_kind(
             app_id=app_id,
             agent_id="agent",
             version_id="build",
-            version_kind=version_kind,
+            version_kind=RequestedVersionKind(version_kind),
             account_id=account_id,
         )

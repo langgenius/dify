@@ -21,7 +21,7 @@ from controllers.console.wraps import RBACPermission
 from graphon.variables import StringSegment
 from libs.external_api import ExternalApi, error_responses
 from machinery.context import RequestContext
-from services.workflow.contracts import DraftWorkflowMissingError, WorkflowOwner
+from services.workflow.contracts import DraftWorkflowMissingError, WorkflowOwner, WorkflowOwnerKind
 from services.workflow.variable_contracts import (
     ConsoleVariableList,
     DraftVariableChangedError,
@@ -259,7 +259,7 @@ def test_endpoint_delegates_and_serializes(
     assert call[:3] == (
         operation,
         CONTEXT,
-        str(OWNER_ID) if operation.startswith("update_") else WorkflowOwner(str(OWNER_ID), kind),
+        str(OWNER_ID) if operation.startswith("update_") else WorkflowOwner(str(OWNER_ID), WorkflowOwnerKind(kind)),
     )
     if suffix:
         assert call[3][0] == (str(VARIABLE_ID) if suffix == "variable" else "node")

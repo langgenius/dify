@@ -7,17 +7,14 @@ from dify_agent.protocol.snapshot import SessionSnapshot
 from flask import Flask
 from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
-from sqlalchemy.sql import ClauseElement
+from sqlalchemy.sql import ClauseElement, Executable
 from typing_extensions import TypedDict
 
-from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingError, WorkflowAgentBindingResolver
 from core.workflow.nodes.agent_v2.session_store import (
     WorkflowAgentSessionScope,
     WorkflowAgentWorkspaceStore,
     resolve_workflow_agent_workspace_owner_scope,
 )
-from sqlalchemy.sql import ClauseElement, Executable
-from core.workflow.nodes.agent_v2.session_store import WorkflowAgentSessionScope, WorkflowAgentWorkspaceStore
 from enums.agent import WorkflowAgentBindingType
 from graphon.enums import WorkflowNodeExecutionStatus
 from models.agent import (
@@ -41,6 +38,7 @@ from models.agent_runtime_contracts import WorkflowAgentBindingError
 from models.enums import CreatorUserRole
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom
 from repositories.agent.runtime_repository import WorkflowAgentBindingResolver
+from repositories.workflow.definition_repository import workflow_snapshot
 from services.agent.workspace_service import AgentWorkspaceService
 
 
@@ -61,6 +59,7 @@ class _ChatflowResolverIds(TypedDict, closed=True):
     workflow_id: str
     node_id: str
     conversation_id: str
+
 
 @pytest.fixture
 def binding_resolver(sqlite_session_factory: sessionmaker[Session]) -> WorkflowAgentBindingResolver:
@@ -168,7 +167,7 @@ def test_node_binding_resolution_uses_injected_database_through_nested_factories
             )
             monkeypatch.setattr(WorkflowEntry, "_run_node_with_layers", Mock())
             node, _ = WorkflowEntry.single_step_run(
-                workflow=workflow,
+                workflow=workflow_snapshot(workflow),
                 node_id=ids["node_id"],
                 user_id="account",
                 user_inputs={},
@@ -180,7 +179,7 @@ def test_node_binding_resolution_uses_injected_database_through_nested_factories
             assert node._binding_resolver.resolve(**ids).snapshot.id == snapshot.id
             with pytest.raises(ValueError, match="injected binding resolver"):
                 WorkflowEntry.single_step_run(
-                    workflow=workflow,
+                    workflow=workflow_snapshot(workflow),
                     node_id=ids["node_id"],
                     user_id="account",
                     user_inputs={},
@@ -348,7 +347,7 @@ def test_chatflow_keeps_participant_config_and_home_after_agent_update(
 
 @pytest.mark.parametrize("binding_type", [WorkflowAgentBindingType.ROSTER_AGENT, WorkflowAgentBindingType.INLINE_AGENT])
 def test_chatflow_disable_and_reenable_only_pin_the_requested_session_generation(
-    sqlite_session: Session, binding_type: WorkflowAgentBindingType
+    sqlite_session: Session, binding_resolver: WorkflowAgentBindingResolver, binding_type: WorkflowAgentBindingType
 ) -> None:
     """Given an old participant, fresh modes use current config while explicit resumes retain their pin."""
     ids: _ChatflowResolverIds = {**_resolve_ids(), "conversation_id": str(uuid4())}
@@ -371,7 +370,7 @@ def test_chatflow_disable_and_reenable_only_pin_the_requested_session_generation
     sqlite_session.flush()
     _conversation_participant(sqlite_session, ids=ids, binding=binding, snapshot=original)
     sqlite_session.commit()
-    resolver = WorkflowAgentBindingResolver()
+    resolver = binding_resolver
     new_generation = str(uuid4())
 
     assert resolver.resolve(**ids).snapshot.id == original.id
@@ -408,7 +407,9 @@ def test_chatflow_disable_and_reenable_only_pin_the_requested_session_generation
     )
 
 
-def test_disabled_chatflow_repeated_execution_pins_only_its_current_run_generation(sqlite_session: Session) -> None:
+def test_disabled_chatflow_repeated_execution_pins_only_its_current_run_generation(
+    sqlite_session: Session, binding_resolver: WorkflowAgentBindingResolver
+) -> None:
     """Given a participant from this run, repeat visits keep its config without leaking it to other runs."""
     ids: _ChatflowResolverIds = {**_resolve_ids(), "conversation_id": str(uuid4())}
     agent = _agent(tenant_id=ids["tenant_id"], scope=AgentScope.ROSTER, source=AgentSource.ROSTER)
@@ -437,7 +438,7 @@ def test_disabled_chatflow_repeated_execution_pins_only_its_current_run_generati
     workspace.owner_type = AgentWorkspaceOwnerType.WORKFLOW_RUN
     workspace.owner_id = run_id
     sqlite_session.commit()
-    resolver = WorkflowAgentBindingResolver()
+    resolver = binding_resolver
 
     repeated = resolver.resolve(
         **ids, workflow_run_id=run_id, continue_agent_session=False, session_generation=generation
@@ -461,7 +462,7 @@ def test_disabled_chatflow_repeated_execution_pins_only_its_current_run_generati
 
 @pytest.mark.parametrize("continue_agent_session", [True, False])
 def test_chatflow_config_pin_is_isolated_to_its_parallel_branch(
-    sqlite_session: Session, continue_agent_session: bool
+    sqlite_session: Session, binding_resolver: WorkflowAgentBindingResolver, continue_agent_session: bool
 ) -> None:
     """Given an active branch participant, only that branch can inherit its config and Home generation."""
     ids: _ChatflowResolverIds = {**_resolve_ids(), "conversation_id": str(uuid4())}
@@ -497,7 +498,7 @@ def test_chatflow_config_pin_is_isolated_to_its_parallel_branch(
         workspace.owner_type = AgentWorkspaceOwnerType.WORKFLOW_RUN
         workspace.owner_id = run_id
     sqlite_session.commit()
-    resolver = WorkflowAgentBindingResolver()
+    resolver = binding_resolver
 
     same_branch = resolver.resolve(
         **ids,
@@ -803,8 +804,12 @@ def test_binding_resolver_uses_pinned_snapshot_for_existing_node_execution(
     last_statement = orm_statements[-1]
     assert isinstance(first_statement, ClauseElement)
     assert isinstance(last_statement, ClauseElement)
-    assert binding.id in first_statement.compile().params.values()
-    assert pinned_snapshot.id in last_statement.compile().params.values()
+    first_params = first_statement.compile().params
+    last_params = last_statement.compile().params
+    assert first_params is not None
+    assert binding.id in first_params.values()
+    assert last_params is not None
+    assert pinned_snapshot.id in last_params.values()
 
 
 @pytest.mark.parametrize("sqlite_session", [RESOLVER_MODELS], indirect=True)

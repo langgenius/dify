@@ -120,6 +120,8 @@ def initialize(
     config = _make_app_config(mode)
     model = _make_model_conf()
     entity = entity_type.model_construct(
+        agent_id="agent",
+        agent_config_snapshot_id="snapshot",
         task_id="task",
         app_config=config,
         model_conf=model,

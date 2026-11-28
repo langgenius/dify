@@ -23,7 +23,7 @@ from controllers.openapi._models import (
 )
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
-from services.tools.workflow_tools_manage_service import WorkflowToolManageService
+from extensions.ext_application_services import application_services
 
 _COLLECTION: Final = "/workspaces/<string:workspace_id>/workflow-tools"
 _ITEM: Final = f"{_COLLECTION}/<string:workflow_tool_id>"
@@ -43,7 +43,7 @@ def _workflow_tool_errors() -> Generator[None]:
 
 def _require_tool(ctx: Context, workflow_tool_id: str) -> None:
     """Raise ProviderNotFound when `workflow_tool_id` names no workflow tool of the workspace."""
-    tools = WorkflowToolManageService.list_tenant_workflow_tools(ctx.account.id, ctx.workspace.id)
+    tools = application_services().tools.workflows.list_tenant_workflow_tools(ctx.account.id, ctx.workspace.id)
     if all(tool.id != workflow_tool_id for tool in tools):
         raise ProviderNotFound("Tool not found")
 
@@ -51,7 +51,7 @@ def _require_tool(ctx: Context, workflow_tool_id: str) -> None:
 def _describe(ctx: Context, workflow_tool_id: str) -> WorkflowToolResponse:
     _require_tool(ctx, workflow_tool_id)
     with _workflow_tool_errors():
-        tool = WorkflowToolManageService.get_workflow_tool_by_tool_id(
+        tool = application_services().tools.workflows.get_workflow_tool_by_tool_id(
             ctx.account.id, ctx.workspace.id, workflow_tool_id
         )
     return WorkflowToolResponse.model_validate(tool)
@@ -59,7 +59,9 @@ def _describe(ctx: Context, workflow_tool_id: str) -> WorkflowToolResponse:
 
 def _describe_by_app(ctx: Context, workflow_app_id: str) -> WorkflowToolResponse:
     with _workflow_tool_errors():
-        tool = WorkflowToolManageService.get_workflow_tool_by_app_id(ctx.account.id, ctx.workspace.id, workflow_app_id)
+        tool = application_services().tools.workflows.get_workflow_tool_by_app_id(
+            ctx.account.id, ctx.workspace.id, workflow_app_id
+        )
     return WorkflowToolResponse.model_validate(tool)
 
 
@@ -95,7 +97,7 @@ class WorkflowToolsApi(Resource):
         or an app without a published workflow.
         """
         with _workflow_tool_errors():
-            WorkflowToolManageService.create_workflow_tool(
+            application_services().tools.workflows.create_workflow_tool(
                 user_id=ctx.account.id,
                 tenant_id=ctx.workspace.id,
                 workflow_app_id=body.workflow_app_id,
@@ -163,7 +165,7 @@ class WorkflowToolApi(Resource):
         """
         _require_tool(ctx, workflow_tool_id)
         with _workflow_tool_errors():
-            WorkflowToolManageService.update_workflow_tool(
+            application_services().tools.workflows.update_workflow_tool(
                 ctx.account.id,
                 ctx.workspace.id,
                 workflow_tool_id,
@@ -195,5 +197,7 @@ class WorkflowToolApi(Resource):
         """
         _require_tool(ctx, workflow_tool_id)
         with _workflow_tool_errors():
-            WorkflowToolManageService.delete_workflow_tool(ctx.account.id, ctx.workspace.id, workflow_tool_id)
+            application_services().tools.workflows.delete_workflow_tool(
+                ctx.account.id, ctx.workspace.id, workflow_tool_id
+            )
         return SimpleResultResponse(result="success")

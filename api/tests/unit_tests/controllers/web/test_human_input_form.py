@@ -408,7 +408,7 @@ def test_get_form_rejects_console_tokens(
 
 def test_get_form_raises_forbidden_when_site_missing(
     monkeypatch: pytest.MonkeyPatch, app: Flask, database_session: Session
-):
+) -> None:
     """GET raises AccessDeniedError if site cannot be resolved."""
 
     expiration_time = datetime(2099, 1, 3, tzinfo=UTC)

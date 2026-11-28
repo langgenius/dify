@@ -1816,11 +1816,13 @@ class TestWorkflowToolEventDeliveryCases:
             if caller_save_fails:
                 assert resolution_calls == []
                 assert execution.error == "Workflow node execution caller is unavailable"
+                assert execution.outputs_dict is not None
                 assert execution.outputs_dict["error_type"] == "agent_workflow_node_runtime_error"
             else:
                 # The real workspace store must see the caller synchronously before
                 # the binding resolver reports this deliberately unconfigured Agent.
                 assert execution.error == "Workflow Agent binding not found for node source-agent."
+                assert execution.outputs_dict is not None
                 assert execution.outputs_dict["error_type"] == "agent_binding_not_found"
             run = session.scalars(select(WorkflowRun)).one()
             assert (run.app_id, run.workflow_id, run.status) == ("outer-app", "outer-workflow", "succeeded")

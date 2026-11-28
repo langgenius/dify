@@ -104,7 +104,7 @@ def test_list_returns_typed_summaries(app: Flask, monkeypatch: pytest.MonkeyPatc
             description=I18nObject(en_US="Forecast"),
         )
     ]
-    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a: [entity])
+    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a, **_kwargs: [entity])
 
     api = ApiToolProvidersApi()
     with app.test_request_context("/openapi/v1/workspaces/ws/api-tool-providers"):
@@ -117,7 +117,7 @@ def test_list_returns_typed_summaries(app: Flask, monkeypatch: pytest.MonkeyPatc
 
 
 def test_describe_masks_credentials(app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
-    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a: [_entity()])
+    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a, **_kwargs: [_entity()])
     monkeypatch.setattr(
         ApiToolManageService,
         "get_api_tool_provider",
@@ -137,7 +137,7 @@ def test_describe_masks_credentials(app: Flask, monkeypatch: pytest.MonkeyPatch,
 def test_describe_answers_404_for_an_unknown_provider(
     app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
-    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a: [])
+    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a, **_kwargs: [])
 
     api = ApiToolProviderApi()
     with (
@@ -151,7 +151,7 @@ def test_create_calls_the_service_and_answers_201(
     app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
     created: list[tuple[object, ...]] = []
-    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a: [_entity()])
+    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a, **_kwargs: [_entity()])
     monkeypatch.setattr(ApiToolManageService, "create_api_tool_provider", lambda *a: created.append(a))
     monkeypatch.setattr(ApiToolManageService, "get_api_tool_provider", lambda *_a, **_k: _provider_dict())
 
@@ -172,7 +172,7 @@ def test_set_renames_through_the_path_name(
     app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
     updated: list[tuple[object, ...]] = []
-    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a: [_entity(name="weather-v2")])
+    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a, **_kwargs: [_entity(name="weather-v2")])
     monkeypatch.setattr(ApiToolManageService, "update_api_tool_provider", lambda *a: updated.append(a))
     monkeypatch.setattr(ApiToolManageService, "get_api_tool_provider", lambda *_a, **_k: _provider_dict())
 
@@ -188,7 +188,7 @@ def test_set_renames_through_the_path_name(
 
 def test_delete_calls_the_service(app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
     deleted: list[tuple[object, ...]] = []
-    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a: [_entity()])
+    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a, **_kwargs: [_entity()])
     monkeypatch.setattr(ApiToolManageService, "delete_api_tool_provider", lambda *a: deleted.append(a))
 
     api = ApiToolProviderApi()

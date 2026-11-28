@@ -1,5 +1,4 @@
 from decimal import Decimal
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -69,35 +68,51 @@ def _persist_message(session: Session, *, message_id: str) -> Message:
 
 class TestBasedGenerateTaskPipeline:
     @pytest.fixture
-    def pipeline(self):
-        app_config = SimpleNamespace(
-            tenant_id="tenant-1",
-            app_id="app-1",
-            sensitive_word_avoidance=None,
+    def pipeline(self) -> BasedGenerateTaskPipeline[AppGenerateEntity]:
+        app_generate_entity = CompletionAppGenerateEntity(
+            task_id="task-1",
+            app_config=EasyUIBasedAppConfig(
+                tenant_id="tenant-1",
+                app_id="app-1",
+                app_mode=AppMode.COMPLETION,
+                app_model_config_from=EasyUIBasedAppModelConfigFrom.APP_LATEST_CONFIG,
+                app_model_config_dict={},
+                model=ModelConfigEntity(provider="test-provider", model="test-model"),
+                prompt_template=PromptTemplateEntity(prompt_type=PromptTemplateEntity.PromptType.SIMPLE),
+            ),
+            model_conf=make_model_config(provider="test-provider", model="test-model", mode="completion"),
+            inputs={},
+            files=[],
+            user_id="account-1",
+            stream=True,
+            invoke_from=InvokeFrom.WEB_APP,
         )
-        app_generate_entity = SimpleNamespace(task_id="task-1", app_config=app_config)
         return BasedGenerateTaskPipeline(
             application_generate_entity=app_generate_entity,
             queue_manager=Mock(),
             stream=True,
         )
 
-    def test_error_to_desc_quota_exceeded(self, pipeline):
+    def test_error_to_desc_quota_exceeded(self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity]) -> None:
         message = pipeline._error_to_desc(QuotaExceededError())
         assert "quota" in message.lower()
 
-    def test_handle_error_wraps_invoke_authorization(self, pipeline):
+    def test_handle_error_wraps_invoke_authorization(
+        self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity]
+    ) -> None:
         event = QueueErrorEvent(error=InvokeAuthorizationError())
         err = pipeline.handle_error(event=event)
         assert isinstance(err, InvokeAuthorizationError)
         assert str(err) == "Incorrect API key provided"
 
-    def test_handle_error_preserves_invoke_error(self, pipeline):
+    def test_handle_error_preserves_invoke_error(self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity]) -> None:
         event = QueueErrorEvent(error=InvokeError("bad"))
         err = pipeline.handle_error(event=event)
         assert err is event.error
 
-    def test_handle_error_preserves_agent_backend_run_failed_error(self, pipeline):
+    def test_handle_error_preserves_agent_backend_run_failed_error(
+        self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity]
+    ) -> None:
         event = QueueErrorEvent(
             error=AgentBackendRunFailedError(
                 "run-1",
@@ -114,7 +129,9 @@ class TestBasedGenerateTaskPipeline:
         assert "agent_run_id=run-1" in str(err)
 
     @pytest.mark.parametrize("sqlite_session", [(Message,)], indirect=True)
-    def test_handle_error_updates_message_when_found(self, pipeline, sqlite_session: Session):
+    def test_handle_error_updates_message_when_found(
+        self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity], sqlite_session: Session
+    ) -> None:
         event = QueueErrorEvent(error=ValueError("oops"))
         _persist_message(sqlite_session, message_id="msg-1")
 
@@ -129,7 +146,9 @@ class TestBasedGenerateTaskPipeline:
         assert updated_message.error == "oops"
 
     @pytest.mark.parametrize("sqlite_session", [(Message,)], indirect=True)
-    def test_handle_error_leaves_other_messages_unchanged(self, pipeline, sqlite_session: Session):
+    def test_handle_error_leaves_other_messages_unchanged(
+        self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity], sqlite_session: Session
+    ) -> None:
         event = QueueErrorEvent(error=ValueError("oops"))
         _persist_message(sqlite_session, message_id="other-message")
 
@@ -141,19 +160,19 @@ class TestBasedGenerateTaskPipeline:
         assert untouched_message.status == MessageStatus.NORMAL
         assert untouched_message.error is None
 
-    def test_error_to_stream_response_and_ping(self, pipeline):
+    def test_error_to_stream_response_and_ping(self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity]) -> None:
         error_response = pipeline.error_to_stream_response(ValueError("boom"))
         ping_response = pipeline.ping_stream_response()
 
         assert error_response.task_id == "task-1"
         assert ping_response.task_id == "task-1"
 
-    def test_stream_converter_maps_invoke_rate_limit_error(self):
+    def test_stream_converter_maps_invoke_rate_limit_error(self) -> None:
         data = AppGenerateResponseConverter._error_to_stream_response(InvokeRateLimitError("quota exceeded"))
 
         assert data == {"code": "rate_limit_error", "status": 429, "message": "quota exceeded"}
 
-    def test_stream_converter_maps_agent_backend_run_failed_error(self):
+    def test_stream_converter_maps_agent_backend_run_failed_error(self) -> None:
         data = AppGenerateResponseConverter._error_to_stream_response(
             AgentBackendRunFailedError(
                 "run-1",
@@ -169,7 +188,7 @@ class TestBasedGenerateTaskPipeline:
             "message": "Knowledge retrieval failed (agent_run_id=run-1)",
         }
 
-    def test_stream_converter_maps_agent_run_limit_error(self):
+    def test_stream_converter_maps_agent_run_limit_error(self) -> None:
         data = AppGenerateResponseConverter._error_to_stream_response(
             AgentBackendRunFailedError(
                 "run-1",
@@ -185,7 +204,9 @@ class TestBasedGenerateTaskPipeline:
             "message": "run limit reached (agent_run_id=run-1)",
         }
 
-    def test_handle_output_moderation_when_flagged(self, pipeline):
+    def test_handle_output_moderation_when_flagged(
+        self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity]
+    ) -> None:
         handler = Mock()
         handler.moderation_completion.return_value = ("filtered", True)
         pipeline.output_moderation_handler = handler
@@ -195,7 +216,9 @@ class TestBasedGenerateTaskPipeline:
         assert result == "filtered"
         assert pipeline.output_moderation_handler is None
 
-    def test_handle_output_moderation_when_not_flagged(self, pipeline):
+    def test_handle_output_moderation_when_not_flagged(
+        self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity]
+    ) -> None:
         handler = Mock()
         handler.moderation_completion.return_value = ("safe", False)
         pipeline.output_moderation_handler = handler

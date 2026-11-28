@@ -13,7 +13,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from sqlalchemy import delete, event, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from core.app.features.rate_limiting.rate_limit import RateLimit
@@ -99,6 +99,12 @@ class _EvaluationTargetBatchAbortedError(Exception):
 class EvaluationTemplateColumn(TypedDict):
     name: str
     type: str
+
+
+def _snippet_service(session: Session) -> SnippetService:
+    from extensions.application_services.snippets import build_snippet_service
+
+    return build_snippet_service(session=session)
 
 
 class EvaluationService:
@@ -296,7 +302,7 @@ class EvaluationService:
         Postcondition: saved input fields or workflow Start inputs are returned;
         trigger workflows are rejected even when saved input fields exist.
         """
-        snippet_service = SnippetService(session=session)
+        snippet_service = _snippet_service(session)
         workflow = snippet_service.get_published_workflow(snippet=snippet)
         if not workflow:
             workflow = snippet_service.get_draft_workflow(snippet=snippet)
@@ -1511,7 +1517,7 @@ class EvaluationService:
             )
             if snippet is None:
                 return None
-            return SnippetService(session=session).get_published_workflow_by_id(snippet, workflow_id)
+            return _snippet_service(session).get_published_workflow_by_id(snippet, workflow_id)
 
         app = session.scalar(
             select(App).where(
@@ -2494,7 +2500,7 @@ class EvaluationService:
     ) -> Workflow | None:
         """Resolve only the published workflow for the target (no draft fallback)."""
         if target_type == EvaluationTargetType.SNIPPETS.value and isinstance(target, CustomizedSnippet):
-            return SnippetService(session=session).get_published_workflow(snippet=target)
+            return _snippet_service(session).get_published_workflow(snippet=target)
         if target_type == EvaluationTargetType.APPS.value and isinstance(target, App):
             return WorkflowService().get_published_workflow(app_model=target, session=session)
         return None
@@ -2508,7 +2514,7 @@ class EvaluationService:
     ) -> Workflow | None:
         """Resolve the *published* (preferred) or *draft* workflow for the target."""
         if target_type == EvaluationTargetType.SNIPPETS.value and isinstance(target, CustomizedSnippet):
-            snippet_service = SnippetService(session=session)
+            snippet_service = _snippet_service(session)
             workflow = snippet_service.get_published_workflow(snippet=target)
             if not workflow:
                 workflow = snippet_service.get_draft_workflow(snippet=target)
@@ -2789,7 +2795,7 @@ class EvaluationService:
 
             service_account = get_service_account_for_snippet(session, target_id, tenant_id)
 
-            pinned_workflow = SnippetService(session=session).get_published_workflow_by_id(
+            pinned_workflow = _snippet_service(session).get_published_workflow_by_id(
                 snippet,
                 target_workflow_version_id,
             )
@@ -3309,6 +3315,7 @@ class EvaluationService:
 
         def _worker(item: EvaluationDatasetInput) -> NodeRunResult:
             with flask_app.app_context():
+                from extensions.application_services.retrieval import build_dataset_retrieval
                 from models.account import Account, TenantAccountJoin
                 from models.dataset import Dataset
                 from services.hit_testing_service import HitTestingService
@@ -3339,6 +3346,9 @@ class EvaluationService:
                     enforce_knowledge_rate_limit(tenant_id)
                     response = HitTestingService.retrieve(
                         session=thread_session,
+                        retrieval=build_dataset_retrieval(
+                            sessionmaker(bind=thread_session.get_bind(), expire_on_commit=False)
+                        ),
                         dataset=dataset,
                         query=query,
                         account=account,

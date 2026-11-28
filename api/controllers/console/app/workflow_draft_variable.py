@@ -26,7 +26,7 @@ from fields.workflow_draft_variable_fields import (
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from services.workflow.contracts import WorkflowOwner
+from services.workflow.contracts import WorkflowOwner, WorkflowOwnerKind
 
 
 class WorkflowDraftVariableListQuery(BaseModel):
@@ -155,7 +155,7 @@ class WorkflowVariableCollectionApi(Resource):
     def get(self, req_data: WorkflowDraftVariableListQuery, request_context: RequestContext, app_id: UUID):
         """List draft workflow variables without loading their values."""
         variables = application_services().console_workflow_variables.list_variables(
-            request_context, WorkflowOwner(str(app_id), "app"), page=req_data.page, limit=req_data.limit
+            request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP), page=req_data.page, limit=req_data.limit
         )
         return dump_response(WorkflowDraftVariableListWithoutValueResponse, variables)
 
@@ -164,7 +164,9 @@ class WorkflowVariableCollectionApi(Resource):
     @console_ns.response(204, "Workflow variables deleted successfully")
     @console_variable_admission("app")
     def delete(self, request_context: RequestContext, app_id: UUID):
-        application_services().console_workflow_variables.delete_all(request_context, WorkflowOwner(str(app_id), "app"))
+        application_services().console_workflow_variables.delete_all(
+            request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP)
+        )
         return Response("", 204)
 
 
@@ -181,7 +183,7 @@ class NodeVariableCollectionApi(Resource):
     @console_variable_admission("app")
     def get(self, request_context: RequestContext, app_id: UUID, node_id: str):
         variables = application_services().console_workflow_variables.node(
-            request_context, WorkflowOwner(str(app_id), "app"), node_id
+            request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP), node_id
         )
         return dump_response(WorkflowDraftVariableListResponse, variables)
 
@@ -191,7 +193,7 @@ class NodeVariableCollectionApi(Resource):
     @console_variable_admission("app")
     def delete(self, request_context: RequestContext, app_id: UUID, node_id: str):
         application_services().console_workflow_variables.delete_node(
-            request_context, WorkflowOwner(str(app_id), "app"), node_id
+            request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP), node_id
         )
         return Response("", 204)
 
@@ -210,7 +212,7 @@ class VariableApi(Resource):
     @console_variable_admission("app")
     def get(self, request_context: RequestContext, app_id: UUID, variable_id: UUID):
         variable = application_services().console_workflow_variables.get(
-            request_context, WorkflowOwner(str(app_id), "app"), str(variable_id)
+            request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP), str(variable_id)
         )
         return dump_response(WorkflowDraftVariableResponse, variable)
 
@@ -234,7 +236,7 @@ class VariableApi(Resource):
     ):
         variable = application_services().console_workflow_variables.patch(
             request_context,
-            WorkflowOwner(str(app_id), "app"),
+            WorkflowOwner(str(app_id), WorkflowOwnerKind.APP),
             str(variable_id),
             name=req_data.name,
             value=req_data.value,
@@ -248,7 +250,7 @@ class VariableApi(Resource):
     @console_variable_admission("app")
     def delete(self, request_context: RequestContext, app_id: UUID, variable_id: UUID):
         application_services().console_workflow_variables.delete(
-            request_context, WorkflowOwner(str(app_id), "app"), str(variable_id)
+            request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP), str(variable_id)
         )
         return Response("", 204)
 
@@ -268,7 +270,7 @@ class VariableResetApi(Resource):
     @console_variable_admission("app")
     def put(self, request_context: RequestContext, app_id: UUID, variable_id: UUID):
         variable = application_services().console_workflow_variables.reset(
-            request_context, WorkflowOwner(str(app_id), "app"), str(variable_id)
+            request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP), str(variable_id)
         )
         if variable is None:
             return Response("", 204)
@@ -289,7 +291,7 @@ class ConversationVariableCollectionApi(Resource):
     @console_variable_admission("app")
     def get(self, request_context: RequestContext, app_id: UUID):
         variables = application_services().console_workflow_variables.conversation(
-            request_context, WorkflowOwner(str(app_id), "app")
+            request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP)
         )
         return dump_response(WorkflowDraftVariableListResponse, variables)
 
@@ -323,7 +325,7 @@ class SystemVariableCollectionApi(Resource):
     @console_variable_admission("app")
     def get(self, request_context: RequestContext, app_id: UUID):
         variables = application_services().console_workflow_variables.system(
-            request_context, WorkflowOwner(str(app_id), "app")
+            request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP)
         )
         return dump_response(WorkflowDraftVariableListResponse, variables)
 
@@ -343,7 +345,7 @@ class EnvironmentVariableCollectionApi(Resource):
     @console_variable_admission("app")
     def get(self, request_context: RequestContext, app_id: UUID):
         items = application_services().console_workflow_variables.environment(
-            request_context, WorkflowOwner(str(app_id), "app")
+            request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP)
         )
         return dump_response(EnvironmentVariableListResponse, {"items": items})
 
