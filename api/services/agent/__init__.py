@@ -1,1 +1,1 @@
-"""Agent application services."""
+"""Agent application services and contracts; import implementations explicitly."""

@@ -160,7 +160,7 @@ def _prepared_v2_form(*, form_id: str = "form-2") -> PreparedForm:
             title="Frozen V2",
             legacy_form_content="Choose",
             actions=(),
-            parts=(SelectInput(output_variable_name="choice", options=("Frozen",), default_value=None),),
+            parts=(SelectInput(output_variable_name="choice", options=("Frozen",), resolved_default_value=None),),
         ),
     )
     return PreparedForm(form=form, form_token=SecretStr("v2-token"))
