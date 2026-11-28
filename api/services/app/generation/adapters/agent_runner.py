@@ -14,7 +14,7 @@ import time
 from collections.abc import Mapping
 from contextlib import suppress
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any
 
 from dify_agent.protocol.tool_call_limits import (
     AGENT_TOOL_ACTIVITY_META_KEY,
@@ -1294,7 +1294,6 @@ class AgentAppRunner:
             return
         tracing_hooks = application_tracing_hooks()
         if tracing_hooks is not None:
-            outcome: Literal["succeeded", "failed", "cancelled"]
             if isinstance(terminal, AgentBackendRunSucceededInternalEvent):
                 outcome = "succeeded"
             elif isinstance(terminal, AgentBackendRunFailedInternalEvent):

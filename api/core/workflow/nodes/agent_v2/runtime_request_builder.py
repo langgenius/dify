@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol, assert_never, cast
+from typing import Any, Literal, assert_never, cast
 
 from dify_agent.agent_stub.protocol import AgentStubFileMapping
 from dify_agent.layers.config import (
@@ -35,9 +34,7 @@ from dify_agent.layers.shell import (
     DifyShellSecretRefConfig,
 )
 from dify_agent.layers.user_prompt import DifyUserPromptImageConfig
-from dify_agent.protocol import CreateRunRequest
 from dify_agent.protocol.knowledge_fs import KnowledgeFsError
-from dify_agent.protocol.snapshot import SessionSnapshot
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import OperationalError
 
@@ -49,18 +46,21 @@ from clients.agent_backend import (
     redact_for_agent_backend_log,
 )
 from configs import dify_config
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
+from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.llm import model_access
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
-from core.tools.entities.common_entities import I18nObjectDict
+from core.workflow.nodes.agent_v2.runtime_contracts import (
+    VariablePoolReader,
+    WorkflowAgentRuntimeBuildContext,
+    WorkflowAgentRuntimeRequest,
+    WorkflowAgentRuntimeRequestBuildError,
+)
 from core.workflow.system_variables import SystemVariableKey, get_system_text, get_system_value
 from extensions.tracing import application_tracing_hooks
 from graphon.file import File, FileTransferMethod, FileType, file_manager
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
-from graphon.variables.segments import Segment
 from graphon.variables.template_resolution import convert_template
 from libs.workflow_template_values import resolve_template_value
-from models.agent import Agent, AgentConfigSnapshot, WorkflowAgentNodeBinding
 from models.agent_config_entities import (
     AgentKnowledgeMetadataFilteringConfig,
     AgentKnowledgeModelConfig,
@@ -97,7 +97,7 @@ from .dify_tools_builder import (
 )
 from .output_failure_orchestrator import retry_idempotency_key
 from .runtime_feature_manifest import build_runtime_feature_manifest
-from .tool_snapshot import AgentRuntimeToolDefinition, build_runtime_tool_definitions
+from .tool_snapshot import build_runtime_tool_definitions
 
 _DENIED_PERMISSION_STATUSES = frozenset({"unauthorized", "denied", "forbidden", "invalid", "unavailable"})
 _DANGEROUS_FLAG_KEYS = ("dangerous", "dangerous_command", "requires_confirmation")
@@ -115,51 +115,6 @@ _AGENT_STUB_FILE_TRANSFER_METHODS: Mapping[FileTransferMethod, AgentStubFileTran
     FileTransferMethod.REMOTE_URL: "remote_url",
 }
 _CANONICAL_DIFY_FILE_REFERENCE_PATTERN = r"^dify-file-ref:eyJyZWNvcmRfaWQiOi[A-Za-z0-9_-]+={0,2}$"
-
-
-class WorkflowAgentRuntimeRequestBuildError(ValueError):
-    """Raised when workflow state cannot be mapped to a valid Agent backend run request."""
-
-    def __init__(self, error_code: str, message: str) -> None:
-        self.error_code = error_code
-        super().__init__(message)
-
-
-class VariablePoolReader(Protocol):
-    def get(self, selector: Sequence[str], /) -> Segment | None: ...
-
-    def get_by_prefix(self, prefix: str, /) -> Mapping[str, object]: ...
-
-
-@dataclass(frozen=True, slots=True)
-class WorkflowAgentRuntimeBuildContext:
-    dify_context: DifyRunContext
-    workflow_id: str
-    workflow_run_id: str | None
-    node_id: str
-    node_execution_id: str
-    variable_pool: VariablePoolReader
-    binding: WorkflowAgentNodeBinding
-    agent: Agent
-    snapshot: AgentConfigSnapshot
-    binding_id: str
-    backend_binding_ref: str
-    # Stage 4 §7 / D-4: 0 for the first run, then incremented per retry. Drives the
-    # idempotency key so the backend treats each retry as a fresh request.
-    attempt: int = 0
-    session_snapshot: SessionSnapshot | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class WorkflowAgentRuntimeRequest:
-    request: CreateRunRequest
-    redacted_request: dict[str, Any]
-    agent_soul: AgentSoulConfig
-    node_job: WorkflowNodeJobConfig
-    metadata: dict[str, Any]
-    available_tools: tuple[AgentRuntimeToolDefinition, ...] = ()
-    # Display labels belong to the prepared API run, never the native request.
-    tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
 
 
 class WorkflowAgentRuntimeRequestBuilder:
