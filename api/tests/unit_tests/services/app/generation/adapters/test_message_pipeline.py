@@ -1,7 +1,6 @@
 """Exercise migrated message tracing through real queues and repository transactions."""
 
 import json
-from typing import Literal
 
 import pytest
 from dify_trace_sdk.emitter import TraceScope
@@ -12,7 +11,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import AgentAppGenerateEntity, AgentChatAppGenerateEntity
-from core.app.entities.queue_entities import QueueErrorEvent, QueueLLMChunkEvent, QueueMessageEndEvent, QueueStopEvent
+from core.app.entities.queue_entities import (
+    QueueErrorEvent,
+    QueueEvent,
+    QueueLLMChunkEvent,
+    QueueMessageEndEvent,
+    QueueStopEvent,
+)
 from core.app.entities.task_entities import MessageStreamResponse, StreamEvent
 from core.plugin.impl.model import PluginModelClient
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta
@@ -39,7 +44,7 @@ class CommittedMessageRecorder:
 
 
 @pytest.mark.parametrize("mode", [AppMode.AGENT_CHAT, AppMode.AGENT])
-@pytest.mark.parametrize("terminal", ["end", "error", "stop"])
+@pytest.mark.parametrize("terminal", [QueueEvent.MESSAGE_END, QueueEvent.ERROR, QueueEvent.STOP])
 @pytest.mark.parametrize("commit_fails", [False, True])
 @pytest.mark.usefixtures("agent_runtime_app")
 def test_trace_follows_commit_and_agent_stop_remains_intent(
@@ -49,7 +54,7 @@ def test_trace_follows_commit_and_agent_stop_remains_intent(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     mode: AppMode,
-    terminal: Literal["end", "error", "stop"],
+    terminal: QueueEvent,
     commit_fails: bool,
 ) -> None:
     """Only committed terminals trace; Agent stop is persisted for the worker, not completed here."""
@@ -99,9 +104,9 @@ def test_trace_follows_commit_and_agent_stop_remains_intent(
     agent_queue_manager.publish(chunk, PublishFrom.TASK_PIPELINE)
     terminal_event = (
         QueueErrorEvent(error=ValueError("generation failed"))
-        if terminal == "error"
+        if terminal == QueueEvent.ERROR
         else QueueStopEvent(stopped_by=QueueStopEvent.StopBy.USER_MANUAL)
-        if terminal == "stop"
+        if terminal == QueueEvent.STOP
         else QueueMessageEndEvent()
     )
     agent_queue_manager.publish(terminal_event, PublishFrom.TASK_PIPELINE)
@@ -123,15 +128,15 @@ def test_trace_follows_commit_and_agent_stop_remains_intent(
         if commit_fails:
             event.remove(sqlite_session_factory, "before_commit", reject_commit)
 
-    agent_stop = mode == AppMode.AGENT and terminal == "stop"
+    agent_stop = mode == AppMode.AGENT and terminal == QueueEvent.STOP
     if commit_fails or agent_stop:
         assert recorder.observations == []
     else:
         [(emitted, answer, status)] = recorder.observations
         assert isinstance(emitted.payload, MessageCompleted)
         assert (emitted.payload.message_id, emitted.payload.conversation_id) == (message.id, conversation.id)
-        assert answer == ("" if terminal == "error" else "answer")
-        assert status == (MessageStatus.ERROR if terminal == "error" else MessageStatus.NORMAL)
+        assert answer == ("" if terminal == QueueEvent.ERROR else "answer")
+        assert status == (MessageStatus.ERROR if terminal == QueueEvent.ERROR else MessageStatus.NORMAL)
     with sqlite_session_factory() as session:
         saved = session.get(Message, message.id)
         assert saved is not None

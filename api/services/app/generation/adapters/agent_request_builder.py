@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any
 
 from dify_agent.layers.execution_context import (
     DifyExecutionContextInvokeFrom,
@@ -72,9 +72,6 @@ class AgentAppRuntimeRequestBuildError(ValueError):
     def __init__(self, error_code: str, message: str) -> None:
         self.error_code = error_code
         super().__init__(message)
-
-
-type _ReferenceFileTransferMethod = Literal["local_file", "tool_file", "datasource_file"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -425,7 +422,6 @@ def _build_user_download(file: File) -> DifyUserPromptDownloadConfig:
         reference = build_file_reference(record_id=reference)
     elif not is_canonical_file_reference(reference):
         raise AgentAppRuntimeRequestBuildError("agent_user_file_invalid", "User file reference is invalid.")
-    transfer_method: _ReferenceFileTransferMethod
     match file.transfer_method:
         case FileTransferMethod.LOCAL_FILE:
             transfer_method = "local_file"

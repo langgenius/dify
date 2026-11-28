@@ -5,7 +5,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import create_autospec, patch
 
 import pytest
 from flask import Flask
@@ -35,6 +35,9 @@ from models.enums import EndUserType
 from models.model import App, AppMode, EndUser
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow, WorkflowRun, WorkflowType
+from repositories.tools.workflow_repository import WorkflowToolRepository
+from services.tools.workflow.tool import WorkflowTool as ServiceWorkflowTool
+from services.workflow.execution.ports import WorkflowRuntime
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.model_factories import make_account
 
@@ -188,6 +191,27 @@ def _build_tool(*, tenant_id: str = "test_tool", workflow_app_id: str = "app-1",
     )
 
 
+@pytest.fixture(params=["core", "service"])
+def workflow_tool(
+    request: pytest.FixtureRequest, sqlite_session_factory: sessionmaker[Session]
+) -> WorkflowTool | ServiceWorkflowTool:
+    tool = _build_tool()
+    if request.param == "core":
+        return tool
+    return ServiceWorkflowTool(
+        workflow_app_id=tool.workflow_app_id,
+        workflow_id=tool.workflow_id,
+        workflow_as_tool_id=tool.workflow_as_tool_id,
+        version=tool.version,
+        workflow_call_depth=tool.workflow_call_depth,
+        entity=tool.entity,
+        runtime=tool.runtime,
+        queries=WorkflowToolRepository(sqlite_session_factory),
+        draft_variable_saver=None,
+        workflow_runtime=create_autospec(WorkflowRuntime, instance=True, execution_driver=WorkflowRunAgg.run),
+    )
+
+
 def test_legacy_workflow_tool_executes_with_the_upper_owned_driver(
     sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session], sqlite_session: Session
 ) -> None:
@@ -255,6 +279,7 @@ def test_legacy_workflow_tool_executes_with_the_upper_owned_driver(
 
 
 def test_workflow_tool_should_raise_tool_invoke_error_when_result_has_error_field(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ):
@@ -262,7 +287,7 @@ def test_workflow_tool_should_raise_tool_invoke_error_when_result_has_error_fiel
     `WorkflowAppGenerator.generate` returns a result with `error` key inside
     the `data` element.
     """
-    tool = _build_tool()
+    tool = workflow_tool
 
     # needs to patch those methods to avoid database access.
     monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
@@ -285,10 +310,11 @@ def test_workflow_tool_should_raise_tool_invoke_error_when_result_has_error_fiel
 
 
 def test_workflow_tool_rejects_paused_generator_result(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ):
-    tool = _build_tool()
+    tool = workflow_tool
     user = make_account(account_id="test_user")
     generate, generate_calls = _record_calls(
         return_value={
@@ -311,10 +337,11 @@ def test_workflow_tool_rejects_paused_generator_result(
 
 
 def test_legacy_tool_disables_human_input(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ):
-    tool = _build_tool()
+    tool = workflow_tool
 
     monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
     monkeypatch.setattr(tool, "_get_workflow", lambda *args, **kwargs: None)
@@ -333,11 +360,12 @@ def test_legacy_tool_disables_human_input(
 
 
 def test_workflow_tool_passes_parent_trace_context_from_runtime(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ):
     """Ensure nested workflow runtime metadata is forwarded as parent trace context."""
-    tool = _build_tool()
+    tool = workflow_tool
     tool.set_parent_trace_context(
         parent_workflow_run_id="outer-workflow-run-1",
         parent_node_execution_id="outer-node-execution-1",
@@ -362,11 +390,12 @@ def test_workflow_tool_passes_parent_trace_context_from_runtime(
 
 
 def test_workflow_tool_passes_parent_trace_session_id(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ):
     """Ensure nested workflows inherit the parent observability session ID."""
-    tool = _build_tool()
+    tool = workflow_tool
     tool.entity.parameters = [
         ToolParameter.get_simple_instance(
             name="trace_session_id",
@@ -394,11 +423,12 @@ def test_workflow_tool_passes_parent_trace_session_id(
 
 
 def test_workflow_tool_keeps_user_inputs_named_like_trace_runtime_keys(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ):
     """Ensure private trace context does not overwrite same-named workflow inputs."""
-    tool = _build_tool()
+    tool = workflow_tool
     tool.entity.parameters = [
         ToolParameter.get_simple_instance(
             name="outer_workflow_run_id",
@@ -448,11 +478,12 @@ def test_workflow_tool_keeps_user_inputs_named_like_trace_runtime_keys(
 
 
 def test_workflow_tool_can_clear_parent_trace_context(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ):
     """Ensure reused WorkflowTool instances do not keep stale parent trace context."""
-    tool = _build_tool()
+    tool = workflow_tool
     tool.set_parent_trace_context(
         parent_workflow_run_id="outer-workflow-run-1",
         parent_node_execution_id="outer-node-execution-1",
@@ -475,11 +506,12 @@ def test_workflow_tool_can_clear_parent_trace_context(
 
 
 def test_workflow_tool_can_clear_trace_session_id(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ):
     """Ensure reused WorkflowTool instances do not keep stale trace session IDs."""
-    tool = _build_tool()
+    tool = workflow_tool
     tool.set_trace_session_id("session-1")
     tool.clear_trace_session_id()
 
@@ -508,12 +540,13 @@ def test_workflow_tool_can_clear_trace_session_id(
     ],
 )
 def test_workflow_tool_omits_parent_trace_context_when_runtime_is_incomplete(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
     runtime_parameters: dict[str, Any],
 ):
     """Ensure incomplete runtime metadata does not leak parent trace context into generator args."""
-    tool = _build_tool()
+    tool = workflow_tool
     tool.runtime.runtime_parameters = runtime_parameters
 
     monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
@@ -532,11 +565,12 @@ def test_workflow_tool_omits_parent_trace_context_when_runtime_is_incomplete(
 
 
 def test_workflow_tool_should_generate_variable_messages_for_outputs(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ):
     """Test that WorkflowTool should generate variable messages when there are outputs"""
-    tool = _build_tool()
+    tool = workflow_tool
 
     # Mock workflow outputs
     mock_outputs = {"result": "success", "count": 42, "data": {"key": "value"}}
@@ -579,11 +613,12 @@ def test_workflow_tool_should_generate_variable_messages_for_outputs(
 
 
 def test_workflow_tool_should_handle_empty_outputs(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ):
     """Test that WorkflowTool should handle empty outputs correctly"""
-    tool = _build_tool()
+    tool = workflow_tool
 
     # needs to patch those methods to avoid database access.
     monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
@@ -631,9 +666,9 @@ def test_workflow_tool_should_handle_empty_outputs(
         ("dict_var", {"key": "value"}),
     ],
 )
-def test_create_variable_message(var_name, var_value):
+def test_create_variable_message(workflow_tool: WorkflowTool | ServiceWorkflowTool, var_name, var_value):
     """Create variable messages for multiple value types."""
-    tool = _build_tool()
+    tool = workflow_tool
 
     message = tool.create_variable_message(var_name, var_value)
 
@@ -643,9 +678,11 @@ def test_create_variable_message(var_name, var_value):
     assert message.message.stream is False
 
 
-def test_create_file_message_should_include_file_marker():
+def test_create_file_message_should_include_file_marker(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
+):
     """Ensure file message includes marker and meta payload."""
-    tool = _build_tool()
+    tool = workflow_tool
 
     file_obj = object()
     message = tool.create_file_message(file_obj)  # type: ignore[arg-type]
@@ -687,57 +724,70 @@ def test_resolve_user_from_database_returns_none_when_no_tenant(sqlite_tool_db: 
     assert resolved_user is None
 
 
-def test_workflow_tool_provider_type_and_fork_runtime():
+def test_workflow_tool_provider_type_and_fork_runtime(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
+):
     """Verify provider type and forked runtime behavior."""
-    tool = _build_tool()
+    tool = workflow_tool
     assert tool.tool_provider_type() == ToolProviderType.WORKFLOW
     assert tool.latest_usage.total_tokens == 0
 
     forked = tool.fork_tool_runtime(ToolRuntime(tenant_id="tenant-2", invoke_from=InvokeFrom.DEBUGGER))
-    assert isinstance(forked, WorkflowTool)
+    assert type(forked) is type(tool)
     assert forked.workflow_app_id == tool.workflow_app_id
     assert forked.runtime.tenant_id == "tenant-2"
 
 
-def test_derive_usage_from_top_level_usage_key():
+def test_derive_usage_from_top_level_usage_key(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
+):
     """Derive usage from top-level usage dict."""
-    usage = WorkflowTool._derive_usage_from_result({"usage": {"total_tokens": 12, "total_price": "0.2"}})
+    usage = workflow_tool._derive_usage_from_result({"usage": {"total_tokens": 12, "total_price": "0.2"}})
     assert usage.total_tokens == 12
 
 
-def test_derive_usage_from_metadata_usage():
+def test_derive_usage_from_metadata_usage(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
+):
     """Derive usage from metadata usage dict."""
-    metadata_usage = WorkflowTool._derive_usage_from_result({"metadata": {"usage": {"total_tokens": 7}}})
+    metadata_usage = workflow_tool._derive_usage_from_result({"metadata": {"usage": {"total_tokens": 7}}})
     assert metadata_usage.total_tokens == 7
 
 
-def test_derive_usage_from_totals():
+def test_derive_usage_from_totals(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
+):
     """Derive usage from top-level totals fields."""
-    totals_usage = WorkflowTool._derive_usage_from_result(
+    totals_usage = workflow_tool._derive_usage_from_result(
         {"total_tokens": "9", "total_price": "1.3", "currency": "USD"}
     )
     assert totals_usage.total_tokens == 9
     assert str(totals_usage.total_price) == "1.3"
 
 
-def test_derive_usage_from_empty():
+def test_derive_usage_from_empty(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
+):
     """Default usage values when result is empty."""
-    empty_usage = WorkflowTool._derive_usage_from_result({})
+    empty_usage = workflow_tool._derive_usage_from_result({})
     assert empty_usage.total_tokens == 0
 
 
-def test_extract_usage_from_nested():
+def test_extract_usage_from_nested(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
+):
     """Extract nested usage dict from result payloads."""
-    nested = WorkflowTool._extract_usage_dict({"nested": [{"data": {"usage": {"total_tokens": 3}}}]})
+    nested = workflow_tool._extract_usage_dict({"nested": [{"data": {"usage": {"total_tokens": 3}}}]})
     assert nested == {"total_tokens": 3}
 
 
 def test_invoke_raises_when_user_not_found(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ):
     """Raise ToolInvokeError when user resolution fails."""
-    tool = _build_tool()
+    tool = workflow_tool
     monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
     monkeypatch.setattr(tool, "_get_workflow", lambda *args, **kwargs: None)
     monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: None)
@@ -784,9 +834,10 @@ def test_get_workflow_and_get_app_db_branches(sqlite_tool_db: SqliteToolDb):
         tool._get_app("00000000-0000-0000-0000-000000000099")
 
 
-def _setup_transform_args_tool(monkeypatch: pytest.MonkeyPatch) -> WorkflowTool:
-    """Build a WorkflowTool and stub merged runtime parameters for files/query."""
-    tool = _build_tool()
+def _setup_transform_args_tool(
+    monkeypatch: pytest.MonkeyPatch, tool: WorkflowTool | ServiceWorkflowTool
+) -> WorkflowTool | ServiceWorkflowTool:
+    """Set the merged runtime parameters for files and text."""
     files_param = ToolParameter.get_simple_instance(
         name="files",
         llm_description="files",
@@ -806,9 +857,9 @@ def _setup_transform_args_tool(monkeypatch: pytest.MonkeyPatch) -> WorkflowTool:
     return tool
 
 
-def test_transform_args_valid_files(monkeypatch: pytest.MonkeyPatch):
+def test_transform_args_valid_files(workflow_tool: WorkflowTool | ServiceWorkflowTool, monkeypatch: pytest.MonkeyPatch):
     """Transform args into parameters and files payloads."""
-    tool = _setup_transform_args_tool(monkeypatch)
+    tool = _setup_transform_args_tool(monkeypatch, workflow_tool)
     build_file_from_stored_mapping, build_file_calls = _record_calls(
         side_effect=[
             File(
@@ -829,7 +880,7 @@ def test_transform_args_valid_files(monkeypatch: pytest.MonkeyPatch):
         ]
     )
     monkeypatch.setattr(
-        "core.tools.workflow_as_tool.tool.build_file_from_stored_mapping",
+        f"{type(tool).__module__}.build_file_from_stored_mapping",
         build_file_from_stored_mapping,
     )
 
@@ -867,9 +918,11 @@ def test_transform_args_valid_files(monkeypatch: pytest.MonkeyPatch):
     assert all(call["tenant_id"] == "test_tool" for call in build_file_calls)
 
 
-def test_transform_args_invalid_files(monkeypatch: pytest.MonkeyPatch):
+def test_transform_args_invalid_files(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool, monkeypatch: pytest.MonkeyPatch
+):
     """Ignore invalid file entries while keeping params."""
-    tool = _setup_transform_args_tool(monkeypatch)
+    tool = _setup_transform_args_tool(monkeypatch, workflow_tool)
     invalid_params, invalid_files = tool._transform_args({"query": "hello", "files": [{"invalid": True}]})
     assert invalid_params == {"query": "hello"}
     assert invalid_files == []
@@ -877,11 +930,12 @@ def test_transform_args_invalid_files(monkeypatch: pytest.MonkeyPatch):
 
 @pytest.mark.parametrize("empty_value", [None, "", [], [None], [""]])
 def test_transform_args_normalizes_optional_files_parameter(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
     monkeypatch: pytest.MonkeyPatch,
     empty_value: Any,
 ):
     """Pass optional workflow file-list inputs as an empty list when no files were provided."""
-    tool = _build_tool()
+    tool = workflow_tool
     images_param = ToolParameter.get_simple_instance(
         name="images",
         llm_description="images",
@@ -898,11 +952,12 @@ def test_transform_args_normalizes_optional_files_parameter(
 
 
 def test_workflow_tool_invocation_normalizes_optional_files_parameter(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ):
     """Ensure casted empty FILES values do not reach workflow input validation as [None]."""
-    tool = _build_tool()
+    tool = workflow_tool
     images_param = ToolParameter.get_simple_instance(
         name="images",
         llm_description="images",
@@ -926,9 +981,11 @@ def test_workflow_tool_invocation_normalizes_optional_files_parameter(
     assert call_kwargs["args"]["inputs"]["images"] == []
 
 
-def test_extract_files():
+def test_extract_files(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
+):
     """Extract file outputs into result and file list."""
-    tool = _build_tool()
+    tool = workflow_tool
     built_files = [
         File(
             id="file-1",
@@ -943,7 +1000,7 @@ def test_extract_files():
             reference="upload-file-2",
         ),
     ]
-    with patch("core.tools.workflow_as_tool.tool.build_from_mapping", side_effect=built_files):
+    with patch(f"{type(tool).__module__}.build_from_mapping", side_effect=built_files):
         outputs = {
             "attachments": [
                 {
@@ -965,9 +1022,11 @@ def test_extract_files():
     assert len(extracted_files) == 2
 
 
-def test_update_file_mapping():
+def test_update_file_mapping(
+    workflow_tool: WorkflowTool | ServiceWorkflowTool,
+):
     """Map tool/local file transfer methods into output shape."""
-    tool = _build_tool()
+    tool = workflow_tool
     tool_file = tool._update_file_mapping({"transfer_method": "tool_file", "related_id": "tool-1"})
     assert tool_file["tool_file_id"] == "tool-1"
     local_file = tool._update_file_mapping({"transfer_method": "local_file", "related_id": "upload-1"})

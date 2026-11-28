@@ -877,7 +877,7 @@ def test_get_api_based_extension_should_raise_when_extension_not_found(
         converter._get_api_based_extension(tenant_id="tenant-1", api_based_extension_id="ext-1", session=sqlite_session)
 
 
-def test_get_api_based_extension_should_return_entity_when_found(
+def test_conversion_extension_captures_the_selected_tenants_stored_values(
     converter: WorkflowConverter,
     sqlite_session: Session,
 ) -> None:
@@ -902,4 +902,8 @@ def test_get_api_based_extension_should_return_entity_when_found(
         tenant_id="tenant-1", api_based_extension_id="ext-1", session=sqlite_session
     )
 
-    assert result is extension
+    extension.name = "renamed"
+    assert result.id == "ext-1"
+    assert result.name == "API extension"
+    assert result.api_endpoint == "https://example.com"
+    assert result.api_key == "encrypted"
