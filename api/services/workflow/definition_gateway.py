@@ -86,7 +86,7 @@ class WorkflowDefinitionGateway:
             draft = self._drafts.snapshot(context, owner)
             if owner.kind == "snippet":
                 validate_snippet_graph_forbidden_nodes(command.graph)
-        if command.check_hash and draft is not None and draft.hash != command.unique_hash:
+        if command.check_hash and (draft.hash if draft is not None else None) != command.unique_hash:
             raise WorkflowHashNotEqualError()
         if owner.kind == "snippet":
             return PreparedDraftSync(draft, None)

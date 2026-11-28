@@ -95,7 +95,8 @@ from repositories.credentials.query_repository import CredentialQueryRepository
 from services.app.access import AppRunAccessFilter
 from services.errors.app import WorkflowNotFoundError
 from services.errors.billing import BillingError
-from services.errors.evaluation import EvaluationEntitlementUnavailableError, EvaluationPlanRequiredError
+from services.errors.evaluation import EvaluationDisabledError, EvaluationEntitlementUnavailableError, EvaluationPlanRequiredError
+from services.feature_service import FeatureService
 from services.workflow_version_number_service import allocate_version_number
 
 
@@ -239,15 +240,15 @@ class WorkflowService:
         """Publish an existing draft, preserving the active kind unless one is requested.
 
         The caller supplies the app, account and session. A successful call adds
-        a version with the resolved kind; Cloud evaluator publication requires a
-        paid plan. Entitlement failures add no published version.
+        a version with the resolved kind. Evaluator publication requires Evaluation
+        to be enabled and a paid plan on Cloud.
+
+        Preconditions: the caller has admitted the App and account. Postconditions:
+        the refreshed draft is locked until the caller commits or rolls back, so
+        the copied graph and Agent node jobs represent the same session-policy
+        generation. Validation or entitlement failure publishes no version.
         """
-        draft_workflow_stmt = select(Workflow).where(
-            Workflow.tenant_id == app_model.tenant_id,
-            Workflow.app_id == app_model.id,
-            Workflow.version == Workflow.VERSION_DRAFT,
-        )
-        draft_workflow = session.scalar(draft_workflow_stmt)
+        draft_workflow = WorkflowDefinitionStore.get_draft_workflow(app_model, session=session, for_update=True)
         if not draft_workflow:
             raise ValueError("No valid workflow found.")
 
@@ -257,7 +258,7 @@ class WorkflowService:
             requested_kind=workflow_kind,
         )
         if workflow_kind == WorkflowKind.EVALUATION:
-            self._require_evaluation_paid_plan(app_model.tenant_id)
+            self._require_evaluation_workflow_access(app_model.tenant_id)
 
         validate_llm_environment_model_references(
             graph=draft_workflow.graph_dict,
@@ -294,8 +295,7 @@ class WorkflowService:
         # Evaluators already passed the Cloud paid-plan check above; only standard
         # workflows need the Sandbox trigger limit lookup.
         if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and workflow_kind != WorkflowKind.EVALUATION:
-            limit_info = BillingService.get_info(app_model.tenant_id)
-            if limit_info.subscription.plan == CloudPlan.SANDBOX:
+            if FeatureService.get_workspace_plan(app_model.tenant_id) == CloudPlan.SANDBOX:
                 # Check trigger node count limit for SANDBOX plan
                 trigger_node_count = sum(
                     1
@@ -371,20 +371,22 @@ class WorkflowService:
         )
 
     @staticmethod
-    def _require_evaluation_paid_plan(tenant_id: str) -> None:
-        """Allow a trusted tenant's Evaluation operation only with Cloud paid billing.
+    def _require_evaluation_workflow_access(tenant_id: str) -> None:
+        """Check deployment availability and Cloud billing for a trusted tenant.
 
-        Non-Cloud editions make no billing call. Cloud Sandbox raises a plan
-        error and billing failures raise an unavailable error. Neither changes
-        workflow state; controllers translate these failures to HTTP responses.
+        A disabled deployment raises an error before billing. When enabled,
+        Cloud Sandbox raises a plan error and billing failures raise an unavailable
+        error. The check performs no workflow writes.
         """
+        if not dify_config.ENABLE_EVALUATION:
+            raise EvaluationDisabledError()
         if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
             return
         try:
-            paid = BillingService.is_cloud_paid_plan(tenant_id)
+            plan = FeatureService.get_workspace_plan(tenant_id)
         except BillingError as exc:
             raise EvaluationEntitlementUnavailableError() from exc
-        if not paid:
+        if plan is None or not plan.is_paid:
             raise EvaluationPlanRequiredError()
 
     def publish_evaluation_workflow(
@@ -441,13 +443,13 @@ class WorkflowService:
         """Convert a published version between standard and evaluation kinds.
 
         The caller supplies a valid target kind, app, account and session. Both
-        conversion directions require Cloud paid billing; denied requests leave
-        the published workflow unchanged. Publication receivers receive the same
-        session; receiver failures propagate without committing the conversion.
+        conversion directions require Evaluation to be enabled and a paid plan on
+        Cloud. Denied requests leave the published workflow unchanged. Publication
+        receivers use the same session, so their failures do not commit a conversion.
         """
         if target_kind not in {WorkflowKind.STANDARD, WorkflowKind.EVALUATION}:
             raise ValueError("target_kind must be either 'standard' or 'evaluation'")
-        self._require_evaluation_paid_plan(app_model.tenant_id)
+        self._require_evaluation_workflow_access(app_model.tenant_id)
         if not app_model.workflow_id:
             raise WorkflowNotFoundError("Published workflow not found")
 
@@ -538,11 +540,7 @@ class WorkflowService:
 
         cloud = dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
         with self._sessions() as session:
-            kind = (
-                self._resolve_publish_workflow_kind(session=session, app_model=app_model, requested_kind=None)
-                if cloud
-                else None
-            )
+            kind = self._resolve_publish_workflow_kind(session=session, app_model=app_model, requested_kind=None)
             validate_control_space_references(
                 session=session,
                 tenant_id=app_model.tenant_id,
@@ -550,9 +548,11 @@ class WorkflowService:
             )
 
         # billing check
-        if cloud and kind != WorkflowKind.EVALUATION:
-            limit_info = BillingService.get_info(app_model.tenant_id)
-            if limit_info.subscription.plan == CloudPlan.SANDBOX:
+        if kind == WorkflowKind.EVALUATION:
+            self._require_evaluation_workflow_access(app_model.tenant_id)
+            self._validate_evaluation_workflow_nodes(draft_workflow)
+        elif cloud:
+            if FeatureService.get_workspace_plan(app_model.tenant_id) == CloudPlan.SANDBOX:
                 # Check trigger node count limit for SANDBOX plan
                 trigger_node_count = sum(
                     1

@@ -1,1 +1,1 @@
-"""Agent use cases; import each service explicitly from its owning module."""
+"""Agent application services and contracts; import implementations explicitly."""
