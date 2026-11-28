@@ -21,7 +21,7 @@ from services.rag_pipeline.publication_contracts import (
     PipelinePublicationState,
     PreparedPipelineDataset,
 )
-from services.workflow.contracts import WorkflowOwner, WorkflowSnapshot
+from services.workflow.contracts import WorkflowOwner, WorkflowOwnerKind, WorkflowSnapshot
 
 
 def _dataset_state(dataset: Dataset | None) -> PipelineDatasetState | None:
@@ -47,7 +47,9 @@ class PipelinePublicationRepository:
 
     def snapshot(self, context: RequestContext, pipeline_id: str) -> PipelinePublicationState:
         with self._sessions() as session:
-            pipeline = WorkflowDefinitionStore.owner(session, context, WorkflowOwner(pipeline_id, "pipeline"))
+            pipeline = WorkflowDefinitionStore.owner(
+                session, context, WorkflowOwner(pipeline_id, WorkflowOwnerKind.PIPELINE)
+            )
             assert isinstance(pipeline, Pipeline)
             draft = WorkflowDefinitionStore.get_draft_workflow(pipeline, session=session)
             if draft is None:
@@ -64,7 +66,7 @@ class PipelinePublicationRepository:
     ) -> WorkflowSnapshot:
         with self._sessions.begin() as session:
             pipeline = WorkflowDefinitionStore.owner(
-                session, context, WorkflowOwner(source.draft.app_id, "pipeline"), lock=True
+                session, context, WorkflowOwner(source.draft.app_id, WorkflowOwnerKind.PIPELINE), lock=True
             )
             assert isinstance(pipeline, Pipeline)
             draft = WorkflowDefinitionStore.get_draft_workflow(pipeline, session=session, for_update=True)
