@@ -15,6 +15,7 @@ from core.tools.tool_manager import ToolManager
 from libs.login import current_user
 from models import Account
 from models.model import App, Conversation, EndUser, Message, load_annotation_reply_config
+from services.agent.log_contracts import AgentLogConfigurationError, AgentLogNotFoundError
 
 
 class AgentService:
@@ -36,7 +37,7 @@ class AgentService:
         )
 
         if not conversation:
-            raise ValueError(f"Conversation not found: {conversation_id}")
+            raise AgentLogNotFoundError(f"Conversation not found: {conversation_id}")
 
         message: Message | None = session.scalar(
             select(Message)
@@ -48,7 +49,7 @@ class AgentService:
         )
 
         if not message:
-            raise ValueError(f"Message not found: {message_id}")
+            raise AgentLogNotFoundError(f"Message not found: {message_id}")
 
         agent_thoughts = message.agent_thoughts_with_session(session=session)
 
@@ -65,7 +66,7 @@ class AgentService:
 
         app_model_config = app_model.app_model_config_with_session(session=session)
         if not app_model_config:
-            raise ValueError("App model config not found")
+            raise AgentLogConfigurationError("App model config not found")
 
         result: dict[str, Any] = {
             "meta": {
@@ -84,7 +85,7 @@ class AgentService:
         annotation_reply = load_annotation_reply_config(session, app_model.id)
         agent_config = AgentConfigManager.convert(app_model_config.to_dict(annotation_reply=annotation_reply))
         if not agent_config:
-            raise ValueError("Agent config not found")
+            raise AgentLogConfigurationError("Agent config not found")
 
         agent_tools = agent_config.tools or []
 

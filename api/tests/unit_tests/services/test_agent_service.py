@@ -12,6 +12,7 @@ from models import App
 from models.enums import CreatorUserRole
 from models.model import AppMode, AppModelConfig, Conversation, ConversationFromSource, Message, MessageAgentThought
 from services import agent_service
+from services.agent.log_contracts import AgentLogNotFoundError
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_end_user, make_message
 
 _NOW = datetime(2026, 1, 1)
@@ -115,7 +116,7 @@ def test_agent_logs_reject_missing_records(
     message_id = "missing" if missing == "message" else "message-1"
 
     with pytest.raises(
-        ValueError, match="Conversation not found" if missing == "conversation" else "Message not found"
+        AgentLogNotFoundError, match="Conversation not found" if missing == "conversation" else "Message not found"
     ):
         agent_service.AgentService.get_agent_logs(app, conversation_id, message_id, sqlite_session)
 
@@ -143,7 +144,7 @@ def test_agent_logs_reject_records_outside_the_requested_owner_chain(
     sqlite_session.expire_all()
 
     with pytest.raises(
-        ValueError, match="Conversation not found" if foreign == "conversation" else "Message not found"
+        AgentLogNotFoundError, match="Conversation not found" if foreign == "conversation" else "Message not found"
     ):
         agent_service.AgentService.get_agent_logs(app, "conversation-1", "message-1", sqlite_session)
 
