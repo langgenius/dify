@@ -293,7 +293,11 @@ def test_task_preserves_only_the_offloaded_payload(
             )
         )
         session.add(stored)
-        original = getattr(stored, offloaded.value)
+        original = {
+            ExecutionOffLoadType.INPUTS: stored.inputs,
+            ExecutionOffLoadType.PROCESS_DATA: stored.process_data,
+            ExecutionOffLoadType.OUTPUTS: stored.outputs,
+        }[offloaded]
 
     updated = {"attempt": 2}
     execution = _execution(
@@ -315,10 +319,15 @@ def test_task_preserves_only_the_offloaded_payload(
         saved = session.get(WorkflowNodeExecutionModel, EXECUTION_ID)
         assert saved is not None
         assert saved.status == WorkflowNodeExecutionStatus.SUCCEEDED
-        assert getattr(saved, offloaded.value) == original
-        for field in ExecutionOffLoadType:
-            if field != offloaded:
-                assert json.loads(getattr(saved, field.value)) == updated
+        payloads = {
+            ExecutionOffLoadType.INPUTS: saved.inputs,
+            ExecutionOffLoadType.PROCESS_DATA: saved.process_data,
+            ExecutionOffLoadType.OUTPUTS: saved.outputs,
+        }
+        assert payloads.pop(offloaded) == original
+        for payload in payloads.values():
+            assert payload is not None
+            assert json.loads(payload) == updated
 
 
 def test_task_does_not_overwrite_same_id_from_another_tenant(

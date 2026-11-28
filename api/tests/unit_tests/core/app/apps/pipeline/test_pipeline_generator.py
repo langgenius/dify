@@ -379,8 +379,8 @@ def test_generate_published_pipeline_prepares_inputs_once(generator, mocker: Moc
     mocker.patch("services.knowledge.dataset_service.DocumentService.get_documents_position", return_value=1)
     mocker.patch("services.feature_service.FeatureService.get_features", return_value=FeatureModel())
     mocker.patch("services.knowledge.dataset_service.DocumentService.check_document_creation_limits")
-    mocker.patch.object(module.DifyCoreRepositoryFactory, "create_workflow_execution_repository")
-    mocker.patch.object(module.DifyCoreRepositoryFactory, "create_workflow_node_execution_repository")
+    mocker.patch.object(module.workflow_writers, "create_workflow_execution_repository")
+    mocker.patch.object(module.workflow_writers, "create_workflow_node_execution_repository")
     task_proxy_cls = mocker.patch.object(module, "RagPipelineTaskProxy")
 
     generator.generate(

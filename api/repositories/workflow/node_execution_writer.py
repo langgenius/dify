@@ -449,7 +449,8 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
             existing = session.scalar(
                 WorkflowNodeExecutionModel.preload_offload_data(select(WorkflowNodeExecutionModel))
                 .options(defer(WorkflowNodeExecutionModel.inputs), defer(WorkflowNodeExecutionModel.outputs))
-                .where(WorkflowNodeExecutionModel.id == db_model.id).with_for_update()
+                .where(WorkflowNodeExecutionModel.id == db_model.id)
+                .with_for_update()
             )
 
             if existing is not None:

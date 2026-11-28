@@ -758,7 +758,6 @@ def test_save_with_execution_data_stores_what_save_then_save_execution_data_stor
 
 
 def test_save_with_execution_data_writes_a_finished_node_once(
-    monkeypatch: pytest.MonkeyPatch,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
