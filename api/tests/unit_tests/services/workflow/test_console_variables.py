@@ -1,8 +1,9 @@
 """Console variable use cases own admission scope and release reads before file I/O."""
 
 from collections.abc import Callable, Iterator
+from enum import StrEnum
 from functools import partial
-from typing import Literal, NoReturn
+from typing import NoReturn
 from uuid import uuid4
 
 import pytest
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from core.db import session_factory
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from extensions.ext_database import db
+from graphon.file import FileTransferMethod
 from graphon.variables import IntegerVariable, SegmentType, StringSegment, StringVariable
 from machinery.context import RequestContext
 from models.dataset import Pipeline
@@ -29,6 +31,25 @@ from tests.helpers.unit.model_factories import make_account, make_app, make_uplo
 
 CONTEXT = RequestContext("request", None, "account-1", "tenant-1")
 type ConsoleVariableScope = tuple[ConsoleWorkflowVariableService, WorkflowOwner, str, list[Session]]
+
+
+class VariableAction(StrEnum):
+    GET = "get"
+    PATCH = "patch"
+    DELETE = "delete"
+    RESET = "reset"
+
+
+class OwnershipMismatch(StrEnum):
+    TENANT = "tenant"
+    ACCOUNT = "account"
+    OWNER = "owner"
+
+
+class DefinitionUpdate(StrEnum):
+    REPLACE = "replace"
+    PATCH = "patch"
+    CONVERSATION = "conversation"
 
 
 @pytest.fixture(autouse=True)
@@ -109,29 +130,31 @@ def test_variable_lifecycle_and_noop_patch(
         assert session.get(WorkflowDraftVariable, variable_id) is None
 
 
-@pytest.mark.parametrize("operation", ["get", "patch", "delete", "reset"])
-@pytest.mark.parametrize("mismatch", ["tenant", "account", "owner"])
+@pytest.mark.parametrize("operation", list(VariableAction))
+@pytest.mark.parametrize("mismatch", list(OwnershipMismatch))
 def test_every_single_variable_operation_enforces_ownership(
     scope: ConsoleVariableScope,
-    operation: Literal["get", "patch", "delete", "reset"],
-    mismatch: Literal["tenant", "account", "owner"],
+    operation: VariableAction,
+    mismatch: OwnershipMismatch,
 ) -> None:
     service, owner, variable_id, _ = scope
     context = CONTEXT
-    if mismatch == "tenant":
+    if mismatch == OwnershipMismatch.TENANT:
         context = CONTEXT._replace(active_workspace_id="foreign")
-    elif mismatch == "account":
+    elif mismatch == OwnershipMismatch.ACCOUNT:
         context = CONTEXT._replace(account_id="foreign")
     else:
         owner = WorkflowOwner(str(uuid4()), owner.kind)
-    actions: dict[str, Callable[[RequestContext, WorkflowOwner, str], object]] = {
-        "get": service.get,
-        "patch": partial(service.patch, name=None, value="blocked"),
-        "delete": service.delete,
-        "reset": service.reset,
+    actions: dict[VariableAction, Callable[[RequestContext, WorkflowOwner, str], object]] = {
+        VariableAction.GET: service.get,
+        VariableAction.PATCH: partial(service.patch, name=None, value="blocked"),
+        VariableAction.DELETE: service.delete,
+        VariableAction.RESET: service.reset,
     }
     action = actions[operation]
-    with pytest.raises(DraftVariableNotFoundError if mismatch == "account" else DraftVariableOwnerNotFoundError):
+    with pytest.raises(
+        DraftVariableNotFoundError if mismatch == OwnershipMismatch.ACCOUNT else DraftVariableOwnerNotFoundError
+    ):
         action(context, owner, variable_id)
 
 
@@ -228,12 +251,12 @@ def test_missing_draft_and_unsupported_app_mode(
             service.get(CONTEXT, owner, variable_id)
 
 
-@pytest.mark.parametrize("transfer", ["local_file", "remote_url"])
+@pytest.mark.parametrize("transfer", [FileTransferMethod.LOCAL_FILE, FileTransferMethod.REMOTE_URL])
 def test_file_patch_releases_database_and_uses_injected_factory(
     scope: ConsoleVariableScope,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
-    transfer: Literal["local_file", "remote_url"],
+    transfer: FileTransferMethod,
 ) -> None:
     service, owner, variable_id, opened = scope
     file_id = str(uuid4())
@@ -256,13 +279,13 @@ def test_file_patch_releases_database_and_uses_injected_factory(
         name=None,
         value={
             "type": "document",
-            "transfer_method": transfer,
-            "upload_file_id": file_id if transfer == "local_file" else None,
+            "transfer_method": transfer.value,
+            "upload_file_id": file_id if transfer == FileTransferMethod.LOCAL_FILE else None,
             "url": "https://example.com/remote.txt",
         },
     )
     assert updated.value is not None
-    assert updated.value.value.filename == ("input.txt" if transfer == "local_file" else "remote.txt")
+    assert updated.value.value.filename == ("input.txt" if transfer == FileTransferMethod.LOCAL_FILE else "remote.txt")
     assert service.get(CONTEXT, owner, variable_id).value == updated.value
     assert service.node(CONTEXT, owner, "node").variables[0].value == updated.value
     assert all(not session.in_transaction() for session in opened)
@@ -292,11 +315,11 @@ def test_invalid_file_inputs_fail_before_file_lookup(
 
 
 @pytest.mark.parametrize("scope", ["app"], indirect=True)
-@pytest.mark.parametrize("operation", ["replace", "patch", "conversation"])
+@pytest.mark.parametrize("operation", list(DefinitionUpdate))
 def test_definition_variable_updates_and_missing_draft(
     scope: ConsoleVariableScope,
     sqlite_session_factory: sessionmaker[Session],
-    operation: Literal["replace", "patch", "conversation"],
+    operation: DefinitionUpdate,
 ) -> None:
     service, owner, _, opened = scope
     values = [StringVariable(id="env-b", name="b", value="new-b"), StringVariable(id="env-d", name="d", value="new-d")]
@@ -309,11 +332,11 @@ def test_definition_variable_updates_and_missing_draft(
         ]
 
     def save() -> None:
-        if operation == "conversation":
+        if operation == DefinitionUpdate.CONVERSATION:
             service.update_conversation(CONTEXT, owner.id, mappings)
         else:
             service.update_environment(
-                CONTEXT, owner.id, mappings, deleted_ids=["env-a"] if operation == "patch" else None
+                CONTEXT, owner.id, mappings, deleted_ids=["env-a"] if operation == DefinitionUpdate.PATCH else None
             )
 
     save()
@@ -321,10 +344,14 @@ def test_definition_variable_updates_and_missing_draft(
     with sqlite_session_factory.begin() as session:
         workflow = session.scalar(select(Workflow).where(Workflow.app_id == owner.id))
         assert workflow is not None
-        actual = workflow.conversation_variables if operation == "conversation" else workflow.environment_variables
+        actual = (
+            workflow.conversation_variables
+            if operation == DefinitionUpdate.CONVERSATION
+            else workflow.environment_variables
+        )
         assert [(variable.id, variable.value) for variable in actual] == (
             [("env-b", "new-b"), ("env-c", "old-c"), ("env-d", "new-d")]
-            if operation == "patch"
+            if operation == DefinitionUpdate.PATCH
             else [("env-b", "new-b"), ("env-d", "new-d")]
         )
         assert workflow.updated_by == CONTEXT.account_id

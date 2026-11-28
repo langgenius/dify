@@ -23,7 +23,7 @@ from controllers.openapi._models import (
 )
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
-from services.tools.workflow_tools_manage_service import WorkflowToolManageService
+from services.tools.legacy_workflow_tools_manage_service import WorkflowToolManageService
 
 _COLLECTION: Final = "/workspaces/<string:workspace_id>/workflow-tools"
 _ITEM: Final = f"{_COLLECTION}/<string:workflow_tool_id>"
