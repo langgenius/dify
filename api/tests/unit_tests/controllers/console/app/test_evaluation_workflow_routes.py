@@ -6,16 +6,28 @@ from inspect import unwrap
 import pytest
 from flask import Flask
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import HTTPException
+from werkzeug.exceptions import HTTPException, NotFound
 
 from controllers.console.app import workflow as workflow_module
 from controllers.console.error import PaidPlanRequiredError
 from enums import WorkflowKind
+from extensions.ext_application_services import ApplicationServices
 from models.model import AppMode
 from services.errors.app import WorkflowNotFoundError
-from services.errors.evaluation import EvaluationEntitlementUnavailableError, EvaluationPlanRequiredError
+from services.errors.evaluation import (
+    EvaluationDisabledError,
+    EvaluationEntitlementUnavailableError,
+    EvaluationPlanRequiredError,
+)
 from services.workflow_service import WorkflowService
 from tests.helpers.unit.model_factories import make_account, make_app
+
+
+@pytest.fixture(autouse=True)
+def _install_application_services(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, account_application_services: ApplicationServices
+) -> None:
+    monkeypatch.setitem(app.extensions, "application_services", account_application_services)
 
 
 def _service(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> WorkflowService:
@@ -25,7 +37,10 @@ def _service(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> Workfl
 
 
 def test_publish_evaluation_workflow_route_forwards_marking_and_returns_timestamp(
-    app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    account_application_services: ApplicationServices,
+    app: Flask,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service = _service(sqlite_session, monkeypatch)
     account = make_account()
@@ -50,6 +65,7 @@ def test_publish_evaluation_workflow_route_forwards_marking_and_returns_timestam
         {
             "app_model": target_app,
             "account": account,
+            "credentials": account_application_services.credential_queries,
             "marked_name": "Evaluator",
             "marked_comment": "Quality checks",
         }
@@ -89,6 +105,36 @@ def test_publish_evaluation_workflow_route_maps_plan_denial(
     api = workflow_module.EvaluationPublishedWorkflowApi()
     with app.test_request_context("/apps/app-1/workflows/publish/evaluation", method="POST"):
         with pytest.raises(PaidPlanRequiredError):
+            unwrap(api.post)(
+                api, workflow_module.PublishWorkflowPayload(), make_account(), make_app(mode=AppMode.WORKFLOW)
+            )
+
+
+@pytest.mark.parametrize(
+    ("service_error", "http_error"),
+    [(EvaluationPlanRequiredError, PaidPlanRequiredError), (EvaluationDisabledError, NotFound)],
+)
+def test_ordinary_publish_route_maps_evaluation_denial(
+    app: Flask,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    service_error: type[Exception],
+    http_error: type[HTTPException],
+) -> None:
+    service = _service(sqlite_session, monkeypatch)
+
+    def deny_publish(**_kwargs: object) -> None:
+        raise service_error()
+
+    monkeypatch.setattr(service, "publish_workflow", deny_publish)
+    monkeypatch.setattr(
+        workflow_module.session_factory,
+        "get_session_maker",
+        lambda: sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+    )
+    api = workflow_module.PublishedWorkflowApi()
+    with app.test_request_context("/apps/app-1/workflows/publish", method="POST"):
+        with pytest.raises(http_error):
             unwrap(api.post)(
                 api, workflow_module.PublishWorkflowPayload(), make_account(), make_app(mode=AppMode.WORKFLOW)
             )

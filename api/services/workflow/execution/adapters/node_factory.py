@@ -9,10 +9,12 @@ from typing import TYPE_CHECKING, Any, final, override
 
 from configs import dify_config
 from constants.trigger import TRIGGER_NODE_TYPES
+from core.db.session_factory import session_factory
 from core.app.apps.draft_variable_saver import DraftVariableSaverFactory
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.app.llm.model_access import build_dify_model_access, fetch_model_config
 from core.credit_usage import created_by_from_app_type
+from core.db.session_factory import session_factory
 from core.file import remote_fetcher
 from core.helper.code_executor.code_executor import (
     CodeExecutionError,
@@ -359,13 +361,24 @@ class DifyNodeFactory(NodeFactory):
         human_input_run_context: Mapping[str, Any] | DifyRunContext | None = None,
         use_workflow_tool_containers: bool = True,
         workflow_tools: dict[str, "WorkflowTool"] | None = None,
+        root_runtime_state: "RuntimeState | None" = None,
+        root_graph_config: Mapping[str, Any] | None = None,
     ) -> None:
+        """Compose nodes for one frame while retaining graph-wide lineage.
+
+        Pre: init params and runtime state belong to the same workflow run.
+        None denotes the root frame. Post: child factories retain the root's
+        public container ledger so Agent parallel scopes can be reconstructed
+        after scheduling and pause/resume without sharing branch resources.
+        """
         self.init_params = init_params
         self.runtime_state = runtime_state
         self._draft_variable_saver = draft_variable_saver
         # Graphs without Dify Agent nodes do not need binding persistence.
         self._agent_binding_resolver = agent_binding_resolver
         self._workflow_runtime = workflow_runtime
+        self._root_runtime_state = root_runtime_state if root_runtime_state is not None else runtime_state
+        self._root_graph_config = root_graph_config if root_graph_config is not None else init_params.graph_config
         self._dify_context = self._resolve_dify_context(init_params.run_context)
         self._use_workflow_tool_containers = use_workflow_tool_containers
         self._human_input_run_context = (
@@ -436,11 +449,17 @@ class DifyNodeFactory(NodeFactory):
             workflow_runtime=workflow_runtime,
         )
         self._agent_message_transformer = AgentMessageTransformer(
-            lambda name, default: self._tool_runtime.resolve_provider_icons(provider_name=name, default_icon=default)
+            lambda name, default: self._tool_runtime.resolve_provider_icons(provider_name=name, default_icon=default),
+            session_factory=session_factory.create_session,
         )
 
     @override
     def with_runtime_state(self, runtime_state: "RuntimeState") -> "DifyNodeFactory":
+        """Rebind one child frame, preserving the owning run's lineage ledger.
+
+        Pre: the supplied child belongs to this factory's run. Post: only frame
+        runtime services are rebound; the root container ledger is retained.
+        """
         return DifyNodeFactory(
             init_params=self.init_params,
             runtime_state=runtime_state,
@@ -450,6 +469,8 @@ class DifyNodeFactory(NodeFactory):
             human_input_run_context=self._human_input_run_context,
             use_workflow_tool_containers=self._use_workflow_tool_containers,
             workflow_tools=self.workflow_tools,
+            root_runtime_state=self._root_runtime_state,
+            root_graph_config=self._root_graph_config,
         )
 
     @override
@@ -696,6 +717,8 @@ class DifyNodeFactory(NodeFactory):
                 raise ValueError("Dify Agent nodes require an injected binding resolver")
 
             return {
+                "root_runtime_state": self._root_runtime_state,
+                "root_graph_config": self._root_graph_config,
                 "binding_resolver": self._agent_binding_resolver,
                 "runtime_request_builder": WorkflowAgentRuntimeRequestBuilder(
                     request_builder=AgentBackendRunRequestBuilder(),

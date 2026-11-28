@@ -56,10 +56,9 @@ class AppResponseGateway:
     def mask_record(self, context: RequestContext, app: AppRecord) -> AppRecord:
         if app.mode_compatible_with_agent != AppMode.AGENT_CHAT or app.app_model_config is None:
             return app
-        return AppResponseGateway.mask_agent_mode(context, app)
+        return self.mask_agent_mode(context, app)
 
-    @staticmethod
-    def mask_agent_mode(context: RequestContext, app: AppRecord) -> AppRecord:
+    def mask_agent_mode(self, context: RequestContext, app: AppRecord) -> AppRecord:
         """Mask legacy Agent tool parameters in a detached model configuration."""
         if app.app_model_config is None:
             return app

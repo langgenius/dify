@@ -18,13 +18,14 @@ from services.workflow.contracts import (
     PreparedDraftSync,
     PreparedEnvironmentVariables,
     WorkflowOwner,
+    WorkflowOwnerKind,
     WorkflowSnapshot,
 )
 from services.workflow.draft_service import WorkflowDraftService
 from tests.helpers.unit.model_factories import make_workflow
 
 CONTEXT = RequestContext("snippet-draft", None, "account-1", "tenant-1")
-OWNER = WorkflowOwner("snippet-1", "snippet")
+OWNER = WorkflowOwner("snippet-1", WorkflowOwnerKind.SNIPPET)
 VALID_GRAPH: dict[str, object] = {"nodes": [], "edges": []}
 
 

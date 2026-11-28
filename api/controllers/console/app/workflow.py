@@ -27,7 +27,7 @@ from controllers.common.schema import (
     register_schema_models,
 )
 from controllers.console import console_ns
-from controllers.console.app.error import ConversationCompletedError, DraftWorkflowNotExist, DraftWorkflowNotSync
+from controllers.console.app.error import ConversationCompletedError, DraftWorkflowNotExist, DraftWorkflowNotSync, TriggerNodeLimitExceededError
 from controllers.console.app.workflow_admission import console_workflow_admission
 from controllers.console.app.wraps import get_app_model
 from controllers.console.error import PaidPlanRequiredError
@@ -70,9 +70,14 @@ from models.human_input_entities import FormInputConfig, UserActionConfig
 from models.model import AppMode
 from models.workflow import WorkflowKind
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
-from services.errors.evaluation import EvaluationEntitlementUnavailableError, EvaluationPlanRequiredError
+from services.errors.app import TriggerNodeLimitExceededError as TriggerNodeLimitExceededServiceError
+from services.errors.evaluation import (
+    EvaluationDisabledError,
+    EvaluationEntitlementUnavailableError,
+    EvaluationPlanRequiredError,
+)
 from services.errors.llm import InvokeRateLimitError
-from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
+from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowDraftInitializationBusyError, WorkflowInUseError
 from services.workflow.contracts import (
     RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE,
     DraftSyncCommand,
@@ -441,6 +446,8 @@ class DraftWorkflowApi(Resource):
             )
         except WorkflowHashNotEqualError as error:
             raise DraftWorkflowNotSync() from error
+        except WorkflowDraftInitializationBusyError as exc:
+            raise ServiceUnavailable(str(exc)) from exc
         except VariableError as error:
             raise InvalidArgumentError(description=str(error)) from error
         return dump_response(
@@ -836,7 +843,7 @@ class PublishedWorkflowApi(Resource):
         result = application_services().console_workflows.published(request_context, str(app_id))
         return dump_response(WorkflowResponse, result) if result is not None else None
 
-    @error_responses(PaidPlanRequiredError)
+    @error_responses(PaidPlanRequiredError, TriggerNodeLimitExceededError)
     @console_ns.expect(console_ns.models[PublishWorkflowPayload.__name__])
     @console_ns.response(200, "Workflow published successfully", console_ns.models[WorkflowPublishResponse.__name__])
     @console_workflow_admission(permission=RBACPermission.APP_RELEASE_AND_VERSION)
@@ -849,10 +856,14 @@ class PublishedWorkflowApi(Resource):
                 marked_name=args.marked_name or "",
                 marked_comment=args.marked_comment or "",
             )
+        except EvaluationDisabledError as exc:
+            raise NotFound() from exc
         except EvaluationPlanRequiredError as exc:
             raise PaidPlanRequiredError() from exc
         except EvaluationEntitlementUnavailableError as exc:
             raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
+        except TriggerNodeLimitExceededServiceError as exc:
+            raise TriggerNodeLimitExceededError(count=exc.count, limit=exc.limit) from exc
         payload: dict[str, object] = {
             "result": "success",
             "created_at": TimestampField().format(publication.created_at),
@@ -887,6 +898,7 @@ class EvaluationPublishedWorkflowApi(Resource):
         workflow_service = WorkflowService()
         try:
             created_at = workflow_service.publish_evaluation_workflow_for_app(
+                credentials=application_services().credential_queries,
                 app_model=app_model,
                 account=current_user,
                 marked_name=args.marked_name or "",
@@ -894,6 +906,8 @@ class EvaluationPublishedWorkflowApi(Resource):
             )
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
+        except EvaluationDisabledError as exc:
+            raise NotFound() from exc
         except EvaluationPlanRequiredError as exc:
             raise PaidPlanRequiredError() from exc
         except EvaluationEntitlementUnavailableError as exc:
@@ -934,6 +948,8 @@ class WorkflowKindConvertApi(Resource):
             raise NotFound(str(exc)) from exc
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
+        except EvaluationDisabledError as exc:
+            raise NotFound() from exc
         except EvaluationPlanRequiredError as exc:
             raise PaidPlanRequiredError() from exc
         except EvaluationEntitlementUnavailableError as exc:

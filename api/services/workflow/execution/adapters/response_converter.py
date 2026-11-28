@@ -895,7 +895,11 @@ class WorkflowResponseConverter:
             except (TypeError, json.JSONDecodeError):
                 definition_payload = {}
             display_in_ui[form.id] = bool(definition_payload.get("display_in_ui"))
-            dispositions[form.id] = disposition_for_surface(form.recipients, surface=surface) if surface is not None else FormDisposition(None, [])
+            dispositions[form.id] = (
+                disposition_for_surface(form.recipients, surface=surface)
+                if surface is not None
+                else FormDisposition(None, [])
+            )
         # Preserve the legacy pause-reason fields, which differ from the
         # human_input_required data payload (notably display_in_ui).
         pause_reasons = enrich_human_input_pause_reasons(

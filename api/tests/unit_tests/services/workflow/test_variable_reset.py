@@ -148,7 +148,8 @@ def test_reset_offloaded_output_reads_after_sessions_close(case: VariableCase) -
     service = build_workflow_variable_service(database_client=case.factory)
     result = service.reset_variable(case.workflow, case.variable)
     assert result is not None
-    assert result.get_value().value == "full output"
+    with case.factory() as session:
+        assert result.get_value(session=session).value == "full output"
     assert result.last_edited_at is None
     assert result.file_id is None
     assert case.deleted == [old_key]
@@ -157,7 +158,7 @@ def test_reset_offloaded_output_reads_after_sessions_close(case: VariableCase) -
     with case.factory() as session:
         persisted = session.get(WorkflowDraftVariable, case.variable.id)
         assert persisted is not None
-        assert persisted.get_value().value == "full output"
+        assert persisted.get_value(session=session).value == "full output"
         assert persisted.file_id is None
         assert session.get(WorkflowDraftVariableFile, metadata_id) is None
 
@@ -193,7 +194,7 @@ def test_commit_failure_never_deletes_variable_file(case: VariableCase, operatio
         variable = session.get(WorkflowDraftVariable, case.variable.id)
         assert variable is not None
         assert variable.file_id == metadata_id
-        assert variable.get_value().value == "edited"
+        assert variable.get_value(session=session).value == "edited"
         assert session.get(WorkflowDraftVariableFile, metadata_id) is not None
 
 
@@ -218,7 +219,7 @@ def test_all_single_variable_mutations_reject_stale_snapshots(case: VariableCase
     with case.factory() as session:
         current = session.get(WorkflowDraftVariable, case.variable.id)
         assert current is not None
-        assert current.get_value().value == "concurrent edit"
+        assert current.get_value(session=session).value == "concurrent edit"
         assert current.name == "text"
         assert session.get(WorkflowDraftVariableFile, metadata_id) is not None
 
@@ -244,7 +245,7 @@ def test_update_commits_detached_result_and_only_reclaims_replaced_files(
         persisted = session.get(WorkflowDraftVariable, result.id)
         assert persisted is not None
         assert persisted.name == "renamed"
-        assert persisted.get_value().value == ("new value" if replace_value else "edited")
+        assert persisted.get_value(session=session).value == ("new value" if replace_value else "edited")
 
 
 @pytest.mark.parametrize("operation", ["node-delete", "all-delete"])
@@ -380,7 +381,7 @@ def test_storage_read_failure_preserves_variable(case: VariableCase, monkeypatch
     with case.factory() as session:
         variable = session.get(WorkflowDraftVariable, case.variable.id)
         assert variable is not None
-        assert variable.get_value().value == "edited"
+        assert variable.get_value(session=session).value == "edited"
         assert variable.last_edited_at is not None
 
 
@@ -401,7 +402,7 @@ def test_reset_rejects_concurrent_edit_during_storage_read(case: VariableCase, m
     with case.factory() as session:
         variable = session.get(WorkflowDraftVariable, case.variable.id)
         assert variable is not None
-        assert variable.get_value().value == "concurrent edit"
+        assert variable.get_value(session=session).value == "concurrent edit"
 
 
 @pytest.mark.parametrize(
@@ -420,7 +421,8 @@ def test_reset_inline_output(case: VariableCase, node_id: str, name: str, expect
         session.refresh(variable)
     result = build_workflow_variable_service(database_client=case.factory).reset_variable(case.workflow, variable)
     assert result is not None
-    assert result.get_value().value == expected
+    with case.factory() as session:
+        assert result.get_value(session=session).value == expected
     assert result.last_edited_at is None
 
 
@@ -436,7 +438,8 @@ def test_reset_conversation_default_or_delete(case: VariableCase, has_default: b
     result = build_workflow_variable_service(database_client=case.factory).reset_variable(case.workflow, variable)
     if has_default:
         assert result is not None
-        assert result.get_value().value == "default"
+        with case.factory() as session:
+            assert result.get_value(session=session).value == "default"
     else:
         assert result is None
     with case.factory() as session:
@@ -521,7 +524,7 @@ def test_committed_mutation_recovers_cleanup_without_successful_task_delivery(
         if operation in {"update", "reset"}:
             assert variable is not None
             assert variable.file_id is None
-            assert variable.get_value().value == ("new" if operation == "update" else "original")
+            assert variable.get_value(session=session).value == ("new" if operation == "update" else "original")
         else:
             assert variable is None
         assert session.get(WorkflowDraftVariableFile, metadata_id) is not None

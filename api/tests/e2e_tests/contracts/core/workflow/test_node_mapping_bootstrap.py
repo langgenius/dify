@@ -112,7 +112,7 @@ def test_moved_core_nodes_resolve_after_importing_production_entrypoints() -> No
             NODE_TYPE_CLASSES_MAPPING,
             resolve_workflow_node_class,
         )
-        from core.trigger.constants import TRIGGER_WEBHOOK_NODE_TYPE
+        from constants.trigger import TRIGGER_WEBHOOK_NODE_TYPE
         from graphon.enums import BuiltinNodeTypes
         from services import workflow_service
         from services.rag_pipeline import rag_pipeline

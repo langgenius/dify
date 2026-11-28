@@ -12,6 +12,7 @@ from uuid import uuid4
 
 import pytest
 import yaml
+from flask import Flask
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import QueuePool
@@ -20,6 +21,7 @@ from configs import dify_config
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from enums.agent import WorkflowAgentBindingType
 from extensions.application_services.workflow import build_app_dsl_service
+from extensions.ext_application_services import ApplicationServices
 from libs.archive_writer import (
     ArchiveLimits,
     ArchiveOptions,
@@ -347,7 +349,13 @@ def _bindings_by_node(session: Session, app_id: str | None) -> dict[str, Workflo
 class TestWorkflowPackageServiceCases:
     @staticmethod
     @pytest.fixture
-    def storage(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> _MemoryStorage:
+    def storage(
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_engine: Engine,
+        app: Flask,
+        account_application_services: ApplicationServices,
+    ) -> _MemoryStorage:
+        monkeypatch.setitem(app.extensions, "application_services", account_application_services)
         backend = _MemoryStorage()
         monkeypatch.setattr("services.workflow_service.db", SimpleNamespace(engine=sqlite_engine))
         monkeypatch.setattr(

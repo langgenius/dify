@@ -294,8 +294,14 @@ def test_runner_releases_connections_during_metadata_and_external_retrieval(
 
     monkeypatch.setattr(runner, "organize_prompt_messages", organize_prompt)
     monkeypatch.setattr(runner, "moderation_for_inputs", lambda **_kwargs: (None, {}, "question"))
-    # Stop after retrieval and prompt preparation; the assertions cover all retrieval I/O.
-    monkeypatch.setattr(runner, "check_hosting_moderation", lambda **_kwargs: True)
+
+    class RetrievalCompletedError(Exception):
+        pass
+
+    def stop_before_generation(**_kwargs: object) -> None:
+        raise RetrievalCompletedError
+
+    monkeypatch.setattr(runner, "recalc_llm_max_tokens", stop_before_generation)
     queue = Queue()
     app_mode = mode if isinstance(mode, AppMode) else AppMode.AGENT_CHAT
     app = App(id=app_id, tenant_id=tenant_id, mode=app_mode)
@@ -330,11 +336,13 @@ def test_runner_releases_connections_during_metadata_and_external_retrieval(
             elif mode == AppMode.CHAT:
                 assert isinstance(runner, ChatAppRunner)
                 assert isinstance(entity, ChatAppGenerateEntity)
-                runner.run(entity, queue, Conversation(), message, app, NoAnnotations())
+                with pytest.raises(RetrievalCompletedError):
+                    runner.run(entity, queue, Conversation(), message, app, NoAnnotations())
             else:
                 assert isinstance(runner, CompletionAppRunner)
                 assert isinstance(entity, CompletionAppGenerateEntity)
-                runner.run(entity, queue, message, app)
+                with pytest.raises(RetrievalCompletedError):
+                    runner.run(entity, queue, message, app)
         assert calls == [
             "metadata-model",
             *(["router"] if strategy == "single" and mode != "agent-tool" else []),
