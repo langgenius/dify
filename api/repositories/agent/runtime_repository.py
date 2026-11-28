@@ -104,6 +104,10 @@ class WorkflowAgentBindingResolver:
         snapshot_id: str | None = None,
         conversation_id: str | None = None,
         workflow_run_id: str | None = None,
+        node_execution_id: str | None = None,
+        continue_agent_session: bool = True,
+        session_generation: str = "",
+        session_branch: str = "",
     ) -> WorkflowAgentBindingBundle:
         """Resolve the generation pinned by an execution or a Chatflow conversation participant."""
 
@@ -142,7 +146,6 @@ class WorkflowAgentBindingResolver:
                         raise WorkflowAgentBindingError(
                             "agent_binding_generation_invalid", "Pinned Agent generation differs."
                         )
-                    snapshot_id = pinned_binding.current_snapshot_id
             binding = pinned_binding or find_owned_workflow_binding(
                 session,
                 tenant_id=tenant_id,
@@ -175,9 +178,11 @@ class WorkflowAgentBindingResolver:
                     f"Agent {binding.agent_id} is not available or has not been published.",
                 )
 
-            # A new node execution in the same conversation must keep its participant's
-            # config/Home generation even after the roster Agent publishes a new version.
-            if snapshot_id is None and conversation_id:
+            # Preserve a continuing participant's config/Home generation when a new run freezes its graph.
+            can_resolve_participant = (
+                continue_agent_session or workflow_run_id is not None or node_execution_id is not None
+            )
+            if snapshot_id is None and conversation_id and can_resolve_participant:
                 from core.workflow.nodes.agent_v2.session_store import (
                     WorkflowAgentWorkspaceStore,
                     resolve_workflow_agent_workspace_owner_scope,
@@ -189,9 +194,13 @@ class WorkflowAgentBindingResolver:
                         tenant_id=tenant_id,
                         app_id=app_id,
                         conversation_id=conversation_id,
-                        workflow_run_id=None,
+                        workflow_run_id=workflow_run_id,
                         node_id=node_id,
                         workflow_agent_binding_id=binding.id,
+                        node_execution_id=node_execution_id,
+                        continue_agent_session=continue_agent_session,
+                        session_generation=session_generation,
+                        session_branch=session_branch,
                     ),
                     agent_id=agent.id,
                 )
@@ -203,15 +212,12 @@ class WorkflowAgentBindingResolver:
                         )
                     snapshot_id = participant.agent_config_version_id
 
-            effective_snapshot_id = (
-                (
-                    agent.active_config_snapshot_id
-                    if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
-                    else binding.current_snapshot_id
-                )
-                if snapshot_id is None
-                else snapshot_id
-            )
+            effective_snapshot_id = snapshot_id
+            if effective_snapshot_id is None:
+                if pinned_binding is not None or binding.binding_type != WorkflowAgentBindingType.ROSTER_AGENT:
+                    effective_snapshot_id = binding.current_snapshot_id
+                else:
+                    effective_snapshot_id = agent.active_config_snapshot_id
             if effective_snapshot_id is None:
                 raise WorkflowAgentBindingError(
                     "agent_config_snapshot_not_found",
