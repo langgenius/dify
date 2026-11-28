@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 import pytest
 from faker import Faker
@@ -725,7 +725,7 @@ class TestToolTransformService:
             # Assert: Verify the expected outcomes
             assert result is not None
             assert result == mock_controller
-            mock_from_db.assert_called_once_with(provider)
+            mock_from_db.assert_called_once_with(provider, session_maker=ANY)
 
 
 def _param(name, *, form=ToolParameter.ToolParameterForm.FORM, label=None):

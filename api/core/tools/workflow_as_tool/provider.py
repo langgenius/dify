@@ -7,7 +7,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
-from core.db.session_factory import session_factory, sessionmaker_for
 from core.plugin.entities.parameters import PluginParameterOption
 from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.__base.tool_runtime import ToolRuntime
@@ -64,15 +63,18 @@ class WorkflowToolProviderController(ToolProviderController[ToolProviderEntity, 
         self._session_maker = session_maker
 
     @classmethod
-    def from_db(cls, db_provider: WorkflowToolProvider) -> WorkflowToolProviderController:
+    def from_db(
+        cls, db_provider: WorkflowToolProvider, *, session_maker: sessionmaker[Session]
+    ) -> WorkflowToolProviderController:
         """Build a controller and its single tool from ``db_provider``.
 
-        Precondition: the process-wide session factory is configured.
-        Postcondition: ``tools`` holds one tool, and later ``get_tools`` reads use the same
-        bind as the session opened here. Raises ``ValueError`` when the app or the pinned
-        workflow version is missing.
+        Precondition: ``session_maker`` creates sessions for the database that holds the
+        provider's app, account and workflow rows.
+        Postcondition: ``tools`` holds one tool, and later ``get_tools`` reads use
+        ``session_maker``. Raises ``ValueError`` when the app or the pinned workflow version
+        is missing.
         """
-        with session_factory.create_session() as session, session.begin():
+        with session_maker() as session, session.begin():
             app = session.get(App, db_provider.app_id)
             if not app:
                 raise ValueError("app not found")
@@ -91,7 +93,7 @@ class WorkflowToolProviderController(ToolProviderController[ToolProviderEntity, 
                     plugin_id=None,
                 ),
                 provider_id=db_provider.id,
-                session_maker=sessionmaker_for(session),
+                session_maker=session_maker,
             )
 
             controller.tools = [

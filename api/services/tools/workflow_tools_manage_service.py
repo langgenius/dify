@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import sessionmaker
 
+from core.db.session_factory import session_factory
 from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.tool_entities import WorkflowToolParameterConfiguration, emoji_icon_adapter
@@ -92,7 +93,9 @@ class WorkflowToolManageService:
         if import_id:
             workflow_tool_provider.id = import_id
         try:
-            WorkflowToolProviderController.from_db(workflow_tool_provider)
+            WorkflowToolProviderController.from_db(
+                workflow_tool_provider, session_maker=session_factory.get_session_maker()
+            )
         except Exception as e:
             logger.warning(e, exc_info=True)
             raise ValueError(str(e)) from e
@@ -200,7 +203,9 @@ class WorkflowToolManageService:
             workflow_tool_provider.updated_at = datetime.now()
 
             try:
-                WorkflowToolProviderController.from_db(workflow_tool_provider)
+                WorkflowToolProviderController.from_db(
+                    workflow_tool_provider, session_maker=session_factory.get_session_maker()
+                )
             except Exception as e:
                 raise ValueError(str(e)) from e
 

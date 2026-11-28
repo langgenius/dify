@@ -11,7 +11,6 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.db.session_factory import session_factory
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
@@ -41,9 +40,8 @@ def database_session(sqlite_engine: Engine) -> Iterator[Session]:
     TypeBase.metadata.create_all(sqlite_engine, tables=tables)
     session_maker = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
 
-    with patch.object(session_factory, "create_session", session_maker):
-        with session_maker() as session:
-            yield session
+    with session_maker() as session:
+        yield session
 
 
 def _controller(
@@ -238,7 +236,7 @@ def test_get_tools_loads_tool_through_injected_session_maker(
     assert controller.tools is tools
 
 
-def test_from_db_builds_controller(database_session: Session) -> None:
+def test_from_db_builds_controller(database_session: Session, sqlite_session_factory: sessionmaker[Session]) -> None:
     db_provider, app, user, workflow = _persist_provider_graph(database_session)
 
     with (
@@ -255,7 +253,7 @@ def test_from_db_builds_controller(database_session: Session) -> None:
             return_value=[],
         ),
     ):
-        built = WorkflowToolProviderController.from_db(db_provider)
+        built = WorkflowToolProviderController.from_db(db_provider, session_maker=sqlite_session_factory)
 
     assert isinstance(built, WorkflowToolProviderController)
     assert built.entity.identity.author == user.name
@@ -264,8 +262,7 @@ def test_from_db_builds_controller(database_session: Session) -> None:
     assert built.tools[0].workflow_app_id == app.id
     assert built.tools[0].workflow_id == workflow.id
 
-    # from_db hands the controller a maker on its own session's bind, so a reload
-    # reads the same database.
+    # from_db hands the injected maker to the controller, so a reload reads the same database.
     built.tools = None
     assert [tool.workflow_id for tool in built.get_tools(db_provider.tenant_id)] == [workflow.id]
 
