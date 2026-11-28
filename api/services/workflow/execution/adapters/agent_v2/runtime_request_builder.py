@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, assert_never
 
 from dify_agent.agent_stub.protocol import AgentStubFileMapping
@@ -52,9 +52,11 @@ from configs import dify_config
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.app.llm import model_access
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
+from core.tools.entities.common_entities import I18nObjectDict
 from core.workflow.nodes.agent_v2.output_failure_orchestrator import retry_idempotency_key
 from core.workflow.nodes.agent_v2.runtime_feature_manifest import build_runtime_feature_manifest
 from core.workflow.nodes.agent_v2.tool_snapshot import AgentRuntimeToolDefinition, build_runtime_tool_definitions
+from core.tools.entities.common_entities import I18nObjectDict
 from core.workflow.system_variables import SystemVariableKey, get_system_text, get_system_value
 from extensions.tracing import application_tracing_hooks
 from graphon.file import File, FileTransferMethod, FileType, file_manager
@@ -80,6 +82,7 @@ from models.agent_config_entities import (
     WorkflowPreviousNodeOutputRef,
 )
 from models.provider_ids import ModelProviderID
+from services.agent.agent_config_contracts import AgentConfigVersionKind
 from services.agent.knowledge_runtime_config import build_knowledge_fs_layer_config
 from services.agent.prompt_mentions import (
     MentionKind,
@@ -158,6 +161,8 @@ class WorkflowAgentRuntimeRequest:
     node_job: WorkflowNodeJobConfig
     metadata: dict[str, Any]
     available_tools: tuple[AgentRuntimeToolDefinition, ...] = ()
+    # Display labels belong to the prepared API run, never the native request.
+    tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
 
 
 class WorkflowAgentRuntimeRequestBuilder:
@@ -176,6 +181,12 @@ class WorkflowAgentRuntimeRequestBuilder:
         self._dify_tools_builder = dify_tools_builder
 
     def build(self, context: WorkflowAgentRuntimeBuildContext) -> WorkflowAgentRuntimeRequest:
+        """Prepare a validated node invocation and its detached display labels.
+
+        Existing binding, model and tool validation errors still abort prepare.
+        Returned labels describe the resolved exposed names without changing
+        native configuration, request metadata or tool/call identity.
+        """
         agent_soul = AgentSoulConfig.model_validate(context.snapshot.config_snapshot_dict)
         node_job = WorkflowNodeJobConfig.model_validate(context.binding.node_job_config_dict)
         node_job.output_routes.validate_for_execution()
@@ -219,7 +230,7 @@ class WorkflowAgentRuntimeRequestBuilder:
             agent_soul,
             agent_id=context.agent.id,
             config_version_id=context.snapshot.id,
-            config_version_kind="snapshot",
+            config_version_kind=AgentConfigVersionKind.SNAPSHOT,
             runtime_config_skills=runtime_config_skills,
         )
         append_runtime_warnings(metadata, config_warnings)
@@ -228,8 +239,6 @@ class WorkflowAgentRuntimeRequestBuilder:
             runtime_config_skills=runtime_config_skills,
         )
         soul_prompt = expand_prompt_mentions(agent_soul.prompt.system_prompt, soul_prompt_resolver).strip()
-        # Resolve fallible knowledge inputs before tracing prepares an invocation.
-        knowledge_config = build_knowledge_layer_config(agent_soul, variable_pool=context.variable_pool)
         try:
             knowledge_fs_config = build_knowledge_fs_layer_config(agent_soul, run_context=context.dify_context)
         except KnowledgeFsError as exc:
@@ -274,7 +283,7 @@ class WorkflowAgentRuntimeRequestBuilder:
                     conversation_id=get_system_text(context.variable_pool, SystemVariableKey.CONVERSATION_ID),
                     agent_id=context.agent.id,
                     agent_config_version_id=context.snapshot.id,
-                    agent_config_version_kind="snapshot",
+                    agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT.value,
                     agent_mode=self._agent_backend_agent_mode(context.dify_context.invoke_from),
                     invoke_from=_execution_context_invoke_from(context.dify_context.invoke_from),
                     trace_id=context.dify_context.trace_session_id,
@@ -303,7 +312,7 @@ class WorkflowAgentRuntimeRequestBuilder:
                 ),
                 tools=tool_layers.plugin_tools,
                 core_tools=tool_layers.core_tools,
-                knowledge=knowledge_config,
+                knowledge=build_knowledge_layer_config(agent_soul, variable_pool=context.variable_pool),
                 knowledge_fs=knowledge_fs_config,
                 config_layer_config=config_layer_config,
                 include_shell=dify_config.AGENT_SHELL_ENABLED,
@@ -331,6 +340,7 @@ class WorkflowAgentRuntimeRequestBuilder:
                 if context.dify_context.capture_agent_evaluation_trace
                 else ()
             ),
+            tool_labels={name: label.copy() for name, label in tool_layers.tool_labels.items()},
         )
 
     @staticmethod
@@ -1104,7 +1114,7 @@ def build_config_layer_config(
     *,
     agent_id: str | None = None,
     config_version_id: str | None = None,
-    config_version_kind: Literal["snapshot", "draft", "build_draft"] = "snapshot",
+    config_version_kind: AgentConfigVersionKind = AgentConfigVersionKind.SNAPSHOT,
     runtime_config_skills: Sequence[DifyConfigSkillConfig] = (),
 ) -> tuple[DifyConfigLayerConfig, list[dict[str, str]]]:
     """Build the always-present Agent config layer from Agent Soul state.
@@ -1175,7 +1185,7 @@ def build_config_layer_config(
             agent_id=agent_id,
             config_version=DifyConfigVersionConfig(
                 id=config_version_id,
-                kind=config_version_kind,
+                kind=config_version_kind.value,
                 writable=config_version_kind == "build_draft",
             ),
             skills=skill_configs,

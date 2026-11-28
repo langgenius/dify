@@ -18,14 +18,14 @@ class AppDslOverwriteRepository:
 
     @staticmethod
     def _load_target(
-        session: Session, *, tenant_id: str, account_id: str, app_id: str, rbac_allowed: bool
+        session: Session, *, tenant_id: str, account_id: str, app_id: str, rbac_allowed: bool, for_update: bool
     ) -> AppDslOverwriteTarget | None:
         """Authorize within the given session and return encrypted values without ending its transaction.
 
         The RBAC verdict must be resolved before calling. Missing/non-normal Apps return None;
         an existing App requires RBAC access or maintainership, otherwise NoPermissionError is raised.
         """
-        app = find_normal_app(session, workspace_id=tenant_id, app_id=app_id, refresh=True)
+        app = find_normal_app(session, workspace_id=tenant_id, app_id=app_id, refresh=True, for_update=for_update)
         if app is not None and not rbac_allowed and app.maintainer != account_id:
             raise NoPermissionError("You do not have permission to overwrite this app")
         if app is None:
@@ -42,7 +42,12 @@ class AppDslOverwriteRepository:
         """
         with self._sessions() as session:
             return self._load_target(
-                session, tenant_id=tenant_id, account_id=account_id, app_id=app_id, rbac_allowed=rbac_allowed
+                session,
+                tenant_id=tenant_id,
+                account_id=account_id,
+                app_id=app_id,
+                rbac_allowed=rbac_allowed,
+                for_update=False,
             )
 
     def load(self, *, tenant_id: str, account_id: str, app_id: str, rbac_allowed: bool) -> AppDslOverwriteTarget | None:
@@ -56,4 +61,5 @@ class AppDslOverwriteRepository:
             account_id=account_id,
             app_id=app_id,
             rbac_allowed=rbac_allowed,
+            for_update=True,
         )

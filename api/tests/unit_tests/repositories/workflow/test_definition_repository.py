@@ -8,6 +8,7 @@ from unittest.mock import Mock, NonCallableMock, create_autospec, patch
 from uuid import uuid4
 
 import pytest
+from flask import Flask
 from sqlalchemy import Select, event, func, select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
@@ -21,6 +22,7 @@ from extensions.application_services.workflow_variables import (
     build_console_workflow_variables,
     build_workflow_variable_service,
 )
+from extensions.ext_application_services import ApplicationServices
 from fields.workflow_fields import WorkflowResponse
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.variables import FloatVariable, IntegerVariable, SecretVariable, StringSegment, StringVariable
@@ -176,7 +178,13 @@ def test_publication_credential_policy_runs_after_read_transactions_close(
 
 
 @pytest.fixture
-def seeded(sqlite_session_factory: sessionmaker[Session]) -> sessionmaker[Session]:
+def seeded(
+    sqlite_session_factory: sessionmaker[Session],
+    app: Flask,
+    account_application_services: ApplicationServices,
+    monkeypatch: pytest.MonkeyPatch,
+) -> sessionmaker[Session]:
+    monkeypatch.setitem(app.extensions, "application_services", account_application_services)
     with sqlite_session_factory.begin() as session:
         session.add_all(
             [
@@ -195,6 +203,62 @@ def seeded(sqlite_session_factory: sessionmaker[Session]) -> sessionmaker[Sessio
 @pytest.fixture
 def repository(seeded: sessionmaker[Session]) -> WorkflowDefinitionRepository:
     return publication_repository(seeded)
+
+
+def test_publication_rechecks_validated_kind_under_lock(
+    seeded: sessionmaker[Session], repository: WorkflowDefinitionRepository
+) -> None:
+    with seeded() as session:
+        draft = session.get(Workflow, "draft")
+        assert draft is not None
+        snapshot = workflow_snapshot(draft)
+    with seeded.begin() as session:
+        previous = session.get(Workflow, "published")
+        assert previous is not None
+        previous.kind = WorkflowKind.EVALUATION
+
+    with (
+        pytest.raises(WorkflowHashNotEqualError),
+        repository.publication(CONTEXT, "app-1", snapshot, WorkflowKind.STANDARD),
+    ):
+        pytest.fail("publication must revalidate the new kind before any writes")
+
+    with seeded() as session:
+        app = session.get(App, "app-1")
+        assert app is not None
+        assert app.workflow_id == "published"
+
+
+def test_editor_first_draft_checks_hash_and_does_not_write_after_lease_timeout(
+    seeded: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from extensions.application_services.workflow import build_workflow_drafts
+    from services.errors.workflow_service import WorkflowDraftInitializationBusyError
+    from services.workflow.draft_creation_lock import redis_client
+
+    with seeded.begin() as session:
+        draft = session.get(Workflow, "draft")
+        assert draft is not None
+        session.delete(draft)
+    service = build_workflow_drafts(seeded)
+    command = DraftSyncCommand(
+        graph={"nodes": [], "edges": []}, features={}, unique_hash="outdated",
+        is_collaborative=False, environment_upserts=None, environment_deletions=[], conversation_variables=[],
+    )
+    lease = Mock()
+    acquire = Mock(return_value=lease)
+    monkeypatch.setattr(redis_client, "lock", acquire)
+    with pytest.raises(WorkflowHashNotEqualError):
+        service.sync(CONTEXT, WorkflowOwner("app-1"), command)
+    acquire.assert_not_called()
+
+    lease.acquire.return_value = False
+    with pytest.raises(WorkflowDraftInitializationBusyError):
+        service.sync(CONTEXT, WorkflowOwner("app-1"), replace(command, unique_hash=None))
+    acquire.assert_called_once_with("workflow:draft-create:tenant-1:app-1", timeout=60, blocking_timeout=60)
+    lease.release.assert_not_called()
+    with seeded() as session:
+        assert session.scalar(select(Workflow).where(Workflow.app_id == "app-1", Workflow.version == "draft")) is None
 
 
 def test_published_result_is_complete_after_session_closes(repository: WorkflowDefinitionRepository) -> None:
@@ -734,7 +798,9 @@ def application(lifecycle: WorkflowDefinitionGateway) -> ConsoleWorkflowService[
 def publish(lifecycle: WorkflowDefinitionGateway, snapshot: WorkflowSnapshot) -> WorkflowPublication:
     # Supply the previously validated snapshot to exercise a concurrent edit or
     # failed commit through the same orchestration as the console and migration.
-    with patch.object(lifecycle, "validate_publish", return_value=ValidatedWorkflowPublication(snapshot, ())):
+    with patch.object(
+        lifecycle, "validate_publish", return_value=ValidatedWorkflowPublication(snapshot, (), WorkflowKind.STANDARD)
+    ):
         result, _ = application(lifecycle).publish(CONTEXT, "app-1", marked_name="Release", marked_comment="")
     return result
 
@@ -1142,7 +1208,7 @@ def test_publication_retains_blocking_domain_validations(
         else:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
             monkeypatch.setattr(
-                workflow_module.BillingService, "get_info", lambda *_args: builders.subscription_info("sandbox")
+                workflow_module.BillingService, "get_info", lambda *_args, **_kwargs: builders.subscription_info("sandbox")
             )
             draft.graph = json.dumps(
                 {"nodes": [{"id": str(index), "data": {"type": "trigger-webhook"}} for index in range(3)], "edges": []}
@@ -1723,7 +1789,7 @@ def test_agent_bindings_knowledge_spaces_and_active_version_share_the_publicatio
 
     def publish() -> None:
         nonlocal published_id
-        with repository.publication(CONTEXT, "app-1", snapshot) as transaction:
+        with repository.publication(CONTEXT, "app-1", snapshot, WorkflowKind.STANDARD) as transaction:
             published = publish_workflow(
                 transaction,
                 prepare_publication(snapshot),
@@ -2037,7 +2103,7 @@ def test_shared_draft_writer_preserves_hash_and_variable_rules(seeded: sessionma
     command = DraftSyncCommand(
         graph={"nodes": [], "edges": [], "edited": True},
         features={"client": True},
-        unique_hash="stale" if state == "stale" else previous_hash,
+        unique_hash=None if state == "new" else "stale" if state == "stale" else previous_hash,
         is_collaborative=state == "collaborative",
         environment_upserts=None,
         environment_deletions=[],
@@ -2104,7 +2170,7 @@ def test_publication_repository_is_independent_of_agent_service_and_commits_requ
             assert read is not None
             assert isinstance(read.bindings, WorkflowAgentBindingRepository)
             source = read.workflow
-        with definitions.publication(CONTEXT, "app-1", source) as publication:
+        with definitions.publication(CONTEXT, "app-1", source, WorkflowKind.STANDARD) as publication:
             created = publication.create_version(marked_name="Published", marked_comment="")
             publication.activate(created)
             assert isinstance(publication.bindings, WorkflowAgentBindingRepository)

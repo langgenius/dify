@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 from functools import partial
 from typing import Any, Final, Literal, Protocol
 
@@ -18,11 +17,14 @@ from dify_agent.layers.dify_plugin import (
 
 from core.agent.entities import AgentToolEntity
 from core.app.entities.app_invoke_entities import InvokeFrom
+from core.db.session_factory import session_factory
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.__base.tool import Tool
+from core.tools.entities.common_entities import I18nObjectDict
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.errors import ToolProviderCredentialValidationError, ToolProviderNotFoundError
 from core.tools.plugin_tool.tool import PluginTool
+from core.workflow.nodes.agent_v2.tool_snapshot import WorkflowAgentToolLayers
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulDifyToolConfig, AgentSoulToolsConfig
 from models.provider_ids import ToolProviderID
 from models.tool_runtime_contracts import WorkflowToolQueries
@@ -73,20 +75,6 @@ class ProviderToolsLister(Protocol):
     ) -> list[str]: ...
 
 
-@dataclass(frozen=True, slots=True)
-class WorkflowAgentToolLayers:
-    plugin_tools: DifyPluginToolsLayerConfig | None = None
-    core_tools: DifyCoreToolsLayerConfig | None = None
-
-    def exposed_tool_names(self) -> list[str]:
-        names: list[str] = []
-        if self.plugin_tools is not None:
-            names.extend(tool.name or tool.tool_name for tool in self.plugin_tools.tools)
-        if self.core_tools is not None:
-            names.extend(tool.name or tool.tool_name for tool in self.core_tools.tools)
-        return names
-
-
 class WorkflowAgentDifyToolLayersBuilder(Protocol):
     def build_layers(
         self,
@@ -108,7 +96,16 @@ def _list_provider_tool_names(
     provider_type: ToolProviderType,
     provider_id: str,
 ) -> list[str]:
-    """Tool names a provider currently declares for provider-level Agent entries."""
+    """Tool names a provider currently declares for provider-level Agent entries.
+
+    Preconditions: ``session_maker`` is bound to the application database. Only the
+    workflow branch uses it, to read the ``WorkflowToolProvider`` row in a short-lived
+    read-only session that is closed before the provider controller is built.
+
+    Postconditions: returns the declared tool names and writes nothing. Raises
+    ``ToolProviderNotFoundError`` when the provider type is unsupported or the
+    workflow provider row does not exist for ``tenant_id``.
+    """
     match provider_type:
         case ToolProviderType.PLUGIN:
             plugin_provider = ToolManager.get_plugin_provider(provider_id, tenant_id)
@@ -174,6 +171,13 @@ class WorkflowAgentDifyToolsBuilder:
         Composer test run, SERVICE_API / WEB_APP for a published run). It must
         be threaded through to `ToolManager` so credential quotas, rate limits,
         and audit tags match the actual call site.
+
+        Requires validated Agent Soul tools. Preserves each concrete
+        operation's call limit on either transport, including generated
+        Knowledge Base variants, so exposing another name cannot add quota.
+        Declaration or credential failures abort request preparation.
+        Display labels are detached from the resolved runtime and stay outside
+        the backend layer configs, so consumers can freeze them in process logs.
         """
         enabled_tools = [tool for tool in tools.dify_tools if tool.enabled]
         if not enabled_tools:
@@ -181,6 +185,7 @@ class WorkflowAgentDifyToolsBuilder:
 
         prepared_plugin: list[DifyPluginToolConfig] = []
         prepared_core: list[DifyCoreToolConfig] = []
+        tool_labels: dict[str, I18nObjectDict] = {}
         seen_names: set[str] = set()
 
         for tool_config in self._expand_provider_entries(tenant_id=tenant_id, enabled_tools=enabled_tools):
@@ -210,6 +215,7 @@ class WorkflowAgentDifyToolsBuilder:
                     invoke_from=invoke_from,
                     tool_config=normalized_tool_config,
                 )
+                tool_labels[exposed_name] = tool_runtime.entity.identity.label.to_dict()
 
                 if destination == "plugin":
                     prepared_plugin.append(
@@ -236,6 +242,7 @@ class WorkflowAgentDifyToolsBuilder:
         return WorkflowAgentToolLayers(
             plugin_tools=DifyPluginToolsLayerConfig(tools=prepared_plugin) if prepared_plugin else None,
             core_tools=DifyCoreToolsLayerConfig(tools=prepared_core) if prepared_core else None,
+            tool_labels=tool_labels,
         )
 
     def _expand_provider_entries(
@@ -461,6 +468,7 @@ class WorkflowAgentDifyToolsBuilder:
             runtime_parameters=runtime_parameters,
             parameters=parameters,
             parameters_json_schema=self._plugin_parameters_json_schema(tool_runtime, parameters),
+            max_calls_per_run=tool_config.max_calls_per_run,
         )
 
     def _to_core_backend_tool_config(
@@ -481,6 +489,7 @@ class WorkflowAgentDifyToolsBuilder:
             runtime_parameters=self._runtime_parameters(tool_runtime, parameters),
             parameters=parameters,
             parameters_json_schema=tool_runtime.get_llm_parameters_json_schema(),
+            max_calls_per_run=tool_config.max_calls_per_run,
         )
 
     @staticmethod

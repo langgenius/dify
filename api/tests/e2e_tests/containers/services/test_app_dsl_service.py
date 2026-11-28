@@ -126,7 +126,8 @@ class TestAppDslService:
     def mock_external_service_dependencies(self):
         """Mock setup for external service dependencies."""
         with (
-            patch("services.app_dsl_service.WorkflowService") as mock_workflow_service,
+            patch("services.app_dsl_service.WorkflowDefinitionStore.get_draft_workflow") as draft_lookup,
+            patch("services.app_dsl_service.WorkflowDefinitionStore.get_published_workflow_by_id") as published_lookup,
             patch("extensions.application_services.workflow.build_workflow_draft_service") as mock_drafts,
             patch("services.app_dsl_service.DependenciesAnalysisService") as mock_dependencies_service,
             patch("services.app_dsl_service.app_was_created") as mock_app_was_created,
@@ -134,9 +135,8 @@ class TestAppDslService:
             patch("services.app_service.SystemFeatureService") as mock_feature_service,
             patch("services.app_service.EnterpriseService") as mock_enterprise_service,
         ):
-            mock_workflow_service.get_draft_workflow.return_value = None
-            mock_workflow_service.get_published_workflow_by_id.return_value = None
-            mock_workflow_service.return_value.get_draft_workflow.return_value = None
+            draft_lookup.return_value = None
+            published_lookup.return_value = None
             mock_drafts.return_value.sync.return_value = None
             mock_dependencies_service.generate_latest_dependencies.return_value = []
             mock_dependencies_service.get_leaked_dependencies.return_value = []
@@ -154,7 +154,8 @@ class TestAppDslService:
             mock_enterprise_service.WebAppAuth.update_app_access_mode.return_value = None
             mock_enterprise_service.WebAppAuth.cleanup_webapp.return_value = None
             yield {
-                "workflow_service": mock_workflow_service,
+                "draft_lookup": draft_lookup,
+                "published_lookup": published_lookup,
                 "drafts": mock_drafts,
                 "dependencies_service": mock_dependencies_service,
                 "app_was_created": mock_app_was_created,
@@ -783,9 +784,6 @@ class TestAppDslService:
     ):
         _, account = self._create_test_app_and_account(db_session_with_containers, mock_external_service_dependencies)
 
-        mock_wf_svc = mock_external_service_dependencies["workflow_service"]
-        mock_wf_svc.return_value.get_draft_workflow.return_value = MagicMock(unique_hash="uh")
-
         service = build_app_dsl_service(db_session_with_containers)
         deps = [
             app_dsl_service.PluginDependency.model_validate(
@@ -1277,7 +1275,7 @@ class TestAppDslService:
             "environment_variables": [],
             "conversation_variables": [],
         }
-        mock_external_service_dependencies["workflow_service"].get_draft_workflow.return_value = mock_workflow
+        mock_external_service_dependencies["draft_lookup"].return_value = mock_workflow
 
         exported_dsl = AppDslService.export_dsl(app, include_secret=False, session=db_session_with_containers)
         exported_data = yaml.safe_load(exported_dsl)
@@ -1313,17 +1311,15 @@ class TestAppDslService:
 
         workflow_id = str(uuid4())
 
-        workflow_service = mock_external_service_dependencies["workflow_service"]
-        workflow_service.get_published_workflow_by_id.return_value = mock_workflow
+        published_lookup = mock_external_service_dependencies["published_lookup"]
+        published_lookup.return_value = mock_workflow
 
         exported_dsl = AppDslService.export_dsl(
             app, include_secret=False, workflow_id=workflow_id, session=db_session_with_containers
         )
         exported_data = yaml.safe_load(exported_dsl)
 
-        workflow_service.get_published_workflow_by_id.assert_called_once_with(
-            app, workflow_id, session=db_session_with_containers
-        )
+        published_lookup.assert_called_once_with(app, workflow_id, session=db_session_with_containers)
         assert exported_data["kind"] == "app"
         assert "workflow" in exported_data
 
@@ -1334,7 +1330,7 @@ class TestAppDslService:
         app.mode = "workflow"
         db_session_with_containers.commit()
 
-        mock_external_service_dependencies["workflow_service"].get_published_workflow_by_id.return_value = None
+        mock_external_service_dependencies["published_lookup"].return_value = None
 
         with pytest.raises(
             WorkflowNotFoundError,
@@ -1394,7 +1390,9 @@ class TestAppDslService:
         }
 
         workflow = SimpleNamespace(to_dict=lambda *, include_secret: workflow_dict)
-        monkeypatch.setattr(app_dsl_service.WorkflowService, "get_draft_workflow", MagicMock(return_value=workflow))
+        monkeypatch.setattr(
+            app_dsl_service.WorkflowDefinitionStore, "get_draft_workflow", MagicMock(return_value=workflow)
+        )
 
         monkeypatch.setattr(
             AppDslService,

@@ -1,17 +1,16 @@
-"""Direct-call tests for the app draft-variable handlers converted to `@with_session`."""
+"""Direct-call tests for the app draft-variable handlers through the application services."""
 
 import json
-from dataclasses import dataclass
 from inspect import unwrap
 
 import pytest
 from flask import Flask
-from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from controllers.console.app import workflow_draft_variable as module
+from extensions.ext_application_services import ApplicationServices
 from graphon.variables.segments import StringSegment
-from models.account import Account, AccountStatus
+from machinery.context import RequestContext
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowDraftVariable
 
@@ -19,14 +18,7 @@ _APP_ID = "app-1"
 _USER_ID = "user-1"
 
 
-def _make_account() -> Account:
-    account = Account(
-        name="tester",
-        email="tester@example.com",
-        status=AccountStatus.ACTIVE,
-    )
-    account.id = _USER_ID  # type: ignore[assignment]
-    return account
+_CONTEXT = RequestContext("request", None, _USER_ID, "tenant-1")
 
 
 def _make_app_model() -> App:
@@ -82,17 +74,16 @@ def _make_system_variable(variable_id: str, *, name: str) -> WorkflowDraftVariab
     return variable
 
 
-@dataclass
-class _Database:
-    engine: Engine
-
-
-@pytest.fixture
-def app(sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Flask:
-    app = Flask("test_workflow_draft_variable_handlers")
-    monkeypatch.setattr("services.workflow_service.db", _Database(sqlite_engine))
-    app.config["TESTING"] = True
-    return app
+@pytest.fixture(autouse=True)
+def _admit_variable_owner(
+    app: Flask,
+    sqlite_session: Session,
+    account_application_services: ApplicationServices,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sqlite_session.add(_make_app_model())
+    sqlite_session.commit()
+    monkeypatch.setitem(app.extensions, "application_services", account_application_services)
 
 
 def test_node_variable_collection_get_returns_decoded_values(app: Flask, sqlite_session: Session) -> None:
@@ -103,7 +94,7 @@ def test_node_variable_collection_get_returns_decoded_values(app: Flask, sqlite_
     handler = unwrap(api.get)
 
     with app.test_request_context("/"):
-        result = handler(api, sqlite_session, _make_account(), app_model=_make_app_model(), node_id="llm-1")
+        result = handler(api, _CONTEXT, app_id=_APP_ID, node_id="llm-1")
 
     assert [item["id"] for item in result["items"]] == ["var-1"]
     assert result["items"][0]["value"] == "value-var-1"
@@ -117,7 +108,7 @@ def test_variable_get_returns_decoded_value(app: Flask, sqlite_session: Session)
     handler = unwrap(api.get)
 
     with app.test_request_context("/"):
-        result = handler(api, sqlite_session, _make_account(), app_model=_make_app_model(), variable_id="var-1")
+        result = handler(api, _CONTEXT, app_id=_APP_ID, variable_id="var-1")
 
     assert result["id"] == "var-1"
     assert result["value"] == "value-var-1"
@@ -133,10 +124,9 @@ def test_variable_patch_without_changes_returns_variable(app: Flask, sqlite_sess
     with app.test_request_context("/", method="PATCH", json={}):
         result = handler(
             api,
-            sqlite_session,
             module.WorkflowDraftVariableUpdatePayload(),
-            _make_account(),
-            app_model=_make_app_model(),
+            _CONTEXT,
+            app_id=_APP_ID,
             variable_id="var-1",
         )
 
@@ -154,14 +144,14 @@ def test_variable_patch_renames_variable(app: Flask, sqlite_session: Session) ->
     with app.test_request_context("/", method="PATCH", json={"name": "renamed"}):
         result = handler(
             api,
-            sqlite_session,
             module.WorkflowDraftVariableUpdatePayload(name="renamed"),
-            _make_account(),
-            app_model=_make_app_model(),
+            _CONTEXT,
+            app_id=_APP_ID,
             variable_id="var-1",
         )
 
     assert result["name"] == "renamed"
+    sqlite_session.refresh(variable)
     stored = sqlite_session.get(WorkflowDraftVariable, "var-1")
     assert stored is not None
     assert stored.name == "renamed"
@@ -177,7 +167,7 @@ def test_variable_reset_returns_default_value(app: Flask, sqlite_session: Sessio
     handler = unwrap(api.put)
 
     with app.test_request_context("/", method="PUT"):
-        response = handler(api, sqlite_session, _make_account(), app_model=_make_app_model(), variable_id="var-1")
+        response = handler(api, _CONTEXT, app_id=_APP_ID, variable_id="var-1")
 
     # A node variable without an associated execution has no default to restore, so the
     # handler answers 204 after removing the row.
@@ -199,7 +189,7 @@ def test_conversation_variable_collection_get_lists_conversation_variables(app: 
     handler = unwrap(api.get)
 
     with app.test_request_context("/"):
-        result = handler(api, sqlite_session, _make_account(), app_model=_make_app_model())
+        result = handler(api, _CONTEXT, app_id=_APP_ID)
 
     assert [item["id"] for item in result["items"]] == ["conv-1"]
     assert result["items"][0]["value"] == "conv-value"
@@ -213,7 +203,7 @@ def test_system_variable_collection_get_lists_system_variables(app: Flask, sqlit
     handler = unwrap(api.get)
 
     with app.test_request_context("/"):
-        result = handler(api, sqlite_session, _make_account(), app_model=_make_app_model())
+        result = handler(api, _CONTEXT, app_id=_APP_ID)
 
     assert [item["id"] for item in result["items"]] == ["sys-1"]
     assert result["items"][0]["value"] == "value-query"

@@ -1,16 +1,17 @@
 """Agent configuration values needed to prepare and execute an Agent App turn."""
 
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Protocol
 
 from models.agent_config_entities import AgentSoulConfig
+from services.agent.agent_config_contracts import AgentConfigVersionKind
 
 
 @dataclass(frozen=True)
 class AgentAppConfiguration:
     agent_id: str
     version_id: str
-    version_kind: Literal["snapshot", "draft", "build_draft"]
+    version_kind: AgentConfigVersionKind
     soul: AgentSoulConfig
     home_snapshot_id: str | None
 
@@ -35,6 +36,6 @@ class AgentAppConfigurations(Protocol):
         app_id: str,
         agent_id: str,
         version_id: str,
-        version_kind: Literal["snapshot", "draft", "build_draft"],
+        version_kind: AgentConfigVersionKind,
         account_id: str | None,
     ) -> AgentAppConfiguration: ...
