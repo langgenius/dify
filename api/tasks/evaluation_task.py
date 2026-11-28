@@ -129,10 +129,12 @@ def _evaluate_with_customized_workflow(
     Postcondition: row failures contain only public diagnostics, results retain
     input positions, and cancellation is checked before and after each row.
     """
-    from core.app.apps.workflow.app_generator import WorkflowAppGenerator
     from core.app.entities.app_invoke_entities import InvokeFrom
     from core.evaluation.runners import get_service_account_for_app
+    from extensions.application_services.workflow import build_workflow_execution_dependencies
     from models.model import App
+    from repositories.workflow.definition_repository import workflow_snapshot
+    from services.workflow.execution.adapters.workflow.app_generator import WorkflowAppGenerator
     from services.workflow_execution_identity import build_workflow_execution_identity
     from services.workflow_run_agg import WorkflowRunAgg
     from services.workflow_service import WorkflowService
@@ -155,14 +157,16 @@ def _evaluate_with_customized_workflow(
             )
         else:
             published_workflow = workflow_service.get_published_workflow(app_model=app, session=session)
-    if not published_workflow and customized_metrics.evaluation_workflow_version_id:
+        snapshot = workflow_snapshot(published_workflow) if published_workflow is not None else None
+    if snapshot is None and customized_metrics.evaluation_workflow_version_id:
         raise EvaluationWorkflowVersionNotFoundError(
             f"Pinned evaluation workflow version {customized_metrics.evaluation_workflow_version_id} no longer exists."
         )
-    if not published_workflow:
+    if snapshot is None:
         raise ValueError(f"No published workflow found for evaluation app {workflow_id}")
 
     eval_results: list[EvaluationItemResult] = []
+    runtime = build_workflow_execution_dependencies(session_factory.get_session_maker())
     for idx, node_run_result_mapping in enumerate(node_run_result_mapping_list):
         if cancellation_check is not None:
             cancellation_check()
@@ -172,14 +176,14 @@ def _evaluate_with_customized_workflow(
                 node_run_result_mapping,
             )
 
-            generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+            generator = WorkflowAppGenerator(runtime=runtime, execution_driver=WorkflowRunAgg.run)
             response = EvaluationService.run_app_for_evaluation(
                 app=app,
                 cancellation_check=cancellation_check,
                 action=lambda generator=generator, workflow_inputs=workflow_inputs, idx=idx: generator.generate(
                     execution_identity=build_workflow_execution_identity(service_account),
                     app_model=app,
-                    workflow=published_workflow,
+                    workflow=snapshot,
                     user=service_account,
                     args={"inputs": workflow_inputs},
                     invoke_from=InvokeFrom.SERVICE_API,

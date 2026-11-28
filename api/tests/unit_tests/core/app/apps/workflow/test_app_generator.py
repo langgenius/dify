@@ -56,7 +56,6 @@ from services.workflow.execution.adapters.workflow.app_generator import Workflow
 from services.workflow.execution.adapters.workflow.app_queue_manager import WorkflowAppQueueManager
 from services.workflow.execution.adapters.workflow.app_runner import WorkflowAppRunner
 from services.workflow.execution.ports import WorkflowRuntime
-from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.model_factories import make_account, make_upload_file, make_workflow
 
 """SQLite-backed tests for workflow app generation and worker reload behavior."""
@@ -412,10 +411,13 @@ class TestWorkflowAppGeneratorCases:
 
     @staticmethod
     def test_worker_publishes_a_preparation_failure_to_the_waiting_caller(
-        app: Flask, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+        app: Flask,
+        sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
+        workflow_runtime: WorkflowRuntime,
     ) -> None:
         """The caller blocks on the queue, so a failure before the run starts must reach it."""
-        from core.app.apps.workflow.app_generator import WorkflowAppGenerator as CoreWorkflowAppGenerator
+        from services.errors.app import WorkflowNotFoundError
 
         app_model, workflow, end_user = _persist_generator_rows(sqlite_session)
         recorder = _PersistedRunRecorder(sqlite_session_factory)
@@ -431,13 +433,14 @@ class TestWorkflowAppGeneratorCases:
             workflow_execution_id="worker-run",
             trace_scope=_trace_scope(recorder, app=app_model, end_user=end_user),
         )
-        # The workflow disappears after admission and before the worker loads it.
-        sqlite_session.delete(workflow)
-        sqlite_session.commit()
+        # A resumed worker must surface a missing run graph to its waiting caller.
         queue = WorkflowAppQueueManager(entity.task_id, end_user.id, entity.invoke_from, AppMode.WORKFLOW)
         execution_repository, node_repository = _repositories(sqlite_session_factory, app_model, end_user)
 
-        CoreWorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)._generate_worker(
+        _generator(workflow_runtime)._generate_worker(
+            workflow=workflow_snapshot(workflow),
+            system_user_id=end_user.session_id or "",
+            graph_runtime_state=RuntimeState(workflow_id=workflow.id, variable_pool=VariablePool(), start_at=0),
             flask_app=app,
             application_generate_entity=entity,
             queue_manager=queue,
@@ -449,78 +452,46 @@ class TestWorkflowAppGeneratorCases:
 
         events = [message.event for message in queue.listen()]
         assert isinstance(events[-1], QueueErrorEvent), events
-        assert isinstance(events[-1].error, ValueError)
-        assert str(events[-1].error) == "Workflow not found"
+        assert isinstance(events[-1].error, WorkflowNotFoundError)
+        assert str(events[-1].error) == "Workflow run graph not found: worker-run"
         assert sqlite_session.get(WorkflowRun, entity.workflow_execution_id) is None
         assert recorder.events == []
 
     @staticmethod
-    def test_ensure_snippet_start_node_in_worker_returns_standard_workflow_without_lookup(
-        sqlite_session: Session,
-    ) -> None:
-        from core.app.apps.workflow.app_generator import WorkflowAppGenerator as CoreWorkflowAppGenerator
+    def test_standard_execution_preserves_the_admitted_graph(sqlite_session: Session) -> None:
+        from repositories.workflow.definition_repository import WorkflowDefinitionStore
 
-        workflow = _workflow_app_generator_workflow()
-        sqlite_session.add(workflow)
-        sqlite_session.commit()
-
-        result = CoreWorkflowAppGenerator._ensure_snippet_start_node_in_worker(
-            session=sqlite_session, workflow=workflow
+        app_model, workflow, _ = _persist_generator_rows(sqlite_session)
+        selected = workflow_snapshot(workflow)
+        result = WorkflowDefinitionStore.prepare_execution_workflow(
+            app_model, workflow_id=workflow.id, draft=False, session=sqlite_session, snapshot=selected
         )
-
-        assert result is workflow
+        assert result is selected
 
     @staticmethod
-    def test_ensure_snippet_start_node_in_worker_returns_snippet_workflow_when_snippet_missing(
-        sqlite_session: Session,
+    def test_published_snippet_lookup_is_scoped_to_the_owning_tenant(
+        sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
-        from core.app.apps.workflow.app_generator import WorkflowAppGenerator as CoreWorkflowAppGenerator
+        from extensions.application_services.snippets import build_snippet_service
 
         workflow = _workflow_app_generator_workflow(app_id="snippet-1", tenant_id="tenant-1", kind=WorkflowKind.SNIPPET)
-        other_tenant_snippet = CustomizedSnippet(
-            id="snippet-1",
-            tenant_id="tenant-2",
-            name="Other tenant snippet",
-            description="",
-            type="node",
-        )
-        sqlite_session.add_all([workflow, other_tenant_snippet])
+        other_tenant = CustomizedSnippet(id="snippet-1", tenant_id="tenant-2", name="Other tenant", type="node")
+        sqlite_session.add_all([workflow, other_tenant])
         sqlite_session.commit()
-
-        result = CoreWorkflowAppGenerator._ensure_snippet_start_node_in_worker(
-            session=sqlite_session, workflow=workflow
-        )
-
-        assert result is workflow
+        service = build_snippet_service(sqlite_session_factory)
+        assert service.get_published_workflow_by_id(other_tenant, workflow.id) is None
 
     @staticmethod
-    def test_ensure_snippet_start_node_in_worker_applies_snippet_start_injection(
-        monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-    ) -> None:
-        from core.app.apps.workflow.app_generator import WorkflowAppGenerator as CoreWorkflowAppGenerator
+    def test_snippet_preparation_injects_start_into_the_execution_snapshot() -> None:
+        from services.snippet_generate_service import SnippetGenerateService
 
         workflow = _workflow_app_generator_workflow(app_id="snippet-1", tenant_id="tenant-1", kind=WorkflowKind.SNIPPET)
-        snippet = CustomizedSnippet(
-            id="snippet-1",
-            tenant_id="tenant-1",
-            name="Matching snippet",
-            description="",
-            type="node",
-        )
-        sqlite_session.add_all([workflow, snippet])
-        sqlite_session.commit()
-        ensure_start_node = MagicMock(return_value=workflow)
-        monkeypatch.setattr(
-            "services.snippet_generate_service.SnippetGenerateService.ensure_start_node_for_worker",
-            ensure_start_node,
-        )
-
-        result = CoreWorkflowAppGenerator._ensure_snippet_start_node_in_worker(
-            session=sqlite_session, workflow=workflow
-        )
-
-        assert result is workflow
-        ensure_start_node.assert_called_once_with(workflow, snippet)
+        workflow.graph = json.dumps({"nodes": [], "edges": []})
+        snapshot = workflow_snapshot(workflow)
+        snippet = CustomizedSnippet(id="snippet-1", tenant_id="tenant-1", name="Matching", type="node")
+        result = SnippetGenerateService._ensure_start_node(snapshot, snippet)
+        assert [node["data"]["type"] for node in result.graph_dict["nodes"]] == ["start"]
+        assert snapshot.graph_dict == {"nodes": [], "edges": []}
 
     @staticmethod
     def test_generate_includes_parent_trace_context_in_extras(
