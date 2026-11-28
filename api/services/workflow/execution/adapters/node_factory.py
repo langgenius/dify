@@ -465,7 +465,7 @@ class DifyNodeFactory(NodeFactory):
         )
         self._agent_message_transformer = AgentMessageTransformer(
             lambda name, default: self._tool_runtime.resolve_provider_icons(provider_name=name, default_icon=default),
-            tool_file_mimetype=lambda tenant_id, file_id: self._require_runtime().tools.tool_file_mimetype(
+            tool_file_mimetype=lambda tenant_id, file_id: self._require_runtime().tool_file_mimetype(
                 tenant_id, file_id
             ),
         )

@@ -137,7 +137,7 @@ def test_agent_link_uses_the_workflow_database_and_hides_other_tenants_files(dat
         session.flush()
         file_id = tool_file.id
     runtime = build_workflow_execution_dependencies(databases)
-    assert runtime.tools.tool_file_mimetype("owner", file_id) == "application/pdf"
+    assert runtime.tool_file_mimetype("owner", file_id) == "application/pdf"
     node_factory = factory(databases, rebind=True)
     message = ToolInvokeMessage(
         type=ToolInvokeMessage.MessageType.LINK,
