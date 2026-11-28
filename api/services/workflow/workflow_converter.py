@@ -28,6 +28,7 @@ from models import Account
 from models.api_based_extension import APIBasedExtension, APIBasedExtensionPoint
 from models.model import App, AppMode, AppModelConfig, IconType, load_annotation_reply_config
 from models.workflow import Workflow, WorkflowType
+from models.workflow_conversion import ConversionExtension
 
 
 class _NodeType(TypedDict):
@@ -681,7 +682,9 @@ class WorkflowConverter:
         else:
             return AppMode.ADVANCED_CHAT
 
-    def _get_api_based_extension(self, tenant_id: str, api_based_extension_id: str, session: Session):
+    def _get_api_based_extension(
+        self, tenant_id: str, api_based_extension_id: str, session: Session
+    ) -> ConversionExtension:
         """
         Get API Based Extension
         :param tenant_id: tenant id
@@ -697,4 +700,9 @@ class WorkflowConverter:
         if not api_based_extension:
             raise ValueError(f"API Based Extension not found, id: {api_based_extension_id}")
 
-        return api_based_extension
+        return ConversionExtension(
+            id=api_based_extension.id,
+            name=api_based_extension.name,
+            api_endpoint=api_based_extension.api_endpoint,
+            api_key=api_based_extension.api_key,
+        )

@@ -139,10 +139,7 @@ class WorkflowAgentBindingResolver:
                     ):
                         raise WorkflowAgentBindingError("agent_binding_not_found", "Pinned Agent binding is missing.")
                     pinned_binding = WorkflowAgentNodeBinding(**data)
-                    if binding_id is not None and (binding_id, snapshot_id) != (
-                        pinned_binding.id,
-                        pinned_binding.current_snapshot_id,
-                    ):
+                    if binding_id is not None and binding_id != pinned_binding.id:
                         raise WorkflowAgentBindingError(
                             "agent_binding_generation_invalid", "Pinned Agent generation differs."
                         )
@@ -182,7 +179,13 @@ class WorkflowAgentBindingResolver:
             can_resolve_participant = (
                 continue_agent_session or workflow_run_id is not None or node_execution_id is not None
             )
-            if snapshot_id is None and conversation_id and can_resolve_participant:
+            needs_participant_match = (
+                pinned_binding is not None
+                and snapshot_id is not None
+                and snapshot_id != pinned_binding.current_snapshot_id
+            )
+            participant_snapshot_id = None
+            if (snapshot_id is None or needs_participant_match) and conversation_id and can_resolve_participant:
                 from core.workflow.nodes.agent_v2.session_store import (
                     WorkflowAgentWorkspaceStore,
                     resolve_workflow_agent_workspace_owner_scope,
@@ -210,9 +213,11 @@ class WorkflowAgentBindingResolver:
                             "agent_binding_generation_invalid",
                             "Chatflow Agent participant must reference a config snapshot.",
                         )
-                    snapshot_id = participant.agent_config_version_id
+                    participant_snapshot_id = participant.agent_config_version_id
 
-            effective_snapshot_id = snapshot_id
+            if needs_participant_match and snapshot_id != participant_snapshot_id:
+                raise WorkflowAgentBindingError("agent_binding_generation_invalid", "Pinned Agent generation differs.")
+            effective_snapshot_id = snapshot_id if snapshot_id is not None else participant_snapshot_id
             if effective_snapshot_id is None:
                 if pinned_binding is not None or binding.binding_type != WorkflowAgentBindingType.ROSTER_AGENT:
                     effective_snapshot_id = binding.current_snapshot_id
