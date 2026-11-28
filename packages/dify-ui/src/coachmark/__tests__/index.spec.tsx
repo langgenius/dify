@@ -388,7 +388,7 @@ it('follows a target inside a scroll container and keeps Skip reachable after it
         <Coachmark open target={target}>
           <CoachmarkPortal>
             <CoachmarkSpotlight data-testid="spotlight" />
-            <CoachmarkPositioner>
+            <CoachmarkPositioner data-testid="positioner">
               <CoachmarkPopup>
                 <CoachmarkTitle>Scrolled step</CoachmarkTitle>
                 <CoachmarkClose>Skip</CoachmarkClose>
@@ -413,9 +413,10 @@ it('follows a target inside a scroll container and keeps Skip reachable after it
     .toBeCloseTo(target.getBoundingClientRect().bottom + 25, 0)
 
   screen.getByTestId('scroller').element().scrollTop = 900
-  await nextFrame()
+  await expect.element(screen.getByTestId('positioner')).toHaveAttribute('data-anchor-hidden')
   const skip = screen.getByRole('button', { name: 'Skip' })
   await expect.element(skip).toBeVisible()
+  expect(pointAt(skip.element())).toBe(skip.element())
   const popup = coachmark.element().getBoundingClientRect()
   expect(popup.top).toBeGreaterThanOrEqual(0)
   expect(popup.bottom).toBeLessThanOrEqual(window.innerHeight)
@@ -976,12 +977,14 @@ it('announces step changes via a polite live region when focus stays on the acti
   await expect.element(screen.getByRole('button', { name: 'Next' })).toHaveFocus()
   expect(dialogTwo.element().getAttribute('aria-labelledby')).toBe(initialLabelId)
   await expect.element(status).toHaveTextContent('Step two. Second detail')
+  expect(status.element().closest('[aria-hidden="true"], [inert]')).toBeNull()
 
   await screen.rerender(<LiveDemo step="three" />)
   const dialogThree = screen.getByRole('dialog', { name: 'Step three' })
   await expect.element(dialogThree).toBeVisible()
   await expect.element(dialogThree).toHaveFocus()
   await expect.element(status).toHaveTextContent('')
+  expect(status.element().closest('[aria-hidden="true"], [inert]')).toBeNull()
 })
 
 it('marks outside controls inert in allow-target mode and hands aria-hidden off to a covering dialog', async () => {
