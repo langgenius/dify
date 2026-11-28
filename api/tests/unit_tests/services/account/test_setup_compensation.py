@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.account import Account, Tenant, TenantAccountJoin, TenantPluginAutoUpgradeStrategy
-from models.model import DifySetup, TenantCreditPool
+from models.model import DifySetup
 from repositories.installation_state_repository import InstallationStateRepository
 from services.account.contracts import AccountCreation, SetupInput
 from services.account.service import AccountSetupProvisioner
@@ -122,7 +122,6 @@ def test_post_commit_workspace_notification_failure_removes_the_committed_aggreg
             DifySetup,
             TenantAccountJoin,
             TenantPluginAutoUpgradeStrategy,
-            TenantCreditPool,
             Tenant,
             Account,
         ):
@@ -136,7 +135,7 @@ def test_post_commit_workspace_notification_failure_removes_the_committed_aggreg
 
     assert reported == [True]
     with sqlite_session_factory() as session:
-        for model in (DifySetup, TenantAccountJoin, TenantCreditPool, Tenant, Account):
+        for model in (DifySetup, TenantAccountJoin, Tenant, Account):
             assert session.scalar(select(func.count()).select_from(model)) == 1
 
 
@@ -234,7 +233,7 @@ def test_workspace_commit_with_lost_ack_is_reconciled_from_attempt_account(
         provisioner.provision(SetupInput("owner@example.com", "Owner", "Valid123!", "127.0.0.1", "en-US"))
 
     with sqlite_session_factory() as session:
-        for model in (TenantAccountJoin, TenantCreditPool, Tenant, Account):
+        for model in (TenantAccountJoin, Tenant, Account):
             assert session.scalar(select(func.count()).select_from(model)) == 0
 
 
@@ -261,5 +260,5 @@ def test_setup_marker_commit_with_lost_ack_removes_only_the_attempt_marker(
         provisioner.provision(SetupInput("owner@example.com", "Owner", "Valid123!", "127.0.0.1", "en-US"))
 
     with sqlite_session_factory() as session:
-        for model in (DifySetup, TenantAccountJoin, TenantCreditPool, Tenant, Account):
+        for model in (DifySetup, TenantAccountJoin, Tenant, Account):
             assert session.scalar(select(func.count()).select_from(model)) == 0

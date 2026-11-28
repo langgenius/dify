@@ -176,6 +176,8 @@ class DocumentReadProjection:
     built_in_enabled: bool
     uploader_name: str | None
     process_rule: DocumentProcessRuleProjection | None
+    doc_language: str | None = None
+    completed_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,6 +219,7 @@ class DocumentState:
     need_summary: bool
     enabled: bool = True
     data_source_info: Mapping[str, object] | None = None
+    display_status: str | None = None
 
 
 @dataclass(frozen=True)

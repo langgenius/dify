@@ -387,8 +387,7 @@ class SQLAlchemyDatasetOperations:
     def auto_disable_logs(self, ref: DatasetRef) -> dict[str, Any]:
         if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
             return {"document_ids": [], "count": 0}
-        features = FeatureService.get_features(ref.tenant_id, exclude_vector_space=True)
-        if features.billing.subscription.plan == CloudPlan.SANDBOX:
+        if FeatureService.get_workspace_plan(ref.tenant_id) == CloudPlan.SANDBOX:
             return {"document_ids": [], "count": 0}
         with self._sessions() as session:
             require_dataset(session, ref)

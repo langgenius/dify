@@ -634,6 +634,9 @@ class DocumentUploadAdapter:
     def __init__(self, *, files: FileService) -> None:
         self._files = files
 
+    def release_unattached(self, context: RequestContext, *, file_id: str) -> None:
+        self._files.delete_file(tenant_id=context.active_workspace_id, file_id=file_id)
+
     def upload_text(self, context: RequestContext, *, name: str, text: str) -> str:
         upload = self._files.upload_text(
             actor=FileUploadActor(id=context.account_id, creator_role=CreatorUserRole.ACCOUNT),

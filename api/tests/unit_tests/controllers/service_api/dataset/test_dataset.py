@@ -60,6 +60,7 @@ from services.tag_application_service import (
     CreateTagInput,
     TagBindingInput,
     TagBindingTargetNotFoundError,
+    TagKind,
     TagNameConflictError,
     TagNotFoundError,
     TagSummary,
@@ -670,7 +671,7 @@ def test_create_and_update_tags_delegate_typed_commands(tags: TagServiceFake) ->
     unwrap(DatasetTagsApi.patch)(DatasetTagsApi(), TagUpdatePayload(tag_id="tag-1", name="Updated"), CONTEXT)
 
     assert tags.calls == [
-        ("create", (CONTEXT, CreateTagInput("New", "knowledge"))),
+        ("create", (CONTEXT, CreateTagInput("New", TagKind.KNOWLEDGE))),
         ("update", (CONTEXT, "tag-1", UpdateTagInput("Updated"), "knowledge")),
     ]
 
@@ -714,14 +715,14 @@ def test_binding_commands_use_knowledge_type(tags: TagServiceFake) -> None:
         DatasetTagUnbindingApi(), TagUnbindingPayload(tag_id="tag-1", target_id="dataset"), CONTEXT
     )
 
-    command = TagBindingInput(("tag-1",), "dataset", "knowledge")
+    command = TagBindingInput(("tag-1",), "dataset", TagKind.KNOWLEDGE)
     assert tags.calls == [("bind", (CONTEXT, command)), ("unbind", (CONTEXT, command))]
 
 
 def test_missing_binding_target_is_translated(tags: TagServiceFake) -> None:
     from controllers.service_api.dataset.dataset import DatasetTagBindingApi
 
-    tags.error = TagBindingTargetNotFoundError("knowledge")
+    tags.error = TagBindingTargetNotFoundError(TagKind.KNOWLEDGE)
     with pytest.raises(NotFoundError):
         unwrap(DatasetTagBindingApi.post)(
             DatasetTagBindingApi(), TagBindingPayload(tag_ids=["tag-1"], target_id="missing"), CONTEXT

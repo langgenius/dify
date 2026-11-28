@@ -11,7 +11,7 @@ from extensions.storage.storage_type import StorageType
 from models.model import UploadFile
 from services.entities.upload_file import UploadFileRecord
 from services.errors.file import UploadFileReferenceNotFoundError
-from services.file_reference_parser import TextLinkedUploadFileId
+from services.file_reference_parser import TextLinkedUploadFileId, added_trusted_upload_file_ids
 
 
 def _to_upload_file_record(file: UploadFile) -> UploadFileRecord:
@@ -33,6 +33,26 @@ def _to_upload_file_record(file: UploadFile) -> UploadFileRecord:
         used_by=file.used_by,
         used_at=file.used_at,
     )
+
+
+def lock_added_upload_file_references(
+    *,
+    session: Session,
+    tenant_id: str,
+    previous: object = None,
+    current: object = None,
+    image_icon_id: str | None = None,
+) -> None:
+    """Lock new structured or textual file references in the owner transaction."""
+    file_ids = added_trusted_upload_file_ids(previous=previous, current=current)
+    if image_icon_id:
+        file_ids.add(image_icon_id)
+    if file_ids:
+        lock_and_validate_owned_upload_files_in_session(
+            session,
+            tenant_id=tenant_id,
+            upload_file_ids=tuple(file_ids),
+        )
 
 
 def lock_and_validate_owned_upload_files_in_session(

@@ -100,7 +100,7 @@ def validate_permission_change(
         raise DatasetAccessDeniedError("User does not have permission to edit this dataset.")
     if actor_role != _DATASET_OPERATOR_ROLE:
         return
-    if current_permission != requested_permission:
+    if requested_permission is not None and current_permission != requested_permission:
         raise DatasetAccessDeniedError("Dataset operators cannot change the dataset permissions.")
     if requested_permission != _PARTIAL_MEMBERS:
         return

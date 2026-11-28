@@ -357,7 +357,7 @@ class InnerKnowledgeRetrievalService:
                 if request.retrieval.reranking_model is not None
                 else None
             ),
-            weights=request.retrieval.weights.model_dump() if request.retrieval.weights is not None else None,
+            weights=request.retrieval.weights.to_weights_dict() if request.retrieval.weights is not None else None,
             reranking_enable=request.retrieval.reranking_enable,
             attachment_ids=request.attachment_ids or None,
         )

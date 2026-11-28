@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, nullcontext
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal, Protocol
@@ -56,6 +57,14 @@ from services.knowledge.indexing.locks import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class DocumentTextUpload:
+    """Caller-supplied text and filename; the adapter owns the upload lifecycle."""
+
+    text: str
+    name: str
 
 
 class DocumentApplicationError(Exception):
@@ -151,6 +160,7 @@ class DocumentModelConfigurationGateway(DatasetModelConfigurationGateway, Protoc
 class DocumentUploads(Protocol):
     """Persist request-owned document sources without exposing storage or ORM values."""
 
+    def release_unattached(self, context: RequestContext, *, file_id: str) -> None: ...
     def upload_text(self, context: RequestContext, *, name: str, text: str) -> str: ...
 
     def upload_file(self, context: RequestContext, *, filename: str, content: bytes, mimetype: str) -> str: ...
@@ -541,14 +551,43 @@ class DatasetDocumentApplicationService:
         )
 
     def create_documents(
-        self, context: RequestContext, *, dataset_id: str, settings: Mapping[str, Any]
+        self,
+        context: RequestContext,
+        *,
+        dataset_id: str,
+        settings: Mapping[str, Any],
+        created_from: DocumentCreatedFrom = DocumentCreatedFrom.WEB,
+        text_upload: DocumentTextUpload | None = None,
     ) -> dict[str, Any]:
-        return self._create_documents(
-            context,
-            self._dataset(context, dataset_id),
-            settings,
-            created_from=DocumentCreatedFrom.WEB,
-        )
+        ref = self._dataset(context, dataset_id)
+        original_id = settings.get("original_document_id")
+        if original_id:
+            original = self._documents.get_state(ref.document(str(original_id)))
+            if original is None:
+                raise DocumentNotFoundError("Document not found.")
+            if original.display_status != "available":
+                raise ValueError("Document is not available")
+
+        if (
+            settings.get("indexing_technique") == "high_quality"
+            and settings.get("embedding_model")
+            and settings.get("embedding_model_provider")
+            and not self._creation_defaults(ref).indexing_technique
+        ):
+            self._validate_model_settings(ref.tenant_id, settings, embedding=True, reranking=False)
+        if text_upload is None:
+            return self._create_documents(context, ref, settings, created_from=created_from)
+        upload_id = self._uploads.upload_text(context, name=text_upload.name, text=text_upload.text)
+        try:
+            return self._create_documents(
+                context, ref, self._with_upload(settings, upload_id), created_from=created_from
+            )
+        except Exception:
+            try:
+                self._uploads.release_unattached(context, file_id=upload_id)
+            except Exception:
+                logger.exception("Failed to reclaim unattached document upload %s", upload_id)
+            raise
 
     @staticmethod
     def _with_upload(settings: Mapping[str, Any], upload_id: str) -> dict[str, Any]:

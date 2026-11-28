@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
@@ -484,3 +485,49 @@ def test_completed_eligible_document_publishes_summary(
     _document_indexing(dataset_id, [document_id])
 
     summary.assert_called_once_with(dataset_id, document_id, None)
+
+
+def test_document_removed_during_indexing_is_logged_in_summary_phase(
+    sqlite_session: Session,
+    tenant_id: str,
+    dataset_id: str,
+    document_ids: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _persist_rows(
+        sqlite_session,
+        tenant_id=tenant_id,
+        dataset_id=dataset_id,
+        document_ids=document_ids,
+        summary_enabled=True,
+        need_summary=True,
+    )
+    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
+    removed_id = document_ids[1]
+
+    def finish_and_remove_one(refs: list[DocumentRef]) -> None:
+        with Session(sqlite_session.get_bind()) as writer, writer.begin():
+            for ref in refs:
+                document = writer.get(Document, ref.document_id)
+                assert document is not None
+                if document.id == removed_id:
+                    writer.delete(document)
+                else:
+                    document.indexing_status = IndexingStatus.COMPLETED
+
+    runner = _DocumentIndexingRunner(finish_and_remove_one)
+    monkeypatch.setattr("tasks.document_indexing_task.build_document_indexing_service", lambda **_kwargs: runner)
+    queued_ids: list[str] = []
+
+    def record_summary(_dataset_id: str, document_id: str, _options: None) -> None:
+        queued_ids.append(document_id)
+
+    monkeypatch.setattr("tasks.document_indexing_task.generate_summary_index_task.delay", record_summary)
+
+    with caplog.at_level(logging.WARNING, logger="tasks.document_indexing_task"):
+        _document_indexing(dataset_id, document_ids)
+
+    warnings = [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
+    assert warnings == [f"Document {removed_id} not found after indexing"]
+    assert sorted(queued_ids) == sorted(set(document_ids) - {removed_id})

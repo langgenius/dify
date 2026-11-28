@@ -296,7 +296,18 @@ def test_upload_maps_final_owner_rejection_to_forbidden(
             HumanInputFileUploadApi().post()
 
 
-def test_remote_upload_delegates_to_human_input_upload_service(monkeypatch: pytest.MonkeyPatch, app: Flask) -> None:
+@pytest.mark.parametrize(
+    "request_body",
+    [
+        pytest.param(
+            {"data": {"url": "https://example.com/file.txt"}, "content_type": "multipart/form-data"}, id="form"
+        ),
+        pytest.param({"json": {"url": "https://example.com/file.txt"}}, id="json"),
+    ],
+)
+def test_remote_upload_delegates_to_human_input_upload_service(
+    monkeypatch: pytest.MonkeyPatch, app: Flask, request_body: dict[str, object]
+) -> None:
     service = MagicMock()
     context = _upload_context()
     service.validate_upload_token.return_value = context
@@ -307,8 +318,7 @@ def test_remote_upload_delegates_to_human_input_upload_service(monkeypatch: pyte
         "/api/human-input-forms/files",
         method="POST",
         headers={"Authorization": "Bearer hitl_upload_token-1"},
-        data={"url": "https://example.com/file.txt"},
-        content_type="multipart/form-data",
+        **request_body,
     ):
         result, status = HumanInputFileUploadApi().post()
 

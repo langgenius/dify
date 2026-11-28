@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from core.human_input_v2.shared import AccountId
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantPluginAutoUpgradeStrategy
-from models.model import DifySetup, TenantCreditPool
+from models.model import DifySetup
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 
 
@@ -64,7 +64,6 @@ class InstallationStateRepository:
                         TenantPluginAutoUpgradeStrategy.tenant_id.in_(workspace_ids)
                     )
                 )
-                session.execute(delete(TenantCreditPool).where(TenantCreditPool.tenant_id.in_(workspace_ids)))
                 session.execute(delete(TenantAccountJoin).where(TenantAccountJoin.tenant_id.in_(workspace_ids)))
                 session.execute(delete(Tenant).where(Tenant.id.in_(workspace_ids)))
             has_membership = exists().where(TenantAccountJoin.account_id == account_id)

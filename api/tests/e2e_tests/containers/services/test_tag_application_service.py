@@ -15,7 +15,7 @@ from models import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAcco
 from models.dataset import Dataset
 from models.enums import DataSourceType, TagType
 from models.model import Tag, TagBinding
-from services.tag_application_service import TagBindingInput
+from services.tag_application_service import TagBindingInput, TagKind
 
 
 def _create_account_with_tenant(session: Session) -> tuple[Account, Tenant]:
@@ -118,7 +118,7 @@ def test_concurrent_identical_tag_bindings_are_idempotent(db_session_with_contai
         ready.wait()
         service.create_bindings(
             context,
-            TagBindingInput(tag_ids=(tag_id,), target_id=dataset_id, type="knowledge"),
+            TagBindingInput(tag_ids=(tag_id,), target_id=dataset_id, type=TagKind.KNOWLEDGE),
         )
 
     with ThreadPoolExecutor(max_workers=2) as executor:

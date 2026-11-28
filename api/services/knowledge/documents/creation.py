@@ -109,7 +109,7 @@ def build_default_process_rules(indexing_max_segmentation_tokens_length: int) ->
 def validate_document_creation(config: KnowledgeConfig) -> KnowledgeConfig:
     """Validate and normalize a creation command without mutating the caller's value."""
 
-    if config.data_source is None and config.process_rule is None:
+    if config.data_source is None and config.process_rule is None and not (config.original_document_id and config.name):
         raise ValueError("Data source or Process rule is required")
 
     normalized = config.model_copy(deep=True)

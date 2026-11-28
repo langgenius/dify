@@ -100,6 +100,9 @@ def access() -> Mock:
 @pytest.fixture
 def uploads() -> DocumentUploads:
     class StubUploads:
+        def release_unattached(self, context: RequestContext, *, file_id: str) -> None:
+            raise AssertionError(f"unexpected upload cleanup for {context.account_id}: {file_id}")
+
         def upload_text(self, context: RequestContext, *, name: str, text: str) -> str:
             del context, name, text
             return "upload-1"

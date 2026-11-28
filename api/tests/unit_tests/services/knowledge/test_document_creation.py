@@ -10,7 +10,11 @@ from enums.knowledge import DocumentCreatedFrom
 from machinery.context import RequestContext
 from services.knowledge.dataset_access import AccessibleDataset
 from services.knowledge.documents.adapters import DocumentResponsePresentationAdapter
-from services.knowledge.documents.application import DatasetDocumentApplicationService
+from services.knowledge.documents.application import (
+    DatasetDocumentApplicationService,
+    DocumentNotFoundError,
+    DocumentTextUpload,
+)
 from services.knowledge.documents.contracts import (
     DocumentBatchCleanupJob,
     DocumentCleanupJob,
@@ -364,6 +368,11 @@ class _Lock:
 @dataclass
 class _Uploads:
     uploaded: list[tuple[str, str]] = field(default_factory=list)
+    reclaimed: list[str] = field(default_factory=list)
+
+    def release_unattached(self, context: RequestContext, *, file_id: str) -> None:
+        assert context == CONTEXT
+        self.reclaimed.append(file_id)
 
     def upload_text(self, context: RequestContext, *, name: str, text: str) -> str:
         assert context == CONTEXT
@@ -543,3 +552,40 @@ def test_deletion_dispatches_repository_cleanup_snapshots() -> None:
             DocumentBatchCleanupJob(("document-2", "document-3"), "dataset-1", "text_model", ("file-2", "file-3")),
         ),
     ]
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_openapi_update_checks_original_before_allocating_upload(
+    missing: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events: list[str] = []
+    documents = _Documents(events)
+    if missing:
+        monkeypatch.setattr(documents, "get_state", lambda _ref: None)
+    uploads = _Uploads()
+    service = _service(documents=documents, tasks=_Tasks(events), uploads=uploads)
+    with pytest.raises(DocumentNotFoundError if missing else ValueError, match="not found|not available"):
+        service.create_documents(
+            CONTEXT,
+            dataset_id=REF.dataset_id,
+            settings={**_settings(), "original_document_id": "original"},
+            created_from=DocumentCreatedFrom.API,
+            text_upload=DocumentTextUpload("text", "file"),
+        )
+    assert uploads.uploaded == []
+
+
+def test_openapi_preflight_failure_reclaims_unattached_upload() -> None:
+    events: list[str] = []
+    uploads = _Uploads()
+    service = _service(documents=_Documents(events), tasks=_Tasks(events), uploads=uploads)
+    with pytest.raises(ValueError, match="mode"):
+        service.create_documents(
+            CONTEXT,
+            dataset_id=REF.dataset_id,
+            settings={**_settings(), "process_rule": {"mode": "invalid"}},
+            created_from=DocumentCreatedFrom.API,
+            text_upload=DocumentTextUpload("text", "file"),
+        )
+    assert uploads.reclaimed == ["uploaded-text"]
+    assert events == []

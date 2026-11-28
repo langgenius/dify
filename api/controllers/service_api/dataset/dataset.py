@@ -58,6 +58,7 @@ from services.tag_application_service import (
     CreateTagInput,
     TagBindingInput,
     TagBindingTargetNotFoundError,
+    TagKind,
     TagNameConflictError,
     TagNotFoundError,
     UpdateTagInput,
@@ -463,7 +464,7 @@ class DatasetTagsApi(DatasetApiResource):
         try:
             tag = application_services().tags.create_tag(
                 request_context,
-                CreateTagInput(name=payload.name, type="knowledge"),
+                CreateTagInput(name=payload.name, type=TagKind.KNOWLEDGE),
             )
         except Exception as error:
             _raise_tag_error(error)
@@ -502,7 +503,7 @@ class DatasetTagsApi(DatasetApiResource):
                 request_context,
                 payload.tag_id,
                 UpdateTagInput(name=payload.name),
-                expected_type="knowledge",
+                expected_type=TagKind.KNOWLEDGE,
             )
         except Exception as error:
             _raise_tag_error(error)
@@ -535,7 +536,7 @@ class DatasetTagsApi(DatasetApiResource):
             application_services().tags.delete_tag(
                 request_context,
                 payload.tag_id,
-                expected_type="knowledge",
+                expected_type=TagKind.KNOWLEDGE,
             )
         except Exception as error:
             _raise_tag_error(error)
@@ -569,7 +570,7 @@ class DatasetTagBindingApi(DatasetApiResource):
         try:
             application_services().tags.create_bindings(
                 request_context,
-                TagBindingInput(tag_ids=tuple(payload.tag_ids), target_id=payload.target_id, type="knowledge"),
+                TagBindingInput(tag_ids=tuple(payload.tag_ids), target_id=payload.target_id, type=TagKind.KNOWLEDGE),
             )
         except Exception as error:
             _raise_tag_error(error)
@@ -603,7 +604,7 @@ class DatasetTagUnbindingApi(DatasetApiResource):
         try:
             application_services().tags.delete_bindings(
                 request_context,
-                TagBindingInput(tag_ids=tuple(payload.tag_ids), target_id=payload.target_id, type="knowledge"),
+                TagBindingInput(tag_ids=tuple(payload.tag_ids), target_id=payload.target_id, type=TagKind.KNOWLEDGE),
             )
         except Exception as error:
             _raise_tag_error(error)

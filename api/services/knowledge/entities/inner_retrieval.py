@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from services.knowledge.entities.metadata import SupportedComparisonOperator
 from services.knowledge.entities.retrieval import Source
-from services.knowledge.entities.retrieval_settings import KeywordSetting, VectorSetting
+from services.knowledge.entities.retrieval_settings import KeywordSetting, VectorSetting, WeightsDict
 
 type JsonScalar = str | int | float | bool | None
 type CompletionParamValue = JsonScalar | list[JsonScalar] | dict[str, JsonScalar]
@@ -74,6 +74,17 @@ class InnerKnowledgeRetrieveWeights(BaseModel):
 
     vector_setting: InnerKnowledgeRetrieveVectorSetting
     keyword_setting: InnerKnowledgeRetrieveKeywordSetting
+
+    def to_weights_dict(self) -> WeightsDict:
+        vector = self.vector_setting
+        return {
+            "vector_setting": {
+                "vector_weight": vector.vector_weight,
+                "embedding_provider_name": vector.embedding_provider_name,
+                "embedding_model_name": vector.embedding_model_name,
+            },
+            "keyword_setting": {"keyword_weight": self.keyword_setting.keyword_weight},
+        }
 
 
 class InnerKnowledgeRetrieveRetrievalConfig(BaseModel):

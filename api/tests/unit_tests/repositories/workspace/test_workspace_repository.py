@@ -439,7 +439,7 @@ class TestWorkspaceRepositoryCases:
         repository = WorkspaceRepository(sqlite_session_factory)
         contact_ids: list[str] = []
         for workspace_id in ("first", "second"):
-            prepare = partial(WorkspaceCreation, workspace_id, "Workspace", "public-key", 10, 0, {})
+            prepare = partial(WorkspaceCreation, workspace_id, "Workspace", "public-key", 0, {})
 
             created = repository.provision(prepare, owner_id="owner", before_commit=lambda: None)
 
@@ -621,7 +621,6 @@ class TestWorkspaceRepositoryCases:
                     id="rolled-back-workspace",
                     name="Rolled Back",
                     encrypt_public_key="public-key",
-                    trial_credits=0,
                     plugin_upgrade_time=0,
                     plugin_upgrade_settings={},
                 ),
@@ -649,7 +648,6 @@ class TestWorkspaceRepositoryCases:
                         id="committed-workspace",
                         name="Committed",
                         encrypt_public_key="public-key",
-                        trial_credits=0,
                         plugin_upgrade_time=0,
                         plugin_upgrade_settings={},
                     ),

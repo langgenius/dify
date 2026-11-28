@@ -284,6 +284,8 @@ def load_document_read_projections(
                 display_status=document.display_status,
                 word_count=document.word_count,
                 doc_form=document.doc_form,
+                doc_language=document.doc_language,
+                completed_at=document.completed_at,
                 need_summary=document.need_summary,
                 completed_segments=vars(document).get("completed_segments"),
                 total_segments=vars(document).get("total_segments"),

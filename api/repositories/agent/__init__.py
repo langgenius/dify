@@ -1,1 +1,1 @@
-"""Persistence owned by the Agent domain."""
+"""Agent persistence adapters and session-scoped queries."""

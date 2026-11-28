@@ -1,5 +1,4 @@
 from datetime import datetime
-from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, create_autospec
 
 import pytest
@@ -94,8 +93,10 @@ def test_upload_invoke_entities_commits_file_before_dispatch(
 def test_dispatch_billing_sandbox_uses_default_tenant_queue(mocker: MockerFixture, proxy: RagPipelineTaskProxy) -> None:
     upload_mock = mocker.patch.object(proxy, "_upload_invoke_entities", return_value="file-1")
     send_mock = mocker.patch.object(proxy, "_send_to_default_tenant_queue")
-    features = SimpleNamespace(billing=SimpleNamespace(subscription=SimpleNamespace(plan=CloudPlan.SANDBOX)))
-    mocker.patch.object(type(proxy), "features", new_callable=lambda: property(lambda self: features))
+    mocker.patch(
+        "services.rag_pipeline.rag_pipeline_task_proxy.FeatureService.get_workspace_plan",
+        return_value=CloudPlan.SANDBOX,
+    )
 
     proxy._dispatch()
 
@@ -109,8 +110,10 @@ def test_dispatch_billing_non_sandbox_uses_priority_tenant_queue(
 ) -> None:
     upload_mock = mocker.patch.object(proxy, "_upload_invoke_entities", return_value="file-1")
     send_mock = mocker.patch.object(proxy, "_send_to_priority_tenant_queue")
-    features = SimpleNamespace(billing=SimpleNamespace(subscription=SimpleNamespace(plan=CloudPlan.PROFESSIONAL)))
-    mocker.patch.object(type(proxy), "features", new_callable=lambda: property(lambda self: features))
+    mocker.patch(
+        "services.rag_pipeline.rag_pipeline_task_proxy.FeatureService.get_workspace_plan",
+        return_value=CloudPlan.PROFESSIONAL,
+    )
 
     proxy._dispatch()
 
@@ -122,8 +125,7 @@ def test_dispatch_billing_non_sandbox_uses_priority_tenant_queue(
 def test_dispatch_no_billing_uses_priority_direct_queue(mocker: MockerFixture, proxy: RagPipelineTaskProxy) -> None:
     upload_mock = mocker.patch.object(proxy, "_upload_invoke_entities", return_value="file-1")
     send_mock = mocker.patch.object(proxy, "_send_to_priority_direct_queue")
-    features = SimpleNamespace(billing=SimpleNamespace(subscription=SimpleNamespace(plan="free")))
-    mocker.patch.object(type(proxy), "features", new_callable=lambda: property(lambda self: features))
+    mocker.patch("services.rag_pipeline.rag_pipeline_task_proxy.FeatureService.get_workspace_plan", return_value=None)
 
     proxy._dispatch()
 
@@ -134,8 +136,7 @@ def test_dispatch_no_billing_uses_priority_direct_queue(mocker: MockerFixture, p
 @config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
 def test_dispatch_raises_on_empty_upload_file_id(mocker: MockerFixture, proxy: RagPipelineTaskProxy) -> None:
     mocker.patch.object(proxy, "_upload_invoke_entities", return_value="")
-    features = SimpleNamespace(billing=SimpleNamespace(subscription=SimpleNamespace(plan="free")))
-    mocker.patch.object(type(proxy), "features", new_callable=lambda: property(lambda self: features))
+    mocker.patch("services.rag_pipeline.rag_pipeline_task_proxy.FeatureService.get_workspace_plan", return_value=None)
 
     with pytest.raises(ValueError, match="upload_file_id is empty"):
         proxy._dispatch()

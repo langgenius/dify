@@ -71,7 +71,7 @@ from services.knowledge.entities.model_configuration import EmbeddingModelConfig
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge_fs.product_dto import KnowledgeFSUpgradeModelChoice
 from services.rbac import contracts as rbac_contracts
-from services.tag_application_service import CreateTagInput, TagApplicationService, TagBindingInput
+from services.tag_application_service import CreateTagInput, TagApplicationService, TagBindingInput, TagKind
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.rbac_fakes import RBACDomain
 
@@ -430,10 +430,10 @@ def test_listing_filters_tags_within_workspace(
     with sqlite_session_factory.begin() as session:
         session.add(dataset(id="untagged", name="Untagged"))
     context = RequestContext("request", None, "actor", "other") if foreign_tag else CONTEXT
-    tag = application_tags.create_tag(context, CreateTagInput(name="Selected", type="knowledge"))
+    tag = application_tags.create_tag(context, CreateTagInput(name="Selected", type=TagKind.KNOWLEDGE))
     application_tags.create_bindings(
         context,
-        TagBindingInput(tag_ids=(tag.id,), target_id="foreign" if foreign_tag else "dataset", type="knowledge"),
+        TagBindingInput(tag_ids=(tag.id,), target_id="foreign" if foreign_tag else "dataset", type=TagKind.KNOWLEDGE),
     )
 
     result = operations.list_datasets(CONTEXT, DatasetListFilter(tag_ids=[tag.id]), None, False)
@@ -450,15 +450,15 @@ def test_listing_requires_all_selected_tags(
 ) -> None:
     with sqlite_session_factory.begin() as session:
         session.add(dataset(id="single-tag", name="Single tag"))
-    first = application_tags.create_tag(CONTEXT, CreateTagInput(name="First", type="knowledge"))
-    second = application_tags.create_tag(CONTEXT, CreateTagInput(name="Second", type="knowledge"))
+    first = application_tags.create_tag(CONTEXT, CreateTagInput(name="First", type=TagKind.KNOWLEDGE))
+    second = application_tags.create_tag(CONTEXT, CreateTagInput(name="Second", type=TagKind.KNOWLEDGE))
     application_tags.create_bindings(
         CONTEXT,
-        TagBindingInput(tag_ids=(first.id, second.id), target_id="dataset", type="knowledge"),
+        TagBindingInput(tag_ids=(first.id, second.id), target_id="dataset", type=TagKind.KNOWLEDGE),
     )
     application_tags.create_bindings(
         CONTEXT,
-        TagBindingInput(tag_ids=(first.id,), target_id="single-tag", type="knowledge"),
+        TagBindingInput(tag_ids=(first.id,), target_id="single-tag", type=TagKind.KNOWLEDGE),
     )
 
     result = operations.list_datasets(
@@ -1613,6 +1613,56 @@ def test_delete_dataset_commit_failure_rolls_back_dataset_and_permissions(
     with sqlite_session_factory() as session:
         assert session.get(Dataset, "dataset") is not None
         assert session.scalar(select(func.count()).select_from(DatasetPermission)) == 1
+
+
+def _external_binding(session: Session) -> ExternalKnowledgeBindings | None:
+    return session.scalar(select(ExternalKnowledgeBindings).where(ExternalKnowledgeBindings.dataset_id == "dataset"))
+
+
+def test_external_update_backfills_stored_binding(
+    service: DatasetApplicationService, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    api = ExternalKnowledgeApis(
+        tenant_id="tenant", name="API", description="", settings="{}", created_by="actor", updated_by=None
+    )
+    with sqlite_session_factory.begin() as session:
+        stored = session.get(Dataset, "dataset")
+        assert stored is not None
+        stored.provider = "external"
+        session.add(api)
+        session.add(
+            ExternalKnowledgeBindings(
+                tenant_id="tenant",
+                external_knowledge_api_id=api.id,
+                dataset_id="dataset",
+                external_knowledge_id="knowledge-1",
+                created_by="actor",
+            )
+        )
+
+    renamed = service.update_dataset(CONTEXT, dataset_id=REF.dataset_id, values={"name": "Renamed"})
+    assert renamed["name"] == "Renamed"
+    with sqlite_session_factory() as session:
+        binding = _external_binding(session)
+        assert binding is not None
+        assert binding.external_knowledge_id == "knowledge-1"
+        assert binding.external_knowledge_api_id == api.id
+
+    service.update_dataset(CONTEXT, dataset_id=REF.dataset_id, values={"external_knowledge_id": "knowledge-2"})
+    with sqlite_session_factory() as session:
+        binding = _external_binding(session)
+        assert binding is not None
+        assert binding.external_knowledge_id == "knowledge-2"
+        assert binding.external_knowledge_api_id == api.id
+
+    service.update_dataset(CONTEXT, dataset_id=REF.dataset_id, values={"description": None})
+    with sqlite_session_factory() as session:
+        stored = session.get(Dataset, "dataset")
+        assert stored is not None
+        assert stored.description is None
+        binding = _external_binding(session)
+        assert binding is not None
+        assert binding.external_knowledge_id == "knowledge-2"
 
 
 def test_status_counts_and_errors_exclude_foreign_documents(

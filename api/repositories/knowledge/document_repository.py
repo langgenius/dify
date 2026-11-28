@@ -171,6 +171,7 @@ def _document_state(document: Document) -> DocumentState:
         id=document.id,
         archived=bool(document.archived),
         indexing_status=str(document.indexing_status),
+        display_status=document.display_status,
         is_paused=bool(document.is_paused),
         data_source_type=str(document.data_source_type),
         doc_form=str(document.doc_form),
@@ -243,6 +244,7 @@ def _lock_documents(session: Session, ref: DatasetRef, document_ids: Sequence[st
 def _indexing_status_values(document: Document, counts: tuple[int, int]) -> dict[str, Any]:
     return {
         "id": document.id,
+        "display_status": document.display_status,
         "processing_started_at": document.processing_started_at,
         "parsing_completed_at": document.parsing_completed_at,
         "cleaning_completed_at": document.cleaning_completed_at,
