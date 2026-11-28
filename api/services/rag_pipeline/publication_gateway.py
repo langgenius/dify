@@ -1,6 +1,5 @@
 """Model preparation and index dispatch adapters for Pipeline publication."""
 
-from typing import Literal
 
 from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_manager import ModelManager
@@ -10,7 +9,7 @@ from models.provider_ids import ModelProviderID
 from repositories.workflow.definition_repository import workflow_from_snapshot
 from services.errors.rag_pipeline import RagPipelinePublicationError
 from services.knowledge.dataset_service import DatasetService
-from services.rag_pipeline.publication_contracts import EmbeddingModel
+from services.rag_pipeline.publication_contracts import EmbeddingModel, PipelineIndexAction
 from services.workflow.contracts import WorkflowSnapshot
 from tasks.deal_dataset_index_update_task import deal_dataset_index_update_task
 
@@ -51,5 +50,5 @@ class PipelinePublicationModelGateway:
 
 
 class PipelineIndexUpdateGateway:
-    def dispatch(self, dataset_id: str, action: Literal["add", "update"]) -> None:
+    def dispatch(self, dataset_id: str, action: PipelineIndexAction) -> None:
         deal_dataset_index_update_task.delay(dataset_id, action)

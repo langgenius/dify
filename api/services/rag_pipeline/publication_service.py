@@ -1,13 +1,14 @@
 """Prepare model-dependent settings before publishing a Pipeline atomically."""
 
 from dataclasses import replace
-from typing import Literal, Protocol
+from typing import Protocol
 
 from machinery.context import RequestContext
 from services.entities.knowledge_entities.rag_pipeline_entities import KnowledgeConfiguration
 from services.errors.rag_pipeline import RagPipelinePublicationError
 from services.rag_pipeline.publication_contracts import (
     EmbeddingModel,
+    PipelineIndexAction,
     PipelinePublicationState,
     PreparedPipelineDataset,
 )
@@ -31,7 +32,7 @@ class PipelinePublicationModels(Protocol):
 
 
 class PipelineIndexUpdates(Protocol):
-    def dispatch(self, dataset_id: str, action: Literal["add", "update"]) -> None: ...
+    def dispatch(self, dataset_id: str, action: PipelineIndexAction) -> None: ...
 
 
 class PipelinePublicationService:
@@ -60,7 +61,7 @@ class PipelinePublicationService:
     ) -> PreparedPipelineDataset | None:
         state = source.dataset
         embedding = None
-        actions: list[Literal["add", "update"]] = []
+        actions: list[PipelineIndexAction] = []
         changed = False
         for node in source.draft.graph_dict.get("nodes", []):
             data = node.get("data", {})
@@ -70,7 +71,7 @@ class PipelinePublicationService:
             if state is None:
                 raise RagPipelinePublicationError("Dataset not found")
             changed = True
-            action: Literal["add", "update"] | None = None
+            action: PipelineIndexAction | None = None
             if source.is_published:
                 if state.chunk_structure and state.chunk_structure != config.chunk_structure:
                     raise RagPipelinePublicationError("Chunk structure is not allowed to be updated.")
@@ -79,12 +80,12 @@ class PipelinePublicationService:
                         raise RagPipelinePublicationError(
                             "Knowledge base indexing technique is not allowed to be updated to economy."
                         )
-                    action = "add"
+                    action = PipelineIndexAction.ADD
                 elif config.indexing_technique == "high_quality":
                     current_provider = self._models.provider_id(state.embedding_model_provider)
                     provider = self._models.provider_id(config.embedding_model_provider)
                     if current_provider != provider or state.embedding_model != config.embedding_model:
-                        action = "update"
+                        action = PipelineIndexAction.UPDATE
             else:
                 state = replace(state, chunk_structure=config.chunk_structure)
             if config.indexing_technique == "high_quality" and (not source.is_published or action is not None):
