@@ -2,10 +2,36 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
-from .dify_tools_builder import WorkflowAgentToolLayers
+from dify_agent.layers.dify_core_tools import DifyCoreToolsLayerConfig
+from dify_agent.layers.dify_plugin import DifyPluginToolsLayerConfig
+
+from core.tools.entities.common_entities import I18nObjectDict
+
+
+@dataclass(frozen=True, slots=True)
+class WorkflowAgentToolLayers:
+    """Prepared transports and detached, credential-free display labels.
+
+    Labels are keyed by the exact exposed native tool name, including generated
+    aliases. Empty labels support native-only and older internal constructors.
+    """
+
+    plugin_tools: DifyPluginToolsLayerConfig | None = None
+    core_tools: DifyCoreToolsLayerConfig | None = None
+    # API-owned display snapshots; never sent in credential-bearing runtime configs.
+    tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
+
+    def exposed_tool_names(self) -> list[str]:
+        names: list[str] = []
+        if self.plugin_tools is not None:
+            names.extend(tool.name or tool.tool_name for tool in self.plugin_tools.tools)
+        if self.core_tools is not None:
+            names.extend(tool.name or tool.tool_name for tool in self.core_tools.tools)
+        return names
 
 
 @dataclass(frozen=True, slots=True)

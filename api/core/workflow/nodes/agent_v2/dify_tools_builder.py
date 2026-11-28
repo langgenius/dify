@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, Final, Literal, Protocol
 
@@ -29,6 +28,7 @@ from core.tools.errors import ToolProviderCredentialValidationError, ToolProvide
 from core.tools.plugin_tool.tool import PluginTool
 from core.tools.tool_manager import ToolManager
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
+from core.workflow.nodes.agent_v2.tool_snapshot import WorkflowAgentToolLayers
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulDifyToolConfig, AgentSoulToolsConfig
 from models.provider_ids import ToolProviderID
 from models.tools import WorkflowToolProvider
@@ -76,28 +76,6 @@ class ProviderToolsLister(Protocol):
 
 class MCPProviderIDResolver(Protocol):
     def __call__(self, *, tenant_id: str, provider_id: str) -> str: ...
-
-
-@dataclass(frozen=True, slots=True)
-class WorkflowAgentToolLayers:
-    """Prepared transports and detached, credential-free display labels.
-
-    Labels are keyed by the exact exposed native tool name, including generated
-    aliases. Empty labels support native-only and older internal constructors.
-    """
-
-    plugin_tools: DifyPluginToolsLayerConfig | None = None
-    core_tools: DifyCoreToolsLayerConfig | None = None
-    # API-owned display snapshots; never sent in credential-bearing runtime configs.
-    tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
-
-    def exposed_tool_names(self) -> list[str]:
-        names: list[str] = []
-        if self.plugin_tools is not None:
-            names.extend(tool.name or tool.tool_name for tool in self.plugin_tools.tools)
-        if self.core_tools is not None:
-            names.extend(tool.name or tool.tool_name for tool in self.core_tools.tools)
-        return names
 
 
 class WorkflowAgentDifyToolLayersBuilder(Protocol):
