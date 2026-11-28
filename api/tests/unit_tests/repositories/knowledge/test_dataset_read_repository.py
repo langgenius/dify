@@ -37,6 +37,7 @@ from models.enums import CreatorUserRole, DataSourceType, DocumentCreatedFrom, I
 from models.model import UploadFile
 from models.tools import ToolFile
 from repositories.knowledge.dataset_read_repository import (
+    get_datasets_by_ids,
     get_external_api_bindings_batch,
     get_query_upload_files,
     load_segment_read_batch,
@@ -48,6 +49,7 @@ from services.knowledge.dataset_read_service import (
     load_document_details,
     load_segment_details,
 )
+from tests.helpers.unit.model_factories import make_dataset
 
 _HIERARCHICAL_RULES = json.dumps(
     {
@@ -521,3 +523,36 @@ def test_query_file_lookup_preserves_caller_transaction(sqlite_session: Session)
     assert sqlite_session.get(UploadFile, upload.id) is upload
     sqlite_session.rollback()
     assert sqlite_session.get(UploadFile, upload.id) is None
+
+
+@pytest.mark.parametrize(
+    ("accessible", "maintainer", "expected"),
+    [
+        (None, None, {"owned", "shared", "private"}),
+        ([], None, set()),
+        (["shared"], None, {"shared"}),
+        (["shared", "outside"], "editor", {"owned", "shared"}),
+    ],
+)
+def test_dataset_reads_apply_workspace_visibility_and_maintainer_filters(
+    sqlite_session: Session, accessible: list[str] | None, maintainer: str | None, expected: set[str]
+) -> None:
+    sqlite_session.add_all(
+        [
+            make_dataset(dataset_id="owned", maintainer="editor"),
+            make_dataset(dataset_id="shared"),
+            make_dataset(dataset_id="private", maintainer="another-editor"),
+            make_dataset(dataset_id="outside", tenant_id="other-workspace", maintainer="editor"),
+        ]
+    )
+    sqlite_session.flush()
+
+    rows = get_datasets_by_ids(
+        "tenant-1",
+        ["owned", "shared", "private", "outside"],
+        session=sqlite_session,
+        accessible_dataset_ids=accessible,
+        maintainer_id=maintainer,
+    )
+    assert {row.id for row in rows} == expected
+    assert get_datasets_by_ids("tenant-1", [], session=sqlite_session) == []
