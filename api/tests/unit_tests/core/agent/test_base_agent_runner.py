@@ -42,7 +42,7 @@ from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities import LLMUsage, PromptMessageTool
-from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelFeature, ModelType
+from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelFeature, ModelType
 from models.enums import ConversationFromSource, MessageFileBelongsTo
 from models.model import AppMode, AppModelConfig, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -832,15 +832,7 @@ def test_init_filters_files_by_type_not_vision(
         upload_file_id="img1",
         url="http://y",
     )
-    app_generate = AgentChatAppGenerateEntity.model_construct(
-        task_id="task",
-        app_config=app_config,
-        inputs={},
-        files=[doc_file, image_file],
-        user_id="user",
-        stream=False,
-        invoke_from=InvokeFrom.DEBUGGER,
-    )
+    app_generate = _app_generate(app_config=app_config, files=[doc_file, image_file])
 
     runner = BaseAgentRunner(
         session=database_session,
@@ -854,6 +846,7 @@ def test_init_filters_files_by_type_not_vision(
         message=_message(message_id="msg1"),
         user_id="user",
         model_instance=model_instance,
+        knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
         execution_driver=WorkflowRunAgg.run,
     )
 
