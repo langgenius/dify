@@ -1,7 +1,8 @@
 """Stored inputs and prepared changes for an atomic Pipeline publication."""
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from enum import StrEnum
+from typing import Any
 
 from services.workflow.contracts import WorkflowSnapshot
 
@@ -35,8 +36,13 @@ class PipelinePublicationState:
     dataset: PipelineDatasetState | None
 
 
+class PipelineIndexAction(StrEnum):
+    ADD = "add"
+    UPDATE = "update"
+
+
 @dataclass(frozen=True)
 class PreparedPipelineDataset:
     state: PipelineDatasetState
     embedding: EmbeddingModel | None
-    index_actions: tuple[Literal["add", "update"], ...]
+    index_actions: tuple[PipelineIndexAction, ...]
