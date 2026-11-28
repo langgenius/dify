@@ -69,7 +69,7 @@ from repositories.human_input_v2.recipient_repository import EndUserRecipientSub
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
-from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from repositories.workflow.run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from tasks.app_generate.workflow_execute_task import resume_app_execution
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant
 
@@ -154,7 +154,7 @@ def approval(
 ) -> Iterator[Approval]:
     checkpoint_storage = Storage()
     checkpoint_storage.storage_runner = OpenDALStorage(scheme="fs", root=str(tmp_path))
-    monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage", checkpoint_storage)
+    monkeypatch.setattr("repositories.workflow.pause_repository.storage", checkpoint_storage)
     version = request.param
     tenant = make_tenant(tenant_id=str(uuid4()))
     owner = make_account(account_id=str(uuid4()))

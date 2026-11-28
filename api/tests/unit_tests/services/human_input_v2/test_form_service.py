@@ -2,7 +2,6 @@ from datetime import timedelta
 
 import pytest
 
-from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.entities import Initiator
 from graphon.enums import WorkflowExecutionStatus, WorkflowType
@@ -12,10 +11,9 @@ from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.human_input_v2 import HumanInputForm
 from models.workflow import WorkflowPause, WorkflowRun
 from repositories.entities.workflow_execution import WorkflowExecution
-from repositories.sqlalchemy_api_workflow_run_repository import (
-    DifyAPISQLAlchemyWorkflowRunRepository,
-    WorkflowRunNotPausedError,
-)
+from repositories.workflow.execution_writer import SQLAlchemyWorkflowExecutionRepository
+from repositories.workflow.run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from services.workflow.run_repository import WorkflowRunNotPausedError
 from tasks.workflow_execution_tasks import save_workflow_execution_task
 from tests.helpers.unit.services.human_input_v2.form_runtime import (
     ACCOUNT_ID,
