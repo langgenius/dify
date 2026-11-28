@@ -984,11 +984,16 @@ it('announces step changes via a polite live region when focus stays on the acti
   await expect.element(status).toHaveTextContent('')
 })
 
-it('marks outside controls inert in allow-target mode and restores them when covered by a dialog', async () => {
-  function AllowTargetCoveredDemo({ covered }: { covered: boolean }) {
+it('marks outside controls inert in allow-target mode and hands aria-hidden off to a covering dialog', async () => {
+  const bodySibling = document.createElement('aside')
+  bodySibling.textContent = 'Body sibling'
+  document.body.append(bodySibling)
+  onTestFinished(() => bodySibling.remove())
+
+  function AllowTargetCoveredDemo({ covered, open = true }: { covered: boolean; open?: boolean }) {
     return (
       <React.Fragment>
-        <Demo modal="allow-target" />
+        <Demo modal="allow-target" open={open} />
         <Dialog open={covered}>
           <DialogContent>
             <DialogTitle>Editor</DialogTitle>
@@ -1005,6 +1010,8 @@ it('marks outside controls inert in allow-target mode and restores them when cov
   const target = screen.getByRole('button', { name: 'First target' }).element()
   expect(outside.closest('[inert]')).not.toBeNull()
   expect(outside.closest('[aria-hidden="true"]')).not.toBeNull()
+  expect(bodySibling.inert).toBe(true)
+  expect(bodySibling.getAttribute('aria-hidden')).toBe('true')
   expect(target.closest('[inert]')).toBeNull()
   expect(target.closest('[aria-hidden="true"]')).toBeNull()
 
@@ -1012,11 +1019,23 @@ it('marks outside controls inert in allow-target mode and restores them when cov
   await expect.element(screen.getByRole('dialog', { name: 'Editor' })).toBeVisible()
   await expect.element(screen.getByRole('dialog', { name: 'Start here' })).not.toBeInTheDocument()
   expect(outside.closest('[inert]')).toBeNull()
+  expect(bodySibling.inert).toBe(false)
+  expect(bodySibling.getAttribute('aria-hidden')).toBe('true')
 
   await screen.rerender(<AllowTargetCoveredDemo covered={false} />)
   await expect.element(screen.getByRole('dialog', { name: 'Start here' })).toBeVisible()
   expect(outside.closest('[inert]')).not.toBeNull()
   expect(outside.closest('[aria-hidden="true"]')).not.toBeNull()
+  expect(bodySibling.getAttribute('aria-hidden')).toBe('true')
+
+  await screen.rerender(<AllowTargetCoveredDemo covered open={false} />)
+  await expect.element(screen.getByRole('dialog', { name: 'Editor' })).toBeVisible()
+  expect(bodySibling.getAttribute('aria-hidden')).toBe('true')
+
+  await screen.rerender(<AllowTargetCoveredDemo covered={false} open={false} />)
+  await expect.element(screen.getByRole('dialog', { name: 'Editor' })).not.toBeInTheDocument()
+  await expect.poll(() => bodySibling.getAttribute('aria-hidden')).toBeNull()
+  expect(bodySibling.inert).toBe(false)
 })
 
 it('keeps the previous payload rendered while closing when payload becomes undefined', async () => {

@@ -100,10 +100,40 @@ function getTabbables(root: Element) {
   })
 }
 
-function inertOutside(avoidElements: Element[]) {
+const BASE_UI_INERT_ATTR = 'data-base-ui-inert'
+const pendingAriaHiddenRestores = new WeakMap<
+  Element,
+  { cancel: () => void; previous: string | null }
+>()
+
+function restoreAriaHidden(element: Element, previous: string | null) {
+  if (previous === null) element.removeAttribute('aria-hidden')
+  else element.setAttribute('aria-hidden', previous)
+}
+
+function deferAriaHiddenRestore(element: Element, host: Element, previous: string | null) {
+  pendingAriaHiddenRestores.get(element)?.cancel()
+  const observer = new MutationObserver(() => {
+    if (!host.isConnected || !host.hasAttribute(BASE_UI_INERT_ATTR)) {
+      observer.disconnect()
+      pendingAriaHiddenRestores.delete(element)
+      restoreAriaHidden(element, previous)
+    }
+  })
+  const cancel = () => {
+    observer.disconnect()
+    pendingAriaHiddenRestores.delete(element)
+  }
+  pendingAriaHiddenRestores.set(element, { cancel, previous })
+  observer.observe(host, { attributeFilter: [BASE_UI_INERT_ATTR] })
+}
+
+function inertOutside(portalElement: Element, target: Element) {
   const body = document.body
   const liveElements = Array.from(body.querySelectorAll('[aria-live]'))
-  const keepRoots = [...avoidElements, ...liveElements].filter((element) => body.contains(element))
+  const keepRoots = [portalElement, target, ...liveElements].filter((element) =>
+    body.contains(element),
+  )
   const stopSet = new Set<Node>(keepRoots)
   const keepAncestors = new Set<Node>()
   for (const element of keepRoots) {
@@ -128,10 +158,16 @@ function inertOutside(avoidElements: Element[]) {
           child.inert = true
           inerted.push(child)
         }
-        const ariaHidden = child.getAttribute('aria-hidden')
-        if (ariaHidden === null || ariaHidden === 'false') {
-          child.setAttribute('aria-hidden', 'true')
-          hidden.push([child, ariaHidden])
+        const pending = pendingAriaHiddenRestores.get(child)
+        if (pending) {
+          pending.cancel()
+          hidden.push([child, pending.previous])
+        } else {
+          const ariaHidden = child.getAttribute('aria-hidden')
+          if (ariaHidden === null || ariaHidden === 'false') {
+            child.setAttribute('aria-hidden', 'true')
+            hidden.push([child, ariaHidden])
+          }
         }
       }
     }
@@ -140,9 +176,11 @@ function inertOutside(avoidElements: Element[]) {
 
   return () => {
     for (const element of inerted) element.inert = false
+    const coveredByModal = portalElement.closest(HIDDEN_BOUNDARY_SELECTOR) !== null
     for (const [element, previous] of hidden) {
-      if (previous === null) element.removeAttribute('aria-hidden')
-      else element.setAttribute('aria-hidden', previous)
+      const inertHost = coveredByModal ? element.closest(`[${BASE_UI_INERT_ATTR}]`) : null
+      if (inertHost) deferAriaHiddenRestore(element, inertHost, previous)
+      else restoreAriaHidden(element, previous)
     }
   }
 }
@@ -301,7 +339,7 @@ function Coachmark<Payload = undefined>(props: CoachmarkProps<Payload>) {
 
   React.useLayoutEffect(() => {
     if (modal !== 'allow-target' || !shown || !portalElement || !shownTarget) return
-    return inertOutside([portalElement, shownTarget])
+    return inertOutside(portalElement, shownTarget)
   }, [modal, portalElement, shown, shownTarget])
 
   const detach = React.useCallback(
