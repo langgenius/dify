@@ -106,7 +106,7 @@ class WorkflowAgentBindingRepository:
         query = select(WorkflowAgentNodeBinding).where(*self._workflow_key(workflow))
         if node_ids is not None:
             query = query.where(WorkflowAgentNodeBinding.node_id.in_(node_ids))
-        return [binding_record(binding) for binding in self._session.scalars(query)]
+        return [binding_record(binding) for binding in self._session.scalars(query.execution_options(populate_existing=True))]
 
     @staticmethod
     def _workflow_key(workflow: WorkflowBindingScope):

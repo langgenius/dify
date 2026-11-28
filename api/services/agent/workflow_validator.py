@@ -21,7 +21,6 @@ from models.agent_config_entities import (
     WorkflowPreviousNodeOutputRef,
 )
 from models.agent_runtime_contracts import WorkflowBindingRecord
-from services.agent.knowledge_datasets import list_agent_soul_knowledge_dataset_ids
 from services.agent.workflow_contracts import WorkflowAgentBindingStore
 from services.workflow.contracts import WorkflowBindingScope
 
@@ -398,9 +397,7 @@ class WorkflowAgentNodeValidator:
         agent_soul: AgentSoulConfig,
     ) -> None:
         """Validate knowledge set dataset rows against the publishing tenant."""
-        missing_ids = self._repository.missing_dataset_ids(
-            binding.tenant_id, list_agent_soul_knowledge_dataset_ids(agent_soul)
-        )
+        missing_ids = self._repository.missing_dataset_ids(binding.tenant_id, agent_soul.knowledge.dataset_ids())
         if missing_ids:
             raise WorkflowAgentNodeValidationError(
                 f"Workflow Agent node {binding.node_id} references missing or out-of-scope knowledge datasets: "
