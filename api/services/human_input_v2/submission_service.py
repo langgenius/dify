@@ -250,7 +250,7 @@ class HumanInputSubmissionService:
     def _ensure_run_not_stopped(self, form: Form) -> None:
         """Reject an already-authorized form's stopped run without changing state."""
         if form.workflow_run_id is not None:
-            repository = DifyAPIRepositoryFactory.create_api_workflow_run_repository(self._session_factory)
+            repository = workflow_storage.create_api_workflow_run_repository(self._session_factory)
             run = repository.get_workflow_run_by_id(
                 tenant_id=form.tenant_id, app_id=form.app_id, run_id=form.workflow_run_id
             )
