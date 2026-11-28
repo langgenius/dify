@@ -8,6 +8,7 @@ from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
 from core.app.apps.base_app_generator import BaseAppGenerator
+from core.app.apps.draft_variable_saver import NoopDraftVariableSaver
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.workflow.file_reference import resolve_file_record_id
@@ -17,7 +18,9 @@ from graphon.file import File
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from models import CreatorUserRole, UploadFile, Workflow, WorkflowRun, WorkflowRunTriggeredFrom
 from models.workflow import WorkflowType as ModelWorkflowType
+from services.app.generation.input_adapter import AppInputAdapter
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.model_factories import make_account, make_end_user
 
 
 def _workflow_run(*, graph: str | None) -> WorkflowRun:
@@ -77,8 +80,12 @@ def test_restore_workflow_run_graph_requires_persisted_snapshot(
         )
 
 
-def test_validate_inputs_with_zero():
-    base_app_generator = BaseAppGenerator()
+@pytest.fixture(params=[BaseAppGenerator, AppInputAdapter], ids=["legacy", "service"])
+def input_adapter(request: pytest.FixtureRequest) -> BaseAppGenerator | AppInputAdapter:
+    return request.param()
+
+
+def test_validate_inputs_with_zero(input_adapter: BaseAppGenerator | AppInputAdapter):
 
     var = VariableEntity(
         variable="test_var",
@@ -88,7 +95,7 @@ def test_validate_inputs_with_zero():
     )
 
     # Test with input 0
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var,
         value=0,
     )
@@ -96,7 +103,7 @@ def test_validate_inputs_with_zero():
     assert result == 0
 
     # Test with input "0" (string)
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var,
         value="0",
     )
@@ -104,8 +111,7 @@ def test_validate_inputs_with_zero():
     assert result == 0
 
 
-def test_validate_input_with_none_for_required_variable():
-    base_app_generator = BaseAppGenerator()
+def test_validate_input_with_none_for_required_variable(input_adapter: BaseAppGenerator | AppInputAdapter):
 
     for var_type in VariableEntityType:
         var = VariableEntity(
@@ -117,7 +123,7 @@ def test_validate_input_with_none_for_required_variable():
 
         # Test with input None
         with pytest.raises(ValueError, match="test_var is required in input form") as exc_info:
-            base_app_generator._validate_inputs(
+            input_adapter._validate_inputs(
                 variable_entity=var,
                 value=None,
             )
@@ -125,9 +131,8 @@ def test_validate_input_with_none_for_required_variable():
         assert str(exc_info.value) == "test_var is required in input form"
 
 
-def test_validate_inputs_with_default_value():
+def test_validate_inputs_with_default_value(input_adapter: BaseAppGenerator | AppInputAdapter):
     """Test that default values are used when input is None for optional variables"""
-    base_app_generator = BaseAppGenerator()
 
     # Test with string default value for TEXT_INPUT
     var_string = VariableEntity(
@@ -138,7 +143,7 @@ def test_validate_inputs_with_default_value():
         default="default_string",
     )
 
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var_string,
         value=None,
     )
@@ -154,7 +159,7 @@ def test_validate_inputs_with_default_value():
         default="default paragraph text",
     )
 
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var_paragraph,
         value=None,
     )
@@ -171,7 +176,7 @@ def test_validate_inputs_with_default_value():
         options=["option1", "option2", "option3"],
     )
 
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var_select,
         value=None,
     )
@@ -187,7 +192,7 @@ def test_validate_inputs_with_default_value():
         default=42,
     )
 
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var_number_int,
         value=None,
     )
@@ -203,7 +208,7 @@ def test_validate_inputs_with_default_value():
         default=float("3.14"),
     )
 
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var_number_float,
         value=None,
     )
@@ -219,7 +224,7 @@ def test_validate_inputs_with_default_value():
         default="123",
     )
 
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var_number_string,
         value=None,
     )
@@ -236,7 +241,7 @@ def test_validate_inputs_with_default_value():
         default="45.67",
     )
 
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var_number_float_string,
         value=None,
     )
@@ -253,7 +258,7 @@ def test_validate_inputs_with_default_value():
         default=True,
     )
 
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var_checkbox_true,
         value=None,
     )
@@ -268,7 +273,7 @@ def test_validate_inputs_with_default_value():
         default=False,
     )
 
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var_checkbox_false,
         value=None,
     )
@@ -284,7 +289,7 @@ def test_validate_inputs_with_default_value():
         default=None,
     )
 
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var_none_default,
         value=None,
     )
@@ -292,7 +297,7 @@ def test_validate_inputs_with_default_value():
     assert result is None
 
     # Test that actual input value takes precedence over default
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var_string,
         value="actual_value",
     )
@@ -300,7 +305,7 @@ def test_validate_inputs_with_default_value():
     assert result == "actual_value"
 
     # Test that actual number input takes precedence over default
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var_number_int,
         value=999,
     )
@@ -316,7 +321,7 @@ def test_validate_inputs_with_default_value():
         default={"id": "file123", "name": "default.pdf"},
     )
 
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var_file,
         value=None,
     )
@@ -332,7 +337,7 @@ def test_validate_inputs_with_default_value():
         default=[{"id": "file1", "name": "doc1.pdf"}, {"id": "file2", "name": "doc2.pdf"}],
     )
 
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var_file_list,
         value=None,
     )
@@ -340,9 +345,8 @@ def test_validate_inputs_with_default_value():
     assert result == [{"id": "file1", "name": "doc1.pdf"}, {"id": "file2", "name": "doc2.pdf"}]
 
 
-def test_validate_inputs_optional_file_with_empty_string():
+def test_validate_inputs_optional_file_with_empty_string(input_adapter: BaseAppGenerator | AppInputAdapter):
     """Test that optional FILE variable with empty string returns None"""
-    base_app_generator = BaseAppGenerator()
 
     var_file = VariableEntity(
         variable="test_file",
@@ -351,7 +355,7 @@ def test_validate_inputs_optional_file_with_empty_string():
         required=False,
     )
 
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var_file,
         value="",
     )
@@ -359,9 +363,8 @@ def test_validate_inputs_optional_file_with_empty_string():
     assert result is None
 
 
-def test_validate_inputs_optional_file_list_with_empty_list():
+def test_validate_inputs_optional_file_list_with_empty_list(input_adapter: BaseAppGenerator | AppInputAdapter):
     """Test that optional FILE_LIST variable with empty list returns empty list (not None)"""
-    base_app_generator = BaseAppGenerator()
 
     var_file_list = VariableEntity(
         variable="test_file_list",
@@ -370,7 +373,7 @@ def test_validate_inputs_optional_file_list_with_empty_list():
         required=False,
     )
 
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var_file_list,
         value=[],
     )
@@ -380,9 +383,8 @@ def test_validate_inputs_optional_file_list_with_empty_list():
     assert result == []
 
 
-def test_validate_inputs_optional_file_list_with_empty_string():
+def test_validate_inputs_optional_file_list_with_empty_string(input_adapter: BaseAppGenerator | AppInputAdapter):
     """Test that optional FILE_LIST variable with empty string returns None"""
-    base_app_generator = BaseAppGenerator()
 
     var_file_list = VariableEntity(
         variable="test_file_list",
@@ -391,7 +393,7 @@ def test_validate_inputs_optional_file_list_with_empty_string():
         required=False,
     )
 
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var_file_list,
         value="",
     )
@@ -400,9 +402,8 @@ def test_validate_inputs_optional_file_list_with_empty_string():
     assert result is None
 
 
-def test_validate_inputs_required_file_with_empty_string_fails():
+def test_validate_inputs_required_file_with_empty_string_fails(input_adapter: BaseAppGenerator | AppInputAdapter):
     """Test that required FILE variable with empty string still fails validation"""
-    base_app_generator = BaseAppGenerator()
 
     var_file = VariableEntity(
         variable="test_file",
@@ -412,7 +413,7 @@ def test_validate_inputs_required_file_with_empty_string_fails():
     )
 
     with pytest.raises(ValueError, match="test_file in input form must be a file") as exc_info:
-        base_app_generator._validate_inputs(
+        input_adapter._validate_inputs(
             variable_entity=var_file,
             value="",
         )
@@ -420,9 +421,10 @@ def test_validate_inputs_required_file_with_empty_string_fails():
     assert "must be a file" in str(exc_info.value)
 
 
-def test_validate_inputs_optional_file_with_empty_string_ignores_default():
+def test_validate_inputs_optional_file_with_empty_string_ignores_default(
+    input_adapter: BaseAppGenerator | AppInputAdapter,
+):
     """Test that optional FILE variable with empty string returns None, not the default"""
-    base_app_generator = BaseAppGenerator()
 
     var_file = VariableEntity(
         variable="test_file",
@@ -433,7 +435,7 @@ def test_validate_inputs_optional_file_with_empty_string_ignores_default():
     )
 
     # When value is empty string (from frontend), should return None, not default
-    result = base_app_generator._validate_inputs(
+    result = input_adapter._validate_inputs(
         variable_entity=var_file,
         value="",
     )
@@ -494,8 +496,9 @@ class TestBaseAppGeneratorExtras:
         assert "Possible app worker thread leak" in caplog.text
         assert "leaked-app-worker" in caplog.text
 
-    def test_prepare_user_inputs_converts_files_and_lists(self, monkeypatch: pytest.MonkeyPatch):
-        base_app_generator = BaseAppGenerator()
+    def test_prepare_user_inputs_converts_files_and_lists(
+        self, monkeypatch: pytest.MonkeyPatch, input_adapter: BaseAppGenerator | AppInputAdapter
+    ):
 
         variables = [
             VariableEntity(
@@ -539,7 +542,7 @@ class TestBaseAppGeneratorExtras:
             "json": {"key": "value"},
         }
 
-        prepared = base_app_generator._prepare_user_inputs(
+        prepared = input_adapter._prepare_user_inputs(
             user_inputs=user_inputs,
             variables=variables,
             tenant_id="tenant-id",
@@ -549,8 +552,7 @@ class TestBaseAppGeneratorExtras:
         assert prepared["file_list"] == ["file-1", "file-2"]
         assert prepared["json"] == {"key": "value"}
 
-    def test_prepare_user_inputs_rejects_invalid_dict_inputs(self):
-        base_app_generator = BaseAppGenerator()
+    def test_prepare_user_inputs_rejects_invalid_dict_inputs(self, input_adapter: BaseAppGenerator | AppInputAdapter):
         variables = [
             VariableEntity(
                 variable="text",
@@ -561,14 +563,13 @@ class TestBaseAppGeneratorExtras:
         ]
 
         with pytest.raises(ValueError, match="must be a string"):
-            base_app_generator._prepare_user_inputs(
+            input_adapter._prepare_user_inputs(
                 user_inputs={"text": {"unexpected": "dict"}},
                 variables=variables,
                 tenant_id="tenant-id",
             )
 
-    def test_prepare_user_inputs_rejects_invalid_list_inputs(self):
-        base_app_generator = BaseAppGenerator()
+    def test_prepare_user_inputs_rejects_invalid_list_inputs(self, input_adapter: BaseAppGenerator | AppInputAdapter):
         variables = [
             VariableEntity(
                 variable="text",
@@ -579,7 +580,7 @@ class TestBaseAppGeneratorExtras:
         ]
 
         with pytest.raises(ValueError, match="must be a string"):
-            base_app_generator._prepare_user_inputs(
+            input_adapter._prepare_user_inputs(
                 user_inputs={"text": [{"unexpected": "dict"}]},
                 variables=variables,
                 tenant_id="tenant-id",
@@ -710,6 +711,19 @@ def test_omitted_file_uses_author_default(
     assert get_current_file_access_scope() is None
 
 
+def test_app_input_adapter_uses_author_file_default(default_upload_file: UploadFile):
+    variable = _file_input_variable(default_upload_file)
+    with _file_access_scope():
+        result = AppInputAdapter()._prepare_user_inputs(
+            user_inputs={},
+            variables=[variable],
+            tenant_id=DEFAULT_FILE_TENANT_ID,
+            strict_type_validation=True,
+        )["file"]
+    assert isinstance(result, File)
+    assert resolve_file_record_id(result.reference) == default_upload_file.id
+
+
 @pytest.mark.parametrize("multiple", [False, True])
 def test_webapp_can_submit_configured_default_explicitly(default_upload_file: UploadFile, multiple: bool):
     value = {"type": "image", "transfer_method": "local_file", "upload_file_id": default_upload_file.id}
@@ -811,3 +825,71 @@ def test_api_shaped_and_remote_upload_defaults(default_upload_file: UploadFile, 
         result = _prepare_file_inputs(variable, {})
     assert resolve_file_record_id(result.reference) == default_upload_file.id
     assert result.transfer_method == "remote_url"
+
+
+@pytest.mark.parametrize(
+    ("kind", "value", "expected"),
+    [
+        (VariableEntityType.TEXT_INPUT, "hello\x00world", "helloworld"),
+        (VariableEntityType.NUMBER, "   ", None),
+        (VariableEntityType.CHECKBOX, " ON ", True),
+        (VariableEntityType.CHECKBOX, "no", False),
+        (VariableEntityType.CHECKBOX, 1, True),
+        (VariableEntityType.CHECKBOX, 0, False),
+    ],
+)
+def test_prepare_form_values(
+    input_adapter: BaseAppGenerator | AppInputAdapter, kind: VariableEntityType, value: object, expected: object
+):
+    field = VariableEntity(type=kind, variable="field", label="Field", required=True)
+    assert input_adapter._prepare_user_inputs(
+        user_inputs={"field": value}, variables=[field], tenant_id="workspace"
+    ) == {"field": expected}
+
+
+@pytest.mark.parametrize(
+    ("kind", "value", "error", "message"),
+    [
+        (VariableEntityType.NUMBER, "maybe", ValueError, "valid number"),
+        (VariableEntityType.NUMBER, [], TypeError, "expected value type"),
+        (VariableEntityType.SELECT, "other", ValueError, "must be one of"),
+        (VariableEntityType.PARAGRAPH, "long", ValueError, "characters"),
+        (VariableEntityType.FILE_LIST, [1], ValueError, "list of files"),
+        (VariableEntityType.FILE_LIST, [{}, {}], ValueError, "files"),
+        (VariableEntityType.JSON_OBJECT, "value", ValueError, "dict"),
+    ],
+)
+def test_reject_invalid_form_values(
+    input_adapter: BaseAppGenerator | AppInputAdapter,
+    kind: VariableEntityType,
+    value: object,
+    error: type[Exception],
+    message: str,
+):
+    field = VariableEntity(type=kind, variable="field", label="Field", required=True, options=["valid"], max_length=1)
+    with pytest.raises(error, match=message):
+        input_adapter._prepare_user_inputs(user_inputs={"field": value}, variables=[field], tenant_id="workspace")
+
+
+@pytest.mark.parametrize("user_from", [UserFrom.ACCOUNT, UserFrom.END_USER])
+def test_bind_file_access_scope_restores_caller(input_adapter: BaseAppGenerator | AppInputAdapter, user_from: UserFrom):
+    user = make_account() if user_from == UserFrom.ACCOUNT else make_end_user()
+    previous = get_current_file_access_scope()
+    with input_adapter._bind_file_access_scope(tenant_id="workspace", user=user, invoke_from=InvokeFrom.SERVICE_API):
+        assert get_current_file_access_scope() == FileAccessScope(
+            tenant_id="workspace", user_id=user.id, user_from=user_from, invoke_from=InvokeFrom.SERVICE_API
+        )
+    assert get_current_file_access_scope() == previous
+    with input_adapter._bind_file_access_scope(
+        tenant_id="workspace", user=make_account(account_id=""), invoke_from=InvokeFrom.SERVICE_API
+    ):
+        assert get_current_file_access_scope() == previous
+
+
+def test_input_adapter_requires_draft_saver_only_in_debugger():
+    adapter = AppInputAdapter()
+    user = make_account()
+    with pytest.raises(ValueError, match="Draft variable saver is required"):
+        adapter._get_draft_var_saver_factory(InvokeFrom.DEBUGGER, user, tenant_id="workspace")
+    factory = adapter._get_draft_var_saver_factory(InvokeFrom.SERVICE_API, user, tenant_id="workspace")
+    assert isinstance(factory("app", "node", BuiltinNodeTypes.START, "execution"), NoopDraftVariableSaver)
