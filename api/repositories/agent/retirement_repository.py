@@ -18,9 +18,9 @@ from models.agent import (
 )
 from models.model import App, AppMode
 from models.workflow import Workflow
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.agent.home_snapshot_repository import AgentHomeSnapshotRepository
 from repositories.agent.runtime_repository import WorkflowAgentExecutionRepository
-from repositories.agent_workspace_repository import AgentWorkspaceRepository
 
 
 @dataclass(frozen=True)
