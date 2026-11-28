@@ -529,9 +529,26 @@ class AppGenerationRepository:
             session.flush()
             return thought.id
 
+    def agent_thoughts(self, identity: MessageIdentity) -> list[MessageAgentThought]:
+        with self._sessions() as session:
+            self._message(session, identity)
+            return list(
+                session.scalars(
+                    select(MessageAgentThought)
+                    .where(MessageAgentThought.message_id == identity.message_id)
+                    .order_by(MessageAgentThought.position, MessageAgentThought.id)
+                )
+            )
+
     def update_agent_thought(
-        self, identity: MessageIdentity, thought_id: str, *, values: Mapping[str, Any], deltas: Mapping[str, str]
-    ) -> None:
+        self,
+        identity: MessageIdentity,
+        thought_id: str,
+        *,
+        values: Mapping[str, Any],
+        deltas: Mapping[str, str],
+        metadata: Mapping[str, Any] | None = None,
+    ) -> bool:
         with self._sessions.begin() as session:
             self._message(session, identity)
             thought = session.scalar(
@@ -540,7 +557,7 @@ class AppGenerationRepository:
                 .with_for_update()
             )
             if thought is None:
-                return
+                return False
             for key, value in values.items():
                 setattr(thought, key, value)
             for key, delta in deltas.items():
@@ -552,6 +569,13 @@ class AppGenerationRepository:
                     thought.answer = f"{thought.answer or ''}{delta}"
                 else:
                     raise ValueError(f"unsupported agent thought delta field: {key}")
+
+            if metadata:
+                existing = thought.tool_meta
+                merged = {**(existing if isinstance(existing, dict) else {}), **metadata}
+                if merged != existing:
+                    thought.tool_meta_str = json.dumps(merged, ensure_ascii=False)
+            return session.is_modified(thought)
 
     def delete_agent_thought(self, identity: MessageIdentity, thought_id: str) -> None:
         with self._sessions.begin() as session:
