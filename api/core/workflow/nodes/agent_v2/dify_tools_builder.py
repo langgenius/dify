@@ -32,7 +32,7 @@ from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulDifyToolConfig, AgentSoulToolsConfig
 from models.provider_ids import ToolProviderID
 from models.tools import WorkflowToolProvider
-from services.tools.mcp_tools_manage_service import MCPToolManageService
+from services.tools.legacy_mcp_tools_manage_service import MCPToolManageService
 
 _CORE_TOOL_PROVIDER_TYPES: Final[dict[ToolProviderType, DifyCoreToolProviderType]] = {
     ToolProviderType.BUILT_IN: "builtin",
