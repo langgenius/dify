@@ -8,6 +8,7 @@ from graphon.variables.types import SegmentType
 from models import UploadFile
 from models.workflow import WorkflowDraftVariable, WorkflowDraftVariableFile
 from repositories.workflow.draft_variable_repository import WorkflowDraftVariableRepository
+from services.workflow.draft_variable_contracts import DraftVariableFileWriteCommand
 from services.workflow.variable_contracts import DraftVariableChangedError
 from tests.helpers.unit.model_factories import make_upload_file
 
@@ -67,7 +68,8 @@ def test_upload_becomes_eligible_for_cleanup_only_after_its_last_reference_is_de
     upload_id, file_id = str(uuid4()), str(uuid4())
     with sqlite_session_factory.begin() as session:
         session.add(make_upload_file(file_id=upload_id, tenant_id="tenant"))
-    file = WorkflowDraftVariableFile(
+    file = DraftVariableFileWriteCommand(
+        id=file_id,
         tenant_id="tenant",
         app_id="app",
         user_id="editor",
@@ -76,7 +78,6 @@ def test_upload_becomes_eligible_for_cleanup_only_after_its_last_reference_is_de
         length=None,
         value_type=SegmentType.STRING,
     )
-    file.id = file_id
     repo.retain_files_for_cleanup([file])
     repo.retain_files_for_cleanup([file])
     assert repo.pending_file_cleanup(1, after=None) == [upload_id]

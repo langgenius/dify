@@ -12,9 +12,10 @@ from core.app.file_access import DatabaseFileAccessController
 from extensions.application_services.workflow_variables import build_workflow_variable_service
 from extensions.ext_storage import storage
 from graphon.nodes import BuiltinNodeTypes
-from graphon.variables import SegmentType, StringVariable
+from graphon.nodes.variable_assigner.common.helpers import UpdatedVariable, set_updated_variables
+from graphon.variables import IntegerSegment, SegmentType, StringSegment, StringVariable
 from machinery.context import RequestContext
-from models import UploadFile
+from models import Conversation, UploadFile
 from models.account import TenantAccountJoin, TenantAccountRole
 from models.workflow import WorkflowDraftVariable, WorkflowDraftVariableFile
 from repositories.factory import DifyAPIRepositoryFactory
@@ -343,3 +344,65 @@ def test_offloaded_variables_use_injected_storage_outside_transactions(
     assert {variable.name: variable.value for variable in loaded} == outputs
     assert sorted(downloads) == sorted(contents)
     assert all(not session.in_transaction() for session in opened)
+
+
+@pytest.mark.parametrize("source", ["missing", "wrong-type", "stale", "existing"])
+def test_debug_conversation_reuses_only_a_valid_saved_id(
+    sqlite_session_factory: sessionmaker[Session], source: str
+) -> None:
+    workflow, app, actor = make_workflow(), make_app(), make_account()
+    variables = build_workflow_variable_service(database_client=sqlite_session_factory)
+    initial = variables.get_or_create_conversation(actor.id, app, workflow)
+    if source != "missing":
+        value = (
+            IntegerSegment(value=7)
+            if source == "wrong-type"
+            else StringSegment(value=initial if source == "existing" else "missing-conversation")
+        )
+        with sqlite_session_factory.begin() as session:
+            session.add(
+                WorkflowDraftVariable.new_sys_variable(
+                    app_id=workflow.app_id,
+                    user_id=actor.id,
+                    name="conversation_id",
+                    value=value,
+                    node_execution_id="execution",
+                )
+            )
+
+    current = variables.get_or_create_conversation(actor.id, app, workflow)
+    assert (current == initial) == (source == "existing")
+    with sqlite_session_factory() as session:
+        saved = session.get(Conversation, current)
+        assert saved is not None
+        assert (saved.app_id, saved.from_account_id, saved.invoke_from) == (
+            workflow.app_id,
+            actor.id,
+            InvokeFrom.DEBUGGER,
+        )
+
+
+def test_nested_assigner_persists_conversation_changes_and_skips_iteration_locals(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    actor, workflow = make_account(), make_workflow()
+    variables = build_workflow_variable_service(database_client=sqlite_session_factory)
+    factory = variables.saver_factory(workflow.tenant_id, actor)
+    nested = factory(workflow.app_id, "llm", BuiltinNodeTypes.LLM, "execution", "loop")
+    nested.save(None, {"text": "local only"})
+    assigner = factory(workflow.app_id, "assign", BuiltinNodeTypes.VARIABLE_ASSIGNER, "execution", "loop")
+    updates = [
+        UpdatedVariable(
+            name="count", selector=["conversation", "count"], value_type=SegmentType.INTEGER, new_value=1.5
+        ),
+        UpdatedVariable(name="index", selector=["loop", "index"], value_type=SegmentType.INTEGER, new_value=2),
+    ]
+    assigner.save(set_updated_variables({}, updates), None)
+    with sqlite_session_factory() as session:
+        rows = session.scalars(select(WorkflowDraftVariable)).all()
+        assert len(rows) == 2
+        value = next(v for v in rows if v.node_id == "conversation")
+        assert (value.name, value.get_value(session=session).value) == ("count", 1.5)
+        marker = next(v for v in rows if v.node_id == "assign")
+        assert not marker.visible
+        assert not marker.editable
