@@ -266,7 +266,24 @@ def test_draft_sync_resolves_roster_agents(sqlite_session: Session) -> None:
         assert bindings[node_id].created_by == "account-1"
 
 
-def test_restore_replaces_bindings_and_returns_only_replaced_inline_agent(sqlite_session: Session) -> None:
+def _restore_bindings(session: Session, *, legacy: bool, published_version: str) -> set[str]:
+    source = _workflow(workflow_id="published-workflow", version=published_version)
+    draft = _workflow(workflow_id="draft-workflow")
+    if legacy:
+        return LegacyWorkflowAgentPublishService.restore_agent_node_bindings_to_draft(
+            session=session, source_workflow=source, draft_workflow=draft, account_id="account-2"
+        )
+    return build_workflow_agent_service(session).restore_agent_node_bindings_to_draft(
+        source_workflow=workflow_binding_scope(source),
+        draft_workflow=workflow_binding_scope(draft),
+        account_id="account-2",
+    )
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["repository", "legacy"])
+def test_restore_replaces_bindings_and_returns_only_replaced_inline_agent(
+    sqlite_session: Session, legacy: bool
+) -> None:
     existing_inline = WorkflowAgentNodeBinding(
         id="existing-inline",
         tenant_id="tenant-1",
@@ -318,13 +335,7 @@ def test_restore_replaces_bindings_and_returns_only_replaced_inline_agent(sqlite
     )
     sqlite_session.add_all([existing_inline, existing_roster, source, roster_agent])
     sqlite_session.commit()
-    retirement_candidates = build_workflow_agent_service(sqlite_session).restore_agent_node_bindings_to_draft(
-        source_workflow=workflow_binding_scope(
-            _workflow(workflow_id="published-workflow", version="2026-07-13 00:00:00")
-        ),
-        draft_workflow=workflow_binding_scope(_workflow(workflow_id="draft-workflow")),
-        account_id="account-2",
-    )
+    retirement_candidates = _restore_bindings(sqlite_session, legacy=legacy, published_version="2026-07-13 00:00:00")
 
     assert sqlite_session.get(WorkflowAgentNodeBinding, existing_inline.id) is None
     assert sqlite_session.get(WorkflowAgentNodeBinding, existing_roster.id) is None
@@ -633,9 +644,8 @@ def test_clone_inline_graph_binding_for_node_rejects_missing_source(
         )
 
 
-def test_restore_clones_inline_binding_owned_by_published_workflow(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+@pytest.mark.parametrize("legacy", [False, True], ids=["repository", "legacy"])
+def test_restore_clones_inline_binding_owned_by_published_workflow(sqlite_session: Session, legacy: bool) -> None:
     source_agent = _inline_agent(agent_id="published-agent", workflow_id="published-workflow", node_id="agent-node")
     source_snapshot = _snapshot(snapshot_id="published-snapshot", agent_id=source_agent.id)
     source = WorkflowAgentNodeBinding(
@@ -653,18 +663,8 @@ def test_restore_clones_inline_binding_owned_by_published_workflow(
     )
     sqlite_session.add_all([source_agent, source_snapshot, source])
     sqlite_session.commit()
-    target_agent = _inline_agent(agent_id="draft-agent", workflow_id="draft-workflow", node_id="agent-node")
-    target_snapshot = _snapshot(snapshot_id="draft-snapshot", agent_id=target_agent.id)
-    clone = Mock(return_value=(target_agent, target_snapshot))
-    monkeypatch.setattr(WorkflowAgentCreationRepository, "create_workflow_agent", clone)
+    _restore_bindings(sqlite_session, legacy=legacy, published_version="published")
 
-    build_workflow_agent_service(sqlite_session).restore_agent_node_bindings_to_draft(
-        source_workflow=workflow_binding_scope(_workflow(workflow_id="published-workflow", version="published")),
-        draft_workflow=workflow_binding_scope(_workflow(workflow_id="draft-workflow")),
-        account_id="account-2",
-    )
-
-    clone.assert_called_once()
     restored = sqlite_session.scalar(
         select(WorkflowAgentNodeBinding).where(
             WorkflowAgentNodeBinding.workflow_id == "draft-workflow",
@@ -672,8 +672,17 @@ def test_restore_clones_inline_binding_owned_by_published_workflow(
         )
     )
     assert restored is not None
-    assert restored.agent_id == "draft-agent"
-    assert restored.current_snapshot_id == "draft-snapshot"
+    assert restored.agent_id
+    assert restored.agent_id != source_agent.id
+    assert restored.current_snapshot_id
+    assert restored.current_snapshot_id != source_snapshot.id
+    target = sqlite_session.get(Agent, restored.agent_id)
+    assert target is not None
+    assert target.workflow_id == "draft-workflow"
+    assert target.workflow_node_id == "agent-node"
+    target_snapshot = sqlite_session.get(AgentConfigSnapshot, restored.current_snapshot_id)
+    assert target_snapshot is not None
+    assert target_snapshot.config_snapshot_dict == source_snapshot.config_snapshot_dict
 
 
 def test_output_routes_round_trip_through_sync_projection_and_publication(sqlite_session: Session) -> None:

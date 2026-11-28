@@ -836,3 +836,125 @@ def test_publishing_routes_rejects_node_level_default_values(validator: Validati
     graph = _graph([{"source": "start", "target": "agent-node"}], agent_data={"error_strategy": "default-value"})
     with pytest.raises(validator.error, match="default-value"):
         validator.publish(session=sqlite_session, workflow=_workflow(graph))
+
+
+@pytest.mark.parametrize(
+    ("tool_data", "error"),
+    [
+        ({}, None),
+        ({"agenticMode": False}, None),
+        ({"agentic": {"enabled": False}}, None),
+        ({"agentic_mode": "bad"}, "invalid agentic mode"),
+        ({"agentic_mode": {"enabled": True}}, "incomplete agentic mode"),
+        ({"agentic_mode": {"enabled": True}, "tool_configurations": {"version": 1}}, None),
+        ({"agentic_mode": {"permission": {"state": "forbidden"}}}, "unauthorized"),
+        ({"agentic_mode": {"permission": {"status": "granted"}, "parameters": {"query": "q"}}}, None),
+    ],
+)
+def test_tool_publication_validates_agentic_fallback_and_permission(
+    validator: Validation, unbound_session: Session, tool_data: dict[str, object], error: str | None
+) -> None:
+    workflow = _workflow(_tool_graph(tool_data))
+    if error:
+        with pytest.raises(validator.error, match=error):
+            validator.publish(session=unbound_session, workflow=workflow)
+    else:
+        validator.publish(session=unbound_session, workflow=workflow)
+
+
+@pytest.mark.parametrize(
+    ("file_ref", "error"),
+    [
+        ({"remote_url": "https://example.org/report.pdf"}, None),
+        ({"upload_file_id": "file-1", "tenant_id": "another-tenant"}, "out-of-scope"),
+        ({"name": "report"}, "invalid"),
+    ],
+)
+def test_publishing_benchmark_files_resolves_local_and_remote_references(
+    validator: Validation, sqlite_session: Session, file_ref: dict[str, str], error: str | None
+) -> None:
+    job = WorkflowNodeJobConfig.model_validate(
+        {
+            "declared_outputs": [
+                {
+                    "name": "report",
+                    "type": "file",
+                    "check": {"enabled": True, "prompt": "Check report", "benchmark_file_ref": file_ref},
+                }
+            ],
+        }
+    )
+    _persist_validation_scope(sqlite_session, node_job=job)
+    workflow = _workflow(_graph([]))
+    if error:
+        with pytest.raises(validator.error, match=error):
+            validator.publish(session=sqlite_session, workflow=workflow)
+    else:
+        validator.publish(session=sqlite_session, workflow=workflow)
+
+
+@pytest.mark.parametrize(("channel", "valid"), [("slack", True), ("carrier-pigeon", False)])
+def test_published_human_contact_channels(
+    validator: Validation, sqlite_session: Session, channel: str, valid: bool
+) -> None:
+    job = WorkflowNodeJobConfig.model_validate({"human_contacts": [{"id": "reviewer", "channel": channel}]})
+    _persist_validation_scope(sqlite_session, node_job=job)
+    workflow = _workflow(_graph([]))
+    if valid:
+        validator.publish(session=sqlite_session, workflow=workflow)
+    else:
+        with pytest.raises(validator.error, match="channel"):
+            validator.publish(session=sqlite_session, workflow=workflow)
+
+
+@pytest.mark.parametrize(
+    ("agent_id", "snapshot_id", "error"),
+    [
+        (None, "snapshot-1", "missing agent binding"),
+        ("agent-1", None, "missing config snapshot binding"),
+        ("agent-1", "missing", "missing config snapshot"),
+    ],
+)
+def test_publishing_incomplete_inline_bindings_reports_the_missing_dependency(
+    validator: Validation, sqlite_session: Session, agent_id: str | None, snapshot_id: str | None, error: str
+) -> None:
+    job = WorkflowNodeJobConfig()
+    binding = _binding(job)
+    binding.agent_id = agent_id
+    binding.current_snapshot_id = snapshot_id
+    _persist_validation_scope(sqlite_session, node_job=job, binding=binding)
+    with pytest.raises(validator.error, match=error):
+        validator.publish(session=sqlite_session, workflow=_workflow(_graph([])))
+
+
+@pytest.mark.parametrize(
+    ("settings", "error"),
+    [
+        ({"tools": {"cli_tools": [{"enabled": False, "permission_status": "denied"}]}}, None),
+        ({"tools": {"cli_tools": [{"name": "shell", "permission": {"state": "denied"}}]}}, "unauthorized"),
+        ({"tools": {"cli_tools": [{"command": "run", "risk_level": "dangerous"}]}}, "dangerous"),
+        ({"tools": {"cli_tools": [{"command": "run", "risk_level": "dangerous", "approved": True}]}}, None),
+        ({"env": {"variables": [{"name": "TOKEN"}, {"name": "TOKEN"}]}}, "duplicate env/secret name"),
+        (
+            {
+                "env": {
+                    "variables": [{"name": "TOKEN"}],
+                    "secret_refs": [{"name": "CRED", "permission": {"state": "granted"}}],
+                }
+            },
+            None,
+        ),
+    ],
+)
+def test_soul_publication_honors_cli_permission_and_env_names(
+    validator: Validation, sqlite_session: Session, settings: dict[str, object], error: str | None
+) -> None:
+    snapshot = _snapshot()
+    snapshot.config_snapshot = AgentSoulConfig.model_validate({**snapshot.config_snapshot_dict, **settings})
+    _persist_validation_scope(sqlite_session, node_job=WorkflowNodeJobConfig(), snapshot=snapshot)
+    workflow = _workflow(_graph([]))
+    if error:
+        with pytest.raises(validator.error, match=error):
+            validator.publish(session=sqlite_session, workflow=workflow)
+    else:
+        validator.publish(session=sqlite_session, workflow=workflow)
