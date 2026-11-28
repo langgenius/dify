@@ -16,7 +16,7 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from repositories.agent.config_repository import AgentConfigRepository
-from services.agent.errors import AgentNotFoundError
+from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 
 TENANT_ID = "tenant"
 ACCOUNT_ID = "account"
@@ -259,5 +259,85 @@ def test_get_or_create_draft_requires_parent_in_tenant(
                 agent=agent,
                 draft_type=AgentConfigDraftType.DRAFT,
                 account_id=None,
+                created_by=ACCOUNT_ID,
+            )
+
+
+def test_draft_lookup_is_partitioned_by_editor_and_snapshot_by_tenant(sessions: sessionmaker[Session]) -> None:
+    with sessions.begin() as session:
+        agent = AgentConfigRepository.get_agent(session=session, tenant_id=TENANT_ID, agent_id=AGENT_ID)
+        assert agent is not None
+        shared = AgentConfigRepository.normal_draft(
+            session=session, tenant_id=TENANT_ID, agent=agent, created_by=ACCOUNT_ID
+        )
+        first = AgentConfigRepository.get_or_create_draft(
+            session=session,
+            tenant_id=TENANT_ID,
+            agent=agent,
+            draft_type=AgentConfigDraftType.DEBUG_BUILD,
+            account_id=ACCOUNT_ID,
+            created_by=ACCOUNT_ID,
+        )
+        other = AgentConfigRepository.get_or_create_draft(
+            session=session,
+            tenant_id=TENANT_ID,
+            agent=agent,
+            draft_type=AgentConfigDraftType.DEBUG_BUILD,
+            account_id="other",
+            created_by="other",
+        )
+        assert len({shared.id, first.id, other.id}) == 3
+        assert (
+            AgentConfigRepository.get_draft(
+                session=session,
+                tenant_id=TENANT_ID,
+                agent_id=AGENT_ID,
+                draft_type=AgentConfigDraftType.DEBUG_BUILD,
+                account_id="other",
+                draft_id=first.id,
+            )
+            is None
+        )
+        assert (
+            AgentConfigRepository.require_snapshot(
+                session=session, tenant_id=TENANT_ID, agent_id=AGENT_ID, version_id=OLD_SNAPSHOT_ID
+            ).id
+            == OLD_SNAPSHOT_ID
+        )
+        for tenant_id, agent_id, snapshot_id in [
+            ("foreign", AGENT_ID, OLD_SNAPSHOT_ID),
+            (TENANT_ID, None, OLD_SNAPSHOT_ID),
+            (TENANT_ID, AGENT_ID, None),
+        ]:
+            assert (
+                AgentConfigRepository.get_snapshot(
+                    session=session, tenant_id=tenant_id, agent_id=agent_id, version_id=snapshot_id
+                )
+                is None
+            )
+            with pytest.raises(AgentVersionNotFoundError):
+                AgentConfigRepository.require_snapshot(
+                    session=session, tenant_id=tenant_id, agent_id=agent_id, version_id=snapshot_id
+                )
+
+
+@pytest.mark.parametrize("draft_type", [AgentConfigDraftType.DRAFT, AgentConfigDraftType.DEBUG_BUILD])
+def test_draft_rebase_and_creation_reject_a_missing_active_snapshot(
+    sessions: sessionmaker[Session], draft_type: AgentConfigDraftType
+) -> None:
+    with sessions.begin() as session:
+        agent = session.get(Agent, AGENT_ID)
+        assert agent is not None
+        agent.active_config_snapshot_id = "missing"
+    with sessions.begin() as session:
+        agent = session.get(Agent, AGENT_ID)
+        assert agent is not None
+        with pytest.raises(AgentVersionNotFoundError):
+            AgentConfigRepository.get_or_create_draft(
+                session=session,
+                tenant_id=TENANT_ID,
+                agent=agent,
+                draft_type=draft_type,
+                account_id=None if draft_type == AgentConfigDraftType.DRAFT else ACCOUNT_ID,
                 created_by=ACCOUNT_ID,
             )
