@@ -87,6 +87,7 @@ from services.entities.dsl_entities import (
 )
 from services.entities.feature_entities import FeatureModel, LimitationModel
 from services.errors.base import NoPermissionError
+from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
 from services.model_provider.service import ModelProviderService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
@@ -604,7 +605,7 @@ def test_lifecycle_agent_creation_seeds_workspace_default_model(
 
     context = RequestContext("request", None, account.id, tenant.id)
     app = AppLifecycleGateway(
-        session_factory=factory, tool_providers=tool_providers, workflow_queries=workflow_queries
+        session_factory=factory, tool_providers=tool_providers, workflow_queries=workflow_queries, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
     ).create(
         context,
         CreateAppParams(name="Agent", mode=AppMode.AGENT.value),
@@ -723,7 +724,7 @@ def test_lifecycle_runs_after_atomic_creation_and_session_close(
         creators=Creators(),
         tracing=Tracing(),
         lifecycle=LifecycleProbe(
-            tool_providers=tool_providers, session_factory=factory, workflow_queries=workflow_queries
+            tool_providers=tool_providers, session_factory=factory, workflow_queries=workflow_queries, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
         ),
     )
     event.listen(sqlite_engine, "checkout", checkout)
@@ -778,7 +779,7 @@ def test_app_deletion_failure_rolls_back_backing_agent_changes(
         )
     context = RequestContext("request", None, account.id, tenant.id)
     gateway = AppLifecycleGateway(
-        session_factory=factory, tool_providers=tool_providers, workflow_queries=workflow_queries
+        session_factory=factory, tool_providers=tool_providers, workflow_queries=workflow_queries, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
     )
     app = gateway.create(
         context,
@@ -922,7 +923,7 @@ def test_detail_tool_enrichment_releases_database_before_plugin_io(
         creators=Creators(),
         tracing=Tracing(),
         lifecycle=LifecycleGateway(
-            tool_providers=tool_providers, session_factory=factory, workflow_queries=workflow_queries
+            tool_providers=tool_providers, session_factory=factory, workflow_queries=workflow_queries, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
         ),
     )
     monkeypatch.setattr(ToolManager, "get_hardcoded_provider", hardcoded)
@@ -999,7 +1000,7 @@ def test_app_mutations_publish_only_after_commit(
         creators=Creators(),
         tracing=Tracing(),
         lifecycle=AppLifecycleGateway(
-            session_factory=factory, tool_providers=tool_providers, workflow_queries=workflow_queries
+            session_factory=factory, tool_providers=tool_providers, workflow_queries=workflow_queries, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
         ),
     )
     signals: list[str] = []
@@ -1098,7 +1099,7 @@ def test_unpublished_agent_cannot_enable_access_through_console_service(
         creators=Creators(),
         tracing=Tracing(),
         lifecycle=AppLifecycleGateway(
-            session_factory=factory, tool_providers=tool_providers, workflow_queries=workflow_queries
+            session_factory=factory, tool_providers=tool_providers, workflow_queries=workflow_queries, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
         ),
     )
     signals: list[object] = []

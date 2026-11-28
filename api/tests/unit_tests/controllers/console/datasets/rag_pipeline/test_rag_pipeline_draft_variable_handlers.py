@@ -1,17 +1,16 @@
-"""Direct-call tests for the rag-pipeline draft-variable handlers converted to `@with_session`."""
+"""Direct-call tests for the rag-pipeline draft-variable handlers through the application services."""
 
 import json
-from dataclasses import dataclass
 from inspect import unwrap
 
 import pytest
 from flask import Flask
-from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from controllers.console.datasets.rag_pipeline import rag_pipeline_draft_variable as module
+from extensions.ext_application_services import ApplicationServices
 from graphon.variables.segments import StringSegment
-from models.account import Account, AccountStatus
+from machinery.context import RequestContext
 from models.dataset import Pipeline
 from models.workflow import Workflow, WorkflowDraftVariable
 
@@ -19,14 +18,7 @@ _PIPELINE_ID = "pipeline-1"
 _USER_ID = "user-1"
 
 
-def _make_account() -> Account:
-    account = Account(
-        name="tester",
-        email="tester@example.com",
-        status=AccountStatus.ACTIVE,
-    )
-    account.id = _USER_ID  # type: ignore[assignment]
-    return account
+_CONTEXT = RequestContext("request", None, _USER_ID, "tenant-1")
 
 
 def _make_pipeline() -> Pipeline:
@@ -68,17 +60,16 @@ def _make_node_variable(variable_id: str, *, node_id: str = "extract-1") -> Work
     return variable
 
 
-@dataclass
-class _Database:
-    engine: Engine
-
-
-@pytest.fixture
-def app(sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Flask:
-    app = Flask("test_rag_pipeline_draft_variable_handlers")
-    monkeypatch.setattr("services.rag_pipeline.rag_pipeline.db", _Database(sqlite_engine))
-    app.config["TESTING"] = True
-    return app
+@pytest.fixture(autouse=True)
+def _admit_variable_owner(
+    app: Flask,
+    sqlite_session: Session,
+    account_application_services: ApplicationServices,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sqlite_session.add(_make_pipeline())
+    sqlite_session.commit()
+    monkeypatch.setitem(app.extensions, "application_services", account_application_services)
 
 
 def test_node_variable_collection_get_returns_decoded_values(app: Flask, sqlite_session: Session) -> None:
@@ -89,7 +80,7 @@ def test_node_variable_collection_get_returns_decoded_values(app: Flask, sqlite_
     handler = unwrap(api.get)
 
     with app.test_request_context("/"):
-        result = handler(api, sqlite_session, _make_account(), pipeline=_make_pipeline(), node_id="extract-1")
+        result = handler(api, _CONTEXT, pipeline_id=_PIPELINE_ID, node_id="extract-1")
 
     assert [item["id"] for item in result["items"]] == ["var-1"]
     assert result["items"][0]["value"] == "value-var-1"
@@ -103,7 +94,7 @@ def test_variable_get_returns_decoded_value(app: Flask, sqlite_session: Session)
     handler = unwrap(api.get)
 
     with app.test_request_context("/"):
-        result = handler(api, sqlite_session, _make_account(), pipeline=_make_pipeline(), variable_id="var-1")
+        result = handler(api, _CONTEXT, pipeline_id=_PIPELINE_ID, variable_id="var-1")
 
     assert result["id"] == "var-1"
     assert result["value"] == "value-var-1"
@@ -119,10 +110,9 @@ def test_variable_patch_without_changes_returns_variable(app: Flask, sqlite_sess
     with app.test_request_context("/", method="PATCH", json={}):
         result = handler(
             api,
-            sqlite_session,
             module.WorkflowDraftVariablePatchPayload(),
-            _make_account(),
-            pipeline=_make_pipeline(),
+            _CONTEXT,
+            pipeline_id=_PIPELINE_ID,
             variable_id="var-1",
         )
 
@@ -140,7 +130,7 @@ def test_variable_reset_removes_variable_without_default(app: Flask, sqlite_sess
     handler = unwrap(api.put)
 
     with app.test_request_context("/", method="PUT"):
-        response = handler(api, sqlite_session, _make_account(), pipeline=_make_pipeline(), variable_id="var-1")
+        response = handler(api, _CONTEXT, pipeline_id=_PIPELINE_ID, variable_id="var-1")
 
     assert response.status_code == 204
 
@@ -160,7 +150,7 @@ def test_system_variable_collection_get_lists_system_variables(app: Flask, sqlit
     handler = unwrap(api.get)
 
     with app.test_request_context("/"):
-        result = handler(api, sqlite_session, _make_account(), pipeline=_make_pipeline())
+        result = handler(api, _CONTEXT, pipeline_id=_PIPELINE_ID)
 
     assert [item["id"] for item in result["items"]] == ["sys-1"]
     assert result["items"][0]["value"] == "sys-value"

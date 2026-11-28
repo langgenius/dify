@@ -64,6 +64,10 @@ from services.agent.package_resource_exporter import AgentPackageResourceExporte
 from services.agent.workflow_contracts import WorkflowAgentBindingStore
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.agent.workflow_validator import WorkflowAgentNodeValidator
+from services.agent.session_policy import (
+    apply_workflow_agent_session_policy_to_node_data,
+    merge_workflow_agent_session_policy,
+)
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
 from services.enterprise import rbac_service
@@ -627,9 +631,11 @@ class AppDslService:
     def _load_app_for_overwrite(self, account: Account, app_id: str) -> App | None:
         allowed = self._check_overwrite_access(account, app_id)
         assert account.current_tenant_id is not None
-        return self._overwrites.load(
+        target = self._overwrites.load(
             tenant_id=account.current_tenant_id, account_id=account.id, app_id=app_id, rbac_allowed=allowed
         )
+        # Admission locked this App in the import transaction. Mutate its mapped row in that same session.
+        return self._session.get(App, app_id) if target is not None else None
 
     def _ensure_agent_import_permission(self, account: Account, *, app: App | None) -> None:
         if not dify_config.RBAC_ENABLED:
@@ -974,11 +980,10 @@ class AppDslService:
         bindings = WorkflowAgentPublishService(repository=WorkflowAgentBindingRepository(self._session))
         # WorkflowDraftService validates after this materializer restores the portable node-job payload.
         # synchronize_draft would validate too early, against the default job created for a roster binding.
-        retirement_candidates = bindings.synchronize_bindings(
+        retirement_candidates, graph = bindings.synchronize_bindings(
             draft_workflow=workflow_binding_scope(workflow),
             account_id=account_id,
         )
-        graph = workflow.graph_dict
         agent_nodes = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(graph))
         for binding in self._workflow_agent_bindings(workflow=workflow, session=self._session):
             node_data = agent_nodes.get(binding.node_id)
@@ -986,7 +991,16 @@ class AppDslService:
                 continue
             node_job = node_data.pop(AGENT_NODE_JOB_DSL_KEY, None)
             if node_job is not None:
-                binding.node_job_config = WorkflowNodeJobConfig.model_validate(node_job)
+                imported_job = WorkflowNodeJobConfig.model_validate(node_job)
+                binding.node_job_config = merge_workflow_agent_session_policy(
+                    previous=None,
+                    node_job=imported_job,
+                    requested_enabled=imported_job.continue_agent_session,
+                )
+            apply_workflow_agent_session_policy_to_node_data(
+                node_data=node_data,
+                node_job=WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict),
+            )
         workflow.graph = json.dumps(graph)
         return retirement_candidates
 

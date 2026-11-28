@@ -40,6 +40,7 @@ from configs import dify_config
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.app.llm import model_access
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
+from core.tools.entities.common_entities import I18nObjectDict
 from core.workflow.file_reference import build_file_reference, is_canonical_file_reference
 from core.workflow.nodes.agent_v2.tool_snapshot import AgentRuntimeToolDefinition, build_runtime_tool_definitions
 from extensions.tracing import application_tracing_hooks
@@ -47,6 +48,7 @@ from graphon.file import File, FileTransferMethod, FileType, file_manager
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AgentSoulToolsConfig
 from models.provider_ids import ModelProviderID
+from services.agent.agent_config_contracts import AgentConfigVersionKind
 from services.agent.knowledge_runtime_config import build_knowledge_fs_layer_config
 from services.agent.prompt_mentions import expand_prompt_mentions
 from services.workflow.execution.adapters.agent_v2.dify_tools_builder import (
@@ -89,7 +91,7 @@ class AgentAppRuntimeBuildContext:
     files: tuple[File, ...] = ()
     image_detail_config: ImagePromptMessageContent.DETAIL | None = None
     capture_available_tools: bool = False
-    agent_config_version_kind: Literal["snapshot", "draft", "build_draft"] = "snapshot"
+    agent_config_version_kind: AgentConfigVersionKind = AgentConfigVersionKind.SNAPSHOT
     session_snapshot: SessionSnapshot | None = None
     inputs: Mapping[str, Any] = field(default_factory=dict)
 
@@ -99,11 +101,18 @@ AgentAppRuntimeToolDefinition = AgentRuntimeToolDefinition
 
 @dataclass(frozen=True, slots=True)
 class AgentAppRuntimeRequest:
+    """Backend request plus API-owned, credential-free display snapshots.
+
+    Tool labels never enter the backend request or metadata. Empty labels cover
+    native-only requests and retain compatibility with internal constructors.
+    """
+
     request: CreateRunRequest
     redacted_request: dict[str, Any]
     metadata: dict[str, Any]
     binding_id: str
     available_tools: tuple[AgentAppRuntimeToolDefinition, ...] = ()
+    tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
 
 
 class AgentAppRuntimeRequestBuilder:
@@ -119,6 +128,12 @@ class AgentAppRuntimeRequestBuilder:
         self._dify_tools_builder = dify_tools_builder
 
     def build(self, context: AgentAppRuntimeBuildContext) -> AgentAppRuntimeRequest:
+        """Prepare one admitted turn's native input and detached display labels.
+
+        Tool/provider resolution keeps its existing validation and error paths.
+        Successful results freeze labels by exposed name for the API recorder;
+        those labels never enter SDK configuration or request metadata.
+        """
         agent_soul = context.agent_soul
         if agent_soul.model is None:
             raise AgentAppRuntimeRequestBuildError(
@@ -200,7 +215,7 @@ class AgentAppRuntimeRequestBuilder:
                     conversation_id=context.conversation_id,
                     agent_id=context.agent_id,
                     agent_config_version_id=context.agent_config_snapshot_id,
-                    agent_config_version_kind=context.agent_config_version_kind,
+                    agent_config_version_kind=context.agent_config_version_kind.value,
                     # Agent Files §1.3: real Dify access context + agent run mode.
                     user_from=_execution_context_user_from(context.dify_context.user_from),
                     invoke_from=_execution_context_invoke_from(context.dify_context.invoke_from),
@@ -213,7 +228,7 @@ class AgentAppRuntimeRequestBuilder:
                 # no frontend-internal {{#…#}} marker ever reaches the model.
                 agent_soul_prompt=expand_prompt_mentions(agent_soul.prompt.system_prompt, soul_prompt_resolver).strip()
                 or None,
-                agent_config_version_kind=context.agent_config_version_kind,
+                agent_config_version_kind=context.agent_config_version_kind.value,
                 user_prompt=_build_user_prompt(context.agent_soul, context.inputs, context.user_query),
                 user_files=user_files,
                 tools=tool_layers.plugin_tools,
@@ -237,6 +252,7 @@ class AgentAppRuntimeRequestBuilder:
             redacted_request=redacted,
             metadata=metadata,
             binding_id=context.binding_id,
+            tool_labels={name: label.copy() for name, label in tool_layers.tool_labels.items()},
             available_tools=(
                 build_runtime_tool_definitions(
                     tool_layers=tool_layers,

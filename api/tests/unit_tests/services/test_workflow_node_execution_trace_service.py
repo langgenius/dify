@@ -169,6 +169,7 @@ def test_virtual_trace_validates_through_node_execution_response(sqlite_session:
 
 def test_traces_serialize_creator_after_the_assembly_session_closes(
     sqlite_session_factory: sessionmaker[Session],
+    tool_providers,
 ) -> None:
     account = Account(name="Alice", email="alice@example.com")
     account.id = "account-1"
@@ -178,7 +179,7 @@ def test_traces_serialize_creator_after_the_assembly_session_closes(
 
     with sqlite_session_factory() as session:
         traces = assemble_workflow_node_execution_traces(
-            [_execution(process_data)], _repository(process_data), session=session
+            [_execution(process_data)], _repository(process_data), session=session, tool_providers=tool_providers
         )
 
     response = WorkflowRunNodeExecutionListResponse.model_validate({"data": traces}, from_attributes=True)

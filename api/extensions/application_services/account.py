@@ -9,6 +9,7 @@ from configs import dify_config
 from constants.languages import languages
 from enums import DeploymentEdition
 from extensions.ext_redis import RedisClientWrapper
+from graphon.file import helpers as file_helpers
 from libs.datetime_utils import naive_utc_now, utc_now
 from libs.helper import RateLimiter
 from libs.oauth import GitHubOAuth, GoogleOAuth
@@ -87,7 +88,6 @@ from services.account_activation_service import (
     AccountActivationService,
     InvitationTokenStore,
 )
-from services.account_avatar_file_gateway import SQLAlchemyAccountAvatarFileGateway
 from services.account_avatar_service import AccountAvatarService
 from services.account_change_email_service import AccountChangeEmailService
 from services.account_deletion_feedback_service import AccountDeletionFeedbackService
@@ -175,6 +175,14 @@ def _build_account_oauth_service(
     )
 
 
+def build_account_avatar_service(accounts: SQLAlchemyAccountRepository) -> AccountAvatarService:
+    return AccountAvatarService(
+        avatars=accounts,
+        sign_file_url=file_helpers.get_signed_file_url,
+        console_api_url=dify_config.CONSOLE_API_URL,
+    )
+
+
 def build_account_services(
     *,
     database_client: sessionmaker[Session],
@@ -249,9 +257,7 @@ def build_account_services(
                 deployment_edition == DeploymentEdition.CLOUD and dify_config.TURNSTILE_EMAIL_CODE_VERIFY_REQUIRED
             ),
         ),
-        avatar=AccountAvatarService(
-            files=SQLAlchemyAccountAvatarFileGateway(session_factory=database_client),
-        ),
+        avatar=build_account_avatar_service(accounts),
         change_email=AccountChangeEmailService(
             accounts=accounts,
             tokens=TokenManagerChangeEmailTokenGateway(),

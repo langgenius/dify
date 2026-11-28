@@ -12,6 +12,7 @@ from typing import cast
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
+from dify_agent.protocol.tool_call_limits import AGENT_TOOL_ACTIVITY_META_KEY, AgentToolActivity, ToolCallLimitMetadata
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import MessageCompleted, TraceCorrelation, TraceEvent
 from sqlalchemy import Engine as _easy_ui_based_generate_task_pipeline_Engine
@@ -1072,13 +1073,24 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
                 )
             ]
 
+            signed_upload_file_ids: list[str] = []
+            signed_tool_files: list[tuple[str, str]] = []
+
+            def _get_signed_file_url(*, upload_file_id: str) -> str:
+                signed_upload_file_ids.append(upload_file_id)
+                return "signed-url"
+
+            def _sign_tool_file(*, tool_file_id: str, extension: str) -> str:
+                signed_tool_files.append((tool_file_id, extension))
+                return "signed-tool"
+
             monkeypatch.setattr(
                 "core.app.task_pipeline.message_file_utils.file_helpers.get_signed_file_url",
-                lambda **kwargs: "signed-url",
+                _get_signed_file_url,
             )
             monkeypatch.setattr(
                 "core.app.task_pipeline.message_file_utils.sign_tool_file",
-                lambda **kwargs: "signed-tool",
+                _sign_tool_file,
             )
 
             monkeypatch.setattr(
@@ -1087,8 +1099,36 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             response = pipeline._message_end_to_stream_response()
             files = response.files
 
-            assert files
+            assert files is not None
             assert len(files) == 3
+            files_by_id = {}
+            for file_dict in files:
+                related_id = file_dict["related_id"]
+                assert isinstance(related_id, str)
+                files_by_id[related_id] = file_dict
+            assert set(files_by_id) == {"mf-1", "mf-2", "mf-3"}
+
+            remote_file = files_by_id["mf-1"]
+            assert remote_file["transfer_method"] == FileTransferMethod.REMOTE_URL
+            assert remote_file["url"] == "http://example.com/a.png"
+            assert remote_file["filename"] == "a.png"
+            assert remote_file["remote_url"] == "http://example.com/a.png"
+
+            local_file = files_by_id["mf-2"]
+            assert local_file["transfer_method"] == FileTransferMethod.LOCAL_FILE
+            assert local_file["url"] == "signed-url"
+            assert local_file["filename"] == "local.png"
+            assert local_file["mime_type"] == "image/png"
+            assert local_file["size"] == 123
+            assert local_file["extension"] == ".png"
+            assert local_file["upload_file_id"] == "upload-1"
+
+            tool_file = files_by_id["mf-3"]
+            assert tool_file["transfer_method"] == FileTransferMethod.TOOL_FILE
+            assert tool_file["type"] == FileType.CUSTOM.value
+            assert tool_file["url"] == "signed-tool"
+            assert signed_upload_file_ids == ["upload-1"]
+            assert signed_tool_files == [("file", ".bin")]
 
         def test_process_stream_response_handles_annotation_and_error(
             self, app_records, monkeypatch: pytest.MonkeyPatch
@@ -1188,7 +1228,10 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
                 MessageCompleted(message_id="msg", conversation_id="conv")
             ]
 
-        def test_agent_thought_to_stream_response_returns_payload(self, app_records, monkeypatch: pytest.MonkeyPatch):
+        @pytest.mark.parametrize("metadata_kind", ["legacy", "quota", "invalid"])
+        def test_agent_thought_to_stream_response_returns_payload(
+            self, app_records, monkeypatch: pytest.MonkeyPatch, metadata_kind: str
+        ) -> None:
             conversation = _make_conversation(AppMode.CHAT)
             message = _make_message()
 
@@ -1202,6 +1245,29 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             )
 
             agent_thought = _agent_thought()
+            activity = AgentToolActivity(
+                id="run:call",
+                run_id="run",
+                tool_call_id="call",
+                tool_name="search",
+                status="not_executed",
+                call_limit=ToolCallLimitMetadata(
+                    tool_identity="operation",
+                    limit=3,
+                    used=3,
+                    execution_status="not_executed",
+                    reason="call_limit_reached",
+                ),
+            )
+            if metadata_kind == "quota":
+                agent_thought.tool_meta_str = json.dumps(
+                    {
+                        AGENT_TOOL_ACTIVITY_META_KEY: activity.model_dump(mode="json"),
+                        "legacy_config": {"credential": "must-not-be-exposed"},
+                    }
+                )
+            elif metadata_kind == "invalid":
+                agent_thought.tool_meta_str = json.dumps({AGENT_TOOL_ACTIVITY_META_KEY: {"status": "success"}})
 
             monkeypatch.setattr(app_records, "agent_thought", lambda identity, thought_id: agent_thought)
             response = pipeline._agent_thought_to_stream_response(QueueAgentThoughtEvent(agent_thought_id="thought"))
@@ -1209,6 +1275,11 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert response is not None
             assert response.id == "thought"
             assert response.thought == "t"
+            assert response.tool_activity == (activity if metadata_kind == "quota" else None)
+            serialized = response.model_dump(mode="json")
+            assert "must-not-be-exposed" not in json.dumps(serialized)
+            if metadata_kind != "quota":
+                assert "tool_activity" not in serialized
 
         def test_agent_thought_to_stream_response_normalizes_null_display_fields(
             self, app_records, monkeypatch: pytest.MonkeyPatch

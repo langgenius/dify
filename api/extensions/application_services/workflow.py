@@ -241,6 +241,8 @@ def build_console_workflow_service(
 ) -> ConsoleWorkflowService[WorkflowAgentBindingStore]:
     from core.app.file_access import DatabaseFileAccessController
     from core.helper.encrypter import decrypt_token
+    from extensions.application_services.account import build_account_avatar_service
+    from repositories.account.repository import SQLAlchemyAccountRepository
     from repositories.app.console_repository import ConsoleAppRepository
     from repositories.workflow.collaboration_repository import WorkflowCollaborationRepository
     from repositories.workflow.debug_reservation_repository import WorkflowDebugReservationRepository
@@ -295,7 +297,8 @@ def build_console_workflow_service(
         apps=apps,
         presence=WorkflowCollaborationRepository(redis=redis),
         access=WorkflowAccessGateway(
-            session_factory=database_client, apps=EnterpriseConsoleAppAccess(members=rbac_members)
+            avatars=build_account_avatar_service(SQLAlchemyAccountRepository(database_client)),
+            apps=EnterpriseConsoleAppAccess(members=rbac_members)
         ),
     )
 
