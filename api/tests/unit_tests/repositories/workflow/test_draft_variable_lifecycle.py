@@ -12,7 +12,9 @@ from services.workflow.variable_contracts import DraftVariableChangedError
 from tests.helpers.unit.model_factories import make_upload_file
 
 
-def node_value(*, user: str = "editor", node: str = "node", value: str = "original", file_id: str | None = None):
+def node_value(
+    *, user: str = "editor", node: str = "node", value: str = "original", file_id: str | None = None
+) -> WorkflowDraftVariable:
     variable = WorkflowDraftVariable.new_node_variable(
         app_id="app",
         user_id=user,
@@ -26,7 +28,9 @@ def node_value(*, user: str = "editor", node: str = "node", value: str = "origin
     return variable
 
 
-def test_edit_reset_and_delete_keep_the_owning_editor_and_revision(sqlite_session_factory: sessionmaker[Session]):
+def test_edit_reset_and_delete_keep_the_owning_editor_and_revision(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
     repo = WorkflowDraftVariableRepository(sessions=sqlite_session_factory)
     variable = node_value()
     other_user = node_value(user="other-editor")
@@ -62,7 +66,7 @@ def test_edit_reset_and_delete_keep_the_owning_editor_and_revision(sqlite_sessio
 
 def test_upload_becomes_eligible_for_cleanup_only_after_its_last_reference_is_deleted(
     sqlite_session_factory: sessionmaker[Session],
-):
+) -> None:
     repo = WorkflowDraftVariableRepository(sessions=sqlite_session_factory)
     upload_id, file_id = str(uuid4()), str(uuid4())
     with sqlite_session_factory.begin() as session:
