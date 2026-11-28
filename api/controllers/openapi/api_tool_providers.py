@@ -28,7 +28,7 @@ from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.errors import ApiToolProviderNotFoundError
-from services.tools.api_tools_manage_service import ApiToolManageService
+from services.tools.legacy_api_tools_manage_service import ApiToolManageService
 
 _COLLECTION: Final = "/workspaces/<string:workspace_id>/api-tool-providers"
 _ITEM: Final = f"{_COLLECTION}/<string:provider_name>"
