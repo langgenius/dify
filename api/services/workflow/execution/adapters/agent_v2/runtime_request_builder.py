@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol, assert_never
+from typing import Any, assert_never
 
 from dify_agent.agent_stub.protocol import AgentStubFileMapping
 from dify_agent.layers.config import (
@@ -13,6 +12,7 @@ from dify_agent.layers.config import (
     DifyConfigVersionConfig,
 )
 from dify_agent.layers.execution_context import (
+    DifyExecutionContextAgentMode,
     DifyExecutionContextInvokeFrom,
     DifyExecutionContextLayerConfig,
     DifyExecutionContextUserFrom,
@@ -35,9 +35,7 @@ from dify_agent.layers.shell import (
     DifyShellSecretRefConfig,
 )
 from dify_agent.layers.user_prompt import DifyUserPromptImageConfig
-from dify_agent.protocol import CreateRunRequest
 from dify_agent.protocol.knowledge_fs import KnowledgeFsError
-from dify_agent.protocol.snapshot import SessionSnapshot
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import OperationalError
 
@@ -49,25 +47,27 @@ from clients.agent_backend import (
     redact_for_agent_backend_log,
 )
 from configs import dify_config
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.llm import model_access
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
-from core.tools.entities.common_entities import I18nObjectDict
 from core.workflow.nodes.agent_v2.output_failure_orchestrator import retry_idempotency_key
+from core.workflow.nodes.agent_v2.runtime_contracts import (
+    VariablePoolReader,
+    WorkflowAgentRuntimeBuildContext,
+    WorkflowAgentRuntimeRequest,
+    WorkflowAgentRuntimeRequestBuildError,
+)
 from core.workflow.nodes.agent_v2.runtime_feature_manifest import build_runtime_feature_manifest
-from core.workflow.nodes.agent_v2.tool_snapshot import AgentRuntimeToolDefinition, build_runtime_tool_definitions
+from core.workflow.nodes.agent_v2.tool_snapshot import build_runtime_tool_definitions
 from core.workflow.system_variables import SystemVariableKey, get_system_text, get_system_value
 from extensions.tracing import application_tracing_hooks
 from graphon.file import File, FileTransferMethod, FileType, file_manager
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
-from graphon.variables.segments import Segment
 from graphon.variables.template_resolution import convert_template
 from libs.workflow_template_values import resolve_template_value
-from models.agent import Agent, AgentConfigSnapshot, WorkflowAgentNodeBinding
 from models.agent_config_entities import (
     AgentKnowledgeMetadataFilteringConfig,
     AgentKnowledgeModelConfig,
-    AgentKnowledgeQueryMode,
     AgentKnowledgeRetrievalConfig,
     AgentKnowledgeSpaceConfig,
     AgentSoulConfig,
@@ -109,59 +109,7 @@ _DANGEROUS_ACK_KEYS = (
     "risk_accepted",
     "approved",
 )
-type AgentStubFileTransferMethod = Literal["local_file", "tool_file", "datasource_file", "remote_url"]
-_AGENT_STUB_FILE_TRANSFER_METHODS: Mapping[FileTransferMethod, AgentStubFileTransferMethod] = {
-    FileTransferMethod.LOCAL_FILE: "local_file",
-    FileTransferMethod.TOOL_FILE: "tool_file",
-    FileTransferMethod.DATASOURCE_FILE: "datasource_file",
-    FileTransferMethod.REMOTE_URL: "remote_url",
-}
 _CANONICAL_DIFY_FILE_REFERENCE_PATTERN = r"^dify-file-ref:eyJyZWNvcmRfaWQiOi[A-Za-z0-9_-]+={0,2}$"
-
-
-class WorkflowAgentRuntimeRequestBuildError(ValueError):
-    """Raised when workflow state cannot be mapped to a valid Agent backend run request."""
-
-    def __init__(self, error_code: str, message: str) -> None:
-        self.error_code = error_code
-        super().__init__(message)
-
-
-class VariablePoolReader(Protocol):
-    def get(self, selector: Sequence[str], /) -> Segment | None: ...
-
-    def get_by_prefix(self, prefix: str, /) -> Mapping[str, object]: ...
-
-
-@dataclass(frozen=True, slots=True)
-class WorkflowAgentRuntimeBuildContext:
-    dify_context: DifyRunContext
-    workflow_id: str
-    workflow_run_id: str | None
-    node_id: str
-    node_execution_id: str
-    variable_pool: VariablePoolReader
-    binding: WorkflowAgentNodeBinding
-    agent: Agent
-    snapshot: AgentConfigSnapshot
-    binding_id: str
-    backend_binding_ref: str
-    # Stage 4 §7 / D-4: 0 for the first run, then incremented per retry. Drives the
-    # idempotency key so the backend treats each retry as a fresh request.
-    attempt: int = 0
-    session_snapshot: SessionSnapshot | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class WorkflowAgentRuntimeRequest:
-    request: CreateRunRequest
-    redacted_request: dict[str, Any]
-    agent_soul: AgentSoulConfig
-    node_job: WorkflowNodeJobConfig
-    metadata: dict[str, Any]
-    available_tools: tuple[AgentRuntimeToolDefinition, ...] = ()
-    # Display labels belong to the prepared API run, never the native request.
-    tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
 
 
 class WorkflowAgentRuntimeRequestBuilder:
@@ -415,7 +363,7 @@ class WorkflowAgentRuntimeRequestBuilder:
         )
 
     @staticmethod
-    def _agent_backend_agent_mode(invoke_from: InvokeFrom) -> Literal["workflow_run", "single_step"]:
+    def _agent_backend_agent_mode(invoke_from: InvokeFrom) -> DifyExecutionContextAgentMode:
         if invoke_from in {InvokeFrom.DEBUGGER, InvokeFrom.VALIDATION}:
             return "single_step"
         return "workflow_run"
@@ -591,19 +539,16 @@ class WorkflowAgentRuntimeRequestBuilder:
     def _agent_stub_download_mapping(value: Any) -> dict[str, Any] | None:
         try:
             if isinstance(value, File):
-                transfer_method = _AGENT_STUB_FILE_TRANSFER_METHODS.get(value.transfer_method)
-                if transfer_method is None:
-                    return None
                 if value.transfer_method == FileTransferMethod.REMOTE_URL:
                     url = value.remote_url
                     if not isinstance(url, str) or not url:
                         return None
-                    mapping = AgentStubFileMapping(transfer_method=transfer_method, url=url)
+                    mapping = AgentStubFileMapping(transfer_method="remote_url", url=url)
                 else:
                     reference = value.reference
                     if not isinstance(reference, str) or not reference:
                         return None
-                    mapping = AgentStubFileMapping(transfer_method=transfer_method, reference=reference)
+                    mapping = AgentStubFileMapping(transfer_method=value.transfer_method.value, reference=reference)
                 return mapping.model_dump(mode="json", exclude_none=True)
 
             if isinstance(value, Mapping):
@@ -895,14 +840,6 @@ def _execution_context_invoke_from(invoke_from: InvokeFrom) -> DifyExecutionCont
             return "trigger"
 
 
-def _knowledge_query_mode(mode: AgentKnowledgeQueryMode) -> Literal["user_query", "generated_query"]:
-    match mode:
-        case AgentKnowledgeQueryMode.USER_QUERY:
-            return "user_query"
-        case AgentKnowledgeQueryMode.GENERATED_QUERY:
-            return "generated_query"
-
-
 def build_knowledge_layer_config(
     agent_soul: AgentSoulConfig, *, variable_pool: VariablePoolReader | None = None
 ) -> DifyKnowledgeBaseLayerConfig | None:
@@ -937,7 +874,7 @@ def build_knowledge_layer_config(
                     for dataset in knowledge_set.datasets
                 ],
                 query=DifyKnowledgeQueryConfig(
-                    mode=_knowledge_query_mode(knowledge_set.query.mode),
+                    mode=knowledge_set.query.mode.value,
                     value=knowledge_set.query.value,
                 ),
                 retrieval=_knowledge_retrieval_config(knowledge_set.retrieval),

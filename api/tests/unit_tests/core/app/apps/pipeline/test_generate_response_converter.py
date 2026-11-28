@@ -1,5 +1,7 @@
 from collections.abc import Generator
 
+import pytest
+
 from core.app.apps.pipeline.generate_response_converter import WorkflowAppGenerateResponseConverter
 from core.app.entities.task_entities import (
     AppStreamResponse,
@@ -11,9 +13,20 @@ from core.app.entities.task_entities import (
     WorkflowAppStreamResponse,
 )
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
+from services.workflow.execution.adapters.pipeline.generate_response_converter import (
+    WorkflowAppGenerateResponseConverter as ServiceConverter,
+)
 
 
-def test_convert_blocking_full_and_simple_response() -> None:
+type Converter = type[WorkflowAppGenerateResponseConverter] | type[ServiceConverter]
+
+
+@pytest.fixture(params=[WorkflowAppGenerateResponseConverter, ServiceConverter], ids=["core", "service"])
+def converter(request: pytest.FixtureRequest) -> Converter:
+    return request.param
+
+
+def test_convert_blocking_full_and_simple_response(converter: Converter) -> None:
     blocking = WorkflowAppBlockingResponse(
         task_id="task",
         workflow_run_id="run",
@@ -31,8 +44,8 @@ def test_convert_blocking_full_and_simple_response() -> None:
         ),
     )
 
-    full = WorkflowAppGenerateResponseConverter.convert_blocking_full_response(blocking)
-    simple = WorkflowAppGenerateResponseConverter.convert_blocking_simple_response(blocking)
+    full = converter.convert_blocking_full_response(blocking)
+    simple = converter.convert_blocking_simple_response(blocking)
 
     assert full == simple
     assert isinstance(full, dict)
@@ -42,7 +55,7 @@ def test_convert_blocking_full_and_simple_response() -> None:
     assert full_data["status"] == WorkflowExecutionStatus.SUCCEEDED
 
 
-def test_convert_stream_full_response() -> None:
+def test_convert_stream_full_response(converter: Converter) -> None:
     def stream() -> Generator[AppStreamResponse]:
         yield WorkflowAppStreamResponse(
             stream_response=PingStreamResponse(task_id="t"),
@@ -53,7 +66,7 @@ def test_convert_stream_full_response() -> None:
             workflow_run_id="run",
         )
 
-    result = list(WorkflowAppGenerateResponseConverter.convert_stream_full_response(stream()))
+    result = list(converter.convert_stream_full_response(stream()))
 
     assert result[0] == "ping"
     assert isinstance(result[1], dict)
@@ -61,7 +74,7 @@ def test_convert_stream_full_response() -> None:
     assert result[1]["code"] == "invalid_param"
 
 
-def test_convert_stream_simple_response_node_ignore_details() -> None:
+def test_convert_stream_simple_response_node_ignore_details(converter: Converter) -> None:
     node_start = NodeStartStreamResponse(
         task_id="t",
         workflow_run_id="run",
@@ -107,7 +120,7 @@ def test_convert_stream_simple_response_node_ignore_details() -> None:
         yield WorkflowAppStreamResponse(stream_response=node_start, workflow_run_id="run")
         yield WorkflowAppStreamResponse(stream_response=node_finish, workflow_run_id="run")
 
-    result = list(WorkflowAppGenerateResponseConverter.convert_stream_simple_response(stream()))
+    result = list(converter.convert_stream_simple_response(stream()))
 
     assert isinstance(result[0], dict)
     assert result[0]["event"] == "node_started"
