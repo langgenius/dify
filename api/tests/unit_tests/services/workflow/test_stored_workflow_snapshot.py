@@ -70,7 +70,7 @@ def test_snapshot_upgrades_legacy_upload_settings_without_rewriting_storage(snap
 @pytest.mark.parametrize(
     "features", [{"file_upload": {"image": {"enabled": False}}}, {"file_upload": {"enabled": True}}, {"other": True}]
 )
-def test_snapshot_preserves_unrelated_feature_settings(snapshot: WorkflowSnapshot, features: dict) -> None:
+def test_snapshot_preserves_unrelated_feature_settings(snapshot: WorkflowSnapshot, features: dict[str, object]) -> None:
     assert replace(snapshot, features=json.dumps(features)).features_dict == features
     assert snapshot.features_dict == {}
 

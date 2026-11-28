@@ -37,6 +37,10 @@ class WorkflowAgentRuntimeBindings(Protocol):
         snapshot_id: str | None = None,
         conversation_id: str | None = None,
         workflow_run_id: str | None = None,
+        node_execution_id: str | None = None,
+        continue_agent_session: bool = True,
+        session_generation: str = "",
+        session_branch: str = "",
     ) -> WorkflowAgentBindingBundle: ...
 
 
