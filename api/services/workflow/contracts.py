@@ -6,7 +6,8 @@ import json
 from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal, Protocol
+from enum import StrEnum
+from typing import Any, Protocol
 
 from constants import DEFAULT_FILE_NUMBER_LIMITS
 from core.workflow.nodes.trigger_schedule.entities import ScheduleConfig
@@ -25,10 +26,16 @@ MAX_WORKFLOW_ONLINE_USERS_REQUEST_IDS = 1000
 type WorkflowGeneration = Mapping[str, Any] | Generator[str]
 
 
+class WorkflowOwnerKind(StrEnum):
+    APP = "app"
+    SNIPPET = "snippet"
+    PIPELINE = "pipeline"
+
+
 @dataclass(frozen=True)
 class WorkflowOwner:
     id: str
-    kind: Literal["app", "snippet", "pipeline"] = "app"
+    kind: WorkflowOwnerKind = WorkflowOwnerKind.APP
 
 
 @dataclass(frozen=True)
