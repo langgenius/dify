@@ -1,7 +1,6 @@
 """DSL overwrite reads expose immutable records and preserve their transaction owner."""
 
 import json
-from collections.abc import Callable
 
 import pytest
 from sqlalchemy import text
@@ -25,7 +24,7 @@ def _invoke(
     app_id: str = "app-1",
     rbac_allowed: bool,
 ) -> AppDslOverwriteTarget | None:
-    loader: Callable[..., AppDslOverwriteTarget | None] = getattr(repository, operation)
+    loader = {"snapshot": repository.snapshot, "load": repository.load}[operation]
     return loader(
         tenant_id=tenant_id,
         account_id=account_id,
