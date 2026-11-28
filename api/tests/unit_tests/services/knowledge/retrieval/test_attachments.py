@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import Engine, event
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.app_config.entities import DatasetEntity, DatasetRetrieveConfigEntity
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
@@ -17,9 +17,11 @@ from core.rag.retrieval import dataset_retrieval as retrieval_module
 from core.rag.retrieval.dataset_retrieval import DatasetRetrieval
 from core.workflow.nodes.knowledge_retrieval.retrieval import KnowledgeRetrievalRequest
 from extensions.storage.storage_type import StorageType
-from models.dataset import Dataset, Document, DocumentSegment, SegmentAttachmentBinding
-from models.enums import CreatorUserRole, DataSourceType, DocumentCreatedFrom, SegmentStatus
+from models.dataset import Dataset, Document, DocumentSegment, DocumentSegmentSummary, SegmentAttachmentBinding
+from models.enums import CreatorUserRole, DataSourceType, DocumentCreatedFrom, SegmentStatus, SummaryStatus
 from models.model import UploadFile
+from repositories.knowledge.retrieval_repository import KnowledgeRetrievalRepository
+from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
 from services.knowledge.retrieval.attachments import authorize_retrieved_segment
 
 
@@ -304,3 +306,95 @@ def test_workflow_retrieval_releases_owned_connections_and_preserves_caller_tran
         event.remove(engine, "checkin", track_checkin)
         for session in sessions:
             session.close()
+
+
+def test_summary_query_returns_the_original_answer_with_its_bound_image(
+    graph: tuple[Dataset, Document, DocumentSegment, dict[str, str]],
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    dataset, document, segment, file_ids = graph
+    segment.content = "What does the diagram show?"
+    segment.answer = "The water cycle."
+    sqlite_session.add(
+        DocumentSegmentSummary(
+            dataset_id=dataset.id,
+            document_id=document.id,
+            chunk_id=segment.id,
+            summary_content="Water cycle diagram",
+            status=SummaryStatus.COMPLETED,
+        )
+    )
+    sqlite_session.commit()
+    result = RagDocument(
+        page_content="Water cycle diagram",
+        provider="dify",
+        metadata={
+            "document_id": document.id,
+            "dataset_id": dataset.id,
+            "doc_id": "summary-node",
+            "is_summary": True,
+            "original_chunk_id": segment.id,
+            "score": 0.85,
+        },
+    )
+    records = KnowledgeRetrievalRepository(sqlite_session_factory)
+    with bind_file_access_scope(
+        FileAccessScope(
+            tenant_id=dataset.tenant_id, user_id="admin", user_from=UserFrom.ACCOUNT, invoke_from=InvokeFrom.DEBUGGER
+        )
+    ):
+        [context], files, [resource] = records.context_records(
+            dataset.tenant_id, [dataset.id], [result], True, True, InvokeFrom.DEBUGGER
+        )
+        [source] = records.workflow_sources(
+            KnowledgeRetrievalRequest(
+                tenant_id=dataset.tenant_id,
+                user_id="admin",
+                app_id="app-1",
+                user_from="account",
+                dataset_ids=[dataset.id],
+                query="diagram",
+                retrieval_mode="multiple",
+            ),
+            [result],
+            [dataset.id],
+        )
+        attachments = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory).attachments(
+            tenant_id=dataset.tenant_id, segment_id=segment.id
+        )
+    assert context.content == "Water cycle diagram\nquestion:What does the diagram show? answer:The water cycle."
+    assert [file.storage_key for file in files] == ["valid.png"]
+    assert [(record.id, record.name) for record in attachments] == [(file_ids["valid"], "valid.png")]
+    assert resource.summary == source.summary == "Water cycle diagram"
+    assert resource.content == source.content == "question:What does the diagram show? \nanswer:The water cycle."
+    assert resource.index_node_hash == segment.index_node_hash
+    assert source.metadata.segment_id == segment.id
+    assert source.metadata.score == 0.85
+
+
+def test_mixed_text_and_image_matches_increment_each_segment_once(
+    graph: tuple[Dataset, Document, DocumentSegment, dict[str, str]],
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    dataset, document, segment, file_ids = graph
+    records = KnowledgeRetrievalRepository(sqlite_session_factory)
+    original = segment.hit_count
+    matches = [
+        RagDocument(page_content="unindexed", provider="dify", metadata={}),
+        RagDocument(page_content="removed", provider="dify", metadata={"document_id": str(uuid4())}),
+        RagDocument(
+            page_content="matched text",
+            provider="dify",
+            metadata={"document_id": document.id, "doc_id": segment.index_node_id},
+        ),
+        RagDocument(
+            page_content="matched image",
+            provider="dify",
+            metadata={"document_id": document.id, "doc_id": file_ids["valid"], "doc_type": "image"},
+        ),
+    ]
+    records.record_hits(dataset.tenant_id, matches)
+    sqlite_session.refresh(segment)
+    assert segment.hit_count == original + 1
