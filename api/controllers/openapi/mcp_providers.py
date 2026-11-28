@@ -24,8 +24,8 @@ from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import WORKSPACE_READ_GUARDS, workspace_write_guards
 from core.db.session_factory import session_factory
 from core.entities.mcp_provider import IdentityMode, MCPConfiguration
-from services.tools.mcp_tools_manage_service import MCPToolManageService
-from services.tools.tools_transform_service import ToolTransformService
+from services.tools.legacy_mcp_tools_manage_service import MCPToolManageService
+from services.tools.legacy_tools_transform_service import ToolTransformService
 
 logger = logging.getLogger(__name__)
 
