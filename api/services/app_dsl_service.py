@@ -630,9 +630,11 @@ class AppDslService:
     def _load_app_for_overwrite(self, account: Account, app_id: str) -> App | None:
         allowed = self._check_overwrite_access(account, app_id)
         assert account.current_tenant_id is not None
-        return self._overwrites.load(
+        target = self._overwrites.load(
             tenant_id=account.current_tenant_id, account_id=account.id, app_id=app_id, rbac_allowed=allowed
         )
+        # Admission locked this App in the import transaction. Mutate its mapped row in that same session.
+        return self._session.get(App, app_id) if target is not None else None
 
     def _ensure_agent_import_permission(self, account: Account, *, app: App | None) -> None:
         if not dify_config.RBAC_ENABLED:

@@ -685,7 +685,7 @@ class AgentAppDetailPresentationGateway:
             ),
         )
         app = (
-            AppResponseGateway.mask_agent_mode(context, app)
+            self._responses.mask_agent_mode(context, app)
             if detail.should_mask_agent_mode
             else self._responses.mask_record(context, app)
         )

@@ -7,6 +7,7 @@ from unittest.mock import Mock, create_autospec
 
 import pytest
 
+from enums import WorkflowKind
 from enums.agent import WorkflowAgentBindingType
 from machinery.context import RequestContext
 from repositories.workflow.definition_repository import workflow_snapshot
@@ -53,7 +54,7 @@ def dependencies() -> tuple[ConsoleWorkflowService[WorkflowAgentBindingStore], M
     lifecycle = create_autospec(WorkflowDefinitionLifecycle, instance=True, spec_set=True)
     publication = create_autospec(WorkflowPublicationTransaction, instance=True, spec_set=True)
     definitions.publication.return_value = nullcontext(publication)
-    lifecycle.validate_publish.return_value = ValidatedWorkflowPublication(SNAPSHOT, ())
+    lifecycle.validate_publish.return_value = ValidatedWorkflowPublication(SNAPSHOT, (), WorkflowKind.STANDARD)
     service = ConsoleWorkflowService(
         conversion=create_autospec(WorkflowConversion, instance=True, spec_set=True),
         agent_services=WorkflowAgentPublishService,

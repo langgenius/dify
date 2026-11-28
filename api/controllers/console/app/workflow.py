@@ -898,6 +898,7 @@ class EvaluationPublishedWorkflowApi(Resource):
         workflow_service = WorkflowService()
         try:
             created_at = workflow_service.publish_evaluation_workflow_for_app(
+                credentials=application_services().credential_queries,
                 app_model=app_model,
                 account=current_user,
                 marked_name=args.marked_name or "",

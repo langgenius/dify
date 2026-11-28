@@ -108,7 +108,7 @@ from repositories.tools.workflow_repository import WorkflowToolRepository
 from repositories.trial_app_repository import TrialAppRepository
 from services.account_errors import AccountNotFoundError
 from services.agent.errors import AgentVersionNotFoundError
-from services.agent_config_service import AgentConfigService
+from services.agent.config_service import AgentConfigService
 from services.app.generation.errors import AgentAppNotPublishedError
 from services.app_definition_query_service import AppDefinitionQueryService, AppDefinitionUnavailableError
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime

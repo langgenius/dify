@@ -9,6 +9,7 @@ from zipfile import ZipFile
 
 import pytest
 import yaml
+from flask import Flask
 from sqlalchemy import Engine, event, select
 from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.orm import Session, sessionmaker
@@ -18,6 +19,7 @@ from core.plugin.impl.plugin import PluginInstaller
 from enums import CloudPlan, DeploymentEdition
 from extensions.application_services.app import AppServices
 from extensions.application_services.workflow import build_app_dsl_service
+from extensions.ext_application_services import ApplicationServices
 from machinery.context import AppRequestContext, RequestContext
 from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.agent import (
@@ -74,11 +76,14 @@ from tests.helpers.unit.rbac_fakes import RBACDomain
 def test_copy_preserves_shared_roster_bindings_and_clones_owned_inline_agents(
     app_services: AppServices,
     sqlite_session_factory: sessionmaker[Session],
+    app: Flask,
+    account_application_services: ApplicationServices,
     copy_source: tuple[RequestContext, str],
     monkeypatch: pytest.MonkeyPatch,
     mode: AppMode,
     include_inline: bool,
 ) -> None:
+    monkeypatch.setitem(app.extensions, "application_services", account_application_services)
     context, app_id = copy_source
     tenant_id, actor_id = context.active_workspace_id, context.account_id
     workflow_id, roster_id, roster_snapshot_id, inline_id, inline_snapshot_id = [str(uuid4()) for _ in range(5)]
@@ -818,24 +823,24 @@ def test_create_draft_saves_the_starter_graph_of_the_apps_mode(
         app = session.get(App, app_id)
         assert app is not None
         app.mode = mode
+    locks: list[dict[str, object]] = []
+    monkeypatch.setattr(console_gateway, "lock_draft_creation", record_calls(console_gateway.lock_draft_creation, locks))
     syncs: list[dict[str, object]] = []
     monkeypatch.setattr(
         console_gateway.WorkflowDefinitionStore,
         "sync_draft_workflow",
         record_calls(console_gateway.WorkflowDefinitionStore.sync_draft_workflow, syncs),
     )
-    # The app event handlers reach the Flask-bound database; this test only checks the saved draft.
-    monkeypatch.setattr("services.workflow_service.app_draft_workflow_was_synced", Namespace().signal("synced"))
 
     AppLifecycleGateway(
         session_factory=sqlite_session_factory,
-        tool_providers=ToolProviderRepository(sqlite_session_factory),
-        workflow_queries=WorkflowToolRepository(sqlite_session_factory),
+        tool_providers=tool_providers,
+        workflow_queries=workflow_queries,
         stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
     ).create_draft(context, app_id)
 
     assert [sync["graph"] for sync in syncs] == [console_gateway._STARTER_DRAFT_GRAPHS[mode]]
-    assert syncs[0]["serialize_creation"] is True
+    assert locks == [{"tenant_id": context.active_workspace_id, "app_id": app_id}]
     assert syncs[0]["graph"] is not console_gateway._STARTER_DRAFT_GRAPHS[mode]
     with sqlite_session_factory() as session:
         draft = session.scalar(
@@ -848,6 +853,8 @@ def test_create_draft_saves_the_starter_graph_of_the_apps_mode(
 def test_create_draft_keeps_an_existing_first_save(
     sqlite_session_factory: sessionmaker[Session],
     copy_source: tuple[RequestContext, str],
+    tool_providers: ToolProviders,
+    workflow_queries: WorkflowToolQueries,
 ) -> None:
     context, app_id = copy_source
     graph: dict[str, object] = {"nodes": [{"id": "existing-start", "data": {"type": "start"}}], "edges": []}
@@ -860,6 +867,8 @@ def test_create_draft_keeps_an_existing_first_save(
 
     AppLifecycleGateway(
         session_factory=sqlite_session_factory,
+        tool_providers=tool_providers,
+        workflow_queries=workflow_queries,
         stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
     ).create_draft(context, app_id)
 

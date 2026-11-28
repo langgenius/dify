@@ -7,6 +7,7 @@ from contextlib import AbstractContextManager
 from dataclasses import replace
 from typing import Any, Protocol
 
+from enums import WorkflowKind
 from machinery.context import RequestContext
 from services.errors.app import WorkflowNotFoundError
 from services.errors.base import NoPermissionError
@@ -44,7 +45,7 @@ class WorkflowDefinitions[BindingStore](Protocol):
         self, context: RequestContext, app_id: str
     ) -> AbstractContextManager[DraftWorkflowRead[BindingStore] | None]: ...
     def publication(
-        self, context: RequestContext, app_id: str, draft: WorkflowSnapshot
+        self, context: RequestContext, app_id: str, draft: WorkflowSnapshot, expected_kind: WorkflowKind
     ) -> AbstractContextManager[WorkflowPublicationTransaction[BindingStore]]: ...
     def published(self, context: RequestContext, app_id: str) -> WorkflowRecord | None: ...
     def versions(
@@ -215,7 +216,7 @@ class ConsoleWorkflowService[BindingStore]:
         validated = self._lifecycle.validate_publish(context, app_id)
         draft = validated.workflow
         configuration = prepare_publication(draft)
-        with self._definitions.publication(context, app_id, draft) as transaction:
+        with self._definitions.publication(context, app_id, draft, validated.kind) as transaction:
             workflow = publish_workflow(
                 transaction,
                 configuration,

@@ -69,7 +69,7 @@ def test_dispatch_converts_agent_events_and_delegates_other_events(
         strategy_resolver=_StrategyResolver(_RecordingStrategy()),
         presentation_provider=_PresentationProvider(),
         runtime_support=AgentRuntimeSupport(),
-        message_transformer=AgentMessageTransformer(sqlite_session_factory),
+        message_transformer=AgentMessageTransformer(sqlite_session_factory, provider_icons=lambda _provider, icon: (icon, None)),
     )
     node._node_execution_id = "execution-id"
 
@@ -139,7 +139,7 @@ def test_run_captures_tool_snapshots_only_for_evaluation(
     monkeypatch.setattr(runtime_support, "build_credentials", lambda **_kwargs: None)
 
     completed_event = StreamCompletedEvent(node_run_result=NodeRunResult(status=WorkflowNodeExecutionStatus.SUCCEEDED))
-    message_transformer = AgentMessageTransformer(sqlite_session_factory)
+    message_transformer = AgentMessageTransformer(sqlite_session_factory, provider_icons=lambda _provider, icon: (icon, None))
     transform_calls: list[dict[str, object]] = []
 
     def transform(**kwargs: object) -> Generator[StreamCompletedEvent]:

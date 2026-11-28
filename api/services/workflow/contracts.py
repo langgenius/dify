@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from constants import DEFAULT_FILE_NUMBER_LIMITS
 from core.workflow.nodes.trigger_schedule.entities import ScheduleConfig
+from enums import WorkflowKind
 from enums.agent import WorkflowAgentBindingType
 from errors.workflow import NodeNotFoundError, WorkflowDataError
 from graphon.entities.base_node_data import BaseNodeData
@@ -352,6 +353,7 @@ class PublicationConfiguration:
 class ValidatedWorkflowPublication:
     workflow: WorkflowSnapshot
     agents: AgentPublicationState
+    kind: WorkflowKind
 
 
 @dataclass(frozen=True)

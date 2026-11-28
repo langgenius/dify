@@ -15,8 +15,8 @@ from faker import Faker
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from extensions.application_services.workflow import build_app_dsl_service
 from events.app_event import app_draft_workflow_was_synced
+from extensions.application_services.workflow import build_app_dsl_service
 from graphon.enums import BuiltinNodeTypes, ErrorStrategy, WorkflowNodeExecutionStatus
 from machinery.context import RequestContext
 from models import Account, AccountStatus, App, TenantStatus, Workflow
@@ -24,8 +24,8 @@ from models.enums import CreatorUserRole
 from models.model import AppMode
 from models.workflow import WorkflowType
 from repositories.workflow.definition_repository import WorkflowDefinitionStore
-from services.workflow.contracts import DraftSyncCommand, WorkflowOwner
 from services.errors.app import WorkflowHashNotEqualError
+from services.workflow.contracts import DraftSyncCommand, WorkflowOwner
 from services.workflow_ref_service import WorkflowRef
 from services.workflow_service import WorkflowService
 from tests.helpers.unit.core.model_fixtures import make_model_instance
@@ -232,7 +232,7 @@ class TestWorkflowService:
         # Assert
         assert result is None
 
-    def test_is_workflow_exist_true(self, db_session_with_containers: Session):
+    def test_existing_workflow_draft_is_found(self, db_session_with_containers: Session):
         """
         Test workflow existence check when a draft workflow exists.
 
@@ -248,12 +248,12 @@ class TestWorkflowService:
         workflow_service = WorkflowService()
 
         # Act
-        result = workflow_service.is_workflow_exist(app, session=db_session_with_containers)
+        result = workflow_service.get_draft_workflow(app, session=db_session_with_containers) is not None
 
         # Assert
         assert result is True
 
-    def test_is_workflow_exist_false(self, db_session_with_containers: Session):
+    def test_uninitialized_workflow_has_no_draft(self, db_session_with_containers: Session):
         """
         Test workflow existence check when no draft workflow exists.
 
@@ -268,7 +268,7 @@ class TestWorkflowService:
         workflow_service = WorkflowService()
 
         # Act
-        result = workflow_service.is_workflow_exist(app, session=db_session_with_containers)
+        result = workflow_service.get_draft_workflow(app, session=db_session_with_containers) is not None
 
         # Assert
         assert result is False
@@ -749,7 +749,11 @@ class TestWorkflowService:
         db_session_with_containers.commit()
         app_id, tenant_id, account_id = app.id, app.tenant_id, account.id
         sessions = sessionmaker(bind=db_session_with_containers.get_bind(), expire_on_commit=False)
-        service = WorkflowService(sessions)
+        from extensions.application_services.workflow import build_workflow_drafts
+        from services.workflow.contracts import WorkflowSnapshot
+
+        context = RequestContext("first-save", None, account_id, tenant_id)
+        first_sessions = sessionmaker(bind=db_session_with_containers.get_bind(), expire_on_commit=False)
         first_ready = Event()
         allow_commit = Event()
         contender_started = Event()
@@ -758,32 +762,25 @@ class TestWorkflowService:
             first_ready.set()
             assert allow_commit.wait(timeout=10)
 
-        def sync(title: str, *, first: bool) -> Workflow | None:
-            with sessions() as session:
-                admitted_app = session.get(App, app_id)
-                actor = session.get(Account, account_id)
-                assert admitted_app is not None
-                assert actor is not None
-                if first:
-                    event.listen(session, "before_commit", pause_before_commit, once=True)
-                else:
-                    assert service.get_draft_workflow(admitted_app, session=session) is None
-                    contender_started.set()
-                try:
-                    return service.sync_draft_workflow(
-                        app_model=admitted_app,
-                        graph={"nodes": [{"id": "start", "data": {"type": "start", "title": title}}], "edges": []},
-                        features={},
-                        unique_hash=None,
-                        account=actor,
-                        environment_variables=[],
-                        conversation_variables=[],
-                        session=session,
-                        sync_agent_bindings=False,
-                        serialize_creation=True,
-                    )
-                except WorkflowHashNotEqualError:
-                    return None
+        event.listen(first_sessions, "before_commit", pause_before_commit, once=True)
+
+        def sync(title: str, *, first: bool) -> WorkflowSnapshot | None:
+            service = build_workflow_drafts(first_sessions if first else sessions)
+            request = DraftSyncCommand(
+                graph={"nodes": [{"id": "start", "data": {"type": "start", "title": title}}], "edges": []},
+                features={},
+                unique_hash=None,
+                is_collaborative=False,
+                environment_upserts=None,
+                environment_deletions=[],
+                conversation_variables=[],
+            )
+            if not first:
+                contender_started.set()
+            try:
+                return service.sync(context, WorkflowOwner(app_id), request)
+            except WorkflowHashNotEqualError:
+                return None
 
         with (
             app_draft_workflow_was_synced.muted(),

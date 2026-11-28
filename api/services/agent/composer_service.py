@@ -34,7 +34,7 @@ from models.workflow import Workflow
 from repositories.agent.config_repository import AgentConfigRepository
 from repositories.agent.retirement_repository import WorkflowAgentRetirementRepository
 from repositories.agent.workflow_binding_repository import WorkflowAgentBindingRepository, workflow_binding_scope
-from repositories.agent_workspace_repository import AgentWorkspaceRepository
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.agent.agent_app_composer_queries import composer_identity, composer_snapshot, read_composer_state
 from repositories.agent.agent_drafts import (
     agent_soul_matches_active_config,

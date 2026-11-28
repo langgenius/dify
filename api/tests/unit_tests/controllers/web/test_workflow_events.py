@@ -225,7 +225,7 @@ class TestWorkflowEventsApi:
 
         monkeypatch.setattr("controllers.web.workflow_events.build_workflow_event_stream", snapshot_builder)
         monkeypatch.setattr(
-            "controllers.web.workflow_events.MessageGenerator.retrieve_events",
+            "controllers.web.workflow_events.WorkflowEventStream.retrieve_events",
             lambda *_args, **_kwargs: iter([{"event": "message"}]),
         )
 

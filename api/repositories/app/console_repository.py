@@ -97,9 +97,11 @@ class StageTargetEvaluationCleanup(Protocol):
         ...
 
 
-def find_normal_app(session: Session, *, workspace_id: str, app_id: str, refresh: bool = False) -> App | None:
+def find_normal_app(
+    session: Session, *, workspace_id: str, app_id: str, refresh: bool = False, for_update: bool = False
+) -> App | None:
     """Shared owner-scoped lookup; imports explicitly refresh an attached target."""
-    return session.scalar(
+    statement = (
         select(App)
         .where(
             App.id == app_id,
@@ -109,6 +111,7 @@ def find_normal_app(session: Session, *, workspace_id: str, app_id: str, refresh
         .limit(1)
         .execution_options(populate_existing=refresh)
     )
+    return session.scalar(statement.with_for_update() if for_update else statement)
 
 
 def find_console_app(session: Session, *, workspace_id: str, app_id: str) -> App | None:
