@@ -23,7 +23,7 @@ from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.errors import ApiToolProviderNotFoundError
 from libs.oauth_bearer import AuthContext
-from services.tools.api_tools_manage_service import ApiToolManageService
+from services.tools.legacy_api_tools_manage_service import ApiToolManageService
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
 _NAME = "weather"

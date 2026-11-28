@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol, assert_never
+from typing import Any, Protocol, assert_never
 
 from dify_agent.agent_stub.protocol import AgentStubFileMapping
 from dify_agent.layers.config import (
@@ -13,6 +13,7 @@ from dify_agent.layers.config import (
     DifyConfigVersionConfig,
 )
 from dify_agent.layers.execution_context import (
+    DifyExecutionContextAgentMode,
     DifyExecutionContextInvokeFrom,
     DifyExecutionContextLayerConfig,
     DifyExecutionContextUserFrom,
@@ -67,7 +68,6 @@ from models.agent import Agent, AgentConfigSnapshot, WorkflowAgentNodeBinding
 from models.agent_config_entities import (
     AgentKnowledgeMetadataFilteringConfig,
     AgentKnowledgeModelConfig,
-    AgentKnowledgeQueryMode,
     AgentKnowledgeRetrievalConfig,
     AgentKnowledgeSpaceConfig,
     AgentSoulConfig,
@@ -109,13 +109,6 @@ _DANGEROUS_ACK_KEYS = (
     "risk_accepted",
     "approved",
 )
-type AgentStubFileTransferMethod = Literal["local_file", "tool_file", "datasource_file", "remote_url"]
-_AGENT_STUB_FILE_TRANSFER_METHODS: Mapping[FileTransferMethod, AgentStubFileTransferMethod] = {
-    FileTransferMethod.LOCAL_FILE: "local_file",
-    FileTransferMethod.TOOL_FILE: "tool_file",
-    FileTransferMethod.DATASOURCE_FILE: "datasource_file",
-    FileTransferMethod.REMOTE_URL: "remote_url",
-}
 _CANONICAL_DIFY_FILE_REFERENCE_PATTERN = r"^dify-file-ref:eyJyZWNvcmRfaWQiOi[A-Za-z0-9_-]+={0,2}$"
 
 
@@ -415,7 +408,7 @@ class WorkflowAgentRuntimeRequestBuilder:
         )
 
     @staticmethod
-    def _agent_backend_agent_mode(invoke_from: InvokeFrom) -> Literal["workflow_run", "single_step"]:
+    def _agent_backend_agent_mode(invoke_from: InvokeFrom) -> DifyExecutionContextAgentMode:
         if invoke_from in {InvokeFrom.DEBUGGER, InvokeFrom.VALIDATION}:
             return "single_step"
         return "workflow_run"
@@ -591,19 +584,16 @@ class WorkflowAgentRuntimeRequestBuilder:
     def _agent_stub_download_mapping(value: Any) -> dict[str, Any] | None:
         try:
             if isinstance(value, File):
-                transfer_method = _AGENT_STUB_FILE_TRANSFER_METHODS.get(value.transfer_method)
-                if transfer_method is None:
-                    return None
                 if value.transfer_method == FileTransferMethod.REMOTE_URL:
                     url = value.remote_url
                     if not isinstance(url, str) or not url:
                         return None
-                    mapping = AgentStubFileMapping(transfer_method=transfer_method, url=url)
+                    mapping = AgentStubFileMapping(transfer_method="remote_url", url=url)
                 else:
                     reference = value.reference
                     if not isinstance(reference, str) or not reference:
                         return None
-                    mapping = AgentStubFileMapping(transfer_method=transfer_method, reference=reference)
+                    mapping = AgentStubFileMapping(transfer_method=value.transfer_method.value, reference=reference)
                 return mapping.model_dump(mode="json", exclude_none=True)
 
             if isinstance(value, Mapping):
@@ -895,14 +885,6 @@ def _execution_context_invoke_from(invoke_from: InvokeFrom) -> DifyExecutionCont
             return "trigger"
 
 
-def _knowledge_query_mode(mode: AgentKnowledgeQueryMode) -> Literal["user_query", "generated_query"]:
-    match mode:
-        case AgentKnowledgeQueryMode.USER_QUERY:
-            return "user_query"
-        case AgentKnowledgeQueryMode.GENERATED_QUERY:
-            return "generated_query"
-
-
 def build_knowledge_layer_config(
     agent_soul: AgentSoulConfig, *, variable_pool: VariablePoolReader | None = None
 ) -> DifyKnowledgeBaseLayerConfig | None:
@@ -937,7 +919,7 @@ def build_knowledge_layer_config(
                     for dataset in knowledge_set.datasets
                 ],
                 query=DifyKnowledgeQueryConfig(
-                    mode=_knowledge_query_mode(knowledge_set.query.mode),
+                    mode=knowledge_set.query.mode.value,
                     value=knowledge_set.query.value,
                 ),
                 retrieval=_knowledge_retrieval_config(knowledge_set.retrieval),

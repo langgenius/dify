@@ -2657,43 +2657,47 @@ class TestDatasetRetrievalCases:
         10. No available datasets
         """
 
-        def test_knowledge_retrieval_single_mode_basic(self):
-            """
-            Test knowledge_retrieval in single retrieval mode - basic check.
-
-            Note: Full single mode testing requires complex model mocking and
-            is better suited for integration tests. This test verifies the
-            method accepts single mode requests.
-
-            Verifies:
-            - Method can accept single mode request
-            - Request parameters are correctly structured
-            """
-            # Arrange
-            tenant_id = str(uuid4())
-            user_id = str(uuid4())
-            app_id = str(uuid4())
-            dataset_id = str(uuid4())
-
+        def test_single_routing_preserves_request_and_separates_provider_stop_tokens(self, sqlite_session_factory):
+            retrieval = build_dataset_retrieval(sqlite_session_factory)()
+            assert isinstance(retrieval, DatasetRetrieval)
             request = KnowledgeRetrievalRequest(
-                tenant_id=tenant_id,
-                user_id=user_id,
-                app_id=app_id,
-                user_from="web",
-                dataset_ids=[dataset_id],
+                tenant_id="tenant-1",
+                user_id="user-1",
+                app_id="app-1",
+                user_from="account",
+                dataset_ids=["knowledge"],
                 query="What is Python?",
                 retrieval_mode="single",
                 model_provider="openai",
                 model_name="gpt-4",
-                model_mode="chat",
-                completion_params={"temperature": 0.7},
+                completion_params={"temperature": 0.7, "stop": ["END"]},
             )
+            config = make_model_config(provider="openai", model="gpt-4", mode="chat")
+            bundle = config.provider_model_bundle
+            instance = SimpleNamespace(
+                provider_model_bundle=bundle, model_type_instance=bundle.model_type_instance, credentials={}
+            )
+            managers = MagicMock()
+            managers.get_model_instance.return_value = instance
+            with (
+                patch.object(retrieval, "_check_knowledge_rate_limit"),
+                patch.object(retrieval._records, "available_datasets", return_value=[_dataset(id="knowledge")]),
+                patch("services.knowledge.retrieval.dataset_retrieval.ModelManager.for_tenant", return_value=managers),
+                patch.object(
+                    type(bundle.configuration),
+                    "get_provider_model",
+                    return_value=SimpleNamespace(status=ModelStatus.ACTIVE),
+                ),
+                patch.object(type(bundle.model_type_instance), "get_model_schema", return_value=config.model_schema),
+                patch.object(retrieval, "single_retrieve", return_value=[]) as router,
+            ):
+                assert retrieval.knowledge_retrieval(request) == []
 
-            # Assert - request is properly structured
-            assert request.retrieval_mode == "single"
-            assert request.model_provider == "openai"
-            assert request.model_name == "gpt-4"
-            assert request.model_mode == "chat"
+            routed_config = router.call_args.args[7]
+            assert routed_config.model == "gpt-4"
+            assert routed_config.parameters == {"temperature": 0.7}
+            assert routed_config.stop == ["END"]
+            assert request.completion_params == {"temperature": 0.7, "stop": ["END"]}
 
         def test_knowledge_retrieval_multiple_mode(self, sqlite_session: Session, sqlite_session_factory):
             """
@@ -6631,3 +6635,48 @@ def test_automatic_filters_do_not_downgrade_model_moderation(
     assert len(bound_model.reservations) == (0 if phase == "input" else 1)
     if bound_model.reservations:
         assert bound_model.reservations[0].commits
+
+
+@pytest.mark.parametrize(
+    ("document_ids", "admitted"),
+    [
+        (None, []),
+        ({"other": ["doc"]}, []),
+        ({"chosen": ["doc"]}, ["doc"]),
+    ],
+)
+def test_multiple_retrieval_waits_for_filtered_dataset_searches(
+    sqlite_session_factory: sessionmaker[Session], document_ids: dict[str, list[str]] | None, admitted: list[str]
+) -> None:
+    retrieval = build_dataset_retrieval(sqlite_session_factory)()
+    assert isinstance(retrieval, DatasetRetrieval)
+    dataset = _dataset(id="chosen", tenant_id="tenant", provider="vendor", indexing_technique="high_quality")
+    document = _doc(doc_id="doc", extra={"score": 0.8})
+
+    def search_dataset(*, all_documents: list[_dataset_retrieval_Document], **_kwargs: object) -> None:
+        all_documents.append(document)
+
+    with (
+        patch.object(retrieval, "_thread", _JoinDrivenThread),
+        patch.object(retrieval, "_retriever", side_effect=search_dataset) as search,
+    ):
+        results = retrieval.multiple_retrieve(
+            app_id="app",
+            tenant_id="tenant",
+            user_id="user",
+            user_from="account",
+            available_datasets=[dataset],
+            query="python",
+            top_k=2,
+            score_threshold=0,
+            reranking_mode="reranking_model",
+            reranking_enable=False,
+            metadata_condition=_metadata_condition(),
+            metadata_filter_document_ids=document_ids,
+        )
+
+    assert [item.metadata["doc_id"] for item in results] == admitted
+    if admitted:
+        assert search.call_args.kwargs["document_ids_filter"] == admitted
+    else:
+        search.assert_not_called()

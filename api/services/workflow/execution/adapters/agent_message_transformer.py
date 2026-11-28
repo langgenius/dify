@@ -4,8 +4,6 @@ from collections.abc import Callable, Generator, Mapping
 from typing import Any
 
 from pydantic import TypeAdapter
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from core.app.file_access import DatabaseFileAccessController
 from core.tools.entities.tool_entities import ToolInvokeMessage
@@ -25,7 +23,6 @@ from graphon.node_events import (
     StreamCompletedEvent,
 )
 from graphon.variables.segments import ArrayFileSegment
-from models import ToolFile
 
 _file_access_controller = DatabaseFileAccessController()
 _LLM_USAGE_METADATA_ADAPTER: TypeAdapter[LLMUsageMetadata] = TypeAdapter(LLMUsageMetadata)
@@ -37,10 +34,10 @@ class AgentMessageTransformer:
         provider_icons: Callable[
             [str, str | None], tuple[str | Mapping[str, str] | None, str | Mapping[str, str] | None]
         ],
-        session_factory: Callable[[], Session],
+        tool_file_mimetype: Callable[[str, str], str | None],
     ) -> None:
         self._provider_icons = provider_icons
-        self._session_factory = session_factory
+        self._tool_file_mimetype = tool_file_mimetype
 
     def transform(
         self,
@@ -90,15 +87,13 @@ class AgentMessageTransformer:
                 if not isinstance(tool_file_id, str) or not tool_file_id:
                     raise ToolFileNotFoundError("missing tool_file_id metadata")
 
-                with self._session_factory() as session:
-                    stmt = select(ToolFile).where(ToolFile.id == tool_file_id)
-                    tool_file = session.scalar(stmt)
-                    if tool_file is None:
-                        raise ToolFileNotFoundError(tool_file_id)
+                mimetype = self._tool_file_mimetype(tenant_id, tool_file_id)
+                if mimetype is None:
+                    raise ToolFileNotFoundError(tool_file_id)
 
                 mapping = {
                     "tool_file_id": tool_file_id,
-                    "type": get_file_type_by_mime_type(tool_file.mimetype),
+                    "type": get_file_type_by_mime_type(mimetype),
                     "transfer_method": transfer_method,
                     "url": url,
                 }
@@ -115,11 +110,8 @@ class AgentMessageTransformer:
                 tool_file_id = message.meta.get("tool_file_id")
                 if not isinstance(tool_file_id, str) or not tool_file_id:
                     raise ToolFileNotFoundError("missing tool_file_id metadata")
-                with self._session_factory() as session:
-                    stmt = select(ToolFile).where(ToolFile.id == tool_file_id)
-                    tool_file = session.scalar(stmt)
-                    if tool_file is None:
-                        raise ToolFileNotFoundError(tool_file_id)
+                if self._tool_file_mimetype(tenant_id, tool_file_id) is None:
+                    raise ToolFileNotFoundError(tool_file_id)
 
                 mapping = {
                     "tool_file_id": tool_file_id,
@@ -317,17 +309,14 @@ class AgentMessageTransformer:
 
         tool_file_id = meta.get("tool_file_id")
         if isinstance(tool_file_id, str) and tool_file_id:
-            with self._session_factory() as session:
-                tool_file = session.scalar(
-                    select(ToolFile).where(ToolFile.id == tool_file_id, ToolFile.tenant_id == tenant_id)
-                )
-                if tool_file is None:
-                    raise ToolFileNotFoundError(tool_file_id)
+            mimetype = self._tool_file_mimetype(tenant_id, tool_file_id)
+            if mimetype is None:
+                raise ToolFileNotFoundError(tool_file_id)
 
             return file_factory.build_from_mapping(
                 mapping={
                     "tool_file_id": tool_file_id,
-                    "type": get_file_type_by_mime_type(tool_file.mimetype),
+                    "type": get_file_type_by_mime_type(mimetype),
                     "transfer_method": meta.get("transfer_method", FileTransferMethod.TOOL_FILE),
                     "url": message.message.text,
                 },

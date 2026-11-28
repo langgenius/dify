@@ -11,20 +11,18 @@ from models.agent import (
     AgentConfigDraft,
     AgentConfigDraftType,
     AgentConfigSnapshot,
+    AgentConfigVersionKind,
     AgentScope,
     AgentStatus,
     AgentWorkingResourceStatus,
     AgentWorkspaceBinding,
     AgentWorkspaceOwnerType,
 )
-from models.agent import (
-    AgentConfigVersionKind as StoredConfigVersionKind,
-)
 from models.agent_config_entities import AgentSoulConfig
 from models.model import Conversation
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
 from repositories.agent.config_repository import AgentConfigRepository
-from services.agent.agent_config_contracts import AgentConfigVersionKind
+from services.agent.agent_config_contracts import AgentConfigVersionKind as GenerationVersionKind
 from services.app.generation.agent_config import AgentAppConfiguration
 from services.app.generation.errors import AgentAppGeneratorError, AgentAppNotPublishedError
 
@@ -58,12 +56,12 @@ class AgentAppExecutionRepository:
             agent_id=agent.id,
             version_id=version.id,
             version_kind=(
-                AgentConfigVersionKind.BUILD_DRAFT
+                GenerationVersionKind.BUILD_DRAFT
                 if version.draft_type == AgentConfigDraftType.DEBUG_BUILD
-                else AgentConfigVersionKind.DRAFT
+                else GenerationVersionKind.DRAFT
             )
             if isinstance(version, AgentConfigDraft)
-            else AgentConfigVersionKind.SNAPSHOT,
+            else GenerationVersionKind.SNAPSHOT,
             soul=AgentSoulConfig.model_validate(version.config_snapshot_dict),
             home_snapshot_id=version.home_snapshot_id,
         )
@@ -131,7 +129,7 @@ class AgentAppExecutionRepository:
                             binding,
                             base_home_snapshot_id=resumed_draft.home_snapshot_id,
                             agent_config_version_id=resumed_draft.id,
-                            agent_config_version_kind=StoredConfigVersionKind.BUILD_DRAFT,
+                            agent_config_version_kind=AgentConfigVersionKind.BUILD_DRAFT,
                         )
                         draft_id = resumed_draft.id
                     draft_type = AgentConfigDraftType.DEBUG_BUILD if draft_id else AgentConfigDraftType.DRAFT
@@ -182,7 +180,7 @@ class AgentAppExecutionRepository:
                     binding,
                     base_home_snapshot_id=snapshot.home_snapshot_id,
                     agent_config_version_id=snapshot.id,
-                    agent_config_version_kind=StoredConfigVersionKind.SNAPSHOT,
+                    agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
                 )
             return self._configuration(agent, snapshot)
 
@@ -193,18 +191,18 @@ class AgentAppExecutionRepository:
         app_id: str,
         agent_id: str,
         version_id: str,
-        version_kind: AgentConfigVersionKind,
+        version_kind: GenerationVersionKind,
         account_id: str | None,
     ) -> AgentAppConfiguration:
         """Reload the requested generation under the same complete app and actor ownership."""
         with self._sessions() as session:
             agent = self._agent(session, tenant_id=tenant_id, app_id=app_id, agent_id=agent_id)
-            if version_kind == "snapshot":
+            if version_kind == GenerationVersionKind.SNAPSHOT:
                 version = AgentConfigRepository.get_snapshot(
                     session=session, tenant_id=tenant_id, agent_id=agent_id, version_id=version_id
                 )
             else:
-                if version_kind == "build_draft" and account_id is None:
+                if version_kind == GenerationVersionKind.BUILD_DRAFT and account_id is None:
                     raise AgentAppGeneratorError("Build draft requires an account user")
                 version = AgentConfigRepository.get_draft(
                     session=session,
@@ -212,9 +210,9 @@ class AgentAppExecutionRepository:
                     agent_id=agent_id,
                     draft_id=version_id,
                     draft_type=AgentConfigDraftType.DEBUG_BUILD
-                    if version_kind == "build_draft"
+                    if version_kind == GenerationVersionKind.BUILD_DRAFT
                     else AgentConfigDraftType.DRAFT,
-                    account_id=account_id if version_kind == "build_draft" else None,
+                    account_id=account_id if version_kind == GenerationVersionKind.BUILD_DRAFT else None,
                 )
             if version is None:
                 raise AgentAppGeneratorError("Agent config version not found")
