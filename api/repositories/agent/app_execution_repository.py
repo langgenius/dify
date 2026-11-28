@@ -22,8 +22,8 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.model import Conversation
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
 from repositories.agent.config_repository import AgentConfigRepository
-from repositories.agent_workspace_repository import AgentWorkspaceRepository
 from services.app.generation.agent_config import AgentAppConfiguration
 from services.app.generation.errors import AgentAppGeneratorError, AgentAppNotPublishedError
 
@@ -122,7 +122,7 @@ class AgentAppExecutionRepository:
                         )
                         if binding is None or binding.agent_id != agent.id:
                             raise AgentAppGeneratorError("Build participant Binding is unavailable")
-                        AgentWorkspaceRepository.validate_binding_generation(
+                        validate_binding_generation(
                             binding,
                             base_home_snapshot_id=resumed_draft.home_snapshot_id,
                             agent_config_version_id=resumed_draft.id,
@@ -173,7 +173,7 @@ class AgentAppExecutionRepository:
             if snapshot is None:
                 raise AgentAppGeneratorError("Agent published version not found")
             if binding is not None:
-                AgentWorkspaceRepository.validate_binding_generation(
+                validate_binding_generation(
                     binding,
                     base_home_snapshot_id=snapshot.home_snapshot_id,
                     agent_config_version_id=snapshot.id,

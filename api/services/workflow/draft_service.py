@@ -80,7 +80,11 @@ class WorkflowDraftService[BindingStore]:
             if owner.kind == "pipeline":
                 retired: set[str] = set()
             elif materialize is None:
-                retired = agents.synchronize_draft(draft_workflow=transaction.workflow, account_id=context.account_id)
+                retired, graph = agents.synchronize_draft(
+                    draft_workflow=transaction.workflow, account_id=context.account_id
+                )
+                transaction.replace_graph(graph)
+                agents.validate_agent_nodes_for_draft_sync(draft_workflow=transaction.workflow)
             else:
                 imported = materialize(transaction.workflow)
                 if owner.kind == "snippet":
