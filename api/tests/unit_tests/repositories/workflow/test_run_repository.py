@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import override
 from unittest.mock import patch
 
 import pytest
@@ -12,11 +13,11 @@ from core.workflow.nodes.human_input.entities import FormDefinition, ParagraphIn
 from core.workflow.nodes.human_input.enums import FormInputType
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from graphon.entities.pause_reason import HitlRequired, PauseReasonType
-from graphon.enums import WorkflowExecutionStatus, WorkflowType
+from graphon.enums import WorkflowExecutionStatus
 from models import Message
 from models.enums import ConversationFromSource, CreatorUserRole, WorkflowRunTriggeredFrom
 from models.human_input import HumanInputForm, HumanInputFormRecipient, RecipientType
-from models.workflow import WorkflowPause, WorkflowPauseReason, WorkflowRun
+from models.workflow import WorkflowPause, WorkflowPauseReason, WorkflowRun, WorkflowType
 from repositories.workflow.pause_repository import (
     WorkflowPauseRepository,
     _build_human_input_required_reason,
@@ -30,6 +31,7 @@ class _DeleteRecordingSession(Session):
     def __init__(self) -> None:
         self.deleted_models: list[object] = []
 
+    @override
     def delete(self, instance: object) -> None:
         self.deleted_models.append(instance)
 

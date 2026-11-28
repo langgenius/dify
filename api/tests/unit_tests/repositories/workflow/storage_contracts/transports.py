@@ -13,7 +13,7 @@ from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import override
+from typing import ClassVar, override
 from zoneinfo import ZoneInfo
 
 from aliyun.log import GetLogsRequest, LogClient, LogItem, PutLogsRequest
@@ -66,7 +66,7 @@ class _PGEndpoint(AliyunLogStorePG):
 class _ContractAliyunLogStore(AliyunLogStore):
     """Initialize the production adapter with deterministic local endpoints."""
 
-    _instance: AliyunLogStore | None = None
+    _instance: ClassVar[AliyunLogStore | None] = None
 
     def __new__(
         cls,

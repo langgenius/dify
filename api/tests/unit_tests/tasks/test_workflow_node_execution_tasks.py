@@ -299,7 +299,7 @@ def test_task_preserves_only_the_offloaded_payload(
             ExecutionOffLoadType.OUTPUTS: stored.outputs,
         }[offloaded]
 
-    updated = {"attempt": 2}
+    updated: dict[str, object] = {"attempt": 2}
     execution = _execution(
         status=WorkflowNodeExecutionStatus.SUCCEEDED, inputs=updated, process_data=updated, outputs=updated
     )

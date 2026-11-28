@@ -6,6 +6,7 @@ import socket
 import threading
 import time
 from collections.abc import Mapping, Sequence
+from typing import ClassVar
 from urllib.parse import urlparse
 
 from aliyun.log import (  # type: ignore[import-untyped]
@@ -33,7 +34,7 @@ class AliyunLogStore:
     Ensures only one instance exists to prevent multiple PG connection pools.
     """
 
-    _instance: AliyunLogStore | None = None
+    _instance: ClassVar[AliyunLogStore | None] = None
     _initialized: bool = False
 
     # Track delayed PG connection for newly created projects

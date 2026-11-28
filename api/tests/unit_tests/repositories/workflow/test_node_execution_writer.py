@@ -9,7 +9,6 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock
 
 import pytest
 from sqlalchemy import Engine, event, select
@@ -164,7 +163,7 @@ def test_init_rejects_invalid_factory_and_missing_tenant() -> None:
             user=_account(),
             app_id=None,
             triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
-            upload_file=Mock(),
+            upload_file=_unexpected_upload,
         )
     user = _account()
     user._current_tenant = None

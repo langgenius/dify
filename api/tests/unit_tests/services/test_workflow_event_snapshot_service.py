@@ -101,6 +101,11 @@ class _FakePauseEntity(WorkflowPauseEntity):
     def paused_at(self) -> datetime:
         return self.paused_at_value
 
+    @override
+    def get_pause_reasons(self) -> Sequence[HumanInputRequired]:
+        """Return the supplied pause reasons in order, or an empty sequence when absent."""
+        return self.pause_reasons or ()
+
 
 def _build_workflow_run(status: WorkflowExecutionStatus) -> WorkflowRun:
     workflow_run = WorkflowRun(
@@ -456,6 +461,11 @@ class _PauseEntity(WorkflowPauseEntity):
     @override
     def get_state(self) -> bytes:
         return self.state
+
+    @override
+    def get_pause_reasons(self) -> Sequence[HumanInputRequired]:
+        """Return the empty reason sequence for this state-only pause."""
+        return ()
 
 
 def test_get_message_context_by_conversation_should_return_none_when_no_message(

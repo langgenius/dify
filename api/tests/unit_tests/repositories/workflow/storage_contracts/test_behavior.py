@@ -1,11 +1,11 @@
 from collections.abc import Callable
 from datetime import datetime, timedelta
-from typing import get_args, override
+from typing import override
 
 import pytest
 from sqlalchemy import event
 
-from configs.feature import WorkflowStorageConfig
+from configs.feature import WorkflowStorageBackend, WorkflowStorageConfig
 from core.app.workflow.persistence_ports import OrderConfig
 from domain.workflow.retry_history import RETRY_HISTORY_PROCESS_DATA_KEY
 from enums import DeploymentEdition
@@ -33,7 +33,8 @@ class _FakeRedisClient(RedisClientWrapper):
 
 def test_every_configured_backend_has_a_contract_driver() -> None:
     for field in ("WORKFLOW_RUN_STORAGE_BACKEND", "WORKFLOW_NODE_EXECUTION_STORAGE_BACKEND"):
-        assert set(get_args(WorkflowStorageConfig.model_fields[field].annotation)) == set(BACKENDS)
+        assert WorkflowStorageConfig.model_fields[field].annotation is WorkflowStorageBackend
+    assert {backend.value for backend in WorkflowStorageBackend} == set(BACKENDS)
 
 
 def test_independent_configuration_round_trips_run_and_nodes(mixed_storage: StorageContract) -> None:

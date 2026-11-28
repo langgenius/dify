@@ -1064,15 +1064,21 @@ class WorkflowNodeExecutionConfig(BaseSettings):
     )
 
 
+class WorkflowStorageBackend(StrEnum):
+    RDBMS = "rdbms"
+    CELERY = "celery"
+    LOGSTORE = "logstore"
+
+
 class WorkflowStorageConfig(BaseSettings):
     """Supported workflow log storage modes; implementations are wired in code."""
 
-    WORKFLOW_RUN_STORAGE_BACKEND: Literal["rdbms", "celery", "logstore"] = Field(
-        default="rdbms",
+    WORKFLOW_RUN_STORAGE_BACKEND: WorkflowStorageBackend = Field(
+        default=WorkflowStorageBackend.RDBMS,
         description="Workflow run storage: relational database, queued database writes, or LogStore.",
     )
-    WORKFLOW_NODE_EXECUTION_STORAGE_BACKEND: Literal["rdbms", "celery", "logstore"] = Field(
-        default="rdbms",
+    WORKFLOW_NODE_EXECUTION_STORAGE_BACKEND: WorkflowStorageBackend = Field(
+        default=WorkflowStorageBackend.RDBMS,
         description="Workflow node execution storage: relational database, queued database writes, or LogStore.",
     )
 
