@@ -314,4 +314,5 @@ class TestRunInputGuards:
         assert handled is True
         assert annotation_reply is not None
         assert annotation_reply.id == "anno-1"
+        assert annotation_reply.content == "I am the annotated Iris."
         assert qm.events == []
