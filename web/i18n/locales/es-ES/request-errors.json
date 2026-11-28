@@ -40,6 +40,7 @@
   "code.conversation_not_found": "No se encontró la conversación.",
   "code.current_password_incorrect": "La contraseña actual es incorrecta.",
   "code.current_workspace_archived": "El espacio de trabajo actual se ha archivado.",
+  "code.dataset_concurrent_update": "La base de conocimientos cambió durante la actualización. Recarga la página e inténtalo de nuevo.",
   "code.dataset_name_duplicate": "Ya existe una base de conocimientos con este nombre. Elige otro nombre.",
   "code.dataset_not_initialized": "La base de conocimientos todavía se está inicializando o indexando. Espera un momento e inténtalo de nuevo.",
   "code.document_already_finished": "El documento ya se ha procesado. Actualiza la página o abre los detalles del documento.",

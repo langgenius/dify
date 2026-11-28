@@ -40,6 +40,7 @@
   "code.conversation_not_found": "Die Unterhaltung wurde nicht gefunden.",
   "code.current_password_incorrect": "Das aktuelle Passwort ist falsch.",
   "code.current_workspace_archived": "Der aktuelle Arbeitsbereich wurde archiviert.",
+  "code.dataset_concurrent_update": "Die Wissensdatenbank wurde während der Aktualisierung geändert. Lade die Seite neu und versuche es erneut.",
   "code.dataset_name_duplicate": "Eine Wissensdatenbank mit diesem Namen existiert bereits. Wählen Sie einen anderen Namen.",
   "code.dataset_not_initialized": "Die Wissensdatenbank wird noch initialisiert oder indiziert. Warten Sie einen Moment und versuchen Sie es erneut.",
   "code.document_already_finished": "Das Dokument wurde bereits verarbeitet. Aktualisieren Sie die Seite oder öffnen Sie die Dokumentdetails.",

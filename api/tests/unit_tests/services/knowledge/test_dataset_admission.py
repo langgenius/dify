@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 import pytest
 
 from controllers.service_api.dataset.segment import DatasetChildChunkApi, DatasetSegmentApi, SegmentApi
-from enums import CloudPlan, DeploymentEdition
+from enums import CloudPlan
 from machinery.context import RequestContext
 from services.entities.feature_entities import FeatureModel, KnowledgeRateLimitModel, VectorSpaceLimitationModel
 from services.knowledge.admission.application import (
@@ -96,7 +96,7 @@ def _cloud_limits(plan: CloudPlan) -> KnowledgeApiLimitsGateway:
         get_vector_space=get_vector_space,
         get_knowledge_rate_limit=get_knowledge_rate_limit,
         rate_limit_logs=_UnusedRateLimitLogger(),
-        deployment_edition=DeploymentEdition.CLOUD,
+        subscription_limits=True,
     )
 
 

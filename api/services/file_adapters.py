@@ -5,9 +5,7 @@ from contextlib import suppress
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from enums import DeploymentEdition
 from extensions.ext_storage import storage
-from extensions.storage.storage_type import StorageType
 from graphon.file import helpers as file_helpers
 from libs.datetime_utils import naive_utc_now
 from repositories.agent.upload_file_references import get_referenced_upload_file_ids as get_agent_file_reference_ids
@@ -32,6 +30,7 @@ from repositories.workspace.upload_file_references import (
 from services.entities.upload_file import UploadFileRecord
 from services.file_service import FileService
 from services.file_upload_policy import configured_file_upload_policy
+from services.system_feature_service import SystemFeatureService
 
 UPLOAD_FILE_REFERENCE_QUERIES: tuple[UploadFileReferenceQuery, ...] = (
     get_knowledge_file_reference_ids,
@@ -96,9 +95,7 @@ def build_file_service(*, session_factory: sessionmaker[Session]) -> FileService
         sign_file=file_helpers.get_signed_file_url,
         extract_text=_extract_text,
         delete_blob=delete_upload_blob,
-        direct_icon_urls=(
-            dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and dify_config.STORAGE_TYPE == StorageType.S3
-        ),
+        direct_icon_urls=SystemFeatureService.serves_direct_icon_urls(),
         access_timeout=dify_config.FILES_ACCESS_TIMEOUT,
         clock=naive_utc_now,
     )

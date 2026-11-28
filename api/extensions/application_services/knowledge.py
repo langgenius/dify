@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from constants import HIDDEN_VALUE
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
-from enums import DeploymentEdition
 from extensions.ext_redis import RedisClientWrapper
 from libs.helper import generate_text_hash
 from repositories.app.console_repository import ConsoleAppRepository
@@ -147,7 +146,7 @@ def build_knowledge_services(
     tags: TagTargetQuery,
     rbac_members: MemberService,
     workspaces: WorkspaceRepository,
-    deployment_edition: DeploymentEdition,
+    subscription_limits: bool,
 ) -> KnowledgeServices:
     """Build the dataset-controller knowledge use cases."""
 
@@ -195,7 +194,7 @@ def build_knowledge_services(
         get_vector_space=FeatureService.get_vector_space,
         get_knowledge_rate_limit=FeatureService.get_knowledge_rate_limit,
         rate_limit_logs=datasets,
-        deployment_edition=deployment_edition,
+        subscription_limits=subscription_limits,
     )
     retrieval_repository = SQLAlchemyRetrievalRepository(session_factory=database_client)
     retrieval = KnowledgeRetrievalApplicationService(

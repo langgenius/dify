@@ -5,7 +5,7 @@ import time
 from collections.abc import Callable
 from typing import Protocol
 
-from enums import CloudPlan, DeploymentEdition
+from enums import CloudPlan
 from services.entities.feature_entities import FeatureModel, KnowledgeRateLimitModel, VectorSpaceLimitationModel
 
 
@@ -88,14 +88,14 @@ class KnowledgeApiLimitsGateway:
         get_vector_space: Callable[[str], VectorSpaceLimitationModel],
         get_knowledge_rate_limit: Callable[[str], KnowledgeRateLimitModel],
         rate_limit_logs: KnowledgeRateLimitLogger,
-        deployment_edition: DeploymentEdition,
+        subscription_limits: bool,
         clock_ms: Callable[[], int] | None = None,
     ) -> None:
         self._get_features = get_features
         self._get_vector_space = get_vector_space
         self._get_knowledge_rate_limit = get_knowledge_rate_limit
         self._rate_limit_logs = rate_limit_logs
-        self._deployment_edition = deployment_edition
+        self._subscription_limits = subscription_limits
         self._clock_ms = clock_ms or _current_time_ms
         self._record_rate_limit_request = redis.register_script(_RECORD_RATE_LIMIT_REQUEST_LUA)
 
@@ -116,7 +116,7 @@ class KnowledgeApiLimitsGateway:
                 features = self._get_features(workspace_id)
             return features
 
-        if self._deployment_edition == DeploymentEdition.CLOUD:
+        if self._subscription_limits:
             for resource in billing_resources:
                 if resource == "vector_space":
                     self._check_vector_space(workspace_id, workspace_features)

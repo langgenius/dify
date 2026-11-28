@@ -40,6 +40,7 @@
   "code.conversation_not_found": "Розмову не знайдено.",
   "code.current_password_incorrect": "Поточний пароль неправильний.",
   "code.current_workspace_archived": "Поточний робочий простір архівовано.",
+  "code.dataset_concurrent_update": "База знань змінилася під час оновлення. Оновіть сторінку та спробуйте ще раз.",
   "code.dataset_name_duplicate": "База знань із такою назвою вже існує. Виберіть іншу назву.",
   "code.dataset_not_initialized": "База знань ще ініціалізується або індексується. Зачекайте трохи та спробуйте ще раз.",
   "code.document_already_finished": "Документ уже оброблено. Оновіть сторінку або відкрийте відомості про документ.",

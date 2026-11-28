@@ -40,6 +40,7 @@
   "code.conversation_not_found": "Conversația nu a fost găsită.",
   "code.current_password_incorrect": "Parola actuală este incorectă.",
   "code.current_workspace_archived": "Spațiul de lucru curent a fost arhivat.",
+  "code.dataset_concurrent_update": "Baza de cunoștințe s-a modificat în timpul actualizării. Reîncarcă pagina și încearcă din nou.",
   "code.dataset_name_duplicate": "Există deja o bază de cunoștințe cu acest nume. Alegeți alt nume.",
   "code.dataset_not_initialized": "Baza de cunoștințe este încă în curs de inițializare sau indexare. Așteptați puțin și încercați din nou.",
   "code.document_already_finished": "Documentul a fost deja procesat. Reîmprospătați pagina sau deschideți detaliile documentului.",

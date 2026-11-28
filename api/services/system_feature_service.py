@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from configs import dify_config
 from enums import DeploymentEdition
+from extensions.storage.storage_type import StorageType
 from services.enterprise.enterprise_service import EnterpriseService
 from services.entities import feature_entities
 
@@ -22,6 +23,21 @@ class _EnterprisePluginInstallationPermission(BaseModel):
 
 class SystemFeatureService:
     """Resolve deployment-wide policies without exposing the public response DTO internally."""
+
+    @staticmethod
+    def uses_subscription_task_queues() -> bool:
+        """Route work through isolated, subscription-tier queues on Cloud."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
+
+    @staticmethod
+    def serves_direct_icon_urls() -> bool:
+        """Use the backing S3 URL for Cloud icon uploads."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and dify_config.STORAGE_TYPE == StorageType.S3
+
+    @staticmethod
+    def limits_workspace_count() -> bool:
+        """Enterprise licenses cap the number of workspaces that can be created."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
 
     @classmethod
     def get_public_system_features(cls) -> feature_entities.SystemFeatureModel:

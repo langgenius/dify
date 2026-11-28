@@ -605,7 +605,7 @@ def build_application_services(
         tags=tags,
         rbac_members=rbac.members,
         workspaces=workspace_repository,
-        deployment_edition=deployment_edition,
+        subscription_limits=FeatureService.has_knowledge_subscription_limits(deployment_edition=deployment_edition),
     )
     app_generation = AppGenerateService(knowledge_retrieval=knowledge.retrieval)
     app_scoped_end_user_repository = AppScopedEndUserRepo(session_factory=database_client)

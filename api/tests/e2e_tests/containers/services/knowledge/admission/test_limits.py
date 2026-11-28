@@ -5,7 +5,6 @@ from threading import Barrier
 
 import pytest
 
-from enums import DeploymentEdition
 from extensions.ext_redis import redis_client
 from services.entities.feature_entities import FeatureModel, KnowledgeRateLimitModel, VectorSpaceLimitationModel
 from services.knowledge.admission.limits import (
@@ -43,7 +42,7 @@ def _gateway(
         get_vector_space=lambda _workspace_id: VectorSpaceLimitationModel(size=0, limit=0),
         get_knowledge_rate_limit=lambda _workspace_id: rate_limit,
         rate_limit_logs=logs,
-        deployment_edition=DeploymentEdition.CLOUD,
+        subscription_limits=True,
         clock_ms=clock,
     )
 

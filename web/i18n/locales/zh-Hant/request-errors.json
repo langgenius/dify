@@ -40,6 +40,7 @@
   "code.conversation_not_found": "找不到此對話。",
   "code.current_password_incorrect": "目前的密碼不正確。",
   "code.current_workspace_archived": "目前的工作空間已歸檔。",
+  "code.dataset_concurrent_update": "知識庫在更新期間發生變更。請重新整理頁面後再試一次。",
   "code.dataset_name_duplicate": "已有同名的知識庫，請改用其他名稱。",
   "code.dataset_not_initialized": "知識庫仍在初始化或建立索引中，請稍後再試。",
   "code.document_already_finished": "此文件已處理完成。請重新整理頁面或開啟文件詳情。",

@@ -1,5 +1,4 @@
 from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from unittest.mock import create_autospec
 
@@ -18,25 +17,6 @@ from services.rbac.members import MemberService
 from services.tag_application_service import TagTargetQuery
 
 
-class _UnusedDependency:
-    """Constructor dependency that the auto-disable-log use case does not consume."""
-
-
-@dataclass(frozen=True)
-class _Subscription:
-    plan: CloudPlan
-
-
-@dataclass(frozen=True)
-class _Billing:
-    subscription: _Subscription
-
-
-@dataclass(frozen=True)
-class _Features:
-    billing: _Billing
-
-
 class _FixedDateTime(datetime):
     current = datetime(2026, 10, 19, 12, 0, 0)
 
@@ -48,11 +28,6 @@ class _FixedDateTime(datetime):
 class _FixedDatetimeModule:
     datetime = _FixedDateTime
     timedelta = timedelta
-
-
-def _paid_features(_tenant_id: str, *, exclude_vector_space: bool) -> _Features:
-    del exclude_vector_space
-    return _Features(_Billing(_Subscription(CloudPlan.PROFESSIONAL)))
 
 
 def _dataset(*, dataset_id: str, tenant_id: str) -> Dataset:
@@ -92,8 +67,8 @@ def test_auto_disable_logs_enforce_owner_chain_and_thirty_day_window(
     monkeypatch.setattr(dataset_adapters, "datetime", _FixedDatetimeModule)
     monkeypatch.setattr(
         dataset_adapters.FeatureService,
-        "get_features",
-        _paid_features,
+        "get_workspace_plan",
+        lambda _tenant_id: CloudPlan.PROFESSIONAL,
     )
     now = _FixedDateTime.current
     with sqlite_session_factory.begin() as session:

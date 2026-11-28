@@ -15,13 +15,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from typing_extensions import TypedDict
 
-from configs import dify_config
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.app.layers.trigger_post_layer import TriggerPostLayer
 from core.db.session_factory import session_factory
-from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
 from extensions.ext_redis import redis_client
 from models.account import Account
@@ -32,6 +30,7 @@ from models.workflow import Workflow
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
 from services.errors.app import WorkflowNotFoundError
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+from services.system_feature_service import SystemFeatureService
 from services.workflow.entities import TriggerData, WorkflowTaskData
 from services.workflow_execution_identity import build_workflow_execution_identity
 from services.workflow_run_agg import WorkflowRunAgg
@@ -43,7 +42,7 @@ _EXECUTION_LEASE_TIMEOUT_SECONDS = 120
 _EXECUTION_LEASE_HEARTBEAT_SECONDS = 30
 _EXECUTION_LEASE_JOIN_TIMEOUT_SECONDS = 5
 
-if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
+if SystemFeatureService.uses_subscription_task_queues():
     _PROFESSIONAL_QUEUE = "workflow_professional"
     _TEAM_QUEUE = "workflow_team"
     _SANDBOX_QUEUE = "workflow_sandbox"

@@ -2,8 +2,10 @@
 
 import io
 import json
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -24,7 +26,9 @@ from controllers.service_api.dataset.document import (
     DocumentAddByFileApi,
     DocumentAddByTextApi,
     DocumentApi,
+    DocumentBatchDownloadZipApi,
     DocumentDownloadApi,
+    DocumentIndexingStatusApi,
     DocumentListApi,
     DocumentUpdateByTextApi,
 )
@@ -34,6 +38,7 @@ from enums.knowledge import KnowledgeProviderFailure
 from fields.service_api.document import DocumentListQuery, DocumentTextCreatePayload, DocumentTextUpdate
 from libs.exception import BaseHTTPException
 from machinery.context import RequestContext
+from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.documents.application import (
     DocumentArchivedError,
     DocumentNotFoundError,
@@ -41,7 +46,7 @@ from services.knowledge.documents.application import (
     DocumentUploadError,
     DocumentUploadFailure,
 )
-from services.knowledge.documents.contracts import DocumentListFilter
+from services.knowledge.documents.contracts import DocumentListFilter, DocumentZip
 
 
 def _document(document_id: str = "document-id") -> dict[str, object]:
@@ -134,6 +139,52 @@ class RecordingDocuments:
         )
         assert isinstance(result, dict)
         return result
+
+    def update_by_file(
+        self,
+        context: RequestContext,
+        *,
+        dataset_id: str,
+        document_id: str,
+        filename: str | None,
+        content: bytes | None,
+        mimetype: str | None,
+        settings: Mapping[str, object],
+        attribute_to_dataset_creator: bool = False,
+    ) -> dict[str, object]:
+        result = self._invoke(
+            "update_by_file",
+            context,
+            {
+                "dataset_id": dataset_id,
+                "document_id": document_id,
+                "filename": filename,
+                "content": content,
+                "mimetype": mimetype,
+                "settings": dict(settings),
+                "attribute_to_dataset_creator": attribute_to_dataset_creator,
+            },
+        )
+        assert isinstance(result, dict)
+        return result
+
+    def get_batch_indexing_status(self, context: RequestContext, *, dataset_id: str, batch: str) -> dict[str, object]:
+        result = self._invoke("get_batch_indexing_status", context, {"dataset_id": dataset_id, "batch": batch})
+        assert isinstance(result, dict)
+        return result
+
+    @contextmanager
+    def build_download_zip(
+        self, context: RequestContext, *, dataset_id: str, document_ids: Sequence[str]
+    ) -> Generator[DocumentZip]:
+        archive = self._invoke(
+            "build_download_zip", context, {"dataset_id": dataset_id, "document_ids": list(document_ids)}
+        )
+        assert isinstance(archive, DocumentZip)
+        try:
+            yield archive
+        finally:
+            Path(archive.path).unlink()
 
     def list_documents(
         self, context: RequestContext, *, dataset_id: str, query: DocumentListFilter
@@ -579,3 +630,110 @@ class TestDocumentRouteDeprecation:
     def test_update_by_file_legacy_aliases_are_deprecated(self) -> None:
         assert DeprecatedDocumentUpdateByFileApi.post.__apidoc__["deprecated"] is True
         assert DocumentApi.patch.__apidoc__.get("deprecated") is not True
+
+
+@pytest.mark.parametrize("legacy_alias", [False, True])
+@pytest.mark.parametrize("replace_content", [False, True])
+def test_file_update_routes_preserve_attributes(
+    legacy_alias: bool,
+    replace_content: bool,
+    app: Flask,
+    request_context: RequestContext,
+    documents: RecordingDocuments,
+) -> None:
+    dataset_id, document_id = uuid4(), uuid4()
+    documents.responses["update_by_file"] = {"documents": [_document(str(document_id))], "batch": "batch"}
+    data = {"data": json.dumps({"doc_language": "French"})}
+    body = {**data, "file": (io.BytesIO(b"updated"), "guide.txt")} if replace_content else data
+    handler = DeprecatedDocumentUpdateByFileApi().post if legacy_alias else DocumentApi().patch
+    with app.test_request_context(method="POST" if legacy_alias else "PATCH", data=body):
+        response, status = handler(request_context, dataset_id, document_id)
+    assert status == 200
+    assert response["document"]["id"] == str(document_id)
+    assert documents.calls == [
+        (
+            "update_by_file",
+            request_context,
+            {
+                "dataset_id": str(dataset_id),
+                "document_id": str(document_id),
+                "filename": "guide.txt" if replace_content else None,
+                "content": b"updated" if replace_content else None,
+                "mimetype": "text/plain" if replace_content else None,
+                "settings": {"doc_language": "French"},
+                "attribute_to_dataset_creator": True,
+            },
+        )
+    ]
+
+
+def test_legacy_text_creation_translates_permission_and_preserves_batch(
+    app: Flask, request_context: RequestContext, documents: RecordingDocuments
+) -> None:
+    dataset_id = uuid4()
+    documents.responses["create_by_text"] = {"documents": [_document()], "batch": "batch"}
+    with app.test_request_context(json={"name": "Guide", "text": "body"}):
+        result, status = DeprecatedDocumentAddByTextApi().post(request_context, dataset_id)
+        assert status == 200
+        assert result["batch"] == "batch"
+        documents.errors["create_by_text"] = DatasetAccessDeniedError("cannot create")
+        with pytest.raises(document_module.ForbiddenError, match="cannot create"):
+            DeprecatedDocumentAddByTextApi().post(request_context, dataset_id)
+
+
+def test_download_stream_retains_archive_until_response_closes(
+    tmp_path: Path, app: Flask, request_context: RequestContext, documents: RecordingDocuments
+) -> None:
+    dataset_id, document_id = uuid4(), uuid4()
+    archive = tmp_path / "selection.zip"
+    archive.write_bytes(b"PK\x03\x04payload")
+    documents.responses["build_download_zip"] = DocumentZip(str(archive), "selection.zip")
+    with app.test_request_context(json={"document_ids": [str(document_id)]}):
+        response = DocumentBatchDownloadZipApi().post(request_context, dataset_id)
+        assert response.mimetype == "application/zip"
+        assert "selection.zip" in response.headers["Content-Disposition"]
+        assert archive.exists()
+        assert b"".join(response.response) == b"PK\x03\x04payload"
+        response.close()
+        assert not archive.exists()
+    assert documents.calls == [
+        ("build_download_zip", request_context, {"dataset_id": str(dataset_id), "document_ids": [str(document_id)]})
+    ]
+
+
+def test_batch_status_preserves_empty_results_and_maps_a_missing_dataset(
+    app: Flask, request_context: RequestContext, documents: RecordingDocuments
+) -> None:
+    dataset_id = uuid4()
+    documents.responses["get_batch_indexing_status"] = {"data": []}
+    with app.test_request_context():
+        assert DocumentIndexingStatusApi().get(request_context, dataset_id, "batch") == {"data": []}
+        documents.errors["get_batch_indexing_status"] = DatasetNotFoundError()
+        with pytest.raises(NotFoundError, match="Dataset not found"):
+            DocumentIndexingStatusApi().get(request_context, dataset_id, "batch")
+    assert documents.calls[0] == (
+        "get_batch_indexing_status",
+        request_context,
+        {"dataset_id": str(dataset_id), "batch": "batch"},
+    )
+
+
+def test_document_file_and_metadata_inputs_are_validated_before_service_calls(
+    app: Flask, request_context: RequestContext, documents: RecordingDocuments
+) -> None:
+    dataset_id, document_id = uuid4(), uuid4()
+    with app.test_request_context(data={"data": "[]"}), pytest.raises(ValueError, match="JSON object"):
+        DocumentApi().patch(request_context, dataset_id, document_id)
+    with (
+        app.test_request_context(data={"file": (io.BytesIO(b"value"), "")}),
+        pytest.raises(document_module.FilenameNotExistsError),
+    ):
+        DocumentApi().patch(request_context, dataset_id, document_id)
+    with (
+        app.test_request_context(data={"file": (io.BytesIO(b"a"), "a.txt"), "second": (io.BytesIO(b"b"), "b.txt")}),
+        pytest.raises(document_module.TooManyFilesError),
+    ):
+        DocumentApi().patch(request_context, dataset_id, document_id)
+    with app.test_request_context("/?metadata=bad"), pytest.raises(document_module.InvalidMetadataError):
+        DocumentApi().get(request_context, dataset_id, document_id)
+    assert not documents.calls

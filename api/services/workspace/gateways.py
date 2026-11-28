@@ -194,7 +194,7 @@ class RedisWorkspaceQuotaGuard(WorkspaceQuotaGuard):
 
     @contextmanager
     def acquire(self) -> Generator[Callable[[], None]]:
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
+        if not SystemFeatureService.limits_workspace_count():
             yield lambda: None
             return
 

@@ -33,7 +33,7 @@ const genericRequestErrorCodes = [
 // The backend sentence behind each template, as its source writes it.
 const templateSources: Record<keyof typeof requestErrorTemplates, [file: string, text: string]> = {
   dataset_name_duplicate: [
-    'api/services/knowledge/dataset_service.py',
+    'api/repositories/knowledge/external_repository.py',
     'f"Dataset with name {name} already exists."',
   ],
   email_change_rate_limit_exceeded: [
@@ -53,7 +53,7 @@ const templateSources: Record<keyof typeof requestErrorTemplates, [file: string,
     '"Too many email register emails have been sent. Please try again in {minutes} minutes."',
   ],
   file_extension_blocked: [
-    'api/services/file_service.py',
+    'api/services/file_upload_policy.py',
     'f"File extension \'.{extension}\' is not allowed for security reasons"',
   ],
   invalid_metadata: [

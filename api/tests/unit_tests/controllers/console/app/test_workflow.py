@@ -1415,6 +1415,7 @@ def test_publish_workflow_reports_the_trigger_node_limit(
 def test_sync_draft_workflow_reports_save_conflicts(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
     draft_hash: str | None,
     service_error: Exception,
     http_error: type[HTTPException],
@@ -1422,7 +1423,8 @@ def test_sync_draft_workflow_reports_save_conflicts(
     def _raise(*_args: object, **_kwargs: object) -> NoReturn:
         raise service_error
 
-    service = SimpleNamespace(sync_draft_workflow=_raise)
+    service = workflow_module.WorkflowService(session_maker=sqlite_session_factory)
+    monkeypatch.setattr(service, "sync_draft_workflow", _raise)
     monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
 
     api = workflow_module.DraftWorkflowApi()

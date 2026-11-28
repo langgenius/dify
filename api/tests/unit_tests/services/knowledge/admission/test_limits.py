@@ -97,7 +97,7 @@ class LimitHarness:
             get_vector_space=self.queries.get_vector_space,
             get_knowledge_rate_limit=self.queries.get_knowledge_rate_limit,
             rate_limit_logs=self.logs,
-            deployment_edition=deployment_edition,
+            subscription_limits=deployment_edition == DeploymentEdition.CLOUD,
             clock_ms=self.clock,
         )
 

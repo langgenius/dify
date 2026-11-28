@@ -1639,7 +1639,12 @@ def test_real_scoped_child_graph_keeps_root_agent_parallel_session_lineage(
         ],
     }
     root_state = RuntimeState(variable_pool=VariablePool(), start_at=0, workflow_id="workflow")
-    factory = DifyNodeFactory(build_test_graph_init_params(graph_config=graph_config), root_state)
+    factory = DifyNodeFactory(
+        build_test_graph_init_params(graph_config=graph_config),
+        root_state,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=_knowledge_index_files(),
+    )
     root_graph = Graph.init(graph_config=graph_config, node_factory=factory, root_node_id="start")
     registry = FrameRegistry()
     registry.create(frame_id="root", container_id="", graph=root_graph, state=root_state)

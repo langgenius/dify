@@ -9,12 +9,10 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from configs import dify_config
 from constants import DOCUMENT_EXTENSIONS
 from core.entities.document_task import DocumentTask
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from core.rag.pipeline.queue import TenantIsolatedTaskQueue
-from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
 from enums.knowledge import KnowledgeProviderFailure
 from extensions.ext_redis import RedisClientWrapper
@@ -89,6 +87,7 @@ from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.locks import KnowledgeIndexingLockBusyError
 from services.knowledge.summaries.adapters import SummaryIndexAdapter
+from services.system_feature_service import SystemFeatureService
 from services.vector_space_admission_service import get_vector_space_admission_error_fields
 
 logger = logging.getLogger(__name__)
@@ -145,15 +144,14 @@ def _dispatch_indexing_batch(
         priority_task = priority_document_indexing_task
         queue_name = "document_indexing"
 
-    task: CeleryBatchTask = (
-        priority_task if priority or dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD else normal_task
-    )
+    use_tenant_queue = SystemFeatureService.uses_subscription_task_queues()
+    task: CeleryBatchTask = priority_task if priority or not use_tenant_queue else normal_task
     task_kwargs: DocumentIndexingPayload = {
         "tenant_id": tenant_id,
         "dataset_id": dataset_id,
         "document_ids": document_ids,
     }
-    if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+    if not use_tenant_queue:
         task.delay(**task_kwargs)
         return
 

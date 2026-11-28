@@ -5691,6 +5691,7 @@ export default interface Resources {
     'code.conversation_not_found': 'The conversation was not found.'
     'code.current_password_incorrect': 'The current password is incorrect.'
     'code.current_workspace_archived': 'The current workspace has been archived.'
+    'code.dataset_concurrent_update': 'The knowledge base changed during the update. Refresh and try again.'
     'code.dataset_name_duplicate': 'A knowledge base with this name already exists. Choose another name.'
     'code.dataset_not_initialized': 'The knowledge base is still being initialized or indexed. Wait a moment and try again.'
     'code.document_already_finished': 'The document has already been processed. Refresh the page or open the document details.'

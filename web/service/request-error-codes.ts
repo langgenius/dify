@@ -172,6 +172,7 @@ export const catalogedRequestErrorCodes = [
   'conversation_not_found',
   'current_password_incorrect',
   'current_workspace_archived',
+  'dataset_concurrent_update',
   'dataset_name_duplicate',
   'dataset_not_initialized',
   'document_already_finished',

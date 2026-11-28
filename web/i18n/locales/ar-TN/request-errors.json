@@ -40,6 +40,7 @@
   "code.conversation_not_found": "لم يتم العثور على المحادثة.",
   "code.current_password_incorrect": "كلمة المرور الحالية غير صحيحة.",
   "code.current_workspace_archived": "تمت أرشفة مساحة العمل الحالية.",
+  "code.dataset_concurrent_update": "تغيّرت قاعدة المعرفة أثناء تحديثها. أعد تحميل الصفحة وحاول مجددًا.",
   "code.dataset_name_duplicate": "توجد قاعدة معرفة بهذا الاسم بالفعل. اختر اسمًا آخر.",
   "code.dataset_not_initialized": "لا تزال قاعدة المعرفة قيد التهيئة أو الفهرسة. انتظر قليلاً وحاول مرة أخرى.",
   "code.document_already_finished": "تمت معالجة المستند بالفعل. حدّث الصفحة أو افتح تفاصيل المستند.",

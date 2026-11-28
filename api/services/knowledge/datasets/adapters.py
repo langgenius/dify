@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from core.helper.name_generator import generate_incremental_name
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
-from enums import CloudPlan, DeploymentEdition
+from enums import CloudPlan
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.pagination import clamp_pagination
 from machinery.context import RequestContext
@@ -385,7 +385,7 @@ class SQLAlchemyDatasetOperations:
             return self._members(session, ref)
 
     def auto_disable_logs(self, ref: DatasetRef) -> dict[str, Any]:
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+        if not FeatureService.has_knowledge_subscription_limits():
             return {"document_ids": [], "count": 0}
         if FeatureService.get_workspace_plan(ref.tenant_id) == CloudPlan.SANDBOX:
             return {"document_ids": [], "count": 0}

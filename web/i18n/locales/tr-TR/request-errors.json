@@ -40,6 +40,7 @@
   "code.conversation_not_found": "Sohbet bulunamadı.",
   "code.current_password_incorrect": "Mevcut parola yanlış.",
   "code.current_workspace_archived": "Mevcut çalışma alanı arşivlendi.",
+  "code.dataset_concurrent_update": "Güncelleme sırasında bilgi tabanı değişti. Sayfayı yenileyip tekrar deneyin.",
   "code.dataset_name_duplicate": "Bu ada sahip bir bilgi tabanı zaten var. Başka bir ad seçin.",
   "code.dataset_not_initialized": "Bilgi tabanı hâlâ başlatılıyor veya dizinleniyor. Biraz bekleyip tekrar deneyin.",
   "code.document_already_finished": "Belge zaten işlendi. Sayfayı yenileyin veya belge ayrıntılarını açın.",

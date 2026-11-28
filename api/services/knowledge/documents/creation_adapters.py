@@ -1,7 +1,7 @@
 """External feature, configuration, and model adapters for document creation."""
 
 from configs import dify_config
-from enums import CloudPlan, DeploymentEdition
+from enums import CloudPlan
 from models.enums import PermissionEnum
 from services.feature_service import FeatureService
 from services.knowledge.documents.contracts import (
@@ -48,7 +48,7 @@ def load_document_creation_environment(tenant_id: str) -> DocumentCreationEnviro
     """Load billing limits and queue policy without requiring model infrastructure."""
 
     initial_permission = str(PermissionEnum.ALL_TEAM if dify_config.RBAC_ENABLED else PermissionEnum.ONLY_ME)
-    if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+    if not FeatureService.has_knowledge_subscription_limits():
         return DocumentCreationEnvironment(
             limits=DocumentCreationLimits(
                 enabled=False,
