@@ -10,7 +10,7 @@ from engineio.socket import Socket
 from gevent.pool import Group
 from socketio.exceptions import TimeoutError as SocketIOTimeoutError
 from socketio.packet import Packet
-from sqlalchemy import Engine
+from sqlalchemy import Engine, Table
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.rbac import RBACPermission, RBACResourceScope
@@ -21,7 +21,7 @@ from models.account import Account, Tenant
 from models.base import TypeBase
 from models.model import App, AppMode
 from repositories.account.repository import SQLAlchemyAccountRepository
-from repositories.workflow_collaboration_repository import WorkflowCollaborationRepository
+from repositories.workflow.collaboration_repository import WorkflowCollaborationRepository, WorkflowSessionInfo
 from services.account_avatar_service import AccountAvatarService
 from services.workflow_collaboration_service import (
     SYNC_REQUEST_TIMEOUT_SECONDS,
@@ -38,18 +38,17 @@ ServiceFixture = tuple[WorkflowCollaborationService, WorkflowCollaborationReposi
 
 @pytest.fixture
 def collaboration_redis(
-    redis_transport: tuple[RedisClientWrapper, MagicMock], monkeypatch: pytest.MonkeyPatch
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
 ) -> RedisClientWrapper:
     client, commands = redis_transport
     commands.side_effect = RedisState().execute
-    monkeypatch.setattr("repositories.workflow_collaboration_repository.redis_client", client)
     return client
 
 
 @pytest.fixture
 def real_service(collaboration_redis: RedisClientWrapper) -> ServiceFixture:
     assert collaboration_redis._require_client() is not None
-    repository = WorkflowCollaborationRepository()
+    repository = WorkflowCollaborationRepository(redis=collaboration_redis)
     socketio = Mock()
     return WorkflowCollaborationService(repository, socketio, server_id="server-1"), repository, socketio
 
@@ -85,7 +84,9 @@ def _connect_editor(server: socketio.Server, user_id: str = "u-1") -> tuple[str,
 def db_session(sqlite_engine: Engine) -> Iterator[Session]:
     """Provide a real session for tenant-scoped workflow app access checks."""
 
-    TypeBase.metadata.create_all(sqlite_engine, tables=[App.__table__])
+    app_table = App.__table__
+    assert isinstance(app_table, Table)
+    TypeBase.metadata.create_all(sqlite_engine, tables=[app_table])
     with Session(sqlite_engine, expire_on_commit=False) as session:
         yield session
 
@@ -226,7 +227,6 @@ class TestWorkflowCollaborationService:
         broadcast_online_users.assert_called_once_with("wf-1", joining_sid="sid-1")
         socketio.emit.assert_called_once_with("status", {"isLeader": True}, room="sid-1")
 
-    @pytest.mark.usefixtures("collaboration_redis")
     @pytest.mark.parametrize(
         "existing_room", ["only editor", "another tab", "legacy tab", "stale leader", "old session cleaned up"]
     )
@@ -235,8 +235,9 @@ class TestWorkflowCollaborationService:
         socket_servers: Callable[[], socketio.Server],
         db_session: Session,
         existing_room: str,
+        collaboration_redis: RedisClientWrapper,
     ) -> None:
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(redis=collaboration_redis)
         old_server, new_server = socket_servers(), socket_servers()
         old_worker = WorkflowCollaborationService(repository, old_server, server_id="server-1")
         new_worker = WorkflowCollaborationService(repository, new_server, server_id="server-2")
@@ -300,11 +301,13 @@ class TestWorkflowCollaborationService:
             ["status", status]
         ]
 
-    @pytest.mark.usefixtures("collaboration_redis")
     def test_page_resume_is_scoped_to_the_workflow_and_authenticated_account(
-        self, socket_servers: Callable[[], socketio.Server], db_session: Session
+        self,
+        socket_servers: Callable[[], socketio.Server],
+        db_session: Session,
+        collaboration_redis: RedisClientWrapper,
     ) -> None:
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(redis=collaboration_redis)
         server = socket_servers()
         service = WorkflowCollaborationService(repository, server)
         original_sid, _ = _connect_editor(server)
@@ -335,7 +338,8 @@ class TestWorkflowCollaborationService:
     ) -> None:
         # Arrange
         collaboration_service, _repository, socketio = real_service
-        socketio.get_session.return_value = {}
+        empty_socket_session: dict[str, object] = {}
+        socketio.get_session.return_value = empty_socket_session
 
         # Act
         result = collaboration_service.authorize_and_join_workflow_room("wf-1", "sid-1", session=db_session)
@@ -1679,7 +1683,7 @@ class TestWorkflowCollaborationService:
         assert collaboration_service.is_session_active("wf-1", "sid-remote") is False
 
     @staticmethod
-    def _session(sid: str, connected_at: int, graph_active: bool) -> dict:
+    def _session(sid: str, connected_at: int, graph_active: bool) -> WorkflowSessionInfo:
         return {
             "user_id": f"u-{sid}",
             "username": sid,
