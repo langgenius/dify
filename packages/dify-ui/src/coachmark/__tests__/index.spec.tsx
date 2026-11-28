@@ -1131,11 +1131,13 @@ it('repositions the popup when a highlight part grows vertically while the targe
   await expect.element(coachmark).toBeVisible()
   const spotlight = screen.getByTestId('spotlight').element()
   expect(spotlight.getBoundingClientRect().bottom).toBe(204)
-  const initialPopupTop = coachmark.element().getBoundingClientRect().top
+  await expect
+    .poll(() => coachmark.element().getBoundingClientRect().top)
+    .toBeCloseTo(part.getBoundingClientRect().bottom + 25, 0)
 
   part.style.height = '120px'
   await expect.poll(() => spotlight.getBoundingClientRect().bottom).toBe(284)
   await expect
     .poll(() => coachmark.element().getBoundingClientRect().top)
-    .toBeCloseTo(initialPopupTop + 80, 0)
+    .toBeCloseTo(part.getBoundingClientRect().bottom + 25, 0)
 })
