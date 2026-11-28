@@ -19,7 +19,7 @@ from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from libs.oauth_bearer import AuthContext
 from models.tools import MCPToolProvider
-from services.tools.mcp_tools_manage_service import MCPToolManageService, ReconnectResult
+from services.tools.legacy_mcp_tools_manage_service import MCPToolManageService, ReconnectResult
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
 _PROVIDER_ID = "3f9a0b1e-1234-4a67-9abc-def012345678"
