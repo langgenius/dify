@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from typing import Any, assert_never
+from typing import Any, Literal, assert_never
 
 from dify_agent.agent_stub.protocol import AgentStubFileMapping
 from dify_agent.layers.config import (
@@ -177,7 +177,7 @@ class WorkflowAgentRuntimeRequestBuilder:
             agent_soul,
             agent_id=context.agent.id,
             config_version_id=context.snapshot.id,
-            config_version_kind=AgentConfigVersionKind.SNAPSHOT,
+            config_version_kind=AgentConfigVersionKind.SNAPSHOT.value,
             runtime_config_skills=runtime_config_skills,
         )
         append_runtime_warnings(metadata, config_warnings)
@@ -1046,7 +1046,7 @@ def build_config_layer_config(
     *,
     agent_id: str | None = None,
     config_version_id: str | None = None,
-    config_version_kind: AgentConfigVersionKind = AgentConfigVersionKind.SNAPSHOT,
+    config_version_kind: Literal["snapshot", "draft", "build_draft"] = AgentConfigVersionKind.SNAPSHOT.value,
     runtime_config_skills: Sequence[DifyConfigSkillConfig] = (),
 ) -> tuple[DifyConfigLayerConfig, list[dict[str, str]]]:
     """Build the always-present Agent config layer from Agent Soul state.
@@ -1117,7 +1117,7 @@ def build_config_layer_config(
             agent_id=agent_id,
             config_version=DifyConfigVersionConfig(
                 id=config_version_id,
-                kind=config_version_kind.value,
+                kind=config_version_kind,
                 writable=config_version_kind == "build_draft",
             ),
             skills=skill_configs,
