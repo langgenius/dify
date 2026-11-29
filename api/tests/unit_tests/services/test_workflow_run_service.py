@@ -370,9 +370,10 @@ class TestWorkflowRunServiceCases:
 """Tests for Console workflow pause details."""
 
 
-def _workflow_run_service_pause_service(workflow_runs: MagicMock) -> WorkflowRunService:
+def _workflow_run_service_pause_service(workflow_runs: MagicMock, tool_providers: ToolProviders) -> WorkflowRunService:
     return WorkflowRunService(
         workflow_runs=workflow_runs,
+        tool_providers=tool_providers,
         node_executions=MagicMock(),
         session_factory=sessionmaker(),
     )

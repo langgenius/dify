@@ -95,7 +95,7 @@ def _build_tool(runtime: ToolRuntime | None = None) -> DummyTool:
     return DummyTool(entity=entity, runtime=runtime)
 
 
-def test_invoke_supports_single_message_and_parameter_casting(unbound_session: Session):
+def test_invoke_supports_single_message_and_parameter_casting(unbound_session: Session) -> None:
     runtime = ToolRuntime(
         tenant_id="tenant-1",
         invoke_from=InvokeFrom.DEBUGGER,
@@ -123,6 +123,7 @@ def test_invoke_supports_single_message_and_parameter_casting(unbound_session: S
     )
 
     assert len(messages) == 1
+    assert isinstance(messages[0].message, ToolInvokeMessage.TextMessage)
     assert messages[0].message.text == "ok"
     assert tool.last_invocation == {
         "user_id": "user-1",
@@ -133,7 +134,7 @@ def test_invoke_supports_single_message_and_parameter_casting(unbound_session: S
     }
 
 
-def test_invoke_preserves_multiple_select_values(unbound_session: Session):
+def test_invoke_preserves_multiple_select_values(unbound_session: Session) -> None:
     tool = _build_tool()
     parameter = ToolParameter.get_simple_instance(
         name="choice",
@@ -157,11 +158,15 @@ def test_invoke_preserves_multiple_select_values(unbound_session: Session):
         tool.invoke(session=unbound_session, user_id="user-1", tool_parameters={"choice": 1})
 
 
-def test_invoke_supports_list_and_generator_results(unbound_session: Session):
+def test_invoke_supports_list_and_generator_results(unbound_session: Session) -> None:
     tool = _build_tool()
     tool.result = [tool.create_text_message("a"), tool.create_text_message("b")]
     list_messages = list(tool.invoke(session=unbound_session, user_id="user-1", tool_parameters={}))
-    assert [msg.message.text for msg in list_messages] == ["a", "b"]
+    assert len(list_messages) == 2
+    assert [msg.message.text for msg in list_messages if isinstance(msg.message, ToolInvokeMessage.TextMessage)] == [
+        "a",
+        "b",
+    ]
 
     def _message_generator() -> Generator[ToolInvokeMessage]:
         yield tool.create_text_message("g1")
@@ -169,7 +174,10 @@ def test_invoke_supports_list_and_generator_results(unbound_session: Session):
 
     tool.result = _message_generator()
     generated_messages = list(tool.invoke(session=unbound_session, user_id="user-2", tool_parameters={}))
-    assert [msg.message.text for msg in generated_messages] == ["g1", "g2"]
+    assert len(generated_messages) == 2
+    assert [
+        msg.message.text for msg in generated_messages if isinstance(msg.message, ToolInvokeMessage.TextMessage)
+    ] == ["g1", "g2"]
 
 
 def test_fork_tool_runtime_returns_new_tool_with_copied_entity() -> None:
@@ -377,7 +385,7 @@ def test_message_factory_helpers() -> None:
     assert _variable_body(variable_message).stream is False
 
 
-def test_base_abstract_invoke_placeholder_returns_none(unbound_session: Session):
+def test_base_abstract_invoke_placeholder_returns_none(unbound_session: Session) -> None:
     tool = _build_tool()
     assert Tool._invoke(tool, session=unbound_session, user_id="u", tool_parameters={}) is None
 

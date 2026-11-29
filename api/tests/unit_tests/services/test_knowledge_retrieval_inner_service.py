@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.app.entities.app_invoke_entities import EasyUIBasedAppGenerateEntity
 from core.workflow.nodes.knowledge_retrieval.retrieval import Source, SourceMetadata
 from extensions.application_services.retrieval import build_dataset_retrieval
 from models.dataset import Dataset
@@ -17,8 +18,18 @@ from services.errors.knowledge_retrieval import (
     InnerKnowledgeRetrieveDatasetNotFoundError,
     InnerKnowledgeRetrieveDatasetTenantMismatchError,
 )
+from services.knowledge.retrieval.ports import DatasetRetrievalFactory, DatasetRetriever
 from services.knowledge_retrieval_inner_service import InnerKnowledgeRetrievalService
 from tests.helpers.unit.model_factories import make_app, make_dataset
+
+
+def _retrieval_factory(retriever: DatasetRetriever) -> DatasetRetrievalFactory:
+    def create(application_generate_entity: EasyUIBasedAppGenerateEntity | None = None) -> DatasetRetriever:
+        assert application_generate_entity is None
+        return retriever
+
+    return create
+
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"
 OTHER_TENANT_ID = "22222222-2222-2222-2222-222222222222"
@@ -147,7 +158,8 @@ class TestInnerKnowledgeRetrievalService:
         }
 
         response = InnerKnowledgeRetrievalService(
-            scopes=KnowledgeRetrievalRepository(sessionmaker(bind=sqlite_session.get_bind())), retrieval=lambda: rag
+            scopes=KnowledgeRetrievalRepository(sessionmaker(bind=sqlite_session.get_bind())),
+            retrieval=_retrieval_factory(rag),
         ).retrieve(request)
 
         rag_request = rag.knowledge_retrieval.call_args.kwargs["request"]
@@ -219,7 +231,8 @@ class TestInnerKnowledgeRetrievalService:
         }
 
         InnerKnowledgeRetrievalService(
-            scopes=KnowledgeRetrievalRepository(sessionmaker(bind=sqlite_session.get_bind())), retrieval=lambda: rag
+            scopes=KnowledgeRetrievalRepository(sessionmaker(bind=sqlite_session.get_bind())),
+            retrieval=_retrieval_factory(rag),
         ).retrieve(request)
 
         rag_request = rag.knowledge_retrieval.call_args.kwargs["request"]

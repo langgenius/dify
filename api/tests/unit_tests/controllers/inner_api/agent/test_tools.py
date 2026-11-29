@@ -10,7 +10,6 @@ import pytest
 from flask import Flask
 from redis.exceptions import LockNotOwnedError, RedisError
 from redis.lock import Lock
-from repositories.app.agent_app_repository import AgentAppRepository
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -18,6 +17,7 @@ from controllers.inner_api import bp as inner_api_bp
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin
 from core.tools.plugin_tool.provider import PluginToolProviderController
+from extensions.application_services.agent import build_agent_app_repository
 from extensions.application_services.tools import resolve_tool_credentials
 from extensions.application_services.workflow import build_workflow_execution_dependencies
 from extensions.ext_redis import RedisClientWrapper
@@ -254,7 +254,7 @@ def test_post_preserves_refresh_error_classification_through_runtime_ports(
     )
     variables = create_autospec(WorkflowExecutionVariables, instance=True, spec_set=True)
     service = AgentToolInnerService(
-        apps=AgentAppRepository(session_factory=sqlite_session_factory),
+        apps=build_agent_app_repository(database_client=sqlite_session_factory),
         tools=AgentToolInvocationGateway(
             load_tool_files=partial(load_tool_file_metadata, sqlite_session_factory),
             variables=variables,

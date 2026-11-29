@@ -119,6 +119,7 @@ def build_agent_app_services(
     """Wire Agent App use cases to the shared repository and their post-commit effects."""
     providers = ToolProviderRepository(database_client)
     workflow_tools = WorkflowToolRepository(database_client)
+    runtime = build_workflow_execution_dependencies(database_client)
     deletion_service = AgentAppDeletionService(
         store=apps, notify_deleted=partial(notify_app_deleted, sessions=database_client)
     )
@@ -140,7 +141,7 @@ def build_agent_app_services(
             tools=AgentToolInvocationGateway(
                 load_tool_files=partial(load_tool_file_metadata, database_client),
                 variables=variables,
-                runtime=build_workflow_execution_dependencies(database_client),
+                runtime=runtime,
             ),
         ),
         access=AgentAppAccessService(store=apps),
@@ -164,7 +165,7 @@ def build_agent_app_services(
         runtime=AgentConsoleRuntime(
             session_factory=database_client,
             preview_enabled=FeatureService.is_agent_preview_enabled,
-            generate=AppGenerateService.generate,
+            generate=partial(AppGenerateService.generate, variables=variables, runtime=runtime),
         ),
         config_assets=AgentConfigService(session_factory=database_client),
         composer=AgentAppComposer(

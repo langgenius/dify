@@ -132,6 +132,7 @@ class WorkflowExecutionDependencies:
     contexts: ExecutionContexts
     logs: WorkflowExecutionLogs
     tools: WorkflowToolQueries
+    tool_file_mimetype: Callable[[str, str], str | None]
     tool_providers: ToolProviders
     tool_invoker: WorkflowToolInvoker
     agent_tool_invoker: AgentToolInvoker
@@ -178,6 +179,7 @@ def build_workflow_execution_dependencies(database_client: sessionmaker[Session]
     retrieval = build_dataset_retrieval(database_client)
     records = AppGenerationRepository(database_client)
     human_form_reader = HumanInputFormSubmissionRepository(sessions=database_client)
+    workflow_tools = WorkflowToolRepository(database_client)
     return WorkflowExecutionDependencies(
         execution_driver=WorkflowRunAgg.run,
         history=records,
@@ -194,7 +196,8 @@ def build_workflow_execution_dependencies(database_client: sessionmaker[Session]
             retrieval=retrieval,
         ),
         retrieval=retrieval,
-        tools=WorkflowToolRepository(database_client),
+        tools=workflow_tools,
+        tool_file_mimetype=workflow_tools.tool_file_mimetype,
         tool_providers=ToolProviderRepository(database_client),
         tool_invoker=_SessionBoundWorkflowToolInvoker(database_client),
         agent_tool_invoker=_SessionBoundAgentToolInvoker(database_client),

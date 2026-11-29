@@ -132,10 +132,7 @@ class WorkflowSnapshot(WorkflowBindingScope):
 
     @property
     def kind_or_standard(self) -> str:
-        kind = "standard" if self.kind is None else self.kind
-        if kind not in {"standard", "snippet"}:
-            raise ValueError(f"invalid workflow kind value {kind}")
-        return kind
+        return WorkflowKind.STANDARD.value if self.kind is None else WorkflowKind.value_of(self.kind).value
 
     def user_input_form(self, to_old_structure: bool = False) -> list[Any]:
         if not self.graph:
