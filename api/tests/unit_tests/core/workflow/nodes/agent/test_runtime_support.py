@@ -338,7 +338,7 @@ def test_build_parameters_resolves_set_variable_value() -> None:
 )
 def test_build_parameters_keeps_tool_settings_holding_json_special_characters(
     raw_value: str,
-):
+) -> None:
     """Tool settings referencing a variable must survive values that are illegal inside JSON text."""
     result = _build_parameters(
         configured={
