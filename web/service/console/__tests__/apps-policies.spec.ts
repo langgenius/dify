@@ -105,6 +105,23 @@ describe('skill mutation policies', () => {
 })
 
 describe('app mutation policies', () => {
+  it('waits for every app metadata list after an app save', async () => {
+    const { consoleQuery, invalidatedKeys, success } = await setup()
+    const params = { app_id: 'app-1' }
+
+    await success(
+      consoleQuery.apps.byAppId.put.mutationOptions(),
+      { id: 'app-1', name: 'New' },
+      { params, body: { name: 'New' } },
+    )
+
+    expect(invalidatedKeys()).toEqual([
+      consoleQuery.apps.get.key(),
+      consoleQuery.apps.starred.get.key(),
+      consoleQuery.apps.recent.get.key(),
+    ])
+  })
+
   it('waits for the refreshed triggers, app detail, and custom config', async () => {
     const { consoleQuery, invalidatedKeys, success } = await setup()
     const params = { app_id: 'app-1' }

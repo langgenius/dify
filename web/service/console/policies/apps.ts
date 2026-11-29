@@ -426,10 +426,11 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
             if (context.client.isFetching({ queryKey: detailKey, exact: true }))
               await context.client.cancelQueries({ queryKey: detailKey, exact: true })
             context.client.setQueryData(detailKey, data)
-            // The detail is written above; waits for the app lists it edits.
+            // The detail is written above; waits for every app list that shows its metadata.
             return invalidateQueryKeys(context.client, [
               consoleQuery.apps.get.key(),
               consoleQuery.apps.starred.get.key(),
+              consoleQuery.apps.recent.get.key(),
             ])
           },
         },
