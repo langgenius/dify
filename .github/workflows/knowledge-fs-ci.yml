@@ -67,8 +67,8 @@ jobs:
               - 'api/core/rbac/entities.py'
               - 'api/core/tools/__base/tool_runtime.py'
               - 'api/core/tools/builtin_tool/_position.yaml'
-              - 'api/core/workflow/node_runtime.py'
-              - 'api/core/workflow/nodes/agent_v2/runtime_request_builder.py'
+              - 'api/services/workflow/execution/adapters/node_runtime.py'
+              - 'api/services/workflow/execution/adapters/agent_v2/runtime_request_builder.py'
               - 'api/extensions/ext_celery.py'
               - 'api/extensions/ext_commands.py'
               - 'api/models/__init__.py'
@@ -215,8 +215,8 @@ jobs:
             api/core/app/apps/agent_app/runtime_request_builder.py
             api/core/rbac/entities.py
             api/core/tools/__base/tool_runtime.py
-            api/core/workflow/node_runtime.py
-            api/core/workflow/nodes/agent_v2/runtime_request_builder.py
+            api/services/workflow/execution/adapters/node_runtime.py
+            api/services/workflow/execution/adapters/agent_v2/runtime_request_builder.py
             api/extensions/ext_celery.py
             api/extensions/ext_commands.py
             api/models/__init__.py
