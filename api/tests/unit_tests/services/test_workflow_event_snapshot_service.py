@@ -890,6 +890,7 @@ def test_console_snapshot_replays_node_details_without_exposing_them_by_default(
         assert started["extras"] == {"icon": "node-icon"}
         extras_builder.assert_called_once()
         replayed_execution = extras_builder.call_args.args[0]
+        assert isinstance(replayed_execution, WorkflowNodeExecutionModel)
         assert replayed_execution.id == execution.id
         assert extras_builder.call_args.kwargs == {"tool_providers": _TEST_TOOL_PROVIDERS}
     else:
