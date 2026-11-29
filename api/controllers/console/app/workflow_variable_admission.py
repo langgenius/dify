@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from functools import wraps
-from typing import Concatenate, Literal
+from typing import Concatenate
 
 from controllers.common.errors import AccessDeniedError, InvalidArgumentError, NotFoundError
 from controllers.common.rbac import DatasetByPipeline, PlainApp, RBACCheck
@@ -15,7 +15,7 @@ from libs.external_api import document_errors
 from machinery.context import RequestContext
 from services.errors.app import WorkflowHashNotEqualError, WorkflowNotFoundError
 from services.errors.base import NoPermissionError
-from services.workflow.contracts import DraftWorkflowMissingError
+from services.workflow.contracts import DraftWorkflowMissingError, WorkflowOwnerKind
 from services.workflow.variable_contracts import (
     DraftVariableChangedError,
     DraftVariableNotFoundError,
@@ -25,7 +25,7 @@ from services.workflow.variable_contracts import (
 
 
 def console_variable_admission[T, **P, R](
-    kind: Literal["app", "pipeline", "snippet"], *, permission: RBACPermission = RBACPermission.APP_VIEW_LAYOUT
+    kind: WorkflowOwnerKind, *, permission: RBACPermission = RBACPermission.APP_VIEW_LAYOUT
 ):
     """Admit a draft-variable handler and document its owner's business errors.
 
@@ -35,9 +35,9 @@ def console_variable_admission[T, **P, R](
     """
     checks = (
         [RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline())]
-        if kind == "pipeline"
+        if kind == WorkflowOwnerKind.PIPELINE
         else [RBACCheck(permission, PlainApp())]
-        if kind == "app"
+        if kind == WorkflowOwnerKind.APP
         else []
     )
 
@@ -51,9 +51,9 @@ def console_variable_admission[T, **P, R](
             try:
                 return view(self, context, *args, **kwargs)
             except DraftVariableOwnerNotFoundError as error:
-                if error.kind == "app":
+                if error.kind == WorkflowOwnerKind.APP:
                     raise AppNotFoundError() from error
-                if error.kind == "pipeline":
+                if error.kind == WorkflowOwnerKind.PIPELINE:
                     raise PipelineNotFoundError() from error
                 raise NotFoundError(str(error)) from error
             except DraftWorkflowMissingError as error:
@@ -67,9 +67,9 @@ def console_variable_admission[T, **P, R](
             except NoPermissionError as error:
                 raise AccessDeniedError() from error
 
-        if kind == "app":
+        if kind == WorkflowOwnerKind.APP:
             return document_errors(admitted, AppNotFoundError)
-        if kind == "pipeline":
+        if kind == WorkflowOwnerKind.PIPELINE:
             return document_errors(admitted, PipelineNotFoundError)
         return admitted
 
