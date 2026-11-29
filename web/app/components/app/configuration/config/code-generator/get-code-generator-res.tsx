@@ -15,6 +15,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
+import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { generateRule } from '@/service/debug'
 import { languageMap } from '../../../../workflow/nodes/_base/components/editor/code-editor/index'
@@ -168,6 +169,8 @@ export const GetCodeGeneratorResModal: FC<IGetCodeGeneratorResProps> = ({
       } else {
         addVersion(res)
       }
+    } catch (error) {
+      reportRequestError(error)
     } finally {
       setLoadingFalse()
     }
@@ -185,13 +188,14 @@ export const GetCodeGeneratorResModal: FC<IGetCodeGeneratorResProps> = ({
   return (
     <Dialog
       open={isShow}
+      disablePointerDismissal
       onOpenChange={(open) => {
         if (!open) onClose()
       }}
     >
-      <DialogContent className="h-[min(680px,calc(100dvh-2rem))] w-full min-w-285 overflow-hidden">
+      <DialogContent className="h-170 w-full overflow-hidden">
         <div className="relative flex h-full min-h-0 flex-wrap">
-          <div className="h-full w-142.5 shrink-0 overflow-y-auto border-r border-divider-regular p-6">
+          <div className="h-full w-142.5 shrink-0 overflow-y-auto border-e border-divider-regular p-6">
             <div className="mb-5">
               <div className={`text-lg leading-7 font-bold ${s.textGradient}`}>
                 {t(($) => $['codegen.title'], { ns: 'appGeneration' })}

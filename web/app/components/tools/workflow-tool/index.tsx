@@ -121,10 +121,10 @@ const WorkflowToolDrawerFrame = ({
           <DrawerPopup
             className={cn(
               'data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-[calc(100dvh-16px)] data-[swipe-direction=right]:w-160 data-[swipe-direction=right]:max-w-[calc(100vw-16px)]',
-              'data-[swipe-direction=right]:rounded-xl data-[swipe-direction=right]:border-r-[0.5px] data-[swipe-direction=right]:border-divider-subtle',
+              'data-[swipe-direction=right]:rounded-xl data-[swipe-direction=right]:ring-divider-subtle',
             )}
           >
-            <DrawerContent className="flex min-h-0 flex-1 flex-col overflow-hidden p-0 pb-0">
+            <DrawerContent className="overflow-hidden">
               <div className="shrink-0 border-b border-divider-subtle py-4">
                 <div className="flex h-6 items-center justify-between ps-6 pe-5">
                   <DrawerTitle className="min-w-0 truncate system-xl-semibold text-text-primary">
@@ -199,8 +199,8 @@ const WorkflowToolOutputName = React.memo(
             <Infotip>
               <InfotipTrigger
                 aria-labelledby={outputNameId}
-                className="text-text-warning-secondary"
-                iconSize="small"
+                className="m-0.5 text-text-warning-secondary"
+                size="sm"
                 iconVariant="warning"
               />
               <InfotipContent
@@ -405,7 +405,7 @@ export function WorkflowToolDrawer({
                   *
                 </span>
                 <Infotip>
-                  <InfotipTrigger aria-labelledby={toolNameLabelId} className="ms-1 size-3.5" />
+                  <InfotipTrigger aria-labelledby={toolNameLabelId} className="ms-1" />
                   <InfotipContent aria-labelledby={toolNameLabelId} className="w-45">
                     {t(($) => $['createTool.nameForToolCallPlaceHolder'], { ns: 'tools' })}
                   </InfotipContent>

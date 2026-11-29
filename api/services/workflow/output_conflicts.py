@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Final
 
-from core.trigger.constants import TRIGGER_NODE_TYPES
+from constants.trigger import TRIGGER_NODE_TYPES
 from graphon.enums import BuiltinNodeTypes
 from services.workflow_variable_reference_validator import SOURCE_HANDLE, branch_handles
 

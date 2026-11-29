@@ -5,8 +5,8 @@ import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { zGetWorkspacesCurrentPluginMarketplacePkgResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { ThemeProvider } from 'next-themes'
 import { marketplaceLinks } from '@/features/marketplace/links'
+import { ThemeProvider } from '@/features/theme/provider'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createMarketplacePluginFixture, createPluginEntity } from '@/test/fixtures/plugin'
@@ -21,21 +21,18 @@ const { getInstalledIds, search, declaration } = vi.hoisted(() => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.installedIds.get': getInstalledIds,
       'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
+      'workspaces.current.plugin.marketplace.pkg.get': declaration,
       'workspaces.current.plugin.permission.fetch.get': async () => ({
         install_permission: PermissionType.everyone,
         debug_permission: PermissionType.everyone,
       }),
-      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
-      'workspaces.current.plugin.marketplace.pkg.get': declaration,
     }),
   }
 })
@@ -67,7 +64,7 @@ const setup = (
   const queryClient = createConsoleQueryClient()
   seedModelProviderQueries(queryClient)
   const rendered = renderWithConsoleQuery(
-    <ThemeProvider defaultTheme="light" forcedTheme="light" enableSystem={false}>
+    <ThemeProvider defaultPreference="light">
       <CategoryMarketplacePanel
         marketplace={marketplaceLinks}
         category={Category.trigger}
@@ -128,6 +125,7 @@ it.each([Category.trigger, Category.agent, Category.extension])(
           category,
           query: 'calendar',
           tags: ['search'],
+          exclude: [installed.plugin_id],
           page: 1,
           page_size: 30,
           sort_by: 'install_count',

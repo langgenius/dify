@@ -52,6 +52,27 @@ if TYPE_CHECKING:
     from controllers.console.app.workflow import LoopNodeRunPayload
 
 
+def _release_session_connection(session: Session) -> None:
+    """Return the caller session's pooled connection while keeping its loaded rows usable.
+
+    Invariant: the caller's session must not hold a pooled connection while a blocking run
+    executes. The run lasts as long as the workflow and opens its own sessions, so a held
+    connection is pinned for the whole run and each in-flight request needs a second one.
+    Once in-flight requests reach the pool capacity none of them can proceed.
+
+    Precondition: ``session`` holds only the reads done to resolve the workflow.
+    Postcondition: ``session`` is outside a transaction and its connection is back in the
+    pool; rows it loaded stay attached and unexpired; its ``expire_on_commit`` setting is
+    restored on success and on failure.
+    """
+    expire_on_commit = session.expire_on_commit
+    session.expire_on_commit = False
+    try:
+        session.commit()
+    finally:
+        session.expire_on_commit = expire_on_commit
+
+
 class AppGenerateService:
     @staticmethod
     def _build_streaming_task_on_subscribe(
@@ -152,7 +173,7 @@ class AppGenerateService:
                 ) from caught_error
 
         # app level rate limiter
-        max_active_request = cls._get_max_active_requests(app_model)
+        max_active_request = cls.get_max_active_requests(app_model)
         rate_limit = RateLimit(app_model.id, max_active_request)
         request_id = RateLimit.gen_request_key()
         try:
@@ -337,6 +358,8 @@ class AppGenerateService:
                     session_factory=session_factory.get_session_maker(),
                     state_owner_user_id=workflow.created_by,
                 )
+                # A blocking run executes inside this call and opens its own sessions.
+                _release_session_connection(session)
                 return rate_limit.generate(
                     WorkflowAppGenerator.convert_to_event_stream(
                         WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run).generate(
@@ -363,9 +386,8 @@ class AppGenerateService:
             raise TriggerWorkflowServiceModeUnavailableError()
 
     @staticmethod
-    def _get_max_active_requests(app: App) -> int:
-        """
-        Get the maximum number of active requests allowed for an app.
+    def get_max_active_requests(app: App) -> int:
+        """Get the maximum number of active requests allowed for an app.
 
         Returns the smaller value between app's custom limit and global config limit.
         A value of 0 means infinite (no limit).
@@ -375,6 +397,10 @@ class AppGenerateService:
 
         Returns:
             The maximum number of active requests allowed
+
+        Precondition: ``app`` has its invocation limits loaded.
+        Postcondition: returns the strictest positive App/global limit, or zero
+        when both limits are unlimited; no state is changed.
         """
         app_limit = app.max_active_requests or dify_config.APP_DEFAULT_ACTIVE_REQUESTS
         config_limit = dify_config.APP_MAX_ACTIVE_REQUESTS
@@ -382,6 +408,15 @@ class AppGenerateService:
         # Filter out infinite (0) values and return the minimum, or 0 if both are infinite
         limits = [limit for limit in [app_limit, config_limit] if limit > 0]
         return min(limits) if limits else 0
+
+    @staticmethod
+    def _get_max_active_requests(app: App) -> int:
+        """Preserve the private compatibility entry point for existing callers.
+
+        Precondition: ``app`` satisfies :meth:`get_max_active_requests`.
+        Postcondition: returns the same limit as the public helper without side effects.
+        """
+        return AppGenerateService.get_max_active_requests(app)
 
     @classmethod
     def generate_single_iteration(

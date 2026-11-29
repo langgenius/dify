@@ -4,7 +4,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
+import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 import { Suspense, useId, useRef } from 'react'
@@ -102,20 +102,16 @@ function TryAppContent({
       <IconButton
         size="lg"
         variant="tertiary"
-        className="absolute top-2 right-2"
+        className="absolute inset-e-2 top-2"
         aria-label={t(($) => $['operation.close'], { ns: 'common' })}
         onClick={onClose}
       >
         <span aria-hidden className="i-ri-close-line size-5" />
       </IconButton>
       <Tabs defaultValue={TypeEnum.DETAIL} className="flex h-full flex-col">
-        <div className="flex shrink-0 pr-10 pl-4">
+        <div className="flex shrink-0 ps-4 pe-10">
           <TabsList>
-            <TabsTab
-              ref={detailTabRef}
-              value={TypeEnum.DETAIL}
-              className="pt-2 data-active:border-util-colors-blue-brand-blue-brand-500"
-            >
+            <TabsTab ref={detailTabRef} value={TypeEnum.DETAIL} className="pt-2">
               <span className="system-md-semibold-uppercase">
                 {t(($) => $['tryApp.tabHeader.detail'], { ns: 'explore' })}
               </span>
@@ -124,13 +120,14 @@ function TryAppContent({
               <TabsTab
                 value={TypeEnum.TRY}
                 disabled={!appDetail || hasLoadError || agentLoading}
-                className="pt-2 data-active:border-util-colors-blue-brand-blue-brand-500"
+                className="pt-2"
               >
                 <span className="system-md-semibold-uppercase">
                   {t(($) => $['tryApp.tabHeader.try'], { ns: 'explore' })}
                 </span>
               </TabsTab>
             )}
+            <TabsIndicator />
           </TabsList>
         </div>
         <div className="mt-2 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto lg:flex-row lg:overflow-hidden">
@@ -253,7 +250,7 @@ function TryApp(props: Props) {
       <DialogContent
         initialFocus={detailTabRef}
         // oxlint-disable-next-line shadcn/no-restyle -- Full-page Try App surface keeps its 8px inset.
-        className="h-[calc(100dvh-16px)] max-h-[calc(100dvh-16px)] w-full max-w-[calc(100vw-16px)] overflow-hidden p-2"
+        className="h-dvh max-h-[calc(100dvh-1rem)] w-full max-w-[calc(100vw-1rem)] overflow-hidden p-2"
       >
         <TrialAppAccessBoundary key={props.appId} appId={props.appId} onClose={props.onClose}>
           <TryAppContent {...props} detailTabRef={detailTabRef} />

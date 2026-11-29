@@ -164,7 +164,6 @@ async function setup({
           deployment_edition: cloud ? 'CLOUD' : 'COMMUNITY',
           enable_learn_app: true,
           rbac_enabled: true,
-          enable_collaboration_mode: false,
         },
         features: { apps: { size: 0, limit: 10 } },
       },
@@ -208,10 +207,7 @@ it('imports fresh canonical detail through the real list and form, then checks d
   )
   await submit(user)
   await waitFor(() => expect(api.push).toHaveBeenCalledWith('/app/created-app/configuration'))
-  expect(api.detail).toHaveBeenCalledExactlyOnceWith(
-    { params: { app_id: 'canonical-template' } },
-    { context: { silent: true } },
-  )
+  expect(api.detail).toHaveBeenCalledExactlyOnceWith({ params: { app_id: 'canonical-template' } })
   expect(api.import).toHaveBeenCalledWith({
     body: expect.objectContaining({
       yaml_content: 'fresh-dsl',

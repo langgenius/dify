@@ -14,6 +14,7 @@ import { useChatContext } from '@/app/components/base/chat/chat/context'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { Markdown } from '@/app/components/base/markdown'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { useParams } from '@/next/navigation'
 import { fetchTextGenerationMessage } from '@/service/debug'
 import { prepareHumanInputFormSubmission } from '@/service/human-input-submission'
@@ -52,7 +53,7 @@ type IGenerationItemProps = {
   feedback?: FeedbackType
   onFeedback?: (feedback: FeedbackType) => void
   onSave?: (messageId: string) => void
-  isMobile?: boolean
+  isBelowMd?: boolean
   appSourceType: AppSourceType
   installedAppId?: string
   taskId?: string
@@ -82,7 +83,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
   onFeedback,
   onSave,
   depth = 1,
-  isMobile,
+  isBelowMd,
   appSourceType,
   installedAppId,
   taskId,
@@ -106,11 +107,16 @@ const GenerationItem: FC<IGenerationItemProps> = ({
 
   const handleFeedback = async (childFeedback: FeedbackType) => {
     if (!childMessageId) return
-    await updateFeedback(
-      { messageId: childMessageId, body: { rating: childFeedback.rating } },
-      appSourceType,
-      installedAppId,
-    )
+    try {
+      await updateFeedback(
+        { messageId: childMessageId, body: { rating: childFeedback.rating } },
+        appSourceType,
+        installedAppId,
+      )
+    } catch (error) {
+      reportRequestError(error)
+      return
+    }
     setChildFeedback(childFeedback)
   }
 
@@ -127,7 +133,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
     feedback: childFeedback,
     onSave,
     isShowTextToSpeech,
-    isMobile,
+    isBelowMd,
     appSourceType,
     installedAppId,
     controlClearMoreLikeThis,
@@ -143,13 +149,18 @@ const GenerationItem: FC<IGenerationItemProps> = ({
       return
     }
     startQuerying()
-    const res: any = await fetchMoreLikeThis(messageId, appSourceType, installedAppId)
-    setCompletionRes(res.answer)
-    setChildFeedback({
-      rating: null,
-    })
-    setChildMessageId(res.id)
-    stopQuerying()
+    try {
+      const res: any = await fetchMoreLikeThis(messageId, appSourceType, installedAppId)
+      setCompletionRes(res.answer)
+      setChildFeedback({
+        rating: null,
+      })
+      setChildMessageId(res.id)
+    } catch (error) {
+      reportRequestError(error)
+    } finally {
+      stopQuerying()
+    }
   }
 
   useEffect(() => {
@@ -170,10 +181,16 @@ const GenerationItem: FC<IGenerationItemProps> = ({
 
   const handleOpenLog = async () => {
     if (!onOpenLog) return
-    const data = await fetchTextGenerationMessage({
-      appId: params.appId as string,
-      messageId: messageId!,
-    })
+    let data: Awaited<ReturnType<typeof fetchTextGenerationMessage>>
+    try {
+      data = await fetchTextGenerationMessage({
+        appId: params.appId as string,
+        messageId: messageId!,
+      })
+    } catch (error) {
+      reportRequestError(error)
+      return
+    }
     const promptLog = buildPromptLogItem(data)
     onOpenLog({
       id: promptLog.id,
@@ -197,11 +214,21 @@ const GenerationItem: FC<IGenerationItemProps> = ({
     async (formToken: string, formData: HumanInputFormSubmitData) => {
       const { form_version: formVersion, ...submission } = formData
       if (appSourceType === AppSourceType.installedApp) {
-        await submitHumanInputFormService(formToken, submission, formVersion)
+        try {
+          await submitHumanInputFormService(formToken, submission, formVersion)
+        } catch (error) {
+          reportRequestError(error)
+          throw error
+        }
       } else {
-        if (appSourceType === AppSourceType.webApp && prepareHumanInputSubmission)
-          await prepareHumanInputFormSubmission(prepareHumanInputSubmission)
-        await submitHumanInputForm(formToken, submission, formVersion)
+        try {
+          if (appSourceType === AppSourceType.webApp && prepareHumanInputSubmission)
+            await prepareHumanInputFormSubmission(prepareHumanInputSubmission)
+          await submitHumanInputForm(formToken, submission, formVersion)
+        } catch (error) {
+          reportRequestError(error)
+          throw error
+        }
       }
     },
     [appSourceType, prepareHumanInputSubmission],
@@ -270,7 +297,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
             <div
               className={cn(
                 'relative mt-1 h-4 px-4 system-xs-regular text-text-quaternary',
-                isMobile &&
+                isBelowMd &&
                   (childMessageId || isQuerying) &&
                   depth < MAX_GENERATION_DEPTH &&
                   'ps-10',
@@ -312,14 +339,14 @@ const GenerationItem: FC<IGenerationItemProps> = ({
               <div
                 className={cn(
                   'absolute -top-8 flex h-8.25 w-4 justify-center',
-                  isMobile ? 'inset-s-4.25' : 'inset-s-[50%] translate-x-[-50%]',
+                  isBelowMd ? 'inset-s-4.25' : 'inset-s-[50%] translate-x-[-50%]',
                 )}
               >
                 <div className="h-full w-0.5 bg-divider-regular"></div>
                 <div
                   className={cn(
                     'absolute inset-s-0 flex h-4 w-4 items-center justify-center rounded-2xl border-[0.5px] border-divider-subtle bg-util-colors-blue-blue-500 shadow-xs',
-                    isMobile ? 'top-[3.5px]' : 'top-2',
+                    isBelowMd ? 'top-[3.5px]' : 'top-2',
                   )}
                 >
                   <RiSparklingFill className="size-3 text-text-primary-on-surface" />

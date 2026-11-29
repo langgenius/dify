@@ -2,13 +2,14 @@ import type { ReactElement } from 'react'
 import type { consoleClient } from '@/service/console'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { ThemeProvider } from 'next-themes'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
+import { ThemeProvider } from '@/features/theme/provider'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
+import { stubIframeContentWindow } from '@/test/iframe'
 import MarketplaceDetailDialog from '../index'
 
 const mocks = vi.hoisted(() => ({
@@ -31,15 +32,12 @@ vi.mock('@/features/marketplace/links', async (importOriginal) => {
 })
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.plugin.install.marketplace.post': mocks.install,
-    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
+      'workspaces.current.plugin.install.marketplace.post': mocks.install,
     }),
   }
 })
@@ -54,6 +52,7 @@ const plugin = createMarketplacePluginFixture()
 
 describe('MarketplaceDetailDialog', () => {
   beforeEach(() => {
+    stubIframeContentWindow()
     mocks.install.mockReset().mockResolvedValue({ all_installed: true, task_id: '' })
   })
 
@@ -67,7 +66,7 @@ describe('MarketplaceDetailDialog', () => {
     const onOpenChange = vi.fn()
 
     render(
-      <ThemeProvider defaultTheme="dark" enableSystem={false}>
+      <ThemeProvider defaultPreference="dark">
         <MarketplaceDetailDialog open isInstalled plugin={plugin} onOpenChange={onOpenChange} />
       </ThemeProvider>,
     )
@@ -90,7 +89,7 @@ describe('MarketplaceDetailDialog', () => {
 
   it('installs from the embedded detail frame without opening a confirmation dialog', async () => {
     render(
-      <ThemeProvider defaultTheme="dark" enableSystem={false}>
+      <ThemeProvider defaultPreference="dark">
         <MarketplaceDetailDialog open isInstalled={false} plugin={plugin} onOpenChange={vi.fn()} />
       </ThemeProvider>,
     )
@@ -154,7 +153,7 @@ describe('MarketplaceDetailDialog', () => {
   it('does not install when the workspace lacks plugin.install', async () => {
     render(
       <PluginInstallPermissionProvider canInstallPlugin={false}>
-        <ThemeProvider defaultTheme="dark" enableSystem={false}>
+        <ThemeProvider defaultPreference="dark">
           <MarketplaceDetailDialog
             open
             isInstalled={false}
@@ -202,7 +201,7 @@ describe('MarketplaceDetailDialog', () => {
 
     try {
       render(
-        <ThemeProvider defaultTheme="dark" enableSystem={false}>
+        <ThemeProvider defaultPreference="dark">
           <MarketplaceDetailDialog
             open
             isInstalled={false}

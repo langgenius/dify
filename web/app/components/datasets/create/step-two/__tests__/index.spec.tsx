@@ -13,6 +13,7 @@ import DatasetDetailContext from '@/context/dataset-detail'
 import { DataSourceProvider } from '@/models/common'
 import { ChunkingMode, DataSourceType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
+import { TEST_DATASET_ID } from '@/test/console/ids'
 import {
   createCatalogModelFixture,
   createDefaultModelFixture,
@@ -23,6 +24,7 @@ import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
+import { resetViewportWidth, setViewportWidth } from '@/test/viewport'
 import StepTwo from '../index'
 
 const api = vi.hoisted(() => ({
@@ -61,7 +63,11 @@ const document: DocumentDetailResponse = {
     },
   },
 }
-const saved = { batch: 'batch-1', dataset: { id: 'dataset-1', name: 'Handbook' }, documents: [] }
+const saved = {
+  batch: 'batch-1',
+  dataset: { id: TEST_DATASET_ID, name: 'Handbook' },
+  documents: [],
+}
 const render = createNuqsTestRenderer(renderWithConsoleQuery)
 
 async function setup(
@@ -169,7 +175,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   act(() => toast.dismiss())
-  vi.unstubAllGlobals()
+  resetViewportWidth()
 })
 
 it('keeps the chunk mode and preview while editing its delimiter with an arrow key', async () => {
@@ -188,7 +194,7 @@ it('keeps the chunk mode and preview while editing its delimiter with an arrow k
 })
 
 it('opens the mobile preview with fetched chunks and restores its trigger after closing', async () => {
-  vi.stubGlobal('innerWidth', 480)
+  setViewportWidth(480)
   const { user } = await setup()
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   const trigger = screen.getByRole('button', { name: 'datasetCreation.stepTwo.previewChunk' })
@@ -217,7 +223,7 @@ it('initializes document settings from saved rules and saves edits before notify
   expect(save).toHaveAttribute('aria-disabled', 'true')
   await user.click(save)
   expect(api.save).toHaveBeenCalledExactlyOnceWith({
-    params: { dataset_id: 'dataset-1' },
+    params: { dataset_id: TEST_DATASET_ID },
     body: expect.objectContaining({
       original_document_id: 'doc-1',
       doc_form: ChunkingMode.text,
@@ -581,7 +587,7 @@ it('keeps the existing dataset retrieval configuration when saving document chun
   await user.click(screen.getByRole('button', { name: 'datasetCreation.stepTwo.save' }))
   await waitFor(() => expect(api.save).toHaveBeenCalledOnce())
   expect(api.save).toHaveBeenCalledWith({
-    params: { dataset_id: 'dataset-1' },
+    params: { dataset_id: TEST_DATASET_ID },
     body: expect.objectContaining({ indexing_technique: 'economy', retrieval_model: retrieval }),
   })
 })
@@ -722,7 +728,7 @@ it('restores stored parent-child rules and saves edited child chunking', async (
   await user.click(screen.getByRole('button', { name: 'datasetCreation.stepTwo.save' }))
   await waitFor(() => expect(api.save).toHaveBeenCalledOnce())
   expect(api.save).toHaveBeenCalledWith({
-    params: { dataset_id: 'dataset-1' },
+    params: { dataset_id: TEST_DATASET_ID },
     body: expect.objectContaining({
       original_document_id: 'doc-1',
       doc_form: ChunkingMode.parentChild,
