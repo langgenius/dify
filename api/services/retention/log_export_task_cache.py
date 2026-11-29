@@ -165,6 +165,11 @@ local expires = ARGV[6]
 redis.call("SET", KEYS[1], ARGV[3], "PXAT", expires)
 if ARGV[8] == "ready" then
     redis.call("PEXPIREAT", KEYS[5], expires)
+    redis.call("HSET", KEYS[7], "notice", "pending")
+    if redis.call("GET", KEYS[5]) == "waiting" then
+        redis.call("HSET", KEYS[7], "email", "pending")
+    end
+    redis.call("PEXPIREAT", KEYS[7], expires)
 else
     redis.call("DEL", KEYS[5])
 end
@@ -200,17 +205,29 @@ def _queue_key(tenant_id: str) -> str:
     return f"{_LOG_EXPORT_QUEUE_KEY_PREFIX}{{{tenant_id}}}"
 
 
+def log_export_delivery_key(*, tenant_id: str, app_id: str, task_id: str, export_kind: LogExportKind) -> str:
+    """Locate pending notification channels in the task's Redis slot and recovery scan."""
+    return f"{_queue_key(tenant_id)}:notify:{export_kind.value}:{app_id}:{task_id}"
+
+
 def _active_key(tenant_id: str) -> str:
     """Share the workspace's requester/app deduplication index across export families."""
     return f"log_export_active:{{{tenant_id}}}"
 
 
-def iter_log_export_queue_tenants(redis: "RedisClientWrapper") -> Generator[str]:
-    """Read workspace IDs from the physical Redis keys for active export queues."""
+def iter_log_export_recovery(
+    redis: "RedisClientWrapper",
+) -> Generator[tuple[str, tuple[LogExportKind, str, str] | None]]:
+    """Find active workspace FIFOs and pending delivery tasks in one Redis scan."""
     prefix = serialize_redis_name(f"{_LOG_EXPORT_QUEUE_KEY_PREFIX}{{")
-    for raw in redis.scan_iter(match=f"{prefix}*}}", count=500):
-        key = raw.decode() if isinstance(raw, bytes) else raw
-        yield key.removeprefix(prefix).removesuffix("}")
+    for raw in redis.scan_iter(match=f"{prefix}*", count=500):
+        key = (raw.decode() if isinstance(raw, bytes) else raw).removeprefix(prefix)
+        tenant_id, separator, target = key.partition("}:notify:")
+        if separator:
+            kind, app_id, task_id = target.split(":", 2)
+            yield tenant_id, (LogExportKind(kind), app_id, task_id)
+        elif key.endswith("}"):
+            yield key.removesuffix("}"), None
 
 
 def reserve_log_export_dispatch(redis: "RedisClientWrapper", tenant_id: str) -> tuple[LogExportKind, str, str] | None:
@@ -381,7 +398,7 @@ class RedisLogExportTasks[FiltersT]:
     def finish(
         self, task: LogExportTask[FiltersT], *, status: LogExportStatus, storage_key: str | None = None
     ) -> LogExportTask[FiltersT] | None:
-        """Publish terminal state and remove the task from the FIFO in one conditional write."""
+        """Publish terminal state, save READY delivery intent, and release the FIFO atomically."""
         ready = status is LogExportStatus.READY
         expires_at = utc_now() + (_READY_TASK_TTL if ready else _TERMINAL_TASK_TTL)
         updated = task.model_copy(
@@ -405,10 +422,14 @@ class RedisLogExportTasks[FiltersT]:
             status.value,
         ]
         latest_key = self._latest_key(tenant_id=task.tenant_id, app_id=task.app_id, requested_by=task.requested_by)
+        delivery_key = log_export_delivery_key(
+            tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.task_id, export_kind=self._export_kind
+        )
         with _translate_transient_redis_errors():
             finish = self._redis.register_script(_FINISH_LOG_EXPORT_TASK)
             result = finish(
-                keys=(task_key, lease_key, active_key, latest_key, log_export_email_key(task_key), queue), args=args
+                keys=(task_key, lease_key, active_key, latest_key, log_export_email_key(task_key), queue, delivery_key),
+                args=args,
             )
         if result == 2:
             return self.get(tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.task_id)

@@ -11,7 +11,8 @@ from extensions.ext_redis import RedisClientWrapper
 from services.retention.log_export_email import (
     _CHANGE_EMAIL_STATE,
     _CLAIM_EMAIL_DELIVERY,
-    _RESTORE_EMAIL_REQUEST,
+    _EMAIL_DISPATCH_LEASE_MS,
+    _RELEASE_EMAIL_DISPATCH,
     LogExportEmailNotifications,
     LogExportEmailState,
 )
@@ -153,26 +154,69 @@ def test_broker_failure_restores_opt_in_and_keeps_ready_export(application_redis
         export.emails.set_enabled(**export.scope, requested_by="owner", enabled=True)
 
     assert export.emails.get_state(**export.scope) is LogExportEmailState.WAITING
+    assert application_redis.hexists(export.keys[2], "email")
     assert export.tasks.get(tenant_id="tenant", app_id="app", task_id=export.task.task_id) == ready
     assert not export.emails.claim_delivery(**export.scope, requested_by="owner")
     export.dispatch.error = None
     assert export.emails.queue_if_requested(**export.scope, requested_by="owner") is LogExportEmailState.QUEUED
     assert export.dispatch.calls == [ready.expires_at]
+    assert not application_redis.hexists(export.keys[2], "email")
+
+
+def test_expired_publication_lease_can_be_recovered(application_redis: RedisClientWrapper) -> None:
+    """A process dying before broker publication leaves the email intent available for recovery."""
+    export = _Export(application_redis, LogExportKind.CONVERSATION)
+    assert export.emails.set_enabled(**export.scope, requested_by="owner", enabled=True) is LogExportEmailState.WAITING
+    ready = export.finish()
+    assert application_redis.hexists(export.keys[2], "email")
+    application_redis.hset(export.keys[2], "notice", "pending")
+    change = application_redis.register_script(_CHANGE_EMAIL_STATE)
+    abandoned = change(keys=export.keys, args=["queue", "owner", "abandoned", _EMAIL_DISPATCH_LEASE_MS])
+    assert len(abandoned) == 2
+    assert 0 < application_redis.pttl(export.keys[3]) <= _EMAIL_DISPATCH_LEASE_MS
+    assert export.emails.queue_if_requested(**export.scope, requested_by="owner") is LogExportEmailState.QUEUED
+    assert not export.dispatch.calls
+    assert application_redis.expire(export.keys[3], 0)
+
+    assert export.emails.queue_if_requested(**export.scope, requested_by="owner") is LogExportEmailState.QUEUED
+    assert export.dispatch.calls == [ready.expires_at]
+    assert not application_redis.hexists(export.keys[2], "email")
+    assert application_redis.hexists(export.keys[2], "notice")
+    assert export.emails.claim_delivery(**export.scope, requested_by="owner")
+    assert not export.emails.claim_delivery(**export.scope, requested_by="owner")
+
+
+def test_disabling_waiting_email_removes_only_its_delivery_intent(application_redis: RedisClientWrapper) -> None:
+    """Withdrawal before enqueue leaves any in-site notice pending."""
+    export = _Export(application_redis, LogExportKind.CONVERSATION)
+    assert export.emails.set_enabled(**export.scope, requested_by="owner", enabled=True) is LogExportEmailState.WAITING
+    export.finish()
+    assert application_redis.hexists(export.keys[2], "email")
+    application_redis.hset(export.keys[2], "notice", "pending")
+
+    assert export.emails.set_enabled(**export.scope, requested_by="owner", enabled=False) is LogExportEmailState.OFF
+    assert not application_redis.hexists(export.keys[2], "email")
+    assert application_redis.hexists(export.keys[2], "notice")
+    assert not export.emails.claim_delivery(**export.scope, requested_by="owner")
 
 
 def test_redis_replays_preserve_the_claim_tokens(application_redis: RedisClientWrapper) -> None:
     export = _Export(application_redis, LogExportKind.CONVERSATION)
     export.finish()
     change = application_redis.register_script(_CHANGE_EMAIL_STATE)
-    queued = change(keys=export.keys, args=["enable", "owner", "publisher"])
+    queued = change(keys=export.keys, args=["enable", "owner", "publisher", _EMAIL_DISPATCH_LEASE_MS])
     assert len(queued) == 2
-    assert change(keys=export.keys, args=["enable", "owner", "publisher"]) == queued
-    assert change(keys=export.keys, args=["enable", "owner", "another-publisher"]) == queued[:1]
+    assert change(keys=export.keys, args=["enable", "owner", "publisher", _EMAIL_DISPATCH_LEASE_MS]) == queued
+    assert (
+        change(keys=export.keys, args=["enable", "owner", "another-publisher", _EMAIL_DISPATCH_LEASE_MS]) == queued[:1]
+    )
+    assert application_redis.hexists(export.keys[2], "email")
 
     claim = application_redis.register_script(_CLAIM_EMAIL_DELIVERY)
     assert claim(keys=export.keys, args=["owner", "mail-worker"]) == 1
     assert claim(keys=export.keys, args=["owner", "mail-worker"]) == 1
     assert claim(keys=export.keys, args=["owner", "another-mail-worker"]) == 0
-    restore = application_redis.register_script(_RESTORE_EMAIL_REQUEST)
-    restore(keys=[export.keys[1]], args=["publisher"])
+    assert not application_redis.hexists(export.keys[2], "email")
+    release = application_redis.register_script(_RELEASE_EMAIL_DISPATCH)
+    release(keys=[export.keys[3]], args=["publisher"])
     assert export.emails.get_state(**export.scope) is LogExportEmailState.QUEUED

@@ -197,7 +197,7 @@ class LogExportTaskStore[FiltersT](Protocol):
     def finish(
         self, task: LogExportTask[FiltersT], *, status: LogExportStatus, storage_key: str | None = None
     ) -> LogExportTask[FiltersT] | None:
-        """Publish and release capacity if owned, extending the lifetime of a ready task.
+        """Publish and release capacity if owned, persisting notification intent with a ready task.
 
         Return the published task, return None on lease loss, or raise on a write error.
         """
@@ -283,9 +283,12 @@ class LogExportTaskService[FiltersT: ConsoleConversationLogFilters | WorkflowLog
         return open_ready_log_export_csv(task, open_csv=self._open_csv, filename=filename)
 
     def prepare_task(self, *, tenant_id: str, app_id: str, task_id: str) -> LogExportTask[FiltersT] | None:
-        """Use the persisted workspace and target scope to prepare the task if it is live."""
+        """Prepare a live export or return its existing ready snapshot for notification recovery."""
+        task = self._tasks.get(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
+        if task is not None and task.status is LogExportStatus.READY:
+            return task
         return prepare_log_export_task(
-            self._tasks.get(tenant_id=tenant_id, app_id=app_id, task_id=task_id),
+            task,
             tasks=self._tasks,
             storage_prefix=self._storage_prefix,
             store_csv=self._store_csv,

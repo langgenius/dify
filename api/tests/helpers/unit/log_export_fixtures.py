@@ -98,7 +98,7 @@ def log_export_redis(monkeypatch: pytest.MonkeyPatch) -> Iterator[LogExportRedis
     def finish(*, keys: tuple[str, ...], args: list[Any]) -> int:
         if (error := io.finish_error) is not None:
             raise error
-        task, lease, requests, latest, email, queue = keys
+        task, lease, requests, latest, email, queue, _delivery = keys
         status, attempt, raw, member, token, expires, entry, next_status = args
         current = json.loads(cache[task])
         if current["status"] == next_status == "canceled":

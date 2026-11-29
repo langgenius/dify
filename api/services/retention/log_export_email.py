@@ -7,12 +7,14 @@ from typing import TYPE_CHECKING, Protocol
 from uuid import uuid4
 
 from services.retention.log_export_task import LogExportKind, LogExportTaskNotFoundError
-from services.retention.log_export_task_cache import log_export_email_key, log_export_task_key
+from services.retention.log_export_task_cache import log_export_delivery_key, log_export_email_key, log_export_task_key
 
 if TYPE_CHECKING:
     from extensions.ext_redis import RedisClientWrapper
 
 logger = logging.getLogger(__name__)
+
+_EMAIL_DISPATCH_LEASE_MS = 60_000
 
 
 class LogExportEmailState(StrEnum):
@@ -50,19 +52,19 @@ if task.status == "failed" or task.status == "canceled" then
     return {"off"}
 end
 local state = redis.call("GET", KEYS[2]) or "off"
-local reservation = "queued:" .. ARGV[3]
-if state == reservation and (operation == "enable" or operation == "queue") then
-    -- Redis may replay the command after it reserved the enqueue but lost the reply.
-    return {"queued", task.expires_at}
-end
 if state ~= "off" and state ~= "waiting" then
     return {"queued"}
 end
+local reservation = redis.call("GET", KEYS[4])
 if operation == "get" then
-    return {state}
+    return {reservation and "queued" or state}
 end
 if operation == "disable" then
+    if reservation then
+        return {"queued"}
+    end
     redis.call("DEL", KEYS[2])
+    redis.call("HDEL", KEYS[3], "email")
     return {"off"}
 end
 if operation == "queue" and state == "off" then
@@ -73,7 +75,17 @@ if task.status == "ready" then
     if ttl <= 0 then
         return {}
     end
-    redis.call("SET", KEYS[2], reservation, "PX", ttl)
+    if reservation then
+        -- Redis may replay the command after it reserved the enqueue but lost the reply.
+        if reservation == ARGV[3] then
+            return {"queued", task.expires_at}
+        end
+        return {"queued"}
+    end
+    redis.call("SET", KEYS[2], "waiting", "PX", ttl)
+    redis.call("HSET", KEYS[3], "email", "pending")
+    redis.call("PEXPIRE", KEYS[3], ttl)
+    redis.call("SET", KEYS[4], ARGV[3], "PX", math.min(ttl, tonumber(ARGV[4])))
     return {"queued", task.expires_at}
 end
 if ttl == -1 then
@@ -86,10 +98,20 @@ end
 return {"waiting"}
 """
 
-_RESTORE_EMAIL_REQUEST = """
-if redis.call("GET", KEYS[1]) == "queued:" .. ARGV[1] then
-    redis.call("SET", KEYS[1], "waiting", "KEEPTTL")
+_RELEASE_EMAIL_DISPATCH = """
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+    redis.call("DEL", KEYS[1])
 end
+return 1
+"""
+
+_MARK_EMAIL_PUBLISHED = """
+if redis.call("GET", KEYS[3]) ~= ARGV[1] or redis.call("GET", KEYS[1]) ~= "waiting" then
+    return 0
+end
+redis.call("SET", KEYS[1], "queued:" .. ARGV[1], "KEEPTTL")
+redis.call("HDEL", KEYS[2], "email")
+redis.call("DEL", KEYS[3])
 return 1
 """
 
@@ -107,10 +129,12 @@ local claim = "claimed:" .. ARGV[2]
 if state == claim then
     return 1
 end
-if string.sub(state, 1, 7) ~= "queued:" then
+if string.sub(state, 1, 7) ~= "queued:" and not (state == "waiting" and redis.call("GET", KEYS[4])) then
     return 0
 end
 redis.call("SET", KEYS[2], claim, "KEEPTTL")
+redis.call("HDEL", KEYS[3], "email")
+redis.call("DEL", KEYS[4])
 return 1
 """
 
@@ -124,9 +148,13 @@ class LogExportEmailNotifications:
         self._dispatch = dispatch
 
     @staticmethod
-    def _keys(tenant_id: str, app_id: str, task_id: str, export_kind: LogExportKind) -> tuple[str, str]:
+    def _keys(tenant_id: str, app_id: str, task_id: str, export_kind: LogExportKind) -> tuple[str, str, str, str]:
+        """Locate the export, preference, durable delivery intent, and short enqueue lease in one slot."""
         task_key = log_export_task_key(tenant_id=tenant_id, app_id=app_id, task_id=task_id, export_kind=export_kind)
-        return task_key, log_export_email_key(task_key)
+        delivery_key = log_export_delivery_key(
+            tenant_id=tenant_id, app_id=app_id, task_id=task_id, export_kind=export_kind
+        )
+        return task_key, log_export_email_key(task_key), delivery_key, f"{task_key}:email_dispatch"
 
     def get_state(
         self, *, tenant_id: str, app_id: str, task_id: str, export_kind: LogExportKind
@@ -179,11 +207,11 @@ class LogExportEmailNotifications:
         requested_by: str,
         operation: str,
     ) -> LogExportEmailState:
-        """Reserve one enqueue and restore it on publication failure if it is still unclaimed."""
+        """Publish a durable email intent under a fenced lease, leaving it pending if enqueue fails."""
         keys = self._keys(tenant_id, app_id, task_id, export_kind)
         token = uuid4().hex
         change = self._redis.register_script(_CHANGE_EMAIL_STATE)
-        result = change(keys=keys, args=[operation, requested_by, token])
+        result = change(keys=keys, args=[operation, requested_by, token, _EMAIL_DISPATCH_LEASE_MS])
         if not result:
             if operation == "queue":
                 return LogExportEmailState.OFF
@@ -200,13 +228,15 @@ class LogExportEmailNotifications:
                     expires_at=datetime.fromisoformat(_text(result[1])),
                 )
             except Exception:
-                # A worker may have accepted the message even if the producer did not get a response.
+                # The durable intent remains pending unless the mail worker already claimed it.
                 try:
-                    restore = self._redis.register_script(_RESTORE_EMAIL_REQUEST)
-                    restore(keys=[keys[1]], args=[token])
+                    release = self._redis.register_script(_RELEASE_EMAIL_DISPATCH)
+                    release(keys=[keys[3]], args=[token])
                 except Exception:
-                    logger.exception("Could not restore the log export email preference for task %s", task_id)
+                    logger.exception("Could not release the log export email dispatch lease for task %s", task_id)
                 raise
+            mark_published = self._redis.register_script(_MARK_EMAIL_PUBLISHED)
+            mark_published(keys=keys[1:], args=[token])
         return state
 
     def claim_delivery(
