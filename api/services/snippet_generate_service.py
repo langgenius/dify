@@ -238,30 +238,26 @@ class SnippetGenerateService:
         """
         from core.app.apps.workflow.app_generator import WorkflowAppGenerator as EvaluationWorkflowGenerator
         from extensions.application_services.snippets import build_snippet_service
+        from services.snippet_service import SnippetWorkflowSnapshotReader
 
         snippet_service = build_snippet_service(session_maker or session_factory.get_session_maker())
-        workflow = (
-            snippet_service.get_published_workflow_by_id(snippet, workflow_id)
-            if workflow_id
-            else snippet_service.get_published_workflow(snippet)
-        )
+        workflow = SnippetWorkflowSnapshotReader(snippet_service).get_published_workflow(snippet, workflow_id)
         if not workflow:
             raise ValueError("No published workflow found for snippet")
 
         # Inject a virtual Start node when the graph doesn't have one.
-        workflow = cls.ensure_start_node_for_worker(workflow, snippet)
+        workflow = cls._ensure_start_node(workflow, snippet)
 
         app_proxy = cast(App, _SnippetAsApp(snippet))
 
         from extensions.application_services.workflow import build_workflow_execution_dependencies
-        from repositories.workflow.definition_repository import workflow_snapshot
 
         response = EvaluationWorkflowGenerator(
             runtime=build_workflow_execution_dependencies(session_maker or session_factory.get_session_maker()),
             execution_driver=WorkflowRunAgg.run,
         ).generate(
             app_model=app_proxy,
-            workflow=workflow_snapshot(workflow),
+            workflow=workflow,
             user=user,
             execution_identity=build_workflow_execution_identity(user),
             args=args,

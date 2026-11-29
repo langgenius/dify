@@ -65,7 +65,7 @@ name = Model assembly and invocation receive moderation through injection rather
 type = forbidden
 source_modules =
     core.model_manager
-    core.workflow.node_runtime
+    services.workflow.execution.adapters.node_runtime
 forbidden_modules =
     services.moderation_service
     services.moderation_adapters
@@ -140,7 +140,6 @@ ignore_imports =
     core.repositories.sqlalchemy_workflow_node_execution_repository -> services.variable_truncator
     core.tools.tool_manager -> services.tools.legacy_mcp_tools_manage_service
     core.tools.tool_manager -> services.tools.legacy_tools_transform_service
-    core.workflow.nodes.agent_v2.runtime_feature_manifest -> services.agent.knowledge_datasets
     # Node construction delegates datasource dependency assembly to the composition root.
     # The KnowledgeFS retrieval node is owned by services.knowledge_fs and only wired in here.
     core.workflow.nodes.agent_v2.session_store -> services.agent.workspace_service

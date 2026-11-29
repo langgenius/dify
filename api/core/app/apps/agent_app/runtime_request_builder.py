@@ -51,7 +51,6 @@ from graphon.file import File, FileTransferMethod, FileType, file_manager
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AgentSoulToolsConfig
 from models.provider_ids import ModelProviderID
-from services.agent.agent_config_contracts import AgentConfigVersionKind
 from services.agent.knowledge_runtime_config import build_knowledge_fs_layer_config
 from services.agent.prompt_mentions import expand_prompt_mentions
 from services.workflow.execution.adapters.agent_v2.dify_tools_builder import (
@@ -171,7 +170,7 @@ class AgentAppRuntimeRequestBuilder:
             agent_soul,
             agent_id=context.agent_id,
             config_version_id=context.agent_config_snapshot_id,
-            config_version_kind=AgentConfigVersionKind(context.agent_config_version_kind),
+            config_version_kind=context.agent_config_version_kind,
             runtime_config_skills=runtime_config_skills,
         )
         append_runtime_warnings(metadata, config_warnings)
