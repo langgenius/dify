@@ -27,7 +27,11 @@ from services.api_moderation_adapters import request_inputs, request_outputs
 from services.api_moderation_service import APIModerationService
 
 if TYPE_CHECKING:
+    from sqlalchemy.engine.interfaces import DBAPIConnection
+    from sqlalchemy.pool import ConnectionPoolEntry, PoolProxiedConnection
+
     from controllers.console.app.model_config_payload import AppModerationConfigPayload
+    from domain.moderation.api_parameters import ModerationInputs
 
 
 @pytest.fixture(autouse=True)
@@ -87,10 +91,14 @@ def outbound(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session
         session.add(extension)
     events: list[str] = []
 
-    def checkout(*_args: object) -> None:
+    def checkout(
+        _dbapi_connection: DBAPIConnection,
+        _connection_record: ConnectionPoolEntry,
+        _connection_proxy: PoolProxiedConnection,
+    ) -> None:
         events.append("checkout")
 
-    def checkin(*_args: object) -> None:
+    def checkin(_dbapi_connection: DBAPIConnection | None, _connection_record: ConnectionPoolEntry) -> None:
         events.append("checkin")
 
     event.listen(sqlite_engine, "checkout", checkout)
@@ -363,7 +371,7 @@ def test_runtime_adapters_preserve_wire_payload_and_response_validation(
         remote_url="https://example.test/file.pdf",
         filename="file.pdf",
     )
-    inputs: dict[str, object] = {
+    inputs: ModerationInputs = {
         "nested": {"values": [None, True, 7, 2.5, "text"]},
         "file_like": {
             "id": "file-like",

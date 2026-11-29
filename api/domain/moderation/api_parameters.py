@@ -2,10 +2,14 @@
 
 from pydantic import BaseModel, Field
 
+# Apps define the input names; values remain open to native objects, including File
+# objects, until the HTTP adapter serializes them.
+ModerationInputs = dict[str, object]
+
 
 class ModerationInputParams(BaseModel):
     app_id: str = ""
-    inputs: dict[str, object] = Field(default_factory=dict)
+    inputs: ModerationInputs = Field(default_factory=dict)
     query: str = ""
 
 
