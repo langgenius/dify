@@ -510,7 +510,9 @@ def test_publish_workflow_creates_snapshot_and_updates_snippet(
     assert snippet.updated_by == "account-1"
     sqlite_session.flush()
     assert sqlite_session.get(Workflow, result.id) is not None
-    assert sqlite_session.get(CustomizedSnippet, snippet.id).workflow_id == result.id
+    stored_snippet = sqlite_session.get(CustomizedSnippet, snippet.id)
+    assert stored_snippet is not None
+    assert stored_snippet.workflow_id == result.id
 
 
 def test_get_all_published_workflows_returns_empty_without_current_workflow(unbound_session: Session) -> None:
@@ -831,21 +833,22 @@ def test_workflow_run_queries_delegate_to_repositories(
     monkeypatch.setattr("services.snippet_service.assemble_workflow_node_execution_traces", mock_assemble)
 
     assert service.get_snippet_workflow_runs(snippet=snippet, args={"limit": "5", "last_id": "run-0"}).data == []
-    assert service.get_snippet_workflow_run(snippet=snippet, run_id="run-1").id == "run-1"
+    workflow_run = service.get_snippet_workflow_run(snippet=snippet, run_id="run-1")
+    assert workflow_run is not None
+    assert workflow_run.id == "run-1"
     assert (
         service.get_snippet_workflow_run_node_executions(snippet=snippet, run_id="run-1", tool_providers=tool_providers)
         == expected_traces
     )
-    assert (
-        service.get_snippet_node_last_run(
-            snippet=snippet,
-            workflow=_create_workflow(
-                workflow_id="workflow-1", version=Workflow.VERSION_DRAFT, graph={"nodes": []}, features={}
-            ),
-            node_id="llm-1",
-        ).id
-        == "last-run-1"
+    last_run = service.get_snippet_node_last_run(
+        snippet=snippet,
+        workflow=_create_workflow(
+            workflow_id="workflow-1", version=Workflow.VERSION_DRAFT, graph={"nodes": []}, features={}
+        ),
+        node_id="llm-1",
     )
+    assert last_run is not None
+    assert last_run.id == "last-run-1"
     workflow_run_repo.get_paginated_workflow_runs.assert_called_once()
     workflow_run_repo.get_workflow_run_by_id.assert_called_with(
         tenant_id="tenant-1",

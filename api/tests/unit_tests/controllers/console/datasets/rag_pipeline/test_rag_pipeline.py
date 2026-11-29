@@ -41,6 +41,7 @@ from models.dataset import Pipeline, PipelineCustomizedTemplate
 from services.entities.knowledge_entities.rag_pipeline_entities import PipelineTemplateInfoEntity
 from services.errors.base import NoPermissionError
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
+from services.workflow.contracts import WorkflowOwner
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 from tests.helpers.unit.model_factories import make_account
@@ -531,6 +532,7 @@ def console_workflow_variables(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 def _assert_pipeline_owner(call_args: tuple[object, ...], context: RequestContext) -> None:
     assert call_args[0] == context
     owner = call_args[1]
+    assert isinstance(owner, WorkflowOwner)
     assert owner.id == str(_DRAFT_PIPELINE_ID)
     assert owner.kind == "pipeline"
 

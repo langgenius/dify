@@ -202,7 +202,7 @@ def test_stop_task_enforces_resolved_caller_ownership(
             assert unwrap(api.post)(api, ctx, app_id="app-1", task_id=task_id) == TaskStopResponse(result="success")
         else:
             with pytest.raises(NotFoundError, match="Task not found"):
-                api.post.__handler__(api, ctx, app_id="app-1", task_id=task_id)
+                unwrap(api.post)(api, ctx, app_id="app-1", task_id=task_id)
     if allowed:
         assert redis.values[f"generate_task_stopped:{task_id}"] == b"1"
     else:
