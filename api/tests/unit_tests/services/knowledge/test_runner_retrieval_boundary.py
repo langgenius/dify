@@ -14,7 +14,14 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import QueuePool
 
-from core.app.app_config.entities import DatasetEntity, DatasetRetrieveConfigEntity, ModelConfig
+from core.app.app_config.entities import (
+    DatasetEntity,
+    DatasetRetrieveConfigEntity,
+    EasyUIBasedAppModelConfigFrom,
+    ModelConfig,
+    ModelConfigEntity,
+    PromptTemplateEntity,
+)
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.chat.app_config_manager import ChatAppConfig
 from core.app.apps.completion.app_config_manager import CompletionAppConfig
@@ -22,7 +29,6 @@ from core.app.entities.app_invoke_entities import (
     ChatAppGenerateEntity,
     CompletionAppGenerateEntity,
     InvokeFrom,
-    ModelConfigWithCredentialsEntity,
 )
 from core.app.entities.queue_entities import AppQueueEvent
 from core.db import session_factory
@@ -31,7 +37,7 @@ from core.tools.entities.tool_entities import ToolInvokeMessage
 from extensions.application_services.retrieval import build_dataset_retrieval
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
-from graphon.model_runtime.entities.model_entities import ModelFeature
+from graphon.model_runtime.entities.model_entities import AIModelEntity
 from models.annotation_reply import AnnotationReply
 from models.base import TypeBase
 from models.dataset import (
@@ -53,6 +59,7 @@ from services.knowledge.external.service import ExternalDatasetService
 from services.knowledge.retrieval.adapters.resource_events import DatasetIndexToolCallbackHandler
 from services.knowledge.retrieval.dataset_retrieval import DatasetRetrieval
 from services.tools.dataset.tool import DatasetRetrieverTool
+from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.model_factories import make_dataset
 
 
@@ -159,21 +166,19 @@ def test_runner_releases_connections_during_metadata_and_external_retrieval(
 
     monkeypatch.setattr(session_factory, "create_session", no_global_database)
 
-    @dataclass
-    class Schema:
-        features: list[ModelFeature] = field(default_factory=list)
+    model_config = make_model_config(provider="provider", model="model", mode="chat")
 
     class Model:
         model_name = "model"
         credentials: dict[str, object] = {}
-        provider_model_bundle = object()
+        provider_model_bundle = model_config.provider_model_bundle
 
         @property
         def model_type_instance(self) -> Self:
             return self
 
-        def get_model_schema(self, **_kwargs: object) -> Schema:
-            return Schema()
+        def get_model_schema(self, **_kwargs: object) -> AIModelEntity:
+            return model_config.model_schema
 
         def get_model_instance(self, **_kwargs: object) -> Self:
             return self
@@ -203,16 +208,6 @@ def test_runner_releases_connections_during_metadata_and_external_retrieval(
             )
 
     model = Model()
-    model_config = ModelConfigWithCredentialsEntity.model_construct(
-        provider="provider",
-        model="model",
-        mode="chat",
-        provider_model_bundle=model.provider_model_bundle,
-        credentials={},
-        parameters={},
-        stop=[],
-        model_schema=Schema(),
-    )
     monkeypatch.setattr(ModelManager, "for_tenant", lambda **_kwargs: model)
     monkeypatch.setattr(DatasetRetrieval, "_fetch_model_config", lambda *_args, **_kwargs: (model, model_config))
 
@@ -253,12 +248,15 @@ def test_runner_releases_connections_during_metadata_and_external_retrieval(
 
     monkeypatch.setattr(ExternalDatasetService, "process_external_api", external_request)
     config_type = ChatAppConfig if mode == AppMode.CHAT else CompletionAppConfig
-    config = config_type.model_construct(
+    app_mode = mode if isinstance(mode, AppMode) else AppMode.AGENT_CHAT
+    config = config_type(
         tenant_id=tenant_id,
         app_id=app_id,
-        app_mode=mode,
+        app_mode=app_mode,
+        app_model_config_from=EasyUIBasedAppModelConfigFrom.ARGS,
+        model=ModelConfigEntity(provider="provider", model="model"),
         app_model_config_dict={},
-        prompt_template=None,
+        prompt_template=PromptTemplateEntity(prompt_type=PromptTemplateEntity.PromptType.SIMPLE),
         dataset=DatasetEntity(
             dataset_ids=[dataset_id],
             retrieve_config=DatasetRetrieveConfigEntity(
@@ -271,7 +269,7 @@ def test_runner_releases_connections_during_metadata_and_external_retrieval(
         ),
     )
     entity_type = ChatAppGenerateEntity if mode == AppMode.CHAT else CompletionAppGenerateEntity
-    entity = entity_type.model_construct(
+    entity = entity_type(
         task_id="task",
         app_config=config,
         model_conf=model_config,
@@ -303,7 +301,6 @@ def test_runner_releases_connections_during_metadata_and_external_retrieval(
 
     monkeypatch.setattr(runner, "recalc_llm_max_tokens", stop_before_generation)
     queue = Queue()
-    app_mode = mode if isinstance(mode, AppMode) else AppMode.AGENT_CHAT
     app = App(id=app_id, tenant_id=tenant_id, mode=app_mode)
     message = Message(id=str(uuid4()))
     try:

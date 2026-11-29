@@ -22,6 +22,7 @@ from core.tools.entities.tool_entities import (
 from models.account import Account
 from models.tools import ApiToolProvider, MCPToolProvider
 from repositories.tools.provider_repository import ToolProviderRepository
+from repositories.tools.workflow_repository import WorkflowToolRepository
 from services.tools.api.contracts import ApiToolProviderRecord
 from services.tools.provider_queries import MCPProviderRecord
 from services.tools.tools_transform_service import ToolTransformService
@@ -305,7 +306,7 @@ class TestMCPToolTransform:
 
         # Mock the to_entity and to_api_response methods
         mock_entity = Mock()
-        mock_entity.to_api_response.return_value = {
+        response: dict[str, object] = {
             "name": "Test MCP Provider",
             "type": ToolProviderType.MCP,
             "is_team_authorization": True,
@@ -320,6 +321,7 @@ class TestMCPToolTransform:
             "label": I18nObject(en_US="Test MCP Provider", zh_Hans="Test MCP Provider"),
             "masked_credentials": {},
         }
+        mock_entity.to_api_response.return_value = response
         mocker.patch.object(mock_provider_full, "to_entity", return_value=mock_entity)
 
         result = ToolTransformService.mcp_provider_to_user_provider(
@@ -345,7 +347,7 @@ class TestMCPToolTransform:
 
         # Mock the to_entity and to_api_response methods
         mock_entity = Mock()
-        mock_entity.to_api_response.return_value = {
+        response: dict[str, object] = {
             "name": "Test MCP Provider",
             "type": ToolProviderType.MCP,
             "is_team_authorization": True,
@@ -362,6 +364,7 @@ class TestMCPToolTransform:
             "label": I18nObject(en_US="Test MCP Provider", zh_Hans="Test MCP Provider"),
             "masked_credentials": {},
         }
+        mock_entity.to_api_response.return_value = response
         mocker.patch.object(mock_provider_full, "to_entity", return_value=mock_entity)
 
         result = ToolTransformService.mcp_provider_to_user_provider(
@@ -619,7 +622,9 @@ class TestToolTransformService:
 class TestWorkflowProviderToUserProvider:
     """Test cases for ToolTransformService.workflow_provider_to_user_provider method"""
 
-    def test_workflow_provider_to_user_provider_with_workflow_app_id(self, workflow_queries) -> None:
+    def test_workflow_provider_to_user_provider_with_workflow_app_id(
+        self, workflow_queries: WorkflowToolRepository
+    ) -> None:
         """Test that workflow_provider_to_user_provider correctly sets workflow_app_id."""
         from services.tools.workflow.provider import WorkflowToolProviderController
 
@@ -635,10 +640,10 @@ class TestWorkflowProviderToUserProvider:
                     author="test_author",
                     name="test_workflow_tool",
                     description=I18nObject(en_US="Test description"),
-                    icon={"type": "emoji", "content": "🔧"},
+                    icon="",
                     icon_dark=None,
                     label=I18nObject(en_US="Test Workflow Tool"),
-                ),
+                ).model_copy(update={"icon": {"type": "emoji", "content": "🔧"}}),
             ),
         )
 
@@ -662,7 +667,9 @@ class TestWorkflowProviderToUserProvider:
         assert result.plugin_unique_identifier is None
         assert result.tools == []
 
-    def test_workflow_provider_to_user_provider_without_workflow_app_id(self, workflow_queries) -> None:
+    def test_workflow_provider_to_user_provider_without_workflow_app_id(
+        self, workflow_queries: WorkflowToolRepository
+    ) -> None:
         """Test that workflow_provider_to_user_provider works when workflow_app_id is not provided."""
         from services.tools.workflow.provider import WorkflowToolProviderController
 
@@ -677,10 +684,10 @@ class TestWorkflowProviderToUserProvider:
                     author="test_author",
                     name="test_workflow_tool",
                     description=I18nObject(en_US="Test description"),
-                    icon={"type": "emoji", "content": "🔧"},
+                    icon="",
                     icon_dark=None,
                     label=I18nObject(en_US="Test Workflow Tool"),
-                ),
+                ).model_copy(update={"icon": {"type": "emoji", "content": "🔧"}}),
             ),
         )
 
@@ -696,7 +703,9 @@ class TestWorkflowProviderToUserProvider:
         assert result.workflow_app_id is None
         assert result.labels == ["label1"]
 
-    def test_workflow_provider_to_user_provider_workflow_app_id_none(self, workflow_queries) -> None:
+    def test_workflow_provider_to_user_provider_workflow_app_id_none(
+        self, workflow_queries: WorkflowToolRepository
+    ) -> None:
         """Test that workflow_provider_to_user_provider handles None workflow_app_id explicitly."""
         from services.tools.workflow.provider import WorkflowToolProviderController
 
@@ -711,10 +720,10 @@ class TestWorkflowProviderToUserProvider:
                     author="test_author",
                     name="test_workflow_tool",
                     description=I18nObject(en_US="Test description"),
-                    icon={"type": "emoji", "content": "🔧"},
+                    icon="",
                     icon_dark=None,
                     label=I18nObject(en_US="Test Workflow Tool"),
-                ),
+                ).model_copy(update={"icon": {"type": "emoji", "content": "🔧"}}),
             ),
         )
 
@@ -731,7 +740,9 @@ class TestWorkflowProviderToUserProvider:
         assert result.workflow_app_id is None
         assert result.labels == []
 
-    def test_workflow_provider_to_user_provider_preserves_other_fields(self, workflow_queries) -> None:
+    def test_workflow_provider_to_user_provider_preserves_other_fields(
+        self, workflow_queries: WorkflowToolRepository
+    ) -> None:
         """Test that workflow_provider_to_user_provider preserves all other entity fields."""
         from services.tools.workflow.provider import WorkflowToolProviderController
 
@@ -747,9 +758,11 @@ class TestWorkflowProviderToUserProvider:
                     author="another_author",
                     name="another_workflow_tool",
                     description=I18nObject(en_US="Another description", zh_Hans="Another description"),
-                    icon={"type": "emoji", "content": "⚙️"},
-                    icon_dark={"type": "emoji", "content": "🔧"},
+                    icon="",
+                    icon_dark=None,
                     label=I18nObject(en_US="Another Workflow Tool", zh_Hans="Another Workflow Tool"),
+                ).model_copy(
+                    update={"icon": {"type": "emoji", "content": "⚙️"}, "icon_dark": {"type": "emoji", "content": "🔧"}}
                 ),
             ),
         )

@@ -95,6 +95,7 @@ def test_publication_repository_removes_stale_bindings_in_publishers_transaction
         session.add(published)
         app.workflow_id = published.id
         WorkflowTriggerRepository.lock_app(session, app)
+        assert app.created_by is not None
         WorkflowTriggerRepository.sync_webhooks(session, app, ["new"], created_by=app.created_by, remove_stale=True)
         assert set(_bindings(session, app.id)) == {"new"}
         if commit:

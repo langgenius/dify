@@ -69,6 +69,7 @@ from services.agent.legacy_workflow_publish_service import WorkflowAgentPublishS
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.roster_service import AgentRosterService
 from services.agent.version_store import AgentVersionUnavailableError
+from services.agent.workflow_resources_gateway import WorkflowAgentSkillReader
 from services.agent.workflow_validator import WorkflowAgentNodeValidationError
 from services.agent.workspace_service import AgentWorkspaceService
 from services.entities.agent_entities import (
@@ -78,6 +79,8 @@ from services.entities.agent_entities import (
     ComposerVariant,
 )
 from services.entities.app_entities import AppListParams
+from services.errors.app import WorkflowHashNotEqualError
+from services.skill_management_service import SkillManagementService
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_workflow
 
 
@@ -4007,7 +4010,36 @@ class TestWorkflowAgentDraftBindingSync:
         assert binding is not None
         return WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict)
 
-    def test_publish_validation_rejects_agent_soul_publish_only_errors(self, sqlite_session: Session):
+    def _validate_publication(self, session: Session, *, use_repository: bool) -> None:
+        workflow = self._agent_workflow()
+        if use_repository:
+            service = build_workflow_agent_service(session)
+            scope = workflow_binding_scope(workflow)
+            prepared = service.publication_state(draft_workflow=scope)
+            service.validate_publication_state(
+                prepared, skills=WorkflowAgentSkillReader(SkillManagementService(session=session))
+            )
+            service.validate_prepared_publication(draft_workflow=scope, prepared=prepared)
+        else:
+            WorkflowAgentPublishService.validate_agent_nodes_for_publish(session=session, draft_workflow=workflow)
+
+    def test_prepared_publication_rejects_a_changed_node_job(self, sqlite_session: Session) -> None:
+        binding = self._agent_binding()
+        sqlite_session.add_all([binding, self._publish_agent(), self._snapshot(_agent_soul_with_model())])
+        sqlite_session.commit()
+        service = build_workflow_agent_service(sqlite_session)
+        scope = workflow_binding_scope(self._agent_workflow())
+        prepared = service.publication_state(draft_workflow=scope)
+        binding.node_job_config = WorkflowNodeJobConfig(workflow_prompt="Changed independently of the workflow graph")
+        sqlite_session.commit()
+
+        with pytest.raises(WorkflowHashNotEqualError):
+            service.validate_prepared_publication(draft_workflow=scope, prepared=prepared)
+
+    @pytest.mark.parametrize("use_repository", [False, True], ids=["legacy", "repository"])
+    def test_publish_validation_rejects_agent_soul_publish_only_errors(
+        self, sqlite_session: Session, use_repository: bool
+    ) -> None:
         session = sqlite_session
         binding = self._agent_binding()
         agent_soul = AgentSoulConfig.model_validate(
@@ -4027,12 +4059,12 @@ class TestWorkflowAgentDraftBindingSync:
         session.commit()
 
         with pytest.raises(InvalidComposerConfigError, match="human_involvement_not_referenced"):
-            WorkflowAgentPublishService.validate_agent_nodes_for_publish(
-                session=session,
-                draft_workflow=self._agent_workflow(),
-            )
+            self._validate_publication(session, use_repository=use_repository)
 
-    def test_publish_validation_keeps_workspace_skill_refs_when_config_files_are_present(self, sqlite_session: Session):
+    @pytest.mark.parametrize("use_repository", [False, True], ids=["legacy", "repository"])
+    def test_publish_validation_keeps_workspace_skill_refs_when_config_files_are_present(
+        self, sqlite_session: Session, use_repository: bool
+    ) -> None:
         session = sqlite_session
         binding = self._agent_binding()
         agent_soul = AgentSoulConfig.model_validate(
@@ -4096,12 +4128,12 @@ class TestWorkflowAgentDraftBindingSync:
         session.add_all([binding, agent, snapshot, skill, skill_version, skill_binding, archive_file])
         session.commit()
 
-        WorkflowAgentPublishService.validate_agent_nodes_for_publish(
-            session=session,
-            draft_workflow=self._agent_workflow(),
-        )
+        self._validate_publication(session, use_repository=use_repository)
 
-    def test_publish_validation_rejects_dangling_agent_soul_config_refs(self, sqlite_session: Session):
+    @pytest.mark.parametrize("use_repository", [False, True], ids=["legacy", "repository"])
+    def test_publish_validation_rejects_dangling_agent_soul_config_refs(
+        self, sqlite_session: Session, use_repository: bool
+    ) -> None:
         session = sqlite_session
         binding = self._agent_binding()
         agent_soul = AgentSoulConfig.model_validate(
@@ -4119,11 +4151,9 @@ class TestWorkflowAgentDraftBindingSync:
         session.add_all([binding, agent, snapshot])
         session.commit()
 
-        with pytest.raises(WorkflowAgentNodeValidationError, match="skill_ref_dangling"):
-            WorkflowAgentPublishService.validate_agent_nodes_for_publish(
-                session=session,
-                draft_workflow=self._agent_workflow(),
-            )
+        error = WorkflowAgentNodeValidationError
+        with pytest.raises(error, match="skill_ref_dangling"):
+            self._validate_publication(session, use_repository=use_repository)
 
     def test_publish_validation_rejects_missing_config_assets(self):
         payload = ComposerSavePayload.model_validate(

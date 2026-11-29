@@ -119,19 +119,22 @@ def initialize(
 ) -> tuple[MessageIdentity, EasyUIBasedGenerateTaskPipeline]:
     config = _make_app_config(mode)
     model = _make_model_conf()
-    entity = entity_type.model_construct(
-        task_id="task",
-        app_config=config,
-        model_conf=model,
-        inputs={},
-        query="hello",
-        files=[],
-        user_id="user",
-        invoke_from=InvokeFrom.WEB_APP,
-        stream=False,
-        extras={},
-        trace_scope=None,
-    )
+    payload: dict[str, object] = {
+        "task_id": "task",
+        "app_config": config,
+        "model_conf": model,
+        "inputs": {},
+        "query": "hello",
+        "files": [],
+        "user_id": "user",
+        "invoke_from": InvokeFrom.WEB_APP,
+        "stream": False,
+        "extras": {},
+        "trace_scope": None,
+    }
+    if entity_type is AgentAppGenerateEntity:
+        payload.update(agent_id="agent", agent_config_snapshot_id="snapshot")
+    entity = entity_type.model_validate(payload)
     if isinstance(entity, ConversationAppGenerateEntity):
         entity.parent_message_id = "parent-message"
     generator = MessageBasedAppGenerator(records=records, annotations=annotations)

@@ -243,7 +243,7 @@ def test_worker_passes_records_and_dataset_factory_without_opening_session(
         records=records,
         annotations=annotation_replies,
     )
-    entity = AgentChatAppGenerateEntity.model_construct(task_id="task", app_config=_app_config())
+    entity = _app_generate()
     generator._generate_worker(
         app,
         contextvars.copy_context(),

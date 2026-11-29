@@ -783,7 +783,14 @@ def _execute_agent_target(
 
     binding_id = binding.id if binding is not None else checkpoint_binding_id or ""
     backend_binding_ref = binding.backend_binding_ref if binding is not None else "evaluation-replay"
+    from extensions.application_services.workflow import build_workflow_execution_dependencies
+    from services.workflow.execution.adapters.agent_v2.dify_tools_builder import WorkflowAgentDifyToolsBuilder
+
+    dependencies = build_workflow_execution_dependencies(session_factory.get_session_maker())
     runtime = AgentEvaluationTargetService.build_runtime_request(
+        dify_tools_builder=WorkflowAgentDifyToolsBuilder(
+            tool_providers=dependencies.tool_providers, workflow_queries=dependencies.tools
+        ),
         target=target,
         tenant_id=run_data.tenant_id,
         account_id=account_id,

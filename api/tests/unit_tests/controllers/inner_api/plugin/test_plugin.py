@@ -9,10 +9,11 @@ handler tests use inspect.unwrap() to bypass them.
 
 import inspect
 import json
+from collections.abc import Callable
 from unittest.mock import MagicMock, patch
 
 import pytest
-from flask import Flask
+from flask import Flask, Response
 from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.inner_api.plugin import plugin as plugin_module
@@ -132,7 +133,7 @@ def test_plugin_invokes_persisted_workflow_tool_through_composed_runtime(
     monkeypatch.setattr(generator_module.WorkflowAppGenerator, "_generate_worker", staticmethod(lambda **_kwargs: None))
     handled = []
 
-    def handle_response(self, **_kwargs):
+    def handle_response(self: generator_module.WorkflowAppGenerator, **_kwargs) -> dict[str, object]:
         assert self._runtime is workflow_application.workflow_runtime
         handled.append("workflow response")
         return {"data": {"outputs": {"result": "nested result"}}}
@@ -645,7 +646,7 @@ class TestPluginFetchAppInfoApi:
         assert result["data"] == {"app_name": "My App", "mode": "chat"}
 
 
-def _extract_raw_post(cls):
+def _extract_raw_post(cls: type[PluginInvokeToolApi]) -> Callable[..., Response]:
     """Extract the raw post() method from a plugin endpoint class.
 
     Plugin endpoint methods are wrapped by several decorators (get_user_tenant,

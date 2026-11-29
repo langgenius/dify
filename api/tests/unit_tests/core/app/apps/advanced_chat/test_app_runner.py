@@ -1,4 +1,5 @@
 import json
+from collections.abc import Iterator
 from contextlib import AbstractContextManager
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -27,7 +28,7 @@ from models.model import Message as _app_runner_input_moderation_Message
 from models.workflow import Workflow, WorkflowType
 from repositories.workflow.definition_repository import workflow_snapshot
 from services.workflow.execution.adapters.chatflow.app_runner import AdvancedChatAppRunner
-from services.workflow.execution.ports import WorkflowRuntime
+from services.workflow.execution.chatflow_ports import ChatflowRuntime
 
 """SQLite-backed conversation-variable synchronization tests for AdvancedChatAppRunner."""
 
@@ -50,7 +51,7 @@ def _variable(variable_id: str, name: str, value: str) -> VariableBase:
     )
 
 
-def _runner(workflow_variables: list[object], workflow_runtime: WorkflowRuntime) -> AdvancedChatAppRunner:
+def _runner(workflow_variables: list[VariableBase], workflow_runtime: ChatflowRuntime) -> AdvancedChatAppRunner:
     workflow = Workflow(
         id="55555555-5555-5555-5555-555555555555",
         tenant_id="66666666-6666-6666-6666-666666666666",
@@ -106,7 +107,7 @@ class TestAppRunnerConversationVariablesCases:
     @staticmethod
     @pytest.mark.parametrize("sqlite_session", [(ConversationVariable,)], indirect=True)
     def test_missing_conversation_variables_are_added(
-        sqlite_session: Session, *, workflow_runtime: WorkflowRuntime
+        sqlite_session: Session, *, workflow_runtime: ChatflowRuntime
     ) -> None:
         existing_variable = _variable(VAR_1_ID, "existing_var", "default1")
         new_variable = _variable(VAR_2_ID, "new_var", "default2")
@@ -127,7 +128,7 @@ class TestAppRunnerConversationVariablesCases:
 
     @staticmethod
     @pytest.mark.parametrize("sqlite_session", [(ConversationVariable,)], indirect=True)
-    def test_no_variables_creates_all(sqlite_session: Session, *, workflow_runtime: WorkflowRuntime) -> None:
+    def test_no_variables_creates_all(sqlite_session: Session, *, workflow_runtime: ChatflowRuntime) -> None:
         workflow_variables = [
             _variable(VAR_1_ID, "var1", "default1"),
             _variable(VAR_2_ID, "var2", "default2"),
@@ -142,7 +143,7 @@ class TestAppRunnerConversationVariablesCases:
 
     @staticmethod
     @pytest.mark.parametrize("sqlite_session", [(ConversationVariable,)], indirect=True)
-    def test_all_variables_exist_no_changes(sqlite_session: Session, *, workflow_runtime: WorkflowRuntime) -> None:
+    def test_all_variables_exist_no_changes(sqlite_session: Session, *, workflow_runtime: ChatflowRuntime) -> None:
         workflow_variables = [
             _variable(VAR_1_ID, "var1", "default1"),
             _variable(VAR_2_ID, "var2", "default2"),
@@ -160,7 +161,7 @@ class TestAppRunnerConversationVariablesCases:
     @staticmethod
     @pytest.mark.parametrize("sqlite_session", [(ConversationVariable,)], indirect=True)
     def test_non_uuid_conversation_variable_is_created_once(
-        sqlite_session: Session, *, workflow_runtime: WorkflowRuntime
+        sqlite_session: Session, *, workflow_runtime: ChatflowRuntime
     ) -> None:
         author_id = "opt-comp-prompt-var"
         variable = _variable(author_id, "optimization_comparison_prompt", "-")
@@ -207,7 +208,7 @@ def _patch_common_run_deps(runner: AdvancedChatAppRunner) -> AbstractContextMana
 class TestAppRunnerInputModerationCases:
     @staticmethod
     @pytest.fixture
-    def build_runner(sqlite_session: Session, *, workflow_runtime: WorkflowRuntime):
+    def build_runner(sqlite_session: Session, *, workflow_runtime: ChatflowRuntime) -> AdvancedChatAppRunner:
         """Construct a minimal AdvancedChatAppRunner with heavy dependencies mocked."""
         app_id = str(uuid4())
         workflow_id = str(uuid4())
@@ -371,11 +372,11 @@ class TestAppRunnerInputModerationCases:
             mock_init_graph.assert_not_called()
 
     @staticmethod
-    def test_run_publishes_annotation_after_commit(build_runner):
+    def test_run_publishes_annotation_after_commit(build_runner: AdvancedChatAppRunner) -> None:
         runner = build_runner
         events: list[str] = []
 
-        def query_annotation(**_kwargs):
+        def query_annotation(**_kwargs) -> AnnotationReply:
             events.append("commit")
             return AnnotationReply(id="annotation-id", content="annotated answer")
 
@@ -394,17 +395,17 @@ class TestAppRunnerInputModerationCases:
         assert events == ["commit", "publish"]
 
     @staticmethod
-    def test_run_closes_scoped_session_before_workflow_run(build_runner):
+    def test_run_closes_scoped_session_before_workflow_run(build_runner: AdvancedChatAppRunner) -> None:
         runner = build_runner
         events: list[str] = []
 
         workflow_entry = MagicMock()
 
-        def initialize_conversation_variables():
+        def initialize_conversation_variables() -> list[VariableBase]:
             events.append("close")
             return []
 
-        def run_workflow(**kwargs):
+        def run_workflow(**_kwargs: object) -> Iterator[object]:
             events.append("run")
             return iter([])
 

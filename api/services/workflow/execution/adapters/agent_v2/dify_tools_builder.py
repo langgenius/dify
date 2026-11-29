@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from functools import partial
-from typing import Any, Final, Literal, Protocol
+from typing import Any, Final, Protocol
 
 from dify_agent.layers.dify_core_tools import DifyCoreToolConfig, DifyCoreToolProviderType, DifyCoreToolsLayerConfig
 from dify_agent.layers.dify_plugin import (
@@ -190,7 +190,7 @@ class WorkflowAgentDifyToolsBuilder:
 
         for tool_config in self._expand_provider_entries(tenant_id=tenant_id, enabled_tools=enabled_tools):
             normalized_tool_config = self._normalized_tool_config(tenant_id=tenant_id, tool_config=tool_config)
-            destination = self._tool_layer_destination(normalized_tool_config)
+            uses_plugin_layer = self._uses_plugin_layer(normalized_tool_config)
             choices = self._knowledge_fs_research_choices(normalized_tool_config, knowledge_fs_spaces)
             for index, knowledge_space in enumerate(choices):
                 exposed_name = self._exposed_tool_name(normalized_tool_config)
@@ -217,7 +217,7 @@ class WorkflowAgentDifyToolsBuilder:
                 )
                 tool_labels[exposed_name] = tool_runtime.entity.identity.label.to_dict()
 
-                if destination == "plugin":
+                if uses_plugin_layer:
                     prepared_plugin.append(
                         self._to_plugin_backend_tool_config(normalized_tool_config, tool_runtime, exposed_name)
                     )
@@ -409,14 +409,14 @@ class WorkflowAgentDifyToolsBuilder:
         return (tool_config.provider_type, WorkflowAgentDifyToolsBuilder._provider_id(tool_config))
 
     @staticmethod
-    def _tool_layer_destination(tool_config: AgentSoulDifyToolConfig) -> Literal["plugin", "core"]:
+    def _uses_plugin_layer(tool_config: AgentSoulDifyToolConfig) -> bool:
         provider_type = tool_config.provider_type
         if provider_type is ToolProviderType.PLUGIN or (
             provider_type is ToolProviderType.BUILT_IN and _is_plugin_provider_id(tool_config.provider_id)
         ):
-            return "plugin"
+            return True
         if provider_type in _CORE_TOOL_PROVIDER_TYPES:
-            return "core"
+            return False
         if provider_type is ToolProviderType.DATASET_RETRIEVAL:
             raise WorkflowAgentDifyToolsBuildError(
                 "agent_tool_provider_not_supported",
