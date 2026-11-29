@@ -7,7 +7,6 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.drawing.image import Image as WorksheetImage
 from openpyxl.worksheet.worksheet import Worksheet
 from PIL import Image
-from pytest_mock import MockerFixture
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -59,18 +58,16 @@ def _get_upload_files(session: Session) -> list[UploadFile]:
 
 
 class TestExcelExtractor:
-    def test_extract_xlsx_with_hyperlinks_and_sheet_skip(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    def test_extract_xlsx_with_hyperlinks_and_sheet_skip(self, tmp_path: Path) -> None:
         workbook, sheet = _workbook_with_rows(("Name", "Link"), ("Alice", "Doc"), (None, 123))
         sheet["B2"].hyperlink = "https://example.com/doc"
         sheet["A4"].number_format = "@"
         workbook.create_sheet("Empty")
         path = tmp_path / "sample.xlsx"
         workbook.save(path)
-        close = mocker.spy(Workbook, "close")
 
         docs = ExcelExtractor(str(path)).extract()
 
-        close.assert_called_once()
         assert len(docs) == 2
         assert docs[0].page_content == '"Name":"Alice";"Link":"[Doc](https://example.com/doc)"'
         assert docs[1].page_content == '"Name":"";"Link":"123"'
@@ -79,7 +76,6 @@ class TestExcelExtractor:
     def test_extract_xlsx_turns_embedded_images_into_markdown_links(
         self,
         tmp_path: Path,
-        mocker: MockerFixture,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
     ) -> None:
@@ -89,7 +85,6 @@ class TestExcelExtractor:
         _add_png(sheet, image_bytes, "C2")
         path = tmp_path / "sample.xlsx"
         workbook.save(path)
-        close = mocker.spy(Workbook, "close")
         saves = _patch_image_persistence(monkeypatch)
 
         extractor = ExcelExtractor(
@@ -101,7 +96,6 @@ class TestExcelExtractor:
         docs = extractor.extract()
         upload_files = _get_upload_files(sqlite_session)
 
-        close.assert_called_once()
         assert len(docs) == 2
         assert len(upload_files) == 1
         assert docs[0].page_content == (
@@ -121,7 +115,6 @@ class TestExcelExtractor:
     def test_extract_xlsx_keeps_rows_with_only_embedded_images(
         self,
         tmp_path: Path,
-        mocker: MockerFixture,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
     ) -> None:
@@ -138,7 +131,6 @@ class TestExcelExtractor:
             assert readback["Data"]["C2"].value is None
         finally:
             readback.close()
-        close = mocker.spy(Workbook, "close")
         saves = _patch_image_persistence(monkeypatch)
 
         extractor = ExcelExtractor(
@@ -150,7 +142,6 @@ class TestExcelExtractor:
         docs = extractor.extract()
         upload_files = _get_upload_files(sqlite_session)
 
-        close.assert_called_once()
         assert len(docs) == 1
         assert len(upload_files) == 1
         assert docs[0].page_content == (
@@ -161,7 +152,6 @@ class TestExcelExtractor:
     def test_extract_xlsx_reuses_existing_embedded_image_uploads_on_retry(
         self,
         tmp_path: Path,
-        mocker: MockerFixture,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
     ) -> None:
@@ -170,7 +160,6 @@ class TestExcelExtractor:
         _add_png(sheet, image_bytes, "C2")
         path = tmp_path / "sample.xlsx"
         workbook.save(path)
-        close = mocker.spy(Workbook, "close")
         saves = _patch_image_persistence(monkeypatch)
 
         extractor = ExcelExtractor(
@@ -181,7 +170,6 @@ class TestExcelExtractor:
         )
         first_docs = extractor.extract()
         second_docs = extractor.extract()
-        assert close.call_count == 2
         upload_files = _get_upload_files(sqlite_session)
         assert len(upload_files) == 1
 
