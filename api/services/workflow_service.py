@@ -396,7 +396,7 @@ class WorkflowService:
         marked_comment: str = "",
     ) -> datetime:
         """Publish and activate an evaluator in one transaction."""
-        with sessionmaker(db.engine).begin() as session:
+        with self._sessions.begin() as session:
             workflow = self.publish_evaluation_workflow(
                 session=session,
                 app_model=app_model,
@@ -458,7 +458,7 @@ class WorkflowService:
         self, *, app_model: App, target_kind: WorkflowKind, account: Account
     ) -> tuple[str, str, str, datetime]:
         """Convert a published workflow kind and return its response fields."""
-        with sessionmaker(db.engine).begin() as session:
+        with self._sessions.begin() as session:
             workflow = self.convert_published_workflow_kind(
                 session=session, app_model=app_model, target_kind=target_kind, account=account
             )

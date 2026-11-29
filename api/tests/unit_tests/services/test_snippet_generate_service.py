@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.workflow.snippet_start import SNIPPET_VIRTUAL_START_NODE_ID
+from extensions.application_services.snippets import build_snippet_service
 from graphon.file import FileUploadConfig
 from graphon.file.models import File
 from graphon.graph import Graph
@@ -17,7 +18,7 @@ from models.snippet import CustomizedSnippet, SnippetType
 from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionModel
 from repositories.workflow.definition_repository import workflow_snapshot
 from services.snippet_generate_service import SnippetGenerateService, _SnippetAsApp
-from services.snippet_service import SnippetService
+from services.snippet_service import SnippetService, SnippetWorkflowSnapshotReader
 from services.workflow.contracts import WorkflowSnapshot
 from services.workflow.execution.adapters.node_factory import DifyNodeFactory
 from services.workflow.execution.adapters.workflow.app_generator import WorkflowAppGenerator
@@ -602,7 +603,7 @@ def test_snippet_as_app_has_no_app_tracing() -> None:
 
 
 def test_run_published_loads_requested_workflow_snapshot(
-    monkeypatch: pytest.MonkeyPatch, unbound_session_factory: sessionmaker[Session]
+    monkeypatch: pytest.MonkeyPatch, unbound_session_factory: sessionmaker[Session], workflow_runtime: WorkflowRuntime
 ):
     workflow = _workflow({"nodes": [{"id": "llm-1", "data": {"type": "llm"}}], "edges": []})
     snippet = _snippet()
@@ -636,7 +637,10 @@ def test_run_published_loads_requested_workflow_snapshot(
         workflow_id="workflow-version-7",
         task_id="evaluation-task-1",
         capture_agent_evaluation_trace=True,
-        session_maker=unbound_session_factory,
+        read_published=SnippetWorkflowSnapshotReader(
+            build_snippet_service(unbound_session_factory)
+        ).get_published_workflow,
+        runtime=workflow_runtime,
     )
 
     assert snapshot_calls == [(snippet, "workflow-version-7")]

@@ -20,16 +20,15 @@ Supported execution modes:
 
 import json
 import logging
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import replace
 from typing import Any, Protocol, cast
 
-from sqlalchemy.orm import Session, make_transient, sessionmaker
+from sqlalchemy.orm import make_transient
 
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.file_access import DatabaseFileAccessController
-from core.db.session_factory import session_factory
 from core.workflow.snippet_start import SNIPPET_VIRTUAL_START_NODE_ID
 from factories import file_factory
 from graphon.file.models import File
@@ -44,7 +43,6 @@ from services.workflow.execution.adapters.workflow.app_generator import Workflow
 from services.workflow.execution.ports import WorkflowRuntime
 from services.workflow.variable_contracts import WorkflowExecutionVariables
 from services.workflow_execution_identity import build_workflow_execution_identity
-from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_service import WorkflowService
 
 logger = logging.getLogger(__name__)
@@ -217,7 +215,9 @@ class SnippetGenerateService:
         user: Account | EndUser,
         args: Mapping[str, Any],
         invoke_from: InvokeFrom,
-        session_maker: sessionmaker[Session] | None = None,
+        *,
+        read_published: Callable[[CustomizedSnippet, str | None], WorkflowSnapshot | None],
+        runtime: WorkflowRuntime,
         workflow_id: str | None = None,
         task_id: str | None = None,
         capture_agent_evaluation_trace: bool = False,
@@ -236,14 +236,7 @@ class SnippetGenerateService:
         :return: Blocking response mapping with workflow outputs
         :raises ValueError: If the snippet has no published workflow
         """
-        from extensions.application_services.snippets import build_snippet_service
-        from services.snippet_service import SnippetWorkflowSnapshotReader
-        from services.workflow.execution.adapters.workflow.app_generator import (
-            WorkflowAppGenerator as EvaluationWorkflowGenerator,
-        )
-
-        snippet_service = build_snippet_service(session_maker or session_factory.get_session_maker())
-        workflow = SnippetWorkflowSnapshotReader(snippet_service).get_published_workflow(snippet, workflow_id)
+        workflow = read_published(snippet, workflow_id)
         if not workflow:
             raise ValueError("No published workflow found for snippet")
 
@@ -252,11 +245,9 @@ class SnippetGenerateService:
 
         app_proxy = cast(App, _SnippetAsApp(snippet))
 
-        from extensions.application_services.workflow import build_workflow_execution_dependencies
-
-        response = EvaluationWorkflowGenerator(
-            runtime=build_workflow_execution_dependencies(session_maker or session_factory.get_session_maker()),
-            execution_driver=WorkflowRunAgg.run,
+        response = WorkflowAppGenerator(
+            runtime=runtime,
+            execution_driver=runtime.execution_driver,
         ).generate(
             app_model=app_proxy,
             workflow=workflow,

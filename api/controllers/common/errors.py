@@ -182,6 +182,11 @@ class InternalServerError(BaseHTTPException):
     )
 
 
+class ServiceUnavailableError(BaseHTTPException):
+    error_code = "service_unavailable"
+    code = HTTPStatus.SERVICE_UNAVAILABLE
+
+
 class InvalidArgumentError(BaseHTTPException):
     error_code = "invalid_param"
     code = 400

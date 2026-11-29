@@ -11,7 +11,6 @@ from typing import Any
 
 from flask import Blueprint, Response, request
 from werkzeug.exceptions import HTTPException, NotFound
-from werkzeug.wrappers import Response as WerkzeugResponse
 
 MCP_ERROR_BODY_LIMIT = 64 * 1024
 MCP_ERROR_MAX_DEPTH = 64
@@ -135,9 +134,10 @@ def mcp_server_not_found_response() -> Response:
     return Response(body, status=404, content_type="application/json", headers={"Cache-Control": "no-store"})
 
 
-def webhook_not_found_response() -> WerkzeugResponse:
+def webhook_not_found_response() -> Response:
     """Use Werkzeug's normal HTML 404 without caller IDs or internal detail."""
-    response = NotFound().get_response()
+    native_response = NotFound().get_response()
+    response = Response(native_response.get_data(), status=native_response.status_code, headers=native_response.headers)
     response.headers["Cache-Control"] = "no-store"
     return response
 

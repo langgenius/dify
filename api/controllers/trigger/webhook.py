@@ -2,11 +2,9 @@ import logging
 import time
 from http import HTTPStatus
 
-from flask import jsonify, request
-from werkzeug.wrappers import Response
+from flask import Response, jsonify, request
 
 from controllers.common.access_response import webhook_not_found_response
-from controllers.common.errors import reraise_http_error
 from controllers.trigger import bp
 from controllers.trigger.webhook_request import WebhookRequestParser, WebhookRequestValidationError
 from enums import QuotaType
@@ -75,12 +73,6 @@ def handle_webhook(webhook_id: str) -> Response | tuple[Response, int]:
         ), HTTPStatus.TOO_MANY_REQUESTS
     except WebhookNotFoundError:
         return webhook_not_found_response()
-    except Exception as error:
-        reraise_http_error(error)
-        logger.exception("Webhook processing failed for %s", webhook_id)
-        return jsonify(
-            {"error": "Internal server error", "message": "An internal error has occurred."}
-        ), HTTPStatus.INTERNAL_SERVER_ERROR
 
 
 @bp.route("/webhook-debug/<string:webhook_id>", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
@@ -143,9 +135,3 @@ def handle_webhook_debug(webhook_id: str) -> Response | tuple[Response, int]:
 
     except WebhookNotFoundError:
         return webhook_not_found_response()
-    except Exception as error:
-        reraise_http_error(error)
-        logger.exception("Webhook debug processing failed for %s", webhook_id)
-        return jsonify(
-            {"error": "Internal server error", "message": "An internal error has occurred."}
-        ), HTTPStatus.INTERNAL_SERVER_ERROR
