@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
-from core.app.entities.queue_entities import QueueAnnotationReplyEvent
+from core.app.entities.queue_entities import AppQueueEvent, QueueAnnotationReplyEvent
 from models import Account, AppModelConfig
 from models.agent import Agent, AgentConfigSnapshot, AgentScope, AgentSource, AgentStatus
 from models.agent_config_entities import AgentSoulConfig
@@ -592,7 +592,6 @@ class TestGenerateWorker:
         )
         generator._run_input_guards.return_value = (True, "query", annotation_reply)
         events: list[str] = []
-        queue_manager = mocker.MagicMock()
 
         def guard_result(**_kwargs):
             events.append("queried")
@@ -600,13 +599,14 @@ class TestGenerateWorker:
 
         generator._run_input_guards.side_effect = guard_result
 
-        def publish(event, *_args):
-            if isinstance(event, QueueAnnotationReplyEvent):
-                events.append("publish")
+        class AnnotationQueue:
+            def publish(self, event: AppQueueEvent, pub_from: PublishFrom) -> None:
+                if isinstance(event, QueueAnnotationReplyEvent):
+                    assert pub_from == PublishFrom.APPLICATION_MANAGER
+                    assert event.message_annotation_id == annotation_reply.id
+                    events.append("publish")
 
-        queue_manager.publish.side_effect = publish
-
-        self._call(generator, mocker, queue_manager)
+        self._call(generator, mocker, AnnotationQueue())
 
         assert events == ["queried", "publish"]
         runner.run.assert_not_called()
