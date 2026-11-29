@@ -49,14 +49,11 @@ from clients.agent_backend.event_adapter import (
 from constants import HEADER_NAME_APP_CODE, HEADER_NAME_PASSPORT
 from controllers.service_api.app.message import MessageListApi as ServiceMessageListApi
 from controllers.web.message import MessageListApi as WebMessageListApi
-from core.app.apps.agent_app.app_generator import AgentAppGenerator
-from core.app.apps.agent_app.app_runner import _AgentProcessRecorder
 from core.app.apps.agent_app.generate_response_converter import AgentAppGenerateResponseConverter
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, DifyRunContext, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import QueueAgentThoughtEvent
 from core.app.entities.task_entities import ChatbotAppStreamResponse, MessageEndStreamResponse
-from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
 from core.tools.entities.common_entities import I18nObject
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
@@ -88,6 +85,10 @@ from models.model import (
     MessageAgentThought,
     Site,
 )
+from repositories.app.generation_repository import AppGenerationRepository
+from services.app.generation.adapters.agent_runner import _AgentProcessRecorder
+from services.app.generation.adapters.message_pipeline import EasyUIBasedGenerateTaskPipeline
+from services.app.generation.response import convert_to_event_stream
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.unit_tests.core.app.apps.agent_app.test_app_runner import _FakeQueueManager
 from tests.unit_tests.core.app.task_pipeline.test_easy_ui_based_generate_task_pipeline import _make_entity
@@ -333,6 +334,8 @@ def _record(history: EndUserHistory, scenario: str, *, stop_before_terminal: boo
             invoke_from=history.invoke_from,
         ),
         message_id=history.message.id,
+        conversation_id=history.conversation.id,
+        records=AppGenerationRepository(history.sessions),
         queue_manager=queue,
         tool_labels=labels,
     )
@@ -443,10 +446,19 @@ def _sse(history: EndUserHistory, rows: list[MessageAgentThought]) -> list[dict[
     """
     entity = _make_entity(ChatAppGenerateEntity, AppMode.AGENT)
     entity.invoke_from = history.invoke_from
+    entity.app_config.tenant_id = history.app.tenant_id
+    entity.app_config.app_id = history.app.id
     queue = MessageBasedAppQueueManager(
         "task", history.user.id, history.invoke_from, history.conversation.id, AppMode.AGENT, history.message.id
     )
-    pipeline = EasyUIBasedGenerateTaskPipeline(entity, queue, history.conversation, history.message, stream=True)
+    pipeline = EasyUIBasedGenerateTaskPipeline(
+        entity,
+        queue,
+        history.conversation,
+        history.message,
+        stream=True,
+        records=AppGenerationRepository(history.sessions),
+    )
 
     def chunks() -> Generator[ChatbotAppStreamResponse]:
         """Yield real SQL-backed thought DTOs and a metadata filtering sentinel."""
@@ -469,7 +481,7 @@ def _sse(history: EndUserHistory, rows: list[MessageAgentThought]) -> list[dict[
         )
 
     converted = AgentAppGenerateResponseConverter.convert(response=chunks(), invoke_from=history.invoke_from)
-    wire = AgentAppGenerator.convert_to_event_stream(converted)
+    wire = convert_to_event_stream(converted)
     with history.application.test_request_context("/chat-messages"):
         response = compact_generate_response(wire)
         assert response.mimetype == "text/event-stream"
@@ -569,6 +581,8 @@ def test_history_freezes_labels_limits_and_per_call_usage_after_changed_configur
             invoke_from=history.invoke_from,
         ),
         message_id=history.message.id,
+        conversation_id=history.conversation.id,
+        records=AppGenerationRepository(history.sessions),
         queue_manager=queue,
         tool_labels={"search": I18nObject(en_US="Renamed current tool", zh_Hans="已改名").to_dict()},
     )

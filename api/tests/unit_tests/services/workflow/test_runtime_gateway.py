@@ -64,7 +64,7 @@ from services.workflow.console_service import (
 from services.workflow.draft_service import WorkflowDraftService
 from services.workflow.runtime_gateway import WorkflowRuntimeGateway
 from services.workflow.variable_contracts import WorkflowExecutionVariables
-from services.workflow.variable_file_gateway import WorkflowVariableFileGateway
+from services.workflow.variable_file_gateway import WorkflowDraftFileUploader, WorkflowVariableFileGateway
 from services.workflow.variable_service import WorkflowVariableService
 from services.workflow_service import WorkflowService
 from tasks.collect_agent_resources_task import collect_agent_resources
@@ -1195,7 +1195,7 @@ def test_single_node_reads_offloaded_outputs_after_repository_session_closes(
     gateway._variables = WorkflowVariableService(
         file_inputs=WorkflowVariableFileGateway(sqlite_session_factory, DatabaseFileAccessController()),
         repository=WorkflowDraftVariableRepository(sessions=sqlite_session_factory),
-        files=FileService(sqlite_session_factory),
+        files=WorkflowDraftFileUploader(FileService(sqlite_session_factory)),
         executions=DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(sqlite_session_factory),
         storage=IsolatedStorage(),
         defer_file_cleanup=lambda _ids: None,
@@ -1401,7 +1401,7 @@ def test_full_trigger_execution_preserves_revision_through_task_and_worker(
             return TriggerDebugEvent(node_id="trigger", workflow_args={"inputs": {"payload": "from-A"}})
 
     def poller(*, node_config: NodeConfigDict, **_kwargs: object) -> TriggerDebugEvent:
-        assert node_config["id"] == original_graph["nodes"][0]["id"]
+        assert node_config["id"] == "trigger"
         assert node_config["data"].model_dump()["subscription_id"] == "subscription-A"
         return Poller().poll()
 

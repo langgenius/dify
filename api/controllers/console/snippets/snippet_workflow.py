@@ -74,6 +74,7 @@ from services.workflow.contracts import (
     RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE,
     DraftSyncCommand,
     WorkflowOwner,
+    WorkflowOwnerKind,
 )
 
 logger = logging.getLogger(__name__)
@@ -212,7 +213,7 @@ class SnippetDraftWorkflowApi(Resource):
         try:
             workflow = application_services().workflow_drafts.sync(
                 context,
-                WorkflowOwner(str(snippet_id), "snippet"),
+                WorkflowOwner(str(snippet_id), WorkflowOwnerKind.SNIPPET),
                 DraftSyncCommand(
                     graph=req_data.graph,
                     features={},
@@ -407,7 +408,7 @@ class SnippetDraftWorkflowRestoreApi(Resource):
         try:
             workflow = application_services().workflow_drafts.restore(
                 context,
-                WorkflowOwner(str(snippet_id), "snippet"),
+                WorkflowOwner(str(snippet_id), WorkflowOwnerKind.SNIPPET),
                 workflow_id,
             )
         except WorkflowHashNotEqualError as exc:
@@ -487,7 +488,7 @@ class SnippetWorkflowByIdApi(Resource):
         """Delete a version and retire its unowned Agents through the shared use case."""
         try:
             application_services().console_workflows.delete(
-                context, WorkflowOwner(str(snippet_id), "snippet"), str(workflow_id)
+                context, WorkflowOwner(str(snippet_id), WorkflowOwnerKind.SNIPPET), str(workflow_id)
             )
         except (WorkflowInUseError, DraftWorkflowDeletionError) as error:
             raise InvalidRequestError(str(error)) from error

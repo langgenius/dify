@@ -20,6 +20,7 @@ from controllers.console.agent.roster import (
 from controllers.console.app import completion as completion_controller
 from controllers.console.app.error import CompletionRequestError
 from enums import DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from models.account import Account, TenantAccountRole
 from models.agent import Agent, AgentConfigDraftType, AgentScope, AgentSource
 from models.model import App, AppMode, IconType
@@ -28,7 +29,9 @@ from tests.helpers.unit.rbac_fakes import RBACDomain
 
 
 @pytest.fixture(autouse=True)
-def rbac_services(monkeypatch: pytest.MonkeyPatch, rbac_domain: RBACDomain, workflow_application) -> None:
+def rbac_services(
+    monkeypatch: pytest.MonkeyPatch, rbac_domain: RBACDomain, workflow_application: ApplicationServices
+) -> None:
     monkeypatch.setattr(roster_controller, "application_services", lambda: rbac_domain)
 
 

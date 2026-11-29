@@ -14,7 +14,6 @@ from core.app.apps.draft_variable_saver import DraftVariableSaverFactory
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.app.llm.model_access import build_dify_model_access, fetch_model_config
 from core.credit_usage import created_by_from_app_type
-from core.db.session_factory import session_factory
 from core.file import remote_fetcher
 from core.helper.code_executor.code_executor import (
     CodeExecutionError,
@@ -450,7 +449,9 @@ class DifyNodeFactory(NodeFactory):
         )
         self._agent_message_transformer = AgentMessageTransformer(
             lambda name, default: self._tool_runtime.resolve_provider_icons(provider_name=name, default_icon=default),
-            session_factory=session_factory.create_session,
+            tool_file_mimetype=lambda tenant_id, file_id: self._require_runtime().tool_file_mimetype(
+                tenant_id, file_id
+            ),
         )
 
     @override

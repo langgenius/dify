@@ -2,6 +2,7 @@ import json
 import threading
 import uuid
 from collections.abc import Callable
+from typing import override
 from unittest.mock import MagicMock
 
 import pytest
@@ -157,7 +158,7 @@ class TestAppGenerateServiceCases(_RealSessionTest):
     class TestBuildStreamingTaskOnSubscribe:
         def test_streams_starts_only_when_hook_is_invoked_without_creating_timer(
             self, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-        ):
+        ) -> None:
             config_overrides(PUBSUB_REDIS_CHANNEL_TYPE="streams")
 
             monkeypatch.setattr(ags_module.threading, "Timer", _unexpected_timer)
@@ -176,7 +177,7 @@ class TestAppGenerateServiceCases(_RealSessionTest):
             monkeypatch: pytest.MonkeyPatch,
             channel_type: str,
             config_overrides: Callable[..., None],
-        ):
+        ) -> None:
             config_overrides(PUBSUB_REDIS_CHANNEL_TYPE=channel_type)
             timers: list[_FakeTimer] = []
 
@@ -202,7 +203,7 @@ class TestAppGenerateServiceCases(_RealSessionTest):
 
         def test_pubsub_fallback_starts_task_if_hook_is_never_invoked(
             self, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-        ):
+        ) -> None:
             config_overrides(PUBSUB_REDIS_CHANNEL_TYPE="pubsub")
             timers: list[_FakeTimer] = []
 
@@ -221,12 +222,12 @@ class TestAppGenerateServiceCases(_RealSessionTest):
 
         def test_streams_retries_after_enqueue_failure(
             self, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-        ):
+        ) -> None:
             config_overrides(PUBSUB_REDIS_CHANNEL_TYPE="streams")
             monkeypatch.setattr(ags_module.threading, "Timer", _unexpected_timer)
             call_count = 0
 
-            def _bad():
+            def _bad() -> None:
                 nonlocal call_count
                 call_count += 1
                 if call_count == 1:
@@ -240,12 +241,12 @@ class TestAppGenerateServiceCases(_RealSessionTest):
 
         def test_concurrent_subscribe_only_starts_once(
             self, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-        ):
+        ) -> None:
             config_overrides(PUBSUB_REDIS_CHANNEL_TYPE="streams")
             monkeypatch.setattr(ags_module.threading, "Timer", _unexpected_timer)
             call_count = 0
 
-            def _inc():
+            def _inc() -> None:
                 nonlocal call_count
                 call_count += 1
 
@@ -261,27 +262,27 @@ class TestAppGenerateServiceCases(_RealSessionTest):
     # _get_max_active_requests
     # ---------------------------------------------------------------------------
     class TestGetMaxActiveRequests:
-        def test_both_zero_returns_zero(self, config_overrides: Callable[..., None]):
+        def test_both_zero_returns_zero(self, config_overrides: Callable[..., None]) -> None:
             config_overrides(APP_MAX_ACTIVE_REQUESTS=0, APP_DEFAULT_ACTIVE_REQUESTS=0)
             app = _make_app(AppMode.CHAT, max_active_requests=0)
             assert AppGenerateService._get_max_active_requests(app) == 0
 
-        def test_app_limit_only(self, config_overrides: Callable[..., None]):
+        def test_app_limit_only(self, config_overrides: Callable[..., None]) -> None:
             config_overrides(APP_MAX_ACTIVE_REQUESTS=0, APP_DEFAULT_ACTIVE_REQUESTS=0)
             app = _make_app(AppMode.CHAT, max_active_requests=5)
             assert AppGenerateService._get_max_active_requests(app) == 5
 
-        def test_config_limit_only(self, config_overrides: Callable[..., None]):
+        def test_config_limit_only(self, config_overrides: Callable[..., None]) -> None:
             config_overrides(APP_MAX_ACTIVE_REQUESTS=10, APP_DEFAULT_ACTIVE_REQUESTS=0)
             app = _make_app(AppMode.CHAT, max_active_requests=0)
             assert AppGenerateService._get_max_active_requests(app) == 10
 
-        def test_both_non_zero_returns_min(self, config_overrides: Callable[..., None]):
+        def test_both_non_zero_returns_min(self, config_overrides: Callable[..., None]) -> None:
             config_overrides(APP_MAX_ACTIVE_REQUESTS=20, APP_DEFAULT_ACTIVE_REQUESTS=0)
             app = _make_app(AppMode.CHAT, max_active_requests=5)
             assert AppGenerateService._get_max_active_requests(app) == 5
 
-        def test_default_active_requests_used_when_app_has_none(self, config_overrides: Callable[..., None]):
+        def test_default_active_requests_used_when_app_has_none(self, config_overrides: Callable[..., None]) -> None:
             config_overrides(APP_MAX_ACTIVE_REQUESTS=0, APP_DEFAULT_ACTIVE_REQUESTS=15)
             app = _make_app(AppMode.CHAT, max_active_requests=0)
             assert AppGenerateService._get_max_active_requests(app) == 15
@@ -371,7 +372,7 @@ class TestAppGenerateServiceCases(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         gen_spy = mocker.patch(
             "services.app_generate_service.CompletionAppGenerator.generate",
             return_value={"result": "ok"},
@@ -400,7 +401,7 @@ class TestAppGenerateServiceCases(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         generator = mocker.patch("services.app_generate_service.AgentChatAppGenerator")
         gen_spy = generator.return_value.generate
         gen_spy.return_value = {"result": "agent"}
@@ -429,7 +430,7 @@ class TestAppGenerateServiceCases(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         generator = mocker.patch("services.app_generate_service.AgentChatAppGenerator")
         gen_spy = generator.return_value.generate
         gen_spy.return_value = {"result": "agent-via-flag"}
@@ -462,7 +463,7 @@ class TestAppGenerateServiceCases(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         mocker.patch(
             "services.app_generate_service.AgentAppGenerator.generate",
             return_value={"result": "agent"},
@@ -493,7 +494,7 @@ class TestAppGenerateServiceCases(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         gen_spy = mocker.patch(
             "services.app_generate_service.ChatAppGenerator.generate",
             return_value={"result": "chat"},
@@ -523,7 +524,7 @@ class TestAppGenerateServiceCases(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         workflow = _make_workflow()
         mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
 
@@ -562,7 +563,7 @@ class TestAppGenerateServiceCases(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         config_overrides(PUBSUB_REDIS_CHANNEL_TYPE="streams")
         workflow = _make_workflow()
         mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
@@ -601,7 +602,7 @@ class TestAppGenerateServiceCases(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         workflow = _make_workflow()
         mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
         gen_spy = mocker.patch(
@@ -740,7 +741,7 @@ class TestAppGenerateServiceCases(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         config_overrides(PUBSUB_REDIS_CHANNEL_TYPE="streams")
         workflow = _make_workflow()
         mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
@@ -782,7 +783,7 @@ class TestAppGenerateServiceCases(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         app = _make_app("invalid-mode")
         with pytest.raises(ValueError, match="Invalid app mode"):
             AppGenerateService.generate(
@@ -802,7 +803,7 @@ class TestAppGenerateServiceCases(_RealSessionTest):
 # ---------------------------------------------------------------------------
 class TestGenerateBilling(_RealSessionTest):
     @pytest.fixture(autouse=True)
-    def _common(self, mocker: MockerFixture):
+    def _common(self, mocker: MockerFixture) -> None:
         mocker.patch("services.app_generate_service.RateLimit", _DummyRateLimit)
 
     def test_cloud_edition_consumes_quota(
@@ -812,7 +813,7 @@ class TestGenerateBilling(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
         quota_charge = MagicMock()
         reserve_mock = mocker.patch(
@@ -848,7 +849,7 @@ class TestGenerateBilling(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         from services.errors.app import QuotaExceededError
         from services.errors.llm import InvokeRateLimitError
 
@@ -877,7 +878,7 @@ class TestGenerateBilling(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
         quota_charge = MagicMock()
         mocker.patch(
@@ -913,13 +914,14 @@ class TestGenerateBilling(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         """For non-streaming (blocking) calls, rate_limit.exit should be called in finally."""
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
 
         exit_calls: list[str] = []
 
         class _TrackingRateLimit(_DummyRateLimit):
+            @override
             def exit(self, request_id: str) -> None:
                 exit_calls.append(request_id)
 
@@ -953,7 +955,7 @@ class TestGenerateBilling(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
         quota_charge = MagicMock()
         mocker.patch(
@@ -963,6 +965,7 @@ class TestGenerateBilling(_RealSessionTest):
         exit_calls: list[str] = []
 
         class _TrackingRateLimit(_DummyRateLimit):
+            @override
             def exit(self, request_id: str) -> None:
                 exit_calls.append(request_id)
 
@@ -994,7 +997,7 @@ class TestGenerateBilling(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
         quota_charge = MagicMock()
         mocker.patch(
@@ -1004,6 +1007,7 @@ class TestGenerateBilling(_RealSessionTest):
         exit_calls: list[str] = []
 
         class _TrackingRateLimit(_DummyRateLimit):
+            @override
             def exit(self, request_id: str) -> None:
                 exit_calls.append(request_id)
 
@@ -1030,7 +1034,7 @@ class TestGenerateBilling(_RealSessionTest):
 # _get_workflow
 # ---------------------------------------------------------------------------
 class TestGetWorkflow(_RealSessionTest):
-    def test_debugger_fetches_draft(self):
+    def test_debugger_fetches_draft(self) -> None:
         workflow = _make_workflow_model()
         self.session.add(workflow)
         self.session.commit()
@@ -1046,11 +1050,11 @@ class TestGetWorkflow(_RealSessionTest):
         )
         assert result.graph == workflow.graph
 
-    def test_debugger_raises_when_no_draft(self):
+    def test_debugger_raises_when_no_draft(self) -> None:
         with pytest.raises(ValueError, match="Workflow not initialized"):
             AppGenerateService._get_workflow(_make_app(AppMode.WORKFLOW), InvokeFrom.DEBUGGER, session=self.session)
 
-    def test_non_debugger_fetches_published(self):
+    def test_non_debugger_fetches_published(self) -> None:
         workflow = _make_workflow_model()
         workflow.version = "published"
         self.session.add(workflow)
@@ -1062,11 +1066,11 @@ class TestGetWorkflow(_RealSessionTest):
         assert (result.id, result.version) == (workflow.id, "published")
         assert result.graph == workflow.graph
 
-    def test_non_debugger_raises_when_no_published(self):
+    def test_non_debugger_raises_when_no_published(self) -> None:
         with pytest.raises(ValueError, match="Workflow not published"):
             AppGenerateService._get_workflow(_make_app(AppMode.WORKFLOW), InvokeFrom.SERVICE_API, session=self.session)
 
-    def test_specific_workflow_id_valid_uuid(self):
+    def test_specific_workflow_id_valid_uuid(self) -> None:
         workflow = _make_workflow_model(workflow_id=str(uuid.uuid4()))
         workflow.version = "published"
         self.session.add(workflow)
@@ -1078,14 +1082,14 @@ class TestGetWorkflow(_RealSessionTest):
         assert (result.id, result.version) == (workflow.id, "published")
         assert result.graph == workflow.graph
 
-    def test_specific_workflow_id_invalid_uuid(self):
+    def test_specific_workflow_id_invalid_uuid(self) -> None:
         with pytest.raises(WorkflowIdFormatError):
             AppGenerateService._get_workflow(
                 _make_app(AppMode.WORKFLOW), InvokeFrom.SERVICE_API, workflow_id="not-a-uuid", session=self.session
             )
 
     @pytest.mark.parametrize("owner", ["missing", "other-tenant", "other-app"])
-    def test_specific_workflow_id_not_found(self, owner: str):
+    def test_specific_workflow_id_not_found(self, owner: str) -> None:
         workflow = _make_workflow_model(workflow_id=str(uuid.uuid4()))
         workflow.version = "published"
         if owner != "missing":
@@ -1111,7 +1115,7 @@ class TestGenerateSingleIteration(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         workflow = _make_workflow()
         mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
         mocker.patch(
@@ -1141,7 +1145,7 @@ class TestGenerateSingleIteration(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         workflow = _make_workflow()
         mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
         mocker.patch(
@@ -1174,7 +1178,7 @@ class TestGenerateSingleIteration(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         app = _make_app(AppMode.CHAT)
         with pytest.raises(ValueError, match="Invalid app mode"):
             AppGenerateService.generate_single_iteration(
@@ -1198,7 +1202,7 @@ class TestGenerateSingleLoop(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         workflow = _make_workflow()
         mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
         mocker.patch(
@@ -1228,7 +1232,7 @@ class TestGenerateSingleLoop(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         workflow = _make_workflow()
         mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
         mocker.patch(
@@ -1261,7 +1265,7 @@ class TestGenerateSingleLoop(_RealSessionTest):
         *,
         workflow_variables: WorkflowExecutionVariables,
         workflow_runtime: AppGenerationRuntime,
-    ):
+    ) -> None:
         app = _make_app(AppMode.COMPLETION)
         with pytest.raises(ValueError, match="Invalid app mode"):
             AppGenerateService.generate_single_loop(

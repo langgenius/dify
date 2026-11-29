@@ -36,6 +36,7 @@ from core.tools.errors import (
 from models.enums import ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, Conversation, Message, MessageFile
+from repositories.app.generation_repository import AppGenerationRepository
 from services.tools.tool_engine import ToolEngine
 from tests.helpers.unit.model_factories import make_app, make_conversation
 
@@ -344,7 +345,9 @@ def test_convert_tool_response_deduplicates_only_matching_json() -> None:
 
 
 @pytest.mark.parametrize("sqlite_session", [(App, Conversation, Message, MessageFile)], indirect=True)
-def test_create_message_files_and_invoke_generator(sqlite_session: Session, *, app_records):
+def test_create_message_files_and_invoke_generator(
+    sqlite_session: Session, *, app_records: AppGenerationRepository
+) -> None:
     binaries = [
         ToolInvokeMessageBinary(mimetype="image/png", url="https://example.com/abc.png"),
         ToolInvokeMessageBinary(mimetype="audio/wav", url="https://example.com/def.wav"),
@@ -357,7 +360,7 @@ def test_create_message_files_and_invoke_generator(sqlite_session: Session, *, a
                 conversation_id=agent_message.conversation_id,
                 app_id=agent_message.app_id,
                 inputs={},
-                from_source="console",
+                from_source=ConversationFromSource.CONSOLE,
             ),
             agent_message,
         ]
@@ -378,12 +381,13 @@ def test_create_message_files_and_invoke_generator(sqlite_session: Session, *, a
 
     tool = _build_tool()
     invoked = list(ToolEngine._invoke(sqlite_session, tool, {"a": 1}, user_id="u"))
+    assert isinstance(invoked[0], ToolInvokeMessage)
     assert invoked[0].type == ToolInvokeMessage.MessageType.TEXT
     assert isinstance(invoked[-1], ToolInvokeMeta)
     assert invoked[-1].error is None
 
 
-def test_generic_invoke_success_and_error_paths(unbound_session: Session):
+def test_generic_invoke_success_and_error_paths(unbound_session: Session) -> None:
     tool = _build_tool()
     callback = DifyWorkflowCallbackHandler()
     response = list(
@@ -399,6 +403,7 @@ def test_generic_invoke_success_and_error_paths(unbound_session: Session):
             message_id="m1",
         )
     )
+    assert isinstance(response[0].message, ToolInvokeMessage.TextMessage)
     assert response[0].message.text == "ok"
 
     tool.raise_error = RuntimeError("boom")
@@ -416,7 +421,7 @@ def test_generic_invoke_success_and_error_paths(unbound_session: Session):
         )
 
 
-def test_agent_invoke_success(unbound_session: Session, app_records):
+def test_agent_invoke_success(unbound_session: Session, app_records: AppGenerationRepository) -> None:
     tool = _build_tool(with_llm_parameter=True)
     callback = DifyAgentCallbackHandler()
     message = _message()
@@ -448,7 +453,7 @@ def test_agent_invoke_success(unbound_session: Session, app_records):
 
 
 def test_agent_invoke_emits_tool_invoked_from_meta(
-    unbound_session: Session, monkeypatch: pytest.MonkeyPatch, app_records
+    unbound_session: Session, monkeypatch: pytest.MonkeyPatch, app_records: AppGenerationRepository
 ) -> None:
     tool = _build_tool(with_llm_parameter=True)
     message = _message()
@@ -494,7 +499,7 @@ def test_agent_invoke_emits_tool_invoked_from_meta(
     assert payload.ended_at >= payload.started_at
 
 
-def test_agent_invoke_param_validation_error(unbound_session: Session, app_records):
+def test_agent_invoke_param_validation_error(unbound_session: Session, app_records: AppGenerationRepository) -> None:
     tool = _build_tool(with_llm_parameter=True)
     callback = DifyAgentCallbackHandler()
     message = _message()
@@ -518,7 +523,7 @@ def test_agent_invoke_param_validation_error(unbound_session: Session, app_recor
     assert error_meta.error
 
 
-def test_agent_invoke_engine_meta_error(unbound_session: Session, app_records):
+def test_agent_invoke_engine_meta_error(unbound_session: Session, app_records: AppGenerationRepository) -> None:
     tool = _build_tool(with_llm_parameter=True)
     callback = DifyAgentCallbackHandler()
     message = _message()
@@ -565,7 +570,7 @@ def test_convert_tool_response_excludes_variable_messages() -> None:
     assert "variable_name" not in result
 
 
-def test_agent_invoke_tool_invoke_error(unbound_session: Session, app_records):
+def test_agent_invoke_tool_invoke_error(unbound_session: Session, app_records: AppGenerationRepository) -> None:
     tool = _build_tool(with_llm_parameter=True)
     callback = DifyAgentCallbackHandler()
     message = _message()
@@ -589,7 +594,9 @@ def test_agent_invoke_tool_invoke_error(unbound_session: Session, app_records):
 
 
 @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
-def test_agent_invoke_parses_json_string_parameters(sqlite_session: Session) -> None:
+def test_agent_invoke_parses_json_string_parameters(
+    sqlite_session: Session, app_records: AppGenerationRepository
+) -> None:
     # No single LLM parameter, so the JSON-parse branch runs instead of the
     # pass-through that wraps the raw string.
     tool = _build_tool()
@@ -599,12 +606,13 @@ def test_agent_invoke_parses_json_string_parameters(sqlite_session: Session) -> 
 
     with patch.object(ToolEngine, "_invoke", return_value=iter([tool.create_text_message("ok"), meta])) as invoke:
         with patch(
-            "core.tools.tool_engine.ToolFileMessageTransformer.transform_tool_invoke_messages",
+            "services.tools.tool_engine.ToolFileMessageTransformer.transform_tool_invoke_messages",
             side_effect=lambda messages, **kwargs: messages,
         ):
             with patch.object(ToolEngine, "_extract_tool_response_binary_and_text", return_value=iter([])):
                 with patch.object(ToolEngine, "_create_message_files", return_value=[]):
                     result_text, message_files, result_meta = ToolEngine.agent_invoke(
+                        records=app_records,
                         session=sqlite_session,
                         tool=tool,
                         tool_parameters='{"a": 1, "b": 2}',
@@ -616,7 +624,7 @@ def test_agent_invoke_parses_json_string_parameters(sqlite_session: Session) -> 
                         trace_scope=None,
                     )
 
-    assert invoke.call_args.args[2] == {"a": 1, "b": 2}
+    assert invoke.call_args.kwargs["tool_parameters"] == {"a": 1, "b": 2}
     assert result_text == "ok"
     assert result_meta.error is None
 
@@ -635,7 +643,7 @@ def test_agent_invoke_parses_json_string_parameters(sqlite_session: Session) -> 
     ],
 )
 def test_agent_invoke_rejects_non_dict_parameter_string(
-    sqlite_session: Session, bad_parameters: str, interpolated_value: str
+    sqlite_session: Session, app_records: AppGenerationRepository, bad_parameters: str, interpolated_value: str
 ) -> None:
     tool = _build_tool()
     callback = DifyAgentCallbackHandler()
@@ -643,6 +651,7 @@ def test_agent_invoke_rejects_non_dict_parameter_string(
 
     with pytest.raises(ValueError, match="should be a dict") as exc_info:
         ToolEngine.agent_invoke(
+            records=app_records,
             session=sqlite_session,
             tool=tool,
             tool_parameters=bad_parameters,

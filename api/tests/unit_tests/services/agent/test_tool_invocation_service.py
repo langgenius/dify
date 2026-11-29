@@ -2,6 +2,7 @@
 
 from collections.abc import Generator
 from dataclasses import dataclass, field, replace
+from functools import partial
 from unittest.mock import create_autospec, patch
 
 import pytest
@@ -30,6 +31,7 @@ from extensions.application_services.agent import build_agent_app_repository
 from extensions.application_services.workflow import WorkflowExecutionDependencies
 from models.enums import AppStatus
 from models.model import App, AppMode
+from repositories.tools.file_repository import load_tool_file_metadata
 from services.agent.tool_invocation_service import AgentToolInnerService
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.entities.agent_tool_inner import AgentToolInvokeRequest
@@ -123,6 +125,9 @@ def _service(
     return AgentToolInnerService(
         apps=build_agent_app_repository(database_client=sessionmaker(bind=session.get_bind(), expire_on_commit=False)),
         tools=AgentToolInvocationGateway(
+            load_tool_files=partial(
+                load_tool_file_metadata, sessionmaker(bind=session.get_bind(), expire_on_commit=False)
+            ),
             variables=variables if variables is not None else _variables(),
             runtime=runtime,
         ),

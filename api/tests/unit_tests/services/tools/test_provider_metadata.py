@@ -3,7 +3,8 @@
 import json
 from collections.abc import Generator, Mapping
 from datetime import datetime
-from typing import Literal, NoReturn
+from enum import StrEnum
+from typing import NoReturn
 from uuid import uuid4
 
 import pytest
@@ -33,6 +34,13 @@ from services.workflow.execution.adapters.agent_v2.dify_tools_builder import (
     WorkflowAgentDifyToolsBuildError,
 )
 from tests.helpers.unit.model_factories import make_account
+
+
+class ProviderReference(StrEnum):
+    ID = "id"
+    IDENTIFIER = "identifier"
+    UUID_IDENTIFIER = "uuid-identifier"
+
 
 type Database = tuple[sessionmaker[Session], ToolProviderRepository]
 
@@ -365,23 +373,23 @@ class TestAgentMCPToolsBuilder:
             session.add(provider)
         return provider
 
-    @pytest.mark.parametrize("reference", ["id", "identifier", "uuid-identifier"])
+    @pytest.mark.parametrize("reference", list(ProviderReference))
     @pytest.mark.parametrize("provider_entry", [False, True])
     def test_default_builder_uses_injected_repository_without_flask(
         self,
         database: Database,
         mcp_builder: WorkflowAgentDifyToolsBuilder,
         mcp_provider: MCPToolProvider,
-        reference: Literal["id", "identifier", "uuid-identifier"],
+        reference: ProviderReference,
         provider_entry: bool,
     ) -> None:
         assert not has_app_context()
         sessions, _ = database
-        if reference == "uuid-identifier":
+        if reference == ProviderReference.UUID_IDENTIFIER:
             mcp_provider.server_identifier = str(uuid4())
             with sessions.begin() as session:
                 session.merge(mcp_provider)
-        provider_id = mcp_provider.id if reference == "id" else mcp_provider.server_identifier
+        provider_id = mcp_provider.id if reference == ProviderReference.ID else mcp_provider.server_identifier
         config = {"provider_type": "mcp", "provider_id": provider_id, "credential_type": "unauthorized"}
         if not provider_entry:
             config["tool_name"] = "search"
@@ -411,7 +419,7 @@ class TestAgentMCPToolsBuilder:
         database: Database,
         mcp_builder: WorkflowAgentDifyToolsBuilder,
         mcp_provider: MCPToolProvider,
-        tenant_id: Literal["tenant", "foreign"],
+        tenant_id: str,
         provider_entry: bool,
     ) -> None:
         assert not has_app_context()

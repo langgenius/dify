@@ -30,6 +30,7 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
+from repositories.tools.provider_repository import ToolProviderRepository
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError
 from services.snippet_service import SnippetService, SnippetWorkflowSnapshotReader
 from services.tag_application_service import TagApplicationService
@@ -811,7 +812,7 @@ def test_delete_archived_workflow_run_files_removes_prefixed_objects(monkeypatch
 
 
 def test_workflow_run_queries_delegate_to_repositories(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, *, tool_providers
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, *, tool_providers: ToolProviderRepository
 ) -> None:
     service = build_snippet_service(session=sqlite_session)
     workflow_run_repo = SimpleNamespace(
@@ -870,10 +871,12 @@ def test_workflow_run_queries_delegate_to_repositories(
     )
 
 
-def test_workflow_run_node_executions_returns_empty_when_run_missing(*, tool_providers) -> None:
+def test_workflow_run_node_executions_returns_empty_when_run_missing(
+    monkeypatch: pytest.MonkeyPatch, *, tool_providers: ToolProviderRepository
+) -> None:
     service = SnippetService.__new__(SnippetService)
     service._node_execution_service_repo = SimpleNamespace(get_executions_by_workflow_run=Mock())
-    service.get_snippet_workflow_run = Mock(return_value=None)
+    monkeypatch.setattr(service, "get_snippet_workflow_run", Mock(return_value=None))
 
     result = service.get_snippet_workflow_run_node_executions(
         snippet=_snippet(), run_id="missing-run", tool_providers=tool_providers
@@ -1054,7 +1057,7 @@ def test_snippet_publication_rolls_back_version_and_pointer_on_binding_write_fai
     with sqlite_session_factory.begin() as session:
         session.add_all([_snippet(), _create_workflow(workflow_id="draft", version="draft", graph={}, features={})])
 
-    def fail_copy(*args, **kwargs):
+    def fail_copy(*args: object, **kwargs: object) -> None:
         raise ValueError("binding write failed")
 
     monkeypatch.setattr(
