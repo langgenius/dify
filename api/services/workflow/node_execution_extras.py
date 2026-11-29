@@ -41,6 +41,10 @@ def node_execution_extras(
             trigger_info = execution_metadata[WorkflowNodeExecutionMetadataKey.TRIGGER_INFO] or {}
             provider_id = trigger_info.get("provider_id")
             if provider_id:
-                provider = PluginTriggerClient().fetch_trigger_provider(execution.tenant_id, TriggerProviderID(provider_id))
-                extras["icon"] = generate_trigger_plugin_icon_url(execution.tenant_id, provider.declaration.identity.icon)
+                provider = PluginTriggerClient().fetch_trigger_provider(
+                    execution.tenant_id, TriggerProviderID(provider_id)
+                )
+                extras["icon"] = generate_trigger_plugin_icon_url(
+                    execution.tenant_id, provider.declaration.identity.icon
+                )
     return extras
