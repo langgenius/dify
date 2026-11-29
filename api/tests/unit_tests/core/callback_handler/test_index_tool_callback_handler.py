@@ -159,7 +159,7 @@ class TestOnToolEnd:
         handler: DatasetQueryCallbackHandler,
         caller_session_boundary: _CallerSessionBoundary,
     ) -> None:
-        document = Document.model_construct(page_content="content", metadata=None, provider="dify")
+        document = Document(page_content="content", metadata={}, provider="dify").model_copy(update={"metadata": None})
 
         handler.on_tool_end([document], caller_session_boundary.session)
 
@@ -248,7 +248,7 @@ class TestOnToolEnd:
 
 
 class TestReturnRetrieverResourceInfo:
-    def test_publish_called(self, mock_queue_manager, mocker: MockerFixture):
+    def test_publish_called(self, mock_queue_manager: MagicMock, mocker: MockerFixture) -> None:
         handler = RetrievalResourceCallbackHandler(mock_queue_manager)
         mocker.patch("services.knowledge.retrieval.adapters.resource_events.QueueRetrieverResourcesEvent")
         resources = [mocker.Mock()]
