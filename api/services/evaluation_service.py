@@ -2775,9 +2775,9 @@ class EvaluationService:
         Postcondition: App target executions obey App concurrency and workflow
         quota guards; every acquired App slot is released on success or failure.
         """
-        from core.app.apps.workflow.app_generator import WorkflowAppGenerator
         from core.app.entities.app_invoke_entities import InvokeFrom
         from core.evaluation.runners import get_service_account_for_app, get_service_account_for_snippet
+        from services.workflow.execution.adapters.workflow.app_generator import WorkflowAppGenerator
         from services.workflow_execution_identity import build_workflow_execution_identity
         from services.workflow_run_agg import WorkflowRunAgg
 

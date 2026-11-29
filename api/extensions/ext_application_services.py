@@ -20,7 +20,6 @@ from core.db.session_factory import get_session_maker
 from core.plugin.impl.trigger import PluginTriggerClient
 from core.schemas.schema_manager import SchemaManager
 from core.tools.tool_file_manager import ToolFileManager
-from core.tools.tool_manager import ToolManager as LegacyToolManager
 from enums import DeploymentEdition, WebAppAccessMode
 from extensions.application_services.account import AccountServices, build_account_services
 from extensions.application_services.agent import (
@@ -151,6 +150,7 @@ from services.api_based_extension_adapters import APIBasedExtensionPingProbe, Wo
 from services.api_based_extension_application_service import APIBasedExtensionApplicationService
 from services.app.advanced_prompt_template_service import AdvancedPromptTemplateService
 from services.app.api_key_service import AppApiKeyService
+from services.app.generation.adapters.completion import CompletionAppGenerator
 from services.app.generation.runtime import AppGenerationRuntime
 from services.app.mcp_server_service import AppMCPServerService
 from services.app.workflow_comment_mention_gateway import CeleryWorkflowCommentMentionNotifier
@@ -716,6 +716,7 @@ def build_application_services(
         repository=messages,
     )
 
+    generation_runtime = build_workflow_execution_dependencies(database_client)
     return ApplicationServices(
         tools=tools,
         human_input_debug=build_human_input_debug_service(database_client=database_client),
@@ -725,7 +726,7 @@ def build_application_services(
         console_workflow_variables=build_console_workflow_variables(
             database_client=database_client, variables=workflow_variables
         ),
-        workflow_runtime=build_workflow_execution_dependencies(database_client),
+        workflow_runtime=generation_runtime,
         workflow_suggestions=build_workflow_suggestions(database_client),
         workflow_agent_bindings=WorkflowAgentBindingResolver(database_client),
         snippet_generation=build_snippet_generation_service(
@@ -765,7 +766,9 @@ def build_application_services(
         accounts=account_services,
         apps=apps,
         credential_queries=credential_queries,
-        workflow_composer=WorkflowComposerGateway(session_factory=database_client, variables=workflow_variables),
+        workflow_composer=WorkflowComposerGateway(
+            session_factory=database_client, variables=workflow_variables, tool_providers=tools.tool_providers
+        ),
         agent_apps=build_agent_app_services(
             database_client=database_client,
             rbac_members=rbac.members,
@@ -916,7 +919,14 @@ def build_application_services(
         ),
         message_more_like_this=MessageMoreLikeThisService(
             repository=messages,
-            generator=MessageMoreLikeThisGenerator(session_factory=database_client),
+            generator=MessageMoreLikeThisGenerator(
+                session_factory=database_client,
+                completion_generator=CompletionAppGenerator(
+                    retrieval=generation_runtime.retrieval,
+                    records=generation_runtime.chat_records,
+                    annotations=generation_runtime.annotation_replies,
+                ),
+            ),
         ),
         message_suggested_questions=MessageSuggestedQuestionsService(
             queries=suggested_questions,
@@ -1030,7 +1040,7 @@ def build_application_services(
 def init_app(app: Flask) -> None:
     """Bind services using configured database access and feature settings.
 
-    Both tool registries expose KnowledgeFS only when enabled. Composition
+    The tool registry exposes KnowledgeFS only when enabled. Composition
     errors propagate to the caller rather than leaving a usable application.
     """
     from core.moderation.base import AppModeration as AppModerationPort
@@ -1042,8 +1052,6 @@ def init_app(app: Flask) -> None:
     # The Agent Knowledge Base tool cannot run without KnowledgeFS, so keep it out of tool lists when disabled.
     if get_knowledge_fs_features().enabled:
         ToolManager.register_hardcoded_provider_class(KnowledgeFSProvider)
-        LegacyToolManager.register_hardcoded_provider_class(KnowledgeFSProvider)
-    LegacyToolManager.configure_credential_resolver(resolve_tool_credentials)
     ToolManager.configure_credential_resolver(resolve_tool_credentials)
     services = build_application_services(
         database_client=get_session_maker(),

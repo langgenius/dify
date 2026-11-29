@@ -606,7 +606,6 @@ class AppGenerationRepository:
                     thought.answer = f"{thought.answer or ''}{delta}"
                 else:
                     raise ValueError(f"unsupported agent thought delta field: {key}")
-
             if metadata:
                 existing = thought.tool_meta
                 merged = {**(existing if isinstance(existing, dict) else {}), **metadata}

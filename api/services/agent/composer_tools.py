@@ -3,19 +3,21 @@
 import logging
 from typing import Any
 
+from services.tools.provider_queries import ToolProviders
+
 logger = logging.getLogger(__name__)
 
 
-def list_workspace_dify_tools(*, tenant_id: str, user_id: str) -> list[dict[str, Any]]:
+def list_workspace_dify_tools(*, tenant_id: str, user_id: str, tool_providers: ToolProviders) -> list[dict[str, Any]]:
     """Workspace Dify Plugin tools, same source as the tool selector.
 
     A plugin-daemon outage must degrade the slash menu to an empty tools
     tab, not break the whole candidates endpoint.
     """
-    from services.tools.legacy_builtin_tools_manage_service import BuiltinToolManageService
+    from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 
     try:
-        providers = BuiltinToolManageService.list_builtin_tools(user_id, tenant_id)
+        providers = BuiltinToolManageService.list_builtin_tools(user_id, tenant_id, tool_providers=tool_providers)
     except Exception:
         logger.warning("candidates: failed to list workspace tools for tenant %s", tenant_id, exc_info=True)
         return []

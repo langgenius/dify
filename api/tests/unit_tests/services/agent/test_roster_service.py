@@ -79,6 +79,7 @@ from services.entities.agent_entities import (
 from services.entities.app_entities import AppListParams
 from services.errors.app import WorkflowHashNotEqualError
 from services.skill_management_service import SkillManagementService
+from services.tools.provider_queries import ToolProviders
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_workflow
 
 
@@ -5241,7 +5242,9 @@ def test_composer_save_rejects_missing_or_out_of_scope_knowledge_datasets(
     assert captured == {"ids": [missing_dataset_id], "tenant_id": "tenant-1"}
 
 
-def test_workspace_dify_tools_returns_provider_and_tool_granularities(monkeypatch: pytest.MonkeyPatch):
+def test_workspace_dify_tools_returns_provider_and_tool_granularities(
+    monkeypatch: pytest.MonkeyPatch, tool_providers: ToolProviders
+) -> None:
     """The slash-menu Tools tab needs both selection granularities: a provider
     hosts many tools (like an MCP server), so candidates return one
     provider-level entry (id = <provider>/*, = all tools) plus one per tool."""
@@ -5257,15 +5260,15 @@ def test_workspace_dify_tools_returns_provider_and_tool_granularities(monkeypatc
         ],
     )
 
-    import services.tools.legacy_builtin_tools_manage_service as builtin_tools_module
+    import services.tools.builtin_tools_manage_service as builtin_tools_module
 
     monkeypatch.setattr(
         builtin_tools_module.BuiltinToolManageService,
         "list_builtin_tools",
-        staticmethod(lambda user_id, tenant_id: [provider]),
+        staticmethod(lambda user_id, tenant_id, *, tool_providers: [provider]),
     )
 
-    entries = list_workspace_dify_tools(tenant_id="tenant-1", user_id="user-1")
+    entries = list_workspace_dify_tools(tenant_id="tenant-1", user_id="user-1", tool_providers=tool_providers)
 
     assert entries[0] == {
         "id": "duckduckgo/*",

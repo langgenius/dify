@@ -17,7 +17,6 @@ from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from clients.agent_backend.fake_client import FakeAgentBackendRunClient, FakeAgentBackendScenario
-from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeRequest
 from core.errors.error import AppInvokeQuotaWaitTimeoutError
 from core.evaluation.base_evaluation_instance import get_evaluation_credit_usage_metadata
 from core.evaluation.entities.evaluation_entity import (
@@ -58,6 +57,7 @@ from models.evaluation import (
 from models.model import UploadFile
 from models.workflow import WorkflowKind
 from services.agent.evaluation_target_service import ResolvedAgentEvaluationTarget
+from services.app.generation.adapters.agent_request_builder import AgentAppRuntimeRequest
 from services.errors.app import QuotaExceededError
 from services.evaluation_service import EvaluationService
 from tasks.evaluation_task import (

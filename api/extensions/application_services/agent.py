@@ -18,6 +18,7 @@ from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
 from repositories.app.generation_repository import AppGenerationRepository
 from repositories.knowledge_fs_app_bindings import stage_published_agent_knowledge_bindings
+from repositories.tools.file_repository import load_tool_file_metadata
 from repositories.tools.provider_repository import ToolProviderRepository
 from repositories.tools.workflow_repository import WorkflowToolRepository
 from services.agent.agent_app_feature_gateway import AgentAppFeatureValidator
@@ -137,7 +138,11 @@ def build_agent_app_services(
         ),
         tools=AgentToolInnerService(
             apps=apps,
-            tools=AgentToolInvocationGateway(variables=variables, runtime=runtime),
+            tools=AgentToolInvocationGateway(
+                load_tool_files=partial(load_tool_file_metadata, database_client),
+                variables=variables,
+                runtime=runtime,
+            ),
         ),
         access=AgentAppAccessService(store=apps),
         api_access=AgentApiAccessService(store=apps, notify_updated=notify_agent_app_updated),
@@ -166,7 +171,7 @@ def build_agent_app_services(
         composer=AgentAppComposer(
             store=apps,
             authorize_knowledge=partial(authorize_composer_knowledge, session_factory=database_client),
-            workspace_tools=list_workspace_dify_tools,
+            workspace_tools=partial(list_workspace_dify_tools, tool_providers=providers),
             authorize_publication_bindings=partial(
                 authorize_published_agent_knowledge_bindings, session_maker=database_client
             ),
