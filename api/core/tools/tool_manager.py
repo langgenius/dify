@@ -764,7 +764,7 @@ class ToolManager:
                             db_provider=db_provider,
                             decrypt_credentials=False,
                             labels=provider_labels,
-                            session=db.session(),
+                            session=session,
                         )
                         result_providers[f"api_provider.{user_provider.name}"] = user_provider
 
@@ -820,33 +820,35 @@ class ToolManager:
 
         :return: the provider controller, the credentials
         """
-        provider: ApiToolProvider | None = db.session.scalar(
-            select(ApiToolProvider)
-            .where(
-                ApiToolProvider.id == provider_id,
-                ApiToolProvider.tenant_id == tenant_id,
+        with Session(db.engine) as session:
+            provider: ApiToolProvider | None = session.scalar(
+                select(ApiToolProvider)
+                .where(
+                    ApiToolProvider.id == provider_id,
+                    ApiToolProvider.tenant_id == tenant_id,
+                )
+                .limit(1)
             )
-            .limit(1)
-        )
 
-        if provider is None:
-            raise ToolProviderNotFoundError(f"api provider {provider_id} not found")
+            if provider is None:
+                raise ToolProviderNotFoundError(f"api provider {provider_id} not found")
 
-        auth_type = ApiProviderAuthType.NONE
-        provider_auth_type = provider.credentials.get("auth_type")
-        if provider_auth_type in ("api_key_header", "api_key"):  # backward compatibility
-            auth_type = ApiProviderAuthType.API_KEY_HEADER
-        elif provider_auth_type == "api_key_query":
-            auth_type = ApiProviderAuthType.API_KEY_QUERY
+            auth_type = ApiProviderAuthType.NONE
+            provider_auth_type = provider.credentials.get("auth_type")
+            if provider_auth_type in ("api_key_header", "api_key"):  # backward compatibility
+                auth_type = ApiProviderAuthType.API_KEY_HEADER
+            elif provider_auth_type == "api_key_query":
+                auth_type = ApiProviderAuthType.API_KEY_QUERY
 
-        controller = ApiToolProviderController.from_db(
-            provider,
-            auth_type,
-            session=db.session(),
-        )
-        controller.load_bundled_tools(provider.tools)
+            controller = ApiToolProviderController.from_db(
+                provider,
+                auth_type,
+                session=session,
+            )
+            controller.load_bundled_tools(provider.tools)
+            credentials = provider.credentials
 
-        return controller, provider.credentials
+        return controller, credentials
 
     @classmethod
     def get_mcp_provider_controller(cls, tenant_id: str, provider_id: str) -> MCPToolProviderController:
@@ -879,67 +881,68 @@ class ToolManager:
         get api provider
         """
         provider_name = provider
-        provider_obj: ApiToolProvider | None = db.session.scalar(
-            select(ApiToolProvider)
-            .where(
-                ApiToolProvider.tenant_id == tenant_id,
-                ApiToolProvider.name == provider,
+        with Session(db.engine) as session:
+            provider_obj: ApiToolProvider | None = session.scalar(
+                select(ApiToolProvider)
+                .where(
+                    ApiToolProvider.tenant_id == tenant_id,
+                    ApiToolProvider.name == provider,
+                )
+                .limit(1)
             )
-            .limit(1)
-        )
 
-        if provider_obj is None:
-            raise ValueError(f"you have not added provider {provider_name}")
+            if provider_obj is None:
+                raise ValueError(f"you have not added provider {provider_name}")
 
-        try:
-            credentials = _credentials_adapter.validate_json(provider_obj.credentials_str) or {}
-        except Exception:
-            credentials = {}
+            try:
+                credentials = _credentials_adapter.validate_json(provider_obj.credentials_str) or {}
+            except Exception:
+                credentials = {}
 
-        # package tool provider controller
-        auth_type = ApiProviderAuthType.NONE
-        credentials_auth_type = credentials.get("auth_type")
-        if credentials_auth_type in ("api_key_header", "api_key"):  # backward compatibility
-            auth_type = ApiProviderAuthType.API_KEY_HEADER
-        elif credentials_auth_type == "api_key_query":
-            auth_type = ApiProviderAuthType.API_KEY_QUERY
+            # package tool provider controller
+            auth_type = ApiProviderAuthType.NONE
+            credentials_auth_type = credentials.get("auth_type")
+            if credentials_auth_type in ("api_key_header", "api_key"):  # backward compatibility
+                auth_type = ApiProviderAuthType.API_KEY_HEADER
+            elif credentials_auth_type == "api_key_query":
+                auth_type = ApiProviderAuthType.API_KEY_QUERY
 
-        controller = ApiToolProviderController.from_db(
-            provider_obj,
-            auth_type,
-            session=db.session(),
-        )
-        # init tool configuration
-        encrypter, _ = create_tool_provider_encrypter(
-            tenant_id=tenant_id,
-            controller=controller,
-        )
-        if mask:
-            masked_credentials = encrypter.mask_plugin_credentials(encrypter.decrypt(credentials))
-        else:
-            masked_credentials = encrypter.decrypt(credentials)
+            controller = ApiToolProviderController.from_db(
+                provider_obj,
+                auth_type,
+                session=session,
+            )
+            # init tool configuration
+            encrypter, _ = create_tool_provider_encrypter(
+                tenant_id=tenant_id,
+                controller=controller,
+            )
+            if mask:
+                masked_credentials = encrypter.mask_plugin_credentials(encrypter.decrypt(credentials))
+            else:
+                masked_credentials = encrypter.decrypt(credentials)
 
-        try:
-            icon = emoji_icon_adapter.validate_json(provider_obj.icon)
-        except Exception:
-            icon = {"background": "#252525", "content": "\ud83d\ude01"}
+            try:
+                icon = emoji_icon_adapter.validate_json(provider_obj.icon)
+            except Exception:
+                icon = {"background": "#252525", "content": "\ud83d\ude01"}
 
-        # add tool labels
-        labels = ToolLabelManager.get_tool_labels(controller)
-        schema_type = provider_obj.schema_type
-        schema_type_value = schema_type.value if isinstance(schema_type, ApiProviderSchemaType) else schema_type
+            # add tool labels
+            labels = ToolLabelManager.get_tool_labels(controller)
+            schema_type = provider_obj.schema_type
+            schema_type_value = schema_type.value if isinstance(schema_type, ApiProviderSchemaType) else schema_type
 
-        return {
-            "schema_type": schema_type_value,
-            "schema": provider_obj.schema,
-            "tools": [tool.model_dump(mode="json") for tool in provider_obj.tools],
-            "icon": icon,
-            "description": provider_obj.description,
-            "credentials": masked_credentials,
-            "privacy_policy": provider_obj.privacy_policy,
-            "custom_disclaimer": provider_obj.custom_disclaimer,
-            "labels": labels,
-        }
+            return {
+                "schema_type": schema_type_value,
+                "schema": provider_obj.schema,
+                "tools": [tool.model_dump(mode="json") for tool in provider_obj.tools],
+                "icon": icon,
+                "description": provider_obj.description,
+                "credentials": masked_credentials,
+                "privacy_policy": provider_obj.privacy_policy,
+                "custom_disclaimer": provider_obj.custom_disclaimer,
+                "labels": labels,
+            }
 
     @classmethod
     def generate_builtin_tool_icon_url(cls, provider_id: str) -> str:
