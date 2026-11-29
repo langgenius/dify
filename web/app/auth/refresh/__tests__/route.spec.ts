@@ -69,19 +69,20 @@ describe('auth refresh route', () => {
     ])
   })
 
-  it('should redirect to signin when refresh token is rejected', async () => {
+  it.each([
+    '/apps',
+    '/log-exports/cc92669f-d4ce-4799-8cc3-6ec9eed35c35/workflow/7e1a04c1-db70-4b2c-8339-a0059a999bc1/01929139-f338-7ee9-9a54-0f37d0271ab4',
+  ])('should preserve %s through signin when refresh token is rejected', async (returnPath) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 401 })))
     const { GET } = await import('../route')
 
+    const redirectUrl = new URLSearchParams({ redirect_url: returnPath })
     const response = await GET(
-      createRequest(
-        'http://localhost:3000/auth/refresh?redirect_url=%2Fapps',
-        'refresh_token=expired',
-      ),
+      createRequest(`http://localhost:3000/auth/refresh?${redirectUrl}`, 'refresh_token=expired'),
     )
 
     expect(response.status).toBe(303)
-    expect(response.headers.get('location')).toBe('/signin?redirect_url=%2Fapps')
+    expect(response.headers.get('location')).toBe(`/signin?${redirectUrl}`)
   })
 
   it('should ignore cross-origin redirect targets', async () => {

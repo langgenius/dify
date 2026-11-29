@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, tzinfo
 from string import punctuation
 from typing import Protocol
+from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from configs import dify_config
@@ -206,14 +207,12 @@ def _log_export_timestamp(value: datetime, timezone: tzinfo) -> str:
     return ensure_naive_utc(value).replace(tzinfo=UTC).astimezone(timezone).strftime("%Y-%m-%d %H:%M")
 
 
-def log_export_download_path(*, app_id: str, task_id: str, export_kind: LogExportKind) -> str:
-    """Link to the existing Console download, which rechecks the task's permissions on access."""
-    scope = (
-        f"agent/{app_id}/log-exports"
-        if export_kind is LogExportKind.AGENT
-        else f"apps/{app_id}/{export_kind.value}-log-exports"
-    )
-    return f"/console/api/{scope}/{task_id}/file"
+def log_export_download_url(
+    console_url: str, *, tenant_id: str, app_id: str, task_id: str, export_kind: LogExportKind
+) -> str:
+    """Link a saved export to the Console landing page, using a relative path when no URL is configured."""
+    scope = "/".join(quote(value, safe="") for value in (tenant_id, export_kind.value, app_id, task_id))
+    return f"{console_url.rstrip('/')}/log-exports/{scope}"
 
 
 def notify_log_export_ready(
@@ -223,8 +222,13 @@ def notify_log_export_ready(
     if task.expires_at is None or not SystemFeatureService.is_log_export_notification_enabled():
         return
 
-    path = log_export_download_path(app_id=task.app_id, task_id=task.task_id, export_kind=export_kind)
-    url = f"{dify_config.CONSOLE_API_URL.rstrip('/')}{path}"
+    url = log_export_download_url(
+        dify_config.CONSOLE_WEB_URL,
+        tenant_id=task.tenant_id,
+        app_id=task.app_id,
+        task_id=task.task_id,
+        export_kind=export_kind,
+    )
     app_name, sources, timezone_name = queries.read_context(
         tenant_id=task.tenant_id,
         app_id=task.app_id,

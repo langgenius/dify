@@ -8,7 +8,7 @@ from configs import dify_config
 from extensions.ext_mail import mail
 from libs.datetime_utils import ensure_naive_utc
 from libs.email_i18n import EmailType, get_email_i18n_service
-from services.retention.log_export_notification import log_export_download_path
+from services.retention.log_export_notification import log_export_download_url
 from services.retention.log_export_task import LogExportKind
 
 
@@ -17,7 +17,7 @@ def send_log_export_ready_email_task(
     *, tenant_id: str, app_id: str, task_id: str, export_kind: str, requested_by: str, expires_at: str
 ) -> None:
     """Send to the saved requester only after claiming delivery for the ready export."""
-    console_url = dify_config.CONSOLE_API_URL or dify_config.CONSOLE_WEB_URL
+    console_url = dify_config.CONSOLE_WEB_URL or dify_config.CONSOLE_API_URL
     if not mail.is_inited() or not console_url:
         return
 
@@ -34,8 +34,7 @@ def send_log_export_ready_email_task(
     if account is None or not account.email:
         return
 
-    path = log_export_download_path(app_id=app_id, task_id=task_id, export_kind=kind)
-    url = f"{console_url.rstrip('/')}{path}"
+    url = log_export_download_url(console_url, tenant_id=tenant_id, app_id=app_id, task_id=task_id, export_kind=kind)
     app_name = services.log_export_notification_queries.read_app_name(
         tenant_id=tenant_id, app_id=app_id, export_kind=kind
     )

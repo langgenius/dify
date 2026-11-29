@@ -30,6 +30,7 @@ from services.retention.log_export_csv import CsvRowProgress, write_log_export_c
 from services.retention.log_export_notification import (
     _LOG_EXPORT_NOTIFICATION_COPY,
     _log_export_notice_markdown,
+    log_export_download_url,
 )
 from services.retention.log_export_storage import store_log_export_csv
 from services.retention.log_export_task import (
@@ -113,6 +114,31 @@ def test_worker_records_total_rows_before_upload(
         is None
     )
     log_export_storage.save_from_path.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("console_url", "export_kind", "expected"),
+    [
+        ("", LogExportKind.CONVERSATION, "/log-exports/tenant/conversation/app/task"),
+        (
+            "https://console.example.test/",
+            LogExportKind.WORKFLOW,
+            "https://console.example.test/log-exports/tenant/workflow/app/task",
+        ),
+        (
+            "https://console.example.test",
+            LogExportKind.AGENT,
+            "https://console.example.test/log-exports/tenant/agent/app/task",
+        ),
+    ],
+)
+def test_log_export_download_url_preserves_the_workspace_and_export_target(
+    console_url: str, export_kind: LogExportKind, expected: str
+) -> None:
+    assert (
+        log_export_download_url(console_url, tenant_id="tenant", app_id="app", task_id="task", export_kind=export_kind)
+        == expected
+    )
 
 
 def test_notification_markdown_formats_workflow_filters_as_literal_text() -> None:
