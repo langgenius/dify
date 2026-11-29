@@ -1018,7 +1018,7 @@ def _rewrite_docx_zip(
 
 
 def _new_extractor(monkeypatch: pytest.MonkeyPatch, path: Path) -> WordExtractor:
-    extractor = WordExtractor(str(path), "tenant_id", "user_id")
+    extractor = WordExtractor(str(path), "tenant_id", "user_id", session_maker=_NO_DATABASE)
     monkeypatch.setattr(extractor, "_extract_images_from_docx", lambda doc: {})
     return extractor
 
@@ -1119,7 +1119,7 @@ def test_parse_docx_legacy_conversion_timeout_raises_clear_error(
     path.write_bytes(_OLE2_MAGIC + b"\x00" * 512)
     monkeypatch.setattr(we.shutil, "which", lambda _name: "/usr/bin/soffice")
 
-    def _times_out(cmd, **kwargs):
+    def _times_out(cmd: list[str], **_kwargs: object) -> NoReturn:
         raise subprocess.TimeoutExpired(cmd, 120)
 
     monkeypatch.setattr(we.subprocess, "run", _times_out)
@@ -1134,10 +1134,10 @@ def test_parse_docx_legacy_conversion_uses_renamed_output(monkeypatch: pytest.Mo
     path.write_bytes(_OLE2_MAGIC + b"\x00" * 512)
     monkeypatch.setattr(we.shutil, "which", lambda _name: "/usr/bin/soffice")
 
-    def _convert_with_renamed_output(cmd, **kwargs):
+    def _convert_with_renamed_output(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
         outdir = Path(cmd[5])
         (outdir / "converted.docx").write_bytes(_make_base_docx_bytes())
-        return subprocess.CompletedProcess(cmd, 0)
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(we.subprocess, "run", _convert_with_renamed_output)
 
@@ -1200,6 +1200,10 @@ def test_parse_docx_xml_fallback_rejects_document_xml_without_body(
     extractor = _new_extractor(monkeypatch, path)
     with pytest.raises(ValueError, match="has no body"):
         extractor._parse_docx_xml_fallback(str(path))
+
+
+def test_is_legacy_doc_returns_false_for_unreadable_file(tmp_path: Path) -> None:
+    assert WordExtractor._is_legacy_doc(str(tmp_path / "missing.docx")) is False
 
 
 def test_fallback_table_to_markdown_returns_empty_string_for_table_without_rows() -> None:
