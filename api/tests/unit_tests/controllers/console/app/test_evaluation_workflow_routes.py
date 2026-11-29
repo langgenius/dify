@@ -6,10 +6,10 @@ from uuid import UUID
 
 import pytest
 from flask import Flask
-from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import HTTPException, NotFound
+from werkzeug.exceptions import HTTPException
 
 from controllers.console.app import workflow as workflow_module
+from controllers.console.app.error import EvaluationRouteNotFoundError
 from controllers.console.error import PaidPlanRequiredError
 from enums import WorkflowKind
 from extensions.ext_application_services import ApplicationServices
@@ -32,19 +32,17 @@ def _install_application_services(
     monkeypatch.setitem(app.extensions, "application_services", account_application_services)
 
 
-def _service(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> WorkflowService:
-    service = WorkflowService(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
-    monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
-    return service
+@pytest.fixture
+def service(account_application_services: ApplicationServices) -> WorkflowService:
+    return account_application_services.evaluation_workflows
 
 
 def test_publish_evaluation_workflow_route_forwards_marking_and_returns_timestamp(
     account_application_services: ApplicationServices,
     app: Flask,
-    sqlite_session: Session,
+    service: WorkflowService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service = _service(sqlite_session, monkeypatch)
     account = make_account()
     target_app = make_app(mode=AppMode.WORKFLOW)
     calls: list[dict[str, object]] = []
@@ -77,9 +75,8 @@ def test_publish_evaluation_workflow_route_forwards_marking_and_returns_timestam
 
 
 def test_publish_evaluation_workflow_route_rejects_invalid_draft(
-    app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    app: Flask, service: WorkflowService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = _service(sqlite_session, monkeypatch)
 
     def invalid_draft(**_kwargs: object) -> None:
         raise ValueError("draft has no evaluator outputs")
@@ -96,9 +93,8 @@ def test_publish_evaluation_workflow_route_rejects_invalid_draft(
 
 
 def test_publish_evaluation_workflow_route_maps_plan_denial(
-    app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    app: Flask, service: WorkflowService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = _service(sqlite_session, monkeypatch)
 
     def deny_publish(**_kwargs: object) -> None:
         raise EvaluationPlanRequiredError()
@@ -114,7 +110,7 @@ def test_publish_evaluation_workflow_route_maps_plan_denial(
 
 @pytest.mark.parametrize(
     ("service_error", "http_error"),
-    [(EvaluationPlanRequiredError, PaidPlanRequiredError), (EvaluationDisabledError, NotFound)],
+    [(EvaluationPlanRequiredError, PaidPlanRequiredError), (EvaluationDisabledError, EvaluationRouteNotFoundError)],
 )
 def test_ordinary_publish_route_maps_evaluation_denial(
     app: Flask,
@@ -140,9 +136,8 @@ def test_ordinary_publish_route_maps_evaluation_denial(
 
 
 def test_convert_workflow_kind_route_maps_query_and_response(
-    app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    app: Flask, service: WorkflowService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = _service(sqlite_session, monkeypatch)
     account = make_account()
     target_app = make_app(mode=AppMode.WORKFLOW)
     selected: list[WorkflowKind] = []
@@ -167,9 +162,8 @@ def test_convert_workflow_kind_route_maps_query_and_response(
 
 
 def test_convert_workflow_kind_route_selects_standard_kind(
-    app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    app: Flask, service: WorkflowService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = _service(sqlite_session, monkeypatch)
     selected: list[WorkflowKind] = []
 
     def convert(**kwargs: object) -> tuple[str, str, str, datetime]:
@@ -189,9 +183,8 @@ def test_convert_workflow_kind_route_selects_standard_kind(
 
 @pytest.mark.parametrize("target_type", ["evaluation", "workflow"])
 def test_convert_workflow_kind_route_maps_plan_denial_for_both_targets(
-    app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, target_type: str
+    app: Flask, service: WorkflowService, monkeypatch: pytest.MonkeyPatch, target_type: str
 ) -> None:
-    service = _service(sqlite_session, monkeypatch)
 
     def deny_convert(**_kwargs: object) -> None:
         raise EvaluationPlanRequiredError()
@@ -204,9 +197,8 @@ def test_convert_workflow_kind_route_maps_plan_denial_for_both_targets(
 
 
 def test_convert_workflow_kind_route_maps_billing_failure_to_service_unavailable(
-    app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    app: Flask, service: WorkflowService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    service = _service(sqlite_session, monkeypatch)
 
     def fail_billing(**_kwargs: object) -> None:
         raise EvaluationEntitlementUnavailableError()
@@ -228,9 +220,8 @@ def test_convert_workflow_kind_route_maps_billing_failure_to_service_unavailable
     ],
 )
 def test_convert_workflow_kind_route_maps_service_errors(
-    app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, error: Exception, status_code: int
+    app: Flask, service: WorkflowService, monkeypatch: pytest.MonkeyPatch, error: Exception, status_code: int
 ) -> None:
-    service = _service(sqlite_session, monkeypatch)
 
     def fail_convert(**_kwargs: object) -> None:
         raise error
