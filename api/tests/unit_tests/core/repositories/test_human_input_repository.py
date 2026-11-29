@@ -586,11 +586,11 @@ class TestHumanInputRepositoryCases:
         """Bind repository-owned sessions to an isolated SQLite database."""
 
         tables = [
-            HumanInputForm.__table__,
-            HumanInputDelivery.__table__,
-            HumanInputFormRecipient.__table__,
-            _human_input_repository_Account.__table__,
-            _human_input_repository_TenantAccountJoin.__table__,
+            TypeBase.metadata.tables[HumanInputForm.__tablename__],
+            TypeBase.metadata.tables[HumanInputDelivery.__tablename__],
+            TypeBase.metadata.tables[HumanInputFormRecipient.__tablename__],
+            TypeBase.metadata.tables[_human_input_repository_Account.__tablename__],
+            TypeBase.metadata.tables[_human_input_repository_TenantAccountJoin.__tablename__],
         ]
         TypeBase.metadata.create_all(sqlite_engine, tables=tables)
         repository_session_factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
@@ -1319,11 +1319,11 @@ def repository_session(sqlite_engine: Engine) -> Iterator[Session]:
     """Bind repository-owned sessions to an isolated SQLite database."""
 
     tables = [
-        HumanInputForm.__table__,
-        HumanInputDelivery.__table__,
-        HumanInputFormRecipient.__table__,
-        _human_input_repository_Account.__table__,
-        _human_input_repository_TenantAccountJoin.__table__,
+        TypeBase.metadata.tables[HumanInputForm.__tablename__],
+        TypeBase.metadata.tables[HumanInputDelivery.__tablename__],
+        TypeBase.metadata.tables[HumanInputFormRecipient.__tablename__],
+        TypeBase.metadata.tables[_human_input_repository_Account.__tablename__],
+        TypeBase.metadata.tables[_human_input_repository_TenantAccountJoin.__tablename__],
     ]
     TypeBase.metadata.create_all(sqlite_engine, tables=tables)
     repository_session_factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False)

@@ -13,7 +13,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from sqlalchemy import delete, event, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from core.app.features.rate_limiting.rate_limit import RateLimit
@@ -3309,6 +3309,7 @@ class EvaluationService:
 
         def _worker(item: EvaluationDatasetInput) -> NodeRunResult:
             with flask_app.app_context():
+                from extensions.application_services.retrieval import build_dataset_retrieval
                 from models.account import Account, TenantAccountJoin
                 from models.dataset import Dataset
                 from services.hit_testing_service import HitTestingService
@@ -3339,6 +3340,9 @@ class EvaluationService:
                     enforce_knowledge_rate_limit(tenant_id)
                     response = HitTestingService.retrieve(
                         session=thread_session,
+                        retrieval=build_dataset_retrieval(
+                            sessionmaker(bind=thread_session.get_bind(), expire_on_commit=False)
+                        ),
                         dataset=dataset,
                         query=query,
                         account=account,
