@@ -13,7 +13,7 @@ from controllers.inner_api import bp
 from core.helper import encrypter
 from core.human_input_v2.shared.values import TenantId
 from enums import DeploymentEdition
-from libs.datetime_utils import naive_utc_now
+from libs.datetime_utils import naive_utc_now, to_utc_timestamp
 from models.enums import EndUserType
 from models.model import AppMode, EndUser
 from repositories.file_grant_repository import FileGrantRepository
@@ -106,10 +106,19 @@ def test_prepare_replay_submit_and_expire(
         persisted = SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id).get_form_by_id(prepared["form_id"])
     assert persisted is not None
     assert persisted.owner_ref["file_owner_subject"] == subject
-    origin = persisted.created_at if version == "1" else datetime.fromisoformat(payload["run_created_at"])
+    origin = datetime.fromisoformat(payload["run_created_at"])
     assert persisted.global_timeout_deadline == origin + timedelta(
         seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS
     )
+    assert prepared["global_timeout_deadline"] == to_utc_timestamp(persisted.global_timeout_deadline)
+    batch_path = "/inner/api/enterprise/human-input-forms:batchStatus"
+    ref = {"form_id": persisted.id, "tenant_id": tenant.id, "app_id": app.id, "workflow_run_id": run_id}
+    assert client.post(batch_path, json={"forms": [ref]}).status_code == 401
+    for field in ("tenant_id", "app_id", "workflow_run_id", "form_id"):
+        unknown = {**ref, field: str(uuid4())}
+        assert client.post(batch_path, json={"forms": [unknown]}, headers=headers).json == {"statuses": {}}
+    batch = {"forms": [ref, {**ref, "form_id": str(uuid4())}]}
+    assert client.post(batch_path, json=batch, headers=headers).json == {"statuses": {persisted.id: "waiting"}}
     assert prepared["event"]["node_id"] == "approval"
     assert prepared["event"]["node_title"] == "Approve"
     assert prepared["event"]["form_version"] == version
@@ -179,6 +188,7 @@ def test_prepare_replay_submit_and_expire(
     response = client.post(form_base + ":submit", json=submit, headers=headers)
     assert response.status_code == 200, response.json
     assert response.json == {"workflow_run_id": run_id}
+    assert client.post(batch_path, json=batch, headers=headers).json == {"statuses": {persisted.id: "submitted"}}
     assert client.post(upload_path, json=upload_body, headers=headers).status_code == (
         412 if version == "1" or caller == "service_api" else 409
     )

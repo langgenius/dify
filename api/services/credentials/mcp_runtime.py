@@ -141,6 +141,10 @@ class MCPCredentialService:
         ) as lease:
             record = self._load(workspace_id, provider, credential_id, allow_initial_auth=allow_initial_auth)
             values = self._runtime.resolve(record, deployed=deployed)
+            if deployed and not values["provider_oauth"]:
+                if failed_credential_digest:
+                    raise CredentialRefreshUnavailableError()
+                return values
             if failed_credential_digest:
                 refresh_needed = mcp_credential_digest(values) == failed_credential_digest
             else:

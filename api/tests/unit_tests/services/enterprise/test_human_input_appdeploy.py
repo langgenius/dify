@@ -21,7 +21,7 @@ from libs.datetime_utils import naive_utc_now
 from models.human_input_v2 import HumanInputForm
 from repositories.human_input_v2.form_repository import FormCreateParams, FormSubmission
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
-from services.enterprise.human_input_run_gateway import EnterpriseHumanInputRunGateway, drain_pending_run_effects
+from services.enterprise.human_input_run_gateway import EnterpriseHumanInputRunGateway
 from services.enterprise.human_input_service import PreparePayload, project_prepared
 from services.errors.enterprise import EnterpriseAPIError
 from services.human_input_v2.form_service import handle_form_timeouts
@@ -174,8 +174,11 @@ def test_enterprise_timeout_does_not_require_a_local_workflow_run(
     with sqlite_session_factory() as session:
         settled = SQLAlchemyFormRepository(session, TenantId("tenant"), "app").get_form_by_id(form.id)
     assert settled.status == (HumanInputFormStatus.EXPIRED if global_timeout else HumanInputFormStatus.TIMEOUT)
-    assert requests.call_args.args[1] == (
-        "/app-deploy/apps/app/workflow-runs/run" + (":stop" if global_timeout else ":requestResume")
+    handle_form_timeouts(
+        session_factory=sqlite_session_factory, tenant_id=TenantId("tenant"), app_id="app", workflow_run_id="run"
+    )
+    requests.assert_called_once_with(
+        "POST", "/app-deploy/apps/app/workflow-runs/run:notifyFormChanged", timeout=1.0, raise_for_status=True
     )
     assert isinstance(build_run_gateway(settled, sqlite_session_factory), EnterpriseHumanInputRunGateway)
     assert isinstance(
@@ -189,10 +192,10 @@ def test_enterprise_timeout_does_not_require_a_local_workflow_run(
 @pytest.mark.parametrize(
     "status", [HumanInputFormStatus.SUBMITTED, HumanInputFormStatus.TIMEOUT, HumanInputFormStatus.EXPIRED]
 )
-def test_committed_effect_survives_failures_until_acknowledged(
+def test_form_status_remains_committed_if_enterprise_notification_fails(
     sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, status: HumanInputFormStatus
 ) -> None:
-    """A lost post-commit HTTP response cannot strand submission or timeout recovery."""
+    """Polling still sees the terminal status, regardless of the one-shot hint."""
     now = naive_utc_now()
     with sqlite_session_factory.begin() as session:
         repository = SQLAlchemyFormRepository(session, TenantId("tenant"), "app")
@@ -225,16 +228,16 @@ def test_committed_effect_survives_failures_until_acknowledged(
             repository.timeout_form(form.id)
     requests = Mock(side_effect=EnterpriseAPIError("unavailable"))
     monkeypatch.setattr("services.enterprise.human_input_run_gateway.EnterpriseRequest.send_request", requests)
-    for _ in range(10):
-        drain_pending_run_effects(sqlite_session_factory)
     with sqlite_session_factory() as session:
-        assert session.get(HumanInputForm, form.id).run_effect_pending
-    requests.side_effect = None
-    requests.return_value = {}
-    drain_pending_run_effects(sqlite_session_factory)
+        settled = SQLAlchemyFormRepository(session, TenantId("tenant"), "app").get_form_by_id(form.id)
+        assert settled is not None
+    gateway = EnterpriseHumanInputRunGateway()
+    if status == HumanInputFormStatus.EXPIRED:
+        gateway.stop(settled, "Human input global timeout")
+    else:
+        gateway.request_resume(settled)
+    requests.assert_called_once_with(
+        "POST", "/app-deploy/apps/app/workflow-runs/run:notifyFormChanged", timeout=1.0, raise_for_status=True
+    )
     with sqlite_session_factory() as session:
-        assert not session.get(HumanInputForm, form.id).run_effect_pending
-    assert requests.call_count == 11
-    assert requests.call_args.args[1].endswith(":stop" if status == HumanInputFormStatus.EXPIRED else ":requestResume")
-    drain_pending_run_effects(sqlite_session_factory)
-    assert requests.call_count == 11
+        assert session.get_one(HumanInputForm, form.id).status == status

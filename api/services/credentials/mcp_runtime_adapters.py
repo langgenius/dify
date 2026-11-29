@@ -55,6 +55,7 @@ class MCPProviderCredentialRuntime:
         values: dict[str, Any] = {"server_url": entity.decrypt_server_url(), "headers": headers}
         if deployed:
             values["identity_mode"] = entity.identity_mode.value
+            values["provider_oauth"] = not entity.headers and entity.identity_mode == IdentityMode.OFF
         return values
 
     def refresh(

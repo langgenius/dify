@@ -307,10 +307,9 @@ class HumanInputFormService:
                         node_execution_id=node_execution_id,
                         resolved_form=compile_resolved_form(node_data, variable_pool),
                         expiration_time=now + duration,
-                        # Legacy forms start their global budget at form creation;
-                        # v2 uses the run-wide deadline supplied by execution.
+                        # Only native legacy forms start their budget at form creation.
                         global_timeout_deadline=now + timedelta(seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS)
-                        if self._context.form_version == "1"
+                        if self._context.form_version == "1" and self._context.run_gateway == "dify"
                         else self._context.global_timeout_deadline,
                         created_at=now,
                         run_gateway=self._context.run_gateway,
@@ -503,29 +502,29 @@ def handle_form_timeouts(
 def _handle_enterprise_timeouts(
     *, session_factory: sessionmaker[Session], tenant_id: TenantId, app_id: str, workflow_run_id: str
 ) -> None:
-    """Settle AppDeploy deadlines locally, then retry idempotent Enterprise effects.
-
-    State transitions persist a pending run effect in the same transaction.
-    Enterprise's periodic outbox poller repairs failures without holding DB locks.
-    """
+    """Settle due forms locally, then prompt Enterprise to reconcile once."""
     from services.human_input_v2.run_gateway import build_run_gateway
 
+    changed = None
     with session_factory() as session, session.begin():
         repository = SQLAlchemyFormRepository(session, tenant_id, app_id)
         batch = repository.list_waiting_forms_for_run(workflow_run_id)
         globally_expired = any(form.global_timeout_deadline <= batch.now for form in batch.forms)
         for form in batch.forms:
             if globally_expired:
-                repository.cancel_form(form.id)
-            else:
-                repository.timeout_form(form.id)
-        forms = repository.get_run_forms(workflow_run_id)
-    expired = next((form for form in forms if form.status == HumanInputFormStatus.EXPIRED), None)
-    timeout = next((form for form in forms if form.status == HumanInputFormStatus.TIMEOUT), None)
-    if expired is not None:
-        build_run_gateway(expired, session_factory).stop(expired, "Human input global timeout")
-    elif timeout is not None:
-        build_run_gateway(timeout, session_factory).request_resume(timeout)
+                settled = repository.cancel_form(form.id)
+                if settled is not None and settled.status == HumanInputFormStatus.EXPIRED:
+                    changed = settled
+            elif form.expiration_time <= batch.now:
+                settled = repository.timeout_form(form.id)
+                if settled is not None and settled.status == HumanInputFormStatus.TIMEOUT:
+                    changed = settled
+    if changed is not None:
+        gateway = build_run_gateway(changed, session_factory)
+        if globally_expired:
+            gateway.stop(changed, "Human input global timeout")
+        else:
+            gateway.request_resume(changed)
 
 
 def _handle_global_expiration(

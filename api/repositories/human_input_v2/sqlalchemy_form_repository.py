@@ -151,6 +151,24 @@ class SQLAlchemyFormRepository(FormRepository):
         self._app_id = app_id
 
     @staticmethod
+    def batch_enterprise_statuses(
+        session: Session, references: Sequence[tuple[str, str, str, str]]
+    ) -> dict[str, HumanInputFormStatus]:
+        """Read persisted statuses by (form, tenant, app, run); omit any unmatched reference."""
+        form = HumanInputForm
+        rows = session.execute(
+            sa.select(form.id, form.status)
+            .join(App, sa.and_(App.id == form.app_id, App.tenant_id == form.tenant_id))
+            .where(
+                sa.tuple_(form.id, form.tenant_id, form.app_id, form.workflow_run_id).in_(references),
+                form.run_gateway == "enterprise",
+                form.form_kind == HumanInputFormKind.RUNTIME,
+            )
+            .execution_options(autoflush=False)
+        )
+        return dict(iter(rows.tuples()))
+
+    @staticmethod
     def find_app_id(session: Session, *, tenant_id: TenantId, form_id: str) -> str | None:
         """Recover the form owner for an already located delivery."""
         return session.scalar(
@@ -230,7 +248,6 @@ class SQLAlchemyFormRepository(FormRepository):
         record = self._lock_form(form_id)
         if record is not None and record.status == HumanInputFormStatus.WAITING:
             record.status = HumanInputFormStatus.EXPIRED
-            record.run_effect_pending = record.run_gateway == "enterprise"
             record.updated_at = self._database_now()
             self._session.flush([record])
         return _form_from_record(record) if record is not None else None
@@ -245,11 +262,9 @@ class SQLAlchemyFormRepository(FormRepository):
         the caller's transaction.
         """
         record = self._lock_form(form_id)
-        if record is not None and record.run_gateway == "enterprise":
-            if record.status == HumanInputFormStatus.WAITING:
-                record.status = HumanInputFormStatus.EXPIRED
-                record.updated_at = self._database_now()
-            record.run_effect_pending = False
+        if record is not None and record.run_gateway == "enterprise" and record.status == HumanInputFormStatus.WAITING:
+            record.status = HumanInputFormStatus.EXPIRED
+            record.updated_at = self._database_now()
             self._session.flush([record])
         return _form_from_record(record) if record is not None else None
 
@@ -414,7 +429,6 @@ class SQLAlchemyFormRepository(FormRepository):
             warnings="error",
         ).decode()
         record.status = HumanInputFormStatus.SUBMITTED
-        record.run_effect_pending = record.run_gateway == "enterprise"
         record.submitted_at = now
         record.submitted_by_recipient_id = submitted_by_recipient_id
         record.submitted_by_delivery_id = submitted_by_delivery_id
@@ -490,7 +504,6 @@ class SQLAlchemyFormRepository(FormRepository):
         if now < form.expiration_time or now >= form.global_timeout_deadline:
             return form
         record.status = HumanInputFormStatus.TIMEOUT
-        record.run_effect_pending = record.run_gateway == "enterprise"
         record.updated_at = now
         self._session.flush([record])
         return _form_from_record(record)

@@ -270,7 +270,11 @@ def test_mcp_inner_api_boundary(app: Flask, failure: str | None, status: int, id
             "server_url": "https://mcp.example",
             "headers": {"Authorization": "Bearer new", "X-User": "{{request.headers.X-User}}"},
         }
-        service.resolve.return_value = {**values, "identity_mode": identity_mode}
+        service.resolve.return_value = {
+            **values,
+            "identity_mode": identity_mode,
+            "provider_oauth": identity_mode == "off",
+        }
         if failure == "permanent":
             service.resolve.side_effect = MCPCredentialUnavailableError("sensitive upstream details")
         elif failure == "temporary":
@@ -286,7 +290,12 @@ def test_mcp_inner_api_boundary(app: Flask, failure: str | None, status: int, id
             "credential_id": "mcp-id",
             "provider": "mcp-server",
             "kind": "mcp",
-            "values": values,
+            "values": values
+            | (
+                {"credential_version": "2851617be6f6163466da3896d4c782192f0c3d56ce2f06c88e26c445b7c68c4b"}
+                if identity_mode == "off"
+                else {}
+            ),
             "identity_mode": identity_mode,
         }
     elif status == 404:
