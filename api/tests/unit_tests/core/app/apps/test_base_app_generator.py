@@ -4,10 +4,10 @@ from datetime import UTC, datetime
 from unittest.mock import Mock
 
 import pytest
+from core.app.apps.base_app_generator import BaseAppGenerator
 from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
-from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.draft_variable_saver import NoopDraftVariableSaver
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
