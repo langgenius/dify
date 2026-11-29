@@ -796,3 +796,14 @@ class SnippetWorkflowSnapshotReader:
         """Return a detached snapshot while preserving a missing draft as ``None``."""
         workflow = self._snippets.get_draft_workflow(snippet)
         return workflow_snapshot(workflow) if workflow is not None else None
+
+    def get_published_workflow(
+        self, snippet: CustomizedSnippet, workflow_id: str | None = None
+    ) -> WorkflowSnapshot | None:
+        """Read the pinned workflow revision or the current publication as a detached snapshot."""
+        workflow = (
+            self._snippets.get_published_workflow_by_id(snippet, workflow_id)
+            if workflow_id
+            else self._snippets.get_published_workflow(snippet)
+        )
+        return workflow_snapshot(workflow) if workflow is not None else None
