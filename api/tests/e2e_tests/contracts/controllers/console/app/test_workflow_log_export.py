@@ -205,6 +205,7 @@ def export_client(
     api.add_resource(workflow_app_log.WorkflowAppLogApi, logs_path)
     api.add_resource(workflow_app_log.WorkflowAppLogIdentityOptionsApi, f"{logs_path}/identity-options")
     api.add_resource(workflow_log_export.WorkflowLogExportApi, path)
+    api.add_resource(workflow_log_export.WorkflowLogExportPreviewApi, f"{path}/preview")
     api.add_resource(workflow_log_export.WorkflowLogExportLatestApi, f"{path}/latest")
     api.add_resource(workflow_log_export.WorkflowLogExportTaskApi, f"{path}/<uuid:task_id>")
     api.add_resource(workflow_log_export.WorkflowLogExportCancelApi, f"{path}/<uuid:task_id>/cancel")
@@ -354,6 +355,62 @@ def test_workflow_list_accepts_multiple_identities_without_requiring_export_enti
     )
     assert logs.status_code == 200
     assert [item["workflow_run"]["id"] for item in logs.get_json()["data"]] == [export_client.run_id]
+
+
+def test_workflow_log_filters_include_the_last_microsecond_of_the_selected_day(
+    export_client: _ExportClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """The list, preview and CSV agree on the inclusive end before the following midnight."""
+    with sqlite_session_factory.begin() as session:
+        last_log = session.scalars(
+            select(WorkflowAppLog).where(WorkflowAppLog.workflow_run_id == export_client.run_id)
+        ).one()
+        last_log.created_at = datetime(2026, 1, 2, 23, 59, 59, 999999)
+        next_run = WorkflowRun(
+            tenant_id=last_log.tenant_id,
+            app_id=last_log.app_id,
+            workflow_id=last_log.workflow_id,
+            type=WorkflowType.WORKFLOW,
+            triggered_from=WorkflowRunTriggeredFrom.SCHEDULE,
+            version="2026-01-02",
+            status=WorkflowExecutionStatus.SUCCEEDED,
+            created_by_role=last_log.created_by_role,
+            created_by=last_log.created_by,
+        )
+        next_run.created_at = datetime(2026, 1, 3)
+        next_log = WorkflowAppLog(
+            tenant_id=last_log.tenant_id,
+            app_id=last_log.app_id,
+            workflow_id=last_log.workflow_id,
+            workflow_run_id=next_run.id,
+            created_from=last_log.created_from,
+            created_by_role=last_log.created_by_role,
+            created_by=last_log.created_by,
+        )
+        next_log.created_at = next_run.created_at
+        session.add_all([next_run, next_log])
+
+    filters = {"created_at__after": "2026-01-02T00:00:00Z", "created_at__before": "2026-01-02T23:59:59.999999Z"}
+    logs = export_client.client.get(
+        f"/apps/{export_client.app_id}/workflow-app-logs", headers=export_client.headers, query_string=filters
+    )
+    assert logs.status_code == 200
+    assert [item["workflow_run"]["id"] for item in logs.get_json()["data"]] == [export_client.run_id]
+    preview = export_client.client.get(
+        f"{export_client.path}/preview", headers=export_client.headers, query_string=filters
+    )
+    assert (preview.status_code, preview.json) == (200, {"row_count": 1})
+
+    submitted = export_client.client.post(export_client.path, headers=export_client.headers, json=filters)
+    assert submitted.status_code == 202
+    with (
+        export_client.client.application.app_context(),
+        config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY),
+    ):
+        prepare_log_export_task.run(**export_client.publish.call_args.kwargs["kwargs"])
+    (contents,) = export_client.files.values()
+    (row,) = csv.DictReader(StringIO(contents.removeprefix("\ufeff")))
+    assert (row["run_id"], row["created_at"]) == (export_client.run_id, "2026-01-02T23:59:59.999999+00:00")
 
 
 def test_workflow_export_worker_uploads_once_and_marks_task_ready(export_client: _ExportClient) -> None:

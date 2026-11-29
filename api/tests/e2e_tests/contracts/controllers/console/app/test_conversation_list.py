@@ -1,10 +1,12 @@
 """Console conversation lists through real account admission, services and SQLite."""
 
 from collections.abc import Callable, Generator, Iterator, Mapping
+from csv import DictReader
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from functools import partial
+from pathlib import Path
 from typing import Literal
 from unittest.mock import Mock
 from uuid import UUID, uuid4
@@ -343,7 +345,7 @@ def test_conversation_export_preview_counts_all_messages_in_matched_conversation
     harness.mode(mode)
     monkeypatch.setattr(conversation_log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _: True)
     matched = _conversation(harness, query="Needle", created_at=_CREATED_AT - timedelta(days=1))
-    second = _conversation(harness, query="Needle", updated_at=_CREATED_AT.replace(second=59))
+    second = _conversation(harness, query="Needle", updated_at=_CREATED_AT.replace(second=59, microsecond=999_999))
     debug = _conversation(harness, query="Needle", invoke_from="debugger")
     deleted = _conversation(harness, query="Needle", deleted=True)
     late = _conversation(harness, query="Needle", updated_at=_CREATED_AT + timedelta(minutes=1))
@@ -673,7 +675,7 @@ def test_create_conversation_log_export_persists_normalized_filters(
     assert ttl == -1
     assert task.filters.keyword == "invoice"
     assert task.filters.start == datetime(2024, 1, 15, 6, 30, tzinfo=UTC)
-    assert task.filters.end == datetime(2024, 1, 15, 7, 0, 59, tzinfo=UTC)
+    assert task.filters.end == datetime(2024, 1, 15, 7, 0, 59, 999_999, tzinfo=UTC)
     assert task.filters.annotation_status == "annotated"
     assert task.filters.sort_by == "-created_at"
     assert task.filters.end_user_ids == (end_user_id,)
@@ -683,6 +685,34 @@ def test_create_conversation_log_export_persists_normalized_filters(
     assert blocked.status_code == 429
     assert blocked.get_json()["code"] == "log_export_limit_reached"
     harness.dispatch.assert_called_once()
+
+
+def test_prepare_conversation_log_export_includes_the_end_of_the_local_day(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch, log_export_storage: LogExportStorageIo
+) -> None:
+    """Write records through the final microsecond of the submitted day in the account timezone."""
+    monkeypatch.setattr(conversation_log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _: True)
+    end = datetime(2024, 1, 15, 15, 59, 59, 999_999)
+    included = _conversation(harness, created_at=end)
+    _conversation(harness, created_at=end + timedelta(microseconds=1))
+    response = harness.post_export({"start": "2024-01-15 00:00", "end": "2024-01-15 23:59", "sort_by": "-created_at"})
+    assert response.status_code == 202
+
+    exported_ids: list[str] = []
+
+    def save_from_path(_key: str, path: Path) -> None:
+        with path.open(encoding="utf-8-sig", newline="") as csv_file:
+            exported_ids.extend(row["conversation_id"] for row in DictReader(csv_file))
+
+    log_export_storage.save_from_path.side_effect = save_from_path
+    services: _Services = harness.app.extensions["application_services"]
+    prepared = services.conversation_log_exports.prepare_task(
+        tenant_id=harness.tenant.id, app_id=harness.target.id, task_id=response.get_json()["task_id"]
+    )
+
+    assert prepared is not None
+    assert prepared.status is ConversationLogExportStatus.READY
+    assert exported_ids == [included.id]
 
 
 def test_create_conversation_log_export_keeps_queued_task_after_publish_failure(
@@ -783,7 +813,7 @@ def test_get_latest_export_is_scoped_to_the_authenticated_account_and_app(
             "filters": {
                 "keyword": "invoice",
                 "start": "2024-01-15T06:30:00Z",
-                "end": "2024-01-15T07:00:59Z",
+                "end": "2024-01-15T07:00:59.999999Z",
                 "annotation_status": "annotated",
                 "sort_by": "-created_at",
                 "end_user_ids": [end_user_id],
@@ -1149,17 +1179,18 @@ def test_invalid_date_range_is_precise_400(
 @pytest.mark.parametrize(
     ("kind", "sort_by"), [("completion", "-created_at"), ("chat", "created_at"), ("chat", "-updated_at")]
 )
-def test_account_timezone_and_exact_end_second_are_inclusive(harness: _Harness, kind: _Kind, sort_by: str) -> None:
+def test_account_timezone_and_fractional_end_second_are_inclusive(harness: _Harness, kind: _Kind, sort_by: str) -> None:
     harness.mode(AppMode.COMPLETION if kind == "completion" else AppMode.CHAT)
     boundary = _CREATED_AT.replace(second=59)
-    expected = _conversation(harness, created_at=boundary, updated_at=boundary)
-    _conversation(
-        harness, created_at=boundary + timedelta(microseconds=1), updated_at=boundary + timedelta(microseconds=1)
-    )
+    expected_ids = {
+        _conversation(harness, created_at=timestamp, updated_at=timestamp).id
+        for timestamp in (boundary, boundary.replace(microsecond=500_000), boundary.replace(microsecond=999_999))
+    }
+    next_minute = _CREATED_AT + timedelta(minutes=1)
+    _conversation(harness, created_at=next_minute, updated_at=next_minute)
     _conversation(harness, created_at=_CREATED_AT - timedelta(seconds=1), updated_at=_CREATED_AT - timedelta(seconds=1))
-    assert _ids(
-        harness.get(kind, query={"start": "2024-01-15 14:30", "end": "2024-01-15 14:30", "sort_by": sort_by})
-    ) == [expected.id]
+    response = harness.get(kind, query={"start": "2024-01-15 14:30", "end": "2024-01-15 14:30", "sort_by": sort_by})
+    assert set(_ids(response)) == expected_ids
 
 
 @pytest.mark.parametrize("kind", ["chat", "completion"])

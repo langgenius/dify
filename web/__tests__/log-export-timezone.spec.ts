@@ -27,12 +27,16 @@ describe('log date filters', () => {
   it('serializes Workflow account-day bounds as UTC across daylight saving changes', () => {
     expect(toWorkflowLogFilters({ period: '1' }, 'unrestricted', 'UTC')).toEqual({
       created_at__after: '2026-11-30T00:00:00Z',
-      created_at__before: '2026-11-30T23:59:59Z',
+      created_at__before: '2026-11-30T23:59:59.999999Z',
+    })
+    expect(toWorkflowLogFilters({ period: '1' }, 'unrestricted', 'Asia/Shanghai')).toEqual({
+      created_at__after: '2026-11-30T16:00:00Z',
+      created_at__before: '2026-12-01T15:59:59.999999Z',
     })
     vi.setSystemTime(new Date('2026-03-08T18:00:00Z'))
     expect(toWorkflowLogFilters({ period: '1' }, 'unrestricted', 'America/Los_Angeles')).toEqual({
       created_at__after: '2026-03-08T08:00:00Z',
-      created_at__before: '2026-03-09T06:59:59Z',
+      created_at__before: '2026-03-09T06:59:59.999999Z',
     })
   })
 

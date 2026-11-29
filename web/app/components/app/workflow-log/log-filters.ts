@@ -57,10 +57,8 @@ export function toWorkflowLogFilters(
     ...(keyword ? { keyword } : {}),
     ...(range && {
       created_at__after: range.start.utc().format('YYYY-MM-DDTHH:mm:ss[Z]'),
-      // The inclusive custom bound covers the final microsecond of the selected day.
-      created_at__before: range.end
-        .utc()
-        .format(period === 'custom' ? 'YYYY-MM-DDTHH:mm:ss.SSS[999Z]' : 'YYYY-MM-DDTHH:mm:ss[Z]'),
+      // The inclusive upper bound covers the final microsecond of the selected day.
+      created_at__before: range.end.utc().format('YYYY-MM-DDTHH:mm:ss.SSS[999Z]'),
     }),
     ...logIdentityFilters(identities),
   }

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from http import HTTPStatus
 from typing import Literal
 from uuid import UUID
@@ -128,12 +128,12 @@ def _validate_log_query[QueryT: ConversationLogFilterQuery](model: type[QueryT])
 
 
 def _parse_log_time_range(query: ConversationLogFilterQuery, timezone: str) -> tuple[datetime | None, datetime | None]:
-    """Normalize account-local Logs bounds, including the last second of the end minute."""
+    """Normalize account-local Logs bounds and include the entire end minute."""
     try:
         start, end = parse_time_range(query.start, query.end, timezone)
     except ValueError as exc:
         raise InvalidArgumentError(str(exc)) from exc
-    return start, end.replace(second=59) if end else None
+    return start, end + timedelta(seconds=59, microseconds=999_999) if end is not None else None
 
 
 register_schema_models(
@@ -179,17 +179,14 @@ class CompletionConversationApi(Resource):
         except NoPermissionError as exc:
             raise UnauthorizedError(str(exc)) from exc
         req_data = _validate_log_query(CompletionConversationQuery)
-        try:
-            start, end = parse_time_range(req_data.start, req_data.end, scope.timezone)
-        except ValueError as exc:
-            raise InvalidArgumentError(str(exc)) from exc
+        start, end = _parse_log_time_range(req_data, scope.timezone)
         try:
             page = queries.get_console_page(
                 scope=scope,
                 filters=ConsoleConversationFilters(
                     keyword=req_data.keyword,
                     start=start,
-                    end=end.replace(second=59) if end else None,
+                    end=end,
                     annotation_status=req_data.annotation_status,
                     sort_by="-created_at",
                     end_user_ids=tuple(str(user_id) for user_id in req_data.end_user_ids),
