@@ -434,7 +434,7 @@ class DifyNodeFactory(NodeFactory):
         self._agent_runtime_support = AgentRuntimeSupport()
         self._agent_message_transformer = AgentMessageTransformer(
             session_factory.create_session,
-            lambda name, default: self._tool_runtime.resolve_provider_icons(provider_name=name, default_icon=default)
+            lambda name, default: self._tool_runtime.resolve_provider_icons(provider_name=name, default_icon=default),
         )
 
     @override

@@ -102,13 +102,11 @@ from models.tools import ToolFile, WorkflowToolProvider
 from models.workflow import Workflow
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.app_preview_query_repository import AppPreviewQueryRepository
-from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
 from repositories.tools.provider_repository import ToolProviderRepository
 from repositories.tools.workflow_repository import WorkflowToolRepository
 from repositories.trial_app_repository import TrialAppRepository
 from services.account_errors import AccountNotFoundError
 from services.agent.errors import AgentVersionNotFoundError
-from services.agent.config_service import AgentConfigService
 from services.app.generation.errors import AgentAppNotPublishedError
 from services.app_definition_query_service import AppDefinitionQueryService, AppDefinitionUnavailableError
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime
