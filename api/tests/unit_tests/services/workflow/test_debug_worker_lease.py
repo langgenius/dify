@@ -264,7 +264,9 @@ def test_resumed_runner_does_not_treat_previous_pause_as_current_completion(
     state.graph_execution.paused = True
     cancellation = DebugExecutionCancellation(deadline=monotonic() + 10)
     entity = WorkflowAppGenerateEntity(
-        app_config=WorkflowAppConfig(tenant_id="tenant", app_id="app", app_mode=AppMode.WORKFLOW, workflow_id="workflow"),
+        app_config=WorkflowAppConfig(
+            tenant_id="tenant", app_id="app", app_mode=AppMode.WORKFLOW, workflow_id="workflow"
+        ),
         workflow_execution_id="run",
         inputs={},
         files=[],

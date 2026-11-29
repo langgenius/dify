@@ -22,6 +22,7 @@ from services.entities.agent_entities import (
     WorkflowComposerCopyFromRosterPayload,
 )
 from services.tools.provider_queries import ToolProviders
+from services.workflow.variable_service import WorkflowVariableService
 
 
 class WorkflowComposerTargetKind(StrEnum):
@@ -42,9 +43,6 @@ class WorkflowComposerAppMissingError(Exception):
 
 class WorkflowComposerSnippetMissingError(Exception):
     """No snippet exists for the requested workspace."""
-
-
-from services.workflow.variable_service import WorkflowVariableService
 
 
 class WorkflowComposerGateway:
