@@ -3,7 +3,6 @@
 import json
 from collections.abc import Iterable
 from dataclasses import replace
-from typing import Literal
 from uuid import uuid4
 
 import pytest
@@ -27,9 +26,9 @@ from tests.helpers.unit.model_factories import make_account, make_tenant, make_w
 CONTEXT = RequestContext("draft", None, "account-1", "tenant-1")
 
 
-@pytest.fixture(params=["snippet", "pipeline"])
+@pytest.fixture(params=[WorkflowOwnerKind.SNIPPET, WorkflowOwnerKind.PIPELINE])
 def owner(request: pytest.FixtureRequest, sqlite_session_factory: sessionmaker[Session]) -> WorkflowOwner:
-    kind: Literal["snippet", "pipeline"] = request.param
+    kind = WorkflowOwnerKind(request.param)
     with sqlite_session_factory.begin() as session:
         session.add_all(
             [
@@ -54,7 +53,7 @@ def owner(request: pytest.FixtureRequest, sqlite_session_factory: sessionmaker[S
             pipeline = Pipeline(tenant_id=CONTEXT.active_workspace_id, name="Pipeline", created_by=CONTEXT.account_id)
             pipeline.id = "owner"
             session.add(pipeline)
-    return WorkflowOwner("owner", WorkflowOwnerKind(kind))
+    return WorkflowOwner("owner", kind)
 
 
 def command() -> DraftSyncCommand:

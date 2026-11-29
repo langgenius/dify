@@ -12,6 +12,7 @@ from decimal import Decimal
 from typing import Any, override
 
 import pytest
+from dify_agent.layers.user_prompt import DifyUserPromptLayerConfig
 from dify_agent.protocol import (
     AgentRunUsage,
     CancelRunRequest,
@@ -87,6 +88,7 @@ from models.agent_config_entities import (
     AgentKnowledgeSpaceConfig,
     AgentSoulConfig,
     AgentSoulToolsConfig,
+    AppVariableConfig,
 )
 from models.enums import ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
@@ -94,7 +96,6 @@ from models.model import AppMode, Message, MessageAgentThought
 from services.app.generation.adapters import agent_runner as app_runner_module
 from services.app.generation.adapters.agent_request_builder import (
     AgentAppRuntimeBuildContext,
-    AgentAppRuntimeRequest,
     AgentAppRuntimeRequestBuilder,
 )
 from services.app.generation.adapters.agent_runner import AgentAppRunner
@@ -1739,27 +1740,17 @@ def test_terminal_output_to_answer_handles_plain_string_and_dict() -> None:
     assert AgentAppRunner._terminal_output_to_answer({"a": 1}) == '{"a": 1}'
 
 
-def test_run_forwards_inputs_to_runtime_context(
-    monkeypatch: pytest.MonkeyPatch, *, app_records: AgentMessageRecords
-) -> None:
-    contexts: list[AgentAppRuntimeBuildContext] = []
-    build = AgentAppRuntimeRequestBuilder.build
-
-    def record_build(
-        self: AgentAppRuntimeRequestBuilder,
-        context: AgentAppRuntimeBuildContext,
-    ) -> AgentAppRuntimeRequest:
-        contexts.append(context)
-        return build(self, context)
-
-    monkeypatch.setattr(AgentAppRuntimeRequestBuilder, "build", record_build)
-    runner = _runner(FakeAgentBackendRunClient(), _FakeSessionStore(), app_records=app_records)
+def test_run_forwards_inputs_to_runtime_context(app_records: AgentMessageRecords) -> None:
+    client = FakeAgentBackendRunClient()
+    runner = _runner(client, _FakeSessionStore(), app_records=app_records)
+    soul = _soul()
+    soul.app_variables = [AppVariableConfig(name=name, type="text-input") for name in ("name", "count")]
     inputs = {"name": "世界", "count": 0}
     runner.run(
         dify_context=_dify_ctx(),
         agent_id="agent-1",
         agent_config_snapshot_id="snap-1",
-        agent_soul=_soul(),
+        agent_soul=soul,
         home_snapshot_id="home-1",
         conversation_id="conv-1",
         query="hello",
@@ -1768,9 +1759,12 @@ def test_run_forwards_inputs_to_runtime_context(
         model_name="gpt-4o-mini",
         queue_manager=_FakeQueueManager(),
     )
-    assert len(contexts) == 1
-    assert contexts[0].inputs == inputs
-    assert contexts[0].user_query == "hello"
+    assert client.request is not None
+    layer = next(layer for layer in client.request.composition.layers if layer.name == "agent_app_user_prompt")
+    prompt = DifyUserPromptLayerConfig.model_validate(layer.config).text
+    assert '- name: "世界"' in prompt
+    assert "- count: 0" in prompt
+    assert prompt.endswith("\n\nhello")
 
 
 _ACTIVITY_RUN_ID = "activity-run"

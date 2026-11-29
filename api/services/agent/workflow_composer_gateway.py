@@ -21,6 +21,7 @@ from services.entities.agent_entities import (
     ComposerSavePayload,
     WorkflowComposerCopyFromRosterPayload,
 )
+from services.tools.provider_queries import ToolProviders
 
 
 class WorkflowComposerTargetKind(StrEnum):
@@ -55,10 +56,17 @@ class WorkflowComposerGateway:
     debug conversation initialization when migrating the read path.
     """
 
-    def __init__(self, *, session_factory: sessionmaker[Session], variables: WorkflowVariableService) -> None:
+    def __init__(
+        self,
+        *,
+        session_factory: sessionmaker[Session],
+        variables: WorkflowVariableService,
+        tool_providers: ToolProviders,
+    ) -> None:
         """Use the application's session factory for scoped reads and write transactions."""
         self._sessions = session_factory
         self._variables = variables
+        self._tool_providers = tool_providers
 
     @staticmethod
     def _require_target(session: Session, *, tenant_id: str, target: WorkflowComposerTarget) -> str:
@@ -155,9 +163,15 @@ class WorkflowComposerGateway:
             app_id = self._require_target(session, tenant_id=tenant_id, target=target)
             response = AgentComposerService.prepare_workflow_candidates(
                 variables=self._variables,
-                session=session, tenant_id=tenant_id, app_id=app_id, node_id=node_id, user_id=context.account_id
+                session=session,
+                tenant_id=tenant_id,
+                app_id=app_id,
+                node_id=node_id,
+                user_id=context.account_id,
             )
-        tools = list_workspace_dify_tools(tenant_id=tenant_id, user_id=context.account_id)
+        tools = list_workspace_dify_tools(
+            tenant_id=tenant_id, user_id=context.account_id, tool_providers=self._tool_providers
+        )
         return AgentComposerService.attach_workflow_candidate_tools(response, tools)
 
     def impact(
