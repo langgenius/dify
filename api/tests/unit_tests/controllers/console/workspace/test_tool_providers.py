@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from inspect import unwrap
 from types import FunctionType, ModuleType, SimpleNamespace
-from unittest.mock import MagicMock, create_autospec, patch
+from unittest.mock import ANY, MagicMock, create_autospec, patch
 from uuid import NAMESPACE_URL, uuid5
 
 import pytest
@@ -583,7 +583,7 @@ class TestToolProviderApisCases:
                 req = ApiToolProviderDeletePayload(provider="p")
                 assert method(api, req, "t", make_account())["result"] == "success"
 
-        def test_get(self, app: Flask) -> None:
+        def test_get(self, app: Flask, sqlite_session: Session) -> None:
             api = ToolApiProviderGetApi()
             method = unwrap(api.get)
 
@@ -594,7 +594,7 @@ class TestToolProviderApisCases:
                     return_value=api_provider_detail_payload(),
                 ),
             ):
-                assert method(api, "t", make_account())["schema"] == "{}"
+                assert method(api, sqlite_session, "t", make_account())["schema"] == "{}"
 
     class TestWorkflowApis:
         def test_create(self, app: Flask) -> None:
@@ -1472,7 +1472,7 @@ class TestToolProvidersCases:
             resp = controller_module.ToolApiProviderGetApi().get()
 
         assert resp == expected_response
-        service_mock.assert_called_once_with(user.id, "tenant-12", "foo")
+        service_mock.assert_called_once_with(user.id, "tenant-12", "foo", session=ANY)
 
     @staticmethod
     def test_builtin_provider_credentials_schema_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):

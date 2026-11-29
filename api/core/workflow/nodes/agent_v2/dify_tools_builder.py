@@ -122,9 +122,9 @@ def _list_provider_tool_names(
 ) -> list[str]:
     """Tool names a provider currently declares for provider-level Agent entries.
 
-    Preconditions: ``session_maker`` is bound to the application database. Only the
-    workflow branch uses it, to read the ``WorkflowToolProvider`` row in a short-lived
-    read-only session that is closed before the provider controller is built.
+    Preconditions: ``session_maker`` is bound to the application database. The
+    workflow and API branches use it, to read the provider rows in a short-lived
+    read-only session that is closed before the provider controller is used.
 
     Postconditions: returns the declared tool names and writes nothing. Raises
     ``ToolProviderNotFoundError`` when the provider type is unsupported or the
@@ -138,7 +138,8 @@ def _list_provider_tool_names(
             builtin_provider = ToolManager.get_builtin_provider(provider_id, tenant_id)
             return [tool.entity.identity.name for tool in builtin_provider.get_tools() or []]
         case ToolProviderType.API:
-            api_provider, _ = ToolManager.get_api_provider_controller(tenant_id, provider_id)
+            with session_maker() as session:
+                api_provider, _ = ToolManager.get_api_provider_controller(tenant_id, provider_id, session=session)
             return [tool.entity.identity.name for tool in api_provider.get_tools(tenant_id) or []]
         case ToolProviderType.WORKFLOW:
             with session_maker() as session:
