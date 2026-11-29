@@ -377,7 +377,7 @@ def test_endpoint_delegates_and_serializes(
     assert call[:3] == (
         operation,
         CONTEXT,
-        str(OWNER_ID) if operation.startswith("update_") else WorkflowOwner(str(OWNER_ID), kind),
+        str(OWNER_ID) if operation.startswith("update_") else WorkflowOwner(str(OWNER_ID), WorkflowOwnerKind(kind)),
     )
     if suffix:
         assert call[3][0] == (str(VARIABLE_ID) if suffix == "variable" else "node")

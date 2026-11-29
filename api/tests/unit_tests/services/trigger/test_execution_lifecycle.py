@@ -21,6 +21,7 @@ from sqlalchemy.pool import QueuePool
 from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
 from core.workflow.system_variables import build_system_variables
 from enums import DeploymentEdition
+from extensions.application_services.workflow import build_workflow_execution_dependencies
 from extensions.ext_application_services import build_application_services
 from extensions.ext_redis import RedisClientWrapper
 from graphon.engine.command.builtin.in_memory import InMemoryChannel
@@ -530,6 +531,34 @@ def test_each_worker_entrypoint_uses_injected_execution_service(
     assert calls[0].log == execution.log
 
 
+def test_execute_workflow_projects_the_persisted_workflow_before_generation(
+    logs: SQLAlchemyWorkflowTriggerExecutionRepository,
+    execution: TriggerExecution,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from repositories.workflow.definition_repository import workflow_snapshot
+    from services.trigger import execution_gateway
+    from services.workflow.contracts import WorkflowSnapshot
+
+    class CaptureWorkflow:
+        def generate(self, *, workflow: WorkflowSnapshot, **_kwargs: object) -> None:
+            projected.append(workflow)
+
+    projected: list[WorkflowSnapshot] = []
+    monkeypatch.setattr(execution_gateway, "WorkflowAppGenerator", lambda **_kwargs: CaptureWorkflow())
+    gateway = WorkflowTriggerExecutionGateway(
+        models=logs,
+        logs=logs,
+        session_factory=sqlite_session_factory,
+        runtime=build_workflow_execution_dependencies(sqlite_session_factory),
+    )
+    gateway.run(execution, datetime.now(UTC))
+    _, persisted, _ = logs.get_execution_models(execution)
+    assert projected == [workflow_snapshot(persisted)]
+    assert isinstance(projected[0], WorkflowSnapshot)
+
+
 @pytest.mark.parametrize("actor_role", [CreatorUserRole.ACCOUNT, CreatorUserRole.END_USER])
 def test_real_generator_runs_with_detached_models(
     logs: SQLAlchemyWorkflowTriggerExecutionRepository,
@@ -566,7 +595,12 @@ def test_real_generator_runs_with_detached_models(
         )
     execution = replace(execution, data=execution.data.model_copy(update={"root_node_id": "start", "inputs": {}}))
     assert logs.start(execution.log.id) is not None
-    gateway = WorkflowTriggerExecutionGateway(models=logs, logs=logs, session_factory=sqlite_session_factory)
+    gateway = WorkflowTriggerExecutionGateway(
+        models=logs,
+        logs=logs,
+        session_factory=sqlite_session_factory,
+        runtime=build_workflow_execution_dependencies(sqlite_session_factory),
+    )
 
     def run() -> None:
         with harness.app.app_context(), use_workflow_file_runtime(create_dify_workflow_file_runtime()):

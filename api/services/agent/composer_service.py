@@ -5,9 +5,10 @@ from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
+from enums.agent import WorkflowAgentBindingType
 from models import Account
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
@@ -21,7 +22,6 @@ from models.agent import (
     AgentScope,
     AgentSource,
     AgentStatus,
-    WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import DeclaredOutputConfig
@@ -41,6 +41,8 @@ from repositories.agent.agent_drafts import (
     save_agent_draft,
 )
 from repositories.agent.agent_roster_queries import find_agent_draft, project_agent_draft_summary
+from repositories.agent.config_repository import AgentConfigRepository
+from repositories.agent.retirement_repository import WorkflowAgentRetirementRepository
 from repositories.agent.workflow_binding_repository import WorkflowAgentBindingRepository, workflow_binding_scope
 from repositories.workflow_agent_composer_queries import read_workflow_agent_impact
 from services.agent.app_composer import composer_validation_findings
@@ -60,7 +62,7 @@ from services.agent.knowledge_datasets import (
     list_missing_tenant_knowledge_dataset_ids,
 )
 from services.agent.knowledge_spaces import sync_agent_app_knowledge_bindings, validate_agent_knowledge_spaces
-from services.agent.legacy_retirement_service import WorkflowAgentRetirementService
+from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.roster_service import AgentRosterService
 from services.agent.session_policy import (
     apply_workflow_agent_session_policy_to_node_data,
@@ -76,6 +78,7 @@ from services.entities.agent_entities import (
     WorkflowNodeJobConfig,
 )
 from services.skill_management_service import SkillManagementService
+from services.workflow.variable_service import WorkflowVariableService
 
 # WorkflowAgentNodeBinding.workflow_version tag for the draft workflow row.
 # Mirrors Workflow.version when it is "draft" (see models/workflow.py).
@@ -119,7 +122,7 @@ class AgentComposerService:
                 raise AgentVersionNotFoundError()
             return cls._empty_workflow_state(app_id=app_id, workflow_id=workflow.id, node_id=node_id)
 
-        agent = cls._get_agent_if_present(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
+        agent = AgentConfigRepository.get_agent(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
         version = cls._workflow_composer_version(
             session=session,
             tenant_id=tenant_id,
@@ -162,14 +165,16 @@ class AgentComposerService:
                     raise AgentVersionNotFoundError()
             else:
                 raise AgentVersionNotFoundError()
-            return cls._require_version(session=session, tenant_id=tenant_id, agent_id=agent.id, version_id=snapshot_id)
+            return AgentConfigRepository.require_snapshot(
+                session=session, tenant_id=tenant_id, agent_id=agent.id, version_id=snapshot_id
+            )
 
         version_id = (
             agent.active_config_snapshot_id
             if agent and binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
             else binding.current_snapshot_id
         )
-        return cls._get_version_if_present(
+        return AgentConfigRepository.get_snapshot(
             session=session,
             tenant_id=tenant_id,
             agent_id=agent.id if agent else None,
@@ -303,7 +308,9 @@ class AgentComposerService:
             )
             state["validation"] = cls.collect_validation_findings(payload=payload)
             session.commit()
-            WorkflowAgentRetirementService.retire_unowned(
+            WorkflowAgentRetirementService(
+                WorkflowAgentRetirementRepository(sessionmaker(bind=session.get_bind(), expire_on_commit=False))
+            ).retire_unowned(
                 tenant_id=tenant_id,
                 agent_ids=retirement_candidates,
                 account_id=account_id,
@@ -329,8 +336,8 @@ class AgentComposerService:
         binding = cls._require_binding(cls._lock_workflow_binding(session=session, workflow=workflow, node_id=node_id))
 
         if binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT and idempotency_key:
-            agent = cls._get_agent_if_present(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
-            version = cls._get_version_if_present(
+            agent = AgentConfigRepository.get_agent(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
+            version = AgentConfigRepository.get_snapshot(
                 session=session,
                 tenant_id=tenant_id,
                 agent_id=agent.id if agent else None,
@@ -355,7 +362,7 @@ class AgentComposerService:
             raise InvalidComposerConfigError("Source agent must be an active roster agent.")
         if not agent_has_workflow_callable_active_snapshot(session=session, agent=source_agent):
             raise InvalidComposerConfigError("Source agent must have a published config snapshot.")
-        source_version = cls._require_version(
+        source_version = AgentConfigRepository.require_snapshot(
             session=session,
             tenant_id=tenant_id,
             agent_id=source_agent.id,
@@ -394,7 +401,7 @@ class AgentComposerService:
         binding.updated_by = account_id
         session.flush()
 
-        version = cls._require_version(
+        version = AgentConfigRepository.require_snapshot(
             session=session,
             tenant_id=tenant_id,
             agent_id=inline_agent.id,
@@ -613,7 +620,14 @@ class AgentComposerService:
 
     @classmethod
     def prepare_workflow_candidates(
-        cls, *, session: Session, tenant_id: str, app_id: str, node_id: str, user_id: str
+        cls,
+        *,
+        variables: WorkflowVariableService,
+        session: Session,
+        tenant_id: str,
+        app_id: str,
+        node_id: str,
+        user_id: str,
     ) -> ComposerCandidatesResponse:
         """Prepare all SQL-backed slash-menu candidates before workspace tool discovery."""
         from services.agent.composer_candidates import previous_node_output_candidates, soul_candidates
@@ -643,10 +657,10 @@ class AgentComposerService:
                     session=session, tenant_id=tenant_id, workflow_id=workflow.id, node_id=nid
                 ),
                 draft_variables_loader=lambda nid: cls._draft_node_variables(
-                    session=session, app_id=app_id, node_id=nid, user_id=user_id
+                    variables=variables, app_id=app_id, node_id=nid, user_id=user_id
                 ),
                 system_variables_loader=lambda: cls._draft_system_variables(
-                    session=session, app_id=app_id, user_id=user_id
+                    variables=variables, app_id=app_id, user_id=user_id
                 ),
             )
             truncated = truncated or outputs_truncated
@@ -698,8 +712,8 @@ class AgentComposerService:
     def _load_binding_soul(
         cls, *, session: Session, tenant_id: str, binding: WorkflowAgentNodeBinding
     ) -> AgentSoulConfig | None:
-        agent = cls._get_agent_if_present(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
-        version = cls._get_version_if_present(
+        agent = AgentConfigRepository.get_agent(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
+        version = AgentConfigRepository.get_snapshot(
             session=session,
             tenant_id=tenant_id,
             agent_id=agent.id if agent else None,
@@ -732,18 +746,18 @@ class AgentComposerService:
         return list(_effective_declared_outputs(node_job.declared_outputs, node_job.output_routes))
 
     @staticmethod
-    def _draft_node_variables(*, session: Any, app_id: str, node_id: str, user_id: str) -> list[tuple[str, str | None]]:
-        from services.workflow_draft_variable_service import WorkflowDraftVariableService
-
-        variables = WorkflowDraftVariableService(session=session).list_node_variables(app_id, node_id, user_id)
-        return [(variable.name, variable.value_type.value) for variable in variables.variables]
+    def _draft_node_variables(
+        *, variables: WorkflowVariableService, app_id: str, node_id: str, user_id: str
+    ) -> list[tuple[str, str | None]]:
+        result = variables.list_node_variables(app_id, node_id, user_id)
+        return [(variable.name, variable.value_type.value) for variable in result.variables]
 
     @staticmethod
-    def _draft_system_variables(*, session: Any, app_id: str, user_id: str) -> list[tuple[str, str | None]]:
-        from services.workflow_draft_variable_service import WorkflowDraftVariableService
-
-        variables = WorkflowDraftVariableService(session=session).list_system_variables(app_id, user_id)
-        return [(variable.name, variable.value_type.value) for variable in variables.variables]
+    def _draft_system_variables(
+        *, variables: WorkflowVariableService, app_id: str, user_id: str
+    ) -> list[tuple[str, str | None]]:
+        result = variables.list_system_variables(app_id, user_id)
+        return [(variable.name, variable.value_type.value) for variable in result.variables]
 
     @classmethod
     def _save_node_job_only(
@@ -916,7 +930,7 @@ class AgentComposerService:
         binding = cls._require_binding(binding)
         if payload.agent_soul is None:
             raise ValueError("agent_soul is required")
-        current_snapshot = cls._require_version(
+        current_snapshot = AgentConfigRepository.require_snapshot(
             session=session,
             tenant_id=tenant_id,
             agent_id=binding.agent_id,
@@ -968,7 +982,7 @@ class AgentComposerService:
         binding = cls._require_binding(binding)
         if not binding.agent_id or payload.agent_soul is None:
             raise ValueError("agent_id and agent_soul are required")
-        current_snapshot = cls._require_version(
+        current_snapshot = AgentConfigRepository.require_snapshot(
             session=session,
             tenant_id=tenant_id,
             agent_id=binding.agent_id,
@@ -1083,7 +1097,7 @@ class AgentComposerService:
     ) -> WorkflowAgentNodeBinding:
         binding = cls._require_binding(binding)
         source_agent = cls._require_agent(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
-        source_version = cls._require_version(
+        source_version = AgentConfigRepository.require_snapshot(
             session=session,
             tenant_id=tenant_id,
             agent_id=source_agent.id,
@@ -1227,7 +1241,7 @@ class AgentComposerService:
         if agent is None:
             raise AgentNotFoundError()
 
-        current_snapshot = cls._require_version(
+        current_snapshot = AgentConfigRepository.require_snapshot(
             session=session,
             tenant_id=tenant_id,
             agent_id=agent.id,
@@ -1312,10 +1326,7 @@ class AgentComposerService:
         agent: Agent,
         created_by: str | None,
     ) -> AgentConfigDraft:
-        """Resolve the normal Draft, rebasing only stale WORKFLOW_ONLY DRAFT rows whose account_id is None.
-
-        Roster and DEBUG_BUILD Drafts are never rebased.
-        """
+        """Resolve the normal Draft, rebasing only stale workflow-owned rows."""
         return cls._get_or_create_agent_draft(
             session=session,
             tenant_id=tenant_id,
@@ -1496,43 +1507,28 @@ class AgentComposerService:
 
     @classmethod
     def _get_agent_if_present(cls, *, session: Session, tenant_id: str, agent_id: str | None) -> Agent | None:
-        if not agent_id:
-            return None
-        return session.scalar(select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id).limit(1))
+        return AgentConfigRepository.get_agent(session=session, tenant_id=tenant_id, agent_id=agent_id)
 
     @classmethod
     def _require_version(
         cls, *, session: Session, tenant_id: str, agent_id: str | None, version_id: str | None
     ) -> AgentConfigSnapshot:
-        if not agent_id or not version_id:
-            raise AgentVersionNotFoundError()
-        version = session.scalar(
-            select(AgentConfigSnapshot)
-            .where(
-                AgentConfigSnapshot.tenant_id == tenant_id,
-                AgentConfigSnapshot.agent_id == agent_id,
-                AgentConfigSnapshot.id == version_id,
-            )
-            .limit(1)
+        return AgentConfigRepository.require_snapshot(
+            session=session,
+            tenant_id=tenant_id,
+            agent_id=agent_id,
+            version_id=version_id,
         )
-        if not version:
-            raise AgentVersionNotFoundError()
-        return version
 
     @classmethod
     def _get_version_if_present(
         cls, *, session: Session, tenant_id: str, agent_id: str | None, version_id: str | None
     ) -> AgentConfigSnapshot | None:
-        if not agent_id or not version_id:
-            return None
-        return session.scalar(
-            select(AgentConfigSnapshot)
-            .where(
-                AgentConfigSnapshot.tenant_id == tenant_id,
-                AgentConfigSnapshot.agent_id == agent_id,
-                AgentConfigSnapshot.id == version_id,
-            )
-            .limit(1)
+        return AgentConfigRepository.get_snapshot(
+            session=session,
+            tenant_id=tenant_id,
+            agent_id=agent_id,
+            version_id=version_id,
         )
 
     @staticmethod

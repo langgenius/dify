@@ -7,6 +7,8 @@ update_features persists those flags as a new app_model_config version without
 touching model / prompt / agent_mode.
 """
 
+from unittest.mock import create_autospec
+
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -19,6 +21,7 @@ from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig
 from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.agent.agent_app_feature_gateway import AgentAppFeatureValidator
+from services.workflow.variable_contracts import WorkflowExecutionVariables
 from tests.helpers.unit.rbac_fakes import RBACDomain
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"
@@ -113,6 +116,7 @@ def test_feature_save_is_atomic(
 ) -> None:
     service = build_agent_app_services(
         database_client=sqlite_session_factory,
+        variables=create_autospec(WorkflowExecutionVariables, instance=True, spec_set=True),
         rbac_members=rbac_domain.rbac.members,
         apps=build_agent_app_repository(database_client=sqlite_session_factory),
     ).features
@@ -151,6 +155,7 @@ def test_feature_validation_failure_does_not_write(
 ) -> None:
     service = build_agent_app_services(
         database_client=sqlite_session_factory,
+        variables=create_autospec(WorkflowExecutionVariables, instance=True, spec_set=True),
         rbac_members=rbac_domain.rbac.members,
         apps=build_agent_app_repository(database_client=sqlite_session_factory),
     ).features
@@ -186,6 +191,7 @@ def test_features_require_owned_active_agent_app(
     sqlite_session.commit()
     service = build_agent_app_services(
         database_client=sqlite_session_factory,
+        variables=create_autospec(WorkflowExecutionVariables, instance=True, spec_set=True),
         rbac_members=rbac_domain.rbac.members,
         apps=build_agent_app_repository(database_client=sqlite_session_factory),
     ).features

@@ -170,6 +170,11 @@ class AgentAppRepository:
         self._stage_evaluation_cleanup = stage_evaluation_cleanup
         self._stage_publication_bindings = stage_publication_bindings
 
+    def app_tenant_id(self, app_id: str) -> str | None:
+        """Read ownership only, allowing the trusted inner API to distinguish 403 from 404."""
+        with self._session_factory() as session:
+            return session.scalar(select(App.tenant_id).where(App.id == app_id))
+
     def create_agent_app(
         self,
         context: RequestContext,
@@ -336,11 +341,6 @@ class AgentAppRepository:
         target_config.external_data_tools = source_config.external_data_tools
         target_config.file_upload = source_config.file_upload
         target_config.updated_by = account_id
-
-    def app_tenant_id(self, app_id: str) -> str | None:
-        """Read ownership only, allowing the trusted inner API to distinguish 403 from 404."""
-        with self._session_factory() as session:
-            return session.scalar(select(App.tenant_id).where(App.id == app_id))
 
     def list_apps(
         self, context: RequestContext, params: AppListParams, *, accessible_agent_ids: set[str] | None

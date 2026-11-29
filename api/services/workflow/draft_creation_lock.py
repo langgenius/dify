@@ -6,7 +6,6 @@ from contextlib import contextmanager
 
 from redis.exceptions import RedisError
 from redis.lock import Lock
-from sqlalchemy.orm import Session
 
 from extensions.ext_redis import redis_client
 from services.errors.workflow_service import WorkflowDraftInitializationBusyError
@@ -18,7 +17,7 @@ _DRAFT_CREATION_WAIT_SECONDS = 60
 
 
 @contextmanager
-def lock_draft_creation(*, tenant_id: str, app_id: str, session: Session) -> Generator[None]:
+def lock_draft_creation(*, tenant_id: str, app_id: str) -> Generator[None]:
     """Serialize a missing draft using a short Redis lease for its admitted App.
 
     The caller owns commit or rollback within this scope. Contention or Redis
@@ -39,9 +38,6 @@ def lock_draft_creation(*, tenant_id: str, app_id: str, session: Session) -> Gen
 
     try:
         yield
-    except BaseException:
-        session.rollback()
-        raise
     finally:
         try:
             lock.release()

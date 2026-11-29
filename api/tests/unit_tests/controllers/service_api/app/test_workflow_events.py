@@ -61,8 +61,10 @@ from repositories.tools.provider_repository import ToolProviderRepository
 from repositories.workflow.definition_repository import workflow_snapshot
 from repositories.workflow.runtime_context_repository import WorkflowRuntimeContextRepository
 from services.app.generation.ports import ConversationSnapshot, MessageSnapshot, WorkflowSnapshot
+from services.app.generation.runtime import AppGenerationRuntime
 from services.app_generate_service import AppGenerateService
 from services.workflow.execution.adapters.response_converter import WorkflowResponseConverter
+from services.workflow.variable_contracts import WorkflowExecutionVariables
 from services.workflow_event_snapshot_service import _build_paused_snapshot_events
 from tests.helpers.unit.config_override import apply_config_overrides
 
@@ -487,6 +489,9 @@ class TestHitlServiceApi:
         self,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
+        *,
+        workflow_variables: WorkflowExecutionVariables,
+        workflow_runtime: AppGenerationRuntime,
     ) -> None:
         apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
         monkeypatch.setattr(ags_module, "RateLimit", _DummyRateLimit)
@@ -498,7 +503,6 @@ class TestHitlServiceApi:
 
         generator_instance = MagicMock()
         generator_instance.generate.return_value = {"result": "advanced-blocking"}
-        generator_instance.convert_to_event_stream.side_effect = lambda payload: payload
         generator_kwargs: list[dict[str, object]] = []
 
         def generator_factory(**kwargs: object) -> MagicMock:
@@ -506,6 +510,7 @@ class TestHitlServiceApi:
             return generator_instance
 
         monkeypatch.setattr(ags_module, "AdvancedChatAppGenerator", generator_factory)
+        monkeypatch.setattr(ags_module, "convert_to_event_stream", lambda payload: payload)
 
         app_model = _hitl_service_api_app(app_id="app-id", tenant_id="tenant-id", mode=AppMode.ADVANCED_CHAT)
         user = _hitl_service_api_end_user(user_id="user-id", app_id="app-id", tenant_id="tenant-id")
@@ -518,11 +523,18 @@ class TestHitlServiceApi:
                 args={"workflow_id": None, "query": "hi", "inputs": {}},
                 invoke_from=InvokeFrom.SERVICE_API,
                 streaming=False,
+                variables=workflow_variables,
+                runtime=workflow_runtime,
             )
 
         assert result == {"result": "advanced-blocking"}
         assert len(generator_kwargs) == 1
-        assert "execution_driver" in generator_kwargs[0]
+        assert generator_kwargs[0] == {
+            "runtime": workflow_runtime,
+            "execution_driver": workflow_runtime.execution_driver,
+            "draft_variable_loader": workflow_variables.workflow_loader,
+            "draft_variable_saver": workflow_variables.saver_factory,
+        }
         call_kwargs = generator_instance.generate.call_args.kwargs
         assert call_kwargs["streaming"] is False
         assert call_kwargs["pause_state_config"] is not None

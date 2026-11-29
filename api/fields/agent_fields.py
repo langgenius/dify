@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import Field, field_validator
 
+from enums.agent import WorkflowAgentBindingType
 from fields.app_fields import Tag
 from fields.base import ResponseModel
 from fields.conversation_fields import AgentThought
@@ -15,7 +16,6 @@ from models.agent import (
     AgentScope,
     AgentSource,
     AgentStatus,
-    WorkflowAgentBindingType,
 )
 from models.agent_config_entities import (
     AgentCliToolConfig,

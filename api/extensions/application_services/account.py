@@ -175,6 +175,14 @@ def _build_account_oauth_service(
     )
 
 
+def build_account_avatar_service(accounts: SQLAlchemyAccountRepository) -> AccountAvatarService:
+    return AccountAvatarService(
+        avatars=accounts,
+        sign_file_url=file_helpers.get_signed_file_url,
+        console_api_url=dify_config.CONSOLE_API_URL,
+    )
+
+
 def build_account_services(
     *,
     database_client: sessionmaker[Session],
@@ -249,11 +257,7 @@ def build_account_services(
                 deployment_edition == DeploymentEdition.CLOUD and dify_config.TURNSTILE_EMAIL_CODE_VERIFY_REQUIRED
             ),
         ),
-        avatar=AccountAvatarService(
-            avatars=accounts,
-            sign_file_url=file_helpers.get_signed_file_url,
-            console_api_url=dify_config.CONSOLE_API_URL,
-        ),
+        avatar=build_account_avatar_service(accounts),
         change_email=AccountChangeEmailService(
             accounts=accounts,
             tokens=TokenManagerChangeEmailTokenGateway(),

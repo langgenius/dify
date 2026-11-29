@@ -16,6 +16,8 @@ from graphon.enums import BuiltinNodeTypes
 from models.enums import AppStatus
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowKind, WorkflowType
+from repositories.credentials.query_repository import CredentialQueryRepository
+from repositories.workflow.definition_repository import WorkflowDefinitionStore
 from services.app.access import AppRunAccessFilter
 from services.errors.app import WorkflowNotFoundError
 from services.errors.billing import BillingUpstreamUnavailableError
@@ -121,7 +123,7 @@ def test_ordinary_publish_preserves_active_evaluation_kind(sqlite_session: Sessi
     sqlite_session.add_all([app, active_workflow])
     sqlite_session.flush()
 
-    kind = WorkflowService._resolve_publish_workflow_kind(
+    kind = WorkflowDefinitionStore.resolve_publish_workflow_kind(
         session=sqlite_session,
         app_model=app,
         requested_kind=None,
@@ -134,13 +136,15 @@ def test_publish_kind_uses_explicit_request_or_standard_default(sqlite_session: 
     app = App(id=str(uuid4()), tenant_id=str(uuid4()), mode=AppMode.WORKFLOW)
 
     assert (
-        WorkflowService._resolve_publish_workflow_kind(
+        WorkflowDefinitionStore.resolve_publish_workflow_kind(
             session=sqlite_session, app_model=app, requested_kind=WorkflowKind.EVALUATION
         )
         == WorkflowKind.EVALUATION
     )
     assert (
-        WorkflowService._resolve_publish_workflow_kind(session=sqlite_session, app_model=app, requested_kind=None)
+        WorkflowDefinitionStore.resolve_publish_workflow_kind(
+            session=sqlite_session, app_model=app, requested_kind=None
+        )
         == WorkflowKind.STANDARD
     )
 
@@ -183,6 +187,7 @@ def test_cloud_cannot_publish_an_unavailable_evaluation_workflow(
     sqlite_session.add_all([app, active, draft])
     sqlite_session.flush()
 
+    sessions = sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
     with (
         patch(
             "services.workflow_service.FeatureService.get_workspace_plan",
@@ -190,8 +195,12 @@ def test_cloud_cannot_publish_an_unavailable_evaluation_workflow(
         ) as get_workspace_plan,
         pytest.raises(error),
     ):
-        WorkflowService(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)).publish_workflow(
-            session=sqlite_session, app_model=app, account=make_account(), workflow_kind=requested_kind
+        WorkflowService(sessions).publish_workflow(
+            session=sqlite_session,
+            app_model=app,
+            account=make_account(),
+            workflow_kind=requested_kind,
+            credentials=CredentialQueryRepository(session_factory=sessions),
         )
 
     if enabled:

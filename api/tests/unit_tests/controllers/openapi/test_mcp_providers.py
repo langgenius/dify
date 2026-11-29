@@ -19,7 +19,7 @@ from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from libs.oauth_bearer import AuthContext
 from models.tools import MCPToolProvider
-from services.tools.legacy_mcp_tools_manage_service import MCPToolManageService, ReconnectResult
+from services.tools.mcp_tools_manage_service import MCPToolManageService, ReconnectResult
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
 _PROVIDER_ID = "3f9a0b1e-1234-4a67-9abc-def012345678"
@@ -144,9 +144,8 @@ def test_describe_masks_secrets(app: Flask, monkeypatch: pytest.MonkeyPatch, sql
         sqlite_session,
         monkeypatch,
         list_providers=lambda **_k: [_entity()],
-        get_provider_by_id=lambda **_k: _provider(),
+        provider_response=lambda **_k: _entity(),
     )
-    monkeypatch.setattr(mcp_providers.ToolTransformService, "mcp_provider_to_user_provider", lambda _p: _entity())
     monkeypatch.setattr(mcp_providers, "_session", lambda: _NullSession(sqlite_session))
 
     api = McpProviderApi()
@@ -181,7 +180,7 @@ def test_create_runs_the_short_transaction_then_reconnects(
     _service(
         sqlite_session,
         monkeypatch,
-        create_provider=lambda **kwargs: created.update(kwargs) or _entity(),
+        create_provider=lambda **kwargs: created.update(kwargs) or _PROVIDER_ID,
         get_provider_by_id=lambda **_k: _provider(),
     )
     reconnect = ReconnectResult(authed=True, tools='[{"name": "fetch_url"}]', encrypted_credentials="")

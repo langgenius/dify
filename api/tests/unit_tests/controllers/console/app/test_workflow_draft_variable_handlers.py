@@ -74,16 +74,16 @@ def _make_system_variable(variable_id: str, *, name: str) -> WorkflowDraftVariab
     return variable
 
 
-@pytest.fixture
-def app(
-    sqlite_session: Session, account_application_services: ApplicationServices, monkeypatch: pytest.MonkeyPatch
-) -> Flask:
+@pytest.fixture(autouse=True)
+def _admit_variable_owner(
+    app: Flask,
+    sqlite_session: Session,
+    account_application_services: ApplicationServices,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     sqlite_session.add(_make_app_model())
     sqlite_session.commit()
-    monkeypatch.setattr(module, "application_services", lambda: account_application_services)
-    app = Flask(__name__)
-    app.config["TESTING"] = True
-    return app
+    monkeypatch.setitem(app.extensions, "application_services", account_application_services)
 
 
 def test_node_variable_collection_get_returns_decoded_values(app: Flask, sqlite_session: Session) -> None:
@@ -151,7 +151,7 @@ def test_variable_patch_renames_variable(app: Flask, sqlite_session: Session) ->
         )
 
     assert result["name"] == "renamed"
-    sqlite_session.expire_all()
+    sqlite_session.refresh(variable)
     stored = sqlite_session.get(WorkflowDraftVariable, "var-1")
     assert stored is not None
     assert stored.name == "renamed"

@@ -41,7 +41,7 @@ class ScheduleService:
             if not frequency:
                 raise ScheduleConfigError("Frequency is required for visual mode")
             visual_config = VisualConfig.model_validate(node_data.visual_config or {})
-            cron_expression = ScheduleService.visual_to_cron(frequency=frequency, visual_config=visual_config)
+            cron_expression = visual_to_cron(frequency=frequency, visual_config=visual_config)
             if not cron_expression:
                 raise ScheduleConfigError("Cron expression is required for visual mode")
         else:

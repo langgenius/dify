@@ -13,18 +13,16 @@ from extensions.application_services.workflow_variables import build_workflow_va
 from extensions.ext_storage import storage
 from graphon.nodes import BuiltinNodeTypes
 from graphon.nodes.variable_assigner.common.helpers import UpdatedVariable, set_updated_variables
-from graphon.variable_loader import VariableLoader
 from graphon.variables import IntegerSegment, SegmentType, StringSegment, StringVariable
 from machinery.context import RequestContext
 from models import Conversation, UploadFile
 from models.account import TenantAccountJoin, TenantAccountRole
 from models.workflow import WorkflowDraftVariable, WorkflowDraftVariableFile
 from repositories.factory import DifyAPIRepositoryFactory
-from repositories.workflow.definition_repository import workflow_from_snapshot
+from repositories.workflow.definition_repository import workflow_snapshot
 from repositories.workflow.draft_variable_repository import WorkflowDraftVariableRepository
 from services.app.generation.input_adapter import AppInputAdapter
 from services.file_service import FileService
-from services.workflow.contracts import WorkflowSnapshot
 from services.workflow.draft_variable_contracts import DraftVariableFileWriteCommand, DraftVariableWriteCommand
 from services.workflow.variable_file_gateway import WorkflowDraftFileUploader, WorkflowVariableFileGateway
 from services.workflow.variable_service import WorkflowVariableService
@@ -73,17 +71,13 @@ def test_core_saver_and_loader_use_injected_database_without_open_transactions_d
     monkeypatch.setattr(storage, "load", download)
     monkeypatch.setattr(storage, "delete", delete)
     variables = build_workflow_variable_service(database_client=factory)
-
-    def load_draft_variables(workflow: WorkflowSnapshot, user_id: str) -> VariableLoader:
-        return variables.workflow_loader(workflow_from_snapshot(workflow), user_id)
-
     generator = AppInputAdapter(
-        draft_variable_loader=load_draft_variables, draft_variable_saver=variables.saver_factory
+        draft_variable_loader=variables.workflow_loader, draft_variable_saver=variables.saver_factory
     )
     account = make_account()
     workflow = make_workflow()
     workflow.conversation_variables = [StringVariable(name="greeting", value="hello")]
-    loader = variables.workflow_loader(workflow, account.id)
+    loader = variables.workflow_loader(workflow_snapshot(workflow), account.id)
     assert loader.load_variables([["conversation", "greeting"]])[0].value == "hello"
 
     saver_factory = generator._get_draft_var_saver_factory(InvokeFrom.DEBUGGER, account, tenant_id=workflow.tenant_id)
@@ -343,7 +337,7 @@ def test_offloaded_variables_use_injected_storage_outside_transactions(
     assert len(contents) == 2
 
     loader = (
-        variables.workflow_loader(workflow, account.id)
+        variables.workflow_loader(workflow_snapshot(workflow), account.id)
         if loader_entry == "workflow"
         else variables.loader(RequestContext("request", None, account.id, workflow.tenant_id), workflow.app_id, [])
     )
@@ -359,7 +353,7 @@ def test_debug_conversation_reuses_only_a_valid_saved_id(
 ) -> None:
     workflow, app, actor = make_workflow(), make_app(), make_account()
     variables = build_workflow_variable_service(database_client=sqlite_session_factory)
-    initial = variables.get_or_create_conversation(actor.id, app, workflow)
+    initial = variables.get_or_create_conversation(actor.id, app, workflow_snapshot(workflow))
     if source != "missing":
         value = (
             IntegerSegment(value=7)
@@ -377,7 +371,7 @@ def test_debug_conversation_reuses_only_a_valid_saved_id(
                 )
             )
 
-    current = variables.get_or_create_conversation(actor.id, app, workflow)
+    current = variables.get_or_create_conversation(actor.id, app, workflow_snapshot(workflow))
     assert (current == initial) == (source == "existing")
     with sqlite_session_factory() as session:
         saved = session.get(Conversation, current)

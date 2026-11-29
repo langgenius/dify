@@ -14,6 +14,7 @@ from enums import WorkflowKind
 from fields.app_fields import AppDetailWithSite, AppPagination
 from machinery.context import RequestContext
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
+from models.api_based_extension import APIBasedExtension
 from models.enums import CustomizeTokenStrategy
 from models.model import App, AppMode, AppModelConfig, AppStar, IconType, Site
 from models.workflow import Workflow, WorkflowType
@@ -26,6 +27,7 @@ from services.entities.app_entities import (
     StarredAppListParams,
     UpdateAppParams,
 )
+from services.errors.workflow_service import WorkflowConversionError
 
 WORKSPACE = str(uuid4())
 ACTOR = str(uuid4())
@@ -393,3 +395,36 @@ def test_app_list_includes_maintained_apps_outside_whitelist(
     expected = {own.id} if empty_whitelist else {own.id, allowed.id}
     assert {app.id for app in page.data} == expected
     assert page.total == len(expected)
+
+
+def test_conversion_extension_captures_the_selected_tenants_stored_values(
+    repository: ConsoleAppRepository,
+    sqlite_session: Session,
+) -> None:
+    extension = APIBasedExtension(
+        tenant_id="tenant-1",
+        name="API extension",
+        api_key="encrypted",
+        api_endpoint="https://example.com",
+    )
+    extension.id = "ext-1"
+    decoy = APIBasedExtension(
+        tenant_id="other-tenant",
+        name="Other tenant API extension",
+        api_key="encrypted",
+        api_endpoint="https://example.com",
+    )
+    decoy.id = "ext-other"
+    sqlite_session.add_all([extension, decoy])
+    sqlite_session.commit()
+
+    context = RequestContext("request", None, "account", "tenant-1")
+    (result,) = repository.conversion_extensions(context, {extension.id})
+    with pytest.raises(WorkflowConversionError, match="ext-other"):
+        repository.conversion_extensions(context, {decoy.id})
+
+    extension.name = "renamed"
+    assert result.id == "ext-1"
+    assert result.name == "API extension"
+    assert result.api_endpoint == "https://example.com"
+    assert result.api_key == "encrypted"
