@@ -4,6 +4,7 @@ import json
 import logging
 from collections.abc import Mapping, Sequence
 from typing import Any, cast
+from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import DBAPIError
@@ -12,7 +13,6 @@ from tenacity import before_sleep_log, retry, retry_if_exception, stop_after_att
 
 from core.rag.index_processor.constant.query_type import QueryType
 from enums.creator import CreatorUserRole
-from libs.helper import parse_uuid_str_or_none
 from models.dataset import Dataset, DatasetMetadata, Document, DocumentSegment, SegmentAttachmentBinding
 from models.enums import DatasetQuerySource
 from models.model import UploadFile
@@ -201,10 +201,11 @@ class SQLAlchemyRetrievalRepository:
     ) -> None:
         if not query and not attachment_ids:
             return
-        created_by = parse_uuid_str_or_none(user_id)
-        if created_by is None:
+        try:
+            created_by = str(UUID(user_id))
+        except ValueError:
             logger.debug(
-                "Skipping dataset query log: empty created_by user_id (user_from=%s, app_id=%s)",
+                "Skipping dataset query log: non-UUID created_by user_id (user_from=%s, app_id=%s)",
                 user_from,
                 app_id,
             )

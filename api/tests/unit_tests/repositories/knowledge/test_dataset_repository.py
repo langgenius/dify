@@ -8,6 +8,7 @@ from models.dataset import AppDatasetJoin, Dataset, DatasetPermission, DatasetQu
 from models.enums import DatasetQuerySource, DataSourceType, DocumentCreatedFrom
 from repositories.knowledge.dataset_read_repository import stage_dataset_queries
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository, sync_app_dataset_joins
+from repositories.knowledge.retrieval_source_repository import SQLAlchemyRetrievalRepository
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.knowledge.datasets.contracts import RagPipelineDatasetCreateMutation
 from services.knowledge.entities.resource_scope import DatasetRef
@@ -39,6 +40,27 @@ def _repository(sqlite_session_factory: sessionmaker[Session]) -> SQLAlchemyData
         revoke_keys_after_commit=lambda _session, _tokens: None,
         session_factory=sqlite_session_factory,
     )
+
+
+def test_app_query_history_skips_external_user_ids(sqlite_session_factory: sessionmaker[Session]) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add(_dataset("dataset", "workspace"))
+
+    repository = SQLAlchemyRetrievalRepository(sqlite_session_factory)
+    valid_user = "00000000-0000-4000-8000-000000000003"
+    for user_id in ("external-user", valid_user):
+        repository.record_app_query(
+            tenant_id="workspace",
+            dataset_ids=["dataset"],
+            query="approval report",
+            attachment_ids=None,
+            app_id="00000000-0000-4000-8000-000000000002",
+            user_from="end-user",
+            user_id=user_id,
+        )
+
+    with sqlite_session_factory() as session:
+        assert list(session.scalars(select(DatasetQuery.created_by))) == [valid_user]
 
 
 def test_rbac_maintainer_lookup_requires_owning_workspace(sqlite_session_factory: sessionmaker[Session]) -> None:
