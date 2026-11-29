@@ -13,6 +13,7 @@ from typing import Any, Protocol, override
 from unittest.mock import MagicMock
 
 import pytest
+from dify_agent.layers.user_prompt import DifyUserPromptLayerConfig
 from dify_agent.protocol import (
     AgentRunUsage,
     CancelRunRequest,
@@ -95,6 +96,7 @@ from models.agent_config_entities import (
     AgentKnowledgeSpaceConfig,
     AgentSoulConfig,
     AgentSoulToolsConfig,
+    AppVariableConfig,
 )
 from models.enums import ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
@@ -1786,16 +1788,17 @@ def test_terminal_output_to_answer_handles_plain_string_and_dict() -> None:
     assert AgentAppRunner._terminal_output_to_answer({"a": 1}) == '{"a": 1}'
 
 
-def test_run_forwards_inputs_to_runtime_context(make_runner: AppRunnerFactory, monkeypatch: pytest.MonkeyPatch) -> None:
-    runner = make_runner(FakeAgentBackendRunClient(), _FakeSessionStore())
-    build = MagicMock(wraps=runner._request_builder.build)
-    monkeypatch.setattr(runner._request_builder, "build", build)
+def test_run_forwards_inputs_to_runtime_context(make_runner: AppRunnerFactory) -> None:
+    client = FakeAgentBackendRunClient()
+    runner = make_runner(client, _FakeSessionStore())
+    soul = _soul()
+    soul.app_variables = [AppVariableConfig(name=name, type="text-input") for name in ("name", "count")]
     inputs = {"name": "世界", "count": 0}
     runner.run(
         dify_context=_dify_ctx(),
         agent_id="agent-1",
         agent_config_snapshot_id="snap-1",
-        agent_soul=_soul(),
+        agent_soul=soul,
         home_snapshot_id="home-1",
         conversation_id="conv-1",
         query="hello",
@@ -1804,10 +1807,12 @@ def test_run_forwards_inputs_to_runtime_context(make_runner: AppRunnerFactory, m
         model_name="gpt-4o-mini",
         queue_manager=_FakeQueueManager(),
     )
-    build.assert_called_once()
-    context = build.call_args.args[0]
-    assert context.inputs == inputs
-    assert context.user_query == "hello"
+    assert client.request is not None
+    layer = next(layer for layer in client.request.composition.layers if layer.name == "agent_app_user_prompt")
+    prompt = DifyUserPromptLayerConfig.model_validate(layer.config).text
+    assert '- name: "世界"' in prompt
+    assert "- count: 0" in prompt
+    assert prompt.endswith("\n\nhello")
 
 
 @pytest.fixture
