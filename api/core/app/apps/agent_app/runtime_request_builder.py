@@ -49,9 +49,9 @@ from core.workflow.nodes.agent_v2.tool_snapshot import (
 from extensions.tracing import application_tracing_hooks
 from graphon.file import File, FileTransferMethod, FileType, file_manager
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
-from models.agent import AgentConfigVersionKind
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AgentSoulToolsConfig
 from models.provider_ids import ModelProviderID
+from services.agent.agent_config_contracts import AgentConfigVersionKind
 from services.agent.knowledge_runtime_config import build_knowledge_fs_layer_config
 from services.agent.prompt_mentions import expand_prompt_mentions
 from services.workflow.execution.adapters.agent_v2.dify_tools_builder import (
