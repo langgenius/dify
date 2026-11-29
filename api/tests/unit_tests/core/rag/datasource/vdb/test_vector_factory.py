@@ -821,9 +821,16 @@ def test_get_embeddings_builds_cache_embedding(
     )
 
 
-def test_filter_duplicate_texts_and_getattr(vector_factory_module: types.ModuleType) -> None:
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector.text_exists = MagicMock(side_effect=lambda doc_id: doc_id == "dup")
+def test_filter_duplicate_texts_and_getattr(vector_factory_module: types.ModuleType, unbound_session: Session) -> None:
+    class _Processor:
+        def text_exists(self, doc_id: str) -> bool:
+            return doc_id == "dup"
+
+        def ping(self) -> str:
+            return "pong"
+
+    with patch.object(vector_factory_module.Vector, "_init_vector", return_value=_Processor()):
+        vector = vector_factory_module.Vector(_dataset(), session=unbound_session)
 
     docs = [
         SimpleNamespace(page_content="no-meta", metadata=None),
@@ -835,11 +842,6 @@ def test_filter_duplicate_texts_and_getattr(vector_factory_module: types.ModuleT
     filtered = vector._filter_duplicate_texts(docs)
     assert [doc.page_content for doc in filtered] == ["no-meta", "empty-doc-id", "unique"]
 
-    class _Processor:
-        def ping(self) -> str:
-            return "pong"
-
-    vector._vector_processor = _Processor()
     assert vector.ping() == "pong"
 
     with pytest.raises(AttributeError):
