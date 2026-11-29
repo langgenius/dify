@@ -50,7 +50,7 @@ class SnippetWorkflowVariableCollectionApi(Resource):
         "Workflow variables retrieved successfully",
         console_ns.models[WorkflowDraftVariableListWithoutValueResponse.__name__],
     )
-    @console_variable_admission("snippet")
+    @console_variable_admission(WorkflowOwnerKind.SNIPPET)
     @model_validate(WorkflowDraftVariableListQuery)
     def get(self, req_data: WorkflowDraftVariableListQuery, request_context: RequestContext, snippet_id: UUID):
         variables = application_services().console_workflow_variables.list_variables(
@@ -64,7 +64,7 @@ class SnippetWorkflowVariableCollectionApi(Resource):
     @console_ns.doc("delete_snippet_workflow_variables")
     @console_ns.doc(description="Delete all draft workflow variables for the current user (snippet scope)")
     @console_ns.response(204, "Workflow variables deleted successfully")
-    @console_variable_admission("snippet")
+    @console_variable_admission(WorkflowOwnerKind.SNIPPET)
     def delete(self, request_context: RequestContext, snippet_id: UUID):
         application_services().console_workflow_variables.delete_all(
             request_context, WorkflowOwner(str(snippet_id), WorkflowOwnerKind.SNIPPET)
@@ -81,7 +81,7 @@ class SnippetNodeVariableCollectionApi(Resource):
         "Node variables retrieved successfully",
         console_ns.models[WorkflowDraftVariableListResponse.__name__],
     )
-    @console_variable_admission("snippet")
+    @console_variable_admission(WorkflowOwnerKind.SNIPPET)
     def get(self, request_context: RequestContext, snippet_id: UUID, node_id: str):
         variables = application_services().console_workflow_variables.node(
             request_context, WorkflowOwner(str(snippet_id), WorkflowOwnerKind.SNIPPET), node_id
@@ -91,7 +91,7 @@ class SnippetNodeVariableCollectionApi(Resource):
     @console_ns.doc("delete_snippet_node_variables")
     @console_ns.doc(description="Delete all variables for a specific node (snippet draft workflow)")
     @console_ns.response(204, "Node variables deleted successfully")
-    @console_variable_admission("snippet")
+    @console_variable_admission(WorkflowOwnerKind.SNIPPET)
     def delete(self, request_context: RequestContext, snippet_id: UUID, node_id: str):
         application_services().console_workflow_variables.delete_node(
             request_context, WorkflowOwner(str(snippet_id), WorkflowOwnerKind.SNIPPET), node_id
@@ -109,7 +109,7 @@ class SnippetVariableApi(Resource):
         console_ns.models[WorkflowDraftVariableResponse.__name__],
     )
     @console_ns.response(404, "Variable not found")
-    @console_variable_admission("snippet")
+    @console_variable_admission(WorkflowOwnerKind.SNIPPET)
     def get(self, request_context: RequestContext, snippet_id: UUID, variable_id: UUID):
         variable = application_services().console_workflow_variables.get(
             request_context, WorkflowOwner(str(snippet_id), WorkflowOwnerKind.SNIPPET), str(variable_id)
@@ -125,7 +125,7 @@ class SnippetVariableApi(Resource):
         console_ns.models[WorkflowDraftVariableResponse.__name__],
     )
     @console_ns.response(404, "Variable not found")
-    @console_variable_admission("snippet")
+    @console_variable_admission(WorkflowOwnerKind.SNIPPET)
     @model_validate(WorkflowDraftVariableUpdatePayload)
     def patch(
         self,
@@ -147,7 +147,7 @@ class SnippetVariableApi(Resource):
     @console_ns.doc(description="Delete a draft workflow variable (snippet scope)")
     @console_ns.response(204, "Variable deleted successfully")
     @console_ns.response(404, "Variable not found")
-    @console_variable_admission("snippet")
+    @console_variable_admission(WorkflowOwnerKind.SNIPPET)
     def delete(self, request_context: RequestContext, snippet_id: UUID, variable_id: UUID):
         application_services().console_workflow_variables.delete(
             request_context, WorkflowOwner(str(snippet_id), WorkflowOwnerKind.SNIPPET), str(variable_id)
@@ -166,7 +166,7 @@ class SnippetVariableResetApi(Resource):
     )
     @console_ns.response(204, "Variable reset (no content)")
     @console_ns.response(404, "Variable not found")
-    @console_variable_admission("snippet")
+    @console_variable_admission(WorkflowOwnerKind.SNIPPET)
     def put(self, request_context: RequestContext, snippet_id: UUID, variable_id: UUID):
         variable = application_services().console_workflow_variables.reset(
             request_context, WorkflowOwner(str(snippet_id), WorkflowOwnerKind.SNIPPET), str(variable_id)
@@ -187,7 +187,7 @@ class SnippetConversationVariableCollectionApi(Resource):
         "Conversation variables retrieved successfully",
         console_ns.models[WorkflowDraftVariableListResponse.__name__],
     )
-    @console_variable_admission("snippet")
+    @console_variable_admission(WorkflowOwnerKind.SNIPPET)
     def get(self, request_context: RequestContext, snippet_id: UUID):
         variables = application_services().console_workflow_variables.conversation(
             request_context, WorkflowOwner(str(snippet_id), WorkflowOwnerKind.SNIPPET)
@@ -206,7 +206,7 @@ class SnippetSystemVariableCollectionApi(Resource):
         "System variables retrieved successfully",
         console_ns.models[WorkflowDraftVariableListResponse.__name__],
     )
-    @console_variable_admission("snippet")
+    @console_variable_admission(WorkflowOwnerKind.SNIPPET)
     def get(self, request_context: RequestContext, snippet_id: UUID):
         variables = application_services().console_workflow_variables.system(
             request_context, WorkflowOwner(str(snippet_id), WorkflowOwnerKind.SNIPPET)
@@ -225,7 +225,7 @@ class SnippetEnvironmentVariableCollectionApi(Resource):
         console_ns.models[EnvironmentVariableListResponse.__name__],
     )
     @console_ns.response(404, "Draft workflow not found")
-    @console_variable_admission("snippet")
+    @console_variable_admission(WorkflowOwnerKind.SNIPPET)
     def get(self, request_context: RequestContext, snippet_id: UUID):
         items = application_services().console_workflow_variables.environment(
             request_context, WorkflowOwner(str(snippet_id), WorkflowOwnerKind.SNIPPET)

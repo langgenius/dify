@@ -150,7 +150,7 @@ class WorkflowVariableCollectionApi(Resource):
         "Workflow variables retrieved successfully",
         console_ns.models[WorkflowDraftVariableListWithoutValueResponse.__name__],
     )
-    @console_variable_admission("app")
+    @console_variable_admission(WorkflowOwnerKind.APP)
     @model_validate(WorkflowDraftVariableListQuery)
     def get(self, req_data: WorkflowDraftVariableListQuery, request_context: RequestContext, app_id: UUID):
         """List draft workflow variables without loading their values."""
@@ -162,7 +162,7 @@ class WorkflowVariableCollectionApi(Resource):
     @console_ns.doc("delete_workflow_variables")
     @console_ns.doc(description="Delete all draft workflow variables")
     @console_ns.response(204, "Workflow variables deleted successfully")
-    @console_variable_admission("app")
+    @console_variable_admission(WorkflowOwnerKind.APP)
     def delete(self, request_context: RequestContext, app_id: UUID):
         application_services().console_workflow_variables.delete_all(
             request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP)
@@ -180,7 +180,7 @@ class NodeVariableCollectionApi(Resource):
         "Node variables retrieved successfully",
         console_ns.models[WorkflowDraftVariableListResponse.__name__],
     )
-    @console_variable_admission("app")
+    @console_variable_admission(WorkflowOwnerKind.APP)
     def get(self, request_context: RequestContext, app_id: UUID, node_id: str):
         variables = application_services().console_workflow_variables.node(
             request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP), node_id
@@ -190,7 +190,7 @@ class NodeVariableCollectionApi(Resource):
     @console_ns.doc("delete_node_variables")
     @console_ns.doc(description="Delete all variables for a specific node")
     @console_ns.response(204, "Node variables deleted successfully")
-    @console_variable_admission("app")
+    @console_variable_admission(WorkflowOwnerKind.APP)
     def delete(self, request_context: RequestContext, app_id: UUID, node_id: str):
         application_services().console_workflow_variables.delete_node(
             request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP), node_id
@@ -209,7 +209,7 @@ class VariableApi(Resource):
         console_ns.models[WorkflowDraftVariableResponse.__name__],
     )
     @console_ns.response(404, "Variable not found")
-    @console_variable_admission("app")
+    @console_variable_admission(WorkflowOwnerKind.APP)
     def get(self, request_context: RequestContext, app_id: UUID, variable_id: UUID):
         variable = application_services().console_workflow_variables.get(
             request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP), str(variable_id)
@@ -225,7 +225,7 @@ class VariableApi(Resource):
         console_ns.models[WorkflowDraftVariableResponse.__name__],
     )
     @console_ns.response(404, "Variable not found")
-    @console_variable_admission("app")
+    @console_variable_admission(WorkflowOwnerKind.APP)
     @model_validate(WorkflowDraftVariableUpdatePayload)
     def patch(
         self,
@@ -247,7 +247,7 @@ class VariableApi(Resource):
     @console_ns.doc(description="Delete a workflow variable")
     @console_ns.response(204, "Variable deleted successfully")
     @console_ns.response(404, "Variable not found")
-    @console_variable_admission("app")
+    @console_variable_admission(WorkflowOwnerKind.APP)
     def delete(self, request_context: RequestContext, app_id: UUID, variable_id: UUID):
         application_services().console_workflow_variables.delete(
             request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP), str(variable_id)
@@ -267,7 +267,7 @@ class VariableResetApi(Resource):
     )
     @console_ns.response(204, "Variable reset (no content)")
     @console_ns.response(404, "Variable not found")
-    @console_variable_admission("app")
+    @console_variable_admission(WorkflowOwnerKind.APP)
     def put(self, request_context: RequestContext, app_id: UUID, variable_id: UUID):
         variable = application_services().console_workflow_variables.reset(
             request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP), str(variable_id)
@@ -288,7 +288,7 @@ class ConversationVariableCollectionApi(Resource):
         console_ns.models[WorkflowDraftVariableListResponse.__name__],
     )
     @console_ns.response(404, "Draft workflow not found")
-    @console_variable_admission("app")
+    @console_variable_admission(WorkflowOwnerKind.APP)
     def get(self, request_context: RequestContext, app_id: UUID):
         variables = application_services().console_workflow_variables.conversation(
             request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP)
@@ -304,7 +304,7 @@ class ConversationVariableCollectionApi(Resource):
         "Conversation variables updated successfully",
         console_ns.models[SimpleResultResponse.__name__],
     )
-    @console_variable_admission("app", permission=RBACPermission.APP_EDIT)
+    @console_variable_admission(WorkflowOwnerKind.APP, permission=RBACPermission.APP_EDIT)
     @model_validate(ConversationVariableUpdatePayload)
     def post(self, req_data: ConversationVariableUpdatePayload, request_context: RequestContext, app_id: UUID):
         values = [variable.model_dump(mode="json", exclude_unset=True) for variable in req_data.conversation_variables]
@@ -322,7 +322,7 @@ class SystemVariableCollectionApi(Resource):
         "System variables retrieved successfully",
         console_ns.models[WorkflowDraftVariableListResponse.__name__],
     )
-    @console_variable_admission("app")
+    @console_variable_admission(WorkflowOwnerKind.APP)
     def get(self, request_context: RequestContext, app_id: UUID):
         variables = application_services().console_workflow_variables.system(
             request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP)
@@ -342,7 +342,7 @@ class EnvironmentVariableCollectionApi(Resource):
         console_ns.models[EnvironmentVariableListResponse.__name__],
     )
     @console_ns.response(404, "Draft workflow not found")
-    @console_variable_admission("app")
+    @console_variable_admission(WorkflowOwnerKind.APP)
     def get(self, request_context: RequestContext, app_id: UUID):
         items = application_services().console_workflow_variables.environment(
             request_context, WorkflowOwner(str(app_id), WorkflowOwnerKind.APP)
@@ -358,7 +358,7 @@ class EnvironmentVariableCollectionApi(Resource):
         "Environment variables updated successfully",
         console_ns.models[SimpleResultResponse.__name__],
     )
-    @console_variable_admission("app", permission=RBACPermission.APP_EDIT)
+    @console_variable_admission(WorkflowOwnerKind.APP, permission=RBACPermission.APP_EDIT)
     @model_validate(EnvironmentVariableUpdatePayload)
     def post(self, req_data: EnvironmentVariableUpdatePayload, request_context: RequestContext, app_id: UUID):
         values = [variable.model_dump(mode="json", exclude_unset=True) for variable in req_data.environment_variables]

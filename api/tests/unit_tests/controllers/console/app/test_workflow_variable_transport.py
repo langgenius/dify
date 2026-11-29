@@ -2,9 +2,9 @@
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from inspect import unwrap
 from types import MethodType, ModuleType
-from typing import Literal
 from uuid import UUID
 
 import pytest
@@ -142,13 +142,19 @@ class Services:
     console_workflow_variables: Variables
 
 
+class EndpointSuffix(StrEnum):
+    ROOT = ""
+    NODE = "node"
+    VARIABLE = "variable"
+
+
 type EndpointCase = tuple[
     ModuleType,
-    Literal["app", "pipeline", "snippet"],
+    WorkflowOwnerKind,
     MethodType,
     str,
     object | None,
-    Literal["", "node", "variable"],
+    EndpointSuffix,
 ]
 
 
@@ -158,82 +164,194 @@ def response_mapping(value: object) -> dict[str, object]:
 
 
 ENDPOINTS: list[EndpointCase] = [
-    (app, "app", app.WorkflowVariableCollectionApi().get, "list_variables", app.WorkflowDraftVariableListQuery(), ""),
-    (app, "app", app.WorkflowVariableCollectionApi().delete, "delete_all", None, ""),
-    (app, "app", app.NodeVariableCollectionApi().get, "node", None, "node"),
-    (app, "app", app.NodeVariableCollectionApi().delete, "delete_node", None, "node"),
-    (app, "app", app.VariableApi().get, "get", None, "variable"),
-    (app, "app", app.VariableApi().patch, "patch", app.WorkflowDraftVariableUpdatePayload(), "variable"),
-    (app, "app", app.VariableApi().delete, "delete", None, "variable"),
-    (app, "app", app.VariableResetApi().put, "reset", None, "variable"),
-    (app, "app", app.ConversationVariableCollectionApi().get, "conversation", None, ""),
     (
         app,
-        "app",
+        WorkflowOwnerKind.APP,
+        app.WorkflowVariableCollectionApi().get,
+        "list_variables",
+        app.WorkflowDraftVariableListQuery(),
+        EndpointSuffix.ROOT,
+    ),
+    (app, WorkflowOwnerKind.APP, app.WorkflowVariableCollectionApi().delete, "delete_all", None, EndpointSuffix.ROOT),
+    (app, WorkflowOwnerKind.APP, app.NodeVariableCollectionApi().get, "node", None, EndpointSuffix.NODE),
+    (app, WorkflowOwnerKind.APP, app.NodeVariableCollectionApi().delete, "delete_node", None, EndpointSuffix.NODE),
+    (app, WorkflowOwnerKind.APP, app.VariableApi().get, "get", None, EndpointSuffix.VARIABLE),
+    (
+        app,
+        WorkflowOwnerKind.APP,
+        app.VariableApi().patch,
+        "patch",
+        app.WorkflowDraftVariableUpdatePayload(),
+        EndpointSuffix.VARIABLE,
+    ),
+    (app, WorkflowOwnerKind.APP, app.VariableApi().delete, "delete", None, EndpointSuffix.VARIABLE),
+    (app, WorkflowOwnerKind.APP, app.VariableResetApi().put, "reset", None, EndpointSuffix.VARIABLE),
+    (
+        app,
+        WorkflowOwnerKind.APP,
+        app.ConversationVariableCollectionApi().get,
+        "conversation",
+        None,
+        EndpointSuffix.ROOT,
+    ),
+    (
+        app,
+        WorkflowOwnerKind.APP,
         app.ConversationVariableCollectionApi().post,
         "update_conversation",
         app.ConversationVariableUpdatePayload(conversation_variables=[]),
-        "",
+        EndpointSuffix.ROOT,
     ),
-    (app, "app", app.SystemVariableCollectionApi().get, "system", None, ""),
-    (app, "app", app.EnvironmentVariableCollectionApi().get, "environment", None, ""),
+    (app, WorkflowOwnerKind.APP, app.SystemVariableCollectionApi().get, "system", None, EndpointSuffix.ROOT),
+    (app, WorkflowOwnerKind.APP, app.EnvironmentVariableCollectionApi().get, "environment", None, EndpointSuffix.ROOT),
     (
         app,
-        "app",
+        WorkflowOwnerKind.APP,
         app.EnvironmentVariableCollectionApi().post,
         "update_environment",
         app.EnvironmentVariableUpdatePayload(environment_variables=[]),
-        "",
+        EndpointSuffix.ROOT,
     ),
     (
         pipeline,
-        "pipeline",
+        WorkflowOwnerKind.PIPELINE,
         pipeline.RagPipelineVariableCollectionApi().get,
         "list_variables",
         pipeline.PaginationQuery(),
-        "",
+        EndpointSuffix.ROOT,
     ),
-    (pipeline, "pipeline", pipeline.RagPipelineVariableCollectionApi().delete, "delete_all", None, ""),
-    (pipeline, "pipeline", pipeline.RagPipelineNodeVariableCollectionApi().get, "node", None, "node"),
-    (pipeline, "pipeline", pipeline.RagPipelineNodeVariableCollectionApi().delete, "delete_node", None, "node"),
-    (pipeline, "pipeline", pipeline.RagPipelineVariableApi().get, "get", None, "variable"),
     (
         pipeline,
-        "pipeline",
+        WorkflowOwnerKind.PIPELINE,
+        pipeline.RagPipelineVariableCollectionApi().delete,
+        "delete_all",
+        None,
+        EndpointSuffix.ROOT,
+    ),
+    (
+        pipeline,
+        WorkflowOwnerKind.PIPELINE,
+        pipeline.RagPipelineNodeVariableCollectionApi().get,
+        "node",
+        None,
+        EndpointSuffix.NODE,
+    ),
+    (
+        pipeline,
+        WorkflowOwnerKind.PIPELINE,
+        pipeline.RagPipelineNodeVariableCollectionApi().delete,
+        "delete_node",
+        None,
+        EndpointSuffix.NODE,
+    ),
+    (pipeline, WorkflowOwnerKind.PIPELINE, pipeline.RagPipelineVariableApi().get, "get", None, EndpointSuffix.VARIABLE),
+    (
+        pipeline,
+        WorkflowOwnerKind.PIPELINE,
         pipeline.RagPipelineVariableApi().patch,
         "patch",
         pipeline.WorkflowDraftVariablePatchPayload(),
-        "variable",
+        EndpointSuffix.VARIABLE,
     ),
-    (pipeline, "pipeline", pipeline.RagPipelineVariableApi().delete, "delete", None, "variable"),
-    (pipeline, "pipeline", pipeline.RagPipelineVariableResetApi().put, "reset", None, "variable"),
-    (pipeline, "pipeline", pipeline.RagPipelineSystemVariableCollectionApi().get, "system", None, ""),
-    (pipeline, "pipeline", pipeline.RagPipelineEnvironmentVariableCollectionApi().get, "environment", None, ""),
+    (
+        pipeline,
+        WorkflowOwnerKind.PIPELINE,
+        pipeline.RagPipelineVariableApi().delete,
+        "delete",
+        None,
+        EndpointSuffix.VARIABLE,
+    ),
+    (
+        pipeline,
+        WorkflowOwnerKind.PIPELINE,
+        pipeline.RagPipelineVariableResetApi().put,
+        "reset",
+        None,
+        EndpointSuffix.VARIABLE,
+    ),
+    (
+        pipeline,
+        WorkflowOwnerKind.PIPELINE,
+        pipeline.RagPipelineSystemVariableCollectionApi().get,
+        "system",
+        None,
+        EndpointSuffix.ROOT,
+    ),
+    (
+        pipeline,
+        WorkflowOwnerKind.PIPELINE,
+        pipeline.RagPipelineEnvironmentVariableCollectionApi().get,
+        "environment",
+        None,
+        EndpointSuffix.ROOT,
+    ),
     (
         snippet,
-        "snippet",
+        WorkflowOwnerKind.SNIPPET,
         snippet.SnippetWorkflowVariableCollectionApi().get,
         "list_variables",
         snippet.WorkflowDraftVariableListQuery(),
-        "",
+        EndpointSuffix.ROOT,
     ),
-    (snippet, "snippet", snippet.SnippetWorkflowVariableCollectionApi().delete, "delete_all", None, ""),
-    (snippet, "snippet", snippet.SnippetNodeVariableCollectionApi().get, "node", None, "node"),
-    (snippet, "snippet", snippet.SnippetNodeVariableCollectionApi().delete, "delete_node", None, "node"),
-    (snippet, "snippet", snippet.SnippetVariableApi().get, "get", None, "variable"),
     (
         snippet,
-        "snippet",
+        WorkflowOwnerKind.SNIPPET,
+        snippet.SnippetWorkflowVariableCollectionApi().delete,
+        "delete_all",
+        None,
+        EndpointSuffix.ROOT,
+    ),
+    (
+        snippet,
+        WorkflowOwnerKind.SNIPPET,
+        snippet.SnippetNodeVariableCollectionApi().get,
+        "node",
+        None,
+        EndpointSuffix.NODE,
+    ),
+    (
+        snippet,
+        WorkflowOwnerKind.SNIPPET,
+        snippet.SnippetNodeVariableCollectionApi().delete,
+        "delete_node",
+        None,
+        EndpointSuffix.NODE,
+    ),
+    (snippet, WorkflowOwnerKind.SNIPPET, snippet.SnippetVariableApi().get, "get", None, EndpointSuffix.VARIABLE),
+    (
+        snippet,
+        WorkflowOwnerKind.SNIPPET,
         snippet.SnippetVariableApi().patch,
         "patch",
         snippet.WorkflowDraftVariableUpdatePayload(),
-        "variable",
+        EndpointSuffix.VARIABLE,
     ),
-    (snippet, "snippet", snippet.SnippetVariableApi().delete, "delete", None, "variable"),
-    (snippet, "snippet", snippet.SnippetVariableResetApi().put, "reset", None, "variable"),
-    (snippet, "snippet", snippet.SnippetConversationVariableCollectionApi().get, "conversation", None, ""),
-    (snippet, "snippet", snippet.SnippetSystemVariableCollectionApi().get, "system", None, ""),
-    (snippet, "snippet", snippet.SnippetEnvironmentVariableCollectionApi().get, "environment", None, ""),
+    (snippet, WorkflowOwnerKind.SNIPPET, snippet.SnippetVariableApi().delete, "delete", None, EndpointSuffix.VARIABLE),
+    (snippet, WorkflowOwnerKind.SNIPPET, snippet.SnippetVariableResetApi().put, "reset", None, EndpointSuffix.VARIABLE),
+    (
+        snippet,
+        WorkflowOwnerKind.SNIPPET,
+        snippet.SnippetConversationVariableCollectionApi().get,
+        "conversation",
+        None,
+        EndpointSuffix.ROOT,
+    ),
+    (
+        snippet,
+        WorkflowOwnerKind.SNIPPET,
+        snippet.SnippetSystemVariableCollectionApi().get,
+        "system",
+        None,
+        EndpointSuffix.ROOT,
+    ),
+    (
+        snippet,
+        WorkflowOwnerKind.SNIPPET,
+        snippet.SnippetEnvironmentVariableCollectionApi().get,
+        "environment",
+        None,
+        EndpointSuffix.ROOT,
+    ),
 ]
 
 
@@ -241,11 +359,11 @@ ENDPOINTS: list[EndpointCase] = [
 def test_endpoint_delegates_and_serializes(
     monkeypatch: pytest.MonkeyPatch,
     module: ModuleType,
-    kind: Literal["app", "pipeline", "snippet"],
+    kind: WorkflowOwnerKind,
     endpoint: MethodType,
     operation: str,
     payload: object | None,
-    suffix: Literal["", "node", "variable"],
+    suffix: EndpointSuffix,
 ) -> None:
     variables = Variables()
     monkeypatch.setattr(module, "application_services", lambda: Services(variables))
@@ -315,7 +433,7 @@ def test_domain_errors_use_production_http_mapping(
 
     class Endpoint(Resource):
         @error_responses(DraftWorkflowNotExist)
-        @admission.console_variable_admission("pipeline")
+        @admission.console_variable_admission(WorkflowOwnerKind.PIPELINE)
         def get(self, _context: RequestContext) -> None:
             raise failure
 

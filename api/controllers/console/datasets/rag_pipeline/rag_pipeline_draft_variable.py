@@ -49,7 +49,7 @@ class RagPipelineVariableCollectionApi(Resource):
         "Workflow variables retrieved successfully",
         console_ns.models[WorkflowDraftVariableListWithoutValueResponse.__name__],
     )
-    @console_variable_admission("pipeline")
+    @console_variable_admission(WorkflowOwnerKind.PIPELINE)
     @model_validate(PaginationQuery)
     def get(self, req_data: PaginationQuery, request_context: RequestContext, pipeline_id: UUID):
         """List draft pipeline variables without loading their values."""
@@ -62,7 +62,7 @@ class RagPipelineVariableCollectionApi(Resource):
         return dump_response(WorkflowDraftVariableListWithoutValueResponse, variables)
 
     @console_ns.response(204, "Workflow variables deleted successfully")
-    @console_variable_admission("pipeline")
+    @console_variable_admission(WorkflowOwnerKind.PIPELINE)
     def delete(self, request_context: RequestContext, pipeline_id: UUID):
         application_services().console_workflow_variables.delete_all(
             request_context, WorkflowOwner(str(pipeline_id), WorkflowOwnerKind.PIPELINE)
@@ -77,7 +77,7 @@ class RagPipelineNodeVariableCollectionApi(Resource):
         "Node variables retrieved successfully",
         console_ns.models[WorkflowDraftVariableListResponse.__name__],
     )
-    @console_variable_admission("pipeline")
+    @console_variable_admission(WorkflowOwnerKind.PIPELINE)
     def get(self, request_context: RequestContext, pipeline_id: UUID, node_id: str):
         variables = application_services().console_workflow_variables.node(
             request_context, WorkflowOwner(str(pipeline_id), WorkflowOwnerKind.PIPELINE), node_id
@@ -85,7 +85,7 @@ class RagPipelineNodeVariableCollectionApi(Resource):
         return dump_response(WorkflowDraftVariableListResponse, variables)
 
     @console_ns.response(204, "Node variables deleted successfully")
-    @console_variable_admission("pipeline")
+    @console_variable_admission(WorkflowOwnerKind.PIPELINE)
     def delete(self, request_context: RequestContext, pipeline_id: UUID, node_id: str):
         application_services().console_workflow_variables.delete_node(
             request_context, WorkflowOwner(str(pipeline_id), WorkflowOwnerKind.PIPELINE), node_id
@@ -100,7 +100,7 @@ class RagPipelineVariableApi(Resource):
         "Variable retrieved successfully",
         console_ns.models[WorkflowDraftVariableResponse.__name__],
     )
-    @console_variable_admission("pipeline")
+    @console_variable_admission(WorkflowOwnerKind.PIPELINE)
     def get(self, request_context: RequestContext, pipeline_id: UUID, variable_id: UUID):
         variable = application_services().console_workflow_variables.get(
             request_context, WorkflowOwner(str(pipeline_id), WorkflowOwnerKind.PIPELINE), str(variable_id)
@@ -112,7 +112,7 @@ class RagPipelineVariableApi(Resource):
         "Variable updated successfully",
         console_ns.models[WorkflowDraftVariableResponse.__name__],
     )
-    @console_variable_admission("pipeline")
+    @console_variable_admission(WorkflowOwnerKind.PIPELINE)
     @console_ns.expect(console_ns.models[WorkflowDraftVariablePatchPayload.__name__])
     @model_validate(WorkflowDraftVariablePatchPayload)
     def patch(
@@ -132,7 +132,7 @@ class RagPipelineVariableApi(Resource):
         return dump_response(WorkflowDraftVariableResponse, variable)
 
     @console_ns.response(204, "Variable deleted successfully")
-    @console_variable_admission("pipeline")
+    @console_variable_admission(WorkflowOwnerKind.PIPELINE)
     def delete(self, request_context: RequestContext, pipeline_id: UUID, variable_id: UUID):
         application_services().console_workflow_variables.delete(
             request_context, WorkflowOwner(str(pipeline_id), WorkflowOwnerKind.PIPELINE), str(variable_id)
@@ -148,7 +148,7 @@ class RagPipelineVariableResetApi(Resource):
         console_ns.models[WorkflowDraftVariableResponse.__name__],
     )
     @console_ns.response(204, "Variable reset (no content)")
-    @console_variable_admission("pipeline")
+    @console_variable_admission(WorkflowOwnerKind.PIPELINE)
     def put(self, request_context: RequestContext, pipeline_id: UUID, variable_id: UUID):
         variable = application_services().console_workflow_variables.reset(
             request_context, WorkflowOwner(str(pipeline_id), WorkflowOwnerKind.PIPELINE), str(variable_id)
@@ -165,7 +165,7 @@ class RagPipelineSystemVariableCollectionApi(Resource):
         "System variables retrieved successfully",
         console_ns.models[WorkflowDraftVariableListResponse.__name__],
     )
-    @console_variable_admission("pipeline")
+    @console_variable_admission(WorkflowOwnerKind.PIPELINE)
     def get(self, request_context: RequestContext, pipeline_id: UUID):
         variables = application_services().console_workflow_variables.system(
             request_context, WorkflowOwner(str(pipeline_id), WorkflowOwnerKind.PIPELINE)
@@ -182,7 +182,7 @@ class RagPipelineEnvironmentVariableCollectionApi(Resource):
         "Environment variables retrieved successfully",
         console_ns.models[EnvironmentVariableListResponse.__name__],
     )
-    @console_variable_admission("pipeline")
+    @console_variable_admission(WorkflowOwnerKind.PIPELINE)
     def get(self, request_context: RequestContext, pipeline_id: UUID):
         items = application_services().console_workflow_variables.environment(
             request_context, WorkflowOwner(str(pipeline_id), WorkflowOwnerKind.PIPELINE)
