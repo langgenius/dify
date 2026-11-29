@@ -21,6 +21,7 @@ from dify_trace_sdk.events import TraceCorrelation, TraceEvent
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session
 
+from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.entities.queue_entities import QueueAnnotationReplyEvent
@@ -201,11 +202,6 @@ class _TrackedCalls:
 
     def assert_called_once_with(self, *args: object, **kwargs: object) -> None:
         assert self.calls == [(args, kwargs)]
-
-
-class _QueueManagerStub:
-    def __init__(self) -> None:
-        self.publish_error = _TrackedCalls()
 
 
 class _HooksStub:
@@ -436,6 +432,14 @@ class TestGenerateSuccess:
         assert [request["extras"] for request in scope_requests] == [{"auto_generate_conversation_name": True}]
 
 
+@dataclass
+class _ErrorQueue:
+    errors: list[tuple[Exception, PublishFrom]] = field(default_factory=list)
+
+    def publish_error(self, error: Exception, source: PublishFrom) -> None:
+        self.errors.append((error, source))
+
+
 class TestGenerateWorker:
     @pytest.fixture(autouse=True)
     def patch_context(self, mocker: MockerFixture):
@@ -617,20 +621,21 @@ class TestGenerateWorker:
             raise AssertionError("stop intent must not invent a tracing terminal")
 
         monkeypatch.setattr(module, "application_tracing_hooks", application_tracing_hooks)
-        queue_manager = _QueueManagerStub()
+        queue_manager = _ErrorQueue()
         self._call(generator, mocker, queue_manager)
-        queue_manager.publish_error.assert_not_called()
+        assert queue_manager.errors == []
 
     @pytest.mark.parametrize("failure_stage", ["record_load", "runner"])
     def test_unexpected_error_is_published_and_captures_failed_terminal(
         self, generator: AgentAppGenerator, mocker: MockerFixture, failure_stage: str
     ) -> None:
-        self._wire(generator, mocker, run_side_effect=ValueError("boom") if failure_stage == "runner" else None)
+        error = ValueError("boom")
+        self._wire(generator, mocker, run_side_effect=error if failure_stage == "runner" else None)
         if failure_stage == "record_load":
-            generator._records.load.side_effect = ValueError("boom")
+            generator._records.load.side_effect = error
         hooks = _HooksStub()
         mocker.patch(f"{MODULE}.application_tracing_hooks", return_value=hooks)
-        queue_manager = _QueueManagerStub()
+        queue_manager = _ErrorQueue()
         self._call(generator, mocker, queue_manager)
         hooks.capture_agent_app_terminal.assert_called_once_with(
             tenant_id="tenant",
@@ -639,4 +644,4 @@ class TestGenerateWorker:
             outcome="failed",
             output=None,
         )
-        queue_manager.publish_error.assert_called_once()
+        assert queue_manager.errors == [(error, PublishFrom.APPLICATION_MANAGER)]
