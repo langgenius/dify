@@ -1,6 +1,4 @@
 import json
-from collections.abc import Iterable
-from contextlib import nullcontext
 from dataclasses import asdict
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -13,7 +11,7 @@ from sqlalchemy import event, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError
+from extensions.application_services.agent_bindings import build_workflow_agent_service
 from models.account import Account
 from models.agent import (
     Agent,
@@ -46,20 +44,14 @@ from models.model import App, AppMode, Conversation, IconType, Message
 from models.skill import AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
 from models.tools import ToolFile
 from models.workflow import Workflow
-from repositories.agent.config_repository import AgentConfigRepository
-from repositories.agent.retirement_repository import WorkflowAgentRetirementRepository
-from repositories.agent.workflow_binding_repository import workflow_binding_scope
-from repositories.agent_roster_queries import load_reference_counts_by_agent_id
-from repositories.agent_roster_repository import list_invite_options_in_session
-from repositories.agent_version_queries import visible_version_operations
-from repositories.agent_version_repository import SQLAlchemyAgentVersionRepository
-from repositories.agent_workspace_repository import AgentWorkspaceRepository
-from repositories.app.agent_app_queries import load_app_backing_agents_by_app_id
 from repositories.agent.agent_drafts import agent_soul_matches_active_config
 from repositories.agent.agent_roster_queries import load_reference_counts_by_agent_id
 from repositories.agent.agent_roster_repository import list_invite_options_in_session
 from repositories.agent.agent_version_queries import visible_version_operations
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
+from repositories.agent.config_repository import AgentConfigRepository
+from repositories.agent.retirement_repository import WorkflowAgentRetirementRepository
+from repositories.agent.workflow_binding_repository import workflow_binding_scope
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.workflow_agent_composer_queries import read_workflow_agent_impact
 from services.agent import composer_service, roster_service
@@ -73,11 +65,11 @@ from services.agent.errors import (
     AgentVersionNotFoundError,
     InvalidComposerConfigError,
 )
-from services.agent.home_snapshot_service import AgentHomeSnapshotService
-from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.legacy_workflow_publish_service import WorkflowAgentPublishService
+from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.roster_service import AgentRosterService
 from services.agent.version_store import AgentVersionUnavailableError
+from services.agent.workflow_validator import WorkflowAgentNodeValidationError
 from services.agent.workspace_service import AgentWorkspaceService
 from services.entities.agent_entities import (
     AgentSoulConfig,
@@ -290,13 +282,13 @@ def test_load_workflow_composer_serializes_existing_binding(monkeypatch: pytest.
     monkeypatch.setattr(AgentComposerService, "_get_draft_workflow", lambda **kwargs: _workflow())
     monkeypatch.setattr(AgentComposerService, "_get_workflow_binding", lambda **kwargs: binding)
     monkeypatch.setattr(
-        AgentComposerService,
-        "_get_agent_if_present",
+        AgentConfigRepository,
+        "get_agent",
         lambda **kwargs: _agent(),
     )
     monkeypatch.setattr(
-        AgentComposerService,
-        "_get_version_if_present",
+        AgentConfigRepository,
+        "get_snapshot",
         lambda **kwargs: _snapshot(snapshot_id="version-1"),
     )
     monkeypatch.setattr(
@@ -330,10 +322,10 @@ def test_load_workflow_composer_uses_roster_preview_snapshot(monkeypatch: pytest
 
     monkeypatch.setattr(AgentComposerService, "_get_draft_workflow", lambda **kwargs: _workflow())
     monkeypatch.setattr(AgentComposerService, "_get_workflow_binding", lambda **kwargs: binding)
-    monkeypatch.setattr(AgentComposerService, "_get_agent_if_present", lambda **kwargs: agent)
+    monkeypatch.setattr(AgentConfigRepository, "get_agent", lambda **kwargs: agent)
     monkeypatch.setattr(
-        AgentComposerService,
-        "_require_version",
+        AgentConfigRepository,
+        "require_snapshot",
         lambda **kwargs: _snapshot(snapshot_id=kwargs["version_id"]),
     )
     monkeypatch.setattr(
@@ -383,10 +375,10 @@ def test_load_workflow_composer_uses_inline_preview_snapshot(monkeypatch: pytest
 
     monkeypatch.setattr(AgentComposerService, "_get_draft_workflow", lambda **kwargs: _workflow())
     monkeypatch.setattr(AgentComposerService, "_get_workflow_binding", lambda **kwargs: binding)
-    monkeypatch.setattr(AgentComposerService, "_get_agent_if_present", lambda **kwargs: agent)
+    monkeypatch.setattr(AgentConfigRepository, "get_agent", lambda **kwargs: agent)
     monkeypatch.setattr(
-        AgentComposerService,
-        "_require_version",
+        AgentConfigRepository,
+        "require_snapshot",
         lambda **kwargs: _snapshot(snapshot_id=kwargs["version_id"]),
     )
     monkeypatch.setattr(
@@ -556,13 +548,13 @@ def test_save_workflow_composer_dispatches_save_strategy(monkeypatch, strategy, 
     monkeypatch.setattr(AgentComposerService, "_get_draft_workflow", lambda **kwargs: _workflow())
     monkeypatch.setattr(AgentComposerService, "_lock_workflow_binding", lambda **kwargs: None)
     monkeypatch.setattr(
-        AgentComposerService,
-        "_get_agent_if_present",
+        AgentConfigRepository,
+        "get_agent",
         lambda **kwargs: _agent(),
     )
     monkeypatch.setattr(
-        AgentComposerService,
-        "_get_version_if_present",
+        AgentConfigRepository,
+        "get_snapshot",
         lambda **kwargs: _snapshot(snapshot_id="version-1"),
     )
 
@@ -630,13 +622,13 @@ def test_save_workflow_composer_commits_before_retiring_replaced_inline_agent(
     monkeypatch.setattr(AgentComposerService, "_lock_workflow_binding", lambda **_kwargs: old_binding)
     monkeypatch.setattr(AgentComposerService, "_save_as_new_agent", lambda **_kwargs: new_binding)
     monkeypatch.setattr(
-        AgentComposerService,
-        "_get_agent_if_present",
+        AgentConfigRepository,
+        "get_agent",
         lambda **_kwargs: _agent(agent_id="new-agent"),
     )
     monkeypatch.setattr(
-        AgentComposerService,
-        "_get_version_if_present",
+        AgentConfigRepository,
+        "get_snapshot",
         lambda **_kwargs: _snapshot(snapshot_id="version-1"),
     )
     monkeypatch.setattr(AgentComposerService, "_serialize_workflow_state", lambda **_kwargs: {"state": "ok"})
@@ -644,17 +636,11 @@ def test_save_workflow_composer_commits_before_retiring_replaced_inline_agent(
     monkeypatch.setattr(AgentComposerService, "collect_validation_findings", lambda **_kwargs: {})
     event.listen(session, "after_commit", lambda _session: events.append("commit"))
 
-    def retire_unowned(
-        self: WorkflowAgentRetirementService,
-        *,
-        tenant_id: str,
-        agent_ids: Iterable[str],
-        account_id: str | None,
-    ) -> None:
-        assert isinstance(self._repository, WorkflowAgentRetirementRepository)
-        assert tenant_id == "tenant-1"
-        assert set(agent_ids) == {"old-inline-agent"}
-        assert account_id == "account-1"
+    def retire_unowned(_service, **kwargs):
+        assert isinstance(_service._repository, WorkflowAgentRetirementRepository)
+        assert kwargs["tenant_id"] == "tenant-1"
+        assert kwargs["account_id"] == "account-1"
+        assert kwargs["agent_ids"] == {"old-inline-agent"}
         events.append("retire")
 
     monkeypatch.setattr(WorkflowAgentRetirementService, "retire_unowned", retire_unowned)
@@ -962,7 +948,7 @@ def test_save_agent_app_composer_updates_normal_draft(monkeypatch: pytest.Monkey
             )
         ),
     )
-    monkeypatch.setattr(AgentComposerService, "_get_version_if_present", lambda **_kwargs: active_version)
+    monkeypatch.setattr(AgentConfigRepository, "get_snapshot", lambda **_kwargs: active_version)
     monkeypatch.setattr(
         AgentComposerService,
         "load_agent_composer",
@@ -1277,8 +1263,8 @@ def test_composer_save_helpers_create_and_rebind_agents(monkeypatch: pytest.Monk
         lambda **kwargs: workflow_agent if kwargs["agent_id"] == workflow_agent.id else roster_agent,
     )
     monkeypatch.setattr(
-        AgentComposerService,
-        "_require_version",
+        AgentConfigRepository,
+        "require_snapshot",
         lambda **kwargs: AgentConfigSnapshot(
             id="source-version-1",
             tenant_id="tenant-1",
@@ -1453,7 +1439,7 @@ def test_node_job_only_updates_inline_agent_soul(monkeypatch: pytest.MonkeyPatch
         config_snapshot=AgentSoulConfig.model_validate({"prompt": {"system_prompt": "old"}}),
     )
 
-    monkeypatch.setattr(AgentComposerService, "_require_version", lambda **kwargs: current_snapshot)
+    monkeypatch.setattr(AgentConfigRepository, "require_snapshot", lambda **kwargs: current_snapshot)
     monkeypatch.setattr(AgentComposerService, "_update_current_version", lambda **kwargs: next_snapshot)
     monkeypatch.setattr(AgentComposerService, "_require_agent", lambda **kwargs: inline_agent)
     monkeypatch.setattr(composer_service, "find_agent_draft", lambda **kwargs: normal_draft)
@@ -1732,7 +1718,7 @@ def test_node_job_only_rejects_inline_binding_pointing_to_roster_agent(
         tenant_id="tenant-1", name="Agent", source=AgentSource.ROSTER, id="agent-1", scope=AgentScope.ROSTER
     )
 
-    monkeypatch.setattr(AgentComposerService, "_require_version", lambda **kwargs: current_snapshot)
+    monkeypatch.setattr(AgentConfigRepository, "require_snapshot", lambda **kwargs: current_snapshot)
     monkeypatch.setattr(AgentComposerService, "_update_current_version", lambda **kwargs: next_snapshot)
     monkeypatch.setattr(AgentComposerService, "_require_agent", lambda **kwargs: roster_agent)
 
@@ -1830,7 +1816,7 @@ def test_copy_workflow_composer_from_roster_creates_inline_agent_and_preserves_n
     monkeypatch.setattr(AgentComposerService, "_get_draft_workflow", lambda **kwargs: workflow)
     monkeypatch.setattr(AgentComposerService, "_lock_workflow_binding", lambda **kwargs: binding)
     monkeypatch.setattr(AgentComposerService, "_require_agent", lambda **kwargs: roster_agent)
-    monkeypatch.setattr(AgentComposerService, "_require_version", lambda **kwargs: source_version)
+    monkeypatch.setattr(AgentConfigRepository, "require_snapshot", lambda **kwargs: source_version)
 
     def fake_create_workflow_only_agent(**kwargs):
         captured["create"] = kwargs
@@ -1917,7 +1903,7 @@ def test_copy_workflow_composer_from_roster_rejects_stale_source_snapshot(
     )
     session.commit()
     monkeypatch.setattr(AgentComposerService, "_require_agent", lambda **kwargs: roster_agent)
-    monkeypatch.setattr(AgentComposerService, "_require_version", lambda **kwargs: source_version)
+    monkeypatch.setattr(AgentConfigRepository, "require_snapshot", lambda **kwargs: source_version)
 
     with pytest.raises(AgentVersionConflictError):
         AgentComposerService.copy_workflow_composer_from_roster(
@@ -1960,7 +1946,7 @@ def test_copy_workflow_composer_from_roster_rejects_unpublished_source(
     monkeypatch.setattr(AgentComposerService, "_lock_workflow_binding", lambda **kwargs: binding)
     monkeypatch.setattr(AgentComposerService, "_require_agent", lambda **kwargs: source_agent)
     require_version = MagicMock(side_effect=AssertionError("unpublished source must fail before loading snapshot"))
-    monkeypatch.setattr(AgentComposerService, "_require_version", require_version)
+    monkeypatch.setattr(AgentConfigRepository, "require_snapshot", require_version)
 
     with pytest.raises(InvalidComposerConfigError, match="published config snapshot"):
         AgentComposerService.copy_workflow_composer_from_roster(
@@ -2011,8 +1997,8 @@ def test_copy_workflow_composer_from_roster_is_idempotent_when_already_inline(
     session = sqlite_session
     monkeypatch.setattr(AgentComposerService, "_get_draft_workflow", lambda **kwargs: _workflow())
     monkeypatch.setattr(AgentComposerService, "_lock_workflow_binding", lambda **kwargs: inline_binding)
-    monkeypatch.setattr(AgentComposerService, "_get_agent_if_present", lambda **kwargs: inline_agent)
-    monkeypatch.setattr(AgentComposerService, "_get_version_if_present", lambda **kwargs: inline_version)
+    monkeypatch.setattr(AgentConfigRepository, "get_agent", lambda **kwargs: inline_agent)
+    monkeypatch.setattr(AgentConfigRepository, "get_snapshot", lambda **kwargs: inline_version)
 
     def serialize_workflow_state(**kwargs):
         serialize_calls.append(kwargs)
@@ -2151,8 +2137,8 @@ def test_composer_create_agents_syncs_active_config_has_model(
     monkeypatch.setattr(composer_service, "AgentRosterService", FakeAgentRosterService)
     monkeypatch.setattr(AgentComposerService, "_require_account", lambda **kwargs: _account())
     monkeypatch.setattr(
-        AgentComposerService,
-        "_require_version",
+        AgentConfigRepository,
+        "require_snapshot",
         lambda **kwargs: AgentConfigSnapshot(
             version=1,
             config_snapshot=AgentSoulConfig(),
@@ -2456,7 +2442,7 @@ def test_composer_current_version_and_error_paths(monkeypatch: pytest.MonkeyPatc
         home_snapshot_id="home-1",
         config_snapshot='{"prompt":{"system_prompt":"old"}}',
     )
-    monkeypatch.setattr(AgentComposerService, "_require_version", lambda **kwargs: version)
+    monkeypatch.setattr(AgentConfigRepository, "require_snapshot", lambda **kwargs: version)
     monkeypatch.setattr(
         AgentComposerService,
         "_require_agent",
@@ -4633,8 +4619,9 @@ class TestWorkflowAgentDraftBindingSync:
         )
         session.add(agent)
         session.commit()
+        service = build_workflow_agent_service(session)
         clone = mocker.patch.object(
-            WorkflowAgentPublishService,
+            service,
             "_clone_inline_graph_binding_for_node",
             return_value=(
                 Agent(
@@ -4648,7 +4635,7 @@ class TestWorkflowAgentDraftBindingSync:
             ),
         )
 
-        build_workflow_agent_service(session).synchronize_bindings(
+        service.synchronize_bindings(
             draft_workflow=workflow_binding_scope(workflow),
             account_id="account-1",
         )
@@ -5245,7 +5232,7 @@ def test_workspace_dify_tools_returns_provider_and_tool_granularities(monkeypatc
         ],
     )
 
-    import services.tools.legacy_builtin_tools_manage_service as builtin_tools_module
+    import services.tools.builtin_tools_manage_service as builtin_tools_module
 
     monkeypatch.setattr(
         builtin_tools_module.BuiltinToolManageService,
