@@ -511,3 +511,55 @@ def test_delete_by_ids_preserves_other_dataset_vectors(tmp_path: Path, ids: list
         assert {point.id for point in remaining} == ({1, 2, 3, 4, 5} if not ids else {3, 4, 5})
     finally:
         vector._client.close()
+
+
+@pytest.mark.parametrize(
+    ("value", "expected_remaining"),
+    [
+        pytest.param("ann-shared", {2, 3, 4, 5}, id="shared-value"),
+        pytest.param("ann-missing", {1, 2, 3, 4, 5}, id="no-match"),
+    ],
+)
+def test_delete_by_metadata_field_preserves_other_dataset_vectors(
+    tmp_path: Path, value: str, expected_remaining: set[int]
+) -> None:
+    """A shared collection keeps another dataset's points with the same metadata value."""
+    # Same local-Qdrant fixture as test_delete_by_ids_preserves_other_dataset_vectors:
+    # points 1-3 belong to dataset-a, points 4-5 to dataset-b. Points 1 and 4 share
+    # the same annotation_id, so only group scoping keeps point 4 alive.
+    importlib.reload(native_vector_module)
+    vector = native_vector_module.QdrantVector(
+        collection_name="shared-annotation-scope",
+        group_id="dataset-a",
+        config=native_vector_module.QdrantConfig(endpoint=f"path:{tmp_path}"),
+    )
+    try:
+        vector._client.create_collection(
+            collection_name="shared-annotation-scope",
+            vectors_config=native_qdrant_models.VectorParams(size=2, distance=native_qdrant_models.Distance.COSINE),
+        )
+        records = [
+            (1, "dataset-a", "ann-shared"),
+            (2, "dataset-a", "ann-tail"),
+            (3, "dataset-a", "ann-unrelated"),
+            (4, "dataset-b", "ann-shared"),
+            (5, "dataset-b", "ann-tail"),
+        ]
+        vector._client.upsert(
+            collection_name="shared-annotation-scope",
+            points=[
+                native_qdrant_models.PointStruct(
+                    id=point_id,
+                    vector=[1.0, 0.0],
+                    payload={"group_id": group_id, "metadata": {"annotation_id": annotation_id}},
+                )
+                for point_id, group_id, annotation_id in records
+            ],
+        )
+
+        vector.delete_by_metadata_field("annotation_id", value)
+
+        remaining, _ = vector._client.scroll(collection_name="shared-annotation-scope", limit=10)
+        assert {point.id for point in remaining} == expected_remaining
+    finally:
+        vector._client.close()

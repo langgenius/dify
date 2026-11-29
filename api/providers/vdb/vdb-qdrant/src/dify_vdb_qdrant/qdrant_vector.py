@@ -257,6 +257,12 @@ class QdrantVector(BaseVector):
 
     @override
     def delete_by_metadata_field(self, key: str, value: str):
+        """Delete points whose metadata field matches, within this dataset's group.
+
+        A successful call removes only matching points owned by this group.
+        Remote collection-not-found responses are ignored; other client errors
+        propagate.
+        """
         from qdrant_client.http import models
         from qdrant_client.http.exceptions import UnexpectedResponse
 
@@ -266,6 +272,10 @@ class QdrantVector(BaseVector):
                     models.FieldCondition(
                         key=f"metadata.{key}",
                         match=models.MatchValue(value=value),
+                    ),
+                    models.FieldCondition(
+                        key="group_id",
+                        match=models.MatchValue(value=self._group_id),
                     ),
                 ],
             )
