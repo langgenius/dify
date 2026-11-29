@@ -15,7 +15,7 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from core.helper.encrypter import full_mask_token
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
-from enums import DeploymentEdition
+from enums import CloudPlan, DeploymentEdition
 from enums.agent import WorkflowAgentBindingType
 from extensions.application_services.workflow import build_workflow_definition_gateway
 from extensions.application_services.workflow_variables import (
@@ -77,7 +77,6 @@ from services.workflow.draft_service import DraftAgentRetirement, WorkflowDraftS
 from services.workflow.environment_variable_service import prepare_environment_variables
 from services.workflow.publication_service import prepare_publication, publish_workflow
 from services.workflow_service import WorkflowService
-from tests.helpers import billing_builders as builders
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_workflow
 
 CONTEXT = RequestContext("request", None, "account-1", "tenant-1")
@@ -1204,9 +1203,9 @@ def test_publication_retains_blocking_domain_validations(
         else:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
             monkeypatch.setattr(
-                workflow_module.BillingService,
-                "get_info",
-                lambda *_args, **_kwargs: builders.subscription_info("sandbox"),
+                workflow_module.FeatureService,
+                "get_workspace_plan",
+                lambda _tenant_id: CloudPlan.SANDBOX,
             )
             draft.graph = json.dumps(
                 {"nodes": [{"id": str(index), "data": {"type": "trigger-webhook"}} for index in range(3)], "edges": []}
