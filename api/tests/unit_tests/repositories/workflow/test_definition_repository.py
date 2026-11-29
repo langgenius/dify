@@ -73,6 +73,7 @@ from services.workflow.contracts import (
     WorkflowSnapshot,
 )
 from services.workflow.definition_gateway import WorkflowDefinitionGateway
+from services.workflow.draft_creation_lock import lock_draft_creation
 from services.workflow.draft_service import DraftAgentRetirement, WorkflowDraftService
 from services.workflow.environment_variable_service import prepare_environment_variables
 from services.workflow.publication_service import prepare_publication, publish_workflow
@@ -794,6 +795,7 @@ def application(lifecycle: WorkflowDefinitionGateway) -> ConsoleWorkflowService[
         agent_services=WorkflowAgentPublishService,
         definitions=lifecycle._definitions,
         drafts=WorkflowDraftService(
+            creation_lock=lock_draft_creation,
             agent_services=WorkflowAgentPublishService,
             definitions=lifecycle._drafts,
             lifecycle=lifecycle,
@@ -947,6 +949,7 @@ def test_use_case_notifies_only_after_real_transaction_commits(
         agent_services=WorkflowAgentPublishService,
         definitions=repository,
         drafts=WorkflowDraftService(
+            creation_lock=lock_draft_creation,
             agent_services=WorkflowAgentPublishService,
             definitions=WorkflowDraftRepository(seeded),
             lifecycle=lifecycle,

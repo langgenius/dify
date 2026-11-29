@@ -21,6 +21,7 @@ from services.workflow.contracts import (
     WorkflowOwnerKind,
     WorkflowSnapshot,
 )
+from services.workflow.draft_creation_lock import lock_draft_creation
 from services.workflow.draft_service import WorkflowDraftService
 from tests.helpers.unit.model_factories import make_workflow
 
@@ -99,6 +100,7 @@ def _seed(sessions: sessionmaker[Session], *, published_graph: dict[str, object]
 def _service(sessions: sessionmaker[Session]) -> WorkflowDraftService[WorkflowAgentBindingRepository]:
     definitions = WorkflowDraftRepository(sessions)
     return WorkflowDraftService(
+        creation_lock=lock_draft_creation,
         definitions=definitions,
         lifecycle=_SnippetLifecycle(definitions),
         retirement=WorkflowAgentRetirementService(WorkflowAgentRetirementRepository(sessions)),

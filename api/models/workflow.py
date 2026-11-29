@@ -1173,13 +1173,6 @@ class WorkflowNodeExecutionModel(TypeBase):  # This model is expected to have `o
         # cases where metadata is absent.
         return json.loads(self.execution_metadata) if self.execution_metadata else {}
 
-    @property
-    def extras(self) -> dict[str, Any]:
-        from extensions.ext_application_services import application_services
-        from services.workflow.node_execution_extras import node_execution_extras
-
-        return node_execution_extras(self, tool_providers=application_services().tools.tool_providers)
-
     def _get_offload_by_type(self, type_: ExecutionOffLoadType) -> "WorkflowNodeExecutionOffload | None":
         return next(iter([i for i in self.offload_data if i.type_ == type_]), None)
 
