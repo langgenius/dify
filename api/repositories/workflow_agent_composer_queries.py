@@ -5,7 +5,12 @@ from typing import TypedDict
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from models.agent import AgentConfigSnapshot, WorkflowAgentBindingType, WorkflowAgentNodeBinding
+from models.agent import (
+    WORKFLOW_EXECUTION_BINDING_VERSION,
+    AgentConfigSnapshot,
+    WorkflowAgentBindingType,
+    WorkflowAgentNodeBinding,
+)
 from models.snippet import CustomizedSnippet
 
 
@@ -53,7 +58,11 @@ def read_workflow_agent_impact(
     rows = session.execute(
         select(
             WorkflowAgentNodeBinding.app_id, WorkflowAgentNodeBinding.workflow_id, WorkflowAgentNodeBinding.node_id
-        ).where(WorkflowAgentNodeBinding.tenant_id == tenant_id, or_(*predicates))
+        ).where(
+            WorkflowAgentNodeBinding.tenant_id == tenant_id,
+            WorkflowAgentNodeBinding.workflow_version != WORKFLOW_EXECUTION_BINDING_VERSION,
+            or_(*predicates),
+        )
     )
     bindings: list[WorkflowAgentReference] = [
         {"app_id": app_id, "workflow_id": workflow_id, "node_id": node_id} for app_id, workflow_id, node_id in rows

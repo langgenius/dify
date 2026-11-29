@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any, final, override
 
 from configs import dify_config
 from constants.trigger import TRIGGER_NODE_TYPES
-from core.db.session_factory import session_factory
 from core.app.apps.draft_variable_saver import DraftVariableSaverFactory
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.app.llm.model_access import build_dify_model_access, fetch_model_config

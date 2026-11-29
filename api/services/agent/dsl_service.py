@@ -34,7 +34,6 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentPackageMetadata, AgentSoulConfig, WorkflowNodeJobConfig
-from models.agent_soul_state import agent_soul_has_model
 from models.model import App, AppModelConfig, UploadFile
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
 from models.tools import ToolFile
@@ -52,11 +51,11 @@ from services.agent.dsl_entities import (
 from services.agent.knowledge_datasets import get_tenant_knowledge_dataset_rows
 from services.agent.package_resource_exporter import AgentPackageResourceExporter
 from services.agent.roster_service import AgentRosterService
-from services.agent.workflow_validator import WorkflowAgentNodeValidator
 from services.agent.session_policy import (
     apply_workflow_agent_session_policy_to_node_data,
     merge_workflow_agent_session_policy,
 )
+from services.agent.workflow_validator import WorkflowAgentNodeValidator
 from services.entities.dsl_entities import DslImportWarning
 from services.workflow.contracts import WorkflowBindingScope
 

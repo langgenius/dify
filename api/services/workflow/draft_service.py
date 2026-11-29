@@ -1,12 +1,10 @@
 """One draft-write use case for the editor and atomic DSL imports."""
 
 from collections.abc import Callable
-from contextlib import nullcontext
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, nullcontext
 from typing import Protocol
 
 from machinery.context import RequestContext
-from services.workflow.draft_creation_lock import lock_draft_creation
 from services.workflow.contracts import (
     DraftBindingTransaction,
     DraftImportResult,
@@ -17,6 +15,7 @@ from services.workflow.contracts import (
     WorkflowOwner,
     WorkflowSnapshot,
 )
+from services.workflow.draft_creation_lock import lock_draft_creation
 from services.workflow.snippet_policy import validate_snippet_graph_forbidden_nodes
 
 
@@ -78,12 +77,16 @@ class WorkflowDraftService[BindingStore]:
             validate_snippet_graph_forbidden_nodes(command.graph)
         prepared = self._lifecycle.prepare_sync(context, owner, command, environment)
         initializing = (
-            owner.kind == "app" and prepared.source is None and command.check_hash
-            and command.unique_hash is None and materialize is None
+            owner.kind == "app"
+            and prepared.source is None
+            and command.check_hash
+            and command.unique_hash is None
+            and materialize is None
         )
         with (
             lock_draft_creation(tenant_id=context.active_workspace_id, app_id=owner.id)
-            if initializing else nullcontext(),
+            if initializing
+            else nullcontext(),
             self._definitions.draft_sync(context, owner, command, prepared) as transaction,
         ):
             agents = self._agent_services(repository=transaction.bindings)

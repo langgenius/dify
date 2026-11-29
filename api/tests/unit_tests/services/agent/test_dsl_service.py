@@ -24,12 +24,10 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import (
-    AgentConfigFileRefConfig,
-    AgentConfigSkillRefConfig,
+    AgentPackageMetadata,
     AgentSoulConfig,
     WorkflowNodeJobConfig,
 )
-from models.agent_config_entities import AgentPackageMetadata
 from models.dataset import Dataset
 from models.enums import AppStatus
 from models.model import App, AppMode, IconType

@@ -12,7 +12,6 @@ from enums.agent import WorkflowAgentBindingType
 from models import Account
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
-    WORKFLOW_EXECUTION_BINDING_VERSION,
     Agent,
     AgentConfigDraft,
     AgentConfigDraftType,
@@ -31,10 +30,6 @@ from models.agent_config_entities import (
 )
 from models.agent_soul_state import agent_soul_has_model, backfill_cli_tool_ids
 from models.workflow import Workflow
-from repositories.agent.config_repository import AgentConfigRepository
-from repositories.agent.retirement_repository import WorkflowAgentRetirementRepository
-from repositories.agent.workflow_binding_repository import WorkflowAgentBindingRepository, workflow_binding_scope
-from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.agent.agent_app_composer_queries import composer_identity, composer_snapshot, read_composer_state
 from repositories.agent.agent_drafts import (
     agent_soul_matches_active_config,
@@ -46,6 +41,8 @@ from repositories.agent.agent_drafts import (
     save_agent_draft,
 )
 from repositories.agent.agent_roster_queries import find_agent_draft, project_agent_draft_summary
+from repositories.agent.config_repository import AgentConfigRepository
+from repositories.agent.retirement_repository import WorkflowAgentRetirementRepository
 from repositories.agent.workflow_binding_repository import WorkflowAgentBindingRepository, workflow_binding_scope
 from repositories.workflow_agent_composer_queries import read_workflow_agent_impact
 from services.agent.app_composer import composer_validation_findings
@@ -81,9 +78,7 @@ from services.entities.agent_entities import (
     WorkflowNodeJobConfig,
 )
 from services.skill_management_service import SkillManagementService
-from services.tools.provider_queries import ToolProviders
 from services.workflow.variable_service import WorkflowVariableService
-from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
 # WorkflowAgentNodeBinding.workflow_version tag for the draft workflow row.
 # Mirrors Workflow.version when it is "draft" (see models/workflow.py).
@@ -625,7 +620,14 @@ class AgentComposerService:
 
     @classmethod
     def prepare_workflow_candidates(
-        cls, *, variables: WorkflowVariableService, session: Session, tenant_id: str, app_id: str, node_id: str, user_id: str
+        cls,
+        *,
+        variables: WorkflowVariableService,
+        session: Session,
+        tenant_id: str,
+        app_id: str,
+        node_id: str,
+        user_id: str,
     ) -> ComposerCandidatesResponse:
         """Prepare all SQL-backed slash-menu candidates before workspace tool discovery."""
         from services.agent.composer_candidates import previous_node_output_candidates, soul_candidates

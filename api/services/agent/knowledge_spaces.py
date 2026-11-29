@@ -25,8 +25,8 @@ from models.knowledge_fs import (
 from models.workflow import Workflow
 from repositories.knowledge_fs_app_bindings import has_agent_app_bindings
 from services.agent.errors import InvalidComposerConfigError
-from services.knowledge_fs.knowledge_retrieval_v2.validation import collect_control_space_ids
 from services.agent.knowledge_datasets import list_missing_tenant_knowledge_dataset_ids
+from services.knowledge_fs.knowledge_retrieval_v2.validation import collect_control_space_ids
 from services.knowledge_fs.product_authorization import (
     DifyKnowledgeFSProductRBACPort,
     effective_product_permissions,

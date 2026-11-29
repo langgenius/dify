@@ -165,10 +165,18 @@ def test_missing_app_response_preserves_error_contract(app: Flask, monkeypatch: 
     assert response.status_code == 404
     assert response.json == {"code": "app_not_found", "message": "App not found.", "status": 404}
     with app.test_request_context():
-        document = api.__schema__
-        assert isinstance(document, dict)
-        paths = document["paths"]
-        assert isinstance(paths, dict)
-        operation = paths["/apps/{app_id}/agent/logs"]["get"]
-    schema = operation["responses"]["404"]["content"]["application/json"]["schema"]
-    assert {"$ref": "#/components/schemas/AppNotFoundError"} in schema.get("anyOf", [schema])
+        schema: object = api.__schema__
+    for key in (
+        "paths",
+        "/apps/{app_id}/agent/logs",
+        "get",
+        "responses",
+        "404",
+        "content",
+        "application/json",
+        "schema",
+    ):
+        schema = response_mapping(schema)[key]
+    alternatives = response_mapping(schema).get("anyOf", [schema])
+    assert isinstance(alternatives, list)
+    assert {"$ref": "#/components/schemas/AppNotFoundError"} in alternatives
