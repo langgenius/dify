@@ -364,9 +364,11 @@ def build_workflow_draft_service(
     from repositories.agent.retirement_repository import WorkflowAgentRetirementRepository
     from services.agent.retirement_service import WorkflowAgentRetirementService
     from services.agent.workflow_publish_service import WorkflowAgentPublishService
+    from services.workflow.draft_creation_lock import lock_draft_creation
     from services.workflow.draft_service import WorkflowDraftService
 
     return WorkflowDraftService(
+        creation_lock=lock_draft_creation,
         agent_services=WorkflowAgentPublishService,
         definitions=definitions,
         lifecycle=lifecycle,
