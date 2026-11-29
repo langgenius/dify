@@ -7,6 +7,7 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Generator, Mapping
 from typing import Any, cast
+from uuid import UUID
 
 from dify_trace_sdk.events import DatasetRetrieved
 from flask import Flask, current_app
@@ -1126,6 +1127,15 @@ class DatasetRetrieval:
         if created_by is None:
             logger.debug(
                 "Skipping dataset query log: empty created_by user_id (user_from=%s, app_id=%s)",
+                user_from,
+                app_id,
+            )
+            return
+        try:
+            created_by = str(UUID(created_by))
+        except ValueError:
+            logger.debug(
+                "Skipping dataset query log: non-UUID created_by user_id (user_from=%s, app_id=%s)",
                 user_from,
                 app_id,
             )

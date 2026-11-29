@@ -4252,6 +4252,22 @@ class TestDatasetRetrievalCases:
             assert added_query is not None
             assert added_query.created_by_role == CreatorUserRole.END_USER
 
+        def test_on_query_skips_non_uuid_external_caller_user_id(
+            self, retrieval: DatasetRetrieval, sqlite_engine: Engine, sqlite_session: Session
+        ) -> None:
+            dataset_id = str(uuid4())
+            with patch("core.rag.retrieval.dataset_retrieval.db", SimpleNamespace(engine=sqlite_engine)):
+                retrieval._on_query(
+                    query="OrbitQuantumToken",
+                    attachment_ids=None,
+                    dataset_ids=[dataset_id],
+                    app_id=str(uuid4()),
+                    user_from="end-user",
+                    user_id="kb-service-api-user",
+                )
+
+            assert sqlite_session.scalar(select(DatasetQuery).where(DatasetQuery.dataset_id == dataset_id)) is None
+
         def test_handle_invoke_result(self, retrieval: DatasetRetrieval) -> None:
             usage = LLMUsage.empty_usage()
             chunk_1 = SimpleNamespace(
