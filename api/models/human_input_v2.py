@@ -1393,6 +1393,32 @@ class HumanInputAuditEvent(DefaultFieldsDCMixin, TypeBase):
     )
 
 
+class HumanInputEnterpriseRunTermination(TypeBase):
+    """Durable termination tombstone preventing late Enterprise form creation after :expire."""
+
+    __tablename__ = "hitlv2_enterprise_run_terminations"
+    __table_args__ = (
+        sa.PrimaryKeyConstraint(
+            "tenant_id",
+            "app_id",
+            "workflow_run_id",
+            name="hitlv2_enterprise_run_terminations_pkey",
+        ),
+    )
+
+    tenant_id: Mapped[str] = mapped_column(StringUUID, primary_key=True, nullable=False)
+    app_id: Mapped[str] = mapped_column(StringUUID, primary_key=True, nullable=False)
+    workflow_run_id: Mapped[str] = mapped_column(StringUUID, primary_key=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime,
+        nullable=False,
+        insert_default=naive_utc_now,
+        default_factory=naive_utc_now,
+        init=False,
+        server_default=sa.func.current_timestamp(),
+    )
+
+
 __all__ = [
     "ContactSubjectType",
     "HumanInputContactIdentity",

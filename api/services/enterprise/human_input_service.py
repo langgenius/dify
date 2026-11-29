@@ -34,6 +34,7 @@ from services.human_input_v2.form_service import (
     EndUserInitiator,
     FormExecutionContext,
     HumanInputFormService,
+    HumanInputRunTerminatedError,
     recover_initiator_prepared_form,
 )
 from services.human_input_v2.node_data_migration import MigrationNode, NodeDataMigrationFailure
@@ -111,8 +112,13 @@ class AppDeployHumanInputService:
             owner_ref["file_owner_subject"] = payload.file_owner_subject
         if payload.initiator is not None:
             owner_ref.update(initiator_type=payload.initiator.type, initiator_id=payload.initiator.id)
-        with session_factory.create_session() as session:
-            existing = SQLAlchemyFormRepository(session, tenant_id, app_id).get_form(run_id, payload.node_execution_id)
+        with session_factory.create_session() as session, session.begin():
+            repository = SQLAlchemyFormRepository(session, tenant_id, app_id)
+            if not repository.lock_app_row():
+                raise LookupError("App not found")
+            if repository.is_enterprise_run_terminated(run_id):
+                raise HumanInputRunTerminatedError(f"Workflow run '{run_id}' has already terminated.")
+            existing = repository.get_form(run_id, payload.node_execution_id)
         if existing is not None:
             if (
                 existing.run_gateway != "enterprise"
@@ -181,6 +187,18 @@ class AppDeployHumanInputService:
         ):
             raise ValueError("Human Input execution ownership does not match")
         return project_prepared(prepared)
+
+    def expire(self, app_id: str, run_id: str) -> None:
+        """Persist a run termination tombstone and expire all waiting Enterprise forms atomically."""
+        with session_factory.create_session() as session, session.begin():
+            tenant_id = SQLAlchemyFormRepository.lock_app_tenant_id(session, app_id=app_id)
+            if tenant_id is None:
+                raise LookupError("App not found")
+            repository = SQLAlchemyFormRepository(session, tenant_id, app_id)
+            repository.record_enterprise_run_termination(run_id)
+            for form in repository.get_run_forms(run_id):
+                if form.run_gateway == "enterprise":
+                    repository.expire_stopped_enterprise_form(form.id)
 
 
 def resolve_service_api_end_user_id(*, tenant_id: TenantId, app_id: str, user: str) -> str:

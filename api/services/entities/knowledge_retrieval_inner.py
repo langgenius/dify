@@ -4,11 +4,12 @@ These models define the stable HTTP contract for trusted internal callers and
 the response shape returned by the workflow knowledge retrieval stack.
 
 Key cross-field invariants live here because callers cannot infer them from
-scalar field types alone: ``dataset_ids`` must be non-empty, either ``query``
-or ``attachment_ids`` is required, ``single`` retrieval requires both ``query``
-and ``retrieval.model``, ``automatic`` metadata filtering requires
-``model_config``, and ``manual`` metadata filtering requires conditions. The
-response reuses workflow ``Source`` items plus serialized ``llm_usage``.
+scalar field types alone: ``dataset_ids`` must be non-empty, ``query`` is
+required for v1 text retrieval, non-empty ``attachment_ids`` is rejected,
+``single`` retrieval requires ``retrieval.model``, ``automatic`` metadata
+filtering requires ``model_config``, and ``manual`` metadata filtering requires
+conditions. The response reuses workflow ``Source`` items plus serialized
+``llm_usage``.
 """
 
 from __future__ import annotations
@@ -128,9 +129,9 @@ class InnerKnowledgeRetrieveMetadataFilteringConfig(BaseModel):
 class InnerKnowledgeRetrieveRequest(BaseModel):
     """Top-level request payload for the inner knowledge retrieval endpoint.
 
-    Request validation enforces the endpoint's behavioral contract: callers
-    must provide at least one dataset ID, at least one of ``query`` or
-    ``attachment_ids``, and a text query for ``single`` retrieval mode.
+    Request validation enforces the v1 text retrieval contract: callers must
+    provide at least one dataset ID and a non-empty text ``query``. Non-empty
+    ``attachment_ids`` is explicitly rejected in v1.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -144,7 +145,7 @@ class InnerKnowledgeRetrieveRequest(BaseModel):
     )
     attachment_ids: list[str] = Field(default_factory=list)
 
-    @field_validator("dataset_ids", "attachment_ids")
+    @field_validator("dataset_ids")
     @classmethod
     def validate_non_empty_items(cls, value: list[str]) -> list[str]:
         if any(not item.strip() for item in value):
@@ -163,10 +164,10 @@ class InnerKnowledgeRetrieveRequest(BaseModel):
     def validate_request(self) -> InnerKnowledgeRetrieveRequest:
         if not self.dataset_ids:
             raise ValueError("dataset_ids must contain at least one item")
-        if not self.query and not self.attachment_ids:
-            raise ValueError("query or attachment_ids is required")
-        if self.retrieval.mode == "single" and not self.query:
-            raise ValueError("query is required for single mode")
+        if self.attachment_ids:
+            raise ValueError("attachment_ids is not supported in v1 text retrieval")
+        if not self.query:
+            raise ValueError("query is required")
         return self
 
 

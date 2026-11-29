@@ -133,3 +133,45 @@ def test_waiting_form_cannot_contain_submission_delivery(
         )
     with sqlite_session_factory() as session, pytest.raises(ValidationError):
         SQLAlchemyFormRepository(session, form.tenant_id, form.app_id).get_form_by_id(form.id)
+
+
+def test_app_row_lock_and_enterprise_run_termination_tombstone(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    from models.model import AppMode
+    from tests.helpers.unit.model_factories import make_app, make_tenant
+
+    tenant = make_tenant(tenant_id=str(uuid4()))
+    other_tenant = make_tenant(tenant_id=str(uuid4()))
+    app = make_app(app_id=str(uuid4()), tenant_id=tenant.id, mode=AppMode.WORKFLOW)
+    other_app = make_app(app_id=str(uuid4()), tenant_id=tenant.id, mode=AppMode.WORKFLOW)
+    with sqlite_session_factory.begin() as session:
+        session.add_all([tenant, other_tenant, app, other_app])
+
+    run_id = str(uuid4())
+    other_run_id = str(uuid4())
+
+    with sqlite_session_factory.begin() as session:
+        assert SQLAlchemyFormRepository.lock_app_tenant_id(session, app_id=app.id) == TenantId(tenant.id)
+        assert (
+            SQLAlchemyFormRepository.lock_app_tenant_id(session, app_id=app.id, tenant_id=TenantId(other_tenant.id))
+            is None
+        )
+        assert SQLAlchemyFormRepository.lock_app_tenant_id(session, app_id=str(uuid4())) is None
+
+        repo = SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id)
+        assert repo.lock_app_row() is True
+        assert repo.is_enterprise_run_terminated(run_id) is False
+        repo.record_enterprise_run_termination(run_id)
+        repo.record_enterprise_run_termination(run_id)
+        assert repo.is_enterprise_run_terminated(run_id) is True
+        assert repo.is_enterprise_run_terminated(other_run_id) is False
+
+    with sqlite_session_factory() as session:
+        assert SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id).is_enterprise_run_terminated(run_id)
+        assert not SQLAlchemyFormRepository(session, TenantId(other_tenant.id), app.id).is_enterprise_run_terminated(
+            run_id
+        )
+        assert not SQLAlchemyFormRepository(session, TenantId(tenant.id), other_app.id).is_enterprise_run_terminated(
+            run_id
+        )

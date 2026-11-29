@@ -182,6 +182,36 @@ class TestInnerKnowledgeRetrieveApi:
         assert response.status_code == 400
         assert response.get_json()["code"] == "invalid_request"
 
+    def test_post_returns_400_for_non_empty_attachment_ids(self, inner_api_app: Flask) -> None:
+        payload = _payload()
+        payload["attachment_ids"] = ["attachment-1"]
+
+        with _plugin_inner_auth():
+            response = inner_api_app.test_client().post(
+                "/inner/api/knowledge/retrieve",
+                json=payload,
+                headers=_headers(),
+            )
+
+        assert response.status_code == 400
+        assert response.get_json()["code"] == "invalid_request"
+        assert "attachment_ids" in response.get_json()["message"]
+
+    def test_post_returns_400_for_missing_or_blank_query(self, inner_api_app: Flask) -> None:
+        for query in (None, "   "):
+            payload = _payload()
+            payload["query"] = query
+
+            with _plugin_inner_auth():
+                response = inner_api_app.test_client().post(
+                    "/inner/api/knowledge/retrieve",
+                    json=payload,
+                    headers=_headers(),
+                )
+
+            assert response.status_code == 400
+            assert response.get_json()["code"] == "invalid_request"
+
     @patch("controllers.inner_api.knowledge.retrieval.InnerKnowledgeRetrievalService.retrieve")
     def test_post_returns_502_for_external_knowledge_failure(
         self, mock_retrieve: MagicMock, inner_api_app: Flask

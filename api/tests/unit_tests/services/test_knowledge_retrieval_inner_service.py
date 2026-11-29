@@ -89,7 +89,7 @@ def _build_request(**overrides: object) -> InnerKnowledgeRetrieveRequest:
                 ],
             },
         },
-        "attachment_ids": ["attachment-1"],
+        "attachment_ids": [],
     }
     payload.update(overrides)
     return InnerKnowledgeRetrieveRequest.model_validate(payload)
@@ -168,7 +168,7 @@ class TestInnerKnowledgeRetrievalService:
         assert metadata_conditions["logical_operator"] == "and"
         assert metadata_conditions["conditions"] is not None
         assert metadata_conditions["conditions"][0]["name"] == "category"
-        assert rag_request.attachment_ids == ["attachment-1"]
+        assert rag_request.attachment_ids is None
         assert response.results[0].title == "FAQ.md"
         assert response.usage.currency == "USD"
         assert rag.knowledge_retrieval.call_args.kwargs["session"] is sqlite_session
