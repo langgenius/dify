@@ -172,7 +172,7 @@ def test_node_binding_resolution_uses_injected_database_through_nested_factories
             )
             monkeypatch.setattr(WorkflowEntry, "_run_node_with_layers", Mock())
             node, _ = WorkflowEntry.single_step_run(
-                workflow=workflow_snapshot(workflow),
+                workflow=workflow,
                 node_id=ids["node_id"],
                 user_id="account",
                 user_inputs={},
@@ -184,7 +184,7 @@ def test_node_binding_resolution_uses_injected_database_through_nested_factories
             assert node._binding_resolver.resolve(**ids).snapshot.id == snapshot.id
             with pytest.raises(ValueError, match="injected binding resolver"):
                 WorkflowEntry.single_step_run(
-                    workflow=workflow_snapshot(workflow),
+                    workflow=workflow,
                     node_id=ids["node_id"],
                     user_id="account",
                     user_inputs={},
