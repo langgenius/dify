@@ -298,7 +298,7 @@ def build_console_workflow_service(
         presence=WorkflowCollaborationRepository(redis=redis),
         access=WorkflowAccessGateway(
             avatars=build_account_avatar_service(SQLAlchemyAccountRepository(database_client)),
-            apps=EnterpriseConsoleAppAccess(members=rbac_members)
+            apps=EnterpriseConsoleAppAccess(members=rbac_members),
         ),
     )
 

@@ -6,9 +6,9 @@ import pytest
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
 from core.plugin.entities.plugin_daemon import PluginTriggerProviderEntity
 from core.plugin.impl.trigger import PluginTriggerClient
-from models.provider_ids import TriggerProviderID
 from core.tools.entities.tool_entities import ToolProviderType
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey
+from models.provider_ids import TriggerProviderID
 from models.utils.trigger_endpoint import generate_trigger_plugin_icon_url
 from models.workflow import WorkflowNodeExecutionModel
 from services.tools.tool_manager import ToolManager
@@ -77,7 +77,9 @@ def test_trigger_extras_resolve_plugin_icon(monkeypatch: pytest.MonkeyPatch) -> 
         metadata={WorkflowNodeExecutionMetadataKey.TRIGGER_INFO: {"provider_id": "acme/calendar/calendar"}},
     )
 
-    def fetch(_client: PluginTriggerClient, tenant_id: str, provider_id: TriggerProviderID) -> PluginTriggerProviderEntity:
+    def fetch(
+        _client: PluginTriggerClient, tenant_id: str, provider_id: TriggerProviderID
+    ) -> PluginTriggerProviderEntity:
         assert tenant_id == "tenant-1"
         assert str(provider_id) == "acme/calendar/calendar"
         return PluginTriggerProviderEntity.model_validate(
@@ -87,8 +89,11 @@ def test_trigger_extras_resolve_plugin_icon(monkeypatch: pytest.MonkeyPatch) -> 
                 "plugin_id": "acme/calendar",
                 "declaration": {
                     "identity": {
-                        "author": "acme", "name": "calendar", "label": {"en_US": "Calendar"},
-                        "description": {"en_US": "Calendar events"}, "icon": "icon.svg",
+                        "author": "acme",
+                        "name": "calendar",
+                        "label": {"en_US": "Calendar"},
+                        "description": {"en_US": "Calendar events"},
+                        "icon": "icon.svg",
                     },
                     "events": [],
                 },
