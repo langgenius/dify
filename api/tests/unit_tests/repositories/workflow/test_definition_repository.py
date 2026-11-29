@@ -234,17 +234,24 @@ def test_editor_first_draft_checks_hash_and_does_not_write_after_lease_timeout(
         environment_deletions=[],
         conversation_variables=[],
     )
-    lease = Mock()
-    acquire = Mock(return_value=lease)
-    monkeypatch.setattr(redis_client, "lock", acquire)
+    from redis.lock import Lock
+
+    lease = create_autospec(Lock, instance=True, spec_set=True)
+    requests: list[tuple[str, int, int]] = []
+
+    def request_lock(name: str, *, timeout: int, blocking_timeout: int) -> Lock:
+        requests.append((name, timeout, blocking_timeout))
+        return lease
+
+    monkeypatch.setattr(redis_client, "lock", request_lock)
     with pytest.raises(WorkflowHashNotEqualError):
         service.sync(CONTEXT, WorkflowOwner("app-1"), command)
-    acquire.assert_not_called()
+    assert not requests
 
     lease.acquire.return_value = False
     with pytest.raises(WorkflowDraftInitializationBusyError):
         service.sync(CONTEXT, WorkflowOwner("app-1"), replace(command, unique_hash=None))
-    acquire.assert_called_once_with("workflow:draft-create:tenant-1:app-1", timeout=60, blocking_timeout=60)
+    assert requests == [("workflow:draft-create:tenant-1:app-1", 60, 60)]
     lease.release.assert_not_called()
     with seeded() as session:
         assert session.scalar(select(Workflow).where(Workflow.app_id == "app-1", Workflow.version == "draft")) is None
