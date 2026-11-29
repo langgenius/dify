@@ -7,10 +7,11 @@ from pytest_mock import MockerFixture
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipeline
 from models.enums import DataSourceType, DocumentCreatedFrom
 from models.model import UploadFile
-from services.entities.knowledge_entities.rag_pipeline_entities import KnowledgeConfiguration
+from services.entities.knowledge_entities.rag_pipeline_entities import KnowledgeConfiguration, RetrievalSetting
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.rag_pipeline.rag_pipeline_transform_service import RagPipelineTransformService
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -30,8 +31,7 @@ def _dataset(
     chunk_structure: str | None = None,
     pipeline_id: str | None = None,
     runtime_mode: str | None = None,
-    retrieval_model: dict[str, object] | None = None,
-    summary_index_setting: dict[str, object] | None = None,
+    retrieval_model: RetrievalSetting | None = None,
     embedding_model: str | None = None,
     embedding_model_provider: str | None = None,
 ) -> Dataset:
@@ -47,8 +47,8 @@ def _dataset(
         chunk_structure=chunk_structure,
         pipeline_id=pipeline_id,
         runtime_mode=runtime_mode,
-        retrieval_model=retrieval_model,
-        summary_index_setting=summary_index_setting,
+        retrieval_model=retrieval_model.model_dump(mode="json", exclude_unset=True) if retrieval_model else None,
+        summary_index_setting=None,
         embedding_model=embedding_model,
         embedding_model_provider=embedding_model_provider,
     )
@@ -302,7 +302,6 @@ def test_deal_knowledge_index_high_quality_sets_embedding(mocker: MockerFixture)
         embedding_model="text-embedding-ada-002",
         embedding_model_provider="openai",
         retrieval_model=None,
-        summary_index_setting=None,
     )
     node = {
         "data": {
@@ -416,10 +415,9 @@ def test_transform_dataset_full_flow(mocker: MockerFixture, sqlite_session: Sess
         data_source_type="upload_file",
         indexing_technique="high_quality",
         chunk_structure="text_model",
-        retrieval_model={"search_method": "semantic_search", "top_k": 3},
+        retrieval_model=RetrievalSetting(search_method=RetrievalMethod.SEMANTIC_SEARCH, top_k=3),
         embedding_model="m1",
         embedding_model_provider="p1",
-        summary_index_setting=None,
     )
 
     sqlite_session.add(dataset)
