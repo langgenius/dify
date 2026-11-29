@@ -341,6 +341,18 @@ def test_stream_completion_signal_ends_stream_when_public_terminal_events_are_di
     assert subscription.closed is True
 
 
+def test_stream_topic_events_yields_non_dict_json_payloads_unchanged() -> None:
+    topic = FakeTopic()
+    topic.publish(json.dumps("chunk").encode())
+    topic.publish(STREAM_COMPLETE_SIGNAL)
+    subscription = topic.subscribe()
+
+    events = list(stream_topic_events(subscription=subscription, idle_timeout=1.0))
+
+    assert events == [StreamEvent.PING.value, "chunk"]
+    assert subscription.closed is True
+
+
 def test_annotation_shaped_response_stream_completes_without_workflow_events(monkeypatch: pytest.MonkeyPatch) -> None:
     topic = FakeTopic()
 
