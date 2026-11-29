@@ -2,7 +2,7 @@ import logging
 import time
 from http import HTTPStatus
 
-from flask import Response, jsonify, request
+from flask import jsonify, request
 
 from controllers.common.access_response import webhook_not_found_response
 from controllers.common.errors import reraise_http_error
