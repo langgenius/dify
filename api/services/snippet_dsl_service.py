@@ -33,7 +33,13 @@ from services.entities.dsl_entities import (
 )
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.snippet_service import SnippetService
-from services.workflow.contracts import DraftImportResult, DraftSyncCommand, WorkflowOwner, WorkflowSnapshot
+from services.workflow.contracts import (
+    DraftImportResult,
+    DraftSyncCommand,
+    WorkflowOwner,
+    WorkflowOwnerKind,
+    WorkflowSnapshot,
+)
 from services.workflow.draft_service import WorkflowDraftService
 from services.workflow.snippet_policy import SNIPPET_FORBIDDEN_NODE_TYPES
 
@@ -472,7 +478,7 @@ class SnippetDslService:
 
             self._drafts.sync(
                 RequestContext(str(uuid.uuid4()), None, account.id, snippet.tenant_id),
-                WorkflowOwner(snippet.id, "snippet"),
+                WorkflowOwner(snippet.id, WorkflowOwnerKind.SNIPPET),
                 DraftSyncCommand(
                     graph=graph_for_sync,
                     features={},

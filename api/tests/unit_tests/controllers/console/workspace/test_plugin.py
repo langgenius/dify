@@ -67,6 +67,7 @@ from core.plugin.plugin_service import PluginService
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
+from extensions.ext_application_services import ApplicationServices
 from models.account import (
     Account,
     TenantAccountRole,
@@ -481,7 +482,9 @@ class TestPluginCategoryListApi:
             language="zh_Hans",
         )
 
-    def test_builtin_tool_providers_use_the_category_list_filters(self, *, workflow_application):
+    def test_builtin_tool_providers_use_the_category_list_filters(
+        self, *, workflow_application: ApplicationServices
+    ) -> None:
         search_provider = ToolProviderApiEntity(
             id="search-provider",
             author="dify",

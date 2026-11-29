@@ -90,7 +90,7 @@ def _build_forwarding_tool(*, mode: IdentityMode = IdentityMode.IDP_TOKEN) -> MC
 
 class TestMcpToolCases:
     @staticmethod
-    def test_mcp_tool_provider_type_and_fork_runtime():
+    def test_mcp_tool_provider_type_and_fork_runtime() -> None:
         tool = _build_mcp_tool()
         assert tool.tool_provider_type() == ToolProviderType.MCP
 
@@ -100,7 +100,7 @@ class TestMcpToolCases:
         assert forked.server_identifier == "mcp_server"
 
     @staticmethod
-    def test_mcp_tool_text_and_json_processing_helpers():
+    def test_mcp_tool_text_and_json_processing_helpers() -> None:
         tool = _build_mcp_tool()
 
         json_messages = list(tool._process_text_content(TextContent(type="text", text='{"a": 1}')))
@@ -108,6 +108,7 @@ class TestMcpToolCases:
 
         plain_messages = list(tool._process_text_content(TextContent(type="text", text="not-json")))
         assert plain_messages[0].type == ToolInvokeMessage.MessageType.TEXT
+        assert isinstance(plain_messages[0].message, ToolInvokeMessage.TextMessage)
         assert plain_messages[0].message.text == "not-json"
 
         list_messages = list(tool._process_json_content([{"k": 1}, {"k": 2}]))
@@ -121,10 +122,11 @@ class TestMcpToolCases:
         assert mixed_list_messages[0].type == ToolInvokeMessage.MessageType.TEXT
 
         primitive_messages = list(tool._process_json_content(123))
+        assert isinstance(primitive_messages[0].message, ToolInvokeMessage.TextMessage)
         assert primitive_messages[0].message.text == "123"
 
     @staticmethod
-    def test_mcp_tool_usage_extraction_helpers():
+    def test_mcp_tool_usage_extraction_helpers() -> None:
         usage = MCPTool._extract_usage_dict({"usage": {"total_tokens": 9}})
         assert usage == {"total_tokens": 9}
 
@@ -147,7 +149,7 @@ class TestMcpToolCases:
         assert derived.total_tokens == 0
 
     @staticmethod
-    def test_mcp_tool_invoke_handles_content_types_and_structured_output(unbound_session: Session):
+    def test_mcp_tool_invoke_handles_content_types_and_structured_output(unbound_session: Session) -> None:
         tool = _build_mcp_tool()
         img_data = base64.b64encode(b"img").decode()
         blob_data = base64.b64encode(b"blob").decode()
@@ -183,10 +185,12 @@ class TestMcpToolCases:
         assert tool.latest_usage.total_tokens == 5
 
     @staticmethod
-    def test_mcp_tool_invoke_raises_for_unsupported_embedded_resource(unbound_session: Session):
+    def test_mcp_tool_invoke_raises_for_unsupported_embedded_resource(unbound_session: Session) -> None:
         tool = _build_mcp_tool()
         # Use model_construct to bypass pydantic validation and force unsupported resource path.
-        bad_resource = EmbeddedResource.model_construct(type="resource", resource=object())
+        bad_resource = EmbeddedResource(
+            type="resource", resource=TextResourceContents(uri="file:///note", text="")
+        ).model_copy(update={"resource": object()})
         result = CallToolResult(content=[bad_resource], _meta=None)
 
         with patch.object(MCPTool, "invoke_remote_mcp_tool", return_value=result):
@@ -194,7 +198,7 @@ class TestMcpToolCases:
                 list(tool.invoke(session=unbound_session, user_id="user-1", tool_parameters={}))
 
     @staticmethod
-    def test_mcp_tool_handle_none_parameter_filters_empty_values():
+    def test_mcp_tool_handle_none_parameter_filters_empty_values() -> None:
         tool = _build_mcp_tool()
         cleaned = tool._handle_none_parameter({"a": 1, "b": None, "c": "", "d": "  ", "e": "ok"})
         assert cleaned == {"a": 1, "e": "ok"}
@@ -214,10 +218,14 @@ class TestMcpToolCases:
     )
     @pytest.mark.parametrize("domain", [["light", "cover"], "light"])
     def test_mcp_tool_invoke_preserves_values_of_mixed_type_union_parameters(
-        sqlite_session: Session, domain_schema, domain
-    ):
+        sqlite_session: Session, domain_schema: dict[str, object], domain: str | list[str]
+    ) -> None:
         tool = _build_mcp_tool()
-        schema = {"type": "object", "properties": {"domain": domain_schema, "name": _STRING}, "required": []}
+        schema: dict[str, object] = {
+            "type": "object",
+            "properties": {"domain": domain_schema, "name": _STRING},
+            "required": [],
+        }
         tool.entity.parameters = ToolTransformService.convert_mcp_schema_to_parameter(schema)
         result = CallToolResult(content=[TextContent(type="text", text="ok")])
 
@@ -230,7 +238,7 @@ class TestMcpToolCases:
         assert sent["name"] == "1"
 
     @staticmethod
-    def test_inject_forwarded_identity_stamps_custom_header():
+    def test_inject_forwarded_identity_stamps_custom_header() -> None:
         """The minted SSO token must be placed in X-Dify-SSO-Token; the
         workspace-scoped Authorization header and any other custom headers must
         pass through untouched so provider credentials keep working."""
@@ -252,7 +260,7 @@ class TestMcpToolCases:
         assert headers["X-Other"] == "keep"
 
     @staticmethod
-    def test_inject_forwarded_identity_translates_token_error_to_invoke_error():
+    def test_inject_forwarded_identity_translates_token_error_to_invoke_error() -> None:
         """EnterpriseService failures must surface as ToolInvokeError so the
         workflow halts loudly instead of proceeding without identity."""
         from core.tools.mcp_tool.tool import FORWARDED_IDENTITY_HEADER
@@ -275,7 +283,7 @@ class TestMcpToolCases:
         assert "Authorization" not in headers
 
     @staticmethod
-    def test_inject_forwarded_identity_sends_end_user_type_for_webapp():
+    def test_inject_forwarded_identity_sends_end_user_type_for_webapp() -> None:
         """A WEB_APP run forwards user_type=end_user so enterprise routes to the
         published-webapp token store."""
         tool = _build_forwarding_tool()
@@ -293,7 +301,7 @@ class TestMcpToolCases:
         assert issue.call_args.kwargs["user_type"] == "end_user"
 
     @staticmethod
-    def test_inject_forwarded_identity_sends_account_type_for_debugger():
+    def test_inject_forwarded_identity_sends_account_type_for_debugger() -> None:
         """A DEBUGGER/console run forwards user_type=account (the existing behaviour)."""
         tool = _build_forwarding_tool()  # built with InvokeFrom.DEBUGGER
         headers: dict[str, str] = {}
@@ -309,7 +317,7 @@ class TestMcpToolCases:
         assert issue.call_args.kwargs["user_type"] == "account"
 
     @staticmethod
-    def test_invoke_remote_mcp_tool_fails_closed_when_user_id_missing(config_overrides):
+    def test_invoke_remote_mcp_tool_fails_closed_when_user_id_missing(config_overrides: Callable[..., None]) -> None:
         """When forwarding is enabled AND the deployment is enterprise, missing
         user_id must raise — never silently invoke as the static identity."""
         tool = _build_forwarding_tool()
@@ -319,7 +327,7 @@ class TestMcpToolCases:
             tool.invoke_remote_mcp_tool({}, user_id=None, app_id=None)
 
     @staticmethod
-    def test_invoke_skips_forwarding_outside_enterprise_edition(config_overrides):
+    def test_invoke_skips_forwarding_outside_enterprise_edition(config_overrides: Callable[..., None]) -> None:
         """Non-enterprise deployments treat the DB selector as a no-op: a stale
         `identity_mode="idp_token"` row must NOT raise (fail-closed) AND must
         NOT call the enterprise inner API. The runtime falls through to the

@@ -52,7 +52,7 @@ from core.db.session_factory import session_factory
 from extensions.ext_database import db
 from extensions.tracing import application_tracing_hooks, create_trace_scope
 from factories import file_factory
-from models import Account, App, AppModelConfig, Conversation, EndUser, Message, MessageAnnotation
+from models import Account, App, AppModelConfig, Conversation, EndUser, Message
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
     Agent,
@@ -66,6 +66,7 @@ from models.agent import (
     AgentWorkspaceOwnerType,
 )
 from models.agent_config_entities import AgentSoulConfig
+from models.annotation_reply import AnnotationReply
 from models.model import load_annotation_reply_config
 from repositories.tools.provider_repository import ToolProviderRepository
 from repositories.tools.workflow_repository import WorkflowToolRepository
@@ -375,7 +376,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
         app_model: App,
         message: Message,
         queue_manager: AppQueueManager,
-    ) -> tuple[bool, str, MessageAnnotation | None]:
+    ) -> tuple[bool, str, AnnotationReply | None]:
         """Apply input moderation + annotation reply before the backend call.
 
         Returns ``(handled, query, annotation_reply)``. Annotation output is
@@ -420,7 +421,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                 session=session,
             )
             if annotation_reply:
-                return True, query, annotation_reply
+                return True, query, AnnotationReply(id=annotation_reply.id, content=annotation_reply.content)
 
         return False, query, None
 

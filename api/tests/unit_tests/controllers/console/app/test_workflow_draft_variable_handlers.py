@@ -1,4 +1,4 @@
-"""Direct-call tests for the app draft-variable handlers through the application services."""
+"""Draft-variable handlers return decoded values and write through the configured SQLite services."""
 
 import json
 from inspect import unwrap

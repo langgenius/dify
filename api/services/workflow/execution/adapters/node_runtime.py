@@ -87,7 +87,7 @@ from models.human_input_entities import (
 )
 from services.files.signature import sign_upload_file_url
 from services.knowledge.entities.segments import SegmentAttachmentRecord
-from services.tools.tool_manager import ToolManager
+from services.tools.tool_manager import ToolManager, ToolParameterContext
 from services.tools.tools_transform_service import ToolTransformService
 from services.workflow.execution.ports import WorkflowRuntime
 
@@ -807,7 +807,7 @@ class DifyToolNodeRuntime(ToolNodeRuntimeProtocol):
             tool_runtime.get_merged_runtime_parameters(),
             variable_pool,
             workflow_tool.tool_configurations,
-            typ="workflow",
+            typ=ToolParameterContext.WORKFLOW,
         )
         encryption_manager = ToolParameterConfigurationManager(
             tenant_id=self._run_context.tenant_id,

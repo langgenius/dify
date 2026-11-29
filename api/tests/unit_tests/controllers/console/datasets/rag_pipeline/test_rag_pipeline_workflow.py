@@ -82,7 +82,7 @@ from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.errors.workflow_service import WorkflowInUseError
 from services.rag_pipeline.rag_pipeline import RagPipelineService
 from services.rag_pipeline.rag_pipeline_manage_service import RagPipelineManageService
-from services.workflow.contracts import WorkflowOwner, WorkflowSnapshot
+from services.workflow.contracts import WorkflowOwner, WorkflowOwnerKind, WorkflowSnapshot
 from services.workflow.draft_service import WorkflowDraftService
 from services.workflow.execution.adapters.pipeline.pipeline_generator import PipelineGenerator
 from tests.helpers.unit.config_override import config_overrides_context
@@ -1529,7 +1529,7 @@ class TestRagPipelineWorkflowApisCases:
                         method(api, context, "pipeline", "version")
                 else:
                     assert method(api, context, "pipeline", "version") == (None, 204)
-            delete.assert_called_once_with(context, WorkflowOwner("pipeline", "pipeline"), "version")
+            delete.assert_called_once_with(context, WorkflowOwner("pipeline", WorkflowOwnerKind.PIPELINE), "version")
 
     class TestRagPipelineWorkflowLastRunApi:
         def test_last_run_success(self, app: Flask) -> None:

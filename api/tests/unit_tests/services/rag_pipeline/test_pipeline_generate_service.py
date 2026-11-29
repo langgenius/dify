@@ -2,10 +2,11 @@ from unittest.mock import MagicMock
 
 import pytest
 from pytest_mock import MockerFixture
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.rag.index_processor.constant.index_type import IndexStructureType
+from extensions.ext_application_services import ApplicationServices
 from models.dataset import Dataset, Document, Pipeline
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
 from models.model import Account, EndUser
@@ -75,7 +76,7 @@ def _make_document(
 
 
 def test_generate_delegates_original_document_and_returns_event_stream(
-    mocker: MockerFixture, sqlite_session: Session, pipeline_generator
+    mocker: MockerFixture, sqlite_session: Session, pipeline_generator: MagicMock
 ) -> None:
     dataset = _make_dataset()
     pipeline = _make_pipeline()
@@ -204,7 +205,7 @@ def test_update_document_status_rejects_document_outside_owner(
 # --- generate_single_iteration ---
 
 
-def test_generate_single_iteration_delegates(mocker: MockerFixture, pipeline_generator) -> None:
+def test_generate_single_iteration_delegates(mocker: MockerFixture, pipeline_generator: MagicMock) -> None:
     pipeline_generator.load_workflow.return_value = _make_workflow()
     generator_instance = pipeline_generator
     generator_instance.single_iteration_generate.return_value = "raw-iter"
@@ -226,7 +227,7 @@ def test_generate_single_iteration_delegates(mocker: MockerFixture, pipeline_gen
 # --- generate_single_loop ---
 
 
-def test_generate_single_loop_delegates(mocker: MockerFixture, pipeline_generator) -> None:
+def test_generate_single_loop_delegates(mocker: MockerFixture, pipeline_generator: MagicMock) -> None:
     pipeline_generator.load_workflow.return_value = _make_workflow()
 
     generator_instance = pipeline_generator
@@ -248,8 +249,8 @@ def test_generate_single_loop_delegates(mocker: MockerFixture, pipeline_generato
 
 @pytest.mark.parametrize("draft", [True, False])
 def test_pipeline_execution_definition_is_owned_snapshot_before_generation(
-    sqlite_session_factory,
-    workflow_application,
+    sqlite_session_factory: sessionmaker[Session],
+    workflow_application: ApplicationServices,
     draft: bool,
 ) -> None:
 

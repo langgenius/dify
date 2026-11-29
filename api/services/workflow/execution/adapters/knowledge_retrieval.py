@@ -5,7 +5,7 @@ The workflow adapter receives its retrieval use case from the node factory.
 
 import logging
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Literal, override
+from typing import TYPE_CHECKING, Any, override
 
 from core.app.app_config.entities import DatasetRetrieveConfigEntity
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
@@ -188,9 +188,7 @@ class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
         attachments = variables.get("attachments")
         retrieval_resource_list = []
 
-        metadata_filtering_mode: Literal["disabled", "automatic", "manual"] = "disabled"
-        if node_data.metadata_filtering_mode is not None:
-            metadata_filtering_mode = node_data.metadata_filtering_mode
+        metadata_filtering_mode = node_data.metadata_filtering_mode or "disabled"
 
         resolved_metadata_conditions = (
             self._resolve_metadata_filtering_conditions(node_data.metadata_filtering_conditions)
