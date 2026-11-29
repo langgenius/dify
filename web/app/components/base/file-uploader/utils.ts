@@ -1,34 +1,12 @@
-import type { TFunction } from 'i18next'
-import type { FileEntity } from './types'
+import type { FileEntity, FilePreviewKind } from './types'
 import type { FileResponse } from '@/types/workflow'
 import mime from 'mime'
 import { FILE_EXTS } from '@/app/components/base/prompt-editor/constants'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
-import { upload } from '@/service/base'
+import { consoleClient } from '@/service/console'
 import { TransferMethod } from '@/types/app'
+import { uploadPublicFile } from './public-upload'
 import { FileAppearanceTypeEnum } from './types'
-
-/**
- * Get appropriate error message for file upload errors
- * @param error - The error object from upload failure
- * @param defaultMessage - Default error message to use if no specific error is matched
- * @param t - Translation function
- * @returns Localized error message
- */
-export const getFileUploadErrorMessage = (
-  error: any,
-  defaultMessage: string,
-  t: TFunction,
-): string => {
-  const errorCode = error?.response?.code
-
-  if (errorCode === 'forbidden') return error?.response?.message
-
-  if (errorCode === 'file_extension_blocked')
-    return t(($) => $['fileUploader.fileExtensionBlocked'], { ns: 'common' })
-
-  return defaultMessage
-}
 
 type FileUploadResponse = {
   created_at: number
@@ -45,32 +23,32 @@ type FileUploadParams = {
   file: File
   onProgressCallback: (progress: number) => void
   onSuccessCallback: (res: FileUploadResponse) => void
-  onErrorCallback: (error?: any) => void
+  onErrorCallback: (error?: unknown) => void
 }
-type FileUpload = (v: FileUploadParams, isPublic?: boolean, url?: string) => void
+type FileUpload = (v: FileUploadParams, isPublic?: boolean, trialAppId?: string) => void
 export const fileUpload: FileUpload = (
   { file, onProgressCallback, onSuccessCallback, onErrorCallback },
   isPublic,
-  url,
+  trialAppId,
 ) => {
-  const formData = new FormData()
-  formData.append('file', file)
-  const onProgress = (e: ProgressEvent) => {
-    if (e.lengthComputable) {
-      const percent = Math.floor((e.loaded / e.total) * 100)
-      onProgressCallback(percent)
-    }
+  const onUploadProgress = ({ loaded, total }: { loaded: number; total: number }) => {
+    onProgressCallback(Math.floor((loaded / total) * 100))
+  }
+  const context = { onUploadProgress }
+
+  let uploading: Promise<unknown>
+  if (isPublic) {
+    uploading = uploadPublicFile(file, onUploadProgress)
+  } else if (trialAppId) {
+    uploading = consoleClient.trialApps.byAppId.files.upload.post(
+      { params: { app_id: trialAppId }, body: { file } },
+      { context },
+    )
+  } else {
+    uploading = consoleClient.files.upload.post({ body: { file } }, { context })
   }
 
-  upload(
-    {
-      xhr: new XMLHttpRequest(),
-      data: formData,
-      onprogress: onProgress,
-    },
-    isPublic,
-    url,
-  )
+  uploading
     .then((res) => {
       onSuccessCallback(res as FileUploadResponse)
     })
@@ -235,7 +213,12 @@ export const getFilesInLogs = (rawData: any) => {
       ) {
         return {
           varName: key,
-          list: getProcessedFilesFromResponse(rawData[key]),
+          list: getProcessedFilesFromResponse(
+            rawData[key].filter(
+              (item: { dify_model_identity?: string } | null) =>
+                item?.dify_model_identity === '__dify__file__',
+            ),
+          ),
         }
       }
       return undefined
@@ -248,4 +231,22 @@ export const fileIsUploaded = (file: FileEntity) => {
   if (file.uploadedId) return true
 
   if (file.transferMethod === TransferMethod.remote_url && file.progress === 100) return true
+}
+
+export const getFilePreviewKind = (file: FileEntity): FilePreviewKind | undefined => {
+  if (!(file.url || file.base64Url || file.originalFile)) return undefined
+  const [category, subtype] = file.type?.split('/') ?? []
+  if (category === 'audio' || category === 'video') return category
+  return subtype === 'pdf' ? 'pdf' : undefined
+}
+
+/** Add download mode without rewriting signed query values or moving it into the fragment. */
+export const getFileDownloadUrl = (url: string): string => {
+  const hashIndex = url.indexOf('#')
+  const base = hashIndex === -1 ? url : url.slice(0, hashIndex)
+  const hash = hashIndex === -1 ? '' : url.slice(hashIndex)
+  if (/[?&]as_attachment=/.test(base))
+    return base.replace(/([?&])as_attachment=[^&]*/, '$1as_attachment=true') + hash
+  const separator = base.includes('?') ? (/[?&]$/.test(base) ? '' : '&') : '?'
+  return `${base}${separator}as_attachment=true${hash}`
 }

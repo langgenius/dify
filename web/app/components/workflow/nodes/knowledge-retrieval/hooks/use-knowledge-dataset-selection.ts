@@ -1,8 +1,9 @@
-import type { MutableRefObject } from 'react'
+import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { RefObject } from 'react'
 import type { KnowledgeRetrievalNodeType } from '../types'
-import type { DataSet } from '@/models/datasets'
 import { produce } from 'immer'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { reportRequestError } from '@/app/query-error-toast'
 import { fetchDatasets } from '@/service/datasets'
 import { RETRIEVE_TYPE } from '@/types/app'
 import { getMultipleRetrievalConfig, getSelectedDatasetsMode } from '../utils'
@@ -14,10 +15,10 @@ type ModelIdentity = {
 
 type Params = {
   inputs: KnowledgeRetrievalNodeType
-  inputRef: MutableRefObject<KnowledgeRetrievalNodeType>
+  inputRef: RefObject<KnowledgeRetrievalNodeType>
   setInputs: (inputs: KnowledgeRetrievalNodeType) => void
   payloadRetrievalMode: RETRIEVE_TYPE
-  updateDatasetsDetail: (datasets: DataSet[]) => void
+  updateDatasetsDetail: (datasets: DatasetDetailWithPartialMembersResponse[]) => void
   fallbackRerankModel: ModelIdentity
 }
 
@@ -29,7 +30,9 @@ const useKnowledgeDatasetSelection = ({
   updateDatasetsDetail,
   fallbackRerankModel,
 }: Params) => {
-  const [selectedDatasets, setSelectedDatasets] = useState<DataSet[]>([])
+  const [selectedDatasets, setSelectedDatasets] = useState<
+    DatasetDetailWithPartialMembersResponse[]
+  >([])
   const [selectedDatasetsLoaded, setSelectedDatasetsLoaded] = useState(false)
   const [rerankModelOpen, setRerankModelOpen] = useState(false)
 
@@ -37,27 +40,27 @@ const useKnowledgeDatasetSelection = ({
     void (async () => {
       const currentInputs = inputRef.current
       const datasetIds = currentInputs.dataset_ids
-      if (datasetIds.length > 0) {
-        const { data: dataSetsWithDetail } = await fetchDatasets({
-          url: '/datasets',
-          params: {
-            page: 1,
-            ids: datasetIds,
-          },
-        })
-        setSelectedDatasets(dataSetsWithDetail)
+      try {
+        if (datasetIds.length > 0) {
+          const { data: dataSetsWithDetail } = await fetchDatasets({
+            params: {
+              page: 1,
+              ids: datasetIds,
+            },
+          })
+          setSelectedDatasets(dataSetsWithDetail)
+        }
+        // Only a completed lookup is authoritative: metadata cleanup reads this flag and would
+        // otherwise remove saved conditions after a failed load.
+        setSelectedDatasetsLoaded(true)
+      } catch (error) {
+        reportRequestError(error)
       }
-
-      const nextInputs = produce(currentInputs, (draft) => {
-        draft.dataset_ids = datasetIds
-      })
-      setInputs(nextInputs)
-      setSelectedDatasetsLoaded(true)
     })()
-  }, [inputRef, setInputs])
+  }, [inputRef])
 
   const handleOnDatasetsChange = useCallback(
-    (newDatasets: DataSet[]) => {
+    (newDatasets: DatasetDetailWithPartialMembersResponse[]) => {
       const {
         mixtureHighQualityAndEconomic,
         mixtureInternalAndExternal,

@@ -21,10 +21,10 @@ from .entities import KnowledgeIndexNodeData
 from .exc import (
     KnowledgeIndexNodeError,
 )
+from .protocols import IndexingResultDict, IndexProcessorProtocol, SummaryIndexServiceProtocol
 
 if TYPE_CHECKING:
-    from graphon.entities import GraphInitParams
-    from graphon.runtime import GraphRuntimeState
+    from graphon.runtime import InitParams, RuntimeState
 
 logger = logging.getLogger(__name__)
 _INVOKE_FROM_DEBUGGER = "debugger"
@@ -39,22 +39,38 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
         node_id: str,
         data: KnowledgeIndexNodeData,
         *,
-        graph_init_params: "GraphInitParams",
-        graph_runtime_state: "GraphRuntimeState",
+        init_params: "InitParams",
+        runtime_state: "RuntimeState",
+        index_processor: IndexProcessorProtocol | None = None,
+        summary_index_service: SummaryIndexServiceProtocol | None = None,
     ) -> None:
+        """Initialize the node with optional injected indexing and summary services.
+
+        Preconditions:
+            ``data`` is a validated ``KnowledgeIndexNodeData`` instance; when provided,
+            ``index_processor`` and ``summary_index_service`` satisfy their protocols.
+
+        Postconditions:
+            ``self.index_processor`` and ``self.summary_index_service`` hold the injected
+            collaborators or default production implementations without performing I/O.
+        """
         super().__init__(
             node_id=node_id,
             data=data,
-            graph_init_params=graph_init_params,
-            graph_runtime_state=graph_runtime_state,
+            init_params=init_params,
+            runtime_state=runtime_state,
         )
-        self.index_processor = IndexProcessor()
-        self.summary_index_service = SummaryIndex()
+        self.index_processor: IndexProcessorProtocol = (
+            index_processor if index_processor is not None else IndexProcessor()
+        )
+        self.summary_index_service: SummaryIndexServiceProtocol = (
+            summary_index_service if summary_index_service is not None else SummaryIndex()
+        )
 
     @override
     def _run(self) -> NodeRunResult:
         node_data = self.node_data
-        variable_pool = self.graph_runtime_state.variable_pool
+        variable_pool = self.runtime_state.variable_pool
 
         # get dataset id as string
         dataset_id_segment = get_system_segment(variable_pool, SystemVariableKey.DATASET_ID)
@@ -149,7 +165,7 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
         summary_index_setting: SummaryIndexSettingDict | None = None,
         *,
         session: Session,
-    ):
+    ) -> IndexingResultDict:
         if not document_id:
             raise KnowledgeIndexNodeError("document_id is required.")
         dify_ctx = DifyRunContext.model_validate(self.require_run_context_value(DIFY_RUN_CONTEXT_KEY))

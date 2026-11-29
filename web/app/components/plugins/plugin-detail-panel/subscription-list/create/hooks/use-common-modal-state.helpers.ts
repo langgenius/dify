@@ -1,12 +1,13 @@
 'use client'
-import type { SelectorParam } from 'i18next'
+import type { TFunction } from 'i18next'
 import type { Dispatch, SetStateAction } from 'react'
 import type { FormRefObject } from '@/app/components/base/form/types'
 import type { TriggerSubscriptionBuilder } from '@/app/components/workflow/block-selector/types'
-import type { BuildTriggerSubscriptionPayload } from '@/service/use-triggers'
+import type { BuildTriggerSubscriptionPayload } from '@/service/trigger-queries'
 import { useEffect, useRef } from 'react'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
 import { toast } from '@/app/notifications'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { isPrivateOrLocalAddress } from '@/utils/urlValidation'
 
 type FormValuesResult = {
@@ -14,10 +15,7 @@ type FormValuesResult = {
   isCheckValidated: boolean
 }
 
-export type PluginTriggerTranslate = (
-  selector: SelectorParam<'pluginTrigger'>,
-  options: { ns: 'pluginTrigger' },
-) => string
+export type PluginTriggerTranslate = TFunction<['pluginTrigger']>
 
 type InitializeBuilderParams = {
   createBuilder: (params: {
@@ -49,7 +47,7 @@ type BuildPayloadParams = {
   manualPropertiesFormValues?: FormValuesResult
 }
 
-export const DEFAULT_FORM_VALUES: FormValuesResult = { values: {}, isCheckValidated: false }
+const DEFAULT_FORM_VALUES: FormValuesResult = { values: {}, isCheckValidated: false }
 
 export const getFormValues = (formRef: React.RefObject<FormRefObject | null>) => {
   return formRef.current?.getFormValues({}) || DEFAULT_FORM_VALUES
@@ -136,6 +134,7 @@ export const useInitializeSubscriptionBuilder = ({
   t,
 }: InitializeBuilderParams) => {
   const isInitializedRef = useRef(false)
+  const describeRequestError = useRequestErrorDescriber()
 
   useEffect(() => {
     const initializeBuilder = async () => {
@@ -148,12 +147,25 @@ export const useInitializeSubscriptionBuilder = ({
         setSubscriptionBuilder(response.subscription_builder)
       } catch (error) {
         console.error('createBuilder error:', error)
-        toast.error(t(($) => $['modal.errors.createFailed'], { ns: 'pluginTrigger' }))
+        toast.error(
+          describeRequestError(
+            error,
+            t(($) => $['modal.errors.createFailed'], { ns: 'pluginTrigger' }),
+          ),
+        )
       }
     }
 
     if (!isInitializedRef.current && !subscriptionBuilder && provider) initializeBuilder()
-  }, [subscriptionBuilder, provider, credentialType, createBuilder, setSubscriptionBuilder, t])
+  }, [
+    subscriptionBuilder,
+    provider,
+    credentialType,
+    createBuilder,
+    setSubscriptionBuilder,
+    t,
+    describeRequestError,
+  ])
 }
 
 export const useSyncSubscriptionEndpoint = ({

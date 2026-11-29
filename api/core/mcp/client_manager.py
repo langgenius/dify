@@ -7,23 +7,16 @@ server keeps (for example the browser context of the Playwright MCP server:
 page). This module keeps successfully initialized clients in a process-wide
 pool so consecutive calls reuse the same session.
 
-The pool key is the execution scope — tenant, end user, provider config —
-plus the server URL and timeouts: stable identities, never the per-call
-credentials. Credentials change between calls (a freshly minted
-forwarded-identity token, or an OAuth token after a refresh); keying on them
-would prevent all reuse, while the session they authenticated at
-`initialize()` keeps working and the pooled client refreshes its own token on
-401. Distinct tenants, end users and provider configs therefore map to
-distinct connections, so a stateful server never shares session state across
-them.
+The pool key combines tenant, end user, application, conversation, provider
+and its configuration revision, server URL, and timeouts. Calls that forward
+a fresh identity token or lack an end-user ID use a dedicated connection.
 
 Locking is two-level and strictly ordered: the registry lock only guards the
 `_clients` dict, and per-entry locks serialize calls on one connection.
 Entries are never closed while holding the registry lock — an in-flight call
-holds the entry lock for as long as the server takes to answer (the session
-has no read timeout), so eviction removes the entry under the registry lock
-and closes it afterwards; a busy entry is marked doomed and closed by its
-in-flight call on the way out.
+holds the entry lock while the server answers, so eviction removes the entry
+under the registry lock and closes it afterwards. A busy entry is marked
+doomed and closed by the last holder of the entry lock.
 """
 
 import atexit
@@ -37,14 +30,14 @@ from typing import Any
 
 from core.entities.mcp_provider import MCPProviderEntity
 from core.mcp.auth_client import MCPClientWithAuthRetry
-from core.mcp.error import MCPAuthError, MCPConnectionError
+from core.mcp.error import MCPConnectionError
 from core.mcp.types import CallToolResult
 
 logger = logging.getLogger(__name__)
 
 
 class _PooledClient:
-    def __init__(self, client: MCPClientWithAuthRetry, key: str):
+    def __init__(self, client: MCPClientWithAuthRetry, key: str) -> None:
         self.client = client
         # The pool key this entry was registered under, kept explicitly so
         # eviction never has to recompute it from mutable client state.
@@ -66,7 +59,7 @@ class MCPClientManager:
         self,
         idle_ttl_seconds: float | None = None,
         max_size: int | None = None,
-    ):
+    ) -> None:
         self._clients: dict[str, _PooledClient] = {}
         self._lock = threading.Lock()
         # Read when the manager is constructed, so the knobs respond to
@@ -75,30 +68,37 @@ class MCPClientManager:
             float(os.getenv("MCP_CLIENT_POOL_IDLE_TTL", "300")) if idle_ttl_seconds is None else idle_ttl_seconds
         )
         self._max_size = int(os.getenv("MCP_CLIENT_POOL_MAX_SIZE", "100")) if max_size is None else max_size
+        if self._max_size < 1:
+            raise ValueError("MCP client pool capacity must be positive")
 
     @staticmethod
     def _make_key(
+        *,
         tenant_id: str,
         user_id: str | None,
+        app_id: str | None,
+        conversation_id: str | None,
         server_url: str,
         provider_id: str | None,
+        provider_revision: str | None,
         timeout: float | None,
         sse_read_timeout: float | None,
     ) -> str:
         """Identify a pooled connection by stable scope, never by credentials.
 
-        tenant/user/provider separate tenants, end users (including forwarded
-        identities) and provider configs; server URL and timeouts are the
-        connection fingerprint. Per-call credentials are deliberately
-        excluded: forwarded-identity tokens are minted per call and OAuth
-        tokens rotate, so keying on either would prevent all reuse.
+        An absent application or conversation means the caller supplied no ID
+        for that part of the scope. Per-call tokens can rotate without starting
+        a new session under the same scope.
         """
         material = json.dumps(
             {
                 "tenant_id": tenant_id,
                 "user_id": user_id,
+                "app_id": app_id,
+                "conversation_id": conversation_id,
                 "server_url": server_url,
                 "provider_id": provider_id,
+                "provider_revision": provider_revision,
                 "timeout": timeout,
                 "sse_read_timeout": sse_read_timeout,
             },
@@ -124,13 +124,12 @@ class MCPClientManager:
         is busy, mark it doomed and let the in-flight call close it in its
         finally block instead.
         """
-        if not entry.lock.acquire(blocking=False):
-            entry.doomed = True
-            return
-        try:
-            self._shutdown_entry(entry)
-        finally:
-            entry.lock.release()
+        entry.doomed = True
+        if entry.lock.acquire(blocking=False):
+            try:
+                self._shutdown_entry(entry)
+            finally:
+                entry.lock.release()
 
     def _evict_expired(self) -> list[_PooledClient]:
         """Remove idle-expired entries; caller closes them outside the lock."""
@@ -161,7 +160,6 @@ class MCPClientManager:
         timeout: float | None,
         sse_read_timeout: float | None,
         provider_entity: MCPProviderEntity | None,
-        forward_identity_active: bool,
     ) -> _PooledClient:
         """Return a live pooled entry, connecting (with auth retry) if needed."""
         with self._lock:
@@ -176,16 +174,14 @@ class MCPClientManager:
 
         # Connect outside the registry lock: initialization performs network
         # I/O (and possibly an OAuth refresh) that must not block unrelated
-        # MCP calls. Credentials may differ between calls of the same scope;
-        # the first caller's headers authenticate the session and the pooled
-        # client refreshes its own token on 401.
+        # MCP calls. Use the headers from the call that initializes the
+        # session. The pooled client handles standard OAuth refresh itself.
         client = MCPClientWithAuthRetry(
             server_url=server_url,
             headers=headers,
             timeout=timeout,
             sse_read_timeout=sse_read_timeout,
             provider_entity=provider_entity,
-            forward_identity_active=forward_identity_active,
         )
         try:
             client.__enter__()
@@ -233,47 +229,57 @@ class MCPClientManager:
         forward_identity_active: bool,
         tool_name: str,
         tool_args: dict[str, Any],
+        app_id: str | None = None,
+        conversation_id: str | None = None,
     ) -> CallToolResult:
-        """Invoke a tool on a pooled connection.
+        """Invoke a tool on a live connection for the supplied execution scope.
 
-        A pooled connection that turns out to be dead (`MCPConnectionError`)
-        is evicted and the call retried once on a fresh connection, so a
-        stale pool entry fails no more calls than connect-per-invocation did.
-        Auth failures are deliberately not retried (`MCPAuthError` also
-        extends `MCPConnectionError`): token refresh already happened inside
-        the client, so an auth error that escapes it means re-auth is not
-        possible, and re-invoking could execute the tool twice. Any other
-        error escaping a session (e.g. a `ValueError` from transport-level
-        parsing) evicts the entry without a retry — the next call reconnects
-        instead of failing on the same broken session for a full TTL.
+        Callers supply the validated tenant and provider, and the application
+        and conversation when available. A connection or parsing failure
+        evicts the session. A later call reconnects because the failed call's
+        remote outcome may be unknown. The client still owns auth retries.
         """
-        key = self._make_key(tenant_id, user_id, server_url, provider_id, timeout, sse_read_timeout)
-        entry = self._acquire(
-            key, server_url, headers, timeout, sse_read_timeout, provider_entity, forward_identity_active
+        if forward_identity_active or not user_id:
+            # Both transports bind headers to the client at connection time.
+            # Forwarded identity must use the token minted for this call.
+            with MCPClientWithAuthRetry(
+                server_url=server_url,
+                headers=headers,
+                timeout=timeout,
+                sse_read_timeout=sse_read_timeout,
+                provider_entity=provider_entity,
+                forward_identity_active=forward_identity_active,
+            ) as client:
+                return client.invoke_tool(tool_name=tool_name, tool_args=tool_args)
+
+        key = self._make_key(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            app_id=app_id,
+            conversation_id=conversation_id,
+            server_url=server_url,
+            provider_id=provider_id,
+            provider_revision=provider_entity.updated_at.isoformat() if provider_entity is not None else None,
+            timeout=timeout,
+            sse_read_timeout=sse_read_timeout,
         )
-        try:
-            with entry.lock:
-                return entry.client.invoke_tool(tool_name=tool_name, tool_args=tool_args)
-        except MCPAuthError:
-            raise
-        except MCPConnectionError:
-            logger.info("Pooled MCP connection to %s died; reconnecting once", server_url)
-            self._evict(entry)
-            entry = self._acquire(
-                key, server_url, headers, timeout, sse_read_timeout, provider_entity, forward_identity_active
-            )
-            with entry.lock:
-                return entry.client.invoke_tool(tool_name=tool_name, tool_args=tool_args)
-        except ValueError:
-            # The session may be corrupted (e.g. an unexpected content type in
-            # the streamable client kills its receive loop): drop it so the
-            # next call reconnects. No retry — the tool may already have run.
-            self._evict(entry)
-            raise
-        finally:
-            entry.last_used = time.monotonic()
-            if entry.doomed:
-                self._shutdown_entry(entry)
+        while True:
+            entry = self._acquire(key, server_url, headers, timeout, sse_read_timeout, provider_entity)
+            try:
+                with entry.lock:
+                    if not entry.doomed:
+                        try:
+                            return entry.client.invoke_tool(tool_name=tool_name, tool_args=tool_args)
+                        except (MCPConnectionError, ValueError):
+                            self._evict(entry)
+                            raise
+                        finally:
+                            entry.last_used = time.monotonic()
+            finally:
+                # Check after releasing the lock so an eviction racing with
+                # lock release either closes the client itself or is seen here.
+                if entry.doomed:
+                    self._close_entry(entry)
 
     def close_all(self) -> None:
         """Close every pooled client (registered as an atexit hook)."""

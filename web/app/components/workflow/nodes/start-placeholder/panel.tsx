@@ -1,21 +1,21 @@
 import type { FC } from 'react'
-import type { StartPlaceholderNodeType } from './types'
 import type {
   PluginDefaultValue,
   TriggerDefaultValue,
 } from '@/app/components/workflow/block-selector/types'
-import type { NodePanelProps } from '@/app/components/workflow/types'
+import type { CommonNodeType, NodePanelProps } from '@/app/components/workflow/types'
 import * as React from 'react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useStoreApi } from 'reactflow'
-import SearchBox from '@/app/components/plugins/marketplace/search-box'
+import { PluginSearchInput } from '@/app/components/plugins/plugin-search-input'
 import AllStartBlocks from '@/app/components/workflow/block-selector/all-start-blocks'
 import { useHooksStore } from '@/app/components/workflow/hooks-store'
 import { useStore as useWorkflowStore } from '@/app/components/workflow/store'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { useAutoGenerateWebhookUrl } from '../../hooks/use-auto-generate-webhook-url'
+import { useCollaborativeWorkflow } from '../../hooks/use-collaborative-workflow'
 import { useNodesSyncDraft } from '../../hooks/use-nodes-sync-draft'
+import { useWorkflowHistory, WorkflowHistoryEvent } from '../../hooks/use-workflow-history'
 
 const getTriggerPluginNodeData = (
   triggerConfig: TriggerDefaultValue,
@@ -42,8 +42,8 @@ const getTriggerPluginNodeData = (
   }
 }
 
-const Panel: FC<NodePanelProps<StartPlaceholderNodeType>> = ({ id }) => {
-  const { t } = useTranslation()
+const Panel: FC<NodePanelProps<CommonNodeType>> = ({ id }) => {
+  const { t } = useTranslation(['workflow'])
   const [searchText, setSearchText] = useState('')
   const [tags, setTags] = useState<string[]>([])
   const availableNodesMetaData = useHooksStore((s) => s.availableNodesMetaData)
@@ -51,7 +51,8 @@ const Panel: FC<NodePanelProps<StartPlaceholderNodeType>> = ({ id }) => {
   const setShouldAutoOpenStartNodeSelector = useWorkflowStore(
     (s) => s.setShouldAutoOpenStartNodeSelector,
   )
-  const reactFlowStore = useStoreApi()
+  const collaborativeWorkflow = useCollaborativeWorkflow()
+  const { saveStateToHistory } = useWorkflowHistory()
   const autoGenerateWebhookUrl = useAutoGenerateWebhookUrl()
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
 
@@ -85,8 +86,8 @@ const Panel: FC<NodePanelProps<StartPlaceholderNodeType>> = ({ id }) => {
         }
       })()
 
-      const { getNodes, setNodes } = reactFlowStore.getState()
-      const nextNodes = getNodes().map((node) => {
+      const { nodes, setNodes } = collaborativeWorkflow.getState()
+      const nextNodes = nodes.map((node) => {
         if (node.id !== id) {
           return {
             ...node,
@@ -107,7 +108,8 @@ const Panel: FC<NodePanelProps<StartPlaceholderNodeType>> = ({ id }) => {
         }
       })
 
-      setNodes(nextNodes)
+      if (!setNodes(nextNodes)) return
+      saveStateToHistory(WorkflowHistoryEvent.NodeChange, { nodeId: id })
       setHasSelectedStartNode?.(true)
       setShouldAutoOpenStartNodeSelector?.(true)
 
@@ -123,9 +125,10 @@ const Panel: FC<NodePanelProps<StartPlaceholderNodeType>> = ({ id }) => {
     [
       autoGenerateWebhookUrl,
       availableNodesMetaData?.nodesMap,
+      collaborativeWorkflow,
       handleSyncWorkflowDraft,
       id,
-      reactFlowStore,
+      saveStateToHistory,
       setHasSelectedStartNode,
       setShouldAutoOpenStartNodeSelector,
     ],
@@ -134,13 +137,12 @@ const Panel: FC<NodePanelProps<StartPlaceholderNodeType>> = ({ id }) => {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="px-3 py-2">
-        <SearchBox
-          search={searchText}
-          onSearchChange={setSearchText}
+        <PluginSearchInput
+          value={searchText}
+          onValueChange={setSearchText}
           tags={tags}
           onTagsChange={setTags}
           placeholder={t(($) => $['tabs.searchTrigger'], { ns: 'workflow' })}
-          inputClassName="grow"
         />
       </div>
       <div className="min-h-0 flex-1 overflow-hidden">

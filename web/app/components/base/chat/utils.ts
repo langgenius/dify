@@ -1,5 +1,8 @@
+import type { QueryClient } from '@tanstack/react-query'
 import type { IChatItem } from './chat/type'
 import type { ChatItem, ChatItemInTree } from './types'
+import type { AppConversationData, ConversationItem } from '@/models/share'
+import type { shareConversationsQueryOptions } from '@/service/share-queries'
 import { UUID_NIL } from './constants'
 
 async function decodeBase64AndDecompress(base64String: string) {
@@ -25,70 +28,73 @@ async function getRawInputsFromUrlParams(): Promise<Record<string, any>> {
       const prefixArray = ['sys.', 'user.']
       if (prefixArray.some((prefix) => key.startsWith(prefix))) return
 
-      inputs[key] = decodeURIComponent(value)
+      inputs[key] = value
     }),
   )
   return inputs
 }
 
-async function getProcessedInputsFromUrlParams(): Promise<Record<string, any>> {
+async function getProcessedInputsFromUrlParams(): Promise<Record<string, string | undefined>> {
   const urlParams = new URLSearchParams(window.location.search)
-  const inputs: Record<string, any> = {}
+  const inputs: Record<string, string | undefined> = {}
   const entriesArray = Array.from(urlParams.entries())
   await Promise.all(
     entriesArray.map(async ([key, value]) => {
       const prefixArray = ['sys.', 'user.']
       if (!prefixArray.some((prefix) => key.startsWith(prefix)))
-        inputs[key] = await decodeBase64AndDecompress(decodeURIComponent(value))
+        inputs[key] = await decodeBase64AndDecompress(value)
     }),
   )
   return inputs
 }
 
-async function getProcessedSystemVariablesFromUrlParams(): Promise<Record<string, any>> {
+async function getProcessedSystemVariablesFromUrlParams(): Promise<
+  Record<string, string | undefined>
+> {
   const urlParams = new URLSearchParams(window.location.search)
   const redirectUrl = urlParams.get('redirect_url')
   if (redirectUrl) {
-    const decodedRedirectUrl = decodeURIComponent(redirectUrl)
-    const queryString = decodedRedirectUrl.split('?')[1]
+    const queryString = redirectUrl.split('?')[1]
     if (queryString) {
       const redirectParams = new URLSearchParams(queryString)
       for (const [key, value] of redirectParams.entries()) urlParams.set(key, value)
     }
   }
-  const systemVariables: Record<string, any> = {}
+  const systemVariables: Record<string, string | undefined> = {}
   const entriesArray = Array.from(urlParams.entries())
   await Promise.all(
     entriesArray.map(async ([key, value]) => {
       if (key.startsWith('sys.'))
-        systemVariables[key.slice(4)] = await decodeBase64AndDecompress(decodeURIComponent(value))
+        systemVariables[key.slice(4)] = await decodeBase64AndDecompress(value)
     }),
   )
   return systemVariables
 }
 
-async function getProcessedUserVariablesFromUrlParams(): Promise<Record<string, any>> {
+async function getProcessedUserVariablesFromUrlParams(): Promise<
+  Record<string, string | undefined>
+> {
   const urlParams = new URLSearchParams(window.location.search)
-  const userVariables: Record<string, any> = {}
+  const userVariables: Record<string, string | undefined> = {}
   const entriesArray = Array.from(urlParams.entries())
   await Promise.all(
     entriesArray.map(async ([key, value]) => {
       if (key.startsWith('user.'))
-        userVariables[key.slice(5)] = await decodeBase64AndDecompress(decodeURIComponent(value))
+        userVariables[key.slice(5)] = await decodeBase64AndDecompress(value)
     }),
   )
   return userVariables
 }
 
-async function getRawUserVariablesFromUrlParams(): Promise<Record<string, any>> {
+async function getRawUserVariablesFromUrlParams(): Promise<Record<string, string>> {
   const urlParams = new URLSearchParams(window.location.search)
-  const userVariables: Record<string, any> = {}
+  const userVariables: Record<string, string> = {}
   const entriesArray = Array.from(urlParams.entries())
   await Promise.all(
     entriesArray.map(async ([key, value]) => {
       if (!key.startsWith('user.')) return
 
-      userVariables[key.slice(5)] = decodeURIComponent(value)
+      userVariables[key.slice(5)] = value
     }),
   )
   return userVariables
@@ -257,6 +263,50 @@ function getThreadMessages(tree: ChatItemInTree[], targetMessageId?: string): Ch
   return ret
 }
 
+/**
+ * Puts a new conversation with its generated name into the conversation list,
+ * starting one when the list has not loaded (for example after its request failed).
+ */
+function withGeneratedConversation(
+  data: AppConversationData | undefined,
+  conversation: ConversationItem,
+): AppConversationData {
+  if (!data) return { data: [conversation], has_more: false, limit: 100 }
+  const list = data.data.slice()
+  const index = list.findIndex((item) => item.id === conversation.id)
+  if (index > -1) list[index] = conversation
+  else list.unshift(conversation)
+  return { ...data, data: list }
+}
+
+type ConversationListQueryKey = ReturnType<typeof shareConversationsQueryOptions>['queryKey']
+
+/**
+ * Edits the conversation list cache. A list that has no data or whose last request failed stays
+ * stale after the edit, so the next mount still loads the full list.
+ */
+function updateConversationList(
+  queryClient: QueryClient,
+  queryKey: ConversationListQueryKey,
+  updater: (data: AppConversationData | undefined) => AppConversationData | undefined,
+) {
+  const state = queryClient.getQueryState(queryKey)
+  const keepStale = state?.data === undefined || state.isInvalidated
+  queryClient.setQueryData(queryKey, updater)
+  if (keepStale) queryClient.invalidateQueries({ queryKey, exact: true, refetchType: 'none' })
+}
+
+/** Writes a generated conversation into the conversation list cache. */
+function writeGeneratedConversation(
+  queryClient: QueryClient,
+  queryKey: ConversationListQueryKey,
+  conversation: ConversationItem,
+) {
+  updateConversationList(queryClient, queryKey, (data) =>
+    withGeneratedConversation(data, conversation),
+  )
+}
+
 export {
   buildChatItemTree,
   getLastAnswer,
@@ -267,4 +317,6 @@ export {
   getRawUserVariablesFromUrlParams,
   getThreadMessages,
   isValidGeneratedAnswer,
+  updateConversationList,
+  writeGeneratedConversation,
 }

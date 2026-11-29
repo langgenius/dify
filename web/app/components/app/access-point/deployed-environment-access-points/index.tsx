@@ -1,6 +1,6 @@
 'use client'
 
-import type { AccessPoint } from '@/app/components/app/deploy/utils/access-point'
+import type { AccessPoint } from '@/models/app-access-point'
 import { useTranslation } from 'react-i18next'
 import { AccessPointCard, AccessPointEmptyContent } from '@/app/components/base/access-point/card'
 import { useAccessPointStatusLabel } from '../shared/use-access-point-status-label'
@@ -42,13 +42,13 @@ export function DeployedEnvironmentAccessPoints({
   canManageAccessPoint,
   highlightedAccessPoint,
 }: DeployedEnvironmentAccessPointsProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['deployments', 'tools', 'navigation'])
   const unsupportedStatusLabel = useAccessPointStatusLabel('unsupported')
 
   const title = (accessPoint: (typeof UNSUPPORTED_ACCESS_POINTS)[number]) => {
     const key = ACCESS_POINT_CONFIG[accessPoint].title
     if (key === 'mcp') return t(($) => $['mcp.server.title'], { ns: 'tools' })
-    return t(($) => $['settings.trigger'], { ns: 'common' })
+    return t(($) => $['settings.trigger'], { ns: 'navigation' })
   }
 
   const description = (accessPoint: (typeof UNSUPPORTED_ACCESS_POINTS)[number]) => {

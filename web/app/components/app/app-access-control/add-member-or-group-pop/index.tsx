@@ -35,7 +35,7 @@ export default function AddMemberOrGroupDialog({
   subjects: selectedAccessSubjects,
   onChange,
 }: AddMemberOrGroupDialogProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['app', 'common'])
   const [open, setOpen] = useState(false)
   const [keyword, setKeyword] = useState('')
   const [selectedGroupsForBreadcrumb, setSelectedGroupsForBreadcrumb] = useState<
@@ -131,7 +131,7 @@ export default function AddMemberOrGroupDialog({
         }
       />
       <PopoverContent
-        placement="bottom-end"
+        align="end"
         alignOffset={300}
         className="relative w-100 overflow-hidden bg-components-panel-bg-blur p-0 backdrop-blur-[5px]"
         onClick={(event) => event.stopPropagation()}

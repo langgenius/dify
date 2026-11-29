@@ -5,6 +5,7 @@ import MailAndPasswordAuth from '../mail-and-password-auth'
 const replaceMock = vi.fn()
 const webAppLoginMock = vi.fn()
 const fetchAccessTokenMock = vi.fn()
+const toastErrorMock = vi.fn()
 const searchParams = new URLSearchParams({
   redirect_url: encodeURIComponent('/chatbot/test-app'),
 })
@@ -12,11 +13,6 @@ const searchParams = new URLSearchParams({
 vi.mock('@/next/navigation', () => ({
   useRouter: () => ({ replace: replaceMock }),
   useSearchParams: () => searchParams,
-}))
-
-vi.mock('#i18n', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('#i18n')>()),
-  useLocale: () => 'en-US',
 }))
 
 vi.mock('@/context/web-app-context', () => ({
@@ -28,17 +24,17 @@ vi.mock('@/service/common', () => ({
   webAppLogin: (...args: unknown[]) => webAppLoginMock(...args),
 }))
 
+vi.mock('@/app/notifications', () => ({
+  toast: { error: (...args: unknown[]) => toastErrorMock(...args) },
+}))
+
 vi.mock('@/service/share', () => ({
   fetchAccessToken: (...args: unknown[]) => fetchAccessTokenMock(...args),
 }))
 
-vi.mock('@/service/webapp-auth', () => ({
-  setWebAppAccessToken: vi.fn(),
-  setWebAppPassport: vi.fn(),
-}))
-
 describe('MailAndPasswordAuth', () => {
   beforeEach(() => {
+    localStorage.clear()
     vi.clearAllMocks()
     webAppLoginMock.mockResolvedValue({
       result: 'success',
@@ -47,12 +43,14 @@ describe('MailAndPasswordAuth', () => {
     fetchAccessTokenMock.mockResolvedValue({ access_token: 'passport-token' })
   })
 
+  afterEach(() => localStorage.clear())
+
   it('submits from the password field through the native form', async () => {
     const user = userEvent.setup()
     render(<MailAndPasswordAuth isEmailSetup />)
 
     const emailInput = screen.getByRole('textbox', { name: 'login.email' })
-    const passwordInput = screen.getByLabelText(/login\.password/)
+    const passwordInput = screen.getByLabelText('login.password', { exact: true })
     const submitButton = screen.getByRole('button', { name: 'login.signBtn' })
 
     expect(emailInput).toHaveAttribute('name', 'email')
@@ -72,37 +70,147 @@ describe('MailAndPasswordAuth', () => {
 
     await waitFor(() => {
       expect(webAppLoginMock).toHaveBeenCalledWith({
-        url: '/login',
-        body: {
-          email: 'user@example.com',
-          password: expect.any(String),
-          remember_me: true,
-        },
+        email: 'user@example.com',
+        password: 'c3Ryb25nLXBhc3N3b3Jk',
+        remember_me: true,
       })
     })
   })
 
-  it('keeps the password field name separate from the recovery link', () => {
+  it('stores the tokens and redirects after a successful login', async () => {
+    const user = userEvent.setup()
     render(<MailAndPasswordAuth isEmailSetup />)
 
-    expect(screen.getByLabelText('login.password', { exact: true })).toHaveAttribute(
-      'name',
-      'password',
-    )
-    expect(screen.getByRole('link', { name: 'login.forget' })).toBeInTheDocument()
+    await user.type(screen.getByRole('textbox', { name: 'login.email' }), 'user@example.com')
+    await user.type(screen.getByLabelText('login.password', { exact: true }), 'valid-password')
+    await user.click(screen.getByRole('button', { name: 'login.signBtn' }))
+
+    await waitFor(() => expect(replaceMock).toHaveBeenCalled())
+    expect(localStorage.getItem('access_token')).toBe('login-token')
+    expect(fetchAccessTokenMock).toHaveBeenCalledWith({
+      appCode: 'test-app',
+      userId: 'embedded-user-99',
+    })
+    expect(toastErrorMock).not.toHaveBeenCalled()
   })
 
-  it('names the password visibility action for its current state', async () => {
+  it('shows the authentication error and stays on the page when login is rejected', async () => {
+    const user = userEvent.setup()
+    webAppLoginMock.mockRejectedValue({
+      code: 'authentication_failed',
+      message: 'Invalid email or password.',
+    })
+    render(<MailAndPasswordAuth isEmailSetup />)
+
+    await user.type(screen.getByRole('textbox', { name: 'login.email' }), 'user@example.com')
+    await user.type(screen.getByLabelText('login.password', { exact: true }), 'wrong-password')
+    await user.click(screen.getByRole('button', { name: 'login.signBtn' }))
+
+    await waitFor(() => expect(toastErrorMock).toHaveBeenCalledWith('Invalid email or password.'))
+    expect(localStorage.getItem('access_token')).toBeNull()
+    expect(fetchAccessTokenMock).not.toHaveBeenCalled()
+    expect(replaceMock).not.toHaveBeenCalled()
+  })
+
+  it('initializes the email from the login link', () => {
+    searchParams.set('email', 'linked@example.com')
+    try {
+      render(<MailAndPasswordAuth isEmailSetup />)
+      expect(screen.getByRole('textbox', { name: 'login.email' })).toHaveValue('linked@example.com')
+      expect(screen.getByRole('button', { name: 'login.signBtn' })).toBeEnabled()
+    } finally {
+      searchParams.delete('email')
+    }
+  })
+
+  it('shows forgot password as plain text when email is not set up', () => {
+    render(<MailAndPasswordAuth isEmailSetup={false} />)
+    expect(screen.queryByRole('link', { name: 'login.forget' })).not.toBeInTheDocument()
+    expect(screen.getByText('login.forget')).toBeVisible()
+  })
+
+  it('submits native autofill values without input events', async () => {
+    const user = userEvent.setup()
+    render(<MailAndPasswordAuth isEmailSetup />)
+    const submit = screen.getByRole('button', { name: 'login.signBtn' })
+    expect(submit).toBeEnabled()
+    const email = screen.getByRole<HTMLInputElement>('textbox', { name: 'login.email' })
+    const password = screen.getByLabelText<HTMLInputElement>('login.password', { exact: true })
+    email.value = 'autofill@example.com'
+    password.value = 'autofilled-password'
+    await user.click(submit)
+    await waitFor(() =>
+      expect(webAppLoginMock).toHaveBeenCalledWith({
+        email: 'autofill@example.com',
+        password: 'YXV0b2ZpbGxlZC1wYXNzd29yZA==',
+        remember_me: true,
+      }),
+    )
+  })
+
+  it.each([
+    ['', 'valid-password', 'login.error.emailEmpty'],
+    ['not-an-email', 'valid-password', 'login.error.emailInValid'],
+    ['user@example.com', '', 'login.error.passwordEmpty'],
+    ['user@example.com', '   ', 'login.error.passwordEmpty'],
+  ])('validates credentials inline: %s / %s', async (email, password, error) => {
+    const user = userEvent.setup()
+    render(<MailAndPasswordAuth isEmailSetup />)
+    if (email) await user.type(screen.getByRole('textbox', { name: 'login.email' }), email)
+    if (password)
+      await user.type(screen.getByLabelText('login.password', { exact: true }), password)
+    await user.click(screen.getByRole('button', { name: 'login.signBtn' }))
+    expect(await screen.findByText(error)).toBeVisible()
+    expect(webAppLoginMock).not.toHaveBeenCalled()
+  })
+
+  it('preserves native autofilled values when toggling password visibility', async () => {
+    const user = userEvent.setup()
+    render(<MailAndPasswordAuth isEmailSetup />)
+    const email = screen.getByRole<HTMLInputElement>('textbox', { name: 'login.email' })
+    const password = screen.getByLabelText<HTMLInputElement>('login.password', { exact: true })
+    email.value = 'autofill@example.com'
+    password.value = 'autofilled-password'
+    await user.click(screen.getByRole('button', { name: 'login.showPassword' }))
+    expect(email).toHaveValue('autofill@example.com')
+    expect(password).toHaveValue('autofilled-password')
+    expect(webAppLoginMock).not.toHaveBeenCalled()
+  })
+
+  it('blocks repeated submission while login is pending and recovers after failure', async () => {
+    const user = userEvent.setup()
+    let rejectLogin!: (error: Error) => void
+    webAppLoginMock.mockReturnValue(
+      new Promise((_, reject) => {
+        rejectLogin = reject
+      }),
+    )
+    render(<MailAndPasswordAuth isEmailSetup />)
+    await user.type(screen.getByRole('textbox', { name: 'login.email' }), 'user@example.com')
+    await user.type(screen.getByLabelText('login.password', { exact: true }), 'valid-password')
+    const submit = screen.getByRole('button', { name: 'login.signBtn' })
+    await user.click(submit)
+    await waitFor(() => expect(submit).toHaveAttribute('aria-disabled', 'true'))
+    await user.click(submit)
+    expect(webAppLoginMock).toHaveBeenCalledTimes(1)
+    rejectLogin(new Error('Login failed'))
+    await waitFor(() => expect(submit).not.toHaveAttribute('aria-disabled', 'true'))
+  })
+
+  it('toggles password visibility with a constant action name', async () => {
     const user = userEvent.setup()
     render(<MailAndPasswordAuth isEmailSetup />)
 
     const passwordInput = screen.getByLabelText('login.password')
     expect(passwordInput).toHaveAttribute('type', 'password')
 
-    await user.click(screen.getByRole('button', { name: 'login.showPassword' }))
+    const toggle = screen.getByRole('button', { name: 'login.showPassword' })
+    await user.click(toggle)
     expect(passwordInput).toHaveAttribute('type', 'text')
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
 
-    await user.click(screen.getByRole('button', { name: 'login.hidePassword' }))
+    await user.click(toggle)
     expect(passwordInput).toHaveAttribute('type', 'password')
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
   })
 })

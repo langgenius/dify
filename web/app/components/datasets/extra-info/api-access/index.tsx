@@ -4,7 +4,6 @@ import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ApiAggregate } from '@/app/components/base/icons/src/vender/knowledge'
 import Card from './card'
 
 type ApiAccessProps = {
@@ -13,7 +12,7 @@ type ApiAccessProps = {
 }
 
 const ApiAccess = ({ expand, apiEnabled }: ApiAccessProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common'])
   const [open, setOpen] = useState(false)
 
   return (
@@ -26,7 +25,7 @@ const ApiAccess = ({ expand, apiEnabled }: ApiAccessProps) => {
               type="button"
               aria-label={!expand ? t(($) => $['appMenus.apiAccess'], { ns: 'common' }) : undefined}
               className={cn(
-                'nokey w-full rounded-lg border-none bg-transparent p-0 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid',
+                'nokey w-full rounded-lg border-none bg-transparent p-0 text-start',
                 props.className,
               )}
             >
@@ -37,14 +36,17 @@ const ApiAccess = ({ expand, apiEnabled }: ApiAccessProps) => {
                   state.open ? 'bg-state-base-hover' : 'hover:bg-state-base-hover',
                 )}
               >
-                <ApiAggregate className="size-4 shrink-0 text-text-secondary" />
+                <span
+                  aria-hidden
+                  className="i-custom-vender-knowledge-api-aggregate size-4 shrink-0 text-text-secondary"
+                />
                 {expand && (
                   <div className="min-w-0 grow truncate system-sm-regular text-text-secondary">
                     {t(($) => $['appMenus.apiAccess'], { ns: 'common' })}
                   </div>
                 )}
                 <StatusDot
-                  className={cn('shrink-0', !expand && 'absolute -top-px -right-px')}
+                  className={cn('shrink-0', !expand && 'absolute -inset-e-px -top-px')}
                   status={apiEnabled ? 'success' : 'warning'}
                 />
               </div>
@@ -52,7 +54,8 @@ const ApiAccess = ({ expand, apiEnabled }: ApiAccessProps) => {
           )}
         />
         <PopoverContent
-          placement="top-start"
+          side="top"
+          align="start"
           sideOffset={4}
           alignOffset={-4}
           className="border-none bg-transparent shadow-none"

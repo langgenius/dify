@@ -1,3 +1,4 @@
+import { ORPCError } from '@orpc/client'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { PUBLIC_API_PREFIX } from '@/config'
 import {
@@ -5,8 +6,13 @@ import {
   markAppDeletionStarted,
   markAppDeletionSucceeded,
 } from './app-deletion'
-// oxlint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports -- This spec directly tests legacy auth replay.
+import { request } from './base'
+// oxlint-disable-next-line no-restricted-imports -- This spec directly tests low-level public API routing.
 import { base } from './fetch'
+import { isErrorHandled } from './handled-error'
+
+const refreshAccessTokenOrReLoginMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@/app/notifications', () => ({
   toast: {
@@ -15,12 +21,22 @@ vi.mock('@/app/notifications', () => ({
   },
 }))
 
+vi.mock('./refresh-token', () => ({
+  refreshAccessTokenOrReLogin: refreshAccessTokenOrReLoginMock,
+}))
+
 const { toast } = await import('@/app/notifications')
 
 describe('base', () => {
+  const originalUrl = window.location.href
   beforeEach(() => {
     vi.clearAllMocks()
     window.history.replaceState({}, '', '/')
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    window.history.replaceState({}, '', originalUrl)
+    markAppDeletionFailed('deleted-app')
   })
 
   describe('Public API routing', () => {
@@ -106,8 +122,68 @@ describe('base', () => {
     })
   })
 
+  it('should replay a caller-owned JSON request after refreshing an expired token', async () => {
+    const body = { documentIds: ['document-1'] }
+    const callerRequest = new Request(
+      'http://localhost/console/api/knowledge-fs/spaces/space-1/documents/reindex',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+    )
+    const cloneSpy = vi.spyOn(callerRequest, 'clone')
+    const sentRequests: Array<{ body: unknown; method: string }> = []
+    refreshAccessTokenOrReLoginMock.mockResolvedValue(undefined)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (resource) => {
+      const outgoingRequest =
+        resource instanceof Request ? resource : new Request(resource.toString())
+      sentRequests.push({
+        body: JSON.parse(await outgoingRequest.text()) as unknown,
+        method: outgoingRequest.method,
+      })
+      if (sentRequests.length === 1) {
+        return new Response(
+          JSON.stringify({
+            code: 'unauthorized',
+            message: 'Expired access token',
+            status: 401,
+          }),
+          {
+            status: 401,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        )
+      }
+      return new Response(JSON.stringify({ result: 'queued' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+
+    // oxlint-disable-next-line typescript/no-deprecated -- This spec directly tests legacy auth replay.
+    const response = await request<Response>(
+      callerRequest.url,
+      {},
+      {
+        fetchCompat: true,
+        request: callerRequest,
+      },
+    )
+
+    await expect(response.json()).resolves.toEqual({ result: 'queued' })
+    expect(refreshAccessTokenOrReLoginMock).toHaveBeenCalledOnce()
+    // happy-dom permits reconstructing an already-used Request, unlike browsers.
+    // Verify the transport preserves its caller-owned input before ky consumes each attempt.
+    expect(cloneSpy).toHaveBeenCalledTimes(2)
+    expect(sentRequests).toEqual([
+      { body, method: 'POST' },
+      { body, method: 'POST' },
+    ])
+  })
+
   describe('Error responses', () => {
-    it('should keep the response body readable when a 401 response is rejected', async () => {
+    it('should preserve structured error details when a 401 response is rejected', async () => {
       // Arrange
       const unauthorizedResponse = new Response(
         JSON.stringify({
@@ -134,15 +210,15 @@ describe('base', () => {
       }
 
       // Assert
-      expect(caughtError).toBeInstanceOf(Response)
-      await expect((caughtError as Response).json()).resolves.toEqual({
+      expect(caughtError).toBeInstanceOf(ORPCError)
+      expect(caughtError).toMatchObject({
         code: 'unauthorized',
         message: 'Unauthorized',
         status: 401,
       })
     })
 
-    it('should display the response error field when message is absent', async () => {
+    it('should leave error toasts to the query cache', async () => {
       const errorResponse = new Response(
         JSON.stringify({
           code: 'invalid_param',
@@ -159,9 +235,11 @@ describe('base', () => {
 
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(errorResponse)
 
-      await expect(base('/imports')).rejects.toBeInstanceOf(Response)
+      const error = await base('/imports').catch((reason: unknown) => reason)
 
-      expect(toast.error).toHaveBeenCalledWith('Invalid DSL kind')
+      expect(error).toBeInstanceOf(ORPCError)
+      expect(isErrorHandled(error)).toBe(false)
+      expect(toast.error).not.toHaveBeenCalled()
     })
 
     it('should not display an empty error toast when message and error are absent', async () => {
@@ -180,12 +258,12 @@ describe('base', () => {
 
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(errorResponse)
 
-      await expect(base('/imports')).rejects.toBeInstanceOf(Response)
+      await expect(base('/imports')).rejects.toBeInstanceOf(ORPCError)
 
       expect(toast.error).not.toHaveBeenCalled()
     })
 
-    it('should suppress a late workflow 404 for the app being deleted', async () => {
+    it('should mark a late workflow 404 for the app being deleted', async () => {
       const appId = 'deleting-app'
       markAppDeletionStarted(appId)
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(
@@ -203,16 +281,17 @@ describe('base', () => {
       )
 
       try {
-        await expect(
-          base(`/apps/${appId}/workflows/draft/system-variables`),
-        ).rejects.toBeInstanceOf(Response)
-        expect(toast.error).not.toHaveBeenCalled()
+        const error = await base(`/apps/${appId}/workflows/draft/system-variables`).catch(
+          (reason: unknown) => reason,
+        )
+        expect(error).toBeInstanceOf(ORPCError)
+        expect(isErrorHandled(error)).toBe(true)
       } finally {
         markAppDeletionFailed(appId)
       }
     })
 
-    it('should suppress a workflow 404 that settles after app deletion succeeds', async () => {
+    it('should mark a workflow 404 that settles after app deletion succeeds', async () => {
       const appId = 'deleted-app'
       markAppDeletionStarted(appId)
       markAppDeletionSucceeded(appId)
@@ -230,13 +309,14 @@ describe('base', () => {
         ),
       )
 
-      await expect(
-        base(`/apps/${appId}/workflows/draft/conversation-variables`),
-      ).rejects.toBeInstanceOf(Response)
-      expect(toast.error).not.toHaveBeenCalled()
+      const error = await base(`/apps/${appId}/workflows/draft/conversation-variables`).catch(
+        (reason: unknown) => reason,
+      )
+      expect(error).toBeInstanceOf(ORPCError)
+      expect(isErrorHandled(error)).toBe(true)
     })
 
-    it('should restore workflow 404 notifications when app deletion fails', async () => {
+    it('should report workflow 404s again when app deletion fails', async () => {
       const appId = 'failed-deletion-app'
       markAppDeletionStarted(appId)
       markAppDeletionFailed(appId)
@@ -254,10 +334,11 @@ describe('base', () => {
         ),
       )
 
-      await expect(base(`/apps/${appId}/workflows/draft/variables`)).rejects.toBeInstanceOf(
-        Response,
+      const error = await base(`/apps/${appId}/workflows/draft/variables`).catch(
+        (reason: unknown) => reason,
       )
-      expect(toast.error).toHaveBeenCalledWith('Visible error')
+      expect(error).toBeInstanceOf(ORPCError)
+      expect(isErrorHandled(error)).toBe(false)
     })
 
     it.each([
@@ -276,7 +357,7 @@ describe('base', () => {
         path: '/apps/deleting-app/workflows/draft/system-variables',
         status: 500,
       },
-    ])('should still display $title while an app is being deleted', async ({ path, status }) => {
+    ])('should still report $title while an app is being deleted', async ({ path, status }) => {
       const appId = 'deleting-app'
       markAppDeletionStarted(appId)
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(
@@ -294,8 +375,9 @@ describe('base', () => {
       )
 
       try {
-        await expect(base(path)).rejects.toBeInstanceOf(Response)
-        expect(toast.error).toHaveBeenCalledWith('Visible error')
+        const error = await base(path).catch((reason: unknown) => reason)
+        expect(error).toBeInstanceOf(ORPCError)
+        expect(isErrorHandled(error)).toBe(false)
       } finally {
         markAppDeletionFailed(appId)
       }

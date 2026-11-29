@@ -1,30 +1,19 @@
 'use client'
 
-import type { RemixiconComponentType } from '@remixicon/react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import {
-  RiEqualizer2Fill,
-  RiEqualizer2Line,
-  RiFileTextFill,
-  RiFileTextLine,
-  RiFocus2Fill,
-  RiFocus2Line,
-  RiLock2Fill,
-  RiLock2Line,
-} from '@remixicon/react'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PipelineFill, PipelineLine } from '@/app/components/base/icons/src/vender/pipeline'
 import ExtraInfo from '@/app/components/datasets/extra-info'
+import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { usePathname } from '@/next/navigation'
-import { useDatasetDetail, useDatasetRelatedApps } from '@/service/knowledge/use-dataset'
+import { consoleQuery } from '@/service/console'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import DatasetInfo from './dataset-info'
 import NavLink from './nav-link'
@@ -39,7 +28,7 @@ type DatasetDetailSectionProps = {
 }
 
 const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'navigation', 'evaluation'])
   const pathname = usePathname()
   const datasetId = getDatasetIdFromPathname(pathname)
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
@@ -49,10 +38,16 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
   })
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const isRbacEnabled = systemFeatures.rbac_enabled
-  const { data: datasetRes, refetch: mutateDatasetRes } = useDatasetDetail(datasetId ?? '')
-  const { data: relatedApps } = useDatasetRelatedApps(datasetId ?? '', {
-    enabled: !!datasetId && !!datasetRes,
-  })
+  const { data: datasetRes, refetch: mutateDatasetRes } = useQuery(
+    consoleQuery.datasets.byDatasetId.get.queryOptions({
+      input: datasetId ? { params: { dataset_id: datasetId } } : skipToken,
+    }),
+  )
+  const { data: relatedApps } = useQuery(
+    consoleQuery.datasets.byDatasetId.relatedApps.get.queryOptions({
+      input: datasetId && datasetRes ? { params: { dataset_id: datasetId } } : skipToken,
+    }),
+  )
   const datasetACLCapabilities = useMemo(
     () =>
       getDatasetACLCapabilities(datasetRes?.permission_keys, {
@@ -77,31 +72,41 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
     return !datasetRes.is_published
   }, [datasetRes])
 
+  const { data: isEvaluationVisible = false } = useQuery(
+    consoleQuery.features.get.queryOptions({ select: selectEvaluationEntryVisible }),
+  )
   const navigation = useMemo(() => {
     if (!datasetId) return []
 
-    const baseNavigation = [
+    const baseNavigation: {
+      name: string
+      href: string
+      icon: string
+      selectedIcon: string
+      disabled: boolean
+      disabledReason?: string
+    }[] = [
       {
         name: t(($) => $['datasetMenus.hitTesting'], { ns: 'common' }),
         href: `/datasets/${datasetId}/hitTesting`,
-        icon: RiFocus2Line,
-        selectedIcon: RiFocus2Fill,
+        icon: 'i-ri-focus-2-line',
+        selectedIcon: 'i-ri-focus-2-fill',
         disabled: isButtonDisabledWithPipeline || !datasetACLCapabilities.canRetrievalRecall,
       },
       {
         name: t(($) => $['datasetMenus.settings'], { ns: 'common' }),
         href: `/datasets/${datasetId}/settings`,
-        icon: RiEqualizer2Line,
-        selectedIcon: RiEqualizer2Fill,
+        icon: 'i-ri-equalizer-2-line',
+        selectedIcon: 'i-ri-equalizer-2-fill',
         disabled: false,
       },
       ...(datasetACLCapabilities.canAccessConfig
         ? [
             {
-              name: t(($) => $['settings.resourceAccess'], { ns: 'common' }),
+              name: t(($) => $['settings.resourceAccess'], { ns: 'navigation' }),
               href: `/datasets/${datasetId}/access-config`,
-              icon: RiLock2Line,
-              selectedIcon: RiLock2Fill,
+              icon: 'i-ri-lock-2-line',
+              selectedIcon: 'i-ri-lock-2-fill',
               disabled: false,
             },
           ]
@@ -109,31 +114,47 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
     ]
 
     if (datasetRes?.provider !== 'external') {
+      if (isEvaluationVisible) {
+        baseNavigation.unshift({
+          name: t(($) => $.title, { ns: 'evaluation' }),
+          href: `/datasets/${datasetId}/evaluation`,
+          icon: 'i-ri-flask-line',
+          selectedIcon: 'i-ri-flask-fill',
+          disabled: isButtonDisabledWithPipeline || !datasetACLCapabilities.canPipelineTest,
+        })
+      }
       baseNavigation.unshift({
         name: t(($) => $['datasetMenus.pipeline'], { ns: 'common' }),
         href: `/datasets/${datasetId}/pipeline`,
-        icon: PipelineLine as RemixiconComponentType,
-        selectedIcon: PipelineFill as RemixiconComponentType,
+        icon: 'i-custom-vender-pipeline-pipeline-line',
+        selectedIcon: 'i-custom-vender-pipeline-pipeline-fill',
         disabled: false,
       })
       baseNavigation.unshift({
         name: t(($) => $['datasetMenus.documents'], { ns: 'common' }),
         href: `/datasets/${datasetId}/documents`,
-        icon: RiFileTextLine,
-        selectedIcon: RiFileTextFill,
+        icon: 'i-ri-file-text-line',
+        selectedIcon: 'i-ri-file-text-fill',
         disabled: isButtonDisabledWithPipeline,
       })
     }
 
     return baseNavigation
-  }, [t, datasetId, isButtonDisabledWithPipeline, datasetRes?.provider, datasetACLCapabilities])
+  }, [
+    t,
+    datasetId,
+    isButtonDisabledWithPipeline,
+    datasetRes?.provider,
+    datasetACLCapabilities,
+    isEvaluationVisible,
+  ])
 
   if (!datasetRes) return null
 
   return (
     <DatasetDetailContext.Provider
       value={{
-        indexingTechnique: datasetRes.indexing_technique,
+        indexingTechnique: datasetRes.indexing_technique ?? undefined,
         dataset: datasetRes,
         mutateDatasetRes,
       }}
@@ -152,7 +173,10 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
         <div className="py-2">
           <DatasetInfo expand={expand} />
         </div>
-        <nav className={cn('mt-3 flex flex-col gap-y-0.5 pb-2', expand ? 'px-1' : 'px-3')}>
+        <nav
+          aria-label={datasetRes.name}
+          className={cn('mt-3 flex flex-col gap-y-0.5 pb-2', expand ? 'px-1' : 'px-3')}
+        >
           {navigation.map((item) => (
             <NavLink
               key={item.href}
@@ -161,6 +185,7 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
               name={item.name}
               href={item.href}
               disabled={item.disabled}
+              disabledReason={item.disabledReason}
               pathname={pathname}
             />
           ))}

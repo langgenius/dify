@@ -1,20 +1,17 @@
 'use client'
 
 import { Collapsible as BaseCollapsible } from '@base-ui/react/collapsible'
-import { mergeProps } from '@base-ui/react/merge-props'
-import { useRender } from '@base-ui/react/use-render'
 import * as React from 'react'
 import { cn } from '../cn'
-import { resolveClassName } from '../internals/resolve-class-name'
+import { insetFocusRingClassName } from '../internal/focus'
+import { resolveClassName } from '../internal/resolve-class-name'
+import { mergeProps } from '../merge-props'
+import { useRender } from '../use-render'
 
 const FileTreeLevelContext = React.createContext(1)
 
 function useFileTreeLevel() {
   return React.useContext(FileTreeLevelContext)
-}
-
-function getLabelText(children: React.ReactNode) {
-  return typeof children === 'string' || typeof children === 'number' ? String(children) : undefined
 }
 
 function renderGuides(level: number) {
@@ -29,11 +26,11 @@ type FileTreeFileState = {
 
 function fileTreeRowClassName({ className }: { className?: string }) {
   return cn(
-    'group/file-tree-row relative flex h-6 w-full min-w-0 cursor-pointer items-center rounded-md ps-2 pe-1.5 text-start outline-hidden select-none',
-    'hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid',
+    'group/file-tree-row relative flex h-6 w-full min-w-0 items-center rounded-md ps-2 pe-1.5 text-start select-none',
+    'hover:bg-state-base-hover',
+    insetFocusRingClassName,
     'data-selected:bg-state-base-active',
     'data-disabled:cursor-not-allowed data-disabled:opacity-50 data-disabled:hover:bg-transparent',
-    'aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent',
     className,
   )
 }
@@ -67,9 +64,7 @@ function FileTreeList({ render, className, ...props }: FileTreeListProps) {
   })
 }
 
-type FileTreeFolderProps = Omit<BaseCollapsible.Root.Props, 'render'> & {
-  render?: BaseCollapsible.Root.Props['render']
-}
+type FileTreeFolderProps = BaseCollapsible.Root.Props
 
 function FileTreeFolder({ render = <li />, className, ...props }: FileTreeFolderProps) {
   return (
@@ -99,7 +94,6 @@ function FileTreeFolderTrigger({
     <BaseCollapsible.Trigger
       className={(state) => fileTreeRowClassName({ className: resolveClassName(className, state) })}
       disabled={disabled}
-      data-disabled={disabled || undefined}
       {...props}
     >
       {renderGuides(level)}
@@ -108,9 +102,7 @@ function FileTreeFolderTrigger({
   )
 }
 
-type FileTreeFolderPanelProps = Omit<BaseCollapsible.Panel.Props, 'render'> & {
-  render?: BaseCollapsible.Panel.Props['render']
-}
+type FileTreeFolderPanelProps = BaseCollapsible.Panel.Props
 
 function FileTreeFolderPanel({
   render = <ul />,
@@ -258,23 +250,16 @@ function FileTreeIcon({ type = 'file', render, className, children, ...props }: 
 }
 
 type FileTreeLabelProps = useRender.ComponentProps<'span'>
-type FileTreeLabelElementProps = useRender.ElementProps<'span'> & {
-  'data-label'?: string
-}
 
 function FileTreeLabel({ render, className, children, ...props }: FileTreeLabelProps) {
-  const labelText = getLabelText(children)
   const defaultProps = {
-    'data-label': labelText,
     className: cn(
       'w-0 min-w-0 flex-1 truncate rounded-[5px] px-1 py-0.5',
-      labelText &&
-        'after:invisible after:block after:h-0 after:overflow-hidden after:system-sm-medium after:content-[attr(data-label)]',
       'system-sm-regular text-text-secondary group-data-selected/file-tree-row:system-sm-medium group-data-selected/file-tree-row:text-text-primary',
       className,
     ),
     children,
-  } satisfies FileTreeLabelElementProps
+  } satisfies useRender.ElementProps<'span'>
 
   return useRender({
     defaultTagName: 'span',

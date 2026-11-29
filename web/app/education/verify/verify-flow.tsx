@@ -1,54 +1,61 @@
 'use client'
 
+import type { contract } from '@dify/contracts/api/console/account/orpc.gen'
 import type { EducationStatusResponse } from '@dify/contracts/api/console/account/types.gen'
 import type { GetFeaturesResponse } from '@dify/contracts/api/console/features/types.gen'
+import type { ErrorFromErrorMap, InferContractRouterErrorMap } from '@orpc/contract'
+import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
+import { isDefinedError } from '@orpc/client'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { getBillingErrorMessage } from '@/app/components/billing/billing-error'
 import { useDocLink } from '@/context/i18n'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import Link from '@/next/link'
 import { redirect, useRouter } from '@/next/navigation'
-import { consoleClient, consoleQuery } from '@/service/console'
+import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { EducationStatusCard } from '../status-card'
 import UserInfo from '../user-info'
 
-class EducationVerificationRejectedError extends Error {}
-
-type EducationVerificationRequest = () => Promise<{ token?: string | null }>
-
 const selectEducationStatus = ({ allow_refresh, is_student }: EducationStatusResponse) => ({
-  allowRefresh: allow_refresh ?? false,
-  isEducationAccount: is_student ?? false,
+  allowRefresh: allow_refresh,
+  isEducationAccount: is_student,
 })
 
-const selectEducationPlanEnabled = ({ education }: GetFeaturesResponse) => education.enabled
+type EducationVerificationError = ErrorFromErrorMap<
+  InferContractRouterErrorMap<typeof contract.account.education.verify.get>
+>
 
-const requestEducationVerification: EducationVerificationRequest = () =>
-  consoleClient.account.education.verify.get({}, { context: { silent: true } })
-
-async function requestEducationVerificationToken(
-  requestVerification: EducationVerificationRequest,
+function educationVerifyErrorMessage(
+  error: EducationVerificationError,
+  t: TFunction<['billing', 'education']>,
+  describeRequestError: (error: unknown, fallback?: string) => string,
 ) {
-  const response = await requestVerification()
-  if (!response.token) throw new EducationVerificationRejectedError()
-
-  return response.token
+  const code = isDefinedError(error) ? error.code : undefined
+  switch (code) {
+    case 'education_verify_failed':
+      return t(($) => $.verifyFailed, { ns: 'education' })
+    case 'education_verify_limit':
+      return t(($) => $.tooManyAttempts, { ns: 'education' })
+    default:
+      return getBillingErrorMessage(error, t, describeRequestError)
+  }
 }
+
+const selectEducationPlanEnabled = ({ education }: GetFeaturesResponse) => education.enabled
 
 export default function EducationVerifyPage() {
   return <EducationVerifyFlow />
 }
 
-export function EducationVerifyFlow({
-  requestVerification = requestEducationVerification,
-}: {
-  requestVerification?: EducationVerificationRequest
-}) {
-  const { t } = useTranslation()
+export function EducationVerifyFlow() {
+  const { t } = useTranslation(['billing', 'education'])
+  const describeRequestError = useRequestErrorDescriber()
   const router = useRouter()
   const { data: userEmail } = useSuspenseQuery({
     ...userProfileQueryOptions(),
@@ -67,22 +74,25 @@ export function EducationVerifyFlow({
     }),
   )
   const {
+    data: verification,
     error: verificationError,
     isError: isVerificationError,
     mutate: verifyEducation,
     reset: resetVerification,
-  } = useMutation({
-    mutationKey: ['education', 'verification-token'],
-    mutationFn: () => requestEducationVerificationToken(requestVerification),
-  })
+  } = useMutation(
+    consoleQuery.account.education.verify.get.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
 
   const startVerification = useCallback(() => {
     if (verificationStartedRef.current) return
 
     verificationStartedRef.current = true
     verifyEducation(undefined, {
-      onSuccess: (token) => {
-        router.replace(`/education/apply?token=${encodeURIComponent(token)}`)
+      onSuccess: (result) => {
+        if (result.status === 'eligible')
+          router.replace(`/education/apply?token=${encodeURIComponent(result.token)}`)
       },
     })
   }, [router, verifyEducation])
@@ -108,6 +118,7 @@ export function EducationVerifyFlow({
   if (educationStatusQuery.isError)
     return (
       <EducationVerifyError
+        message={getBillingErrorMessage(educationStatusQuery.error, t, describeRequestError)}
         onRetry={() => {
           void educationStatusQuery.refetch()
         }}
@@ -116,7 +127,7 @@ export function EducationVerifyFlow({
 
   if (isAlreadyVerified) return <EducationVerifiedContent />
 
-  if (verificationError instanceof EducationVerificationRejectedError) {
+  if (verification?.status === 'not_eligible') {
     return (
       <EducationVerifyContent>
         <EducationStatusCard
@@ -162,6 +173,7 @@ export function EducationVerifyFlow({
   if (isVerificationError)
     return (
       <EducationVerifyError
+        message={educationVerifyErrorMessage(verificationError, t, describeRequestError)}
         onRetry={() => {
           verificationStartedRef.current = false
           resetVerification()
@@ -196,7 +208,7 @@ function EducationVerifyLoading() {
 }
 
 function EducationVerifiedContent() {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['education', 'navigation'])
 
   return (
     <EducationVerifyContent>
@@ -208,7 +220,7 @@ function EducationVerifiedContent() {
         actions={
           <>
             <Link className={buttonVariants({ variant: 'primary' })} href="/?settings=billing">
-              {t(($) => $['settings.billing'], { ns: 'common' })}
+              {t(($) => $['settings.billing'], { ns: 'navigation' })}
             </Link>
             <Link className={buttonVariants({ variant: 'ghost-accent' })} href="/">
               <span className="i-ri-arrow-left-line size-4" aria-hidden="true" />
@@ -221,8 +233,8 @@ function EducationVerifiedContent() {
   )
 }
 
-function EducationVerifyError({ onRetry }: { onRetry: () => void }) {
-  const { t } = useTranslation()
+function EducationVerifyError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const { t } = useTranslation(['common', 'education'])
 
   return (
     <EducationVerifyContent>
@@ -246,7 +258,7 @@ function EducationVerifyError({ onRetry }: { onRetry: () => void }) {
           </>
         }
       >
-        {t(($) => $['errorBoundary.message'], { ns: 'common' })}
+        {message}
       </EducationStatusCard>
     </EducationVerifyContent>
   )

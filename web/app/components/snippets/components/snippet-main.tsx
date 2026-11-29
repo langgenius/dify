@@ -2,24 +2,25 @@
 
 import type { WorkflowProps } from '@/app/components/workflow'
 import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store'
-import type { SnippetCanvasData, SnippetDetailPayload, SnippetInputField } from '@/models/snippet'
+import type { InputVar } from '@/models/pipeline'
+import type { SnippetCanvasData, SnippetDetailPayload } from '@/models/snippet'
 import type { SnippetDraftSyncPayload } from '@/types/snippet'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import { WorkflowWithInnerContext } from '@/app/components/workflow'
-import { useAvailableNodesMetaData } from '@/app/components/workflow-app/hooks/use-available-nodes-meta-data'
+import { snippetIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { useSetWorkflowVarsWithValue } from '@/app/components/workflow/hooks/use-fetch-workflow-inspect-vars'
+import { useInspectVarsCrudCommon as useInspectVarsCrud } from '@/app/components/workflow/hooks/use-inspect-vars-crud-common'
+import { useWorkflowNodeCatalog } from '@/app/components/workflow/node-catalog'
 import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { initialEdges, initialNodes } from '@/app/components/workflow/utils'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { useSnippetDraftStore } from '../draft-store'
-import { useConfigsMap } from '../hooks/use-configs-map'
-import { useGetRunAndTraceUrl } from '../hooks/use-get-run-and-trace-url'
-import { useInspectVarsCrud } from '../hooks/use-inspect-vars-crud'
+import { useFileSettings } from '../hooks/use-file-settings'
 import { useNodesSyncDraft } from '../hooks/use-nodes-sync-draft'
 import { useSnippetRefreshDraft } from '../hooks/use-snippet-refresh-draft'
 import { useSnippetRun } from '../hooks/use-snippet-run'
@@ -30,13 +31,13 @@ import { useSnippetDSL } from './hooks/use-snippet-dsl'
 import { useSnippetInputFieldActions } from './hooks/use-snippet-input-field-actions'
 import { useSnippetPublish } from './hooks/use-snippet-publish'
 import SnippetChildren from './snippet-children'
+import SnippetWorkflowPanel from './workflow-panel'
 
 type SnippetMainProps = {
   payload: SnippetDetailPayload
   draftPayload: SnippetDetailPayload
   hasInitialDraftChanges: boolean
   hasPublishedWorkflow: boolean
-  snippetId: string
   draftNodes: WorkflowProps['nodes']
   draftEdges: WorkflowProps['edges']
   draftViewport?: WorkflowProps['viewport']
@@ -44,17 +45,18 @@ type SnippetMainProps = {
 
 type SnippetMainContentProps = {
   snippetId: string
-  fields: SnippetInputField[]
   canSave: boolean
   canEdit: boolean
   onBeforePublish: () => Promise<Omit<SnippetDraftSyncPayload, 'hash'> | void>
   onSaved: (syncedDraftPayload?: Omit<SnippetDraftSyncPayload, 'hash'> | void) => void
 }
 
-const unsupportedSnippetBlockTypes = new Set([
+const unsupportedSnippetBlockTypes = new Set<BlockEnum>([
   BlockEnum.HumanInput,
+  BlockEnum.HumanInputV2,
   BlockEnum.End,
   BlockEnum.KnowledgeRetrieval,
+  BlockEnum.KnowledgeRetrievalV2,
 ])
 
 type LocalDraftState = {
@@ -75,13 +77,12 @@ const hasSnippetDraftNodes = (payload?: Omit<SnippetDraftSyncPayload, 'hash'> | 
 
 const SnippetMainContent = ({
   snippetId,
-  fields,
   canSave,
   canEdit,
   onBeforePublish,
   onSaved,
 }: SnippetMainContentProps) => {
-  const { t } = useTranslation('snippet')
+  const { t } = useTranslation(['snippet'])
   const { handlePublish, isPublishing } = useSnippetPublish({
     snippetId,
   })
@@ -103,8 +104,6 @@ const SnippetMainContent = ({
 
   return (
     <SnippetChildren
-      snippetId={snippetId}
-      fields={fields}
       canSave={canSave}
       canEdit={canEdit}
       isPublishing={isPublishing}
@@ -113,19 +112,9 @@ const SnippetMainContent = ({
   )
 }
 
-const SnippetMain = ({
-  draftPayload,
-  snippetId,
-  draftNodes,
-  draftEdges,
-  draftViewport,
-}: SnippetMainProps) => {
+const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: SnippetMainProps) => {
+  const { snippetId } = useAtomValue(snippetIdentityAtom)
   const [localDraftState, setLocalDraftState] = useState<LocalDraftState>()
-  const [localDraftSnippetId, setLocalDraftSnippetId] = useState(snippetId)
-  if (localDraftSnippetId !== snippetId) {
-    setLocalDraftState(undefined)
-    setLocalDraftSnippetId(snippetId)
-  }
   const currentCanvasNodeCount = useStore(
     (state) => state.nodes.filter((node) => !node.data?._isTempNode).length,
   )
@@ -147,11 +136,9 @@ const SnippetMain = ({
     handleRestoreFromPublishedWorkflow,
     handleRun,
     handleStopRun,
-  } = useSnippetRun(snippetId)
-  const configsMap = useConfigsMap(snippetId)
-  const { fetchInspectVars } = useSetWorkflowVarsWithValue({
-    ...configsMap,
-  })
+  } = useSnippetRun()
+  const fileSettings = useFileSettings()
+  const { fetchInspectVars } = useSetWorkflowVarsWithValue()
   const {
     hasNodeInspectVars,
     hasSetInspectVar,
@@ -167,8 +154,8 @@ const SnippetMain = ({
     invalidateSysVarValues,
     resetConversationVar,
     invalidateConversationVarValues,
-  } = useInspectVarsCrud(snippetId)
-  const workflowAvailableNodesMetaData = useAvailableNodesMetaData()
+  } = useInspectVarsCrud()
+  const workflowAvailableNodesMetaData = useWorkflowNodeCatalog()
   const availableNodesMetaData = useMemo(() => {
     const nodes = workflowAvailableNodesMetaData.nodes.filter(
       (node) => !unsupportedSnippetBlockTypes.has(node.metaData.type),
@@ -178,8 +165,10 @@ const SnippetMain = ({
 
     const {
       [BlockEnum.HumanInput]: _humanInput,
+      [BlockEnum.HumanInputV2]: _humanInputV2,
       [BlockEnum.End]: _end,
       [BlockEnum.KnowledgeRetrieval]: _knowledgeRetrieval,
+      [BlockEnum.KnowledgeRetrievalV2]: _knowledgeRetrievalV2,
       ...nodesMap
     } = workflowAvailableNodesMetaData.nodesMap
 
@@ -208,7 +197,6 @@ const SnippetMain = ({
   const { handleStartWorkflowRun, handleWorkflowStartRunInWorkflow } = useSnippetStartRun({
     handleRun,
   })
-  const { getWorkflowRunAndTraceUrl } = useGetRunAndTraceUrl(snippetId)
   useEffect(() => {
     reset()
 
@@ -258,7 +246,7 @@ const SnippetMain = ({
   }, [canEditSnippet, syncWorkflowDraftWhenPageClose])
 
   const handleFieldsChange = useCallback(
-    (nextFields: SnippetInputField[]) => {
+    (nextFields: InputVar[]) => {
       handleSnippetFieldsChange(nextFields)
     },
     [handleSnippetFieldsChange],
@@ -278,7 +266,7 @@ const SnippetMain = ({
       const graph = syncedDraftPayload?.graph
       if (!graph || typeof graph !== 'object') return
 
-      const graphRecord = graph as Record<string, unknown>
+      const graphRecord = graph
       const draftGraph: SnippetCanvasData = {
         nodes: Array.isArray(graphRecord.nodes)
           ? (graphRecord.nodes as SnippetCanvasData['nodes'])
@@ -292,7 +280,7 @@ const SnippetMain = ({
             : { x: 0, y: 0, zoom: 1 },
       }
       const inputFields = Array.isArray(syncedDraftPayload.input_fields)
-        ? (syncedDraftPayload.input_fields as SnippetInputField[])
+        ? (syncedDraftPayload.input_fields as InputVar[])
         : fields
 
       setLocalDraftState({
@@ -323,7 +311,6 @@ const SnippetMain = ({
       handleStartWorkflowRun,
       handleWorkflowStartRunInWorkflow,
       handleExportDSL,
-      getWorkflowRunAndTraceUrl,
       availableNodesMetaData,
       fetchInspectVars,
       hasNodeInspectVars,
@@ -346,13 +333,13 @@ const SnippetMain = ({
         canImportExportDSL: canEditSnippet,
         canReleaseAndVersion: canEditSnippet,
       },
-      configsMap,
+      fileSettings,
     }
   }, [
     appendNodeInspectVars,
     availableNodesMetaData,
     canEditSnippet,
-    configsMap,
+    fileSettings,
     deleteAllInspectorVars,
     deleteInspectVar,
     deleteNodeInspectorVars,
@@ -370,7 +357,6 @@ const SnippetMain = ({
     handleStopRun,
     handleWorkflowStartRunInWorkflow,
     handleExportDSL,
-    getWorkflowRunAndTraceUrl,
     hasNodeInspectVars,
     hasSetInspectVar,
     invalidateConversationVarValues,
@@ -390,10 +376,10 @@ const SnippetMain = ({
           edges={effectiveDraftEdges}
           viewport={effectiveDraftViewport ?? graph.viewport}
           hooksStore={hooksStore as unknown as Partial<HooksStoreShape>}
+          sidePanel={<SnippetWorkflowPanel fields={fields} />}
         >
           <SnippetMainContent
             snippetId={snippetId}
-            fields={fields}
             canSave={canSave}
             canEdit={canEditSnippet}
             onBeforePublish={() => doSyncWorkflowDraft(true)}

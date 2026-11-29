@@ -1,41 +1,31 @@
+import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
+import type { AppInfoDialogHandles } from './app-info-dialog-handles'
 import type { Operation } from './app-operations'
-import type { AppInfoModalType } from './use-app-info-actions'
-import type { App, AppSSO } from '@/types/app'
-import { cn } from '@langgenius/dify-ui/cn'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
+import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { AppModeEnum } from '@/types/app'
 import { getAppACLCapabilities, hasPermission } from '@/utils/permission'
-import AppIcon from '../../base/app-icon'
+import { AppInfoHeader } from './app-info-header'
 import { getAppModeLabel } from './app-mode-labels'
-import AppOperations from './app-operations'
 
 type AppInfoTriggerProps = {
-  appDetail: App & Partial<AppSSO>
+  appDetail: AppDetailWithSite
   expand: boolean
-  openModal: (modal: Exclude<AppInfoModalType, null>) => void
-  isExporting: boolean
-  exportCheck: () => void
+  handles: AppInfoDialogHandles
 }
 
-const AppInfoTrigger = ({
-  appDetail,
-  expand,
-  openModal,
-  isExporting,
-  exportCheck,
-}: AppInfoTriggerProps) => {
-  const { t } = useTranslation()
+export function AppInfoTrigger({ appDetail, expand, handles }: AppInfoTriggerProps) {
+  const { t } = useTranslation(['app', 'common', 'workflow'])
+  const { exportAppDsl, isExporting } = useExportAppDsl()
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile.id,
   })
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const modeLabel = getAppModeLabel(appDetail.mode, t)
+  const modeLabel = getAppModeLabel(appDetail.mode, t, appDetail.workflow_kind)
   const appACLCapabilities = getAppACLCapabilities(appDetail.permission_keys, {
     currentUserId,
     resourceMaintainer: appDetail.maintainer,
@@ -50,7 +40,7 @@ const AppInfoTrigger = ({
             id: 'edit',
             title: t(($) => $.editApp, { ns: 'app' }),
             icon: 'i-ri-edit-line',
-            onClick: () => openModal('edit'),
+            onClick: () => handles.edit.open(null),
           },
         ]
       : []),
@@ -60,7 +50,7 @@ const AppInfoTrigger = ({
             id: 'duplicate',
             title: t(($) => $.duplicate, { ns: 'app' }),
             icon: 'i-ri-file-copy-2-line',
-            onClick: () => openModal('duplicate'),
+            onClick: () => handles.duplicate.open(null),
           },
         ]
       : []),
@@ -68,21 +58,25 @@ const AppInfoTrigger = ({
       ? [
           {
             id: 'export',
-            title: t(($) => $.export, { ns: 'app' }),
+            title: t(($) => $.exportApp, { ns: 'app' }),
             icon: 'i-ri-file-download-line',
-            onClick: exportCheck,
+            onClick: () => {
+              if (appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat')
+                handles.export.openWithPayload(null)
+              else void exportAppDsl({ appId: appDetail.id, appName: appDetail.name })
+            },
             loading: isExporting,
           },
         ]
       : []),
     ...(appACLCapabilities.canImportExportDSL &&
-    (appDetail.mode === AppModeEnum.ADVANCED_CHAT || appDetail.mode === AppModeEnum.WORKFLOW)
+    (appDetail.mode === 'advanced-chat' || appDetail.mode === 'workflow')
       ? [
           {
             id: 'import',
-            title: t(($) => $['common.importDSL'], { ns: 'workflow' }),
+            title: t(($) => $.importApp, { ns: 'app' }),
             icon: 'i-ri-file-upload-line',
-            onClick: () => openModal('importDSL'),
+            onClick: () => handles.importDSL.open(null),
           },
         ]
       : []),
@@ -94,65 +88,31 @@ const AppInfoTrigger = ({
           id: 'delete',
           title: t(($) => $['operation.delete'], { ns: 'common' }),
           icon: 'i-ri-delete-bin-line',
-          onClick: () => openModal('delete'),
+          onClick: () => handles.delete.open(null),
           variant: 'destructive',
         },
       ]
     : []
 
   const workflowConversionOperations: Operation[] =
-    appACLCapabilities.canEdit &&
-    (appDetail.mode === AppModeEnum.COMPLETION || appDetail.mode === AppModeEnum.CHAT)
+    appACLCapabilities.canEdit && (appDetail.mode === 'completion' || appDetail.mode === 'chat')
       ? [
           {
             id: 'switch',
             title: t(($) => $.switch, { ns: 'app' }),
             icon: 'i-ri-exchange-2-line',
-            onClick: () => openModal('switch'),
+            onClick: () => handles.switchApp.open(null),
           },
         ]
       : []
 
   return (
-    <div
-      className={cn(
-        'rounded-xl',
-        expand ? 'flex items-start gap-2 p-2' : 'flex items-center justify-center px-1 py-1.5',
-      )}
-    >
-      <div className="flex shrink-0 items-center">
-        <div>
-          <AppIcon
-            size="medium"
-            iconType={appDetail.icon_type}
-            icon={appDetail.icon}
-            background={appDetail.icon_background}
-            imageUrl={appDetail.icon_url}
-          />
-        </div>
-      </div>
-      {expand && (
-        <div className="flex min-w-0 flex-1 flex-col items-start justify-center gap-0.5 self-stretch">
-          <div className="flex w-full min-w-0 items-center gap-2 pr-1">
-            <div className="min-w-0 flex-1 truncate system-md-semibold text-text-secondary">
-              {appDetail.name}
-            </div>
-            <AppOperations
-              appName={appDetail.name}
-              operationGroups={[
-                mainOperations,
-                destructiveOperations,
-                workflowConversionOperations,
-              ]}
-            />
-          </div>
-          <div className="system-2xs-medium-uppercase whitespace-nowrap text-text-tertiary">
-            {modeLabel}
-          </div>
-        </div>
-      )}
-    </div>
+    <AppInfoHeader
+      expand={expand}
+      appName={appDetail.name}
+      modeLabel={modeLabel}
+      operationGroups={[mainOperations, destructiveOperations, workflowConversionOperations]}
+      icon={appDetail}
+    />
   )
 }
-
-export default React.memo(AppInfoTrigger)

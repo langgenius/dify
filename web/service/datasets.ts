@@ -1,25 +1,20 @@
-import type { CreateExternalAPIReq } from '@/app/components/datasets/external-api/declarations'
+import type { DatasetUpdatePayload } from '@dify/contracts/api/console/datasets/types.gen'
+import type { MutationFilters } from '@tanstack/react-query'
 import type { CreateKnowledgeBaseReq } from '@/app/components/datasets/external-knowledge-base/create/declarations'
-import type { CommonResponse } from '@/models/common'
-import type {
-  CreateDocumentReq,
-  createDocumentResponse,
-  DataSet,
-  DataSetListResponse,
-  ExternalAPIDeleteResponse,
-  ExternalAPIItem,
-  ExternalAPIUsage,
-  ExternalKnowledgeItem,
-  FetchDatasetsParams,
-  FileIndexingEstimateResponse,
-  IndexingEstimateParams,
-  IndexingStatusBatchResponse,
-  IndexingStatusResponse,
-  ProcessRuleResponse,
-} from '@/models/datasets'
-import qs from 'qs'
+import type { FetchDatasetsParams } from '@/models/datasets'
+import { isPlainObject } from 'es-toolkit/predicate'
 import { DataSourceProvider } from '@/models/common'
-import { del, get, patch, post } from './base'
+import { consoleClient, consoleQuery } from './console'
+
+export function documentRenameFilter(datasetId: string, documentId: string): MutationFilters {
+  return {
+    mutationKey: consoleQuery.datasets.byDatasetId.documents.byDocumentId.rename.post.mutationKey(),
+    predicate: ({ state: { variables } }) =>
+      isPlainObject(variables) &&
+      variables.params?.dataset_id === datasetId &&
+      variables.params?.document_id === documentId,
+  }
+}
 
 // apis for documents in a dataset
 
@@ -28,306 +23,101 @@ type CommonDocReq = {
   documentId: string
 }
 
-export type DocumentDownloadResponse = {
-  url: string
-}
-
 export type DocumentDownloadZipRequest = {
   datasetId: string
   documentIds: string[]
 }
 
-type BatchReq = {
-  datasetId: string
-  batchId: string
-}
-
 export type SortType = 'created_at' | 'hit_count' | '-created_at' | '-hit_count'
-
-export type MetadataType = 'all' | 'only' | 'without'
 
 export const updateDatasetSetting = ({
   datasetId,
   body,
 }: {
   datasetId: string
-  body: Partial<
-    Pick<
-      DataSet,
-      | 'name'
-      | 'description'
-      | 'permission'
-      | 'partial_member_list'
-      | 'indexing_technique'
-      | 'retrieval_model'
-      | 'embedding_model'
-      | 'embedding_model_provider'
-      | 'icon_info'
-      | 'doc_form'
-    >
-  >
-}): Promise<DataSet> => {
-  return patch<DataSet>(`/datasets/${datasetId}`, { body })
+  body: DatasetUpdatePayload
+}) => {
+  return consoleClient.datasets.byDatasetId.patch({ params: { dataset_id: datasetId }, body })
 }
 
-export const fetchDatasets = ({
-  url,
-  params,
-}: FetchDatasetsParams): Promise<DataSetListResponse> => {
-  const urlParams = qs.stringify(params, { indices: false })
-  return get<DataSetListResponse>(`${url}?${urlParams}`)
+export const fetchDatasets = ({ params }: FetchDatasetsParams) => {
+  return consoleClient.datasets.get({ query: params })
 }
 
-export const createEmptyDataset = ({ name }: { name: string }): Promise<DataSet> => {
-  return post<DataSet>('/datasets', { body: { name } })
+export const createEmptyDataset = ({ name }: { name: string }) => {
+  return consoleClient.datasets.post({ body: { name } })
 }
 
-export const checkIsUsedInApp = (id: string): Promise<{ is_using: boolean }> => {
-  return get<{ is_using: boolean }>(
-    `/datasets/${id}/use-check`,
-    {},
-    {
-      silent: true,
-    },
-  )
-}
-
-export const deleteDataset = (datasetID: string): Promise<DataSet> => {
-  return del<DataSet>(`/datasets/${datasetID}`)
-}
-
-export const fetchExternalAPI = ({
-  apiTemplateId,
-}: {
-  apiTemplateId: string
-}): Promise<ExternalAPIItem> => {
-  return get<ExternalAPIItem>(`/datasets/external-knowledge-api/${apiTemplateId}`)
-}
-
-export const updateExternalAPI = ({
-  apiTemplateId,
-  body,
-}: {
-  apiTemplateId: string
-  body: ExternalAPIItem
-}): Promise<ExternalAPIItem> => {
-  return patch<ExternalAPIItem>(`/datasets/external-knowledge-api/${apiTemplateId}`, { body })
-}
-
-export const deleteExternalAPI = ({
-  apiTemplateId,
-}: {
-  apiTemplateId: string
-}): Promise<ExternalAPIDeleteResponse> => {
-  return del<ExternalAPIDeleteResponse>(`/datasets/external-knowledge-api/${apiTemplateId}`)
-}
-
-export const checkUsageExternalAPI = ({
-  apiTemplateId,
-}: {
-  apiTemplateId: string
-}): Promise<ExternalAPIUsage> => {
-  return get<ExternalAPIUsage>(`/datasets/external-knowledge-api/${apiTemplateId}/use-check`)
-}
-
-export const createExternalAPI = ({
-  body,
-}: {
-  body: CreateExternalAPIReq
-}): Promise<ExternalAPIItem> => {
-  return post<ExternalAPIItem>('/datasets/external-knowledge-api', { body })
-}
-
-export const createExternalKnowledgeBase = ({
-  body,
-}: {
-  body: CreateKnowledgeBaseReq
-}): Promise<ExternalKnowledgeItem> => {
-  return post<ExternalKnowledgeItem>('/datasets/external', { body })
-}
-
-export const fetchDefaultProcessRule = ({ url }: { url: string }): Promise<ProcessRuleResponse> => {
-  return get<ProcessRuleResponse>(url)
-}
-
-export const createFirstDocument = ({
-  body,
-}: {
-  body: CreateDocumentReq
-}): Promise<createDocumentResponse> => {
-  return post<createDocumentResponse>('/datasets/init', { body })
-}
-
-export const createDocument = ({
-  datasetId,
-  body,
-}: {
-  datasetId: string
-  body: CreateDocumentReq
-}): Promise<createDocumentResponse> => {
-  return post<createDocumentResponse>(`/datasets/${datasetId}/documents`, { body })
-}
-
-export const fetchIndexingStatus = ({
-  datasetId,
-  documentId,
-}: CommonDocReq): Promise<IndexingStatusResponse> => {
-  return get<IndexingStatusResponse>(
-    `/datasets/${datasetId}/documents/${documentId}/indexing-status`,
-    {},
-  )
-}
-
-export const fetchIndexingStatusBatch = ({
-  datasetId,
-  batchId,
-}: BatchReq): Promise<IndexingStatusBatchResponse> => {
-  return get<IndexingStatusBatchResponse>(
-    `/datasets/${datasetId}/batch/${batchId}/indexing-status`,
-    {},
-  )
-}
-
-export const renameDocumentName = ({
-  datasetId,
-  documentId,
-  name,
-}: CommonDocReq & { name: string }): Promise<CommonResponse> => {
-  return post<CommonResponse>(`/datasets/${datasetId}/documents/${documentId}/rename`, {
-    body: { name },
+export const fetchExternalAPI = ({ apiTemplateId }: { apiTemplateId: string }) => {
+  return consoleClient.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.get({
+    params: { external_knowledge_api_id: apiTemplateId },
   })
 }
 
-export const pauseDocIndexing = ({
-  datasetId,
-  documentId,
-}: CommonDocReq): Promise<CommonResponse> => {
-  return patch<CommonResponse>(`/datasets/${datasetId}/documents/${documentId}/processing/pause`)
+export const createExternalKnowledgeBase = ({ body }: { body: CreateKnowledgeBaseReq }) => {
+  return consoleClient.datasets.external.post({ body })
 }
 
-export const resumeDocIndexing = ({
-  datasetId,
-  documentId,
-}: CommonDocReq): Promise<CommonResponse> => {
-  return patch<CommonResponse>(`/datasets/${datasetId}/documents/${documentId}/processing/resume`)
+export const fetchIndexingStatus = ({ datasetId, documentId }: CommonDocReq) => {
+  return consoleClient.datasets.byDatasetId.documents.byDocumentId.indexingStatus.get({
+    params: { dataset_id: datasetId, document_id: documentId },
+  })
 }
 
-export const fetchDocumentDownloadUrl = ({
-  datasetId,
-  documentId,
-}: CommonDocReq): Promise<DocumentDownloadResponse> => {
-  return get<DocumentDownloadResponse>(
-    `/datasets/${datasetId}/documents/${documentId}/download`,
-    {},
-  )
+export const pauseDocIndexing = ({ datasetId, documentId }: CommonDocReq) => {
+  return consoleClient.datasets.byDatasetId.documents.byDocumentId.processing.pause.patch({
+    params: { dataset_id: datasetId, document_id: documentId },
+  })
 }
 
+export const resumeDocIndexing = ({ datasetId, documentId }: CommonDocReq) => {
+  return consoleClient.datasets.byDatasetId.documents.byDocumentId.processing.resume.patch({
+    params: { dataset_id: datasetId, document_id: documentId },
+  })
+}
+
+// Not migrated to the console contract: the endpoint streams a zip file, which the
+// JSON-based console client cannot return as a Blob.
 export const downloadDocumentsZip = ({
   datasetId,
   documentIds,
 }: DocumentDownloadZipRequest): Promise<Blob> => {
-  return post<Blob>(`/datasets/${datasetId}/documents/download-zip`, {
-    body: {
-      document_ids: documentIds,
-    },
+  return consoleClient.datasets.byDatasetId.documents.downloadZip.post({
+    params: { dataset_id: datasetId },
+    body: { document_ids: documentIds },
   })
 }
 
-// hit testing
-export const fetchFileIndexingEstimate = (
-  body: IndexingEstimateParams,
-): Promise<FileIndexingEstimateResponse> => {
-  return post<FileIndexingEstimateResponse>('/datasets/indexing-estimate', { body })
+type WebsiteCrawlProvider = 'firecrawl' | 'jinareader' | 'watercrawl'
+
+type WebsiteCrawlTaskBody = {
+  url: string
+  options: Record<string, unknown>
 }
 
-export const fetchNotionPagePreview = ({
-  pageID,
-  pageType,
-  credentialID,
-}: {
-  pageID: string
-  pageType: string
-  credentialID: string
-}): Promise<{ content: string }> => {
-  return get<{ content: string }>(`notion/pages/${pageID}/${pageType}/preview`, {
-    params: {
-      credential_id: credentialID,
-    },
-  })
-}
+const createWebsiteCrawlTask = (provider: WebsiteCrawlProvider, body: WebsiteCrawlTaskBody) =>
+  consoleClient.website.crawl.post({ body: { ...body, provider } })
 
-export const createFirecrawlTask = (body: Record<string, any>): Promise<CommonResponse> => {
-  return post<CommonResponse>('website/crawl', {
-    body: {
-      ...body,
-      provider: DataSourceProvider.fireCrawl,
-    },
-  })
-}
+const checkWebsiteCrawlTaskStatus = (provider: WebsiteCrawlProvider, jobId: string) =>
+  consoleClient.website.crawl.status.byJobId.get({ params: { job_id: jobId }, query: { provider } })
 
-export const checkFirecrawlTaskStatus = (jobId: string): Promise<CommonResponse> => {
-  return get<CommonResponse>(
-    `website/crawl/status/${jobId}`,
-    {
-      params: {
-        provider: DataSourceProvider.fireCrawl,
-      },
-    },
-    {
-      silent: true,
-    },
-  )
-}
+export const createFirecrawlTask = (body: WebsiteCrawlTaskBody) =>
+  createWebsiteCrawlTask(DataSourceProvider.fireCrawl, body)
 
-export const createJinaReaderTask = (body: Record<string, any>): Promise<CommonResponse> => {
-  return post<CommonResponse>('website/crawl', {
-    body: {
-      ...body,
-      provider: DataSourceProvider.jinaReader,
-    },
-  })
-}
+export const checkFirecrawlTaskStatus = (jobId: string) =>
+  checkWebsiteCrawlTaskStatus(DataSourceProvider.fireCrawl, jobId)
 
-export const checkJinaReaderTaskStatus = (jobId: string): Promise<CommonResponse> => {
-  return get<CommonResponse>(
-    `website/crawl/status/${jobId}`,
-    {
-      params: {
-        provider: 'jinareader',
-      },
-    },
-    {
-      silent: true,
-    },
-  )
-}
+export const createJinaReaderTask = (body: WebsiteCrawlTaskBody) =>
+  createWebsiteCrawlTask(DataSourceProvider.jinaReader, body)
 
-export const createWatercrawlTask = (body: Record<string, any>): Promise<CommonResponse> => {
-  return post<CommonResponse>('website/crawl', {
-    body: {
-      ...body,
-      provider: DataSourceProvider.waterCrawl,
-    },
-  })
-}
+export const checkJinaReaderTaskStatus = (jobId: string) =>
+  checkWebsiteCrawlTaskStatus(DataSourceProvider.jinaReader, jobId)
 
-export const checkWatercrawlTaskStatus = (jobId: string): Promise<CommonResponse> => {
-  return get<CommonResponse>(
-    `website/crawl/status/${jobId}`,
-    {
-      params: {
-        provider: DataSourceProvider.waterCrawl,
-      },
-    },
-    {
-      silent: true,
-    },
-  )
-}
+export const createWatercrawlTask = (body: WebsiteCrawlTaskBody) =>
+  createWebsiteCrawlTask(DataSourceProvider.waterCrawl, body)
 
-export type FileTypesRes = {
-  allowed_extensions: string[]
-}
+export const checkWatercrawlTaskStatus = (jobId: string) =>
+  checkWebsiteCrawlTaskStatus(DataSourceProvider.waterCrawl, jobId)
 
 export const retryErrorDocs = ({
   datasetId,
@@ -335,6 +125,9 @@ export const retryErrorDocs = ({
 }: {
   datasetId: string
   document_ids: string[]
-}): Promise<CommonResponse> => {
-  return post<CommonResponse>(`/datasets/${datasetId}/retry`, { body: { document_ids } })
+}) => {
+  return consoleClient.datasets.byDatasetId.retry.post({
+    params: { dataset_id: datasetId },
+    body: { document_ids },
+  })
 }

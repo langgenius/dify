@@ -1,7 +1,7 @@
 import type { AccessControlTemplateLanguage } from '@/i18n/language'
 import type {
-  RemoveAppAccessPolicyMemberBindingsRequest,
-  UpdateAppUserAccessSettingsRequest,
+  RemoveResourceAccessPolicyMemberBindingsRequest,
+  UpdateResourceUserAccessSettingsRequest,
 } from '@/models/access-control'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { consoleClient, consoleQuery } from '@/service/console'
@@ -81,7 +81,7 @@ export const useUpdateAppUserAccessSettings = (appId: string) => {
 
   return useMutation({
     mutationKey: [NAME_SPACE, 'update-app-user-access-settings', appId],
-    mutationFn: (payload: UpdateAppUserAccessSettingsRequest) =>
+    mutationFn: (payload: UpdateResourceUserAccessSettingsRequest) =>
       appRbacClient.users.byTargetAccountId.accessPolicies.put({
         params: {
           app_id: appId,
@@ -91,19 +91,11 @@ export const useUpdateAppUserAccessSettings = (appId: string) => {
           access_policy_ids: payload.accessPolicyIds,
         },
       }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.userAccessPolicies.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.accessPolicy.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.whitelist.get.key({ type: 'query' }),
-        }),
-      ])
-    },
+    // Every access setting of this app can change with membership.
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: appRbacContract.key({ input: { params: { app_id: appId } } }),
+      }),
   })
 }
 
@@ -112,7 +104,7 @@ export const useRemoveAppAccessPolicyMemberBindings = (appId: string) => {
 
   return useMutation({
     mutationKey: [NAME_SPACE, 'remove-app-access-policy-member-bindings', appId],
-    mutationFn: (removals: RemoveAppAccessPolicyMemberBindingsRequest[]) =>
+    mutationFn: (removals: RemoveResourceAccessPolicyMemberBindingsRequest[]) =>
       Promise.all(
         removals.map((removal) =>
           appRbacClient.accessPolicies.byPolicyId.memberBindings.delete({
@@ -126,19 +118,11 @@ export const useRemoveAppAccessPolicyMemberBindings = (appId: string) => {
           }),
         ),
       ),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.userAccessPolicies.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.accessPolicy.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.whitelist.get.key({ type: 'query' }),
-        }),
-      ])
-    },
+    // Every access setting of this app can change with membership.
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: appRbacContract.key({ input: { params: { app_id: appId } } }),
+      }),
   })
 }
 
@@ -156,18 +140,10 @@ export const useUpdateAppAutomaticIncludeWorkspaceMembers = (appId: string) => {
           automatic_include_workspace_members: automaticIncludeWorkspaceMembers,
         },
       }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.userAccessPolicies.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.whitelist.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.whitelistConfig.get.key({ type: 'query' }),
-        }),
-      ])
-    },
+    // Every access setting of this app can change with membership.
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: appRbacContract.key({ input: { params: { app_id: appId } } }),
+      }),
   })
 }

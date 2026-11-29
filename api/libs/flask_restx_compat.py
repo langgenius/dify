@@ -9,7 +9,8 @@ spec export fail or succeed in the same way.
 import hashlib
 import json
 from collections.abc import Mapping
-from typing import TypeGuard, cast
+from http import HTTPStatus
+from typing import Protocol, TypeGuard, cast, runtime_checkable
 
 from flask import current_app
 from flask_restx import fields
@@ -264,6 +265,17 @@ def _inline_model_name(nested_fields: dict[object, object]) -> str:
     return f"_AnonymousInlineModel_{digest}"
 
 
+@runtime_checkable
+class DocumentFinisher(Protocol):
+    """An Api that rewrites its finished OpenAPI document to say what Flask-RESTX cannot.
+
+    Runs last in ``Swagger.as_dict``, so the live ``openapi.json``, the spec generator
+    and every test that reads the document see the same result.
+    """
+
+    def finish_document(self, document: dict[str, object]) -> dict[str, object]: ...
+
+
 def install_swagger_compatibility() -> None:
     """Install Dify's Flask-RESTX OpenAPI compatibility hooks.
 
@@ -364,17 +376,19 @@ def install_swagger_compatibility() -> None:
             return responses
 
         for status, response in responses.items():
-            if not isinstance(response, dict) or str(status).startswith("2"):
+            status_code = str(status)
+            if not isinstance(response, dict) or status_code.startswith("2"):
                 continue
-            content = response.get("content")
-            if not isinstance(content, dict) or not content:
-                response["content"] = {"application/json": {}}
-                continue
-            schemas = [media for media in content.values() if isinstance(media, dict) and "schema" in media]
-            if schemas:
-                response["content"] = {"application/json": schemas[0]}
+            if status_code == str(HTTPStatus.NOT_MODIFIED):
+                response.pop("content", None)
             else:
-                response["content"] = {"application/json": {}}
+                content = response.get("content")
+                schemas = (
+                    [media for media in content.values() if isinstance(media, dict) and "schema" in media]
+                    if isinstance(content, dict)
+                    else []
+                )
+                response["content"] = {"application/json": schemas[0] if schemas else {}}
         return responses
 
     def serialize_resource_with_explicit_operation_tags(self: Swagger, ns, resource, url, route_doc=None, **kwargs):
@@ -428,8 +442,10 @@ def install_swagger_compatibility() -> None:
         include_all_models = current_app.config.get("RESTX_INCLUDE_ALL_MODELS", False)
         current_app.config["RESTX_INCLUDE_ALL_MODELS"] = False
         try:
-            payload = original_as_dict(self)
-            return finalize_openapi_payload(payload, registered_models=self.api.models)
+            payload = finalize_openapi_payload(original_as_dict(self), registered_models=self.api.models)
+            if isinstance(self.api, DocumentFinisher):
+                payload = self.api.finish_document(payload)
+            return payload
         finally:
             current_app.config["RESTX_INCLUDE_ALL_MODELS"] = include_all_models
 

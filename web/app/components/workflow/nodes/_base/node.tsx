@@ -1,15 +1,18 @@
 import type { FC, ReactElement } from 'react'
-import type { WorkflowTranslator } from './node-sections'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useSuspenseQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { cloneElement, memo, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { UserAvatarList } from '@/app/components/base/user-avatar-list'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { ToolType } from '@/app/components/workflow/block-selector/types'
+import { NodeEditorAvatars } from '@/app/components/workflow/collaboration/components/node-editors'
 import { useCollaboration } from '@/app/components/workflow/collaboration/hooks/use-collaboration'
+import { getNodeEditors } from '@/app/components/workflow/collaboration/utils/node-editors'
+import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { hasAgentV2OutputRoutes } from '@/app/components/workflow/nodes/agent-v2/types'
 import { useNodeIterationInteractions } from '@/app/components/workflow/nodes/iteration/use-interactions'
 import { useNodeLoopInteractions } from '@/app/components/workflow/nodes/loop/use-interactions'
 import CopyID from '@/app/components/workflow/nodes/tool/components/copy-id'
@@ -49,56 +52,29 @@ type BaseNodeProps = {
 }
 
 const BaseNode: FC<BaseNodeProps> = ({ id, data, children }) => {
-  const { t } = useTranslation()
-  const translateWorkflow: WorkflowTranslator = (selector, options) => t(selector, options)
+  const { t } = useTranslation(['workflow', 'plugin', 'workflowLogic'])
   const nodeRef = useRef<HTMLDivElement>(null)
   const { nodesReadOnly } = useNodesReadOnly()
 
   const { handleNodeIterationChildSizeChange } = useNodeIterationInteractions()
   const { handleNodeLoopChildSizeChange } = useNodeLoopInteractions()
   const toolIcon = useToolIcon(data)
-  const { data: userProfile } = useSuspenseQuery({
+  const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
-    select: (data) => data.profile,
+    select: (data) => data.profile.id,
   })
-  const appId = useStore((s) => s.appId)
+  const appId = useAtomValue(editorAppIdAtom)
   const canEdit = useHooksStore((s) => s.accessControl.canEdit)
-  const { nodePanelPresence } = useCollaboration(appId as string, canEdit)
+  const { nodePanelPresence } = useCollaboration(appId, canEdit)
   const controlMode = useStore((s) => s.controlMode)
   const isContextMenuTarget = useStore(
     (s) => s.contextMenuTarget?.type === 'node' && s.contextMenuTarget.nodeId === id,
   )
 
-  const currentUserPresence = useMemo(() => {
-    const userId = userProfile?.id || ''
-    const username = userProfile?.name || userProfile?.email || 'User'
-    const avatar = userProfile?.avatar_url || userProfile?.avatar || null
-
-    return {
-      userId,
-      username,
-      avatar,
-    }
-  }, [
-    userProfile?.avatar,
-    userProfile?.avatar_url,
-    userProfile?.email,
-    userProfile?.id,
-    userProfile?.name,
-  ])
-
-  const viewingUsers = useMemo(() => {
-    const presence = nodePanelPresence?.[id]
-    if (!presence) return []
-
-    return Object.values(presence)
-      .filter((viewer) => viewer.userId && viewer.userId !== currentUserPresence.userId)
-      .map((viewer) => ({
-        id: viewer.userId,
-        name: viewer.username,
-        avatar_url: viewer.avatar || null,
-      }))
-  }, [currentUserPresence.userId, id, nodePanelPresence])
+  const editors = useMemo(
+    () => getNodeEditors(nodePanelPresence, id, currentUserId),
+    [currentUserId, id, nodePanelPresence],
+  )
   const {
     shouldDim: pluginDimmed,
     isChecking: pluginIsChecking,
@@ -136,15 +112,16 @@ const BaseNode: FC<BaseNodeProps> = ({ id, data, children }) => {
 
   const LoopIndex = useMemo(() => {
     const translationKey = getLoopIndexTextKey(data._runningStatus)
-    const text = translationKey
-      ? t(($) => $[translationKey], { ns: 'workflow', count: data._loopIndex })
-      : ''
+    const text =
+      translationKey && data._loopIndex !== undefined
+        ? t(($) => $[translationKey], { ns: 'workflowLogic', count: data._loopIndex })
+        : ''
 
     if (text) {
       return (
         <div
           className={cn(
-            'mr-2 system-xs-medium text-text-tertiary',
+            'me-2 system-xs-medium text-text-tertiary',
             data._runningStatus === NodeRunningStatus.Running && 'text-text-accent',
           )}
         >
@@ -226,6 +203,7 @@ const BaseNode: FC<BaseNodeProps> = ({ id, data, children }) => {
         {data.type !== BlockEnum.StartPlaceholder &&
           data.type !== BlockEnum.IfElse &&
           data.type !== BlockEnum.QuestionClassifier &&
+          !hasAgentV2OutputRoutes(data) &&
           data.type !== BlockEnum.HumanInput &&
           !data._isCandidate && (
             <NodeSourceHandle
@@ -241,15 +219,15 @@ const BaseNode: FC<BaseNodeProps> = ({ id, data, children }) => {
             isContainerNode(data.type) && 'bg-transparent',
           )}
         >
-          <div className="mr-1 flex min-w-0 grow items-center">
-            <BlockIcon className="mr-2 shrink-0" type={data.type} size="md" toolIcon={toolIcon} />
+          <div className="me-1 flex min-w-0 grow items-center">
+            <BlockIcon className="me-2 shrink-0" type={data.type} size="md" toolIcon={toolIcon} />
             <div className="flex min-w-0 grow items-center system-sm-semibold-uppercase text-text-primary">
               <div title={data.title} className="min-w-0 grow truncate">
                 {data.title}
               </div>
-              {viewingUsers.length > 0 && (
-                <div className="ml-3 shrink-0">
-                  <UserAvatarList users={viewingUsers} maxVisible={3} size="sm" />
+              {editors.length > 0 && (
+                <div className="ms-3 flex shrink-0">
+                  <NodeEditorAvatars editors={editors} />
                 </div>
               )}
             </div>
@@ -260,7 +238,7 @@ const BaseNode: FC<BaseNodeProps> = ({ id, data, children }) => {
               hasVarValue={hasVarValue}
               isLoading={isLoading}
               loopIndex={LoopIndex}
-              t={translateWorkflow}
+              t={t}
             />
           </div>
         </div>

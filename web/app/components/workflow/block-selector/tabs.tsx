@@ -1,12 +1,13 @@
+import type { RagPipelineDatasourceProviderResponse } from '@dify/contracts/api/console/rag/types.gen'
 import type { ReactNode, Ref } from 'react'
-import type { BlockEnum, NodeDefault, OnNodeAdd, OnSelectBlock, ToolWithProvider } from '../types'
+import type { BlockEnum, NodeDefault, OnNodeAdd, OnSelectBlock } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
-import SearchBox from '@/app/components/plugins/marketplace/search-box'
+import { PluginSearchInput } from '@/app/components/plugins/plugin-search-input'
 import AllStartBlocks from './all-start-blocks'
 import Blocks from './blocks'
 import DataSources from './data-sources'
@@ -30,7 +31,7 @@ type BlockSelectorPanelsProps = {
   onRequestClose: () => void
   availableBlocksTypes?: BlockEnum[]
   blocks: NodeDefault[]
-  dataSources?: ToolWithProvider[]
+  dataSources?: RagPipelineDatasourceProviderResponse[]
   allowStartNodeSelection?: boolean
   hasUserInputNode?: boolean
   hasTriggerNode?: boolean
@@ -65,8 +66,8 @@ function TabHeaderItem({
       value={tab.key}
       disabled={tab.disabled}
       className={cn(
-        'z-10 mr-0.5 h-8 rounded-t-lg border-b-0 px-3 py-0 system-sm-medium text-text-tertiary',
-        'data-active:cursor-default data-active:border-transparent data-active:text-text-accent',
+        'z-10 me-0.5 h-8 rounded-t-lg border-b-0 px-3 py-0 system-sm-medium text-text-tertiary',
+        'data-active:cursor-default data-active:text-text-accent',
         'data-disabled:text-text-disabled data-disabled:opacity-60',
       )}
     >
@@ -79,7 +80,7 @@ function TabHeaderItem({
   return (
     <Tooltip>
       <TooltipTrigger render={tabElement} />
-      <TooltipContent placement="top" className="max-w-57.5 rounded-xl px-4 py-3.5">
+      <TooltipContent className="max-w-57.5">
         {tab.disabledTip || fallbackDisabledTip}
       </TooltipContent>
     </Tooltip>
@@ -101,7 +102,7 @@ function BlockSelectorPanels({
   hasTriggerNode = false,
   snippetInsertPayload,
 }: BlockSelectorPanelsProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['plugin', 'workflow'])
   const [filters, setFilters] = useState(createTabFilterState)
   const fallbackDisabledTip = t(($) => $['tabs.startDisabledTip'], { ns: 'workflow' })
 
@@ -126,28 +127,26 @@ function BlockSelectorPanels({
     const filter = (() => {
       if (tab === TabType.Start) {
         return (
-          <SearchBox
+          <PluginSearchInput
             ref={inputRef}
-            search={searchText}
-            onSearchChange={(value) => setSearchText(tab, value)}
+            value={searchText}
+            onValueChange={(value) => setSearchText(tab, value)}
             tags={tags}
             onTagsChange={(value) => setTags(tab, value)}
             placeholder={t(($) => $['tabs.searchTrigger'], { ns: 'workflow' })}
-            inputClassName="grow"
           />
         )
       }
 
       if (tab === TabType.Tools) {
         return (
-          <SearchBox
+          <PluginSearchInput
             ref={inputRef}
-            search={searchText}
-            onSearchChange={(value) => setSearchText(tab, value)}
+            value={searchText}
+            onValueChange={(value) => setSearchText(tab, value)}
             tags={tags}
             onTagsChange={(value) => setTags(tab, value)}
             placeholder={t(($) => $.searchTools, { ns: 'plugin' })!}
-            inputClassName="grow"
           />
         )
       }
@@ -267,19 +266,14 @@ function BlockSelectorPanels({
     <Tabs defaultValue={defaultTab} className="w-full min-w-0">
       <TabsList
         aria-label={t(($) => $['common.addBlock'], { ns: 'workflow' })}
-        className="relative w-full min-w-0 gap-0 bg-background-section-burn pt-1 pl-1"
+        className="w-full min-w-0 gap-0 bg-background-section-burn ps-1 pt-1"
       >
         {tabs.map((tab) => (
           <TabHeaderItem key={tab.key} tab={tab} fallbackDisabledTip={fallbackDisabledTip} />
         ))}
         <TabsIndicator
-          className="pointer-events-none absolute left-0 rounded-t-lg bg-components-panel-bg transition-[translate,width] duration-150 ease-in-out motion-reduce:transition-none"
-          style={{
-            top: 'var(--active-tab-top)',
-            translate: 'var(--active-tab-left)',
-            width: 'var(--active-tab-width)',
-            height: 'var(--active-tab-height)',
-          }}
+          // oxlint-disable-next-line shadcn/no-restyle -- The Block Tab design raises the active tab as a panel surface instead of an underline.
+          className="top-(--active-tab-top) h-(--active-tab-height) rounded-t-lg bg-components-panel-bg"
         />
       </TabsList>
       {tabs.map((tab) => (

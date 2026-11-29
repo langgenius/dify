@@ -1,37 +1,14 @@
 import type { TriggerEventParameter } from '../../plugins/types'
-import type { ToolCredential, ToolParameter } from '../types'
+import type { ToolParameter } from '../types'
 import type { TypeWithI18N } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import type { SchemaRoot } from '@/app/components/workflow/nodes/llm/types'
+import type { Field } from '@/app/components/workflow/nodes/llm/types'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { VarType as VarKindType } from '@/app/components/workflow/nodes/tool/types'
+import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 
 // Type for form value input with type and value properties
 type FormValueInput = {
   type?: string
   value?: unknown
-}
-
-/**
- * Form schema type for tool credentials.
- * This type represents the schema returned by toolCredentialToFormSchemas.
- */
-export type ToolCredentialFormSchema = {
-  name: string
-  variable: string
-  label: TypeWithI18N
-  type: string
-  required: boolean
-  default?: string
-  tooltip?: TypeWithI18N
-  placeholder?: TypeWithI18N
-  show_on: { variable: string; value: string }[]
-  options?: {
-    label: TypeWithI18N
-    value: string
-    show_on: { variable: string; value: string }[]
-  }[]
-  help?: TypeWithI18N | null
-  url?: string
 }
 
 /**
@@ -46,7 +23,7 @@ export type ToolFormSchema = {
   _type: string
   form: string
   required: boolean
-  default?: string
+  default?: ToolParameter['default']
   tooltip?: TypeWithI18N
   show_on: { variable: string; value: string }[]
   options?: {
@@ -62,7 +39,7 @@ export type ToolFormSchema = {
   multiple?: boolean
   url?: string
   scope?: string
-  input_schema?: SchemaRoot
+  input_schema?: Field | null
 }
 
 export const toType = (type: string) => {
@@ -108,30 +85,6 @@ export const toolParametersToFormSchemas = (parameters: ToolParameter[]): ToolFo
         }
       }),
       tooltip: parameter.human_description,
-    }
-  })
-  return formSchemas
-}
-
-export const toolCredentialToFormSchemas = (
-  parameters: ToolCredential[],
-): ToolCredentialFormSchema[] => {
-  if (!parameters) return []
-
-  const formSchemas = parameters.map((parameter): ToolCredentialFormSchema => {
-    return {
-      ...parameter,
-      variable: parameter.name,
-      type: toType(parameter.type),
-      label: parameter.label,
-      tooltip: parameter.help ?? undefined,
-      show_on: [],
-      options: parameter.options?.map((option) => {
-        return {
-          ...option,
-          show_on: [],
-        }
-      }),
     }
   })
   return formSchemas

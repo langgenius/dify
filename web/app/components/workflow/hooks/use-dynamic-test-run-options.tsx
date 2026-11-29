@@ -1,10 +1,10 @@
 import type { TestRunOptions, TriggerOption } from '../header/test-run-menu'
 import type { CommonNodeType } from '../types'
+import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { TriggerAll } from '@/app/components/base/icons/src/vender/workflow'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
-import { useAllTriggerPlugins } from '@/service/use-triggers'
+import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import BlockIcon from '../block-icon'
 import { TriggerType } from '../header/test-run-menu'
 import { useStore } from '../store'
@@ -12,13 +12,13 @@ import { BlockEnum } from '../types'
 import { getWorkflowEntryNode } from '../utils/workflow-entry'
 
 export const useDynamicTestRunOptions = (): TestRunOptions => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'])
   const nodes = useNodes()
   const buildInTools = useStore((s) => s.buildInTools)
   const customTools = useStore((s) => s.customTools)
   const workflowTools = useStore((s) => s.workflowTools)
   const mcpTools = useStore((s) => s.mcpTools)
-  const { data: triggerPlugins } = useAllTriggerPlugins()
+  const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions())
 
   return useMemo(() => {
     const allTriggers: TriggerOption[] = []
@@ -83,7 +83,7 @@ export const useDynamicTestRunOptions = (): TestRunOptions => {
     }
 
     if (!userInput) {
-      const startNode = getWorkflowEntryNode(nodes as any[])
+      const startNode = getWorkflowEntryNode(nodes)
       if (startNode && startNode.data?.type === BlockEnum.Start) {
         userInput = {
           id: startNode.id,
@@ -110,7 +110,7 @@ export const useDynamicTestRunOptions = (): TestRunOptions => {
             name: t(($) => $['common.runAllTriggers'], { ns: 'workflow' }),
             icon: (
               <div className="flex h-6 w-6 items-center justify-center rounded-lg border-[0.5px] border-white/2 bg-util-colors-purple-purple-500 text-white shadow-md">
-                <TriggerAll className="size-4.5" />
+                <span aria-hidden className="i-custom-vender-workflow-trigger-all size-4.5" />
               </div>
             ),
             relatedNodeIds: triggerNodeIds,

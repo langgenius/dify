@@ -2,6 +2,7 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { Input } from '@langgenius/dify-ui/input'
 import { RiArrowLeftLine, RiLockPasswordLine } from '@remixicon/react'
+import { useMutation } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,14 +13,16 @@ import { emailRegex } from '@/config'
 import useDocumentTitle from '@/hooks/use-document-title'
 import Link from '@/next/link'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import { sendResetPasswordCode } from '@/service/common'
+import { consoleQuery } from '@/service/console'
 
 export default function CheckCode() {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['login'])
   const searchParams = useSearchParams()
   const router = useRouter()
   const [email, setEmail] = useState('')
-  const [loading, setIsLoading] = useState(false)
+  const { isPending: loading, mutateAsync: sendResetCode } = useMutation(
+    consoleQuery.forgotPassword.post.mutationOptions(),
+  )
   const locale = useLocale()
   const setCountdownLeftTime = useSetCountdownLeftTime()
   const pageTitle = t(($) => $.resetPassword, { ns: 'login' })
@@ -36,23 +39,16 @@ export default function CheckCode() {
         toast.error(t(($) => $['error.emailInValid'], { ns: 'login' }))
         return
       }
-      setIsLoading(true)
-      const res = await sendResetPasswordCode(email, locale)
+      const res = await sendResetCode({ body: { email, language: locale } })
       if (res.result === 'success') {
         setCountdownLeftTime(`${COUNT_DOWN_TIME_MS}`)
         const params = new URLSearchParams(searchParams)
-        params.set('token', encodeURIComponent(res.data))
+        params.set('token', encodeURIComponent(res.data ?? ''))
         params.set('email', encodeURIComponent(email))
         router.push(`/webapp-reset-password/check-code?${params.toString()}`)
-      } else if (res.code === 'account_not_found') {
-        toast.error(t(($) => $['error.registrationNotAllowed'], { ns: 'login' }))
-      } else {
-        toast.error(res.data)
       }
     } catch (error) {
       console.error(error)
-    } finally {
-      setIsLoading(false)
     }
   }
 
@@ -109,7 +105,7 @@ export default function CheckCode() {
         <div className="inline-block rounded-full bg-background-default-dimmed p-1">
           <RiArrowLeftLine size={12} />
         </div>
-        <span className="ml-2 system-xs-regular">{t(($) => $.backToLogin, { ns: 'login' })}</span>
+        <span className="ms-2 system-xs-regular">{t(($) => $.backToLogin, { ns: 'login' })}</span>
       </Link>
     </div>
   )

@@ -15,7 +15,7 @@ type SelectorProps = {
   trigger?: ReactElement
 }
 const Selector = ({ options, value, onChange, readonly, trigger }: SelectorProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'])
   const [open, setOpen] = useState(false)
 
   const handleSelect = useCallback(
@@ -48,7 +48,7 @@ const Selector = ({ options, value, onChange, readonly, trigger }: SelectorProps
         </PopoverTrigger>
       )}
       <PopoverContent
-        placement="bottom-end"
+        align="end"
         sideOffset={0}
         alignOffset={-8}
         className="border-none bg-transparent shadow-none"

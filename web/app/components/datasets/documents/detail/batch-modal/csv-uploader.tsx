@@ -4,29 +4,28 @@ import type { FileItem } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RiDeleteBinLine } from '@remixicon/react'
+import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { getFileUploadErrorMessage } from '@/app/components/base/file-uploader/utils'
-import { Csv as CSVIcon } from '@/app/components/base/icons/src/public/files'
 import SimplePieChart from '@/app/components/base/simple-pie-chart'
 import { toast } from '@/app/notifications'
-import useTheme from '@/hooks/use-theme'
-import { upload } from '@/service/base'
-import { useFileUploadConfig } from '@/service/use-common'
-import { Theme } from '@/types/app'
+import { useResolvedTheme } from '@/features/theme/hooks'
+import { consoleClient, consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 
 type Props = Readonly<{
   file: FileItem | undefined
   updateFile: (file?: FileItem) => void
 }>
 const CSVUploader: FC<Props> = ({ file, updateFile }) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'datasetCreation', 'datasetDocuments'])
+  const describeRequestError = useRequestErrorDescriber()
   const [dragging, setDragging] = useState(false)
   const dropRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<HTMLDivElement>(null)
   const fileUploader = useRef<HTMLInputElement>(null)
-  const { data: fileUploadConfigResponse } = useFileUploadConfig()
+  const { data: fileUploadConfigResponse } = useQuery(consoleQuery.files.upload.get.queryOptions())
   const fileUploadConfig = useMemo(
     () => ({
       ...fileUploadConfigResponse,
@@ -37,32 +36,25 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
     }),
     [fileUploadConfigResponse],
   )
-  type UploadResult = Awaited<ReturnType<typeof upload>>
   const fileUpload = useCallback(
     async (fileItem: FileItem): Promise<FileItem> => {
       fileItem.progress = 0
-      const formData = new FormData()
-      formData.append('file', fileItem.file)
-      const onProgress = (e: ProgressEvent) => {
-        if (e.lengthComputable) {
-          const progress = Math.floor((e.loaded / e.total) * 100)
-          updateFile({
-            ...fileItem,
-            progress,
-          })
-        }
-      }
-      return upload(
-        {
-          xhr: new XMLHttpRequest(),
-          data: formData,
-          onprogress: onProgress,
-        },
-        false,
-        undefined,
-        '?source=datasets',
-      )
-        .then((res: UploadResult) => {
+      return consoleClient.files.upload
+        .post(
+          { body: { file: fileItem.file, source: 'datasets' } },
+          {
+            context: {
+              onUploadProgress: ({ loaded, total }) => {
+                const progress = Math.floor((loaded / total) * 100)
+                updateFile({
+                  ...fileItem,
+                  progress,
+                })
+              },
+            },
+          },
+        )
+        .then((res) => {
           const updatedFile = Object.assign({}, fileItem.file, {
             id: res.id,
             ...(res as Partial<File>),
@@ -76,10 +68,9 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
           return Promise.resolve({ ...completeFile })
         })
         .catch((e) => {
-          const errorMessage = getFileUploadErrorMessage(
+          const errorMessage = describeRequestError(
             e,
             t(($) => $['stepOne.uploader.failed'], { ns: 'datasetCreation' }),
-            t,
           )
           toast.error(errorMessage)
           const errorFile = {
@@ -91,7 +82,7 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
         })
         .finally()
     },
-    [t, updateFile],
+    [t, updateFile, describeRequestError],
   )
   const uploadFile = useCallback(
     async (fileItem: FileItem) => {
@@ -175,8 +166,8 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
     if (!isValid(currentFile)) return
     initialUpload(currentFile)
   }
-  const { theme } = useTheme()
-  const chartColor = useMemo(() => (theme === Theme.dark ? '#5289ff' : '#296dff'), [theme])
+  const theme = useResolvedTheme()
+  const chartColor = useMemo(() => (theme === 'dark' ? '#5289ff' : '#296dff'), [theme])
   useEffect(() => {
     dropRef.current?.addEventListener('dragenter', handleDragEnter)
     dropRef.current?.addEventListener('dragover', handleDragOver)
@@ -208,19 +199,19 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
             )}
           >
             <div className="flex w-full items-center justify-center space-x-2">
-              <CSVIcon className="shrink-0" />
+              <span aria-hidden className="i-custom-public-files-csv h-8.5 w-8 shrink-0" />
               <div className="text-text-secondary">
                 {t(($) => $['list.batchModal.csvUploadTitle'], { ns: 'datasetDocuments' })}
                 <button
                   type="button"
-                  className="inline cursor-pointer border-none bg-transparent p-0 text-left text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="inline cursor-pointer border-none bg-transparent p-0 text-start text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
                   onClick={selectHandle}
                 >
                   {t(($) => $['list.batchModal.browse'], { ns: 'datasetDocuments' })}
                 </button>
               </div>
             </div>
-            {dragging && <div ref={dragRef} className="absolute top-0 left-0 size-full" />}
+            {dragging && <div ref={dragRef} className="absolute inset-s-0 top-0 size-full" />}
           </div>
         )}
         {file && (
@@ -230,8 +221,8 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
               'hover:border-divider-subtle hover:bg-components-panel-on-panel-item-bg-hover',
             )}
           >
-            <CSVIcon className="shrink-0" />
-            <div className="ml-2 flex w-0 grow">
+            <span aria-hidden className="i-custom-public-files-csv h-8.5 w-8 shrink-0" />
+            <div className="ms-2 flex w-0 grow">
               <span className="max-w-[calc(100%-30px)] overflow-hidden text-ellipsis whitespace-nowrap text-text-primary">
                 {file.file.name.replace(/.csv$/, '')}
               </span>

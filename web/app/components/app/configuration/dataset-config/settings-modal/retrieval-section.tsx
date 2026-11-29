@@ -1,22 +1,18 @@
-import type { SelectorParam } from 'i18next'
+import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { TFunction } from 'i18next'
 import type { FC } from 'react'
-import type { DataSet } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
 import type { DocPathWithoutLang } from '@/types/doc-paths'
+import { Alert, AlertClose, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiCloseLine } from '@remixicon/react'
-import { AlertTriangle } from '@/app/components/base/icons/src/vender/solid/alertsAndFeedback'
-import { ApiConnectionMod } from '@/app/components/base/icons/src/vender/solid/development'
+import { useTranslation } from 'react-i18next'
 import EconomicalRetrievalMethodConfig from '@/app/components/datasets/common/economical-retrieval-method-config'
 import RetrievalMethodConfig from '@/app/components/datasets/common/retrieval-method-config'
 import { IndexingType } from '@/app/components/datasets/create/step-two'
 import RetrievalSettings from '@/app/components/datasets/external-knowledge-base/create/RetrievalSettings'
 
-export type RetrievalTranslate = (
-  selector: SelectorParam<'datasetSettings'>,
-  options: { ns: 'datasetSettings' },
-) => string
+type RetrievalTranslate = TFunction<['datasetSettings']>
 
 type CommonSectionProps = {
   rowClass: string
@@ -33,7 +29,7 @@ type ExternalRetrievalSectionProps = CommonSectionProps & {
     score_threshold?: number
     score_threshold_enabled?: boolean
   }) => void
-  currentDataset: DataSet
+  currentDataset: DatasetDetailWithPartialMembersResponse
 }
 
 const ExternalRetrievalSection: FC<ExternalRetrievalSectionProps> = ({
@@ -75,13 +71,16 @@ const ExternalRetrievalSection: FC<ExternalRetrievalSectionProps> = ({
       </div>
       <div className="w-full max-w-120">
         <div className="flex h-full items-center gap-1 rounded-lg bg-components-input-bg-normal px-3 py-2">
-          <ApiConnectionMod className="size-4 text-text-secondary" />
+          <span
+            aria-hidden
+            className="i-custom-vender-solid-development-api-connection-mod size-4 text-text-secondary"
+          />
           <div className="overflow-hidden system-sm-medium text-ellipsis text-text-secondary">
-            {currentDataset?.external_knowledge_info.external_knowledge_api_name}
+            {currentDataset?.external_knowledge_info?.external_knowledge_api_name}
           </div>
           <div className="system-xs-regular text-text-tertiary">·</div>
           <div className="system-xs-regular text-text-tertiary">
-            {currentDataset?.external_knowledge_info.external_knowledge_api_endpoint}
+            {currentDataset?.external_knowledge_info?.external_knowledge_api_endpoint}
           </div>
         </div>
       </div>
@@ -95,7 +94,7 @@ const ExternalRetrievalSection: FC<ExternalRetrievalSectionProps> = ({
       <div className="w-full max-w-120">
         <div className="flex h-full items-center gap-1 rounded-lg bg-components-input-bg-normal px-3 py-2">
           <div className="system-xs-regular text-text-tertiary">
-            {currentDataset?.external_knowledge_info.external_knowledge_id}
+            {currentDataset?.external_knowledge_info?.external_knowledge_id}
           </div>
         </div>
       </div>
@@ -107,7 +106,8 @@ const ExternalRetrievalSection: FC<ExternalRetrievalSectionProps> = ({
 )
 
 type InternalRetrievalSectionProps = CommonSectionProps & {
-  indexMethod: IndexingType
+  // Unset until the knowledge base indexes its first document.
+  indexMethod?: IndexingType
   retrievalConfig: RetrievalConfig
   showMultiModalTip: boolean
   onRetrievalConfigChange: (value: RetrievalConfig) => void
@@ -227,25 +227,22 @@ export const RetrievalChangeTip: FC<RetrievalChangeTipProps> = ({
   message,
   onDismiss,
 }) => {
+  const { t } = useTranslation(['common'])
+
   if (!visible) return null
 
   return (
-    <div className="absolute right-7.5 bottom-19 left-7.5 z-10 flex h-10 items-center justify-between rounded-lg border border-[#FEF0C7] bg-[#FFFAEB] px-3 shadow-lg">
-      <div className="flex items-center">
-        <AlertTriangle className="mr-1 h-3 w-3 text-[#F79009]" />
-        <div className="text-xs leading-4.5 font-medium text-gray-700">{message}</div>
-      </div>
-      <button
-        type="button"
-        className="cursor-pointer p-1"
-        onClick={(event) => {
-          onDismiss()
-          event.stopPropagation()
-        }}
-        aria-label="close-retrieval-change-tip"
-      >
-        <RiCloseLine className="size-4 text-gray-500" />
-      </button>
+    <div className="absolute inset-s-7.5 inset-e-7.5 bottom-19 z-10">
+      <Alert type="warning">
+        <AlertTitle>{message}</AlertTitle>
+        <AlertClose
+          aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+          onClick={(event) => {
+            onDismiss()
+            event.stopPropagation()
+          }}
+        />
+      </Alert>
     </div>
   )
 }

@@ -9,23 +9,27 @@ import {
 } from '@/app/(shareLayout)/webapp-signin/login-redirect'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
+import {
+  captureAppAccessScope,
+  hasAppAccessError,
+  isAppAccessError,
+  isAppAccessScopeCurrent,
+} from '@/features/app-access-error/state'
 import { AccessMode } from '@/models/access-control'
 import { usePathname, useRouter, useSearchParams } from '@/next/navigation'
+import { webAppLoginStatus, webAppLogout } from '@/service/common'
+import { getHttpErrorStatus, getRequestErrorMessage } from '@/service/http-error'
 import { fetchAccessToken } from '@/service/share'
 import { resolveWebAppAddress } from '@/service/webapp-address'
-import {
-  setWebAppAccessToken,
-  setWebAppPassport,
-  webAppLoginStatus,
-  webAppLogout,
-} from '@/service/webapp-auth'
+import { setWebAppAccessToken, setWebAppPassport } from '@/service/webapp-auth'
 import { getClientLoginFallback } from '@/utils/login-redirect'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { basePath } from '@/utils/var'
 
 function Splash({ children }: PropsWithChildren) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'share'])
   const shareCode = useWebAppStore((s) => s.shareCode)
   const webAppAccessMode = useWebAppStore((s) => s.webAppAccessMode)
   const embeddedUserId = useWebAppStore((s) => s.embeddedUserId)
@@ -54,14 +58,29 @@ function Splash({ children }: PropsWithChildren) {
       return
     }
 
-    await webAppLogout(address)
+    try {
+      await webAppLogout(address)
+    } catch (error) {
+      reportRequestError(error)
+      return
+    }
     const url = getSigninUrl()
     router.replace(url)
   }, [getSigninUrl, pathname, redirectUrl, router])
 
   const [isLoading, setIsLoading] = useState(true)
-  const [unavailableShareCode, setUnavailableShareCode] = useState<string>()
+  const [initializationError, setInitializationError] = useState<{
+    shareCode: string
+    status?: number
+    message?: string
+  }>()
   useEffect(() => {
+    const scope = captureAppAccessScope()
+    let cancelled = false
+    const canContinue = () =>
+      !cancelled && (scope === null || isAppAccessScopeCurrent(scope)) && !hasAppAccessError(scope)
+    if (!canContinue()) return
+
     const loginRedirect = resolveWebAppLoginRedirect(redirectUrl, window.location.origin)
     const isSigninRoute = isWebAppSigninPath(pathname)
     if ((redirectUrl !== null && !loginRedirect) || (isSigninRoute && !loginRedirect)) {
@@ -78,11 +97,13 @@ function Splash({ children }: PropsWithChildren) {
     if (tokenFromUrl) setWebAppAccessToken(tokenFromUrl)
 
     const redirectOrFinish = () => {
+      if (!canContinue()) return
       if (loginRedirect) navigateAfterWebAppLogin(loginRedirect, router.replace, basePath)
       else setIsLoading(false)
     }
 
     const proceedToAuth = (authenticationRequired: boolean) => {
+      if (!canContinue()) return
       if (
         authenticationRequired &&
         address.kind === 'environment' &&
@@ -100,37 +121,67 @@ function Splash({ children }: PropsWithChildren) {
       setIsLoading(false)
     }
 
-    ;(async () => {
-      // if access mode is public, user login is always true, but the app login(passport) may be expired
-      const { userLoggedIn, appLoggedIn } = await webAppLoginStatus(
-        effectiveShareCode,
-        embeddedUserId || undefined,
-      )
-      if (userLoggedIn && appLoggedIn) {
-        redirectOrFinish()
-      } else if (!userLoggedIn && !appLoggedIn) {
-        proceedToAuth(true)
-      } else if (!userLoggedIn && appLoggedIn) {
-        redirectOrFinish()
-      } else if (userLoggedIn && !appLoggedIn) {
-        try {
-          const { access_token } = await fetchAccessToken({
-            appCode: effectiveShareCode,
-            userId: embeddedUserId || undefined,
-          })
-          setWebAppPassport(address, access_token)
+    const initialize = async () => {
+      try {
+        // Public apps still need a valid app passport even when user login is not required.
+        const { userLoggedIn, appLoggedIn } = await webAppLoginStatus(
+          effectiveShareCode,
+          embeddedUserId || undefined,
+        )
+        if (!canContinue()) return
+
+        if (appLoggedIn) {
           redirectOrFinish()
-        } catch (error) {
-          if (error instanceof Response && error.status === 404) {
-            setUnavailableShareCode(effectiveShareCode)
+        } else if (!userLoggedIn) {
+          proceedToAuth(true)
+        } else {
+          try {
+            const { access_token } = await fetchAccessToken({
+              appCode: effectiveShareCode,
+              userId: embeddedUserId || undefined,
+            })
+            if (!canContinue()) return
+
+            setWebAppPassport(address, access_token)
+            redirectOrFinish()
+          } catch (error) {
+            if (!canContinue() || isAppAccessError(error)) return
+
+            if ((getHttpErrorStatus(error) ?? 0) >= 500) {
+              setInitializationError({
+                shareCode: effectiveShareCode,
+                status: getHttpErrorStatus(error),
+                message: getRequestErrorMessage(error),
+              })
+              return
+            }
+            if (getHttpErrorStatus(error) === 404) {
+              setInitializationError({
+                shareCode: effectiveShareCode,
+                status: 404,
+                message: getRequestErrorMessage(error),
+              })
+              return
+            }
             await webAppLogout(address)
-            return
+            proceedToAuth(getHttpErrorStatus(error) === 401)
           }
-          await webAppLogout(address)
-          proceedToAuth(error instanceof Response && error.status === 401)
         }
+      } catch (error) {
+        if (!canContinue() || isAppAccessError(error)) return
+
+        setInitializationError({
+          shareCode: effectiveShareCode,
+          status: getHttpErrorStatus(error),
+          message: getRequestErrorMessage(error),
+        })
       }
-    })()
+    }
+
+    void initialize()
+    return () => {
+      cancelled = true
+    }
   }, [
     shareCode,
     redirectUrl,
@@ -140,6 +191,7 @@ function Splash({ children }: PropsWithChildren) {
     webAppAccessMode,
     tokenFromUrl,
     embeddedUserId,
+    searchParams,
   ])
 
   if (message) {
@@ -163,10 +215,14 @@ function Splash({ children }: PropsWithChildren) {
     )
   }
 
-  if (unavailableShareCode === shareCode) {
+  if (initializationError?.shareCode === shareCode) {
     return (
       <div className="flex h-full items-center justify-center">
-        <AppUnavailable />
+        <AppUnavailable
+          code={initializationError.status ?? t(($) => $['common.appUnavailable'], { ns: 'share' })}
+          isUnknownReason={initializationError.status !== 404}
+          unknownReason={initializationError.message}
+        />
       </div>
     )
   }

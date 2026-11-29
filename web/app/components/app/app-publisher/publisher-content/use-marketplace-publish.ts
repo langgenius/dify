@@ -1,24 +1,31 @@
-import { useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
-import { publishToCreatorsPlatform } from '@/service/apps'
+import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 
 export function useMarketplacePublish(appId?: string) {
-  const { t } = useTranslation()
-  const [isPublishing, setIsPublishing] = useState(false)
+  const { t } = useTranslation(['workflow'])
+  // Hook-level handlers keep running if the editor unmounts before the request settles.
+  const { isPending: isPublishing, mutate } = useMutation(
+    consoleQuery.apps.byAppId.publishToCreatorsPlatform.post.mutationOptions({
+      meta: { errorToast: false },
+      onSuccess: (response) => {
+        if (response.redirect_url) window.open(response.redirect_url, '_blank')
+      },
+      onError: (error) => {
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['common.publishToMarketplaceFailed'], { ns: 'workflow' }),
+        )
+      },
+    }),
+  )
 
-  async function publish() {
+  function publish() {
     if (!appId || isPublishing) return
 
-    setIsPublishing(true)
-    try {
-      const response = await publishToCreatorsPlatform({ appID: appId })
-      if (response.redirect_url) window.open(response.redirect_url, '_blank')
-    } catch {
-      toast.error(t(($) => $['common.publishToMarketplaceFailed'], { ns: 'workflow' }))
-    } finally {
-      setIsPublishing(false)
-    }
+    mutate({ params: { app_id: appId } })
   }
 
   return {

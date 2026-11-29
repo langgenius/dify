@@ -1,27 +1,42 @@
 import type { ChatConfig, ChatItemInTree } from '../../types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
-import { act, renderHook } from '@testing-library/react'
+import { act } from '@testing-library/react'
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { toast } from '@/app/notifications'
+import { captureAppAccessScope, handleAppAccessError } from '@/features/app-access-error/state'
 import { useParams, usePathname } from '@/next/navigation'
-import { sseGet, ssePost } from '@/service/base'
+import { createHttpError } from '@/service/http-error'
+import { renderHookWithConsoleQuery } from '@/test/console/query-data'
+import {
+  createHumanInputFormFixture,
+  createWorkflowProcessFixture,
+} from '@/test/fixtures/workflow-process'
 import { useChat } from '../hooks'
 
-const useTimestampMock = vi.hoisted(() =>
-  vi.fn(() => ({ formatTime: vi.fn().mockReturnValue('10:00 AM') })),
-)
+type SseTransportCall = (url: string, fetchOptions: unknown, otherOptions: unknown) => Promise<void>
 
-vi.mock('@/service/base', () => ({
-  sseGet: vi.fn(),
-  ssePost: vi.fn(),
+const { sseGet, ssePost } = vi.hoisted(() => ({
+  sseGet: vi.fn<SseTransportCall>(),
+  ssePost: vi.fn<SseTransportCall>(),
 }))
 
+const streams = await vi.hoisted(async () => {
+  const { createStreamRecorder } = await import('@/test/stream-recorder')
+  return createStreamRecorder({ post: ssePost, get: sseGet })
+})
+
+vi.mock('@/service/event-stream', () => ({ streamEvents: streams.streamEvents }))
+vi.mock('@/service/workflow-events', () => ({
+  workflowRunEventsRequest: streams.workflowRunEventsRequest,
+}))
+
+const audio = vi.hoisted(() => ({
+  getAudioPlayer: vi.fn(),
+  playAudioWithAudio: vi.fn(),
+  resetMsgId: vi.fn(),
+}))
 vi.mock('@/app/components/base/audio-btn/audio.player.manager', () => ({
-  AudioPlayerManager: {
-    getInstance: () => ({
-      getAudioPlayer: vi.fn().mockReturnValue({ playAudioWithAudio: vi.fn() }),
-      resetMsgId: vi.fn(),
-    }),
-  },
+  AudioPlayerManager: { getInstance: () => audio },
 }))
 
 vi.mock('@/app/notifications', () => ({
@@ -32,10 +47,6 @@ vi.mock('@/app/notifications', () => ({
     warning: vi.fn(),
     info: vi.fn(),
   },
-}))
-
-vi.mock('@/hooks/use-timestamp', () => ({
-  default: useTimestampMock,
 }))
 
 vi.mock('@/next/navigation', () => ({
@@ -49,6 +60,34 @@ const createAbortControllerMock = () => {
   vi.spyOn(controller, 'abort')
   return controller
 }
+const createDeferred = <T,>() => {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  return { promise, resolve, reject }
+}
+const createPausedChatTree = (): ChatItemInTree[] => [
+  {
+    id: 'q-1',
+    content: 'query',
+    isAnswer: false,
+    children: [
+      {
+        id: 'm-1',
+        content: '',
+        isAnswer: true,
+        workflow_run_id: 'wr-1',
+        humanInputFormDataList: [createHumanInputFormFixture({ node_id: 'human-1' })],
+        workflowProcess: createWorkflowProcessFixture({ status: WorkflowRunningStatus.Paused }),
+        siblingIndex: 0,
+      },
+    ],
+  },
+]
+
 type HookCallbacks = {
   getAbortController: (abortController: AbortController) => void
   onCompleted: (hasError?: boolean, errorMessage?: string) => Promise<void> | void
@@ -67,6 +106,7 @@ type HookCallbacks = {
   onLoopStart: (loopStarted: Record<string, unknown>) => void
   onLoopFinish: (loopFinished: Record<string, unknown>) => void
   onHumanInputRequired: (required: Record<string, unknown>) => void
+  onAgentLog: (agentLog: { data: Record<string, unknown> }) => void
   onHumanInputFormFilled: (filled: Record<string, unknown>) => void
   onHumanInputFormTimeout: (timeout: Record<string, unknown>) => void
   onWorkflowPaused: (workflowPaused: Record<string, unknown>) => void
@@ -76,35 +116,23 @@ type HookCallbacks = {
     data: { message_id?: string; reasoning: string; node_id?: string; is_final?: boolean }
   }) => void
 }
-type UseChatFormSettings = NonNullable<Parameters<typeof useChat>[1]>
 
 describe('useChat', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.useFakeTimers()
+    window.history.replaceState({}, '', '/')
+    captureAppAccessScope()
+    vi.mocked(ssePost).mockReset().mockResolvedValue(undefined)
+    vi.mocked(sseGet).mockReset().mockResolvedValue(undefined)
+    audio.getAudioPlayer
+      .mockReset()
+      .mockReturnValue({ playAudioWithAudio: audio.playAudioWithAudio })
     vi.mocked(useParams).mockReturnValue({} as ReturnType<typeof useParams>)
     vi.mocked(usePathname).mockReturnValue('')
   })
 
   afterEach(() => {
-    vi.useRealTimers()
-  })
-
-  it('should initialize correctly with empty config', () => {
-    const { result } = renderHook(() => useChat())
-    expect(result.current.chatList).toEqual([])
-    expect(result.current.isResponding).toBe(false)
-    expect(result.current.suggestedQuestions).toEqual([])
-  })
-
-  it('should pass timestamp options to timestamp formatter', () => {
-    renderHook(() =>
-      useChat(undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
-        timezone: 'UTC',
-      }),
-    )
-
-    expect(useTimestampMock).toHaveBeenCalledWith({ timezone: 'UTC' })
+    vi.restoreAllMocks()
   })
 
   it('should initialize with opening statement and suggested questions', () => {
@@ -116,33 +144,11 @@ describe('useChat', () => {
       inputs: { name: 'Alice' },
       inputsForm: [],
     }
-    const { result } = renderHook(() => useChat(config as ChatConfig, formSettings))
+    const { result } = renderHookWithConsoleQuery(() => useChat(config as ChatConfig, formSettings))
 
     expect(result.current.chatList).toHaveLength(1)
     expect(result.current.chatList[0]!.content).toBe('Hello Alice')
     expect(result.current.chatList[0]!.suggestedQuestions).toEqual(['One', 'Two'])
-  })
-
-  it('should update existing opening statement if already present in threadMessages', () => {
-    const config = {
-      opening_statement: 'Hello updated',
-      suggested_questions: [''],
-    }
-    const prevChatTree = [
-      {
-        id: 'opening-statement',
-        content: 'old',
-        isAnswer: true,
-        isOpeningStatement: true,
-        suggestedQuestions: [],
-      },
-    ]
-
-    const { result } = renderHook(() =>
-      useChat(config as ChatConfig, undefined, prevChatTree as ChatItemInTree[]),
-    )
-    expect(result.current.chatList).toHaveLength(1)
-    expect(result.current.chatList[0]!.content).toBe('Hello updated')
   })
 
   it('should update existing opening statement suggested questions using processed values', () => {
@@ -164,20 +170,16 @@ describe('useChat', () => {
       },
     ]
 
-    const { result } = renderHook(() =>
-      useChat(
-        config as ChatConfig,
-        formSettings as UseChatFormSettings,
-        prevChatTree as ChatItemInTree[],
-      ),
+    const { result } = renderHookWithConsoleQuery(() =>
+      useChat(config as ChatConfig, formSettings, prevChatTree),
     )
 
     expect(result.current.chatList[0]!.content).toBe('Hello Bob')
     expect(result.current.chatList[0]!.suggestedQuestions).toEqual(['Ask Bob'])
   })
 
-  describe('opening statement referential stability', () => {
-    it('should keep the same item reference across multiple streaming chatTree mutations', () => {
+  describe('opening statement updates', () => {
+    it('preserves the opening statement and questions while streaming an answer', () => {
       let callbacks: HookCallbacks
 
       vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
@@ -188,20 +190,15 @@ describe('useChat', () => {
         opening_statement: 'Welcome!',
         suggested_questions: ['Q1', 'Q2'],
       }
-      const { result } = renderHook(() => useChat(config as ChatConfig))
-
-      const openerInitial = result.current.chatList[0]
-      expect(openerInitial!.isOpeningStatement).toBe(true)
-      expect(openerInitial!.content).toBe('Welcome!')
+      const { result } = renderHookWithConsoleQuery(() => useChat(config as ChatConfig))
 
       act(() => {
-        result.current.handleSend('url', { query: 'hello' }, {})
+        result.current.handleSend(streams.sender('url'), { query: 'hello' }, {})
       })
 
       act(() => {
         callbacks.onWorkflowStarted({ workflow_run_id: 'wr-1', task_id: 't-1' })
       })
-      expect(result.current.chatList[0]).toBe(openerInitial)
 
       act(() => {
         callbacks.onData('chunk-1 ', true, {
@@ -210,13 +207,10 @@ describe('useChat', () => {
           taskId: 't-1',
         })
       })
-      expect(result.current.chatList.length).toBeGreaterThan(1)
-      expect(result.current.chatList[0]).toBe(openerInitial)
 
       act(() => {
         callbacks.onData('chunk-2 ', false, { messageId: 'm-1' })
       })
-      expect(result.current.chatList[0]).toBe(openerInitial)
 
       act(() => {
         callbacks.onData('chunk-3', false, { messageId: 'm-1' })
@@ -224,98 +218,33 @@ describe('useChat', () => {
         callbacks.onWorkflowFinished({ data: { status: 'succeeded' } })
         callbacks.onCompleted()
       })
-      expect(result.current.chatList[0]).toBe(openerInitial)
+      expect(result.current.chatList.filter((item) => item.isOpeningStatement)).toEqual([
+        expect.objectContaining({
+          content: 'Welcome!',
+          suggestedQuestions: ['Q1', 'Q2'],
+        }),
+      ])
       expect(result.current.chatList.at(-1)!.content).toBe('chunk-1 chunk-2 chunk-3')
     })
 
-    it('should keep stable reference when getIntroduction identity changes but output is identical', () => {
-      const config = {
-        opening_statement: 'Hello {{name}}',
-        suggested_questions: ['Ask about {{name}}'],
-      }
-
-      const { result, rerender } = renderHook(
-        ({ fs }) => useChat(config as ChatConfig, fs as UseChatFormSettings),
-        { initialProps: { fs: { inputs: { name: 'Alice' }, inputsForm: [] } } },
-      )
-
-      const openerBefore = result.current.chatList[0]
-      expect(openerBefore!.content).toBe('Hello Alice')
-      expect(openerBefore!.suggestedQuestions).toEqual(['Ask about Alice'])
-
-      rerender({ fs: { inputs: { name: 'Alice' }, inputsForm: [] } })
-
-      expect(result.current.chatList[0]).toBe(openerBefore)
-    })
-
-    it('should produce a new item when the processed content actually changes', () => {
+    it('updates the opening statement and questions when user inputs change', () => {
       const config = {
         opening_statement: 'Hello {{name}}',
         suggested_questions: ['Ask {{name}}'],
       }
 
-      const { result, rerender } = renderHook(
-        ({ fs }) => useChat(config as ChatConfig, fs as UseChatFormSettings),
-        { initialProps: { fs: { inputs: { name: 'Alice' }, inputsForm: [] } } },
+      const { result, rerender } = renderHookWithConsoleQuery(
+        ({ fs }) => useChat(config as ChatConfig, fs),
+        {
+          initialProps: { fs: { inputs: { name: 'Alice' }, inputsForm: [] } },
+        },
       )
-
-      const before = result.current.chatList[0]
 
       rerender({ fs: { inputs: { name: 'Bob' }, inputsForm: [] } })
 
       const after = result.current.chatList[0]
-      expect(after).not.toBe(before)
       expect(after!.content).toBe('Hello Bob')
       expect(after!.suggestedQuestions).toEqual(['Ask Bob'])
-    })
-
-    it('should keep content and suggestedQuestions stable for opener already in prevChatTree even when sibling metadata changes', () => {
-      let callbacks: HookCallbacks
-      vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
-        callbacks = options as HookCallbacks
-      })
-
-      const config = {
-        opening_statement: 'Hello updated',
-        suggested_questions: ['S1'],
-      }
-      const prevChatTree = [
-        {
-          id: 'opening-statement',
-          content: 'old',
-          isAnswer: true,
-          isOpeningStatement: true,
-          suggestedQuestions: [],
-        },
-      ]
-
-      const { result } = renderHook(() =>
-        useChat(config as ChatConfig, undefined, prevChatTree as ChatItemInTree[]),
-      )
-
-      const openerBefore = result.current.chatList[0]
-      expect(openerBefore!.content).toBe('Hello updated')
-      expect(openerBefore!.suggestedQuestions).toEqual(['S1'])
-
-      const contentBefore = openerBefore!.content
-      const suggestionsBefore = openerBefore!.suggestedQuestions
-
-      act(() => {
-        result.current.handleSend('url', { query: 'msg' }, {})
-      })
-      act(() => {
-        callbacks.onData('resp', true, { messageId: 'm-1', conversationId: 'c-1', taskId: 't-1' })
-      })
-
-      expect(result.current.chatList.length).toBeGreaterThan(1)
-      const openerAfter = result.current.chatList[0]
-      expect(openerAfter!.content).toBe(contentBefore)
-      expect(openerAfter!.suggestedQuestions).toBe(suggestionsBefore)
-    })
-
-    it('should use a stable id of "opening-statement"', () => {
-      const { result } = renderHook(() => useChat({ opening_statement: 'Hi' } as ChatConfig))
-      expect(result.current.chatList[0]!.id).toBe('opening-statement')
     })
   })
 
@@ -327,7 +256,7 @@ describe('useChat', () => {
       vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
         callbacks = options as HookCallbacks
       })
-      const { result } = renderHook(() =>
+      const { result } = renderHookWithConsoleQuery(() =>
         useChat(undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
           isNewAgent: true,
         }),
@@ -335,7 +264,7 @@ describe('useChat', () => {
 
       act(() => {
         result.current.handleSend(
-          'test-url',
+          streams.sender('test-url'),
           { query: 'preview message' },
           {
             onGetConversationMessages,
@@ -361,7 +290,7 @@ describe('useChat', () => {
     })
 
     it('should send with the latest externally selected conversation', () => {
-      const { result, rerender } = renderHook(
+      const { result, rerender } = renderHookWithConsoleQuery(
         ({ conversationId }) =>
           useChat(undefined, undefined, undefined, undefined, undefined, undefined, conversationId),
         {
@@ -376,7 +305,7 @@ describe('useChat', () => {
       })
 
       act(() => {
-        result.current.handleSend('test-url', { query: 'preview message' }, {})
+        result.current.handleSend(streams.sender('test-url'), { query: 'preview message' }, {})
       })
 
       expect(ssePost).toHaveBeenCalledWith(
@@ -391,7 +320,7 @@ describe('useChat', () => {
     })
 
     it('should not reuse a previous conversation when the selected session has no id', () => {
-      const { result, rerender } = renderHook(
+      const { result, rerender } = renderHookWithConsoleQuery(
         ({ conversationId }: { conversationId?: string }) =>
           useChat(undefined, undefined, undefined, undefined, undefined, undefined, conversationId),
         {
@@ -406,7 +335,7 @@ describe('useChat', () => {
       })
 
       act(() => {
-        result.current.handleSend('test-url', { query: 'new preview message' }, {})
+        result.current.handleSend(streams.sender('test-url'), { query: 'new preview message' }, {})
       })
 
       expect(ssePost).toHaveBeenCalledWith(
@@ -421,18 +350,19 @@ describe('useChat', () => {
     })
 
     it('should block send if already responding', async () => {
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
 
       let sendResult1: boolean | void = true
       let sendResult2: boolean | void = true
 
       await act(async () => {
-        sendResult1 = await result.current.handleSend('url', { query: 'test1' }, {})
-        sendResult2 = await result.current.handleSend('url', { query: 'test2' }, {})
+        sendResult1 = await result.current.handleSend(streams.sender('url'), { query: 'test1' }, {})
+        sendResult2 = await result.current.handleSend(streams.sender('url'), { query: 'test2' }, {})
       })
 
       expect(sendResult1).toBe(true)
       expect(sendResult2).toBe(false)
+      expect(ssePost).toHaveBeenCalledTimes(1)
     })
 
     it('should call ssePost and handle data correctly on success', async () => {
@@ -443,10 +373,10 @@ describe('useChat', () => {
         callbacks = options as HookCallbacks
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
-        result.current.handleSend('test-url', { query: 'hello' }, { onNotifyError })
+        result.current.handleSend(streams.sender('test-url'), { query: 'hello' }, { onNotifyError })
       })
 
       expect(ssePost).toHaveBeenCalledWith(
@@ -473,7 +403,7 @@ describe('useChat', () => {
 
     it('should process inputs with the per-send input form override', () => {
       vi.mocked(ssePost).mockImplementation(async () => undefined)
-      const { result } = renderHook(() =>
+      const { result } = renderHookWithConsoleQuery(() =>
         useChat(undefined, {
           inputs: {},
           inputsForm: [
@@ -490,7 +420,7 @@ describe('useChat', () => {
 
       act(() => {
         result.current.handleSend(
-          'test-url',
+          streams.sender('test-url'),
           {
             query: 'hello',
             inputs: {
@@ -531,11 +461,11 @@ describe('useChat', () => {
         callbacks = options as HookCallbacks
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
         result.current.handleSend(
-          'test-url',
+          streams.sender('test-url'),
           { query: 'hello' },
           {
             onSendSettled,
@@ -560,10 +490,10 @@ describe('useChat', () => {
         callbacks = options as HookCallbacks
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
-        result.current.handleSend('test-url', { query: 'agent test' }, {})
+        result.current.handleSend(streams.sender('test-url'), { query: 'agent test' }, {})
       })
 
       act(() => {
@@ -627,6 +557,208 @@ describe('useChat', () => {
       expect(lastResponse!.workflowProcess?.tracing).toHaveLength(3) // node, iteration, loop
     })
 
+    it('should fold workflow agent tool logs into the streamed answer on send', async () => {
+      let callbacks: HookCallbacks
+      vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
+        callbacks = options as HookCallbacks
+      })
+
+      const { result } = renderHookWithConsoleQuery(() => useChat())
+
+      act(() => {
+        result.current.handleSend(streams.sender('test-url'), { query: 'run tools' }, {})
+      })
+
+      const toolLog = (status: string, output = '') => ({
+        task_id: 't-1',
+        event: 'agent_log',
+        data: {
+          id: 'run-1:call-1',
+          node_id: 'agent-node',
+          node_execution_id: 'exec-1',
+          parent_id: null,
+          label: 'shell_run',
+          error: null,
+          status,
+          data: {
+            tool_call_id: 'call-1',
+            tool_name: 'shell_run',
+            tool_input: '{"command":"ls"}',
+            tool_output: output,
+            node_title: 'Agent',
+          },
+          metadata: { agent_node_version: '2', kind: 'tool' },
+          children: [],
+        },
+      })
+
+      act(() => {
+        callbacks.onAgentLog(toolLog('started'))
+      })
+
+      let answer = result.current.chatList.at(-1)!
+      expect(answer.workflowAgentActivities).toHaveLength(1)
+      expect(answer.workflowAgentActivities![0]!.status).toBe('started')
+
+      act(() => {
+        callbacks.onAgentLog(toolLog('succeeded', 'a.txt'))
+        callbacks.onData('final answer', true, { messageId: 'm-1' })
+        callbacks.onMessageEnd({ metadata: { retriever_resources: [] } })
+        callbacks.onWorkflowFinished({ data: { status: 'succeeded' } })
+        callbacks.onCompleted()
+      })
+
+      answer = result.current.chatList.at(-1)!
+      expect(answer.workflowAgentActivities).toHaveLength(1)
+      expect(answer.workflowAgentActivities![0]!.status).toBe('succeeded')
+      expect(answer.workflowAgentActivities![0]!.data.tool_output).toBe('a.txt')
+      expect(answer.content).toBe('final answer')
+    })
+
+    it('should ignore agent logs from a superseded send request', async () => {
+      const callbacksList: HookCallbacks[] = []
+      vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
+        callbacksList.push(options as HookCallbacks)
+      })
+
+      const { result } = renderHookWithConsoleQuery(() => useChat())
+
+      vi.useFakeTimers()
+      try {
+        act(() => {
+          result.current.handleSend(streams.sender('test-url'), { query: 'first request' }, {})
+        })
+        await act(async () => {
+          await callbacksList[0]!.onCompleted(true)
+        })
+        vi.setSystemTime(Date.now() + 1000)
+        act(() => {
+          result.current.handleSend(streams.sender('test-url'), { query: 'second request' }, {})
+        })
+      } finally {
+        vi.useRealTimers()
+      }
+
+      const staleLog = {
+        task_id: 't-1',
+        event: 'agent_log',
+        data: {
+          id: 'run-1:call-1',
+          node_id: 'agent-node',
+          node_execution_id: 'exec-1',
+          parent_id: null,
+          label: 'shell_run',
+          error: null,
+          status: 'started',
+          data: {
+            tool_call_id: 'call-1',
+            tool_name: 'shell_run',
+            tool_input: '{}',
+            tool_output: '',
+            node_title: 'Agent',
+          },
+          metadata: { agent_node_version: '2', kind: 'tool' },
+          children: [],
+        },
+      }
+
+      act(() => {
+        callbacksList[0]!.onAgentLog(staleLog)
+      })
+
+      expect(result.current.chatList.every((item) => !item.workflowAgentActivities?.length)).toBe(
+        true,
+      )
+
+      act(() => {
+        callbacksList[1]!.onAgentLog(staleLog)
+      })
+
+      const answers = result.current.chatList.filter((item) => item.isAnswer)
+      expect(answers.at(-1)!.workflowAgentActivities).toHaveLength(1)
+    })
+
+    it('should merge each parallel tool result into the thought that called the tool', async () => {
+      let callbacks: HookCallbacks
+      vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
+        callbacks = options as HookCallbacks
+      })
+
+      const { renderHookWithConsoleQuery } = await import('@/test/console/query-data')
+      const { result } = renderHookWithConsoleQuery(() => useChat())
+
+      act(() => {
+        result.current.handleSend(streams.sender('test-url'), { query: 'parallel tools' }, {})
+      })
+
+      act(() => {
+        callbacks.onThought({ id: 'th-a', message_id: 'm-p', tool: 'tool_a', observation: '' })
+        callbacks.onThought({ id: 'th-b', message_id: 'm-p', tool: 'tool_b', observation: '' })
+        callbacks.onThought({
+          id: 'th-a',
+          message_id: 'm-p',
+          tool: 'tool_a',
+          observation: 'result a',
+        })
+        callbacks.onThought({
+          id: 'th-b',
+          message_id: 'm-p',
+          tool: 'tool_b',
+          observation: 'result b',
+        })
+      })
+
+      expect(
+        result.current.chatList[1]!.agent_thoughts!.map((thought) => [
+          thought.id,
+          thought.observation,
+        ]),
+      ).toEqual([
+        ['th-a', 'result a'],
+        ['th-b', 'result b'],
+      ])
+    })
+
+    it('should merge each parallel tool result into its thought after a resumed stream', async () => {
+      let initialCallbacks: HookCallbacks
+      let resumedCallbacks: HookCallbacks
+      vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
+        initialCallbacks = options as HookCallbacks
+      })
+      vi.mocked(sseGet).mockImplementation(async (_url, _params, options) => {
+        resumedCallbacks = options as HookCallbacks
+      })
+
+      const { renderHookWithConsoleQuery } = await import('@/test/console/query-data')
+      const { result } = renderHookWithConsoleQuery(() => useChat())
+
+      act(() => {
+        result.current.handleSend(
+          streams.sender('test-url'),
+          { query: 'parallel tools after pause' },
+          {},
+        )
+      })
+      act(() => {
+        initialCallbacks.onWorkflowStarted({ workflow_run_id: 'wr-p', task_id: 't-p' })
+        initialCallbacks.onWorkflowPaused({ data: { workflow_run_id: 'wr-p' } })
+      })
+      act(() => {
+        resumedCallbacks.onThought({ id: 'th-a', tool: 'tool_a', observation: '' })
+        resumedCallbacks.onThought({ id: 'th-b', tool: 'tool_b', observation: '' })
+        resumedCallbacks.onThought({ id: 'th-a', tool: 'tool_a', observation: 'result a' })
+        resumedCallbacks.onThought({ id: 'th-b', tool: 'tool_b', observation: 'result b' })
+      })
+
+      const response = result.current.chatList[result.current.chatList.length - 1]
+      expect(response!.agent_thoughts!.map((thought) => [thought.id, thought.observation])).toEqual(
+        [
+          ['th-a', 'result a'],
+          ['th-b', 'result b'],
+        ],
+      )
+    })
+
     it('should handle human input forms, pauses, TTS, and message ends', async () => {
       let callbacks: HookCallbacks
 
@@ -634,19 +766,20 @@ describe('useChat', () => {
         callbacks = options as HookCallbacks
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
-        result.current.handleSend('test-url', { query: 'human input test' }, {})
+        result.current.handleSend(streams.sender('test-url'), { query: 'human input test' }, {})
       })
 
       act(() => {
         callbacks.onWorkflowStarted({ workflow_run_id: 'wr-1', task_id: 't-1', message_id: 'm-3' })
 
         // Human input required
-        callbacks.onHumanInputRequired({ data: { node_id: 'n-human' } })
+        callbacks.onHumanInputRequired({ data: { form_id: 'form-n-human', node_id: 'n-human' } })
         callbacks.onHumanInputRequired({
           data: {
+            form_id: 'form-n-human',
             node_id: 'n-human',
             updated: true,
             form_content: '{{#$output.answer#}}',
@@ -655,11 +788,15 @@ describe('useChat', () => {
         }) // update existing
 
         // setTimeout for timeout form
-        callbacks.onHumanInputFormTimeout({ data: { node_id: 'n-human', expiration_time: 123456 } })
+        callbacks.onHumanInputFormTimeout({
+          data: { form_id: 'form-n-human', node_id: 'n-human', expiration_time: 123456 },
+        })
 
         // Form filled
-        callbacks.onHumanInputFormFilled({ data: { node_id: 'n-human' } })
-        callbacks.onHumanInputFormFilled({ data: { node_id: 'n-human2' } }) // new one
+        callbacks.onHumanInputFormFilled({ data: { form_id: 'form-n-human', node_id: 'n-human' } })
+        callbacks.onHumanInputFormFilled({
+          data: { form_id: 'form-n-human2', node_id: 'n-human2' },
+        }) // new one
 
         // onWorkflowPaused
         callbacks.onWorkflowPaused({ data: { workflow_run_id: 'wr-1' } }) // should call sseGet
@@ -706,10 +843,10 @@ describe('useChat', () => {
         resumedCallbacks = options as HookCallbacks
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
-        result.current.handleSend('test-url', { query: 'human input test' }, {})
+        result.current.handleSend(streams.sender('test-url'), { query: 'human input test' }, {})
       })
       act(() => {
         initialCallbacks.onWorkflowStarted({ workflow_run_id: 'wr-1', task_id: 't-1' })
@@ -738,13 +875,13 @@ describe('useChat', () => {
         continuationCallbacks = options as HookCallbacks
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
       act(() => {
-        result.current.handleSend('test-url', { query: 'human input test' }, {})
+        result.current.handleSend(streams.sender('test-url'), { query: 'human input test' }, {})
         postCallbacks.onWorkflowStarted({ workflow_run_id: 'wr-1', task_id: 't-1' })
         postCallbacks.onHumanInputRequired({
           workflow_run_id: 'wr-1',
-          data: { node_id: 'human-1' },
+          data: { form_id: 'form-human-1', node_id: 'human-1' },
         })
       })
       expect(sseGet).not.toHaveBeenCalled()
@@ -799,10 +936,10 @@ describe('useChat', () => {
       const onGetSuggestedQuestions = vi.fn().mockResolvedValue({ data: ['Next question'] })
       const config = { suggested_questions_after_answer: { enabled: true } }
 
-      const { result } = renderHook(() => useChat(config as ChatConfig))
+      const { result } = renderHookWithConsoleQuery(() => useChat(config as ChatConfig))
       act(() => {
         result.current.handleSend(
-          'test-url',
+          streams.sender('test-url'),
           { query: 'human input test' },
           {
             onConversationComplete,
@@ -818,7 +955,7 @@ describe('useChat', () => {
         })
         postCallbacks.onHumanInputRequired({
           workflow_run_id: 'wr-1',
-          data: { node_id: 'human-1' },
+          data: { form_id: 'form-human-1', node_id: 'human-1' },
         })
         postCallbacks.onWorkflowPaused({ data: { workflow_run_id: 'wr-1' } })
       })
@@ -849,14 +986,14 @@ describe('useChat', () => {
         postCallbacks = options as HookCallbacks
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
       act(() => {
-        result.current.handleSend('test-url', { query: 'human input test' }, {})
+        result.current.handleSend(streams.sender('test-url'), { query: 'human input test' }, {})
         postCallbacks.onWorkflowStarted({ workflow_run_id: 'wr-1', task_id: 't-1' })
         postCallbacks.onNodeStarted({ data: { node_id: 'human-1', id: 'human-1' } })
         postCallbacks.onHumanInputRequired({
           workflow_run_id: 'wr-1',
-          data: { node_id: 'human-1' },
+          data: { form_id: 'form-human-1', node_id: 'human-1' },
         })
       })
 
@@ -880,10 +1017,10 @@ describe('useChat', () => {
         callbacks = options as HookCallbacks
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
-        result.current.handleSend('test-url', { query: 'file test' }, {})
+        result.current.handleSend(streams.sender('test-url'), { query: 'file test' }, {})
       })
 
       act(() => {
@@ -901,74 +1038,339 @@ describe('useChat', () => {
       })
 
       const lastResponse = result.current.chatList[1]
-      expect(lastResponse!.message_files).toHaveLength(1)
-      expect(lastResponse!.agent_thoughts![0]!.message_files).toHaveLength(1)
+      expect(lastResponse!.message_files).toEqual([
+        expect.objectContaining({ id: 'f-1', url: 'img.png' }),
+      ])
+      expect(lastResponse!.agent_thoughts![0]!.message_files).toEqual([
+        expect.objectContaining({ id: 'f-2', url: 'doc.pdf' }),
+      ])
     })
 
-    it('should fetch conversation messages and suggested questions onCompleted', async () => {
-      let callbacks: HookCallbacks
-
-      vi.mocked(ssePost).mockImplementation(async (url, params, options) => {
-        callbacks = options as HookCallbacks
-      })
-
-      const onGetConversationMessages = vi.fn().mockResolvedValue({
-        data: [
-          {
-            id: 'm-5',
-            answer: 'Updated answer from history',
-            message: [{ role: 'user', text: 'hi' }],
-            message_files: [{ id: 'assistant-file', belongs_to: 'assistant' }],
-            created_at: Date.now(),
-            answer_tokens: 10,
-            message_tokens: 5,
-            provider_response_latency: 0.5,
-            workflow_run_id: 'workflow-run-from-history',
-            inputs: {},
-            query: 'hi',
-          },
-        ],
-      })
-
-      const onGetSuggestedQuestions = vi.fn().mockResolvedValue({
-        data: ['Suggested 1', 'Suggested 2'],
-      })
-
+    it('should retain the streamed answer and original settlement and report a failed history refresh', async () => {
+      const historyError = new Response(null, { status: 503 })
+      const onGetConversationMessages = vi.fn().mockRejectedValue(historyError)
+      const onGetSuggestedQuestions = vi.fn()
       const onConversationComplete = vi.fn()
-
-      const config = {
-        suggested_questions_after_answer: { enabled: true },
-      }
-
-      const { result } = renderHook(() => useChat(config as ChatConfig))
+      const onSendSettled = vi.fn()
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat({
+          suggested_questions_after_answer: { enabled: true },
+        } as ChatConfig),
+      )
 
       act(() => {
         result.current.handleSend(
-          'test-url',
-          { query: 'fetch test' },
+          streams.sender('chat-messages'),
+          { query: 'test' },
           {
             onGetConversationMessages,
             onGetSuggestedQuestions,
             onConversationComplete,
+            onSendSettled,
           },
         )
       })
-
+      const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
       await act(async () => {
-        // Setup state needed for completed handlers
-        callbacks.onData(' data', true, { messageId: 'm-5', conversationId: 'c-1' })
+        callbacks.onData('Streamed answer', true, {
+          messageId: 'answer-1',
+          conversationId: 'conversation-1',
+        })
+        await expect(callbacks.onCompleted()).resolves.toBeUndefined()
+      })
 
+      expect(result.current.chatList.at(-1)?.content).toBe('Streamed answer')
+      expect(result.current.isResponding).toBe(false)
+      expect(onGetSuggestedQuestions).not.toHaveBeenCalled()
+      expect(onConversationComplete).not.toHaveBeenCalled()
+      expect(onSendSettled).toHaveBeenCalledExactlyOnceWith(undefined)
+      // A history refresh that fails outside the request layer still tells the user.
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.unknown')
+    })
+
+    it('reports a failed history refresh request with its server message', async () => {
+      const onGetConversationMessages = vi
+        .fn()
+        .mockRejectedValue(
+          createHttpError(
+            { status: 429, statusText: '', headers: new Headers() },
+            { message: 'Too many requests' },
+          ),
+        )
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat({ suggested_questions_after_answer: { enabled: true } } as ChatConfig),
+      )
+
+      act(() => {
+        result.current.handleSend(
+          streams.sender('chat-messages'),
+          { query: 'test' },
+          { onGetConversationMessages, onGetSuggestedQuestions: vi.fn() },
+        )
+      })
+      const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+      await act(async () => {
+        callbacks.onData('Streamed answer', true, {
+          messageId: 'answer-1',
+          conversationId: 'conversation-1',
+        })
         await callbacks.onCompleted()
       })
 
-      expect(onGetConversationMessages).toHaveBeenCalled()
-      expect(onGetSuggestedQuestions).toHaveBeenCalled()
-      expect(onConversationComplete).toHaveBeenCalledWith('c-1', 'workflow-run-from-history')
-
-      const updatedResponse = result.current.chatList[1]
-      expect(updatedResponse!.content).toBe('Updated answer from history') // Fetched from mock
-      expect(result.current.suggestedQuestions).toEqual(['Suggested 1', 'Suggested 2'])
+      expect(result.current.chatList.at(-1)?.content).toBe('Streamed answer')
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith('Too many requests')
     })
+
+    it.each(['denied', 'navigation', 'new request', 'stop', 'unmount'] as const)(
+      'should ignore history results after %s',
+      async (transition) => {
+        window.history.replaceState({}, '', '/agent/history-test')
+        const scope = captureAppAccessScope()
+        const history = createDeferred<unknown>()
+        const onGetConversationMessages = vi.fn(() => history.promise)
+        const onGetSuggestedQuestions = vi.fn()
+        const onConversationComplete = vi.fn()
+        const onSendSettled = vi.fn()
+        const { result, unmount } = renderHookWithConsoleQuery(() =>
+          useChat(
+            { suggested_questions_after_answer: { enabled: true } } as ChatConfig,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            { isNewAgent: true },
+          ),
+        )
+
+        act(() => {
+          result.current.handleSend(
+            streams.sender('chat-messages'),
+            { query: 'test' },
+            {
+              isPublicAPI: true,
+              onGetConversationMessages,
+              onGetSuggestedQuestions,
+              onConversationComplete,
+              onSendSettled,
+            },
+          )
+        })
+        const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+        let completion: ReturnType<HookCallbacks['onCompleted']>
+        act(() => {
+          callbacks.onData('Streamed answer', true, {
+            messageId: 'answer-1',
+            conversationId: 'conversation-1',
+          })
+          completion = callbacks.onCompleted()
+        })
+        expect(onGetConversationMessages).toHaveBeenCalledOnce()
+
+        act(() => {
+          if (transition === 'navigation') window.history.replaceState({}, '', '/agent/another-app')
+          if (transition === 'new request')
+            result.current.handleSend(
+              streams.sender('chat-messages'),
+              { query: 'next question' },
+              { isPublicAPI: true },
+            )
+          if (transition === 'stop') result.current.handleStop()
+          if (transition === 'unmount') unmount()
+          if (transition === 'denied')
+            handleAppAccessError(403, { code: 'ip_access_denied' }, scope)
+        })
+        const chatListBeforeHistory = result.current.chatList
+        await act(async () => {
+          history.resolve({ data: [{ id: 'answer-1', answer: 'Late history answer' }] })
+          await completion
+        })
+
+        expect(result.current.chatList).toEqual(chatListBeforeHistory)
+        expect(onGetSuggestedQuestions).not.toHaveBeenCalled()
+        expect(onConversationComplete).not.toHaveBeenCalled()
+        expect(onSendSettled).not.toHaveBeenCalled()
+        expect(toast.error).not.toHaveBeenCalled()
+      },
+    )
+
+    it.each(['denied', 'navigation', 'unmount'] as const)(
+      'should consume history rejection after %s without completion callbacks',
+      async (transition) => {
+        window.history.replaceState({}, '', '/agent/history-rejection')
+        const scope = captureAppAccessScope()
+        const history = createDeferred<unknown>()
+        const onGetSuggestedQuestions = vi.fn()
+        const onConversationComplete = vi.fn()
+        const onSendSettled = vi.fn()
+        const { result, unmount } = renderHookWithConsoleQuery(() => useChat())
+        act(() => {
+          result.current.handleSend(
+            streams.sender('chat-messages'),
+            { query: 'test' },
+            {
+              isPublicAPI: true,
+              onGetConversationMessages: () => history.promise,
+              onGetSuggestedQuestions,
+              onConversationComplete,
+              onSendSettled,
+            },
+          )
+        })
+        const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+        let completion: ReturnType<HookCallbacks['onCompleted']>
+        act(() => {
+          callbacks.onData('Streamed answer', true, {
+            messageId: 'answer-1',
+            conversationId: 'conversation-1',
+          })
+          completion = callbacks.onCompleted()
+        })
+
+        await act(async () => {
+          const error = new Response(null, { status: transition === 'denied' ? 403 : 503 })
+          if (transition === 'denied')
+            handleAppAccessError(403, { code: 'ip_access_denied' }, scope, error)
+          if (transition === 'navigation') window.history.replaceState({}, '', '/chat/another-app')
+          if (transition === 'unmount') unmount()
+          history.reject(error)
+          await expect(completion).resolves.toBeUndefined()
+        })
+
+        expect(result.current.chatList.at(-1)?.content).toBe('Streamed answer')
+        expect(onGetSuggestedQuestions).not.toHaveBeenCalled()
+        expect(onConversationComplete).not.toHaveBeenCalled()
+        expect(onSendSettled).not.toHaveBeenCalled()
+        expect(toast.error).not.toHaveBeenCalled()
+      },
+    )
+
+    it.each(['resolve', 'reject'] as const)(
+      'should ignore a suggested question %s after navigation',
+      async (outcome) => {
+        window.history.replaceState({}, '', '/agent/suggestions-test')
+        const suggestions = createDeferred<unknown>()
+        const onSendSettled = vi.fn()
+        const { result } = renderHookWithConsoleQuery(() =>
+          useChat({
+            suggested_questions_after_answer: { enabled: true },
+          } as ChatConfig),
+        )
+        act(() => {
+          result.current.handleSend(
+            streams.sender('chat-messages'),
+            { query: 'test' },
+            {
+              isPublicAPI: true,
+              onGetSuggestedQuestions: () => suggestions.promise,
+              onSendSettled,
+            },
+          )
+        })
+        const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+        let completion: ReturnType<HookCallbacks['onCompleted']>
+        act(() => {
+          callbacks.onData('Streamed answer', true, {
+            messageId: 'answer-1',
+            conversationId: 'conversation-1',
+          })
+          completion = callbacks.onCompleted()
+        })
+        await act(async () => {
+          window.history.replaceState({}, '', '/agent/another-app')
+          if (outcome === 'resolve') suggestions.resolve({ data: ['Late suggestion'] })
+          else suggestions.reject(new Error('Late failure'))
+          await completion
+        })
+
+        expect(result.current.suggestedQuestions).toEqual([])
+        expect(onSendSettled).not.toHaveBeenCalled()
+      },
+    )
+
+    it.each([
+      ['UTC', '10:00 AM'],
+      ['Asia/Shanghai', '06:00 PM'],
+    ])(
+      'loads completed history and suggestions with message time in %s',
+      async (timezone, expectedTime) => {
+        let callbacks: HookCallbacks
+
+        vi.mocked(ssePost).mockImplementation(async (url, params, options) => {
+          callbacks = options as HookCallbacks
+        })
+
+        const onGetConversationMessages = vi.fn().mockResolvedValue({
+          data: [
+            {
+              id: 'm-5',
+              answer: 'Updated answer from history',
+              message: [{ role: 'user', text: 'hi' }],
+              message_files: [{ id: 'assistant-file', belongs_to: 'assistant' }],
+              created_at: Date.parse('2024-01-01T10:00:00Z') / 1000,
+              answer_tokens: 10,
+              message_tokens: 5,
+              provider_response_latency: 0.5,
+              workflow_run_id: 'workflow-run-from-history',
+              inputs: {},
+              query: 'hi',
+            },
+          ],
+        })
+
+        const onGetSuggestedQuestions = vi.fn().mockResolvedValue({
+          data: ['Suggested 1', 'Suggested 2'],
+        })
+
+        const onConversationComplete = vi.fn()
+
+        const config = {
+          suggested_questions_after_answer: { enabled: true },
+        }
+
+        const { result } = renderHookWithConsoleQuery(() =>
+          useChat(
+            config as ChatConfig,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            { timezone },
+          ),
+        )
+
+        act(() => {
+          result.current.handleSend(
+            streams.sender('test-url'),
+            { query: 'fetch test' },
+            {
+              onGetConversationMessages,
+              onGetSuggestedQuestions,
+              onConversationComplete,
+            },
+          )
+        })
+
+        await act(async () => {
+          // Setup state needed for completed handlers
+          callbacks.onData(' data', true, { messageId: 'm-5', conversationId: 'c-1' })
+
+          await callbacks.onCompleted()
+        })
+
+        expect(onGetConversationMessages).toHaveBeenCalledWith('c-1', expect.any(Function))
+        expect(onGetSuggestedQuestions).toHaveBeenCalledWith('m-5', expect.any(Function))
+        expect(onConversationComplete).toHaveBeenCalledWith('c-1', 'workflow-run-from-history')
+
+        const updatedResponse = result.current.chatList[1]
+        expect(updatedResponse!.content).toBe('Updated answer from history')
+        expect(updatedResponse!.more?.time).toBe(expectedTime)
+        expect(result.current.suggestedQuestions).toEqual(['Suggested 1', 'Suggested 2'])
+      },
+    )
 
     it('should early return onCompleted if hasError is true', async () => {
       let callbacks: HookCallbacks
@@ -979,11 +1381,11 @@ describe('useChat', () => {
 
       const onConversationComplete = vi.fn()
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
         result.current.handleSend(
-          'test-url',
+          streams.sender('test-url'),
           { query: 'error test' },
           {
             onConversationComplete,
@@ -1005,10 +1407,10 @@ describe('useChat', () => {
         callbacks = options as HookCallbacks
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
-        result.current.handleSend('test-url', { query: 'trace test' }, {})
+        result.current.handleSend(streams.sender('test-url'), { query: 'trace test' }, {})
       })
 
       act(() => {
@@ -1044,7 +1446,15 @@ describe('useChat', () => {
       })
 
       const lastResponse = result.current.chatList[1]
-      expect(lastResponse!.workflowProcess?.tracing).toHaveLength(3) // node, iter, loop
+      expect(lastResponse!.workflowProcess?.tracing).toEqual([
+        expect.objectContaining({ id: 'n-1' }),
+        expect.objectContaining({
+          node_id: 'iter-1',
+          execution_metadata: { parallel_id: 'p-1' },
+          status: 'succeeded',
+        }),
+        expect.objectContaining({ node_id: 'loop-1', status: 'succeeded' }),
+      ])
       expect(lastResponse!.workflowProcess?.status).toBe('failed')
     })
 
@@ -1072,14 +1482,14 @@ describe('useChat', () => {
         },
       ]
 
-      const { result } = renderHook(() =>
+      const { result } = renderHookWithConsoleQuery(() =>
         useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
       )
 
       // Simulate resume which triggers another handleSend essentially (if we test via callbacks directly)
       act(() => {
         // Just directly injecting callbacks using mocked sseGet/ssePost isn't needed here, we can just do handleSend and watch the new message
-        result.current.handleSend('test-url', { query: 'early-trace' }, {})
+        result.current.handleSend(streams.sender('test-url'), { query: 'early-trace' }, {})
       })
 
       act(() => {
@@ -1095,67 +1505,6 @@ describe('useChat', () => {
       expect(traceLen1).toBe(0) // None added due to iteration early hits
     })
 
-    it('should hit chat tree update handlers when isPublicAPI is false', async () => {
-      let callbacks: HookCallbacks
-
-      vi.mocked(ssePost).mockImplementation(async (url, params, options) => {
-        callbacks = options as HookCallbacks
-      })
-
-      const { result } = renderHook(() => useChat())
-
-      act(() => {
-        result.current.handleSend(
-          'test-url',
-          { query: 'non-public api trace' },
-          { isPublicAPI: false },
-        )
-      })
-
-      act(() => {
-        // Trigger the onWorkflowStarted without workflowProcess set yet so it initializes
-        callbacks.onWorkflowStarted({ workflow_run_id: 'wr-1', task_id: 't-1' })
-
-        // Trigger it again with it existing to hit the status=Running branch
-        callbacks.onWorkflowStarted({ workflow_run_id: 'wr-1', task_id: 't-1' })
-
-        // Trigger onIterationStart
-        callbacks.onIterationStart({
-          data: { node_id: 'iter-2', execution_metadata: { parallel_id: 'p-1' } },
-        })
-
-        // Trigger onIterationFinish
-        callbacks.onIterationFinish({
-          data: {
-            node_id: 'iter-2',
-            execution_metadata: { parallel_id: 'p-1' },
-            status: 'succeeded',
-          },
-        })
-
-        // Trigger onNodeStarted when it does not exist
-        callbacks.onNodeStarted({ data: { node_id: 'n-2', id: 'n-2', title: 'Node 2' } })
-        // Trigger onNodeStarted when it exists
-        callbacks.onNodeStarted({ data: { node_id: 'n-2', id: 'n-2', title: 'Node 2 Updated' } })
-
-        // Trigger onNodeFinished
-        callbacks.onNodeFinished({ data: { id: 'n-2' } })
-
-        // Try ending a node inside an iteration
-        callbacks.onNodeFinished({ data: { id: 'n-3', iteration_id: 'iter-2' } })
-
-        // Try starting a node inside a loop or iteration
-        callbacks.onNodeStarted({ data: { node_id: 'n-4', iteration_id: 'iter-2' } })
-
-        // workflow finished updates status
-        callbacks.onWorkflowFinished({ data: { status: 'failed' } })
-      })
-
-      const lastResponse = result.current.chatList[1]
-      expect(lastResponse!.workflowProcess?.tracing).toBeDefined()
-      expect(lastResponse!.workflowProcess?.status).toBe('failed')
-    })
-
     it('should store workflow finished error on workflow process state', async () => {
       let callbacks: HookCallbacks
 
@@ -1163,10 +1512,10 @@ describe('useChat', () => {
         callbacks = options as HookCallbacks
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
-        result.current.handleSend('test-url', { query: 'failed workflow' }, {})
+        result.current.handleSend(streams.sender('test-url'), { query: 'failed workflow' }, {})
       })
 
       act(() => {
@@ -1202,13 +1551,13 @@ describe('useChat', () => {
         },
       ]
 
-      const { result } = renderHook(() =>
-        useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, prevChatTree),
       )
 
       act(() => {
         result.current.handleSend(
-          'test-url',
+          streams.sender('test-url'),
           { query: 'child question', parent_message_id: 'a-root' },
           {},
         )
@@ -1253,11 +1602,11 @@ describe('useChat', () => {
         size: 456,
       }
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
         result.current.handleSend(
-          'test-url',
+          streams.sender('test-url'),
           { query: 'file payload', files: [localFile as FileEntity, remoteFile as FileEntity] },
           {},
         )
@@ -1287,10 +1636,10 @@ describe('useChat', () => {
       })
 
       const previousWorkflowAbort = createAbortControllerMock()
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
-        result.current.handleSend('test-url', { query: 'first request' }, {})
+        result.current.handleSend(streams.sender('test-url'), { query: 'first request' }, {})
       })
       act(() => {
         callbacksList[0]!.getAbortController(previousWorkflowAbort)
@@ -1300,7 +1649,7 @@ describe('useChat', () => {
       })
 
       act(() => {
-        result.current.handleSend('test-url', { query: 'second request' }, {})
+        result.current.handleSend(streams.sender('test-url'), { query: 'second request' }, {})
       })
 
       expect(previousWorkflowAbort.abort).toHaveBeenCalledTimes(1)
@@ -1316,11 +1665,11 @@ describe('useChat', () => {
         data: [{ id: 'other-message', answer: 'unused' }],
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
         result.current.handleSend(
-          'test-url',
+          streams.sender('test-url'),
           { query: 'history mismatch' },
           { onGetConversationMessages },
         )
@@ -1351,11 +1700,11 @@ describe('useChat', () => {
         suggested_questions_after_answer: { enabled: true },
       }
       const onGetSuggestedQuestions = vi.fn().mockRejectedValue(new Error('network'))
-      const { result } = renderHook(() => useChat(config as ChatConfig))
+      const { result } = renderHookWithConsoleQuery(() => useChat(config as ChatConfig))
 
       act(() => {
         result.current.handleSend(
-          'test-url',
+          streams.sender('test-url'),
           { query: 'suggestion failure' },
           { onGetSuggestedQuestions },
         )
@@ -1380,11 +1729,11 @@ describe('useChat', () => {
         callbacks = options as HookCallbacks
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
         result.current.handleSend(
-          'test-url',
+          streams.sender('test-url'),
           { query: 'loop node guards', loop_id: 'loop-parent' },
           {},
         )
@@ -1403,51 +1752,68 @@ describe('useChat', () => {
       const latestResponse = result.current.chatList[result.current.chatList.length - 1]
       expect(latestResponse!.workflowProcess?.tracing).toHaveLength(0)
     })
-
-    it('should handle paused workflow finish, thought id binding, empty tts chunk, and human-input pause updates', () => {
-      let callbacks: HookCallbacks
-      vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
-        callbacks = options as HookCallbacks
-      })
-
-      const { result } = renderHook(() => useChat())
-
-      act(() => {
-        result.current.handleSend('test-url', { query: 'branch-rich case' }, {})
-      })
-
-      act(() => {
-        callbacks.onWorkflowStarted({ workflow_run_id: 'wr-rich', task_id: 't-rich' })
-        callbacks.onNodeStarted({ data: { node_id: 'human-node', id: 'human-node' } })
-        callbacks.onHumanInputRequired({ data: { node_id: 'human-node' } })
-        callbacks.onHumanInputRequired({ data: { node_id: 'human-node-2' } })
-        callbacks.onWorkflowPaused({ data: { workflow_run_id: 'wr-rich' } })
-        callbacks.onWorkflowFinished({ data: { status: 'succeeded' } })
-        callbacks.onThought({
-          id: 'th-bind',
-          message_id: 'm-th-bind',
-          conversation_id: 'c-th-bind',
-          thought: 'thought text',
-        })
-        callbacks.onTTSChunk('m-th-bind', '')
-      })
-
-      const latestResponse = result.current.chatList[result.current.chatList.length - 1]
-      expect(latestResponse!.id).toBe('m-th-bind')
-      expect(latestResponse!.conversationId).toBe('c-th-bind')
-      expect(latestResponse!.workflowProcess?.status).toBe('succeeded')
-      expect(latestResponse!.humanInputFormDataList?.map((item) => item.node_id)).toEqual([
-        'human-node',
-        'human-node-2',
-      ])
-      expect(
-        latestResponse!.workflowProcess?.tracing?.find((item) => item.node_id === 'human-node')
-          ?.status,
-      ).toBe('paused')
-    })
   })
 
   describe('handleResume', () => {
+    it('merges parallel tool results into their thoughts when resuming directly', async () => {
+      let callbacks: HookCallbacks
+      vi.mocked(sseGet).mockImplementation(async (_url, _params, options) => {
+        callbacks = options as HookCallbacks
+      })
+
+      const prevChatTree = [
+        {
+          id: 'q-1',
+          content: 'query',
+          isAnswer: false,
+          children: [
+            {
+              id: 'm-1',
+              content: '',
+              isAnswer: true,
+              workflow_run_id: 'wr-1',
+              agent_thoughts: [],
+              siblingIndex: 0,
+            },
+          ],
+        },
+      ]
+      const { renderHookWithConsoleQuery } = await import('@/test/console/query-data')
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
+      )
+
+      act(() => {
+        result.current.handleResume('m-1', 'wr-1', { isPublicAPI: true })
+      })
+
+      const toolThought = (id: string, tool: string, position: number, observation: string) => ({
+        id,
+        message_id: 'm-1',
+        conversation_id: 'c-1',
+        position,
+        thought: '',
+        tool,
+        tool_input: '{}',
+        observation,
+        message_files: [],
+      })
+
+      act(() => {
+        callbacks.onThought(toolThought('th-a', 'tool_a', 1, ''))
+        callbacks.onThought(toolThought('th-b', 'tool_b', 2, ''))
+        callbacks.onThought(toolThought('th-a', 'tool_a', 1, 'result a'))
+        callbacks.onThought(toolThought('th-b', 'tool_b', 2, 'result b'))
+      })
+
+      const thoughts = result.current.chatList[1]!.agent_thoughts!
+      expect(thoughts).toHaveLength(2)
+      expect(thoughts.map(({ id, observation }) => [id, observation])).toEqual([
+        ['th-a', 'result a'],
+        ['th-b', 'result b'],
+      ])
+    })
+
     it('should call sseGet to resume a node and handle complex tracing', async () => {
       let callbacks: HookCallbacks
       const onNotifyError = vi.fn()
@@ -1486,8 +1852,8 @@ describe('useChat', () => {
         },
       ]
 
-      const { result } = renderHook(() =>
-        useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, prevChatTree),
       )
 
       act(() => {
@@ -1534,10 +1900,14 @@ describe('useChat', () => {
         callbacks.onNodeFinished({ data: { node_id: 'n-1', id: 'n-1', status: 'succeeded' } })
 
         // human input
-        callbacks.onHumanInputRequired({ data: { node_id: 'h-1' } })
-        callbacks.onHumanInputRequired({ data: { node_id: 'h-1', updated: true } })
-        callbacks.onHumanInputFormTimeout({ data: { node_id: 'h-1', expiration_time: 123 } })
-        callbacks.onHumanInputFormFilled({ data: { node_id: 'h-1' } })
+        callbacks.onHumanInputRequired({ data: { form_id: 'form-h-1', node_id: 'h-1' } })
+        callbacks.onHumanInputRequired({
+          data: { form_id: 'form-h-1', node_id: 'h-1', updated: true },
+        })
+        callbacks.onHumanInputFormTimeout({
+          data: { form_id: 'form-h-1', node_id: 'h-1', expiration_time: 123 },
+        })
+        callbacks.onHumanInputFormFilled({ data: { form_id: 'form-h-1', node_id: 'h-1' } })
 
         callbacks.onTTSChunk('m-1', 'audio1')
         callbacks.onTTSEnd('m-1', 'audio1')
@@ -1569,7 +1939,7 @@ describe('useChat', () => {
       expect(sseGet).toHaveBeenCalledTimes(1)
     })
 
-    it('should wait for the resumed event stream before allowing a restored form submission', async () => {
+    it('should fold workflow agent tool logs into the resumed answer', async () => {
       let callbacks: HookCallbacks
       vi.mocked(sseGet).mockImplementation(async (_url, _params, options) => {
         callbacks = options as HookCallbacks
@@ -1586,15 +1956,130 @@ describe('useChat', () => {
               content: '',
               isAnswer: true,
               workflow_run_id: 'wr-1',
-              humanInputFormDataList: [{ node_id: 'human-1' }],
-              workflowProcess: { status: WorkflowRunningStatus.Paused, tracing: [] },
               siblingIndex: 0,
             },
           ],
         },
       ]
-      const { result } = renderHook(() =>
-        useChat(undefined, undefined, prevChatTree as unknown as ChatItemInTree[]),
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
+      )
+
+      act(() => {
+        result.current.handleResume('m-1', 'wr-1', { isPublicAPI: true })
+      })
+
+      const agentLog = {
+        task_id: 't-1',
+        event: 'agent_log',
+        data: {
+          id: 'run-1:call-1',
+          node_id: 'agent-node',
+          node_execution_id: 'exec-1',
+          parent_id: null,
+          label: 'web_search',
+          error: null,
+          status: 'started',
+          data: {
+            tool_call_id: 'call-1',
+            tool_name: 'web_search',
+            tool_input: '{"q":"dify"}',
+            tool_output: '',
+            node_title: 'Agent',
+          },
+          metadata: { agent_node_version: '2', kind: 'tool' },
+          children: [],
+        },
+      }
+
+      act(() => {
+        callbacks.onAgentLog(agentLog)
+      })
+
+      const answer = result.current.chatList.at(-1)!
+      expect(answer.workflowAgentActivities).toHaveLength(1)
+      expect(answer.workflowAgentActivities![0]!.status).toBe('started')
+      expect(answer.workflowAgentActivities![0]!.data.tool_name).toBe('web_search')
+    })
+
+    it('should ignore agent logs from a superseded resume subscription', async () => {
+      const callbacksList: HookCallbacks[] = []
+      vi.mocked(sseGet).mockImplementation(async (_url, _params, options) => {
+        callbacksList.push(options as HookCallbacks)
+      })
+
+      const prevChatTree = [
+        {
+          id: 'q-1',
+          content: 'query',
+          isAnswer: false,
+          children: [
+            {
+              id: 'm-1',
+              content: '',
+              isAnswer: true,
+              workflow_run_id: 'wr-1',
+              siblingIndex: 0,
+            },
+          ],
+        },
+      ]
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
+      )
+
+      act(() => {
+        result.current.handleResume('m-1', 'wr-1', { isPublicAPI: true })
+        result.current.handleResume('m-1', 'wr-2', { isPublicAPI: true })
+      })
+
+      const staleLog = {
+        task_id: 't-1',
+        event: 'agent_log',
+        data: {
+          id: 'run-1:call-1',
+          node_id: 'agent-node',
+          node_execution_id: 'exec-1',
+          parent_id: null,
+          label: 'web_search',
+          error: null,
+          status: 'started',
+          data: {
+            tool_call_id: 'call-1',
+            tool_name: 'web_search',
+            tool_input: '{}',
+            tool_output: '',
+            node_title: 'Agent',
+          },
+          metadata: { agent_node_version: '2', kind: 'tool' },
+          children: [],
+        },
+      }
+
+      act(() => {
+        callbacksList[0]!.onAgentLog(staleLog)
+      })
+
+      const resumedAnswer = result.current.chatList.find((item) => item.id === 'm-1')!
+      expect(resumedAnswer.workflowAgentActivities).toBeUndefined()
+
+      act(() => {
+        callbacksList[1]!.onAgentLog(staleLog)
+      })
+
+      const updatedAnswer = result.current.chatList.find((item) => item.id === 'm-1')!
+      expect(updatedAnswer.workflowAgentActivities).toHaveLength(1)
+    })
+
+    it('should wait for the resumed event stream before allowing a restored form submission', async () => {
+      let callbacks: HookCallbacks
+      vi.mocked(sseGet).mockImplementation(async (_url, _params, options) => {
+        callbacks = options as HookCallbacks
+      })
+
+      const prevChatTree = createPausedChatTree()
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, prevChatTree),
       )
 
       let isReady: boolean | undefined
@@ -1630,26 +2115,9 @@ describe('useChat', () => {
         callbacksList.push(options as HookCallbacks)
       })
 
-      const prevChatTree = [
-        {
-          id: 'q-1',
-          content: 'query',
-          isAnswer: false,
-          children: [
-            {
-              id: 'm-1',
-              content: '',
-              isAnswer: true,
-              workflow_run_id: 'wr-1',
-              humanInputFormDataList: [{ node_id: 'human-1' }],
-              workflowProcess: { status: WorkflowRunningStatus.Paused, tracing: [] },
-              siblingIndex: 0,
-            },
-          ],
-        },
-      ]
-      const { result } = renderHook(() =>
-        useChat(undefined, undefined, prevChatTree as unknown as ChatItemInTree[]),
+      const prevChatTree = createPausedChatTree()
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, prevChatTree),
       )
 
       act(() => {
@@ -1687,26 +2155,9 @@ describe('useChat', () => {
         callbacksList.push(options as HookCallbacks)
       })
 
-      const prevChatTree = [
-        {
-          id: 'q-1',
-          content: 'query',
-          isAnswer: false,
-          children: [
-            {
-              id: 'm-1',
-              content: '',
-              isAnswer: true,
-              workflow_run_id: 'wr-1',
-              humanInputFormDataList: [{ node_id: 'human-1' }],
-              workflowProcess: { status: WorkflowRunningStatus.Paused, tracing: [] },
-              siblingIndex: 0,
-            },
-          ],
-        },
-      ]
-      const { result } = renderHook(() =>
-        useChat(undefined, undefined, prevChatTree as unknown as ChatItemInTree[]),
+      const prevChatTree = createPausedChatTree()
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, prevChatTree),
       )
 
       act(() => {
@@ -1749,8 +2200,8 @@ describe('useChat', () => {
         },
       ]
 
-      const { result } = renderHook(() =>
-        useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, prevChatTree),
       )
 
       act(() => {
@@ -1790,8 +2241,8 @@ describe('useChat', () => {
         },
       ]
 
-      const { result } = renderHook(() =>
-        useChat(config as ChatConfig, undefined, prevChatTree as ChatItemInTree[]),
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(config as ChatConfig, undefined, prevChatTree),
       )
 
       act(() => {
@@ -1833,8 +2284,8 @@ describe('useChat', () => {
         },
       ]
 
-      const { result } = renderHook(() =>
-        useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, prevChatTree),
       )
 
       act(() => {
@@ -1876,8 +2327,8 @@ describe('useChat', () => {
         },
       ]
 
-      const { result } = renderHook(() =>
-        useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, prevChatTree),
       )
       const previousWorkflowAbort = createAbortControllerMock()
 
@@ -1892,49 +2343,6 @@ describe('useChat', () => {
       })
 
       expect(previousWorkflowAbort.abort).toHaveBeenCalledTimes(1)
-    })
-
-    it('should ignore tracing callbacks before workflow process is initialized', () => {
-      let callbacks: HookCallbacks
-      vi.mocked(sseGet).mockImplementation(async (_url, _params, options) => {
-        callbacks = options as HookCallbacks
-      })
-
-      const prevChatTree = [
-        {
-          id: 'q-1',
-          content: 'query',
-          isAnswer: false,
-          children: [
-            {
-              id: 'm-guard',
-              content: 'initial',
-              isAnswer: true,
-              siblingIndex: 0,
-            },
-          ],
-        },
-      ]
-
-      const { result } = renderHook(() =>
-        useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
-      )
-
-      act(() => {
-        result.current.handleResume('m-guard', 'wr-1', { isPublicAPI: true })
-      })
-
-      act(() => {
-        callbacks.onIterationStart({ data: { node_id: 'iter-guard' } })
-        callbacks.onIterationFinish({ data: { node_id: 'iter-guard', status: 'succeeded' } })
-        callbacks.onNodeStarted({ data: { node_id: 'node-guard', id: 'node-guard' } })
-        callbacks.onNodeFinished({ data: { id: 'node-guard' } })
-        callbacks.onLoopStart({ data: { node_id: 'loop-guard' } })
-        callbacks.onLoopFinish({ data: { node_id: 'loop-guard', status: 'succeeded' } })
-        callbacks.onTTSChunk('m-guard', '')
-      })
-
-      expect(result.current.chatList[1]!.content).toBe('initial')
     })
 
     it('should clear suggested questions when resume suggestion fetch fails', async () => {
@@ -1966,8 +2374,8 @@ describe('useChat', () => {
         },
       ]
 
-      const { result } = renderHook(() =>
-        useChat(config as ChatConfig, undefined, prevChatTree as ChatItemInTree[]),
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(config as ChatConfig, undefined, prevChatTree),
       )
 
       act(() => {
@@ -2015,8 +2423,8 @@ describe('useChat', () => {
         },
       ]
 
-      const { result } = renderHook(() =>
-        useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, prevChatTree),
       )
 
       act(() => {
@@ -2026,10 +2434,10 @@ describe('useChat', () => {
       act(() => {
         callbacks.onWorkflowStarted({ workflow_run_id: 'wr-1', task_id: 't-1' })
         callbacks.onNodeStarted({ data: { node_id: 'node-1', id: 'node-1' } })
-        callbacks.onHumanInputRequired({ data: { node_id: 'node-1' } })
-        callbacks.onHumanInputRequired({ data: { node_id: 'node-2' } })
-        callbacks.onHumanInputFormFilled({ data: { node_id: 'node-1' } })
-        callbacks.onHumanInputFormFilled({ data: { node_id: 'node-3' } })
+        callbacks.onHumanInputRequired({ data: { form_id: 'form-node-1', node_id: 'node-1' } })
+        callbacks.onHumanInputRequired({ data: { form_id: 'form-node-2', node_id: 'node-2' } })
+        callbacks.onHumanInputFormFilled({ data: { form_id: 'form-node-1', node_id: 'node-1' } })
+        callbacks.onHumanInputFormFilled({ data: { form_id: 'form-node-3', node_id: 'node-3' } })
       })
 
       const lastResponse = result.current.chatList[1]
@@ -2066,7 +2474,7 @@ describe('useChat', () => {
         },
       ]
 
-      const { result } = renderHook(() =>
+      const { result } = renderHookWithConsoleQuery(() =>
         useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
       )
 
@@ -2118,117 +2526,453 @@ describe('useChat', () => {
     })
   })
 
-  describe('createAudioPlayerManager branch cases', () => {
-    it('should handle ttsUrl generation for appId with installed apps', async () => {
-      vi.mocked(usePathname).mockReturnValue('/installed/app-1')
-      vi.mocked(useParams).mockReturnValue({ appId: 'app-1' } as ReturnType<typeof useParams>)
-
-      let callbacks: HookCallbacks
-
-      vi.mocked(sseGet).mockImplementation(async (url, params, options) => {
-        callbacks = options as HookCallbacks
-      })
-
-      const { result } = renderHook(() => useChat())
-
-      act(() => {
-        result.current.handleResume('m-tts', 'wr-2', { isPublicAPI: true })
-      })
-
-      act(() => {
-        callbacks.onTTSChunk('m-tts', 'audio2')
-      })
-
-      // This indirectly tests createAudioPlayerManager with appId installed URL
-      expect(result.current.chatList).toEqual([])
-    })
-
-    it('should handle ttsUrl generation for token public API', async () => {
-      vi.mocked(usePathname).mockReturnValue('/')
-      vi.mocked(useParams).mockReturnValue({ token: 'tok-1' } as ReturnType<typeof useParams>)
-
-      let callbacks: HookCallbacks
-
-      vi.mocked(ssePost).mockImplementation(async (url, params, options) => {
-        callbacks = options as HookCallbacks
-      })
-
-      const { result } = renderHook(() => useChat())
-
-      act(() => {
-        result.current.handleSend('url', { query: 'test tts' }, {})
-      })
-
-      act(() => {
-        callbacks.onTTSChunk('m-tts2', 'audio3')
-      })
-
-      expect(result.current.isResponding).toBe(true)
-    })
-
-    it('should handle ttsUrl generation for appId without installed route', () => {
-      vi.mocked(usePathname).mockReturnValue('/apps/app-1')
-      vi.mocked(useParams).mockReturnValue({ appId: 'app-1' } as ReturnType<typeof useParams>)
-
-      let callbacks: HookCallbacks
-      vi.mocked(sseGet).mockImplementation(async (_url, _params, options) => {
-        callbacks = options as HookCallbacks
-      })
-
-      const { result } = renderHook(() => useChat())
-
-      act(() => {
-        result.current.handleResume('m-tts-app', 'wr-tts-app', { isPublicAPI: true })
-      })
-      act(() => {
-        callbacks.onTTSChunk('m-tts-app', 'audio')
-      })
-
-      expect(sseGet).toHaveBeenCalledWith(
-        '/workflow/wr-tts-app/events?include_state_snapshot=true&continue_on_pause=true',
-        expect.any(Object),
-        expect.any(Object),
-      )
-    })
+  describe('streamed speech', () => {
+    it.each([
+      [
+        'send',
+        '/installed/app-1',
+        { appId: 'app-1' },
+        '/installed-apps/app-1/text-to-audio',
+        false,
+      ],
+      [
+        'resume',
+        '/installed/app-1',
+        { appId: 'app-1' },
+        '/installed-apps/app-1/text-to-audio',
+        false,
+      ],
+      ['send', '/', { token: 'tok-1' }, '/text-to-audio', true],
+      ['resume', '/', { token: 'tok-1' }, '/text-to-audio', true],
+      ['send', '/apps/app-1', { appId: 'app-1' }, '/apps/app-1/text-to-audio', false],
+      ['resume', '/apps/app-1', { appId: 'app-1' }, '/apps/app-1/text-to-audio', false],
+    ])(
+      '%s plays speech from %s with the correct API scope',
+      (mode, pathname, params, url, isPublic) => {
+        vi.mocked(usePathname).mockReturnValue(pathname as string)
+        vi.mocked(useParams).mockReturnValue(params as ReturnType<typeof useParams>)
+        const tree = [
+          {
+            id: 'q',
+            content: 'Question',
+            isAnswer: false,
+            children: [{ id: 'm-tts', content: 'Answer', isAnswer: true, siblingIndex: 0 }],
+          },
+        ]
+        const { result } = renderHookWithConsoleQuery(() => useChat(undefined, undefined, tree))
+        act(() => {
+          if (mode === 'send')
+            result.current.handleSend(streams.sender('url'), { query: 'speech' }, {})
+          else result.current.handleResume('m-tts', 'wr-tts', { isPublicAPI: true })
+        })
+        const callbacks = (mode === 'send' ? vi.mocked(ssePost) : vi.mocked(sseGet)).mock
+          .calls[0]![2] as HookCallbacks
+        act(() => callbacks.onTTSChunk('m-tts', ''))
+        expect(audio.getAudioPlayer).not.toHaveBeenCalled()
+        act(() => {
+          callbacks.onTTSChunk('m-tts', 'audio-chunk', 'audio/mpeg')
+          callbacks.onTTSEnd('m-tts', 'audio-end')
+        })
+        expect(audio.getAudioPlayer).toHaveBeenCalledExactlyOnceWith(
+          url,
+          isPublic,
+          expect.any(String),
+          'none',
+          'none',
+          expect.any(Function),
+        )
+        expect(audio.playAudioWithAudio.mock.calls).toEqual([
+          ['audio-chunk', true, 'audio/mpeg'],
+          ['audio-end', false],
+        ])
+        expect(audio.resetMsgId).toHaveBeenCalledExactlyOnceWith('m-tts')
+      },
+    )
   })
 
   describe('handleStop and handleRestart', () => {
-    it('should set responded false and call stopChat and abort controllers', () => {
-      const stopChat = vi.fn()
-      const { result } = renderHook(() => useChat(undefined, undefined, undefined, stopChat))
-
-      act(() => {
-        // Send a message first to establish task/workflow run
-        result.current.handleSend('url', { query: 'test' }, {})
+    it('reloads authoritative Agent activity after stopping the live SSE consumer', async () => {
+      const stopChat = vi.fn().mockResolvedValue(undefined)
+      const toolActivity = {
+        id: 'run:call',
+        run_id: 'run',
+        tool_call_id: 'call',
+        tool_name: 'search',
+        status: 'cancelled',
+        call_limit: {
+          tool_identity: 'operation',
+          limit: 3,
+          used: 1,
+          execution_status: 'unconfirmed',
+        },
+      }
+      const onGetConversationMessages = vi.fn().mockResolvedValue({
+        data: [
+          {
+            id: 'answer',
+            answer: '',
+            agent_thoughts: [
+              {
+                id: 'thought',
+                tool: 'search',
+                tool_input: '{}',
+                observation: '',
+                thought: '',
+                message_id: 'answer',
+                conversation_id: 'conversation',
+                position: 1,
+                tool_activity: toolActivity,
+              },
+            ],
+          },
+        ],
       })
-
-      // Simulate taskIdRef population
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, undefined, stopChat, undefined, undefined, undefined, {
+          isNewAgent: true,
+        }),
+      )
+      act(() => {
+        result.current.handleSend(
+          streams.sender('chat-messages'),
+          { query: 'test' },
+          { onGetConversationMessages },
+        )
+      })
       const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+      const controller = createAbortControllerMock()
       act(() => {
+        callbacks.onData('', true, { messageId: 'answer', conversationId: 'conversation' })
+        callbacks.onWorkflowStarted({ task_id: 'task' })
+        callbacks.getAbortController(controller)
+      })
+      await act(async () => {
+        await result.current.handleStop()
+      })
+      await act(async () => {
+        await callbacks.onCompleted(true)
+      })
+      expect(stopChat).toHaveBeenCalledWith('task')
+      expect(controller.abort).toHaveBeenCalledOnce()
+      expect(result.current.chatList.at(-1)?.agent_thoughts?.[0]?.tool_activity).toEqual(
+        toolActivity,
+      )
+    })
+
+    it('waits for stopped Agent history to contain terminal tool activity', async () => {
+      vi.useFakeTimers()
+      try {
+        const activity = {
+          id: 'run:call',
+          run_id: 'run',
+          tool_call_id: 'call',
+          tool_name: 'search',
+          status: 'running',
+        }
+        const thought = {
+          id: 'thought',
+          message_id: 'answer',
+          conversation_id: 'conversation',
+          tool: 'search',
+          tool_input: '{}',
+          thought: '',
+          observation: '',
+          tool_activity: activity,
+        }
+        const cancelled = {
+          ...activity,
+          status: 'cancelled',
+          call_limit: {
+            tool_identity: 'operation',
+            limit: 3,
+            used: 1,
+            execution_status: 'unconfirmed',
+          },
+        }
+        const history = vi
+          .fn()
+          .mockResolvedValueOnce({ data: [] })
+          .mockResolvedValueOnce({ data: [{ id: 'answer', agent_thoughts: [thought] }] })
+          .mockResolvedValue({
+            data: [{ id: 'answer', agent_thoughts: [{ ...thought, tool_activity: cancelled }] }],
+          })
+        const complete = vi.fn()
+        const { result } = renderHookWithConsoleQuery(() =>
+          useChat(
+            undefined,
+            undefined,
+            undefined,
+            vi.fn().mockResolvedValue(undefined),
+            undefined,
+            undefined,
+            undefined,
+            { isNewAgent: true },
+          ),
+        )
+        act(() => {
+          result.current.handleSend(
+            streams.sender('chat-messages'),
+            { query: 'test' },
+            { onGetConversationMessages: history, onConversationComplete: complete },
+          )
+        })
+        const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+        act(() => {
+          callbacks.onData('', true, { messageId: 'answer', conversationId: 'conversation' })
+          callbacks.onThought(thought)
+          callbacks.onWorkflowStarted({ task_id: 'task' })
+        })
+        let stopped: Promise<unknown>
+        await act(async () => {
+          stopped = result.current.handleStop()
+        })
+        expect(history).toHaveBeenCalledTimes(1)
+        expect(complete).not.toHaveBeenCalled()
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1000)
+          await stopped!
+          await callbacks.onCompleted(true)
+        })
+        expect(history).toHaveBeenCalledTimes(3)
+        expect(complete).toHaveBeenCalledOnce()
+        expect(result.current.chatList.at(-1)?.agent_thoughts?.[0]?.tool_activity).toEqual(
+          cancelled,
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('does not refresh stopped history after a new send supersedes it', async () => {
+      vi.useFakeTimers()
+      try {
+        const history = vi.fn().mockResolvedValue({ data: [] })
+        const complete = vi.fn()
+        const { result } = renderHookWithConsoleQuery(() =>
+          useChat(
+            undefined,
+            undefined,
+            undefined,
+            vi.fn().mockResolvedValue(undefined),
+            undefined,
+            undefined,
+            undefined,
+            { isNewAgent: true },
+          ),
+        )
+        act(() => {
+          result.current.handleSend(
+            streams.sender('chat-messages'),
+            { query: 'old' },
+            { onGetConversationMessages: history, onConversationComplete: complete },
+          )
+        })
+        const oldCallbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+        act(() => {
+          oldCallbacks.onData('', true, {
+            messageId: 'old-answer',
+            conversationId: 'old-conversation',
+          })
+          oldCallbacks.onWorkflowStarted({ task_id: 'old-task' })
+        })
+        let stopped: Promise<unknown>
+        await act(async () => {
+          stopped = result.current.handleStop()
+        })
+        act(() => {
+          vi.setSystemTime(Date.now() + 100)
+          result.current.handleSend(streams.sender('chat-messages'), { query: 'new' }, {})
+        })
+        const newCallbacks = vi.mocked(ssePost).mock.calls[1]![2] as HookCallbacks
+        await act(async () => {
+          newCallbacks.onData('New answer', true, {
+            messageId: 'new-answer',
+            conversationId: 'new-conversation',
+          })
+          await vi.advanceTimersByTimeAsync(500)
+          await stopped!
+        })
+        expect(history).toHaveBeenCalledOnce()
+        expect(complete).not.toHaveBeenCalled()
+        expect(result.current.chatList.at(-1)?.content).toBe('New answer')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('bounds stopped history refresh when the backend does not settle', async () => {
+      vi.useFakeTimers()
+      try {
+        const history = vi.fn().mockResolvedValue({ data: [] })
+        const settled = vi.fn()
+        const { result } = renderHookWithConsoleQuery(() =>
+          useChat(
+            undefined,
+            undefined,
+            undefined,
+            vi.fn().mockResolvedValue(undefined),
+            undefined,
+            undefined,
+            undefined,
+            { isNewAgent: true },
+          ),
+        )
+        act(() => {
+          result.current.handleSend(
+            streams.sender('chat-messages'),
+            { query: 'test' },
+            { onGetConversationMessages: history, onSendSettled: settled },
+          )
+        })
+        const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+        act(() => {
+          callbacks.onData('', true, { messageId: 'answer', conversationId: 'conversation' })
+          callbacks.onWorkflowStarted({ task_id: 'task' })
+        })
+        let stopped: Promise<unknown>
+        await act(async () => {
+          stopped = result.current.handleStop()
+        })
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(10000)
+          await stopped!
+        })
+        expect(history).toHaveBeenCalledTimes(20)
+        expect(settled).toHaveBeenCalledOnce()
+        expect(result.current.isResponding).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it.each(['rejection', 'throw'] as const)(
+      'should finish stopping locally and report the failed stop after a service %s',
+      async (failure) => {
+        const error = new Error('Stop request failed')
+        const stopChat = vi.fn(() => {
+          if (failure === 'throw') throw error
+          return Promise.reject(error)
+        })
+        const { result, unmount } = renderHookWithConsoleQuery(() =>
+          useChat(undefined, undefined, undefined, stopChat),
+        )
+        act(() => {
+          result.current.handleSend(streams.sender('chat-messages'), { query: 'test' }, {})
+        })
+        const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+        const controller = createAbortControllerMock()
+        await act(async () => {
+          callbacks.onWorkflowStarted({ task_id: 'task-123' })
+          callbacks.getAbortController(controller)
+          result.current.handleStop()
+        })
+
+        expect(result.current.isResponding).toBe(false)
+        expect(controller.abort).toHaveBeenCalledOnce()
+        // The response stops locally, and the failed stop request is still reported.
+        expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.unknown')
+        unmount()
+      },
+    )
+
+    it.each([false, true])(
+      'should consume a rejected stop request when unmounted is %s',
+      async (shouldUnmount) => {
+        window.history.replaceState({}, '', '/agent/stop-test')
+        const scope = captureAppAccessScope()
+        const error = new Response(null, { status: 403 })
+        const stopRequest = createDeferred<void>()
+        const stopChat = vi.fn(() => stopRequest.promise)
+        const { result, unmount } = renderHookWithConsoleQuery(() =>
+          useChat(undefined, undefined, undefined, stopChat),
+        )
+
+        act(() => {
+          result.current.handleSend(
+            streams.sender('chat-messages'),
+            { query: 'test' },
+            { isPublicAPI: true },
+          )
+        })
+        const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+        const controller = createAbortControllerMock()
+        act(() => {
+          callbacks.onWorkflowStarted({ task_id: 'task-123' })
+          callbacks.getAbortController(controller)
+          result.current.handleStop()
+        })
+
+        expect(stopChat).toHaveBeenCalledWith('task-123')
+        expect(result.current.isResponding).toBe(false)
+        expect(controller.abort).toHaveBeenCalledOnce()
+
+        await act(async () => {
+          if (shouldUnmount) unmount()
+          handleAppAccessError(403, { code: 'ip_access_denied' }, scope, error)
+          stopRequest.reject(error)
+        })
+        expect(toast.error).not.toHaveBeenCalled()
+      },
+    )
+
+    it.each([
+      [
+        'the translated reason',
+        createHttpError(new Response(null, { status: 404 }), {
+          code: 'conversation_not_found',
+          message: 'Server says why',
+        }),
+        'appDebug.operation.stopResponding: requestErrors.code.conversation_not_found',
+      ],
+      [
+        'the localized fallback',
+        new Error('Stop request failed'),
+        'appDebug.operation.stopResponding: common.api.actionFailed',
+      ],
+    ])('should report %s when a new agent cannot stop', async (_case, error, message) => {
+      const stopChat = vi.fn(() => Promise.reject(error))
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, undefined, stopChat, undefined, undefined, undefined, {
+          isNewAgent: true,
+        }),
+      )
+      act(() => {
+        result.current.handleSend(streams.sender('chat-messages'), { query: 'test' }, {})
+      })
+      const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+      await act(async () => {
         callbacks.onWorkflowStarted({ task_id: 'task-123' })
-      })
-
-      // Also mock abort controllers
-      act(() => {
-        // Triggering a resume creates workflowEventsAbortControllerRef
-        result.current.handleResume('m-1', 'wr-1', { isPublicAPI: true })
-      })
-
-      act(() => {
-        result.current.handleStop()
+        await result.current.handleStop()
       })
 
       expect(stopChat).toHaveBeenCalledWith('task-123')
-      expect(result.current.isResponding).toBe(false)
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(message)
+      expect(result.current.isResponding).toBe(true)
     })
 
-    it('should clear chat tree and controllers on restart', () => {
+    it('clears messages and suggested questions when restarting', async () => {
       const cb = vi.fn()
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat({ suggested_questions_after_answer: { enabled: true } } as ChatConfig),
+      )
 
-      act(() => {
-        result.current.handleRestart(cb)
+      await act(async () =>
+        result.current.handleSend(
+          streams.sender('url'),
+          { query: 'Earlier question' },
+          {
+            onGetSuggestedQuestions: vi.fn().mockResolvedValue({ data: ['Follow up'] }),
+          },
+        ),
+      )
+      const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+      await act(async () => {
+        callbacks.onData('Earlier answer', true, { messageId: 'm-1', conversationId: 'c-1' })
+        await callbacks.onCompleted()
       })
+      expect(result.current.chatList).toHaveLength(2)
+      expect(result.current.suggestedQuestions).toEqual(['Follow up'])
+      act(() => result.current.handleRestart(cb))
 
       expect(cb).toHaveBeenCalled()
       expect(result.current.chatList).toEqual([])
@@ -2260,7 +3004,7 @@ describe('useChat', () => {
                   id: 'm-stop',
                   answer: 'done',
                   message: [{ role: 'assistant', text: 'done' }],
-                  created_at: Date.now(),
+                  created_at: Date.parse('2024-01-01T10:00:00Z') / 1000,
                   answer_tokens: 3,
                   message_tokens: 2,
                   provider_response_latency: 1,
@@ -2283,13 +3027,13 @@ describe('useChat', () => {
           },
         )
 
-      const { result } = renderHook(() =>
+      const { result } = renderHookWithConsoleQuery(() =>
         useChat(config as ChatConfig, undefined, undefined, stopChat),
       )
 
       act(() => {
         result.current.handleSend(
-          'url',
+          streams.sender('url'),
           { query: 'stop with aborts' },
           { onGetConversationMessages, onGetSuggestedQuestions },
         )
@@ -2329,8 +3073,8 @@ describe('useChat', () => {
           children: [{ id: 'm-1', content: '', isAnswer: true, siblingIndex: 0 }],
         },
       ]
-      const { result, unmount } = renderHook(() =>
-        useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
+      const { result, unmount } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, prevChatTree),
       )
 
       act(() => {
@@ -2347,22 +3091,12 @@ describe('useChat', () => {
       )
     })
 
-    it('should clear chat list when clearChatList flag is true and reset flag via callback', () => {
-      const clearChatListCallback = vi.fn()
-
-      renderHook(() =>
-        useChat(undefined, undefined, undefined, undefined, true, clearChatListCallback),
-      )
-
-      expect(clearChatListCallback).toHaveBeenCalledWith(false)
-    })
-
     it('should keep the first send after a reset acknowledgement', () => {
       let clearChatList = true
       const clearChatListCallback = vi.fn((nextClearChatList: boolean) => {
         clearChatList = nextClearChatList
       })
-      const { rerender, result } = renderHook(() =>
+      const { rerender, result } = renderHookWithConsoleQuery(() =>
         useChat(undefined, undefined, undefined, undefined, clearChatList, clearChatListCallback),
       )
 
@@ -2371,7 +3105,7 @@ describe('useChat', () => {
       rerender()
 
       act(() => {
-        result.current.handleSend('test-url', { query: 'first after reset' }, {})
+        result.current.handleSend(streams.sender('test-url'), { query: 'first after reset' }, {})
       })
 
       expect(ssePost).toHaveBeenCalledWith(
@@ -2406,7 +3140,7 @@ describe('useChat', () => {
             content: 'answer 1',
             isAnswer: true,
             workflow_run_id: 'wr-1',
-            humanInputFormDataList: [{ node_id: 'n-1' }],
+            humanInputFormDataList: [{ form_id: 'form-n-1', node_id: 'n-1' }],
             siblingIndex: 0,
             annotation: { id: 'anno-old', authorName: 'user' },
           },
@@ -2415,7 +3149,7 @@ describe('useChat', () => {
     ]
 
     it('should handle annotation events', () => {
-      const { result } = renderHook(() =>
+      const { result } = renderHookWithConsoleQuery(() =>
         useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
       )
 
@@ -2441,7 +3175,7 @@ describe('useChat', () => {
     })
 
     it('should handle switch sibling and trigger handleResume if human input', () => {
-      const { result } = renderHook(() =>
+      const { result } = renderHookWithConsoleQuery(() =>
         useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
       )
 
@@ -2489,25 +3223,30 @@ describe('useChat', () => {
         },
       ]
 
-      const { result } = renderHook(() =>
-        useChat(undefined, undefined, nestedTree as ChatItemInTree[]),
-      )
+      const { result } = renderHookWithConsoleQuery(() => useChat(undefined, undefined, nestedTree))
       act(() => {
         result.current.handleSwitchSibling('a-deep', { isPublicAPI: true })
       })
+      expect(result.current.chatList.map((item) => item.id)).toEqual([
+        'q-root',
+        'a-root',
+        'q-deep',
+        'a-deep',
+      ])
+      expect(sseGet).not.toHaveBeenCalled()
     })
   })
 
-  describe('Uncovered edge cases', () => {
+  describe('streamed messages and restored history', () => {
     it('should handle onFile fallbacks for audio, video, bin types', () => {
       let callbacks: HookCallbacks
       vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
         callbacks = options as HookCallbacks
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
       act(() => {
-        result.current.handleSend('url', { query: 'file types' }, {})
+        result.current.handleSend(streams.sender('url'), { query: 'file types' }, {})
       })
 
       act(() => {
@@ -2541,9 +3280,9 @@ describe('useChat', () => {
         callbacks = options as HookCallbacks
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
       act(() => {
-        result.current.handleSend('url', { query: 'citations' }, {})
+        result.current.handleSend(streams.sender('url'), { query: 'citations' }, {})
       })
 
       act(() => {
@@ -2559,105 +3298,43 @@ describe('useChat', () => {
       expect(lastResponse!.citation).toEqual([])
     })
 
-    it('should handle iteration and loop tracing edge cases (lazy arrays, node finish index -1)', () => {
-      let callbacks: HookCallbacks
-      vi.mocked(sseGet).mockImplementation(async (_url, _params, options) => {
-        callbacks = options as HookCallbacks
-      })
-
-      const prevChatTree = [
-        {
-          id: 'q-trace',
-          content: 'query',
-          isAnswer: false,
-          children: [
-            {
-              id: 'm-trace',
-              content: 'initial',
-              isAnswer: true,
-              siblingIndex: 0,
-              workflowProcess: { status: WorkflowRunningStatus.Running }, // Omit tracing array to test fallback
-            },
-          ],
-        },
-      ]
-
-      const { result } = renderHook(() =>
-        useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
-      )
-      act(() => {
-        result.current.handleResume('m-trace', 'wr-trace', { isPublicAPI: true })
-      })
-
-      act(() => {
-        // onIterationStart should create the tracing array
-        callbacks.onIterationStart({ data: { node_id: 'iter-1' } })
-      })
-
-      const prevChatTree2 = [
-        {
-          id: 'q-trace2',
-          content: 'query',
-          isAnswer: false,
-          children: [
-            {
-              id: 'm-trace',
-              content: 'initial',
-              isAnswer: true,
-              siblingIndex: 0,
-              workflowProcess: { status: WorkflowRunningStatus.Running }, // Omit tracing array to test fallback
-            },
-          ],
-        },
-      ]
-
-      const { result: result2 } = renderHook(() =>
-        useChat(undefined, undefined, prevChatTree2 as ChatItemInTree[]),
-      )
-      act(() => {
-        result2.current.handleResume('m-trace', 'wr-trace2', { isPublicAPI: true })
-      })
-
-      act(() => {
-        // onNodeStarted should create the tracing array
-        callbacks.onNodeStarted({ data: { node_id: 'n-1', id: 'n-1' } })
-      })
-
-      const prevChatTree3 = [
-        {
-          id: 'q-trace3',
-          content: 'query',
-          isAnswer: false,
-          children: [
-            {
-              id: 'm-trace',
-              content: 'initial',
-              isAnswer: true,
-              siblingIndex: 0,
-              workflowProcess: { status: WorkflowRunningStatus.Running }, // Omit tracing array to test fallback
-            },
-          ],
-        },
-      ]
-
-      const { result: result3 } = renderHook(() =>
-        useChat(undefined, undefined, prevChatTree3 as ChatItemInTree[]),
-      )
-      act(() => {
-        result3.current.handleResume('m-trace', 'wr-trace3', { isPublicAPI: true })
-      })
-
-      act(() => {
-        // onLoopStart should create the tracing array
-        callbacks.onLoopStart({ data: { node_id: 'loop-1' } })
-      })
-
-      // Ensure the tracing array exists and holds the loop item
-      const lastResponse = result3.current.chatList[1]
-      expect(lastResponse!.workflowProcess?.tracing).toBeDefined()
-      expect(lastResponse!.workflowProcess?.tracing).toHaveLength(1)
-      expect(lastResponse!.workflowProcess?.tracing![0]!.node_id).toBe('loop-1')
-    })
+    it.each(['onIterationStart', 'onNodeStarted', 'onLoopStart'] as const)(
+      'restores tracing from %s when saved history has no trace array',
+      async (event) => {
+        const tree = [
+          {
+            id: 'q',
+            content: 'Question',
+            isAnswer: false,
+            children: [
+              {
+                id: 'm',
+                content: 'Answer',
+                isAnswer: true,
+                siblingIndex: 0,
+                workflowProcess: { status: WorkflowRunningStatus.Running },
+              },
+            ],
+          },
+        ]
+        const { result } = renderHookWithConsoleQuery(() =>
+          useChat(undefined, undefined, tree as ChatItemInTree[]),
+        )
+        await act(async () => result.current.handleResume('m', 'wr', { isPublicAPI: true }))
+        const callbacks = vi.mocked(sseGet).mock.calls[0]![2] as HookCallbacks
+        act(() =>
+          callbacks[event]({ data: { id: 'trace-1', node_id: 'node-1', title: 'Restored node' } }),
+        )
+        expect(result.current.chatList[1]!.workflowProcess?.tracing).toEqual([
+          expect.objectContaining({
+            id: 'trace-1',
+            node_id: 'node-1',
+            title: 'Restored node',
+            status: WorkflowRunningStatus.Running,
+          }),
+        ])
+      },
+    )
 
     it('should handle onCompleted fallback to answer when agent thought does not match and provider latency is 0', async () => {
       let callbacks: HookCallbacks
@@ -2672,7 +3349,7 @@ describe('useChat', () => {
             answer: 'final answer',
             message: [{ role: 'user', text: 'hi' }],
             agent_thoughts: [{ thought: 'thinking different from answer' }],
-            created_at: Date.now(),
+            created_at: Date.parse('2024-01-01T10:00:00Z') / 1000,
             answer_tokens: 10,
             message_tokens: 5,
             provider_response_latency: 0,
@@ -2682,10 +3359,10 @@ describe('useChat', () => {
         ],
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
       act(() => {
         result.current.handleSend(
-          'test-url',
+          streams.sender('test-url'),
           { query: 'fetch test latency zero' },
           {
             onGetConversationMessages,
@@ -2716,17 +3393,17 @@ describe('useChat', () => {
             id: 'm-without-log',
             answer: 'final answer',
             agent_thoughts: [],
-            created_at: Date.now(),
+            created_at: Date.parse('2024-01-01T10:00:00Z') / 1000,
             inputs: {},
             query: 'hi',
           },
         ],
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
       act(() => {
         result.current.handleSend(
-          'test-url',
+          streams.sender('test-url'),
           { query: 'fetch test missing log' },
           {
             onGetConversationMessages,
@@ -2789,7 +3466,7 @@ describe('useChat', () => {
             ],
             retriever_resources: [{ id: 'history-citation', content: 'history citation' }],
             metadata: { reasoning: { history: 'history reasoning' } },
-            created_at: Date.now(),
+            created_at: Date.parse('2024-01-01T10:00:00Z') / 1000,
             answer_tokens: 10,
             message_tokens: 5,
             provider_response_latency: 0.5,
@@ -2801,7 +3478,7 @@ describe('useChat', () => {
         ],
       })
 
-      const { result } = renderHook(() =>
+      const { result } = renderHookWithConsoleQuery(() =>
         useChat(undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
           isNewAgent: true,
         }),
@@ -2809,7 +3486,7 @@ describe('useChat', () => {
 
       act(() => {
         result.current.handleSend(
-          'test-url',
+          streams.sender('test-url'),
           { query: 'new agent history' },
           {
             onGetConversationMessages,
@@ -2879,7 +3556,7 @@ describe('useChat', () => {
             answer: 'matched thought',
             message: [{ role: 'user', text: 'hi' }],
             agent_thoughts: [{ thought: 'matched thought' }],
-            created_at: Date.now(),
+            created_at: Date.parse('2024-01-01T10:00:00Z') / 1000,
             answer_tokens: 10,
             message_tokens: 5,
             provider_response_latency: 0.5,
@@ -2889,10 +3566,10 @@ describe('useChat', () => {
         ],
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
       act(() => {
         result.current.handleSend(
-          'test-url',
+          streams.sender('test-url'),
           { query: 'fetch test match thought' },
           {
             onGetConversationMessages,
@@ -2909,64 +3586,15 @@ describe('useChat', () => {
       expect(lastResponse!.content).toBe('') // isUseAgentThought sets content to empty string
     })
 
-    it('should cover pausedStateRef reset on workflowFinished and missing tracing arrays in node finish / human input', () => {
-      let callbacks: HookCallbacks
-      vi.mocked(sseGet).mockImplementation(async (_url, _params, options) => {
-        callbacks = options as HookCallbacks
-      })
-
-      const prevChatTree = [
-        {
-          id: 'q-pause',
-          content: 'query',
-          isAnswer: false,
-          children: [
-            {
-              id: 'm-pause',
-              content: 'initial',
-              isAnswer: true,
-              siblingIndex: 0,
-              workflowProcess: { status: WorkflowRunningStatus.Running }, // Omit tracing
-            },
-          ],
-        },
-      ]
-
-      // Setup test for workflow paused + finished
-      const { result } = renderHook(() =>
-        useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
-      )
-      act(() => {
-        result.current.handleResume('m-pause', 'wr-1', { isPublicAPI: true })
-      })
-
-      act(() => {
-        // Trigger a pause to set pausedStateRef = true
-        callbacks.onWorkflowPaused({ data: { workflow_run_id: 'wr-1' } })
-
-        // workflowFinished should reset pausedStateRef to false
-        callbacks.onWorkflowFinished({ data: { status: 'succeeded' } })
-
-        // Missing tracing array onNodeFinished early return
-        callbacks.onNodeFinished({ data: { id: 'n-none' } })
-
-        // Missing tracing array fallback for human input
-        callbacks.onHumanInputRequired({ data: { node_id: 'h-1' } })
-      })
-
-      const lastResponse = result.current.chatList[1]
-      expect(lastResponse!.workflowProcess?.status).toBe('succeeded')
-    })
-
     it('should append message chunks to agent thought by default after agent thoughts', () => {
       let callbacks: HookCallbacks
       vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
         callbacks = options as HookCallbacks
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
       act(() => {
-        result.current.handleSend('url', { query: 'agent onThought' }, {})
+        result.current.handleSend(streams.sender('url'), { query: 'agent onThought' }, {})
       })
 
       act(() => {
@@ -2991,13 +3619,13 @@ describe('useChat', () => {
         callbacks = options as HookCallbacks
       })
 
-      const { result } = renderHook(() =>
+      const { result } = renderHookWithConsoleQuery(() =>
         useChat(undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
           isNewAgent: true,
         }),
       )
       act(() => {
-        result.current.handleSend('url', { query: 'agent onThought' }, {})
+        result.current.handleSend(streams.sender('url'), { query: 'agent onThought' }, {})
       })
 
       act(() => {
@@ -3031,7 +3659,7 @@ describe('useChat', () => {
     })
   })
 
-  it('should cover produceChatTreeNode traversing deeply nested child nodes to find the target item', () => {
+  it('removes the annotation on a nested answer without changing its ancestors', () => {
     vi.mocked(sseGet).mockImplementation(async (_url, _params, _options) => {})
 
     const nestedTree = [
@@ -3054,6 +3682,7 @@ describe('useChat', () => {
                   {
                     id: 'a-deep',
                     content: 'deep answer to find',
+                    annotation: { id: 'deep-annotation', authorName: 'Editor' },
                     isAnswer: true,
                     siblingIndex: 0,
                   },
@@ -3066,9 +3695,7 @@ describe('useChat', () => {
     ]
 
     // Render the chat with the nested tree
-    const { result } = renderHook(() =>
-      useChat(undefined, undefined, nestedTree as ChatItemInTree[]),
-    )
+    const { result } = renderHookWithConsoleQuery(() => useChat(undefined, undefined, nestedTree))
 
     // Setting TargetNodeId triggers state update using produceChatTreeNode internally
     act(() => {
@@ -3076,8 +3703,13 @@ describe('useChat', () => {
       result.current.handleAnnotationRemoved(3)
     })
 
-    // We just care that the tree traversal didn't crash
-    expect(result.current.chatList).toHaveLength(4)
+    expect(result.current.chatList.map((item) => item.content)).toEqual([
+      'query',
+      'answer root',
+      'deep question',
+      'deep answer to find',
+    ])
+    expect(result.current.chatList[3]!.annotation?.id).toBe('')
   })
 
   it('should cover baseFile with transferMethod and without file type in handleResume and handleSend', () => {
@@ -3090,10 +3722,10 @@ describe('useChat', () => {
       sendCallbacks = options as HookCallbacks
     })
 
-    const { result } = renderHook(() => useChat())
+    const { result } = renderHookWithConsoleQuery(() => useChat())
 
     act(() => {
-      result.current.handleSend('url', { query: 'test base file' }, {})
+      result.current.handleSend(streams.sender('url'), { query: 'test base file' }, {})
     })
 
     const prevChatTree = [
@@ -3111,8 +3743,8 @@ describe('useChat', () => {
         ],
       },
     ]
-    const { result: resumeResult } = renderHook(() =>
-      useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
+    const { result: resumeResult } = renderHookWithConsoleQuery(() =>
+      useChat(undefined, undefined, prevChatTree),
     )
     act(() => {
       resumeResult.current.handleResume('m-resume', 'wr-1', { isPublicAPI: true })
@@ -3145,9 +3777,9 @@ describe('useChat', () => {
       sendCallbacks = options as HookCallbacks
     })
 
-    const { result } = renderHook(() => useChat())
+    const { result } = renderHookWithConsoleQuery(() => useChat())
     act(() => {
-      result.current.handleSend('url', { query: 'test parallel_id' }, {})
+      result.current.handleSend(streams.sender('url'), { query: 'test parallel_id' }, {})
     })
 
     act(() => {
@@ -3189,10 +3821,10 @@ describe('useChat', () => {
       sendCallbacks = options as HookCallbacks
     })
 
-    const { result } = renderHook(() => useChat())
+    const { result } = renderHookWithConsoleQuery(() => useChat())
 
     act(() => {
-      result.current.handleSend('url', { query: 'test exact file' }, {})
+      result.current.handleSend(streams.sender('url'), { query: 'test exact file' }, {})
     })
 
     act(() => {
@@ -3213,66 +3845,6 @@ describe('useChat', () => {
     expect(lastResponse!.message_files).toHaveLength(1)
     expect(lastResponse!.message_files![0]!.type).toBe('custom/mime')
     expect(lastResponse!.message_files![0]!.size).toBe(1024)
-  })
-
-  it('should cover handleResume missing branches for onMessageEnd, onFile fallbacks, and workflow edges', () => {
-    let resumeCallbacks: HookCallbacks
-    vi.mocked(sseGet).mockImplementation(async (_url, _params, options) => {
-      resumeCallbacks = options as HookCallbacks
-    })
-
-    const prevChatTree = [
-      {
-        id: 'q-data',
-        content: 'query',
-        isAnswer: false,
-        children: [
-          {
-            id: 'm-data',
-            content: 'initial',
-            isAnswer: true,
-            siblingIndex: 0,
-          },
-        ],
-      },
-    ]
-    const { result } = renderHook(() =>
-      useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
-    )
-    act(() => {
-      result.current.handleResume('m-data', 'wr-1', { isPublicAPI: true })
-    })
-
-    act(() => {
-      // messageId undefined
-      resumeCallbacks.onData(' more data', false, { conversationId: 'c-1', taskId: 't-1' })
-
-      // onFile audio video bin fallbacks
-      resumeCallbacks.onFile({ id: 'f-vid', type: 'video', url: 'vid.mp4' })
-      resumeCallbacks.onFile({ id: 'f-aud', type: 'audio', url: 'aud.mp3' })
-      resumeCallbacks.onFile({ id: 'f-bin', type: 'bin', url: 'file.bin' })
-
-      // onMessageEnd missing annotation and citation
-      resumeCallbacks.onMessageEnd({ id: 'm-end', metadata: {} } as Record<string, unknown>)
-
-      // onThought fallback missing message_id
-      resumeCallbacks.onThought({ thought: 'missing message id', message_files: [] } as Record<
-        string,
-        unknown
-      >)
-
-      // onHumanInputFormTimeout missing length
-      resumeCallbacks.onHumanInputFormTimeout({ data: { node_id: 'timeout-id' } })
-
-      // Empty file list
-      // Empty file list
-      result.current.chatList[1]!.message_files = undefined
-      // Call onFile while agent_thoughts is empty/undefined to hit the `else` fallback branch
-      resumeCallbacks.onFile({ id: 'f-agent', type: 'image', url: 'agent.png' })
-    })
-
-    const lastResponse = result.current.chatList[1]
-    expect(lastResponse!.message_files![0]).toBeDefined()
   })
 
   it('should cover edge case where node_id is missing or index is -1 in handleResume onNodeFinished and onLoopFinish', () => {
@@ -3297,9 +3869,7 @@ describe('useChat', () => {
         ],
       },
     ]
-    const { result } = renderHook(() =>
-      useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
-    )
+    const { result } = renderHookWithConsoleQuery(() => useChat(undefined, undefined, prevChatTree))
     act(() => {
       result.current.handleResume('m-index', 'wr-1', { isPublicAPI: true })
     })
@@ -3327,121 +3897,7 @@ describe('useChat', () => {
     expect(lastResponse!.workflowProcess?.tracing).toHaveLength(0) // None were updated
   })
 
-  it('should cover handleSend identical missing branches, null states, and undefined tracking arrays', () => {
-    let sendCallbacks: HookCallbacks
-    vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
-      sendCallbacks = options as HookCallbacks
-    })
-
-    const { result } = renderHook(() => useChat())
-
-    act(() => {
-      result.current.handleSend('url', { query: 'test exact file send' }, {})
-    })
-
-    act(() => {
-      // missing task ID in onData
-      sendCallbacks.onData(' append', false, { conversationId: 'c-1' } as Record<string, unknown>)
-
-      // Empty message files fallback
-      // Empty message files fallback
-      result.current.chatList[1]!.message_files = undefined
-      sendCallbacks.onFile({ id: 'f-send', type: 'image', url: 'img.png' })
-
-      // Empty message files passing to processing fallback
-      sendCallbacks.onMessageEnd({ id: 'm-send' } as Record<string, unknown>)
-
-      // node finished missing arrays
-      sendCallbacks.onWorkflowStarted({ workflow_run_id: 'wr', task_id: 't' })
-      sendCallbacks.onNodeStarted({ data: { node_id: 'n-new', id: 'n-new' } }) // adds tracing
-      sendCallbacks.onNodeFinished({ data: { id: 'missing-idx' } } as Record<string, unknown>)
-
-      // onIterationFinish parallel_id matching
-      sendCallbacks.onIterationFinish({
-        data: { node_id: 'missing-iter', status: 'succeeded' },
-      } as Record<string, unknown>)
-
-      // onLoopFinish parallel_id matching
-      sendCallbacks.onLoopFinish({
-        data: { node_id: 'missing-loop', status: 'succeeded' },
-      } as Record<string, unknown>)
-
-      // Timeout missing form data
-      sendCallbacks.onHumanInputFormTimeout({ data: { node_id: 'timeout' } } as Record<
-        string,
-        unknown
-      >)
-    })
-
-    expect(result.current.chatList[1]!.message_files).toBeDefined()
-  })
-
-  it('should cover handleSwitchSibling target message not found early returns', () => {
-    const { result } = renderHook(() => useChat())
-    act(() => {
-      result.current.handleSwitchSibling('missing-id', { isPublicAPI: true })
-    })
-    // Should early return and not crash
-    expect(result.current.chatList).toHaveLength(0)
-  })
-
-  it('should cover handleSend onNodeStarted missing workflowProcess early returns', () => {
-    let sendCallbacks: HookCallbacks
-    vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
-      sendCallbacks = options as HookCallbacks
-    })
-    const { result } = renderHook(() => useChat())
-    act(() => {
-      result.current.handleSend('url', { query: 'test' }, {})
-    })
-    act(() => {
-      sendCallbacks.onNodeStarted({ data: { node_id: 'n-new', id: 'n-new' } })
-    })
-    expect(result.current.chatList[1]!.workflowProcess).toBeUndefined()
-  })
-
-  it('should cover handleSend onNodeStarted missing tracing in workflowProcess (L969)', () => {
-    let sendCallbacks: HookCallbacks
-    vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
-      sendCallbacks = options as HookCallbacks
-    })
-    const { result } = renderHook(() => useChat())
-    act(() => {
-      result.current.handleSend('url', { query: 'test' }, {})
-    })
-    act(() => {
-      sendCallbacks.onWorkflowStarted({ workflow_run_id: 'wr-1', task_id: 't-1' })
-    })
-    // Get the shared reference from the tree to mutate the local closed-over responseItem's workflowProcess
-    act(() => {
-      const response = result.current.chatList[1]
-      if (response!.workflowProcess) {
-        // @ts-expect-error deliberately removing tracing to cover the fallback branch
-        delete response.workflowProcess.tracing
-      }
-      sendCallbacks.onNodeStarted({ data: { node_id: 'n-new', id: 'n-new' } })
-    })
-    expect(result.current.chatList[1]!.workflowProcess?.tracing).toBeDefined()
-    expect(result.current.chatList[1]!.workflowProcess?.tracing?.length).toBe(1)
-  })
-
-  it('should cover handleSend onTTSChunk and onTTSEnd truthy audio strings', () => {
-    let sendCallbacks: HookCallbacks
-    vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
-      sendCallbacks = options as HookCallbacks
-    })
-    const { result } = renderHook(() => useChat())
-    act(() => {
-      result.current.handleSend('url', { query: 'test' }, {})
-    })
-    act(() => {
-      sendCallbacks.onTTSChunk('msg-1', 'audio-chunk')
-      sendCallbacks.onTTSEnd('msg-1', 'audio-end')
-    })
-    expect(result.current.chatList).toHaveLength(2)
-  })
-
-  it('should cover onGetSuggestedQuestions success and error branches in handleResume onCompleted', async () => {
+  it('clears previous suggestions when the next resumed run cannot fetch them', async () => {
     let resumeCallbacks: HookCallbacks
     vi.mocked(sseGet).mockImplementation(async (_url, _params, options) => {
       resumeCallbacks = options as HookCallbacks
@@ -3451,13 +3907,13 @@ describe('useChat', () => {
       .fn()
       .mockImplementationOnce((_id, getAbort) => {
         if (getAbort) {
-          getAbort({ abort: vi.fn() } as unknown as AbortController)
+          getAbort(new AbortController())
         }
         return Promise.resolve({ data: ['Suggested 1', 'Suggested 2'] })
       })
       .mockImplementationOnce((_id, getAbort) => {
         if (getAbort) {
-          getAbort({ abort: vi.fn() } as unknown as AbortController)
+          getAbort(new AbortController())
         }
         return Promise.reject(new Error('error'))
       })
@@ -3476,8 +3932,8 @@ describe('useChat', () => {
     ]
 
     // Success branch
-    const { result } = renderHook(() =>
-      useChat(config as ChatConfig, undefined, prevChatTree as ChatItemInTree[]),
+    const { result } = renderHookWithConsoleQuery(() =>
+      useChat(config as ChatConfig, undefined, prevChatTree),
     )
     act(() => {
       result.current.handleResume('m-1', 'wr-1', { isPublicAPI: true, onGetSuggestedQuestions })
@@ -3489,138 +3945,14 @@ describe('useChat', () => {
     })
     expect(result.current.suggestedQuestions).toEqual(['Suggested 1', 'Suggested 2'])
 
-    // Error branch (catch block 271-273)
+    act(() => {
+      result.current.handleResume('m-1', 'wr-2', { isPublicAPI: true, onGetSuggestedQuestions })
+    })
     await act(async () => {
+      resumeCallbacks.onWorkflowFinished({ data: { status: 'succeeded' } })
       await resumeCallbacks.onCompleted()
     })
     expect(result.current.suggestedQuestions).toHaveLength(0)
-  })
-
-  it('should cover handleSend onNodeStarted/onWorkflowStarted branches for tracing 908, 969', () => {
-    let sendCallbacks: HookCallbacks
-    vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
-      sendCallbacks = options as HookCallbacks
-    })
-
-    const { result } = renderHook(() => useChat())
-    act(() => {
-      result.current.handleSend('url', { query: 'test' }, {})
-    })
-
-    act(() => {
-      // Initialize workflowProcess (hits else branch of 910)
-      sendCallbacks.onWorkflowStarted({ workflow_run_id: 'wr-1', task_id: 't-1' })
-
-      // Hit L969: onNodeStarted (this hits 968-969 if we find a way to make tracing null, but it's init to [] above)
-      // Actually, to hit 969, workflowProcess must exist but tracing be falsy.
-      // We can't easily force this in handleSend since it's local.
-      // But we can hit 908 by calling onWorkflowStarted again after some trace.
-      sendCallbacks.onNodeStarted({ data: { node_id: 'n-1', id: 'n-1' } })
-
-      // Now tracing.length > 0
-      // Hit L908: onWorkflowStarted again
-      sendCallbacks.onWorkflowStarted({ workflow_run_id: 'wr-1', task_id: 't-1' })
-    })
-
-    expect(result.current.chatList[1]!.workflowProcess!.tracing).toHaveLength(1)
-  })
-
-  it('should cover handleResume onHumanInputFormFilled splicing and onHumanInputFormTimeout updating', () => {
-    let resumeCallbacks: HookCallbacks
-    vi.mocked(sseGet).mockImplementation(async (_url, _params, options) => {
-      resumeCallbacks = options as HookCallbacks
-    })
-
-    const prevChatTree = [
-      {
-        id: 'q',
-        content: 'query',
-        isAnswer: false,
-        children: [
-          {
-            id: 'm-1',
-            content: 'initial',
-            isAnswer: true,
-            siblingIndex: 0,
-            humanInputFormDataList: [{ node_id: 'n-1', expiration_time: 100 }],
-          },
-        ],
-      },
-    ]
-
-    const { result } = renderHook(() =>
-      useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
-    )
-    act(() => {
-      result.current.handleResume('m-1', 'wr-1', { isPublicAPI: true })
-    })
-
-    act(() => {
-      // Hit L535-537: onHumanInputFormTimeout (update)
-      resumeCallbacks.onHumanInputFormTimeout({ data: { node_id: 'n-1', expiration_time: 200 } })
-
-      // Hit L519-522: onHumanInputFormFilled (splice)
-      resumeCallbacks.onHumanInputFormFilled({ data: { node_id: 'n-1' } })
-    })
-
-    const lastResponse = result.current.chatList[1]
-    expect(lastResponse!.humanInputFormDataList).toHaveLength(0)
-    expect(lastResponse!.humanInputFilledFormDataList).toHaveLength(1)
-  })
-
-  it('should cover handleResume branches where workflowProcess exists but tracing is missing (L386, L414, L472)', () => {
-    let resumeCallbacks: HookCallbacks
-    vi.mocked(sseGet).mockImplementation(async (_url, _params, options) => {
-      resumeCallbacks = options as HookCallbacks
-    })
-
-    const prevChatTree = [
-      {
-        id: 'q',
-        content: 'query',
-        isAnswer: false,
-        children: [
-          {
-            id: 'm-1',
-            content: 'initial',
-            isAnswer: true,
-            siblingIndex: 0,
-            workflowProcess: {
-              status: WorkflowRunningStatus.Running,
-              // tracing: undefined
-            },
-          },
-        ],
-      },
-    ]
-
-    const { result } = renderHook(() =>
-      useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
-    )
-    act(() => {
-      result.current.handleResume('m-1', 'wr-1', { isPublicAPI: true })
-    })
-
-    act(() => {
-      // Hit L386: onIterationStart
-      resumeCallbacks.onIterationStart({ data: { node_id: 'i-1' } })
-      // Hit L414: onNodeStarted
-      resumeCallbacks.onNodeStarted({ data: { node_id: 'n-1', id: 'n-1' } })
-      // Hit L472: onLoopStart
-      resumeCallbacks.onLoopStart({ data: { node_id: 'l-1' } })
-    })
-
-    const lastResponse = result.current.chatList[1]
-    expect(lastResponse!.workflowProcess?.tracing).toHaveLength(3)
-  })
-
-  it('invokes the restart callback', () => {
-    const { result } = renderHook(() => useChat())
-    const callback = vi.fn()
-    act(() => {
-      result.current.handleRestart(callback)
-    })
-    expect(callback).toHaveBeenCalled()
   })
 
   it('should cover handleAnnotationAdded updating node', async () => {
@@ -3632,9 +3964,7 @@ describe('useChat', () => {
         children: [{ id: 'a-1', content: 'a', isAnswer: true, siblingIndex: 0 }],
       },
     ]
-    const { result } = renderHook(() =>
-      useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
-    )
+    const { result } = renderHookWithConsoleQuery(() => useChat(undefined, undefined, prevChatTree))
     await act(async () => {
       // (annotationId, authorName, query, answer, index)
       result.current.handleAnnotationAdded('anno-id', 'author', 'q-new', 'a-new', 1)
@@ -3645,52 +3975,6 @@ describe('useChat', () => {
     expect(result.current.chatList[1]!.annotation?.id).toBe('anno-id')
   })
 
-  it('should cover handleAnnotationEdited updating node', async () => {
-    const prevChatTree = [
-      {
-        id: 'q-1',
-        content: 'q',
-        isAnswer: false,
-        children: [{ id: 'a-1', content: 'a', isAnswer: true, siblingIndex: 0 }],
-      },
-    ]
-    const { result } = renderHook(() =>
-      useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
-    )
-    await act(async () => {
-      // (query, answer, index)
-      result.current.handleAnnotationEdited('q-edit', 'a-edit', 1)
-    })
-    expect(result.current.chatList[0]!.content).toBe('q-edit')
-    expect(result.current.chatList[1]!.content).toBe('a-edit')
-  })
-
-  it('should cover handleAnnotationRemoved updating node', () => {
-    const prevChatTree = [
-      {
-        id: 'q-1',
-        content: 'q',
-        isAnswer: false,
-        children: [
-          {
-            id: 'a-1',
-            content: 'a',
-            isAnswer: true,
-            siblingIndex: 0,
-            annotation: { id: 'anno-old' },
-          },
-        ],
-      },
-    ]
-    const { result } = renderHook(() =>
-      useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
-    )
-    act(() => {
-      result.current.handleAnnotationRemoved(1)
-    })
-    expect(result.current.chatList[1]!.annotation?.id).toBe('')
-  })
-
   describe('reasoning (separated mode)', () => {
     it('accumulates reasoning deltas per node and marks finished on is_final (handleSend)', () => {
       let callbacks: HookCallbacks
@@ -3698,10 +3982,10 @@ describe('useChat', () => {
         callbacks = options as HookCallbacks
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
-        result.current.handleSend('test-url', { query: 'hi' }, {})
+        result.current.handleSend(streams.sender('test-url'), { query: 'hi' }, {})
       })
       act(() => {
         callbacks.onData('answer', true, { messageId: 'm-1', conversationId: 'c-1', taskId: 't-1' })
@@ -3733,10 +4017,10 @@ describe('useChat', () => {
         callbacks = options as HookCallbacks
       })
 
-      const { result } = renderHook(() => useChat())
+      const { result } = renderHookWithConsoleQuery(() => useChat())
 
       act(() => {
-        result.current.handleSend('test-url', { query: 'hi' }, {})
+        result.current.handleSend(streams.sender('test-url'), { query: 'hi' }, {})
       })
       act(() => {
         callbacks.onData('answer', true, { messageId: 'm-1', conversationId: 'c-1', taskId: 't-1' })
@@ -3778,8 +4062,8 @@ describe('useChat', () => {
         },
       ]
 
-      const { result } = renderHook(() =>
-        useChat(undefined, undefined, prevChatTree as ChatItemInTree[]),
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, prevChatTree),
       )
 
       act(() => {

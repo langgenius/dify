@@ -10,7 +10,7 @@ type TryToAskProps = {
   onSend: OnSend
 }
 const TryToAsk: FC<TryToAskProps> = ({ suggestedQuestions, onSend }) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['appDebug'])
 
   return (
     <div className="mb-2 py-2">
@@ -27,7 +27,7 @@ const TryToAsk: FC<TryToAskProps> = ({ suggestedQuestions, onSend }) => {
             size="small"
             key={index}
             variant="secondary-accent"
-            className="pointer-events-auto mr-1 mb-1 last:mr-0"
+            className="pointer-events-auto me-1 mb-1 last:me-0"
             onClick={() => onSend(suggestQuestion)}
           >
             {suggestQuestion}

@@ -5,18 +5,19 @@ import type { InputForm } from '../type'
 import type { FileUpload } from '@/app/components/base/features/types'
 import type { SpeechToTextTarget } from '@/app/components/base/voice-input/types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { noop } from 'es-toolkit/function'
 import { decode } from 'html-entities'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Textarea from 'react-textarea-autosize'
 import FeatureBar from '@/app/components/base/features/new-feature-panel/feature-bar'
 import { FileListInChatInput } from '@/app/components/base/file-uploader'
 import { useFile } from '@/app/components/base/file-uploader/hooks'
 import { FileContextProvider, useFileStore } from '@/app/components/base/file-uploader/store'
-import { Infotip } from '@/app/components/base/infotip'
 import VoiceInput from '@/app/components/base/voice-input'
 import { toast } from '@/app/notifications'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { TransferMethod } from '@/types/app'
 import { useCheckInputsForms } from '../check-input-forms-hooks'
 import { useTextAreaHeight } from './hooks'
@@ -32,6 +33,7 @@ type ChatInputAreaProps = {
   readonly?: boolean
   botName?: string
   customPlaceholder?: string
+  inputLabel?: string
   showFeatureBar?: boolean
   showFileUpload?: boolean
   featureBarReadonly?: boolean
@@ -64,12 +66,13 @@ const ChatInputArea = ({
   readonly,
   botName,
   customPlaceholder,
+  inputLabel,
   showFeatureBar,
   showFileUpload,
   featureBarReadonly = readonly,
   featureBarDisabled,
   onFeatureBarClick,
-  visionConfig,
+  visionConfig = { enabled: false },
   speechToTextConfig = { enabled: true },
   speechToTextTarget,
   onBeforeSpeechToText,
@@ -86,7 +89,11 @@ const ChatInputArea = ({
   autoFocus = true,
   sendOnEnter = true,
 }: ChatInputAreaProps) => {
-  const { t } = useTranslation()
+  const footerNoticeLabelId = useId()
+  const textareaId = useId()
+
+  const { t } = useTranslation(['appDebug', 'common'])
+  const describeRequestError = useRequestErrorDescriber()
   const {
     wrapperRef,
     textareaRef,
@@ -96,7 +103,7 @@ const ChatInputArea = ({
     isMultipleLine,
   } = useTextAreaHeight()
   const [query, setQuery] = useState('')
-  const canSend = !!query.trim()
+  const canSend = !disabled && !readonly && !!query.trim()
   const [showVoiceInput, setShowVoiceInput] = useState(false)
   const filesStore = useFileStore()
   const {
@@ -106,13 +113,18 @@ const ChatInputArea = ({
     handleDropFile,
     handleClipboardPasteFile,
     isDragActive,
-  } = useFile(visionConfig!, false)
+  } = useFile(visionConfig, false)
   const { checkInputsForm } = useCheckInputsForms()
   const historyRef = useRef([''])
   const [currentIndex, setCurrentIndex] = useState(-1)
   const isComposingRef = useRef(false)
+  const compositionEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const clearCompositionEndTimer = useCallback(() => {
+    if (compositionEndTimerRef.current !== null) clearTimeout(compositionEndTimerRef.current)
+    compositionEndTimerRef.current = null
+  }, [])
+  useEffect(() => clearCompositionEndTimer, [clearCompositionEndTimer])
   const queryRef = useRef('')
-  const voiceInputRef = useRef<HTMLDivElement>(null)
   const voiceInputReturnFocusRef = useRef<HTMLElement | null>(null)
   const voiceInputCompletedRef = useRef(false)
   const handleQueryChange = useCallback(
@@ -162,14 +174,16 @@ const ChatInputArea = ({
     }
   }
   const handleCompositionStart = () => {
-    // e: React.CompositionEvent<HTMLTextAreaElement>
+    clearCompositionEndTimer()
     isComposingRef.current = true
   }
   const handleCompositionEnd = () => {
     // safari or some browsers will trigger compositionend before keydown.
     // delay 50ms for safari.
-    setTimeout(() => {
+    clearCompositionEndTimer()
+    compositionEndTimerRef.current = setTimeout(() => {
       isComposingRef.current = false
+      compositionEndTimerRef.current = null
     }, 50)
   }
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -229,54 +243,47 @@ const ChatInputArea = ({
     },
     [t],
   )
-  const handleVoiceInputError = useCallback(() => {
-    toast.error(t(($) => $['api.actionFailed'], { ns: 'common' }))
-  }, [t])
+  const handleVoiceInputError = useCallback(
+    (error?: unknown) => {
+      toast.error(
+        describeRequestError(
+          error,
+          t(($) => $['api.actionFailed'], { ns: 'common' }),
+        ),
+      )
+    },
+    [t, describeRequestError],
+  )
   const handleHideVoiceInput = useCallback(() => {
-    const textareaElement = textareaRef.current
-    const documentElement = textareaElement?.ownerDocument
-    const activeElement = documentElement?.activeElement
-    const shouldRestoreFocus =
-      !!documentElement &&
-      (activeElement === documentElement.body ||
-        !!(activeElement && voiceInputRef.current?.contains(activeElement)))
+    setShowVoiceInput(false)
+  }, [])
+  useLayoutEffect(() => {
     const returnFocusElement = voiceInputReturnFocusRef.current
+    if (showVoiceInput || !returnFocusElement) return
+
     const voiceInputCompleted = voiceInputCompletedRef.current
     voiceInputReturnFocusRef.current = null
     voiceInputCompletedRef.current = false
-    setShowVoiceInput(false)
-    if (voiceInputCompleted || !shouldRestoreFocus || !documentElement) return
+    const textareaElement = textareaRef.current
+    if (!textareaElement) return
+    const activeElement = textareaElement.ownerDocument.activeElement
+    if (activeElement !== textareaElement.ownerDocument.body && activeElement !== textareaElement)
+      return
 
-    queueMicrotask(() => {
-      const currentActiveElement = documentElement.activeElement
-      if (currentActiveElement !== documentElement.body && currentActiveElement !== activeElement)
-        return
-
-      const elementToFocus = returnFocusElement?.isConnected ? returnFocusElement : textareaElement
-      elementToFocus?.focus({ preventScroll: true })
-    })
-  }, [textareaRef])
-  const handleVoiceInputConverted = (text: string) => {
-    voiceInputCompletedRef.current = true
-    handleQueryChange(text)
-    queueMicrotask(() => {
-      const textareaElement = textareaRef.current
-      if (!textareaElement) return
-
-      const activeElement = textareaElement.ownerDocument.activeElement
-      if (
-        activeElement &&
-        activeElement !== textareaElement.ownerDocument.body &&
-        activeElement !== textareaElement &&
-        !voiceInputRef.current?.contains(activeElement)
-      ) {
-        return
-      }
-
+    if (voiceInputCompleted) {
       textareaElement.focus({ preventScroll: true })
       const caretPosition = textareaElement.value.length
       textareaElement.setSelectionRange(caretPosition, caretPosition)
-    })
+      return
+    }
+    if (activeElement === textareaElement) return
+
+    const elementToFocus = returnFocusElement.isConnected ? returnFocusElement : textareaElement
+    elementToFocus.focus({ preventScroll: true })
+  }, [showVoiceInput, textareaRef])
+  const handleVoiceInputConverted = (text: string) => {
+    voiceInputCompletedRef.current = true
+    handleQueryChange(text)
   }
   const operation = (
     <Operation
@@ -295,10 +302,6 @@ const ChatInputArea = ({
   const shouldShowFooterNotice = footerNotice !== undefined && footerNotice !== null
   const shouldShowFooterNoticeTooltip =
     footerNoticeTooltip !== undefined && footerNoticeTooltip !== null
-  const footerNoticeText = typeof footerNotice === 'string' ? footerNotice.trim() : ''
-  const footerNoticeAriaLabel = footerNoticeText
-    ? `${t(($) => $['operation.learnMore'], { ns: 'common' })}: ${footerNoticeText}`
-    : t(($) => $['operation.learnMore'], { ns: 'common' })
   return (
     <>
       <div
@@ -321,7 +324,13 @@ const ChatInputArea = ({
               >
                 {query}
               </div>
+              {inputLabel && (
+                <label htmlFor={textareaId} className="sr-only">
+                  {inputLabel}
+                </label>
+              )}
               <Textarea
+                id={textareaId}
                 ref={(ref) => {
                   textareaRef.current = ref ?? undefined
                 }}
@@ -335,12 +344,11 @@ const ChatInputArea = ({
                         t(
                           ($) =>
                             $[readonly ? 'chat.inputDisabledPlaceholder' : 'chat.inputPlaceholder'],
-                          { ns: 'common', botName },
-                        ) || '',
+                          { ns: 'common', botName: botName ?? '' },
+                        ),
                       )
                 }
-                // Existing chat behavior focuses the composer as soon as it opens.
-                // oxlint-disable-next-line jsx-a11y/no-autofocus
+                // oxlint-disable-next-line jsx-a11y/no-autofocus -- Existing chat behavior focuses the composer as soon as it opens.
                 autoFocus={autoFocus}
                 minRows={1}
                 value={query}
@@ -354,6 +362,7 @@ const ChatInputArea = ({
                 onDragOver={handleDragFileOver}
                 onDrop={handleDropFile}
                 readOnly={readonly}
+                disabled={disabled}
               />
             </div>
             {!isMultipleLine && operation}
@@ -362,7 +371,6 @@ const ChatInputArea = ({
         {showVoiceInput && speechToTextTarget && (
           <div className="px-2.25">
             <VoiceInput
-              ref={voiceInputRef}
               target={speechToTextTarget}
               onCancel={handleHideVoiceInput}
               onBeforeTranscribe={onBeforeSpeechToText}
@@ -375,17 +383,25 @@ const ChatInputArea = ({
         {isMultipleLine && <div className="px-2.25">{operation}</div>}
       </div>
       {shouldShowFooterNotice && (
-        <div className="m-1 mt-0 -translate-y-2 rounded-b-[10px] border-r border-b border-l border-components-panel-border-subtle bg-util-colors-indigo-indigo-50 px-2.5 py-2 pt-4">
+        <div className="m-1 mt-0 -translate-y-2 rounded-b-[10px] border-s border-e border-b border-components-panel-border-subtle bg-util-colors-indigo-indigo-50 px-2.5 py-2 pt-4">
           <div className="flex items-center gap-1">
-            <div className="min-w-0 flex-1 body-xs-medium text-text-accent">{footerNotice}</div>
+            <div
+              id={footerNoticeLabelId}
+              className="min-w-0 flex-1 body-xs-medium text-text-accent"
+            >
+              {footerNotice}
+            </div>
             {shouldShowFooterNoticeTooltip && (
-              <Infotip
-                aria-label={footerNoticeAriaLabel}
-                className="ml-auto size-5 rounded-md text-text-accent hover:bg-state-base-hover hover:text-text-accent"
-                iconVariant="information"
-                popupClassName="max-w-80 border-0 text-start wrap-break-word"
-              >
-                {footerNoticeTooltip}
+              <Infotip>
+                <InfotipTrigger
+                  aria-labelledby={footerNoticeLabelId}
+                  // oxlint-disable-next-line shadcn/no-restyle -- The footer notice keeps its 20px hover surface on the accent banner.
+                  className="ms-auto size-5 rounded-md text-text-accent hover:bg-state-base-hover hover:text-text-accent"
+                  iconVariant="information"
+                />
+                <InfotipContent aria-labelledby={footerNoticeLabelId} className="max-w-80">
+                  {footerNoticeTooltip}
+                </InfotipContent>
               </Infotip>
             )}
           </div>

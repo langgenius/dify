@@ -1,10 +1,8 @@
-import type { TFunction } from 'i18next'
 import type { FileEntity } from '../types'
+import type { ConsoleClient } from '@/service/console'
+import type { FileResponse } from '@/types/workflow'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
-import { upload } from '@/service/base'
-import { withSelectorKey } from '@/test/i18n-mock'
 import { TransferMethod } from '@/types/app'
-import { FILE_EXTS } from '../../prompt-editor/constants'
 import { FileAppearanceTypeEnum } from '../types'
 import {
   fileIsUploaded,
@@ -12,7 +10,6 @@ import {
   getFileAppearanceType,
   getFileExtension,
   getFilesInLogs,
-  getFileUploadErrorMessage,
   getProcessedFiles,
   getProcessedFilesFromResponse,
   getSupportFileExtensionList,
@@ -20,139 +17,116 @@ import {
   isAllowedFileExtension,
 } from '../utils'
 
-vi.mock('@/service/base', () => ({
-  upload: vi.fn(),
+const publicUpload = vi.hoisted(() =>
+  vi.fn<typeof import('@/service/webapp-client').webAppClient.files.upload.post>(),
+)
+vi.mock('@/service/webapp-client', () => ({
+  webAppClient: { files: { upload: { post: publicUpload } } },
 }))
+const consoleUpload = vi.hoisted(() => vi.fn<ConsoleClient['files']['upload']['post']>())
+const trialUpload = vi.hoisted(() =>
+  vi.fn<ConsoleClient['trialApps']['byAppId']['files']['upload']['post']>(),
+)
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'files.upload.post': consoleUpload,
+      'trialApps.byAppId.files.upload.post': trialUpload,
+    }),
+  }
+})
 
 describe('file-uploader utils', () => {
   beforeEach(() => {
     vi.resetAllMocks()
   })
 
-  describe('getFileUploadErrorMessage', () => {
-    const createMockT = () =>
-      withSelectorKey(
-        (key: string, _options?: Record<string, unknown>) => key,
-      ) as unknown as TFunction
+  describe('fileUpload', () => {
+    const callbacks = () => ({
+      onProgressCallback: vi.fn(),
+      onSuccessCallback: vi.fn(),
+      onErrorCallback: vi.fn(),
+    })
+    const uploaded = { id: '123', name: 'test.txt', size: 4 }
 
-    it('should return forbidden message when error code is forbidden', () => {
-      const error = { response: { code: 'forbidden', message: 'Access denied' } }
-      expect(getFileUploadErrorMessage(error, 'default', createMockT())).toBe('Access denied')
+    it('uploads console files through the files contract', async () => {
+      const mockFile = new File(['test'], 'test.txt')
+      const mockCallbacks = callbacks()
+      consoleUpload.mockResolvedValue(uploaded)
+
+      fileUpload({ file: mockFile, ...mockCallbacks })
+
+      expect(consoleUpload).toHaveBeenCalledExactlyOnceWith(
+        { body: { file: mockFile } },
+        { context: { onUploadProgress: expect.any(Function) } },
+      )
+      expect(publicUpload).not.toHaveBeenCalled()
+      await vi.waitFor(() => {
+        expect(mockCallbacks.onSuccessCallback).toHaveBeenCalledExactlyOnceWith(uploaded)
+        expect(mockCallbacks.onErrorCallback).not.toHaveBeenCalled()
+      })
     })
 
-    it('should return file_extension_blocked translation when error code matches', () => {
-      const error = { response: { code: 'file_extension_blocked' } }
-      expect(getFileUploadErrorMessage(error, 'default', createMockT())).toBe(
-        'fileUploader.fileExtensionBlocked',
+    it('uploads trial app files into the trial app tenant', async () => {
+      const mockFile = new File(['test'], 'test.txt')
+      const mockCallbacks = callbacks()
+      trialUpload.mockResolvedValue(uploaded)
+
+      fileUpload({ file: mockFile, ...mockCallbacks }, false, 'trial-1')
+
+      expect(trialUpload).toHaveBeenCalledExactlyOnceWith(
+        { params: { app_id: 'trial-1' }, body: { file: mockFile } },
+        { context: { onUploadProgress: expect.any(Function) } },
+      )
+      expect(consoleUpload).not.toHaveBeenCalled()
+      await vi.waitFor(() =>
+        expect(mockCallbacks.onSuccessCallback).toHaveBeenCalledExactlyOnceWith(uploaded),
       )
     })
 
-    it('should return default message for other errors', () => {
-      const error = { response: { code: 'unknown_error' } }
-      expect(getFileUploadErrorMessage(error, 'Upload failed', createMockT())).toBe('Upload failed')
-    })
-
-    it('should return default message when error has no response', () => {
-      expect(getFileUploadErrorMessage(null, 'Upload failed', createMockT())).toBe('Upload failed')
-    })
-  })
-
-  describe('fileUpload', () => {
-    it('should handle successful file upload', async () => {
+    it('uploads public web app files through the WebApp files contract', async () => {
       const mockFile = new File(['test'], 'test.txt')
-      const mockCallbacks = {
-        onProgressCallback: vi.fn(),
-        onSuccessCallback: vi.fn(),
-        onErrorCallback: vi.fn(),
-      }
+      const mockCallbacks = callbacks()
+      publicUpload.mockResolvedValue(uploaded)
 
-      vi.mocked(upload).mockResolvedValue({ id: '123' })
+      fileUpload({ file: mockFile, ...mockCallbacks }, true)
 
-      fileUpload({
-        file: mockFile,
-        ...mockCallbacks,
-      })
-
-      expect(upload).toHaveBeenCalled()
-
-      // Wait for the promise to resolve and call onSuccessCallback
-      await vi.waitFor(() => {
-        expect(mockCallbacks.onSuccessCallback).toHaveBeenCalledWith({ id: '123' })
-      })
+      await vi.waitFor(() =>
+        expect(mockCallbacks.onSuccessCallback).toHaveBeenCalledExactlyOnceWith(uploaded),
+      )
+      expect(publicUpload).toHaveBeenCalledExactlyOnceWith(
+        { body: { file: mockFile } },
+        { context: { onUploadProgress: expect.any(Function) } },
+      )
+      expect(consoleUpload).not.toHaveBeenCalled()
+      publicUpload.mock.calls[0]![1]!.context!.onUploadProgress!({ loaded: 1, total: 4 })
+      expect(mockCallbacks.onProgressCallback).toHaveBeenCalledWith(25)
     })
 
     it('should call onErrorCallback when upload fails', async () => {
-      const mockFile = new File(['test'], 'test.txt')
-      const mockCallbacks = {
-        onProgressCallback: vi.fn(),
-        onSuccessCallback: vi.fn(),
-        onErrorCallback: vi.fn(),
-      }
-
+      const mockCallbacks = callbacks()
       const uploadError = new Error('Upload failed')
-      vi.mocked(upload).mockRejectedValue(uploadError)
+      consoleUpload.mockRejectedValue(uploadError)
 
-      fileUpload({
-        file: mockFile,
-        ...mockCallbacks,
-      })
+      fileUpload({ file: new File(['test'], 'test.txt'), ...mockCallbacks })
 
       await vi.waitFor(() => {
-        expect(mockCallbacks.onErrorCallback).toHaveBeenCalledWith(uploadError)
+        expect(mockCallbacks.onErrorCallback).toHaveBeenCalledExactlyOnceWith(uploadError)
+        expect(mockCallbacks.onSuccessCallback).not.toHaveBeenCalled()
       })
     })
 
-    it('should call onProgressCallback when progress event is computable', () => {
-      const mockFile = new File(['test'], 'test.txt')
-      const mockCallbacks = {
-        onProgressCallback: vi.fn(),
-        onSuccessCallback: vi.fn(),
-        onErrorCallback: vi.fn(),
-      }
+    it('reports console upload progress as a percentage', () => {
+      const mockCallbacks = callbacks()
+      consoleUpload.mockResolvedValue(uploaded)
 
-      vi.mocked(upload).mockImplementation(({ onprogress }) => {
-        // Simulate a progress event
-        if (onprogress)
-          onprogress.call(
-            {} as XMLHttpRequest,
-            { lengthComputable: true, loaded: 50, total: 100 } as ProgressEvent,
-          )
-
-        return Promise.resolve({ id: '123' })
-      })
-
-      fileUpload({
-        file: mockFile,
-        ...mockCallbacks,
-      })
+      fileUpload({ file: new File(['test'], 'test.txt'), ...mockCallbacks })
+      consoleUpload.mock.calls[0]![1]!.context!.onUploadProgress!({ loaded: 50, total: 100 })
 
       expect(mockCallbacks.onProgressCallback).toHaveBeenCalledWith(50)
-    })
-
-    it('should not call onProgressCallback when progress event is not computable', () => {
-      const mockFile = new File(['test'], 'test.txt')
-      const mockCallbacks = {
-        onProgressCallback: vi.fn(),
-        onSuccessCallback: vi.fn(),
-        onErrorCallback: vi.fn(),
-      }
-
-      vi.mocked(upload).mockImplementation(({ onprogress }) => {
-        if (onprogress)
-          onprogress.call(
-            {} as XMLHttpRequest,
-            { lengthComputable: false, loaded: 0, total: 0 } as ProgressEvent,
-          )
-
-        return Promise.resolve({ id: '123' })
-      })
-
-      fileUpload({
-        file: mockFile,
-        ...mockCallbacks,
-      })
-
-      expect(mockCallbacks.onProgressCallback).not.toHaveBeenCalled()
     })
   })
 
@@ -318,597 +292,187 @@ describe('file-uploader utils', () => {
     })
   })
 
-  describe('getProcessedFiles', () => {
-    it('should process files correctly', () => {
-      const files = [
-        {
-          id: '123',
-          name: 'test.txt',
-          size: 1024,
-          type: 'text/plain',
-          progress: 100,
-          supportFileType: 'document',
-          transferMethod: TransferMethod.remote_url,
-          url: 'http://example.com',
-          uploadedId: '123',
-        },
-      ]
+  const entity = (overrides: Partial<FileEntity> = {}): FileEntity => ({
+    id: 'file-1',
+    name: 'report.pdf',
+    size: 1024,
+    type: 'application/pdf',
+    progress: 100,
+    supportFileType: 'document',
+    transferMethod: TransferMethod.local_file,
+    uploadedId: 'upload-1',
+    ...overrides,
+  })
+  const response = (overrides: Partial<FileResponse> = {}): FileResponse => ({
+    related_id: 'file-1',
+    filename: 'report.pdf',
+    extension: '.pdf',
+    size: 1024,
+    mime_type: 'application/pdf',
+    transfer_method: TransferMethod.local_file,
+    type: 'document',
+    url: 'https://example.com/preview',
+    upload_file_id: 'upload-1',
+    remote_url: '',
+    ...overrides,
+  })
 
-      const result = getProcessedFiles(files)
-      expect(result[0]).toEqual({
+  it('serializes local and remote files in order while excluding failed uploads', () => {
+    const files = [
+      entity(),
+      entity({ id: 'failed', uploadedId: undefined, progress: -1 }),
+      entity({
+        id: 'remote',
+        transferMethod: TransferMethod.remote_url,
+        uploadedId: undefined,
+        url: 'https://example.com/report.pdf',
+      }),
+    ]
+    expect(getProcessedFiles(files)).toEqual([
+      {
+        type: 'document',
+        transfer_method: TransferMethod.local_file,
+        url: '',
+        upload_file_id: 'upload-1',
+      },
+      {
         type: 'document',
         transfer_method: TransferMethod.remote_url,
-        url: 'http://example.com',
-        upload_file_id: '123',
-      })
-    })
-
-    it('should fallback to empty string when url is missing', () => {
-      const files = [
-        {
-          id: '123',
-          name: 'test.txt',
-          size: 1024,
-          type: 'text/plain',
-          progress: 100,
-          supportFileType: 'document',
-          transferMethod: TransferMethod.local_file,
-          url: undefined,
-          uploadedId: '123',
-        },
-      ] as unknown as FileEntity[]
-
-      const result = getProcessedFiles(files)
-      expect(result[0]!.url).toBe('')
-    })
-
-    it('should fallback to empty string when uploadedId is missing', () => {
-      const files = [
-        {
-          id: '123',
-          name: 'test.txt',
-          size: 1024,
-          type: 'text/plain',
-          progress: 100,
-          supportFileType: 'document',
-          transferMethod: TransferMethod.local_file,
-          url: 'http://example.com',
-          uploadedId: undefined,
-        },
-      ] as unknown as FileEntity[]
-
-      const result = getProcessedFiles(files)
-      expect(result[0]!.upload_file_id).toBe('')
-    })
-
-    it('should filter out files with progress -1', () => {
-      const files = [
-        {
-          id: '1',
-          name: 'good.txt',
-          progress: 100,
-          supportFileType: 'document',
-          transferMethod: TransferMethod.local_file,
-          url: 'http://example.com',
-          uploadedId: '1',
-        },
-        {
-          id: '2',
-          name: 'bad.txt',
-          progress: -1,
-          supportFileType: 'document',
-          transferMethod: TransferMethod.local_file,
-          url: 'http://example.com',
-          uploadedId: '2',
-        },
-      ] as unknown as FileEntity[]
-
-      const result = getProcessedFiles(files)
-      expect(result).toHaveLength(1)
-      expect(result[0]!.upload_file_id).toBe('1')
-    })
+        url: 'https://example.com/report.pdf',
+        upload_file_id: '',
+      },
+    ])
   })
 
-  describe('getProcessedFilesFromResponse', () => {
-    it('should process files correctly without type correction', () => {
-      const files = [
-        {
-          related_id: '2a38e2ca-1295-415d-a51d-65d4ff9912d9',
-          extension: '.jpeg',
-          filename: 'test.jpeg',
-          size: 2881761,
-          mime_type: 'image/jpeg',
-          transfer_method: TransferMethod.local_file,
-          type: 'image',
-          url: 'https://upload.dify.dev/files/xxx/file-preview',
-          upload_file_id: '2a38e2ca-1295-415d-a51d-65d4ff9912d9',
-          remote_url: '',
-        },
-      ]
-
-      const result = getProcessedFilesFromResponse(files)
-      expect(result[0]).toEqual({
-        id: '2a38e2ca-1295-415d-a51d-65d4ff9912d9',
-        name: 'test.jpeg',
-        size: 2881761,
-        type: 'image/jpeg',
+  it('restores file identity, metadata and preview URL from the response', () => {
+    expect(getProcessedFilesFromResponse([response()])).toEqual([
+      {
+        id: 'file-1',
+        name: 'report.pdf',
+        size: 1024,
+        type: 'application/pdf',
         progress: 100,
         transferMethod: TransferMethod.local_file,
-        supportFileType: 'image',
-        uploadedId: '2a38e2ca-1295-415d-a51d-65d4ff9912d9',
-        url: 'https://upload.dify.dev/files/xxx/file-preview',
-      })
-    })
-
-    it('should correct image file misclassified as document', () => {
-      const files = [
-        {
-          related_id: '123',
-          extension: '.jpg',
-          filename: 'image.jpg',
-          size: 1024,
-          mime_type: 'image/jpeg',
-          transfer_method: TransferMethod.local_file,
-          type: 'document',
-          url: 'https://example.com/image.jpg',
-          upload_file_id: '123',
-          remote_url: '',
-        },
-      ]
-
-      const result = getProcessedFilesFromResponse(files)
-      expect(result[0]!.supportFileType).toBe('image')
-    })
-
-    it('should correct video file misclassified as document', () => {
-      const files = [
-        {
-          related_id: '123',
-          extension: '.mp4',
-          filename: 'video.mp4',
-          size: 1024,
-          mime_type: 'video/mp4',
-          transfer_method: TransferMethod.local_file,
-          type: 'document',
-          url: 'https://example.com/video.mp4',
-          upload_file_id: '123',
-          remote_url: '',
-        },
-      ]
-
-      const result = getProcessedFilesFromResponse(files)
-      expect(result[0]!.supportFileType).toBe('video')
-    })
-
-    it('should correct audio file misclassified as document', () => {
-      const files = [
-        {
-          related_id: '123',
-          extension: '.mp3',
-          filename: 'audio.mp3',
-          size: 1024,
-          mime_type: 'audio/mpeg',
-          transfer_method: TransferMethod.local_file,
-          type: 'document',
-          url: 'https://example.com/audio.mp3',
-          upload_file_id: '123',
-          remote_url: '',
-        },
-      ]
-
-      const result = getProcessedFilesFromResponse(files)
-      expect(result[0]!.supportFileType).toBe('audio')
-    })
-
-    it('should correct document file misclassified as image', () => {
-      const files = [
-        {
-          related_id: '123',
-          extension: '.pdf',
-          filename: 'document.pdf',
-          size: 1024,
-          mime_type: 'application/pdf',
-          transfer_method: TransferMethod.local_file,
-          type: 'image',
-          url: 'https://example.com/document.pdf',
-          upload_file_id: '123',
-          remote_url: '',
-        },
-      ]
-
-      const result = getProcessedFilesFromResponse(files)
-      expect(result[0]!.supportFileType).toBe('document')
-    })
-
-    it('should NOT correct when filename and MIME type conflict', () => {
-      const files = [
-        {
-          related_id: '123',
-          extension: '.pdf',
-          filename: 'document.pdf',
-          size: 1024,
-          mime_type: 'image/jpeg',
-          transfer_method: TransferMethod.local_file,
-          type: 'document',
-          url: 'https://example.com/document.pdf',
-          upload_file_id: '123',
-          remote_url: '',
-        },
-      ]
-
-      const result = getProcessedFilesFromResponse(files)
-      expect(result[0]!.supportFileType).toBe('document')
-    })
-
-    it('should NOT correct when filename and MIME type both point to same type', () => {
-      const files = [
-        {
-          related_id: '123',
-          extension: '.jpg',
-          filename: 'image.jpg',
-          size: 1024,
-          mime_type: 'image/jpeg',
-          transfer_method: TransferMethod.local_file,
-          type: 'image',
-          url: 'https://example.com/image.jpg',
-          upload_file_id: '123',
-          remote_url: '',
-        },
-      ]
-
-      const result = getProcessedFilesFromResponse(files)
-      expect(result[0]!.supportFileType).toBe('image')
-    })
-
-    it('should handle files with missing filename', () => {
-      const files = [
-        {
-          related_id: '123',
-          extension: '',
-          filename: '',
-          size: 1024,
-          mime_type: 'image/jpeg',
-          transfer_method: TransferMethod.local_file,
-          type: 'document',
-          url: 'https://example.com/file',
-          upload_file_id: '123',
-          remote_url: '',
-        },
-      ]
-
-      const result = getProcessedFilesFromResponse(files)
-      expect(result[0]!.supportFileType).toBe('document')
-    })
-
-    it('should handle files with missing MIME type', () => {
-      const files = [
-        {
-          related_id: '123',
-          extension: '.jpg',
-          filename: 'image.jpg',
-          size: 1024,
-          mime_type: '',
-          transfer_method: TransferMethod.local_file,
-          type: 'document',
-          url: 'https://example.com/image.jpg',
-          upload_file_id: '123',
-          remote_url: '',
-        },
-      ]
-
-      const result = getProcessedFilesFromResponse(files)
-      expect(result[0]!.supportFileType).toBe('document')
-    })
-
-    it('should handle files with unknown extensions', () => {
-      const files = [
-        {
-          related_id: '123',
-          extension: '.unknown',
-          filename: 'file.unknown',
-          size: 1024,
-          mime_type: 'application/unknown',
-          transfer_method: TransferMethod.local_file,
-          type: 'document',
-          url: 'https://example.com/file.unknown',
-          upload_file_id: '123',
-          remote_url: '',
-        },
-      ]
-
-      const result = getProcessedFilesFromResponse(files)
-      expect(result[0]!.supportFileType).toBe('document')
-    })
-
-    it('should handle multiple different file types correctly', () => {
-      const files = [
-        {
-          related_id: '1',
-          extension: '.jpg',
-          filename: 'correct-image.jpg',
-          mime_type: 'image/jpeg',
-          type: 'image',
-          size: 1024,
-          transfer_method: TransferMethod.local_file,
-          url: 'https://example.com/correct-image.jpg',
-          upload_file_id: '1',
-          remote_url: '',
-        },
-        {
-          related_id: '2',
-          extension: '.png',
-          filename: 'misclassified-image.png',
-          mime_type: 'image/png',
-          type: 'document',
-          size: 2048,
-          transfer_method: TransferMethod.local_file,
-          url: 'https://example.com/misclassified-image.png',
-          upload_file_id: '2',
-          remote_url: '',
-        },
-        {
-          related_id: '3',
-          extension: '.pdf',
-          filename: 'conflicted.pdf',
-          mime_type: 'image/jpeg',
-          type: 'document',
-          size: 3072,
-          transfer_method: TransferMethod.local_file,
-          url: 'https://example.com/conflicted.pdf',
-          upload_file_id: '3',
-          remote_url: '',
-        },
-      ]
-
-      const result = getProcessedFilesFromResponse(files)
-
-      expect(result[0]!.supportFileType).toBe('image') // correct, no change
-      expect(result[1]!.supportFileType).toBe('image') // corrected from document to image
-      expect(result[2]!.supportFileType).toBe('document') // conflict, no change
-    })
+        supportFileType: 'document',
+        uploadedId: 'upload-1',
+        url: 'https://example.com/preview',
+      },
+    ])
+    expect(
+      getProcessedFilesFromResponse([
+        response({
+          upload_file_id: '',
+          url: '',
+          remote_url: 'https://example.com/original',
+          size: 0,
+        }),
+      ]),
+    ).toEqual([
+      {
+        id: 'file-1',
+        name: 'report.pdf',
+        size: 0,
+        type: 'application/pdf',
+        progress: 100,
+        transferMethod: TransferMethod.local_file,
+        supportFileType: 'document',
+        uploadedId: 'file-1',
+        url: 'https://example.com/original',
+      },
+    ])
   })
 
-  describe('getSupportFileExtensionList', () => {
-    it('should handle custom file types', () => {
-      const result = getSupportFileExtensionList(
-        [SupportUploadFileTypes.custom],
-        ['.pdf', '.txt', '.doc'],
-      )
-      expect(result).toEqual(['PDF', 'TXT', 'DOC'])
-    })
+  it.each([
+    ['image.jpg', 'image/jpeg', 'document', 'image'],
+    ['video.mp4', 'video/mp4', 'document', 'video'],
+    ['audio.mp3', 'audio/mpeg', 'document', 'audio'],
+    ['report.pdf', 'application/pdf', 'image', 'document'],
+    ['report.pdf', 'image/jpeg', 'document', 'document'],
+    ['image.jpg', 'image/jpeg', 'image', 'image'],
+    ['', 'image/jpeg', 'document', 'document'],
+    ['image.jpg', '', 'document', 'document'],
+    ['file.unknown', 'application/unknown', 'document', 'document'],
+  ])(
+    'corrects %s only when filename and MIME agree (%s, %s -> %s)',
+    (filename, mime_type, type, expected) => {
+      const file = response({ filename, mime_type, type })
+      expect(getProcessedFilesFromResponse([file])[0]?.supportFileType).toBe(expected)
+      expect(file.type).toBe(type)
+    },
+  )
 
-    it('should handle standard file types', () => {
-      const mockFileExts = {
-        image: ['JPG', 'PNG'],
-        document: ['PDF', 'TXT'],
-        video: ['MP4', 'MOV'],
-      }
-
-      // Temporarily mock FILE_EXTS
-      const originalFileExts = { ...FILE_EXTS }
-      Object.assign(FILE_EXTS, mockFileExts)
-
-      const result = getSupportFileExtensionList(['image', 'document'], [])
-      expect(result).toEqual(['JPG', 'PNG', 'PDF', 'TXT'])
-
-      // Restore original FILE_EXTS
-      Object.assign(FILE_EXTS, originalFileExts)
-    })
-
-    it('should return empty array for empty inputs', () => {
-      const result = getSupportFileExtensionList([], [])
-      expect(result).toEqual([])
-    })
-
-    it('should prioritize custom types over standard types', () => {
-      const mockFileExts = {
-        image: ['JPG', 'PNG'],
-      }
-
-      // Temporarily mock FILE_EXTS
-      const originalFileExts = { ...FILE_EXTS }
-      Object.assign(FILE_EXTS, mockFileExts)
-
-      const result = getSupportFileExtensionList(
-        [SupportUploadFileTypes.custom, 'image'],
-        ['.csv', '.xml'],
-      )
-      expect(result).toEqual(['CSV', 'XML'])
-
-      // Restore original FILE_EXTS
-      Object.assign(FILE_EXTS, originalFileExts)
-    })
+  it('uses custom extensions instead of standard categories and matches case-insensitively', () => {
+    expect(
+      getSupportFileExtensionList(
+        [SupportUploadFileTypes.custom, SupportUploadFileTypes.image],
+        ['.pdf', '.TxT'],
+      ),
+    ).toEqual(['PDF', 'TXT'])
+    expect(isAllowedFileExtension('REPORT.PDF', '', ['custom', 'image'], ['.pdf'])).toBe(true)
+    expect(isAllowedFileExtension('photo.jpg', 'image/jpeg', ['custom', 'image'], ['.pdf'])).toBe(
+      false,
+    )
+    expect(getSupportFileExtensionList([], [])).toEqual([])
   })
 
-  describe('isAllowedFileExtension', () => {
-    it('should validate allowed file extensions', () => {
-      expect(isAllowedFileExtension('test.pdf', 'application/pdf', ['document'], ['.pdf'])).toBe(
-        true,
-      )
-    })
+  it('allows the combined standard categories and rejects unrelated formats', () => {
+    expect(isAllowedFileExtension('image.png', 'image/png', ['image', 'document'], [])).toBe(true)
+    expect(isAllowedFileExtension('report.pdf', 'application/pdf', ['image', 'document'], [])).toBe(
+      true,
+    )
+    expect(isAllowedFileExtension('clip.mp4', 'video/mp4', ['image', 'document'], [])).toBe(false)
   })
 
-  describe('getFilesInLogs', () => {
-    const mockFileData = {
+  it('extracts only marked files from log variables, including mixed arrays', () => {
+    const first = { ...response(), dify_model_identity: '__dify__file__' }
+    const second = {
+      ...response({ related_id: 'file-2', upload_file_id: 'upload-2', filename: 'second.pdf' }),
       dify_model_identity: '__dify__file__',
-      related_id: '123',
-      filename: 'test.pdf',
-      size: 1024,
-      mime_type: 'application/pdf',
-      transfer_method: 'local_file',
-      type: 'document',
-      url: 'http://example.com/test.pdf',
     }
-
-    it('should handle empty or null input', () => {
-      expect(getFilesInLogs(null)).toEqual([])
-      expect(getFilesInLogs({})).toEqual([])
-      expect(getFilesInLogs(undefined)).toEqual([])
-    })
-
-    it('should process single file object', () => {
-      const input = {
-        file1: mockFileData,
-      }
-
-      const expected = [
-        {
-          varName: 'file1',
-          list: [
-            {
-              id: '123',
-              name: 'test.pdf',
-              size: 1024,
-              type: 'application/pdf',
-              progress: 100,
-              transferMethod: 'local_file',
-              supportFileType: 'document',
-              uploadedId: '123',
-              url: 'http://example.com/test.pdf',
-            },
-          ],
-        },
-      ]
-
-      expect(getFilesInLogs(input)).toEqual(expected)
-    })
-
-    it('should process array of files', () => {
-      const input = {
-        files: [mockFileData, mockFileData],
-      }
-
-      const expected = [
-        {
-          varName: 'files',
-          list: [
-            {
-              id: '123',
-              name: 'test.pdf',
-              size: 1024,
-              type: 'application/pdf',
-              progress: 100,
-              transferMethod: 'local_file',
-              supportFileType: 'document',
-              uploadedId: '123',
-              url: 'http://example.com/test.pdf',
-            },
-            {
-              id: '123',
-              name: 'test.pdf',
-              size: 1024,
-              type: 'application/pdf',
-              progress: 100,
-              transferMethod: 'local_file',
-              supportFileType: 'document',
-              uploadedId: '123',
-              url: 'http://example.com/test.pdf',
-            },
-          ],
-        },
-      ]
-
-      expect(getFilesInLogs(input)).toEqual(expected)
-    })
-
-    it('should ignore non-file objects and arrays', () => {
-      const input = {
-        regularString: 'not a file',
-        regularNumber: 123,
-        regularArray: [1, 2, 3],
-        regularObject: { key: 'value' },
-        file: mockFileData,
-      }
-
-      const expected = [
-        {
-          varName: 'file',
-          list: [
-            {
-              id: '123',
-              name: 'test.pdf',
-              size: 1024,
-              type: 'application/pdf',
-              progress: 100,
-              transferMethod: 'local_file',
-              supportFileType: 'document',
-              uploadedId: '123',
-              url: 'http://example.com/test.pdf',
-            },
-          ],
-        },
-      ]
-
-      expect(getFilesInLogs(input)).toEqual(expected)
-    })
-
-    it('should handle mixed file types in array', () => {
-      const input = {
-        mixedFiles: [mockFileData, { notAFile: true }, mockFileData],
-      }
-
-      const expected = [
-        {
-          varName: 'mixedFiles',
-          list: [
-            {
-              id: '123',
-              name: 'test.pdf',
-              size: 1024,
-              type: 'application/pdf',
-              progress: 100,
-              transferMethod: 'local_file',
-              supportFileType: 'document',
-              uploadedId: '123',
-              url: 'http://example.com/test.pdf',
-            },
-            {
-              id: undefined,
-              name: undefined,
-              progress: 100,
-              size: 0,
-              supportFileType: undefined,
-              transferMethod: undefined,
-              type: undefined,
-              uploadedId: undefined,
-              url: undefined,
-            },
-            {
-              id: '123',
-              name: 'test.pdf',
-              size: 1024,
-              type: 'application/pdf',
-              progress: 100,
-              transferMethod: 'local_file',
-              supportFileType: 'document',
-              uploadedId: '123',
-              url: 'http://example.com/test.pdf',
-            },
-          ],
-        },
-      ]
-
-      expect(getFilesInLogs(input)).toEqual(expected)
-    })
+    const firstEntity = {
+      id: 'file-1',
+      name: 'report.pdf',
+      size: 1024,
+      type: 'application/pdf',
+      progress: 100,
+      transferMethod: TransferMethod.local_file,
+      supportFileType: 'document',
+      uploadedId: 'upload-1',
+      url: 'https://example.com/preview',
+    }
+    const secondEntity = {
+      ...firstEntity,
+      id: 'file-2',
+      uploadedId: 'upload-2',
+      name: 'second.pdf',
+    }
+    expect(
+      getFilesInLogs({
+        single: first,
+        mixed: [null, { notAFile: true }, second, 'text', first],
+        number: 1,
+        object: { key: 'value' },
+        array: [null, 1, 'text'],
+        empty: [],
+      }),
+    ).toEqual([
+      { varName: 'single', list: [firstEntity] },
+      { varName: 'mixed', list: [secondEntity, firstEntity] },
+    ])
+    expect(getFilesInLogs(null)).toEqual([])
+    expect(getFilesInLogs(undefined)).toEqual([])
   })
 
-  describe('fileIsUploaded', () => {
-    it('should identify uploaded files', () => {
-      expect(
-        fileIsUploaded({
-          uploadedId: '123',
-          progress: 100,
-        } as Partial<FileEntity> as FileEntity),
-      ).toBe(true)
-    })
-
-    it('should identify remote files as uploaded', () => {
-      expect(
-        fileIsUploaded({
-          transferMethod: TransferMethod.remote_url,
-          progress: 100,
-        } as Partial<FileEntity> as FileEntity),
-      ).toBe(true)
-    })
-  })
+  it.each([
+    [{ uploadedId: 'upload-1' }, true],
+    [{ uploadedId: undefined, transferMethod: TransferMethod.remote_url, progress: 100 }, true],
+    [{ uploadedId: undefined, transferMethod: TransferMethod.remote_url, progress: 50 }, false],
+    [{ uploadedId: undefined, transferMethod: TransferMethod.local_file, progress: 100 }, false],
+    [{ uploadedId: undefined, progress: -1 }, false],
+  ] satisfies [Partial<FileEntity>, boolean][])(
+    'recognizes only usable uploaded files: %j',
+    (overrides, uploaded) => {
+      expect(Boolean(fileIsUploaded(entity(overrides)))).toBe(uploaded)
+    },
+  )
 })

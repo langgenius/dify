@@ -1,8 +1,8 @@
 import type { PanelProps } from '@/app/components/workflow/panel'
+import dynamic from 'next/dynamic'
 import { memo, useMemo } from 'react'
 import Panel from '@/app/components/workflow/panel'
 import { useStore } from '@/app/components/workflow/store'
-import dynamic from '@/next/dynamic'
 
 const Record = dynamic(() => import('@/app/components/workflow/panel/record'), {
   ssr: false,
@@ -56,19 +56,11 @@ const RagPipelinePanelOnLeft = () => {
 }
 
 const RagPipelinePanel = () => {
-  const pipelineId = useStore((s) => s.pipelineId)
   const versionHistoryPanelProps = useMemo(() => {
     return {
-      getVersionListUrl: `/rag/pipelines/${pipelineId}/workflows`,
-      deleteVersionUrl: (versionId: string) =>
-        `/rag/pipelines/${pipelineId}/workflows/${versionId}`,
-      restoreVersionUrl: (versionId: string) =>
-        `/rag/pipelines/${pipelineId}/workflows/${versionId}/restore`,
-      updateVersionUrl: (versionId: string) =>
-        `/rag/pipelines/${pipelineId}/workflows/${versionId}`,
       latestVersionId: '',
     }
-  }, [pipelineId])
+  }, [])
 
   const panelProps: PanelProps = useMemo(() => {
     return {

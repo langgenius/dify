@@ -1,56 +1,98 @@
 import type { useNodesSyncDraft } from './use-nodes-sync-draft'
-import { useCallback, useState } from 'react'
+import type { ExportSecretEnvironmentEvent } from '@/app/components/workflow/export-secret-env-event'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
+import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useStore as useAppStore } from '@/app/components/app/store'
 import { exportAppDslFile } from '@/app/components/app/use-export-app-dsl'
 import { DSL_EXPORT_CHECK } from '@/app/components/workflow/constants'
+import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { toast } from '@/app/notifications'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
-import { fetchWorkflowDraft } from '@/service/workflow'
+import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { getErrorMessage } from '@/utils/error-message'
 import { useNodesSyncDraftByCanEdit } from './use-nodes-sync-draft'
 
 type DoSyncWorkflowDraft = ReturnType<typeof useNodesSyncDraft>['doSyncWorkflowDraft']
 
 const useDSLBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['app'])
+  const describeRequestError = useRequestErrorDescriber()
+  const queryClient = useQueryClient()
   const { eventEmitter } = useEventEmitterContextContext()
-  const [exporting, setExporting] = useState(false)
 
-  const appDetail = useAppStore((s) => s.appDetail)
+  const { appId } = useAtomValue(workflowAppIdentityAtom)
+  const { data: appDetail } = useQuery(
+    consoleQuery.apps.byAppId.get.queryOptions({
+      input: { params: { app_id: appId } },
+    }),
+  )
+
+  const { mutateAsync: exportWorkflow, isPending: isExporting } = useMutation({
+    meta: { errorToast: false },
+    mutationFn: async ({ include, workflowId }: { include: boolean; workflowId?: string }) => {
+      if (!appDetail) return false
+
+      if (!workflowId) {
+        let syncFailed = false
+        let syncError: unknown
+        await doSyncWorkflowDraft(undefined, {
+          onError: (error) => {
+            syncFailed = true
+            syncError = error
+          },
+        })
+        if (syncFailed) {
+          toast.error(
+            describeRequestError(
+              syncError,
+              t(($) => $.exportFailed, { ns: 'app' }),
+            ),
+          )
+          return false
+        }
+      }
+
+      await exportAppDslFile(queryClient, {
+        appId: appDetail.id,
+        appName: appDetail.name,
+        includeSecret: include,
+        workflowId,
+      })
+      return true
+    },
+  })
 
   const handleExportDSL = useCallback(
-    async (include = false, workflowId?: string) => {
-      if (!appDetail) return
-
-      if (exporting) return
+    async (include = false, workflowId?: string): Promise<boolean> => {
+      if (isExporting) return false
 
       try {
-        setExporting(true)
-        await doSyncWorkflowDraft()
-        await exportAppDslFile({
-          appId: appDetail.id,
-          appName: appDetail.name,
-          includeSecret: include,
-          workflowId,
-        })
-      } catch {
-        toast.error(t(($) => $.exportFailed, { ns: 'app' }))
-      } finally {
-        setExporting(false)
+        return await exportWorkflow({ include, workflowId })
+      } catch (error) {
+        toast.error(
+          t(($) => $.exportFailed, { ns: 'app' }),
+          { description: getErrorMessage(error) },
+        )
+        return false
       }
     },
-    [appDetail, t, doSyncWorkflowDraft, exporting],
+    [exportWorkflow, isExporting, t],
   )
 
   const exportCheck = useCallback(async () => {
     if (!appDetail) return
     try {
-      const workflowDraft = await fetchWorkflowDraft(`/apps/${appDetail?.id}/workflows/draft`)
-      const list = (workflowDraft.environment_variables || []).filter(
-        (env) => env.value_type === 'secret',
+      const { items } = await queryClient.query(
+        consoleQuery.apps.byAppId.workflows.draft.environmentVariables.get.queryOptions({
+          input: { params: { app_id: appDetail.id } },
+          meta: { errorToast: false },
+        }),
       )
+      const list = items.filter((env) => env.value_type === 'secret')
       if (list.length === 0) {
-        handleExportDSL()
+        await handleExportDSL()
         return
       }
       eventEmitter?.emit({
@@ -58,15 +100,21 @@ const useDSLBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
         payload: {
           data: list,
         },
-      } as any)
-    } catch {
-      toast.error(t(($) => $.exportFailed, { ns: 'app' }))
+      } satisfies ExportSecretEnvironmentEvent)
+    } catch (error) {
+      toast.error(
+        t(($) => $.exportFailed, { ns: 'app' }),
+        {
+          description: getErrorMessage(error),
+        },
+      )
     }
-  }, [appDetail, eventEmitter, handleExportDSL, t])
+  }, [appDetail, eventEmitter, handleExportDSL, queryClient, t])
 
   return {
     exportCheck,
     handleExportDSL,
+    isExporting,
   }
 }
 

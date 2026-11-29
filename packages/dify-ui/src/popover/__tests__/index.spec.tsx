@@ -13,12 +13,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '..'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '../../dropdown-menu'
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '../../menu'
 
 const renderWithSafeViewport = (ui: React.ReactNode) =>
   render(<div style={{ minHeight: '100vh', minWidth: '100vw', padding: '240px' }}>{ui}</div>)
@@ -95,8 +90,8 @@ describe('PopoverContent', () => {
         </Popover>,
       )
 
-      const popup = screen.getByRole('dialog', { name: 'default popover' })
-      await expect.element(popup).toHaveTextContent('Default content')
+      const popup = screen.getByRole('dialog', { name: 'Default popover' })
+      await expect.element(screen.getByText('Default content')).toBeInTheDocument()
       const popupStyle = getComputedStyle(popup.element())
       expect(popupStyle.borderTopWidth).not.toBe('0px')
       expect(popupStyle.borderTopLeftRadius).not.toBe('0px')
@@ -112,20 +107,20 @@ describe('Popover anatomy', () => {
   it('places the backdrop above a parent menu and below the interactive popup', async () => {
     const backdropRef = React.createRef<HTMLDivElement>()
     const screen = await renderWithSafeViewport(
-      <DropdownMenu modal={false}>
-        <DropdownMenuTrigger>Actions</DropdownMenuTrigger>
-        <DropdownMenuContent>
-          <DropdownMenuItem>Primary action</DropdownMenuItem>
+      <Menu modal={false}>
+        <MenuTrigger>Actions</MenuTrigger>
+        <MenuContent>
+          <MenuItem>Primary action</MenuItem>
           <Popover modal="trap-focus">
-            <DropdownMenuItem
+            <MenuItem
               closeOnClick={false}
               render={<PopoverTrigger nativeButton={false} render={<div />} />}
             >
               More options
-            </DropdownMenuItem>
+            </MenuItem>
             <PopoverPortal>
               <PopoverBackdrop ref={backdropRef} />
-              <PopoverPositioner placement="right-start">
+              <PopoverPositioner side="right" align="start">
                 <PopoverPopup>
                   <PopoverTitle>More options</PopoverTitle>
                   <input aria-label="Filter options" />
@@ -134,8 +129,8 @@ describe('Popover anatomy', () => {
               </PopoverPositioner>
             </PopoverPortal>
           </Popover>
-        </DropdownMenuContent>
-      </DropdownMenu>,
+        </MenuContent>
+      </Menu>,
     )
 
     await screen.getByRole('button', { name: 'Actions' }).click()
@@ -177,7 +172,7 @@ describe('Popover anatomy', () => {
       <Popover open>
         <PopoverTrigger>Open</PopoverTrigger>
         <PopoverPortal>
-          <PopoverPositioner placement="top-end" data-testid="anatomy-positioner">
+          <PopoverPositioner side="top" align="end" data-testid="anatomy-positioner">
             <PopoverPopup>
               <PopoverTitle>Anatomy popover</PopoverTitle>
               <PopoverDescription>Anatomy content</PopoverDescription>
@@ -194,7 +189,7 @@ describe('Popover anatomy', () => {
       .element(screen.getByTestId('anatomy-positioner'))
       .toHaveAttribute('data-align', 'end')
     const popup = screen.getByRole('dialog', { name: 'Anatomy popover' })
-    await expect.element(popup).toHaveTextContent('Anatomy content')
+    await expect.element(popup).toHaveAccessibleDescription('Anatomy content')
     const popupStyle = getComputedStyle(popup.element())
     expect(popupStyle.borderTopWidth).toBe('0px')
     expect(popupStyle.borderTopLeftRadius).toBe('0px')

@@ -1,45 +1,47 @@
 import type { Credential, ModelProvider } from '../../declarations'
+import { useMutation } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
-import { useActiveProviderCredential } from '@/service/use-models'
-import { useUpdateModelList, useUpdateModelProviders } from '../../hooks'
+import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 
 export function useActivateCredential(provider: ModelProvider) {
-  const { t } = useTranslation()
-  const updateModelProviders = useUpdateModelProviders()
-  const updateModelList = useUpdateModelList()
-  const { mutate, isPending } = useActiveProviderCredential(provider.provider)
+  const { t } = useTranslation(['common'])
+  const { mutate, isPending } = useMutation(
+    consoleQuery.workspaces.current.modelProviders.byProvider.credentials.switch.post.mutationOptions(
+      { meta: { errorToast: false } },
+    ),
+  )
   const [optimisticId, setOptimisticId] = useState<string>()
   const currentId = provider.custom_configuration.current_credential_id
   const selectedCredentialId = optimisticId ?? currentId
   const selectedIdRef = useRef(selectedCredentialId)
-  const supportedModelTypesRef = useRef(provider.supported_model_types)
 
   useEffect(() => {
     selectedIdRef.current = selectedCredentialId
-    supportedModelTypesRef.current = provider.supported_model_types
-  }, [selectedCredentialId, provider.supported_model_types])
+  }, [selectedCredentialId])
   const activate = useCallback(
     (credential: Credential) => {
       if (credential.credential_id === selectedIdRef.current) return
       setOptimisticId(credential.credential_id)
       mutate(
-        { credential_id: credential.credential_id },
         {
-          onSuccess: () => {
-            toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-            updateModelProviders()
-            supportedModelTypesRef.current.forEach((type) => updateModelList(type))
-          },
-          onError: () => {
+          params: { provider: provider.provider },
+          body: { credential_id: credential.credential_id },
+        },
+        {
+          onError: (error) => {
             setOptimisticId(undefined)
-            toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+            toast.error(
+              getErrorMessage(error) ??
+                t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+            )
           },
         },
       )
     },
-    [mutate, t, updateModelProviders, updateModelList],
+    [mutate, provider.provider, t],
   )
   return {
     selectedCredentialId,

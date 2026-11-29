@@ -23,7 +23,7 @@ const ExternalKnowledgeBaseCreate: React.FC<ExternalKnowledgeBaseCreateProps> = 
   onConnect,
   loading,
 }) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'dataset'])
   const docLink = useDocLink()
   const router = useRouter()
   const [formData, setFormData] = useState<CreateKnowledgeBaseReq>({
@@ -81,7 +81,7 @@ const ExternalKnowledgeBaseCreate: React.FC<ExternalKnowledgeBaseCreateProps> = 
               </p>
               <IconButton
                 aria-label={t(($) => $['operation.back'], { ns: 'common' })}
-                className="absolute top-1 -left-11 rounded-full"
+                className="absolute -inset-s-11 top-1 rounded-full"
                 variant="tertiary"
                 size="lg"
                 onClick={navBackHandle}

@@ -1,7 +1,7 @@
 import type { AccessControlTemplateLanguage } from '@/i18n/language'
 import type {
-  RemoveDatasetAccessPolicyMemberBindingsRequest,
-  UpdateDatasetUserAccessSettingsRequest,
+  RemoveResourceAccessPolicyMemberBindingsRequest,
+  UpdateResourceUserAccessSettingsRequest,
 } from '@/models/access-control'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { consoleClient, consoleQuery } from '@/service/console'
@@ -100,7 +100,7 @@ export const useUpdateDatasetUserAccessSettings = (datasetId: string) => {
 
   return useMutation({
     mutationKey: [NAME_SPACE, 'update-dataset-user-access-settings', datasetId],
-    mutationFn: (payload: UpdateDatasetUserAccessSettingsRequest) =>
+    mutationFn: (payload: UpdateResourceUserAccessSettingsRequest) =>
       datasetRbacClient.users.byTargetAccountId.accessPolicies.put({
         params: {
           dataset_id: datasetId,
@@ -110,19 +110,11 @@ export const useUpdateDatasetUserAccessSettings = (datasetId: string) => {
           access_policy_ids: payload.accessPolicyIds,
         },
       }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: datasetRbacContract.userAccessPolicies.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: datasetRbacContract.accessPolicy.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: datasetRbacContract.whitelist.get.key({ type: 'query' }),
-        }),
-      ])
-    },
+    // Every access setting of this knowledge base can change with membership.
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: datasetRbacContract.key({ input: { params: { dataset_id: datasetId } } }),
+      }),
   })
 }
 
@@ -131,7 +123,7 @@ export const useRemoveDatasetAccessPolicyMemberBindings = (datasetId: string) =>
 
   return useMutation({
     mutationKey: [NAME_SPACE, 'remove-dataset-access-policy-member-bindings', datasetId],
-    mutationFn: (removals: RemoveDatasetAccessPolicyMemberBindingsRequest[]) =>
+    mutationFn: (removals: RemoveResourceAccessPolicyMemberBindingsRequest[]) =>
       Promise.all(
         removals.map((removal) =>
           datasetRbacClient.accessPolicies.byPolicyId.memberBindings.delete({
@@ -145,19 +137,11 @@ export const useRemoveDatasetAccessPolicyMemberBindings = (datasetId: string) =>
           }),
         ),
       ),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: datasetRbacContract.userAccessPolicies.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: datasetRbacContract.accessPolicy.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: datasetRbacContract.whitelist.get.key({ type: 'query' }),
-        }),
-      ])
-    },
+    // Every access setting of this knowledge base can change with membership.
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: datasetRbacContract.key({ input: { params: { dataset_id: datasetId } } }),
+      }),
   })
 }
 
@@ -175,18 +159,10 @@ export const useUpdateDatasetAutomaticIncludeWorkspaceMembers = (datasetId: stri
           automatic_include_workspace_members: automaticIncludeWorkspaceMembers,
         },
       }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: datasetRbacContract.userAccessPolicies.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: datasetRbacContract.whitelist.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: datasetRbacContract.whitelistConfig.get.key({ type: 'query' }),
-        }),
-      ])
-    },
+    // Every access setting of this knowledge base can change with membership.
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: datasetRbacContract.key({ input: { params: { dataset_id: datasetId } } }),
+      }),
   })
 }

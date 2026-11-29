@@ -1,6 +1,7 @@
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import type { OnlineDriveFile } from '@/models/pipeline'
 import type { DataSourceNodeCompletedResponse, DataSourceNodeErrorResponse } from '@/types/pipeline'
+import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useQueryState } from 'nuqs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -13,9 +14,9 @@ import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { useDocLink } from '@/context/i18n'
 import { DatasourceType, OnlineDriveFileType } from '@/models/pipeline'
-import { ssePost } from '@/service/base'
-import { useGetDataSourceAuth } from '@/service/use-datasource'
+import { consoleQuery } from '@/service/console'
 import Header from '../base/header'
+import { runDatasourceNode } from '../run-datasource-node'
 import { useDataSourceStore, useDataSourceStoreWithSelector } from '../store'
 import FileList from './file-list'
 import { convertOnlineDriveData } from './utils'
@@ -64,14 +65,11 @@ const OnlineDrive = ({
   const [isLoading, setIsLoading] = useState(false)
   const isLoadingRef = useRef(false)
 
-  const { data: dataSourceAuth } = useGetDataSourceAuth({
-    pluginId: nodeData.plugin_id,
-    provider: nodeData.provider_name,
-  })
-
-  const datasourceNodeRunURL = !isInPipeline
-    ? `/rag/pipelines/${pipelineId}/workflows/published/datasource/nodes/${nodeId}/run`
-    : `/rag/pipelines/${pipelineId}/workflows/draft/datasource/nodes/${nodeId}/run`
+  const { data: dataSourceAuth } = useQuery(
+    consoleQuery.auth.plugin.datasource.byProviderId.get.queryOptions({
+      input: { params: { provider_id: `${nodeData.plugin_id}/${nodeData.provider_name}` } },
+    }),
+  )
 
   const getOnlineDriveFiles = useCallback(async () => {
     if (isLoadingRef.current) return
@@ -79,19 +77,17 @@ const OnlineDrive = ({
       dataSourceStore.getState()
     setIsLoading(true)
     isLoadingRef.current = true
-    ssePost(
-      datasourceNodeRunURL,
+    runDatasourceNode(
+      { pipelineId, nodeId, isInPipeline },
       {
-        body: {
-          inputs: {
-            prefix: prefix[prefix.length - 1],
-            bucket,
-            next_page_parameters: nextPageParameters,
-            max_keys: 30,
-          },
-          datasource_type: DatasourceType.onlineDrive,
-          credential_id: currentCredentialId,
+        inputs: {
+          prefix: prefix[prefix.length - 1],
+          bucket,
+          next_page_parameters: nextPageParameters,
+          max_keys: 30,
         },
+        datasource_type: DatasourceType.onlineDrive,
+        credential_id: currentCredentialId,
       },
       {
         onDataSourceNodeCompleted: (documentsData: DataSourceNodeCompletedResponse) => {
@@ -121,7 +117,7 @@ const OnlineDrive = ({
         },
       },
     )
-  }, [dataSourceStore, datasourceNodeRunURL, breadcrumbs])
+  }, [dataSourceStore, pipelineId, nodeId, isInPipeline, breadcrumbs])
 
   useEffect(() => {
     if (!currentCredentialId) return
@@ -160,12 +156,15 @@ const OnlineDrive = ({
     (file: OnlineDriveFile) => {
       const { selectedFileIds, setSelectedFileIds } = dataSourceStore.getState()
       if (file.type === OnlineDriveFileType.bucket) return
+      if (!supportBatchUpload) {
+        setSelectedFileIds([file.id])
+        return
+      }
       const newSelectedFileList = produce(selectedFileIds, (draft) => {
         if (draft.includes(file.id)) {
           const index = draft.indexOf(file.id)
           draft.splice(index, 1)
         } else {
-          if (!supportBatchUpload && draft.length >= 1) return
           draft.push(file.id)
         }
       })

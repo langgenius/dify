@@ -1,7 +1,9 @@
 import logging
+from collections.abc import Generator
+from contextlib import contextmanager
 from uuid import UUID
 
-from flask import request
+from flask import Response, request
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 from sqlalchemy.orm import Session
@@ -9,13 +11,10 @@ from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import HTTPException, InternalServerError
 
 import services
+from controllers.common.fields import AudioTranscriptResponse
 from controllers.common.rbac import AgentId, PlainApp, RBACCheck, enforce_rbac_checks
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.agent.app_helpers import (
-    resolve_agent_runtime_app_model,
-    resolve_existing_agent_runtime_app_model,
-)
 from controllers.console.app.error import (
     AppUnavailableError,
     AudioTooLargeError,
@@ -24,44 +23,52 @@ from controllers.console.app.error import (
     ProviderModelCurrentlyNotSupportError,
     ProviderNotInitializeError,
     ProviderNotSupportSpeechToTextError,
+    ProviderNotSupportTextToSpeechError,
     ProviderQuotaExceededError,
     SpeechToTextDisabledError,
     UnsupportedAudioTypeError,
 )
-from controllers.console.app.wraps import get_app_model, with_session
+from controllers.console.app.wraps import get_app_model
+from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
     account_initialization_required,
-    edit_permission_required,
     model_validate,
     rbac_permission_required,
     setup_required,
-    with_current_tenant_id,
-    with_current_user,
 )
 from core.base.tts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from fields.base import ResponseModel
 from graphon.model_runtime.errors.invoke import InvokeError
+from libs.external_api import error_responses
 from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
 from libs.helper import dump_response
 from libs.login import current_user, login_required
-from models import Account, App, AppMode
+from machinery.context import RequestContext
+from models import App, AppMode
+from models.account import TenantAccountRole
 from models.agent import AgentConfigDraftType
 from models.agent_config_entities import AgentSoulConfig
-from services.agent.composer_service import AgentComposerService
+from services.agent.agent_app_contracts import AgentAppNotFoundError
+from services.agent.agent_config_contracts import AgentConfigVersionMissingError
+from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.app_ref_service import AppRefService
-from services.audio_service import AudioService
+from services.audio_service import AudioService, create_tts_response
+from services.audio_types import AudioAppRef, AudioUpload
 from services.errors.audio import (
     AudioTooLargeServiceError,
     NoAudioUploadedServiceError,
     ProviderNotSupportSpeechToTextServiceError,
+    ProviderNotSupportTextToSpeechServiceError,
     SpeechToTextDisabledServiceError,
     UnsupportedAudioTypeServiceError,
 )
 
 logger = logging.getLogger(__name__)
+_AGENT_EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
 
 
 class TextToSpeechPayload(BaseModel):
@@ -73,10 +80,6 @@ class TextToSpeechPayload(BaseModel):
 
 class TextToSpeechVoiceQuery(BaseModel):
     language: str = Field(..., description="Language code")
-
-
-class AudioTranscriptResponse(ResponseModel):
-    text: str = Field(description="Transcribed text from audio")
 
 
 class AgentAudioTranscriptFormPayload(BaseModel):
@@ -135,7 +138,7 @@ def _transcribe_audio_to_text(
     session: Session,
     agent_soul: AgentSoulConfig | None = None,
 ) -> dict[str, str]:
-    try:
+    with _asr_errors():
         if agent_soul is None:
             response = AudioService.transcript_asr(
                 app_model=app_model,
@@ -152,27 +155,38 @@ def _transcribe_audio_to_text(
                 end_user=None,
             )
         return dump_response(AudioTranscriptResponse, response)
-    except services.errors.app_model_config.AppModelConfigBrokenError:
+
+
+@contextmanager
+def _asr_errors() -> Generator[None]:
+    """Map shared ASR preparation and provider failures at the Console boundary."""
+    try:
+        yield
+    except AgentAppNotFoundError as exc:
+        raise AgentNotFoundError from exc
+    except AgentConfigVersionMissingError as exc:
+        raise AgentVersionNotFoundError from exc
+    except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
         logger.exception("App model config broken.")
-        raise AppUnavailableError()
-    except NoAudioUploadedServiceError:
-        raise NoAudioUploadedError()
+        raise AppUnavailableError() from caught_error
+    except NoAudioUploadedServiceError as caught_error:
+        raise NoAudioUploadedError() from caught_error
     except AudioTooLargeServiceError as e:
-        raise AudioTooLargeError(str(e))
-    except UnsupportedAudioTypeServiceError:
-        raise UnsupportedAudioTypeError()
-    except ProviderNotSupportSpeechToTextServiceError:
-        raise ProviderNotSupportSpeechToTextError()
-    except SpeechToTextDisabledServiceError:
-        raise SpeechToTextDisabledError()
+        raise AudioTooLargeError(str(e)) from e
+    except UnsupportedAudioTypeServiceError as caught_error:
+        raise UnsupportedAudioTypeError() from caught_error
+    except ProviderNotSupportSpeechToTextServiceError as caught_error:
+        raise ProviderNotSupportSpeechToTextError() from caught_error
+    except SpeechToTextDisabledServiceError as caught_error:
+        raise SpeechToTextDisabledError() from caught_error
     except ProviderTokenNotInitError as ex:
-        raise ProviderNotInitializeError(ex.description)
-    except QuotaExceededError:
-        raise ProviderQuotaExceededError()
-    except ModelCurrentlyNotSupportError:
-        raise ProviderModelCurrentlyNotSupportError()
+        raise ProviderNotInitializeError(ex.description) from ex
+    except QuotaExceededError as caught_error:
+        raise ProviderQuotaExceededError() from caught_error
+    except ModelCurrentlyNotSupportError as caught_error:
+        raise ProviderModelCurrentlyNotSupportError() from caught_error
     except InvokeError as e:
-        raise CompletionRequestError(e.description)
+        raise CompletionRequestError(e.description) from e
     except HTTPException:
         raise
     except ValueError:
@@ -184,6 +198,19 @@ def _transcribe_audio_to_text(
 
 @console_ns.route("/apps/<uuid:app_id>/audio-to-text")
 class ChatMessageAudioApi(Resource):
+    @error_responses(
+        AgentVersionNotFoundError,
+        AppUnavailableError,
+        AudioTooLargeError,
+        CompletionRequestError,
+        NoAudioUploadedError,
+        ProviderModelCurrentlyNotSupportError,
+        ProviderNotInitializeError,
+        ProviderNotSupportSpeechToTextError,
+        ProviderQuotaExceededError,
+        SpeechToTextDisabledError,
+        UnsupportedAudioTypeError,
+    )
     @console_ns.doc("chat_message_audio_transcript")
     @console_ns.doc(description="Transcript audio to text for chat messages")
     @console_ns.doc(
@@ -211,6 +238,20 @@ class ChatMessageAudioApi(Resource):
 
 @console_ns.route("/agent/<uuid:agent_id>/audio-to-text")
 class AgentChatMessageAudioApi(Resource):
+    @error_responses(
+        AgentNotFoundError,
+        AgentVersionNotFoundError,
+        AppUnavailableError,
+        AudioTooLargeError,
+        CompletionRequestError,
+        NoAudioUploadedError,
+        ProviderModelCurrentlyNotSupportError,
+        ProviderNotInitializeError,
+        ProviderNotSupportSpeechToTextError,
+        ProviderQuotaExceededError,
+        SpeechToTextDisabledError,
+        UnsupportedAudioTypeError,
+    )
     @console_ns.doc("agent_chat_message_audio_transcript")
     @console_ns.doc(description="Transcribe audio using the current Agent debug configuration")
     @console_ns.doc(
@@ -225,50 +266,34 @@ class AgentChatMessageAudioApi(Resource):
     @console_ns.response(400, "Bad request - Speech to text disabled or unsupported audio")
     @console_ns.response(404, "Agent or build draft not found")
     @console_ns.response(413, "Audio file too large")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
-    @with_session
-    def post(
-        self,
-        session: Session,
-        current_tenant_id: str,
-        current_user: Account,
-        agent_id: UUID,
-    ):
+    @console_account_admission(allowed_roles=_AGENT_EDIT_ROLES)
+    def post(self, context: RequestContext, agent_id: UUID) -> dict[str, str]:
+        """Resolve APP-scoped RBAC and transcribe using the selected Agent debug draft."""
         payload = AgentAudioTranscriptFormPayload.model_validate(request.form.to_dict(flat=True))
-        app_model = resolve_agent_runtime_app_model(
-            session=session,
-            tenant_id=current_tenant_id,
-            agent_id=agent_id,
-        )
-        # Agent routes expose Agent ids, while APP RBAC is keyed by the resolved runtime App id.
-        enforce_rbac_checks(
-            tenant_id=current_tenant_id,
-            account_id=current_user.id,
-            checks=[RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp())],
-            path_args={"app_id": app_model.id},
-        )
-        agent_soul = AgentComposerService.load_agent_soul_for_debug(
-            tenant_id=current_tenant_id,
-            agent_id=str(agent_id),
-            account_id=current_user.id,
-            draft_type=payload.draft_type,
-            session=session,
-        )
-        return _transcribe_audio_to_text(
-            app_model=app_model,
-            agent_soul=agent_soul,
-            file=request.files.get("file"),
-            session=session,
-        )
+        app_services = application_services()
+        tenant_id = context.active_workspace_id
+        with _asr_errors():
+            app_id = app_services.agent_apps.access.resolve_runtime_app_id(context, str(agent_id))
+            enforce_rbac_checks(
+                tenant_id=tenant_id,
+                account_id=context.account_id,
+                checks=[RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp())],
+                path_args={"app_id": app_id},
+            )
+            file = request.files.get("file")
+            audio = AudioUpload(stream=file.stream, mime_type=file.mimetype) if file is not None else None
+            result = app_services.app_audio.transcript_agent_asr(
+                app=AudioAppRef(app_id=app_id, tenant_id=tenant_id, app_mode=AppMode.AGENT.value),
+                agent_id=str(agent_id),
+                account_id=context.account_id,
+                build=payload.draft_type == AgentConfigDraftType.DEBUG_BUILD,
+                audio=audio,
+            )
+        return dump_response(AudioTranscriptResponse, result)
 
 
 def _text_to_speech(*, payload: TextToSpeechPayload, app_model: App, session: Session, account_id: str | None):
-    try:
+    with _tts_errors():
         message_ref = None
         if payload.message_id:
             app_ref = AppRefService.create_app_ref(app_model)
@@ -286,25 +311,28 @@ def _text_to_speech(*, payload: TextToSpeechPayload, app_model: App, session: Se
             message_ref=message_ref,
             is_draft=True,
         )
-    except services.errors.app_model_config.AppModelConfigBrokenError:
+
+
+@contextmanager
+def _tts_errors() -> Generator[None]:
+    """Translate shared TTS policy and provider failures."""
+    try:
+        yield
+    except AgentAppNotFoundError as exc:
+        raise AgentNotFoundError from exc
+    except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
         logger.exception("App model config broken.")
-        raise AppUnavailableError()
-    except NoAudioUploadedServiceError:
-        raise NoAudioUploadedError()
-    except AudioTooLargeServiceError as e:
-        raise AudioTooLargeError(str(e))
-    except UnsupportedAudioTypeServiceError:
-        raise UnsupportedAudioTypeError()
-    except ProviderNotSupportSpeechToTextServiceError:
-        raise ProviderNotSupportSpeechToTextError()
+        raise AppUnavailableError() from caught_error
+    except ProviderNotSupportTextToSpeechServiceError as caught_error:
+        raise ProviderNotSupportTextToSpeechError() from caught_error
     except ProviderTokenNotInitError as ex:
-        raise ProviderNotInitializeError(ex.description)
-    except QuotaExceededError:
-        raise ProviderQuotaExceededError()
-    except ModelCurrentlyNotSupportError:
-        raise ProviderModelCurrentlyNotSupportError()
+        raise ProviderNotInitializeError(ex.description) from ex
+    except QuotaExceededError as caught_error:
+        raise ProviderQuotaExceededError() from caught_error
+    except ModelCurrentlyNotSupportError as caught_error:
+        raise ProviderModelCurrentlyNotSupportError() from caught_error
     except InvokeError as e:
-        raise CompletionRequestError(e.description)
+        raise CompletionRequestError(e.description) from e
     except HTTPException:
         raise
     except ValueError:
@@ -316,6 +344,14 @@ def _text_to_speech(*, payload: TextToSpeechPayload, app_model: App, session: Se
 
 @console_ns.route("/apps/<uuid:app_id>/text-to-audio")
 class ChatMessageTextApi(Resource):
+    @error_responses(
+        AppUnavailableError,
+        CompletionRequestError,
+        ProviderModelCurrentlyNotSupportError,
+        ProviderNotInitializeError,
+        ProviderNotSupportTextToSpeechError,
+        ProviderQuotaExceededError,
+    )
     @console_ns.doc("chat_message_text_to_speech")
     @console_ns.doc(description="Convert text to speech for chat messages")
     @console_ns.doc(params={"app_id": "App ID"})
@@ -340,6 +376,15 @@ class ChatMessageTextApi(Resource):
 
 @console_ns.route("/agent/<uuid:agent_id>/text-to-audio")
 class AgentChatMessageTextApi(Resource):
+    @error_responses(
+        AgentNotFoundError,
+        AppUnavailableError,
+        CompletionRequestError,
+        ProviderModelCurrentlyNotSupportError,
+        ProviderNotInitializeError,
+        ProviderNotSupportTextToSpeechError,
+        ProviderQuotaExceededError,
+    )
     @console_ns.doc("agent_chat_message_text_to_speech")
     @console_ns.doc(description="Preview an Agent TTS voice or read an Agent chat message")
     @console_ns.doc(params={"agent_id": "Agent ID"})
@@ -352,72 +397,61 @@ class AgentChatMessageTextApi(Resource):
     @console_ns.response(400, "Invalid text or voice")
     @console_ns.response(403, "Insufficient permissions")
     @console_ns.response(404, "Agent not found")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
-    @with_session(write=False)
+    @console_account_admission(
+        allowed_roles=_AGENT_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())]
+    )
     @model_validate(TextToSpeechPayload)
-    def post(
-        self,
-        req_data: TextToSpeechPayload,
-        session: Session,
-        current_tenant_id: str,
-        current_user: Account,
-        agent_id: UUID,
-    ):
-        enforce_rbac_checks(
-            tenant_id=current_tenant_id,
-            account_id=current_user.id,
-            checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())],
-            path_args={"agent_id": str(agent_id)},
-        )
-        app_model = resolve_existing_agent_runtime_app_model(
-            session=session,
-            tenant_id=current_tenant_id,
-            agent_id=agent_id,
-        )
-        # response-contract:ignore provider audio bytes
-        return _text_to_speech(payload=req_data, app_model=app_model, session=session, account_id=current_user.id)
+    def post(self, req_data: TextToSpeechPayload, context: RequestContext, agent_id: UUID) -> Response | None:
+        """Synthesize an owned message or preview text using the existing runtime App."""
+        with _tts_errors():
+            output = application_services().app_audio.transcript_agent_tts(
+                tenant_id=context.active_workspace_id,
+                agent_id=str(agent_id),
+                account_id=context.account_id,
+                text=req_data.text,
+                voice=req_data.voice,
+                message_id=req_data.message_id,
+            )
+            # MIME inspection may read the first provider chunk and raise a provider error.
+            # response-contract:ignore provider audio bytes
+            return create_tts_response(output.data, output.mime_type) if output is not None else None
 
 
-def _get_text_to_speech_voices(*, tenant_id: str, language: str):
+@contextmanager
+def _voice_errors() -> Generator[None]:
+    """Translate model lookup, voice discovery and serialization errors at the Console boundary."""
     try:
-        response = AudioService.transcript_tts_voices(
-            tenant_id=tenant_id,
-            language=language,
-        )
-
-        return dump_response(TextToSpeechVoiceListResponse, response)
-    except services.errors.audio.ProviderNotSupportTextToSpeechLanageServiceError:
-        raise AppUnavailableError("Text to audio voices language parameter loss.")
-    except NoAudioUploadedServiceError:
-        raise NoAudioUploadedError()
-    except AudioTooLargeServiceError as e:
-        raise AudioTooLargeError(str(e))
-    except UnsupportedAudioTypeServiceError:
-        raise UnsupportedAudioTypeError()
-    except ProviderNotSupportSpeechToTextServiceError:
-        raise ProviderNotSupportSpeechToTextError()
+        yield
     except ProviderTokenNotInitError as ex:
-        raise ProviderNotInitializeError(ex.description)
-    except QuotaExceededError:
-        raise ProviderQuotaExceededError()
-    except ModelCurrentlyNotSupportError:
-        raise ProviderModelCurrentlyNotSupportError()
+        raise ProviderNotInitializeError(ex.description) from ex
+    except QuotaExceededError as caught_error:
+        raise ProviderQuotaExceededError() from caught_error
+    except ModelCurrentlyNotSupportError as caught_error:
+        raise ProviderModelCurrentlyNotSupportError() from caught_error
     except InvokeError as e:
-        raise CompletionRequestError(e.description)
+        raise CompletionRequestError(e.description) from e
     except ValueError as e:
         raise e
     except Exception as e:
         logger.exception("Failed to handle get request to TextModesApi")
-        raise InternalServerError()
+        raise InternalServerError() from e
+
+
+def _get_text_to_speech_voices(*, tenant_id: str, language: str) -> list[dict[str, object]]:
+    """List voices through the legacy App path and translate provider failures."""
+    with _voice_errors():
+        voices = AudioService.transcript_tts_voices(tenant_id=tenant_id, language=language)
+        return TextToSpeechVoiceListResponse.model_validate(voices).model_dump(mode="json")
 
 
 @console_ns.route("/apps/<uuid:app_id>/text-to-audio/voices")
 class TextModesApi(Resource):
+    @error_responses(
+        CompletionRequestError,
+        ProviderModelCurrentlyNotSupportError,
+        ProviderNotInitializeError,
+        ProviderQuotaExceededError,
+    )
     @console_ns.doc("get_text_to_speech_voices")
     @console_ns.doc(description="Get available TTS voices for a specific language")
     @console_ns.doc(params={"app_id": "App ID", **query_params_from_model(TextToSpeechVoiceQuery)})
@@ -439,6 +473,13 @@ class TextModesApi(Resource):
 
 @console_ns.route("/agent/<uuid:agent_id>/text-to-audio/voices")
 class AgentTextToSpeechVoicesApi(Resource):
+    @error_responses(
+        AgentNotFoundError,
+        CompletionRequestError,
+        ProviderModelCurrentlyNotSupportError,
+        ProviderNotInitializeError,
+        ProviderQuotaExceededError,
+    )
     @console_ns.doc("get_agent_text_to_speech_voices")
     @console_ns.doc(description="Get available TTS voices for an Agent and language")
     @console_ns.doc(params={"agent_id": "Agent ID", **query_params_from_model(TextToSpeechVoiceQuery)})
@@ -449,29 +490,17 @@ class AgentTextToSpeechVoicesApi(Resource):
     )
     @console_ns.response(400, "Invalid language parameter")
     @console_ns.response(404, "Agent not found")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
-    @with_session(write=False)
-    def get(
-        self,
-        session: Session,
-        current_tenant_id: str,
-        current_user: Account,
-        agent_id: UUID,
-    ):
-        query = TextToSpeechVoiceQuery.model_validate(request.args.to_dict(flat=True))
-        enforce_rbac_checks(
-            tenant_id=current_tenant_id,
-            account_id=current_user.id,
-            checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())],
-            path_args={"agent_id": str(agent_id)},
-        )
-        app_model = resolve_existing_agent_runtime_app_model(
-            session=session,
-            tenant_id=current_tenant_id,
-            agent_id=agent_id,
-        )
-        return _get_text_to_speech_voices(tenant_id=app_model.tenant_id, language=query.language)
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
+    @model_validate(TextToSpeechVoiceQuery)
+    def get(self, req_data: TextToSpeechVoiceQuery, context: RequestContext, agent_id: UUID) -> list[dict[str, object]]:
+        """Require an existing runtime App, then discover provider voices without a DB session."""
+        app_services = application_services()
+        try:
+            app_services.agent_apps.access.resolve_existing_runtime_app_id(context, str(agent_id))
+        except AgentAppNotFoundError as exc:
+            raise AgentNotFoundError from exc
+        with _voice_errors():
+            voices = app_services.app_audio.get_voices(
+                tenant_id=context.active_workspace_id, language=req_data.language
+            )
+            return TextToSpeechVoiceListResponse.model_validate(voices).model_dump(mode="json")

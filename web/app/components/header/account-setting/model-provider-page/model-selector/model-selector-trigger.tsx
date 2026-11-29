@@ -1,9 +1,11 @@
+import type { Ref } from 'react'
 import type { ModelSelectorModel, ModelSelectorProvider, ModelSelectorValue } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import {
@@ -16,6 +18,11 @@ import ModelName from '../model-name'
 import { useCredentialPanelState as useCredentialPanelInfo } from '../provider-added-card/use-credential-panel-state'
 
 type ModelSelectorTriggerProps = {
+  'aria-describedby'?: string
+  'aria-invalid'?: boolean
+  ref?: Ref<HTMLButtonElement>
+  'aria-labelledby'?: string
+  'aria-required'?: boolean
   currentProvider?: ModelSelectorProvider
   currentModel?: ModelSelectorModel
   defaultModel?: ModelSelectorValue
@@ -33,6 +40,11 @@ type ModelSelectorTriggerProps = {
 }
 
 function ModelSelectorTrigger({
+  'aria-describedby': ariaDescribedBy,
+  'aria-invalid': ariaInvalid,
+  'aria-labelledby': ariaLabelledBy,
+  'aria-required': ariaRequired,
+  ref,
   currentProvider,
   currentModel,
   defaultModel,
@@ -48,7 +60,9 @@ function ModelSelectorTrigger({
   showModelMeta = true,
   isModelCompatible = true,
 }: ModelSelectorTriggerProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'plugin', 'modelProvider'])
+  const valueId = useId()
+  const requiredTextId = useId()
 
   const showClear = !!defaultModel && !!onClear
   const isSelected = !!currentProvider && !!currentModel
@@ -82,14 +96,14 @@ function ModelSelectorTrigger({
   const tooltipI18nKey =
     DERIVED_MODEL_STATUS_TOOLTIP_I18N[status as keyof typeof DERIVED_MODEL_STATUS_TOOLTIP_I18N]
   const statusLabel = !isModelCompatible
-    ? t(($) => $['modelProvider.selector.incompatible'], { ns: 'common' })
+    ? t(($) => $['modelProvider.selector.incompatible'], { ns: 'modelProvider' })
     : statusI18nKey
-      ? t(($) => $[statusI18nKey], { ns: 'common' })
+      ? t(($) => $[statusI18nKey], { ns: 'modelProvider' })
       : undefined
   const tooltipLabel = !isModelCompatible
-    ? t(($) => $['modelProvider.selector.incompatibleTip'], { ns: 'common' })
+    ? t(($) => $['modelProvider.selector.incompatibleTip'], { ns: 'modelProvider' })
     : tooltipI18nKey
-      ? t(($) => $[tooltipI18nKey], { ns: 'common' })
+      ? t(($) => $[tooltipI18nKey], { ns: 'modelProvider' })
       : statusLabel
   const isCreditsExhausted = status === 'credits-exhausted'
   const shouldShowModelMeta = showModelMeta && status === 'active' && isModelCompatible
@@ -99,10 +113,18 @@ function ModelSelectorTrigger({
       : isSelected && !isStatusUnavailable && ((!isActive && statusI18nKey) || !isModelCompatible)
         ? tooltipLabel
         : undefined
+  const configureModelLabel = t(($) => $['detailPanel.configureModel'], { ns: 'plugin' })
+  const requiredText = ariaRequired
+    ? t(($) => $['errorMsg.fieldRequired'], { field: '', ns: 'common' }).trim()
+    : undefined
+  const triggerLabelledBy = [ariaLabelledBy, valueId, requiredText ? requiredTextId : undefined]
+    .filter(Boolean)
+    .join(' ')
 
   const trigger = (
     <Tooltip>
       <TooltipTrigger
+        ref={ref}
         disabled={!triggerTooltipLabel || isDisabled}
         render={
           <PopoverTrigger
@@ -110,33 +132,43 @@ function ModelSelectorTrigger({
             render={
               <button
                 type="button"
+                aria-describedby={ariaDescribedBy}
+                aria-labelledby={ariaLabelledBy ? triggerLabelledBy : undefined}
                 data-deprecated={isDeprecated && !isStatusUnavailable ? '' : undefined}
+                data-invalid={ariaInvalid ? '' : undefined}
                 data-model-status={status}
+                data-required={ariaRequired ? '' : undefined}
                 data-shape={shape}
                 data-size={size}
                 data-surface={surface}
                 disabled={isDisabled}
                 className={cn(
-                  'group/model-selector-trigger flex w-full min-w-0 items-center border-0 bg-components-input-bg-normal text-left text-components-input-text-filled outline-hidden transition-colors',
-                  'hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt focus-visible:ring-2 focus-visible:ring-state-accent-solid data-popup-open:bg-state-base-hover-alt',
+                  'group/model-selector-trigger flex w-full min-w-0 items-center border-0 bg-components-input-bg-normal text-start text-components-input-text-filled transition-colors',
+                  'hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt data-popup-open:bg-state-base-hover-alt',
+                  'focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
                   'disabled:cursor-not-allowed disabled:text-components-input-text-filled-disabled motion-reduce:transition-none',
                   'data-[size=small]:h-6 data-[size=small]:gap-px data-[size=small]:rounded-md data-[size=small]:p-0.5',
                   'data-[size=medium]:h-8 data-[size=medium]:gap-0.5 data-[size=medium]:rounded-lg data-[size=medium]:p-1',
                   'data-[surface=workflow]:bg-workflow-block-parma-bg data-[surface=workflow]:hover:bg-workflow-block-parma-bg data-[surface=workflow]:data-popup-open:bg-workflow-block-parma-bg',
                   'data-[model-status=api-key-unavailable]:bg-components-input-bg-disabled data-[model-status=configure-required]:bg-components-input-bg-disabled data-[model-status=credits-exhausted]:bg-components-input-bg-disabled data-[model-status=disabled]:bg-components-input-bg-disabled data-[model-status=incompatible]:bg-components-input-bg-disabled',
                   'disabled:data-[model-status=active]:bg-components-input-bg-normal! disabled:data-[model-status=empty]:bg-components-input-bg-normal! disabled:data-[surface=workflow]:bg-workflow-block-parma-bg!',
-                  'data-[shape=split]:relative data-[shape=split]:min-w-0 data-[shape=split]:flex-1 data-[shape=split]:rounded-l-lg! data-[shape=split]:rounded-r-none! data-[shape=split]:focus-visible:z-1',
+                  'data-[shape=split]:relative data-[shape=split]:min-w-0 data-[shape=split]:flex-1 data-[shape=split]:rounded-s-lg! data-[shape=split]:rounded-e-none! data-[shape=split]:focus-visible:z-1',
                   'data-[surface=workflow]:data-deprecated:[&>span]:opacity-50',
                   className,
                 )}
               />
             }
           >
+            {requiredText && (
+              <span id={requiredTextId} className="sr-only">
+                {requiredText}
+              </span>
+            )}
             <span
               className={cn(
                 'flex min-w-0 grow items-center gap-0.5',
                 showClear &&
-                  'group-focus-within/model-selector-clearable:mr-6 group-hover/model-selector-clearable:mr-6',
+                  'group-focus-within/model-selector-clearable:me-6 group-hover/model-selector-clearable:me-6',
               )}
             >
               {isEmpty ? (
@@ -162,6 +194,7 @@ function ModelSelectorTrigger({
               )}
 
               <span
+                id={valueId}
                 className={cn(
                   'flex grow items-center gap-1 truncate',
                   size === 'small' ? 'px-0.5' : 'px-1 py-0.75',
@@ -190,8 +223,8 @@ function ModelSelectorTrigger({
                   </span>
                 )}
                 {isEmpty && (
-                  <span className="grow truncate text-[13px] text-components-input-text-placeholder">
-                    {t(($) => $['detailPanel.configureModel'], { ns: 'plugin' })}
+                  <span className="grow truncate text-[13px] text-text-secondary group-disabled/model-selector-trigger:text-components-input-text-placeholder">
+                    {configureModelLabel}
                   </span>
                 )}
 
@@ -202,7 +235,8 @@ function ModelSelectorTrigger({
                     <span
                       className={cn(
                         'flex shrink-0 items-center gap-0.75 rounded-md border border-text-warning px-1.25 py-0.5',
-                        'group-focus-within/model-selector-clearable:hidden group-focus-within/model-selector-trigger:hidden group-hover/model-selector-clearable:hidden group-hover/model-selector-trigger:hidden',
+                        showClear &&
+                          'group-focus-within/model-selector-clearable:hidden group-focus-within/model-selector-trigger:hidden group-hover/model-selector-clearable:hidden group-hover/model-selector-trigger:hidden',
                         isCreditsExhausted && 'min-w-5 justify-center bg-components-badge-bg-dimm',
                       )}
                     >
@@ -214,7 +248,13 @@ function ModelSelectorTrigger({
                   )}
 
                 {isDeprecated && !isStatusUnavailable && showDeprecatedWarnIcon && (
-                  <span className="flex shrink-0 items-center gap-0.75 rounded-md border border-text-warning bg-components-badge-bg-dimm px-1.25 py-0.5 group-focus-within/model-selector-clearable:hidden group-focus-within/model-selector-trigger:hidden group-hover/model-selector-clearable:hidden group-hover/model-selector-trigger:hidden">
+                  <span
+                    className={cn(
+                      'flex shrink-0 items-center gap-0.75 rounded-md border border-text-warning bg-components-badge-bg-dimm px-1.25 py-0.5',
+                      showClear &&
+                        'group-focus-within/model-selector-clearable:hidden group-focus-within/model-selector-trigger:hidden group-hover/model-selector-clearable:hidden group-hover/model-selector-trigger:hidden',
+                    )}
+                  >
                     <span aria-hidden className="i-ri-alert-fill size-3 text-text-warning" />
                     <span className="system-xs-medium whitespace-nowrap text-text-warning">
                       {statusLabel}
@@ -232,13 +272,11 @@ function ModelSelectorTrigger({
           </PopoverTrigger>
         }
       />
-      {triggerTooltipLabel && (
-        <TooltipContent placement="top">{triggerTooltipLabel}</TooltipContent>
-      )}
+      {triggerTooltipLabel && <TooltipContent>{triggerTooltipLabel}</TooltipContent>}
     </Tooltip>
   )
 
-  if (!showClear) return trigger
+  if (!onClear) return trigger
 
   return (
     <div
@@ -248,19 +286,21 @@ function ModelSelectorTrigger({
       )}
     >
       {trigger}
-      <IconButton
-        aria-label={clearLabel ?? t(($) => $['operation.reset'], { ns: 'common' })}
-        size="sm"
-        disabled={isDisabled}
-        onClick={onClear}
-        className={cn(
-          'pointer-events-none absolute top-1/2 -translate-y-1/2 opacity-0 group-focus-within/model-selector-clearable:pointer-events-auto group-focus-within/model-selector-clearable:opacity-100 group-hover/model-selector-clearable:pointer-events-auto group-hover/model-selector-clearable:opacity-100',
-          'text-text-quaternary hover:bg-transparent hover:text-text-tertiary focus-visible:bg-components-input-bg-hover focus-visible:ring-inset',
-          shape === 'split' ? 'right-1' : size === 'small' ? 'right-4.5' : 'right-5',
-        )}
-      >
-        <span aria-hidden="true" className="i-ri-close-circle-fill size-4" />
-      </IconButton>
+      {showClear && (
+        <IconButton
+          aria-label={clearLabel ?? t(($) => $['operation.reset'], { ns: 'common' })}
+          size="sm"
+          disabled={isDisabled}
+          onClick={onClear}
+          className={cn(
+            'pointer-events-none absolute top-1/2 -translate-y-1/2 opacity-0 group-focus-within/model-selector-clearable:pointer-events-auto group-focus-within/model-selector-clearable:opacity-100 group-hover/model-selector-clearable:pointer-events-auto group-hover/model-selector-clearable:opacity-100',
+            'text-text-quaternary hover:bg-transparent hover:text-text-tertiary focus-visible:bg-components-input-bg-hover focus-visible:ring-inset',
+            shape === 'split' ? 'inset-e-1' : size === 'small' ? 'inset-e-4.5' : 'inset-e-5',
+          )}
+        >
+          <span aria-hidden="true" className="i-ri-close-circle-fill size-4" />
+        </IconButton>
+      )}
     </div>
   )
 }

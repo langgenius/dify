@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useMarketplace } from './hooks'
+import { useToolMarketplace } from './hooks'
 
 type UseToolMarketplacePanelParams = {
   containerRef: RefObject<HTMLDivElement | null>
@@ -19,7 +19,7 @@ export function useToolMarketplacePanel({
   )
   const hasActiveSearchOrTagFilter = !!keywords || tagFilterValue.length > 0
   const shouldLoadMarketplace = marketplaceActivated || hasActiveSearchOrTagFilter
-  const marketplaceContext = useMarketplace(keywords, tagFilterValue, shouldLoadMarketplace)
+  const marketplaceContext = useToolMarketplace(keywords, tagFilterValue, shouldLoadMarketplace)
   const { handleScroll } = marketplaceContext
   const [isMarketplaceArrowVisible, setIsMarketplaceArrowVisible] = useState(true)
 
@@ -52,17 +52,21 @@ export function useToolMarketplacePanel({
   }, [containerRef, onContainerScroll])
 
   useEffect(() => {
+    const container = containerRef.current
     const target = toolListTailRef.current
-    if (!target || marketplaceActivated) return
+    if (!container || !target || marketplaceActivated) return
 
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry?.isIntersecting) return
-      setMarketplaceActivated(true)
-      observer.disconnect()
-    })
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry?.isIntersecting) return
+        setMarketplaceActivated(true)
+        observer.disconnect()
+      },
+      { root: container },
+    )
     observer.observe(target)
     return () => observer.disconnect()
-  }, [marketplaceActivated])
+  }, [containerRef, marketplaceActivated])
 
   return {
     isMarketplaceArrowVisible,

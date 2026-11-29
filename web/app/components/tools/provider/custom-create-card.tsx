@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import EditCustomToolModal from '@/app/components/tools/edit-custom-collection-modal'
 import { useCanManageTools } from '@/app/components/tools/hooks/use-tool-permissions'
-import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { useDocLink } from '@/context/i18n'
 import { createCustomCollection } from '@/service/tools'
 import CreateEntryCard from './create-entry-card'
@@ -16,15 +16,18 @@ type Props = Readonly<{
 }>
 
 function useCustomToolCreateAction({ onRefreshData }: Props) {
-  const { t } = useTranslation()
   const canManageTools = useCanManageTools()
   const [isShowEditCustomCollectionModal, setIsShowEditCustomCollectionModal] = useState(false)
 
   const doCreateCustomToolCollection = async (data: CustomCollectionBackend) => {
     if (!canManageTools) return
 
-    await createCustomCollection(data)
-    toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
+    try {
+      await createCustomCollection(data)
+    } catch (error) {
+      reportRequestError(error)
+      return
+    }
     setIsShowEditCustomCollectionModal(false)
     onRefreshData()
   }
@@ -38,7 +41,7 @@ function useCustomToolCreateAction({ onRefreshData }: Props) {
 }
 
 export const NewCustomToolButton = ({ onRefreshData }: Props) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['tools'])
   const addSwaggerAPIAsToolLabel = t(($) => $.addSwaggerAPIAsTool, { ns: 'tools' })
   const {
     canManageTools,
@@ -72,7 +75,7 @@ export const NewCustomToolButton = ({ onRefreshData }: Props) => {
 }
 
 const Contribute = ({ onRefreshData, stepByStepTourTarget }: Props) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['tools'])
   const docLink = useDocLink()
   const {
     canManageTools,

@@ -1,6 +1,8 @@
 import type { SchemaRoot } from '../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DialogClose, DialogTitle } from '@langgenius/dify-ui/dialog'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useState } from 'react'
@@ -17,7 +19,7 @@ import {
 } from '../../utils'
 import ErrorMessage from './error-message'
 import JsonImporter from './json-importer'
-import JsonSchemaGenerator from './json-schema-generator'
+import { JsonSchemaGenerator } from './json-schema-generator'
 import SchemaEditor from './schema-editor'
 import VisualEditor from './visual-editor'
 import { MittProvider, useMittContext, VisualEditorContextProvider } from './visual-editor/context'
@@ -26,7 +28,6 @@ import { useVisualEditorStore } from './visual-editor/store'
 type JsonSchemaConfigProps = {
   defaultSchema?: SchemaRoot
   onSave: (schema: SchemaRoot) => void
-  onClose: () => void
 }
 
 type SchemaView = 'visualEditor' | 'jsonSchema'
@@ -59,8 +60,8 @@ const DEFAULT_SCHEMA: SchemaRoot = {
   additionalProperties: false,
 }
 
-function JsonSchemaConfigContent({ defaultSchema, onSave, onClose }: JsonSchemaConfigProps) {
-  const { t } = useTranslation()
+function JsonSchemaConfigContent({ defaultSchema, onSave }: JsonSchemaConfigProps) {
+  const { t } = useTranslation(['common', 'workflowModels'])
   const [selectedSchemaView, setSelectedSchemaView] = useState<SchemaView>('visualEditor')
   const [jsonSchema, setJsonSchema] = useState(defaultSchema || DEFAULT_SCHEMA)
   const [json, setJson] = useState(() => JSON.stringify(jsonSchema, null, 2))
@@ -148,10 +149,6 @@ function JsonSchemaConfigContent({ defaultSchema, onSave, onClose }: JsonSchemaC
     setJson(JSON.stringify(DEFAULT_SCHEMA, null, 2))
   }
 
-  function handleCancel() {
-    onClose()
-  }
-
   function handleSave() {
     let schema = jsonSchema
     if (selectedSchemaView === 'jsonSchema') {
@@ -184,13 +181,12 @@ function JsonSchemaConfigContent({ defaultSchema, onSave, onClose }: JsonSchemaC
     } else if (selectedSchemaView === 'visualEditor') {
       if (advancedEditing || isAddingNewField) {
         toast.warning(
-          t(($) => $['nodes.llm.jsonSchema.warningTips.saveSchema'], { ns: 'workflow' }),
+          t(($) => $['nodes.llm.jsonSchema.warningTips.saveSchema'], { ns: 'workflowModels' }),
         )
         return
       }
     }
     onSave(schema)
-    onClose()
   }
 
   return (
@@ -202,29 +198,35 @@ function JsonSchemaConfigContent({ defaultSchema, onSave, onClose }: JsonSchemaC
       className="flex h-full flex-col"
     >
       {/* Header */}
-      <div className="relative flex p-6 pr-14 pb-3">
-        <div className="grow truncate title-2xl-semi-bold text-text-primary">
-          {t(($) => $['nodes.llm.jsonSchema.title'], { ns: 'workflow' })}
-        </div>
-        <button
-          type="button"
-          className="absolute top-5 right-5 flex size-8 items-center justify-center p-1.5"
-          aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-          onClick={onClose}
+      <div className="relative flex p-6 pe-14 pb-3">
+        <DialogTitle
+          // oxlint-disable-next-line shadcn/no-restyle -- Title shares the editor's header row with its actions.
+          className="grow"
         >
-          <span className="i-ri-close-line h-4.5 w-4.5 text-text-tertiary" />
-        </button>
+          {t(($) => $['nodes.llm.jsonSchema.title'], { ns: 'workflowModels' })}
+        </DialogTitle>
+        <DialogClose
+          render={
+            <IconButton
+              size="lg"
+              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+              className="absolute inset-e-5 top-5"
+            >
+              <span aria-hidden className="i-ri-close-line h-4.5 w-4.5" />
+            </IconButton>
+          }
+        />
       </div>
       <div className="flex items-center justify-between px-6 py-2">
         <TabsList
-          aria-label={t(($) => $['nodes.llm.jsonSchema.title'], { ns: 'workflow' })}
+          aria-label={t(($) => $['nodes.llm.jsonSchema.title'], { ns: 'workflowModels' })}
           className="inline-flex items-center gap-px rounded-[10px] bg-components-segmented-control-bg-normal p-0.5"
         >
           {SCHEMA_VIEW_OPTIONS.map(({ Icon, text, value }) => (
             <TabsTab
               key={value}
               value={value}
-              className="h-7 min-w-0 cursor-default justify-center gap-0.5 overflow-hidden rounded-lg border-[0.5px] border-b-[0.5px] border-transparent px-2 py-1 whitespace-nowrap text-text-secondary transition-colors duration-150 hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-0 focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid data-active:border-components-segmented-control-item-active-border data-active:bg-components-segmented-control-item-active-bg data-active:text-text-accent-light-mode-only data-active:shadow-xs data-active:shadow-shadow-shadow-3 data-disabled:bg-transparent data-disabled:text-text-disabled data-disabled:shadow-none data-disabled:hover:bg-transparent data-disabled:hover:text-text-disabled motion-reduce:transition-none [&&]:system-sm-medium"
+              className="h-7 min-w-0 cursor-default justify-center gap-0.5 overflow-hidden rounded-lg border-[0.5px] border-b-[0.5px] border-transparent px-2 py-1 whitespace-nowrap text-text-secondary transition-colors duration-150 hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-inset data-active:border-components-segmented-control-item-active-border data-active:bg-components-segmented-control-item-active-bg data-active:text-text-accent-light-mode-only data-active:shadow-xs data-active:shadow-shadow-shadow-3 data-disabled:bg-transparent data-disabled:text-text-disabled data-disabled:shadow-none data-disabled:hover:bg-transparent data-disabled:hover:text-text-disabled motion-reduce:transition-none [&&]:system-sm-medium"
             >
               <Icon className="size-4 shrink-0" />
               <span className="p-0.5">{text}</span>
@@ -233,7 +235,7 @@ function JsonSchemaConfigContent({ defaultSchema, onSave, onClose }: JsonSchemaC
         </TabsList>
         <div className="flex items-center gap-x-0.5">
           {/* JSON Schema Generator */}
-          <JsonSchemaGenerator crossAxisOffset={btnWidth} onApply={handleApplySchema} />
+          <JsonSchemaGenerator alignOffset={btnWidth} onApply={handleApplySchema} />
           <Separator decorative orientation="vertical" className="mx-2 h-3" />
           {/* JSON Schema Importer */}
           <JsonImporter updateBtnWidth={updateBtnWidth} onSubmit={handleSubmit} />
@@ -254,14 +256,14 @@ function JsonSchemaConfigContent({ defaultSchema, onSave, onClose }: JsonSchemaC
         <div className="flex items-center gap-x-3">
           <div className="flex items-center gap-x-2">
             <Button variant="secondary" onClick={handleResetDefaults}>
-              {t(($) => $['nodes.llm.jsonSchema.resetDefaults'], { ns: 'workflow' })}
+              {t(($) => $['nodes.llm.jsonSchema.resetDefaults'], { ns: 'workflowModels' })}
             </Button>
-            <Separator orientation="vertical" className="mr-0 ml-1 h-4" />
+            <Separator orientation="vertical" className="ms-1 me-0 h-4" />
           </div>
           <div className="flex items-center gap-x-2">
-            <Button variant="secondary" onClick={handleCancel}>
+            <DialogClose render={<Button variant="secondary" />}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </Button>
+            </DialogClose>
             <Button variant="primary" onClick={handleSave}>
               {t(($) => $['operation.save'], { ns: 'common' })}
             </Button>

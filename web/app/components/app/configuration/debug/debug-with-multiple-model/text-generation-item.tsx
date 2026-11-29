@@ -15,14 +15,17 @@ import { DEFAULT_CHAT_PROMPT_CONFIG, DEFAULT_COMPLETION_PROMPT_CONFIG } from '@/
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
+import { appCompletionMessagesSender } from '@/service/debug'
 import { AppSourceType } from '@/service/share'
 import { promptVariablesToUserInputsForm } from '@/utils/model-config'
 import { APP_CHAT_WITH_MULTIPLE_MODEL } from '../types'
+import { useDebugWithMultipleModelContext } from './context'
 
 type TextGenerationItemProps = {
   modelAndParameter: ModelAndParameter
 }
 const TextGenerationItem: FC<TextGenerationItemProps> = ({ modelAndParameter }) => {
+  const { onOpenLog } = useDebugWithMultipleModelContext()
   const {
     isAdvancedMode,
     modelConfig,
@@ -82,7 +85,6 @@ const TextGenerationItem: FC<TextGenerationItemProps> = ({ modelAndParameter }) 
         datasets: [...postDatasets],
       } as any,
     },
-    system_parameters: modelConfig.system_parameters,
   }
   const { completion, handleSend, isResponding, messageId } = useTextGeneration()
 
@@ -121,7 +123,7 @@ const TextGenerationItem: FC<TextGenerationItemProps> = ({ modelAndParameter }) 
       })
     }
 
-    handleSend(`apps/${appId}/completion-messages`, data, {
+    handleSend(appCompletionMessagesSender(appId), data, {
       onNotifyError: (message) => toast.error(message),
     })
   }
@@ -142,6 +144,7 @@ const TextGenerationItem: FC<TextGenerationItemProps> = ({ modelAndParameter }) 
       messageId={messageId}
       isError={false}
       onRetry={noop}
+      onOpenLog={onOpenLog}
       inSidePanel
     />
   )

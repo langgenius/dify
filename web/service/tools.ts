@@ -1,134 +1,86 @@
 import type {
-  Collection,
-  Credential,
   CustomCollectionBackend,
-  CustomParamSchema,
-  Tool,
-  ToolCredential,
+  WorkflowToolProviderParameter,
   WorkflowToolProviderRequest,
-  WorkflowToolProviderResponse,
 } from '@/app/components/tools/types'
-import { buildProviderQuery } from './_tools_util'
-import { get, post } from './base'
+import {
+  selectApiSchemaParameters,
+  selectBuiltinProviderTools,
+  selectCustomCollection,
+  selectToolCollections,
+  selectWorkflowToolDetail,
+} from '@/app/components/tools/utils/query-select'
+import { consoleClient } from './console'
+
+const toolProvider = consoleClient.workspaces.current.toolProvider
+
+type ApiToolSchemaType = 'openai_actions' | 'openai_plugin' | 'openapi' | 'swagger'
+
+type WorkflowToolParameterForm = 'form' | 'llm' | 'schema'
+
+// The workflow tool editor keeps parameter forms as select values; the backend validates them.
+const toWorkflowToolParameters = (parameters: WorkflowToolProviderParameter[]) =>
+  parameters.map((parameter) => ({
+    ...parameter,
+    form: parameter.form as WorkflowToolParameterForm,
+  }))
+
+// The custom tool editor keeps `schema_type` as a free string until a schema is parsed;
+// the backend validates the value.
+const toSchemaType = (schemaType: string) => schemaType as ApiToolSchemaType
 
 export const fetchCollectionList = () => {
-  return get<Collection[]>('/workspaces/current/tool-providers')
+  return consoleClient.workspaces.current.toolProviders.get({}).then(selectToolCollections)
 }
 
 export const fetchBuiltInToolList = (collectionName: string) => {
-  return get<Tool[]>(`/workspaces/current/tool-provider/builtin/${collectionName}/tools`)
+  return toolProvider.builtin.byProvider.tools
+    .get({ params: { provider: collectionName } })
+    .then(selectBuiltinProviderTools)
 }
 
 export const fetchCustomToolList = (collectionName: string) => {
-  const query = buildProviderQuery(collectionName)
-  return get<Tool[]>(`/workspaces/current/tool-provider/api/tools?${query}`)
-}
-
-export const fetchModelToolList = (collectionName: string) => {
-  const query = buildProviderQuery(collectionName)
-  return get<Tool[]>(`/workspaces/current/tool-provider/model/tools?${query}`)
-}
-
-export const fetchWorkflowToolList = (appID: string) => {
-  return get<Tool[]>(`/workspaces/current/tool-provider/workflow/tools?workflow_tool_id=${appID}`)
-}
-
-export const fetchBuiltInToolCredentialSchema = (collectionName: string) => {
-  return get<ToolCredential[]>(
-    `/workspaces/current/tool-provider/builtin/${collectionName}/credentials_schema`,
-  )
-}
-
-export const fetchBuiltInToolCredential = (collectionName: string) => {
-  return get<Record<string, unknown>>(
-    `/workspaces/current/tool-provider/builtin/${collectionName}/credentials`,
-  )
-}
-export const updateBuiltInToolCredential = (
-  collectionName: string,
-  credential: Record<string, unknown>,
-) => {
-  return post(`/workspaces/current/tool-provider/builtin/${collectionName}/update`, {
-    body: {
-      credentials: credential,
-    },
-  })
-}
-
-export const removeBuiltInToolCredential = (collectionName: string) => {
-  return post(`/workspaces/current/tool-provider/builtin/${collectionName}/delete`, {
-    body: {},
-  })
+  return toolProvider.api.tools
+    .get({ query: { provider: collectionName } })
+    .then(selectBuiltinProviderTools)
 }
 
 export const parseParamsSchema = (schema: string) => {
-  return post<{ parameters_schema: CustomParamSchema[]; schema_type: string }>(
-    '/workspaces/current/tool-provider/api/schema',
-    {
-      body: {
-        schema,
-      },
-    },
-  )
+  return toolProvider.api.schema.post({ body: { schema } }).then(selectApiSchemaParameters)
 }
 
 export const fetchCustomCollection = (collectionName: string) => {
-  const query = buildProviderQuery(collectionName)
-  return get<CustomCollectionBackend>(`/workspaces/current/tool-provider/api/get?${query}`)
+  return toolProvider.api.get
+    .get({ query: { provider: collectionName } })
+    .then(selectCustomCollection)
 }
 
 export const createCustomCollection = (collection: CustomCollectionBackend) => {
-  return post('/workspaces/current/tool-provider/api/add', {
-    body: {
-      ...collection,
-    },
+  return toolProvider.api.add.post({
+    body: { ...collection, schema_type: toSchemaType(collection.schema_type) },
   })
 }
 
 export const updateCustomCollection = (collection: CustomCollectionBackend) => {
-  return post('/workspaces/current/tool-provider/api/update', {
+  return toolProvider.api.update.post({
     body: {
       ...collection,
-    },
-  })
-}
-
-export const removeCustomCollection = (collectionName: string) => {
-  return post('/workspaces/current/tool-provider/api/delete', {
-    body: {
-      provider: collectionName,
+      // A collection that was not renamed keeps its current name as the original one.
+      original_provider: collection.original_provider ?? collection.provider,
+      schema_type: toSchemaType(collection.schema_type),
     },
   })
 }
 
 export const importSchemaFromURL = (url: string) => {
-  return get<{ schema: string }>('/workspaces/current/tool-provider/api/remote', {
-    params: {
-      url,
-    },
-  })
-}
-
-export const testAPIAvailable = (payload: {
-  provider_name: string
-  tool_name: string
-  credentials: Credential
-  schema_type: string
-  schema: string
-  parameters: Record<string, string>
-}) => {
-  return post('/workspaces/current/tool-provider/api/test/pre', {
-    body: {
-      ...payload,
-    },
-  })
+  return toolProvider.api.remote.get({ query: { url } })
 }
 
 export const createWorkflowToolProvider = (
   payload: WorkflowToolProviderRequest & { workflow_app_id: string },
 ) => {
-  return post('/workspaces/current/tool-provider/workflow/create', {
-    body: { ...payload },
+  return toolProvider.workflow.create.post({
+    body: { ...payload, parameters: toWorkflowToolParameters(payload.parameters) },
   })
 }
 
@@ -139,21 +91,19 @@ export const saveWorkflowToolProvider = (
       workflow_tool_id: string
     }>,
 ) => {
-  return post('/workspaces/current/tool-provider/workflow/update', {
-    body: { ...payload },
+  const { workflow_tool_id } = payload
+  if (!workflow_tool_id) throw new Error('workflow_tool_id is required to update a workflow tool')
+  return toolProvider.workflow.update.post({
+    body: {
+      ...payload,
+      workflow_tool_id,
+      parameters: toWorkflowToolParameters(payload.parameters),
+    },
   })
 }
 
 export const fetchWorkflowToolDetail = (toolID: string) => {
-  return get<WorkflowToolProviderResponse>(
-    `/workspaces/current/tool-provider/workflow/get?workflow_tool_id=${toolID}`,
-  )
-}
-
-export const deleteWorkflowTool = (toolID: string) => {
-  return post('/workspaces/current/tool-provider/workflow/delete', {
-    body: {
-      workflow_tool_id: toolID,
-    },
-  })
+  return toolProvider.workflow.get
+    .get({ query: { workflow_tool_id: toolID } })
+    .then(selectWorkflowToolDetail)
 }

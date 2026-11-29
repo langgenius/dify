@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import { RESOURCE_ACCESS_SETTINGS_PAGE_SIZE } from '@/service/access-control/constants'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createAccessPolicyFixture } from '@/test/fixtures/access-policy'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { AgentAccessConfigPage } from '../page'
@@ -32,6 +33,8 @@ function setup({
   permissions = [AgentPermission.AccessConfig] as string[],
 } = {}) {
   const { wrapper, queryClient } = createConsoleQueryWrapper({
+    // Like the app's client: a write refreshes its domain in the background.
+    queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
     systemFeatures: { rbac_enabled: true },
   })
   const detailKey = consoleQuery.agent.byAgentId.get.queryKey({ input: { params } })
@@ -149,24 +152,27 @@ describe('AgentAccessConfigPage', () => {
   })
 
   it('updates automatic inclusion and refreshes resource permissions', async () => {
-    const { queryClient, detailKey } = setup()
+    const user = userEvent.setup()
+    const { queryClient } = setup()
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
-    await userEvent.click(inclusionSwitch())
+    await user.click(inclusionSwitch())
     await waitFor(() => expect(inclusionSwitch()).toHaveAttribute('aria-checked', 'true'))
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: detailKey }))
+    // The agent detail refreshes through the fallback (`alsoInvalidate`).
+    await waitFor(() =>
+      expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toContainEqual([
+        ['console', 'agent', 'byAgentId', 'get'],
+      ]),
+    )
     const mutation = sent.find((req) => req.method === 'PUT')!
     expect(new URL(mutation.url).pathname).toMatch(/\/agents\/agent-1\/whitelist$/)
     expect(await mutation.json()).toEqual({ automatic_include_workspace_members: true })
   })
 
   it('adds a workspace member with the default permission set', async () => {
+    const user = userEvent.setup()
     setup()
-    await userEvent.click(screen.getByRole('button', { name: 'common.operation.add' }))
-    await userEvent.click(
-      await screen.findByRole('button', {
-        name: 'permission.accessRule.addMemberAria:{"name":"Mia"}',
-      }),
-    )
+    await user.click(screen.getByRole('button', { name: 'common.operation.add' }))
+    await user.click(await screen.findByRole('menuitem', { name: /Mia/ }))
     await waitFor(() => expect(screen.getByRole('row', { name: /Mia/ })).toBeInTheDocument())
     const mutation = sent.find((req) => req.method === 'PUT')!
     expect(new URL(mutation.url).pathname).toMatch(/\/users\/mia\/access-policies$/)
@@ -174,9 +180,10 @@ describe('AgentAccessConfigPage', () => {
   })
 
   it('updates a member policy using the selected policy id', async () => {
+    const user = userEvent.setup()
     setup({ users: [createUser('evan', 'Evan', [])] })
-    await userEvent.click(screen.getByRole('combobox'))
-    await userEvent.click(screen.getByRole('option', { name: policy.name }))
+    await user.click(screen.getByRole('combobox'))
+    await user.click(screen.getByRole('option', { name: policy.name }))
     await waitFor(() => expect(sent.some((req) => req.method === 'PUT')).toBe(true))
     expect(await sent.find((req) => req.method === 'PUT')!.json()).toEqual({
       access_policy_ids: [policy.id],
@@ -184,10 +191,11 @@ describe('AgentAccessConfigPage', () => {
   })
 
   it('batch removes members by their policy bindings', async () => {
+    const user = userEvent.setup()
     setup({ users: [createUser('evan', 'Evan'), createUser('mia', 'Mia', [])] })
-    await userEvent.click(screen.getByRole('checkbox', { name: 'common.operation.selectAll' }))
-    await userEvent.click(screen.getByRole('button', { name: 'common.operation.delete' }))
-    await userEvent.click(
+    await user.click(screen.getByRole('checkbox', { name: 'common.operation.selectAll' }))
+    await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
+    await user.click(
       within(screen.getByRole('alertdialog')).getByRole('button', {
         name: 'common.operation.sure',
       }),
@@ -206,31 +214,76 @@ describe('AgentAccessConfigPage', () => {
     ])
   })
 
+  it('shows and protects a workspace admin in resource access', async () => {
+    const user = userEvent.setup()
+    const admin = zResourceUserAccessPolicies.parse({
+      ...createUser('admin', 'Workspace Admin'),
+      roles: [
+        {
+          id: 'admin-role',
+          type: 'workspace',
+          category: 'global_system_default',
+          name: 'Admin',
+          is_builtin: true,
+          role_tag: 'admin',
+        },
+      ],
+    })
+    setup({ users: [admin, createUser('mia', 'Mia')] })
+
+    const adminRow = screen.getByRole('row', { name: /Workspace Admin/ })
+    expect(within(adminRow).getByText('permission.accessRule.workspaceAdmin')).toBeInTheDocument()
+    expect(within(adminRow).getByRole('checkbox', { name: 'Workspace Admin' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(within(adminRow).getByRole('combobox')).toBeDisabled()
+    expect(within(adminRow).getByRole('button', { name: 'common.operation.remove' })).toBeDisabled()
+
+    await user.click(screen.getByRole('checkbox', { name: 'common.operation.selectAll' }))
+    expect(within(adminRow).getByRole('checkbox', { name: 'Workspace Admin' })).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Mia' })).toBeChecked()
+
+    await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'common.operation.sure',
+      }),
+    )
+    await waitFor(() => expect(screen.queryByRole('row', { name: /Mia/ })).not.toBeInTheDocument())
+    expect(screen.getByRole('row', { name: /Workspace Admin/ })).toBeInTheDocument()
+    const removals = sent.filter((req) => req.method === 'DELETE')
+    expect(removals).toHaveLength(1)
+    expect(await removals[0]!.json()).toEqual({ account_ids: ['mia'] })
+  })
+
   it('returns to the previous page after removing its last member', async () => {
+    const user = userEvent.setup()
     const users = Array.from({ length: RESOURCE_ACCESS_SETTINGS_PAGE_SIZE + 1 }, (_, i) =>
       createUser(`user-${i}`, `Member ${i}`),
     )
     setup({ users })
-    await userEvent.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
     const lastRow = await screen.findByRole('row', {
       name: new RegExp(`Member ${RESOURCE_ACCESS_SETTINGS_PAGE_SIZE}`),
     })
-    await userEvent.click(within(lastRow).getByRole('button', { name: 'common.operation.remove' }))
+    await user.click(within(lastRow).getByRole('button', { name: 'common.operation.remove' }))
     await screen.findByRole('row', { name: /Member 0/ })
     expect(screen.getByRole('button', { name: 'common.pagination.previous' })).toBeDisabled()
   })
 
   it('shows a retry action when member pagination fails', async () => {
+    const user = userEvent.setup()
     const { state } = setup({
       users: Array.from({ length: RESOURCE_ACCESS_SETTINGS_PAGE_SIZE + 1 }, (_, i) =>
         createUser(`user-${i}`, `Member ${i}`),
       ),
     })
     state.failUsers = true
-    await userEvent.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
     await screen.findByRole('alert')
     state.failUsers = false
-    await userEvent.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
     await screen.findByRole('row', {
       name: new RegExp(`Member ${RESOURCE_ACCESS_SETTINGS_PAGE_SIZE}`),
     })

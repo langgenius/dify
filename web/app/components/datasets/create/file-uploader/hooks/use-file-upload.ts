@@ -1,16 +1,15 @@
 'use client'
 import type { RefObject } from 'react'
 import type { CustomFile as File, FileItem } from '@/models/datasets'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { getFileUploadErrorMessage } from '@/app/components/base/file-uploader/utils'
 import { toast } from '@/app/notifications'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { LanguagesSupported } from '@/i18n/language'
-import { upload } from '@/service/base'
-import { useFileSupportTypes, useFileUploadConfig } from '@/service/use-common'
+import { consoleClient, consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getFileExtension } from '@/utils/format'
 import { PROGRESS_COMPLETE, PROGRESS_ERROR, PROGRESS_NOT_STARTED } from '../constants'
 
@@ -28,8 +27,7 @@ type UseFileUploadOptions = {
   onPreview: (file: File) => void
   supportBatchUpload?: boolean
   /**
-   * Optional list of allowed file extensions. If not provided, fetches from API.
-   * Pass this when you need custom extension filtering instead of using the global config.
+   * Overrides the supported extensions from the API, including an empty list.
    */
   allowedExtensions?: string[]
 }
@@ -69,7 +67,8 @@ export const useFileUpload = ({
   supportBatchUpload = false,
   allowedExtensions,
 }: UseFileUploadOptions): UseFileUploadReturn => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'datasetCreation'])
+  const describeRequestError = useRequestErrorDescriber()
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,
@@ -81,13 +80,14 @@ export const useFileUpload = ({
   const dropRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<HTMLDivElement>(null)
   const fileUploaderRef = useRef<HTMLInputElement>(null)
-  const fileListRef = useRef<FileItem[]>([])
+  const fileListRef = useRef<FileItem[]>(fileList)
 
   const hideUpload = !supportBatchUpload && fileList.length > 0
 
-  const { data: fileUploadConfigResponse } = useFileUploadConfig()
-  const { data: supportFileTypesResponse } = useFileSupportTypes()
-  // Use provided allowedExtensions or fetch from API
+  const { data: fileUploadConfigResponse } = useQuery(consoleQuery.files.upload.get.queryOptions())
+  const { data: supportFileTypesResponse } = useQuery(
+    consoleQuery.files.supportType.get.queryOptions(),
+  )
   const supportTypes = useMemo(
     () => allowedExtensions ?? supportFileTypesResponse?.allowed_extensions ?? [],
     [allowedExtensions, supportFileTypesResponse?.allowed_extensions],
@@ -152,25 +152,18 @@ export const useFileUpload = ({
 
   const fileUpload = useCallback(
     async (fileItem: FileItem): Promise<FileItem> => {
-      const formData = new FormData()
-      formData.append('file', fileItem.file)
-      const onProgress = (e: ProgressEvent) => {
-        if (e.lengthComputable) {
-          const percent = Math.floor((e.loaded / e.total) * 100)
-          onFileUpdate(fileItem, percent, fileListRef.current)
-        }
-      }
-
-      return upload(
-        {
-          xhr: new XMLHttpRequest(),
-          data: formData,
-          onprogress: onProgress,
-        },
-        false,
-        undefined,
-        '?source=datasets',
-      )
+      return consoleClient.files.upload
+        .post(
+          { body: { file: fileItem.file, source: 'datasets' } },
+          {
+            context: {
+              onUploadProgress: ({ loaded, total }) => {
+                const percent = Math.floor((loaded / total) * 100)
+                onFileUpdate(fileItem, percent, fileListRef.current)
+              },
+            },
+          },
+        )
         .then((res) => {
           const completeFile = {
             fileID: fileItem.fileID,
@@ -183,10 +176,9 @@ export const useFileUpload = ({
           return Promise.resolve({ ...completeFile })
         })
         .catch((e) => {
-          const errorMessage = getFileUploadErrorMessage(
+          const errorMessage = describeRequestError(
             e,
             t(($) => $['stepOne.uploader.failed'], { ns: 'datasetCreation' }),
-            t,
           )
           toast.error(errorMessage)
           onFileUpdate(fileItem, PROGRESS_ERROR, fileListRef.current)
@@ -194,7 +186,7 @@ export const useFileUpload = ({
         })
         .finally()
     },
-    [onFileUpdate, t],
+    [onFileUpdate, t, describeRequestError],
   )
 
   const uploadBatchFiles = useCallback(

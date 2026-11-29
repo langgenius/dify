@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from collections.abc import Generator
-from typing import Any
+from typing import Any, override
 
 import pytest
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.entities import AgentToolEntity
 from core.app.entities.app_invoke_entities import InvokeFrom
@@ -18,12 +19,18 @@ from core.tools.entities.tool_entities import (
     ToolParameter,
     ToolProviderType,
 )
+from core.tools.errors import ToolProviderNotFoundError
+from core.tools.plugin_tool.tool import PluginTool
 from core.tools.tool_manager import ToolManager
 from core.workflow.nodes.agent_v2.dify_tools_builder import (
     WorkflowAgentDifyToolsBuilder,
     WorkflowAgentDifyToolsBuildError,
+    _list_provider_tool_names,
+    _resolve_mcp_provider_id,
 )
-from models.agent_config_entities import AgentSoulToolsConfig
+from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulToolsConfig
+from models.tools import MCPToolProvider
+from services.knowledge_fs.builtin_tool.knowledge_fs.knowledge_fs import KnowledgeFSProvider
 
 
 class FakeRuntimeProvider:
@@ -69,18 +76,26 @@ class FakeRuntimeProvider:
         return self.tool
 
 
-class FakeTool(Tool):
-    def tool_provider_type(self):
+class FakeTool(PluginTool):
+    plugin_unique_identifier = "langgenius/search:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+    def __init__(self, entity: ToolEntity, runtime: ToolRuntime) -> None:
+        super().__init__(entity, runtime, runtime.tenant_id, "icon.svg", self.plugin_unique_identifier)
+
+    @override
+    def tool_provider_type(self) -> ToolProviderType:
         raise NotImplementedError
 
+    @override
     def _invoke(
         self,
+        session: Session,
         user_id: str,
         tool_parameters: dict[str, Any],
         conversation_id: str | None = None,
         app_id: str | None = None,
         message_id: str | None = None,
-    ) -> ToolInvokeMessage | list[ToolInvokeMessage] | Generator[ToolInvokeMessage, None, None]:
+    ) -> Generator[ToolInvokeMessage]:
         raise NotImplementedError
 
 
@@ -108,7 +123,7 @@ def _tool(*, runtime_parameters: dict[str, Any] | None = None) -> FakeTool:
         identity=ToolIdentity(
             author="langgenius",
             name="search",
-            label=I18nObject(en_US="Search"),
+            label=I18nObject(en_US="Search", zh_Hans="搜索"),
             provider="search",
         ),
         description=ToolDescription(human=I18nObject(en_US="Search"), llm="Search the web."),
@@ -260,6 +275,60 @@ def test_builds_dify_plugin_tools_layer_from_existing_tool_runtime():
     assert runtime_provider.last_agent_tool is not None
     assert runtime_provider.last_agent_tool.credential_id == "credential-1"
     assert runtime_provider.last_agent_tool.provider_type.value == "plugin"
+
+
+@pytest.mark.parametrize("limit", [None, 3])
+@pytest.mark.parametrize(
+    ("provider_type", "provider_id", "destination"),
+    [
+        ("plugin", "langgenius/search/search", "plugin"),
+        ("builtin", "langgenius/search/search", "plugin"),
+        ("builtin", "search", "core"),
+        ("api", "api-provider-1", "core"),
+        ("workflow", "workflow-provider-1", "core"),
+        ("mcp", "persisted-mcp-provider-id", "core"),
+    ],
+)
+def test_call_limit_survives_preparation_on_every_dify_tool_route(
+    provider_type: str, provider_id: str, destination: str, limit: int | None
+) -> None:
+    runtime = _tool()
+    builder = WorkflowAgentDifyToolsBuilder(
+        tool_runtime_provider=FakeRuntimeProvider(runtime),
+        mcp_provider_id_resolver=lambda *, tenant_id, provider_id: "canonical-mcp-server",
+    )
+    tools = AgentSoulToolsConfig.model_validate(
+        {
+            "dify_tools": [
+                {
+                    "provider_type": provider_type,
+                    "provider_id": provider_id,
+                    "tool_name": "search",
+                    "credential_type": "unauthorized",
+                    "max_calls_per_run": limit,
+                    "last_max_calls_per_run": 7,
+                }
+            ]
+        }
+    )
+
+    result = builder.build_layers(
+        tenant_id="tenant-1", app_id="app-1", user_id="user-1", tools=tools, invoke_from=InvokeFrom.SERVICE_API
+    )
+
+    layer = result.plugin_tools if destination == "plugin" else result.core_tools
+    assert layer is not None
+    assert layer.tools[0].max_calls_per_run == limit
+    assert result.tool_labels["search"] == {"en_US": "Search", "zh_Hans": "搜索", "pt_BR": "Search", "ja_JP": "Search"}
+    runtime.entity.identity.label.en_US = "Renamed after preparation"
+    assert result.tool_labels["search"]["en_US"] == "Search"
+    serialized_tool = layer.model_dump(mode="json")["tools"][0]
+    assert "last_max_calls_per_run" not in serialized_tool
+    assert "tool_labels" not in serialized_tool
+    if limit is None:
+        assert "max_calls_per_run" not in serialized_tool
+    else:
+        assert serialized_tool["max_calls_per_run"] == limit
 
 
 def test_normalizes_fully_qualified_builtin_plugin_provider_for_daemon_transport():
@@ -670,6 +739,153 @@ def test_rejects_missing_required_runtime_parameter():
     assert exc_info.value.error_code == "agent_tool_runtime_parameter_missing"
 
 
+@pytest.mark.parametrize("tool_name", ["create_research_task", None])
+def test_research_tool_uses_sole_bound_agent_knowledge_space(tool_name: str | None) -> None:
+    tool = KnowledgeFSProvider().get_tool("create_research_task")
+    assert tool is not None
+    runtime_provider = FakeRuntimeProvider(tool)
+    builder = WorkflowAgentDifyToolsBuilder(
+        tool_runtime_provider=runtime_provider,
+        provider_tools_lister=lambda **_kwargs: ["create_research_task"],
+    )
+    tools = AgentSoulToolsConfig.model_validate(
+        {
+            "dify_tools": [
+                {
+                    "provider_id": "knowledge_fs",
+                    "provider_type": "builtin",
+                    "tool_name": tool_name,
+                    "credential_type": "unauthorized",
+                }
+            ]
+        }
+    )
+
+    result = builder.build_layers(
+        tenant_id="tenant-1",
+        app_id="app-1",
+        user_id="user-1",
+        tools=tools,
+        invoke_from=InvokeFrom.DEBUGGER,
+        knowledge_fs_spaces=(
+            AgentKnowledgeSpaceConfig(
+                id="docs",
+                control_space_id="00000000-0000-4000-8000-000000000001",
+                name="Docs",
+            ),
+        ),
+    )
+
+    assert result.core_tools is not None
+    assert len(result.core_tools.tools) == 1
+    prepared = result.core_tools.tools[0]
+    resource = {"kind": "knowledge_fs", "control_space_id": "00000000-0000-4000-8000-000000000001"}
+    assert runtime_provider.last_agent_tool is not None
+    assert runtime_provider.last_agent_tool.tool_parameters["resource"] == resource
+    assert prepared.runtime_parameters["resource"] == resource
+    assert prepared.name == "create_research_task"
+    assert prepared.tool_name == "create_research_task"
+    assert "resource" not in prepared.parameters_json_schema["properties"]
+
+
+@pytest.mark.parametrize("tool_name", ["create_research_task", None])
+def test_research_tool_exposes_one_choice_per_bound_agent_knowledge_space(tool_name: str | None) -> None:
+    tool = KnowledgeFSProvider().get_tool("create_research_task")
+    assert tool is not None
+    builder = WorkflowAgentDifyToolsBuilder(
+        tool_runtime_provider=FakeRuntimeProvider(tool),
+        provider_tools_lister=lambda **_kwargs: ["create_research_task"],
+    )
+    tools = AgentSoulToolsConfig.model_validate(
+        {
+            "dify_tools": [
+                {
+                    "provider_id": "knowledge_fs",
+                    "provider_type": "builtin",
+                    "tool_name": tool_name,
+                    "credential_type": "unauthorized",
+                    "runtime_parameters": {"resource": "untrusted-selection"},
+                }
+            ]
+        }
+    )
+    spaces = (
+        AgentKnowledgeSpaceConfig(
+            id="product",
+            control_space_id="00000000-0000-4000-8000-000000000001",
+            name="Product Docs",
+            description="Product specifications and guides",
+        ),
+        AgentKnowledgeSpaceConfig(
+            id="support",
+            control_space_id="00000000-0000-4000-8000-000000000002",
+            name="Support Docs",
+        ),
+    )
+
+    result = builder.build_layers(
+        tenant_id="tenant-1",
+        app_id="app-1",
+        user_id="user-1",
+        tools=tools,
+        invoke_from=InvokeFrom.DEBUGGER,
+        knowledge_fs_spaces=spaces,
+    )
+
+    assert result.core_tools is not None
+    assert [prepared.name for prepared in result.core_tools.tools] == [
+        "create_research_task_1",
+        "create_research_task_2",
+    ]
+    assert [prepared.tool_name for prepared in result.core_tools.tools] == [
+        "create_research_task",
+        "create_research_task",
+    ]
+    assert result.tool_labels == {
+        "create_research_task_1": tool.entity.identity.label.to_dict(),
+        "create_research_task_2": tool.entity.identity.label.to_dict(),
+    }
+    for prepared, space in zip(result.core_tools.tools, spaces, strict=True):
+        assert prepared.runtime_parameters["resource"] == {
+            "kind": "knowledge_fs",
+            "control_space_id": space.control_space_id,
+        }
+        assert space.name in prepared.description
+        assert space.id in prepared.description
+        if space.description:
+            assert space.description in prepared.description
+        assert "resource" not in prepared.parameters_json_schema["properties"]
+
+
+def test_research_tool_without_single_bound_space_still_requires_resource() -> None:
+    tool = KnowledgeFSProvider().get_tool("create_research_task")
+    assert tool is not None
+    builder = WorkflowAgentDifyToolsBuilder(tool_runtime_provider=FakeRuntimeProvider(tool))
+    tools = AgentSoulToolsConfig.model_validate(
+        {
+            "dify_tools": [
+                {
+                    "provider_id": "knowledge_fs",
+                    "provider_type": "builtin",
+                    "tool_name": "create_research_task",
+                    "credential_type": "unauthorized",
+                }
+            ]
+        }
+    )
+
+    with pytest.raises(WorkflowAgentDifyToolsBuildError) as exc_info:
+        builder.build_layers(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            user_id="user-1",
+            tools=tools,
+            invoke_from=InvokeFrom.DEBUGGER,
+        )
+
+    assert exc_info.value.error_code == "agent_tool_runtime_parameter_missing"
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # invoke_from is threaded through to ToolManager
 # ──────────────────────────────────────────────────────────────────────────────
@@ -971,7 +1187,7 @@ def test_tool_scoped_provider_still_requires_credential_id(provider_type: str):
 # ── provider-level entries (tool_name omitted = all tools of the provider) ───
 
 
-def test_provider_level_entry_expands_to_all_tools():
+def test_provider_level_entry_expands_to_all_tools() -> None:
     runtime_provider = FakeRuntimeProvider(_tool())
     listed: list[tuple[str, str, ToolProviderType]] = []
 
@@ -992,10 +1208,14 @@ def test_provider_level_entry_expands_to_all_tools():
         }
     )
 
-    result = _build(builder, tools)
+    result = builder.build_layers(
+        tenant_id="tenant-1", app_id="app-1", user_id="user-1", tools=tools, invoke_from=InvokeFrom.DEBUGGER
+    )
 
-    assert result is not None
-    assert [tool.tool_name for tool in result.tools] == ["search", "image_search"]
+    assert result.plugin_tools is not None
+    assert [tool.tool_name for tool in result.plugin_tools.tools] == ["search", "image_search"]
+    assert set(result.tool_labels) == {"search", "image_search"}
+    assert all(label["zh_Hans"] == "搜索" for label in result.tool_labels.values())
     assert listed == [("tenant-1", "langgenius/search/search", ToolProviderType.PLUGIN)]
 
 
@@ -1018,6 +1238,7 @@ def test_explicit_tool_entry_wins_over_provider_expansion():
                     "tool_name": "search",
                     "credential_type": "unauthorized",
                     "runtime_parameters": {"region": "eu"},
+                    "max_calls_per_run": 3,
                 },
             ]
         }
@@ -1028,6 +1249,7 @@ def test_explicit_tool_entry_wins_over_provider_expansion():
     # the expansion skips "search" (explicit entry wins); no duplicate error
     assert result is not None
     assert sorted(tool.tool_name for tool in result.tools) == ["image_search", "search"]
+    assert {tool.tool_name: tool.max_calls_per_run for tool in result.tools} == {"search": 3, "image_search": None}
 
 
 def test_provider_level_entry_with_no_tools_maps_to_declaration_not_found():
@@ -1078,7 +1300,9 @@ def test_provider_level_entry_unknown_provider_maps_to_declaration_not_found():
     assert exc_info.value.error_code == "agent_tool_declaration_not_found"
 
 
-def test_list_provider_tool_names_reads_builtin_provider(monkeypatch: pytest.MonkeyPatch):
+def test_list_provider_tool_names_reads_builtin_provider(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+):
     """The default provider-tools lister maps ToolManager's provider controller
     to the plain name list the expansion step consumes."""
     from types import SimpleNamespace
@@ -1101,6 +1325,7 @@ def test_list_provider_tool_names_reads_builtin_provider(monkeypatch: pytest.Mon
     monkeypatch.setattr(module.ToolManager, "get_builtin_provider", staticmethod(fake_get_builtin_provider))
 
     names = module._list_provider_tool_names(
+        session_maker=sqlite_session_factory,
         tenant_id="tenant-1",
         provider_type=module.ToolProviderType.BUILT_IN,
         provider_id="langgenius/duckduckgo/duckduckgo",
@@ -1108,3 +1333,98 @@ def test_list_provider_tool_names_reads_builtin_provider(monkeypatch: pytest.Mon
 
     assert names == ["ddg_search", "ddg_news"]
     assert captured == {"provider_id": "langgenius/duckduckgo/duckduckgo", "tenant_id": "tenant-1"}
+
+
+def _persist_mcp_provider(session: Session, *, tenant_id: str, server_identifier: str) -> MCPToolProvider:
+    provider = MCPToolProvider(
+        name=f"{server_identifier} server",
+        server_identifier=server_identifier,
+        server_url="encrypted-url",
+        server_url_hash=f"{server_identifier}-hash",
+        icon="icon.svg",
+        tenant_id=tenant_id,
+        user_id="user-1",
+        identity_mode="off",
+    )
+    session.add(provider)
+    session.commit()
+    return provider
+
+
+def test_list_provider_tool_names_raises_when_workflow_provider_is_missing(
+    sqlite_session_factory: sessionmaker[Session],
+):
+    """The workflow branch reads the provider row through the injected session maker."""
+    with pytest.raises(ToolProviderNotFoundError, match="workflow provider"):
+        _list_provider_tool_names(
+            session_maker=sqlite_session_factory,
+            tenant_id="tenant-1",
+            provider_type=ToolProviderType.WORKFLOW,
+            provider_id="00000000-0000-0000-0000-000000000000",
+        )
+
+
+def test_resolve_mcp_provider_id_reads_persisted_provider(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+):
+    """Both persisted reference forms resolve to the server identifier through the injected maker."""
+    provider = _persist_mcp_provider(sqlite_session, tenant_id="tenant-1", server_identifier="mcp-server-1")
+
+    by_id = _resolve_mcp_provider_id(
+        session_maker=sqlite_session_factory, tenant_id="tenant-1", provider_id=provider.id
+    )
+    by_identifier = _resolve_mcp_provider_id(
+        session_maker=sqlite_session_factory, tenant_id="tenant-1", provider_id="mcp-server-1"
+    )
+
+    assert by_id == "mcp-server-1"
+    assert by_identifier == "mcp-server-1"
+
+
+def test_resolve_mcp_provider_id_raises_for_unknown_or_foreign_provider(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+):
+    provider = _persist_mcp_provider(sqlite_session, tenant_id="tenant-2", server_identifier="mcp-server-2")
+
+    with pytest.raises(ToolProviderNotFoundError, match="mcp provider"):
+        _resolve_mcp_provider_id(session_maker=sqlite_session_factory, tenant_id="tenant-1", provider_id="unknown")
+    with pytest.raises(ToolProviderNotFoundError, match="mcp provider"):
+        _resolve_mcp_provider_id(session_maker=sqlite_session_factory, tenant_id="tenant-1", provider_id=provider.id)
+
+
+@pytest.mark.usefixtures("unbound_session_factory")
+def test_build_layers_default_resolver_uses_injected_session_maker(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+):
+    """Without a custom resolver, MCP provider ids are normalized from rows read via the injected maker.
+
+    The process-wide factory is unbound here, so the lookup succeeds only through the injected maker.
+    """
+    provider = _persist_mcp_provider(sqlite_session, tenant_id="tenant-1", server_identifier="mcp-server-1")
+    builder = WorkflowAgentDifyToolsBuilder(
+        tool_runtime_provider=FakeRuntimeProvider(_tool()),
+        session_maker=sqlite_session_factory,
+    )
+    tools = AgentSoulToolsConfig.model_validate(
+        {
+            "dify_tools": [
+                {
+                    "provider_id": provider.id,
+                    "provider_type": "mcp",
+                    "tool_name": "search",
+                    "credential_type": "unauthorized",
+                }
+            ]
+        }
+    )
+
+    result = builder.build_layers(
+        tenant_id="tenant-1",
+        app_id="app-1",
+        user_id="user-1",
+        tools=tools,
+        invoke_from=InvokeFrom.DEBUGGER,
+    )
+
+    assert result.core_tools is not None
+    assert result.core_tools.tools[0].provider_id == "mcp-server-1"

@@ -14,6 +14,26 @@ cmd/
 internal/            - internal implementations
 ```
 
+## Agent configuration prompt
+
+The sandbox's `dify-agent` CLI uses the authenticated Agent Stub connection:
+
+```bash
+dify-agent config prompt pull                      # Save ./.dify_conf/prompt.md; print its absolute path
+dify-agent config prompt pull --to ./prompt.txt
+dify-agent config prompt push                      # Read ./.dify_conf/prompt.md; print saved prompt JSON
+dify-agent config prompt push ./prompt.txt
+printf '%s' 'New instructions' | dify-agent config prompt push -
+```
+
+Pull and push preserve raw UTF-8 text, including mention markers, whitespace,
+and line endings. Empty input clears the prompt; a missing file is an error.
+Local edits must be pushed to persist. Only the current account's build draft
+is writable; snapshot and shared-draft configurations are read-only. Later
+requests built from the draft use the saved prompt; already-built requests
+retain their prompt. See the [runtime contract](../dify-agent/docs/dify-agent/index.md)
+for the Agent Stub and inner API endpoints.
+
 ## Job execution modes
 
 `POST /v1/jobs/run` accepts an optional `mode` field:
@@ -46,13 +66,23 @@ docker build -f dify-agent-runtime/docker/Dockerfile \
   dify-agent-runtime/
 ```
 
-### Running docker container
+### Running a Local docker container
+
+Set `SHELLCTL_AUTH_TOKEN` to a nonblank secret and configure the Agent Backend's
+`DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN` with the same value.
 
 ```
 docker run -d --name dify-agent-runtime \
   -p 15004:5004 \
-  dify-agent-runtime:latest
+  -e SHELLCTL_AUTH_TOKEN \
+  dify-agent-runtime:latest \
+  shellctl serve --listen 0.0.0.0:5004 --require-auth-token
 ```
+
+`--require-auth-token` rejects a missing, empty, or whitespace-only final token
+before service initialization. A nonempty `--token` overrides
+`SHELLCTL_AUTH_TOKEN`; valid values are preserved unchanged. The flag defaults
+to off in the shared image, so E2B and Enterprise may omit a shellctl token.
 
 ## Help text generation
 
@@ -81,11 +111,29 @@ Each agent job runs inside a Landlock sandbox that restricts filesystem access:
 
 The runner sets `TMPDIR`, `TMP`, and `TEMP` directly to the job's `cwd`. It does not create a separate temp directory, so the active Workspace is both the working directory and temp space.
 
+Path isolation requires the Landlock kernel feature. Linux >= 5.19 (Landlock
+ABI v2) is recommended: there `$HOME` and `cwd` allow cross-directory `rename`
+and `link` within their trees via `LANDLOCK_ACCESS_FS_REFER`. On ABI v1 kernels
+(Linux 5.13-5.18) the runner falls back to Landlock V1: the same path
+restrictions apply, but `REFER` cannot be granted, so the kernel denies all
+cross-directory `rename`/`link` with `EXDEV`, including inside `$HOME`/`cwd`.
+Most tools fall back to copy (e.g. `mv` does copy+unlink), but
+hard-link-preserving copies (e.g. Local Home snapshots with cross-directory
+hard links) and tools that require rename across directories can fail. On
+kernels without Landlock the job still aborts with exit code 125.
+
+Extra `SHELLCTL_LANDLOCK_RW_PATHS` grant read-write access without `REFER`, so
+cross-directory renames and hard links within those extra paths or between
+them and `$HOME`/`cwd` remain denied.
+
 ### Environment Variables
 
 See [here](./internal/envvar/envvar.go)
 
-Requires Linux ≥ 5.13. On unsupported kernels, a warning is printed to stderr.
+Requires Linux ≥ 5.19 (Landlock ABI v2) with Landlock enabled. When path isolation is enabled,
+any Landlock setup error aborts the job with exit code `125` before the user
+script executes. Deployments may explicitly set
+`SHELLCTL_ENABLE_PATH_ISOLATION=false` to disable this restriction.
 
 ## API Routes
 
@@ -125,6 +173,22 @@ than falling back to it.
   than retry into it. Archives are plain tar+zstd; the decoder caps the zstd
   window at 64 MiB, so foreign archives produced with long-window settings
   are rejected as malformed.
+
+### Cold sandbox state
+
+The gateway uses `POST /v1/state/save` and `POST /v1/state/restore` to
+transfer a single tar+zstd stream with `workspace/` and `home/` roots.
+Both endpoints require `SHELLCTL_AUTH_TOKEN` and share the Home Snapshot
+operation gate, success trailers, and restore reply. `SHELLCTL_WORKSPACE_DIR`
+sets the Workspace path and defaults to `/workspace`. State transfers get
+at least 180 seconds, or `SHELLCTL_SNAPSHOT_TIMEOUT` when it is greater.
+
+State restore replaces the contents of both writable directories on a fresh
+runtime. Save excludes and restore preserves the default Home state path
+`.local/share/shellctl` and the configured state and runtime directories
+inside either writable root. This includes a state directory selected through
+`XDG_DATA_HOME` on Linux.
+The gateway discards the new Claim if extraction or verification fails.
 
 ## Dependencies
 

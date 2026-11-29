@@ -5,22 +5,36 @@ import type {
   AppPartial,
   GetAppsData,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { GetSystemFeaturesResponse } from '@dify/contracts/api/console/system-features/types.gen'
 import type { RefObject } from 'react'
-import type { App } from '@/models/explore'
-import type { TryAppSelection } from '@/types/try-app'
+import type { AppListDialogHandles } from './app-list-dialogs'
+import {
+  AlertDialog,
+  AlertDialogContent,
+  createAlertDialogHandle,
+} from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { DeleteAppForm } from '@/app/components/app/delete-app-form'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
-import { AppModeEnum } from '@/types/app'
+import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { AppCard } from './app-card'
 import { AppCardSkeleton } from './app-card-skeleton'
+import { AppListDialogs } from './app-list-dialogs'
 import { APP_LIST_GRID_CLASS_NAME } from './constants'
 import Empty from './empty'
 import FirstEmptyState from './first-empty-state'
@@ -37,17 +51,22 @@ const getPreloadDistance = (scrollContainer: Element) =>
 
 type AppListQuery = NonNullable<GetAppsData['query']>
 
+type DeleteAppDialogPayload = Pick<AppPartial, 'id' | 'name'> & {
+  fallbackFocus: RefObject<HTMLElement | null>
+  adjacentFocusTargets: HTMLElement[]
+}
+
 type AppListCatalogProps = Readonly<{
   appListQuery: AppListQuery
   canCreateApp: boolean
   dragging: boolean
   hasActiveFilters: boolean
   onCreateBlank: () => void
-  onCreateLearnDify?: (app: App) => void
+  onCreateLearnDify?: (app: RecommendedAppResponse) => void
   onCreateTemplate: () => void
   onImportDSL: () => void
   onOpenTagManagement: () => void
-  onTryLearnDify?: (params: TryAppSelection) => void
+  onTryLearnDify?: (app: RecommendedAppResponse) => void
   scrollViewportRef: RefObject<HTMLDivElement | null>
 }>
 
@@ -63,10 +82,11 @@ type AppListCatalogContentProps = Omit<AppListCatalogProps, 'appListQuery'> &
     onFetchNextPage: () => Promise<unknown>
     starredApps: AppPartial[]
     systemFeatures: GetSystemFeaturesResponse
+    isCollaborationEnabled: boolean
   }>
 
 function CatalogSkeleton() {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common'])
 
   return (
     <div className="relative grow" role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
@@ -88,6 +108,7 @@ function AppListCatalogContent({
   isFetching,
   isFetchingNextPage,
   isPlaceholderData,
+  isCollaborationEnabled,
   onCreateBlank,
   onCreateLearnDify,
   onCreateTemplate,
@@ -99,21 +120,43 @@ function AppListCatalogContent({
   scrollViewportRef,
   systemFeatures,
 }: AppListCatalogContentProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['app', 'common'])
+  const [deleteDialog] = useState(() => createAlertDialogHandle<DeleteAppDialogPayload>())
+  const [appListDialogs] = useState<AppListDialogHandles>(() => ({
+    edit: createDialogHandle(),
+    duplicate: createDialogHandle(),
+    switchApp: createDialogHandle(),
+    exportSecrets: createAlertDialogHandle(),
+  }))
+  const deletion = useMutation(
+    consoleQuery.apps.byAppId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const openDeleteDialog = useCallback(
+    (app: Pick<AppPartial, 'id' | 'name'>, item: HTMLLIElement | null) =>
+      deleteDialog.openWithPayload({
+        ...app,
+        adjacentFocusTargets: getAdjacentFocusTargets(item, (sibling) =>
+          sibling.querySelector<HTMLElement>(':scope > a[href], :scope > button'),
+        ),
+        fallbackFocus: { current: null },
+      }),
+    [deleteDialog],
+  )
 
   const apps = useMemo(() => appListPages.flatMap(({ data: pageApps }) => pageApps), [appListPages])
   const workflowOnlineUserAppIds = useMemo(() => {
     const appIds = new Set<string>()
     apps.forEach((app) => {
-      if (app.mode === AppModeEnum.WORKFLOW || app.mode === AppModeEnum.ADVANCED_CHAT)
-        appIds.add(app.id)
+      if (app.mode === 'workflow' || app.mode === 'advanced-chat') appIds.add(app.id)
     })
     return Array.from(appIds)
   }, [apps])
 
   const { onlineUsersMap: workflowOnlineUsersMap } = useWorkflowOnlineUsers({
     appIds: workflowOnlineUserAppIds,
-    enabled: systemFeatures.enable_collaboration_mode,
+    enabled: isCollaborationEnabled,
   })
 
   const hasResolvedFirstPage = appListPages.length > 0
@@ -154,6 +197,8 @@ function AppListCatalogContent({
           {starredApps.length > 0 && (
             <StarredAppList
               apps={starredApps}
+              dialogs={appListDialogs}
+              onDelete={openDeleteDialog}
               stepByStepTourCardTarget={
                 shouldHighlightStarredAppRow
                   ? STEP_BY_STEP_TOUR_TARGETS.studioNoCreateFirstAppCard
@@ -196,6 +241,8 @@ function AppListCatalogContent({
                   <AppCard
                     key={app.id}
                     app={app}
+                    dialogs={appListDialogs}
+                    onDelete={(item) => openDeleteDialog(app, item)}
                     onlineUsers={workflowOnlineUsersMap[app.id]}
                     onOpenTagManagement={onOpenTagManagement}
                     stepByStepTourActionMenuOpen={
@@ -279,6 +326,54 @@ function AppListCatalogContent({
           </span>
         </div>
       )}
+      <AppListDialogs handles={appListDialogs} />
+      <AlertDialog
+        handle={deleteDialog}
+        onOpenChange={(open, details) => {
+          if (!open && deletion.isPending && details.reason !== 'imperative-action')
+            details.cancel()
+        }}
+        onOpenChangeComplete={(open) => {
+          if (!open) deletion.reset()
+        }}
+      >
+        {({ payload }) => (
+          <AlertDialogContent
+            finalFocus={() => {
+              const fallback = payload?.fallbackFocus.current
+              if (!fallback) return true
+              const target =
+                payload.adjacentFocusTargets.find((element) => element.isConnected) ?? fallback
+              target.focus({ preventScroll: true })
+              return false
+            }}
+          >
+            {payload && (
+              <DeleteAppForm
+                appName={payload.name}
+                isPending={deletion.isPending}
+                error={
+                  deletion.isError
+                    ? `${t(($) => $.appDeleteFailed, { ns: 'app' })}: ${deletion.error.message}`
+                    : undefined
+                }
+                onSubmit={() => {
+                  if (deletion.isPending) return
+                  deletion.mutate(
+                    { params: { app_id: payload.id } },
+                    {
+                      onSuccess: () => {
+                        payload.fallbackFocus.current = scrollViewportRef.current
+                        deleteDialog.close()
+                      },
+                    },
+                  )
+                }}
+              />
+            )}
+          </AlertDialogContent>
+        )}
+      </AlertDialog>
     </>
   )
 }
@@ -297,8 +392,13 @@ export function AppListCatalog(props: AppListCatalogProps) {
     onTryLearnDify,
     scrollViewportRef,
   } = props
-  const systemFeaturesQuery = useQuery(systemFeaturesQueryOptions())
-  const systemFeatures = systemFeaturesQuery.data
+  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
+  const { data: isCollaborationEnabled = false } = useQuery(
+    consoleQuery.features.get.queryOptions({
+      retry: false,
+      select: (features) => features.workflow_collaboration_enabled,
+    }),
+  )
   const appList = useInfiniteQuery(
     consoleQuery.apps.get.infiniteOptions({
       input: (pageParam) => ({
@@ -310,7 +410,7 @@ export function AppListCatalog(props: AppListCatalogProps) {
       getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
       initialPageParam: 1,
       placeholderData: keepPreviousData,
-      refetchInterval: systemFeatures?.enable_collaboration_mode ? 10000 : false,
+      refetchInterval: isCollaborationEnabled ? 10000 : false,
     }),
   )
   const starredAppList = useQuery(
@@ -326,14 +426,9 @@ export function AppListCatalog(props: AppListCatalogProps) {
     }),
   )
 
-  if (systemFeatures === undefined && systemFeaturesQuery.error) throw systemFeaturesQuery.error
   if (appList.data === undefined && appList.error) throw appList.error
 
-  if (
-    systemFeatures === undefined ||
-    appList.data === undefined ||
-    (starredAppList.data === undefined && !starredAppList.error)
-  )
+  if (appList.data === undefined || (starredAppList.data === undefined && !starredAppList.error))
     return <CatalogSkeleton />
 
   return (
@@ -348,6 +443,7 @@ export function AppListCatalog(props: AppListCatalogProps) {
       isFetching={appList.isFetching}
       isFetchingNextPage={appList.isFetchingNextPage}
       isPlaceholderData={appList.isPlaceholderData}
+      isCollaborationEnabled={isCollaborationEnabled}
       onCreateBlank={onCreateBlank}
       onCreateLearnDify={onCreateLearnDify}
       onCreateTemplate={onCreateTemplate}

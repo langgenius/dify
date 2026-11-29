@@ -1,143 +1,81 @@
-import type { TFunction } from 'i18next'
+import type { ConsoleClient } from '@/service/console'
 import { waitFor } from '@testing-library/react'
-import { upload } from '@/service/base'
-import { withSelectorKey } from '@/test/i18n-mock'
-import { getImageUploadErrorMessage, imageUpload } from '../utils'
+import { imageUpload } from '../utils'
 
-vi.mock('@/service/base', () => ({
-  upload: vi.fn(),
+const upload = vi.hoisted(() =>
+  vi.fn<typeof import('@/service/webapp-client').webAppClient.files.upload.post>(),
+)
+vi.mock('@/service/webapp-client', () => ({
+  webAppClient: { files: { upload: { post: upload } } },
 }))
+const consoleUpload = vi.hoisted(() => vi.fn<ConsoleClient['files']['upload']['post']>())
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'files.upload.post': consoleUpload,
+    }),
+  }
+})
+beforeEach(() => {
+  upload.mockReset().mockResolvedValue({ id: 'uploaded-id', name: 'image.png', size: 5 })
+  consoleUpload.mockReset().mockResolvedValue({ id: 'uploaded-id', name: 'image.png', size: 5 })
+})
 
-describe('image-uploader utils', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-  })
+const file = () => new File(['image'], 'image.png', { type: 'image/png' })
+const callbacks = () => ({
+  onProgressCallback: vi.fn<(progress: number) => void>(),
+  onSuccessCallback: vi.fn<(res: { id: string }) => void>(),
+  onErrorCallback: vi.fn<(error?: unknown) => void>(),
+})
 
-  describe('getImageUploadErrorMessage', () => {
-    it('should return backend message when error code is forbidden', () => {
-      const translate = vi.fn((key: string, _options?: Record<string, unknown>) => key)
-      const t = withSelectorKey(translate) as unknown as TFunction
+it('uploads console images through the files contract and reports the server result', async () => {
+  const selected = file()
+  const events = callbacks()
+  imageUpload({ file: selected, ...events })
+  expect(consoleUpload).toHaveBeenCalledExactlyOnceWith(
+    { body: { file: selected } },
+    { context: { onUploadProgress: expect.any(Function) } },
+  )
+  expect(upload).not.toHaveBeenCalled()
+  await waitFor(() =>
+    expect(events.onSuccessCallback).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: 'uploaded-id' }),
+    ),
+  )
+  expect(events.onErrorCallback).not.toHaveBeenCalled()
+})
 
-      const result = getImageUploadErrorMessage(
-        { response: { code: 'forbidden', message: 'Forbidden by policy' } },
-        'Default error',
-        t,
-      )
+it('reports console upload progress as a percentage', () => {
+  const events = callbacks()
+  imageUpload({ file: file(), ...events })
+  consoleUpload.mock.calls[0]![1]!.context!.onUploadProgress!({ loaded: 5, total: 8 })
+  expect(events.onProgressCallback).toHaveBeenCalledExactlyOnceWith(62)
+})
 
-      expect(result).toBe('Forbidden by policy')
-      expect(translate).not.toHaveBeenCalled()
-    })
+it('uploads public web app images through the WebApp files contract', async () => {
+  const selected = file()
+  const events = callbacks()
+  imageUpload({ file: selected, ...events }, true)
+  await waitFor(() =>
+    expect(events.onSuccessCallback).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: 'uploaded-id' }),
+    ),
+  )
+  expect(upload).toHaveBeenCalledExactlyOnceWith(
+    { body: { file: selected } },
+    { context: { onUploadProgress: expect.any(Function) } },
+  )
+  expect(consoleUpload).not.toHaveBeenCalled()
+})
 
-    it('should return translated message when error code is file_extension_blocked', () => {
-      const translate = vi.fn(() => 'common.fileUploader.fileExtensionBlocked')
-      const t = withSelectorKey(translate) as unknown as TFunction
-
-      const result = getImageUploadErrorMessage(
-        { response: { code: 'file_extension_blocked' } },
-        'Default error',
-        t,
-      )
-
-      expect(result).toBe('common.fileUploader.fileExtensionBlocked')
-      expect(translate).toHaveBeenCalledWith('fileUploader.fileExtensionBlocked', { ns: 'common' })
-    })
-
-    it('should return default message when error code is unknown', () => {
-      const translate = vi.fn((key: string, _options?: Record<string, unknown>) => key)
-      const t = withSelectorKey(translate) as unknown as TFunction
-
-      const result = getImageUploadErrorMessage(
-        { response: { code: 'unexpected_error' } },
-        'Default error',
-        t,
-      )
-
-      expect(result).toBe('Default error')
-      expect(translate).not.toHaveBeenCalled()
-    })
-
-    it('should return default message when error is missing response code', () => {
-      const translate = vi.fn((key: string, _options?: Record<string, unknown>) => key)
-      const t = withSelectorKey(translate) as unknown as TFunction
-
-      const result = getImageUploadErrorMessage(undefined, 'Default error', t)
-
-      expect(result).toBe('Default error')
-      expect(translate).not.toHaveBeenCalled()
-    })
-  })
-
-  describe('imageUpload', () => {
-    const createCallbacks = () => ({
-      onProgressCallback: vi.fn<(progress: number) => void>(),
-      onSuccessCallback: vi.fn<(res: { id: string }) => void>(),
-      onErrorCallback: vi.fn<(error?: unknown) => void>(),
-    })
-
-    it('should upload file and call success callback', async () => {
-      const file = new File(['hello'], 'image.png', { type: 'image/png' })
-      const callbacks = createCallbacks()
-      vi.mocked(upload).mockResolvedValue({ id: 'uploaded-id' })
-
-      imageUpload({ file, ...callbacks }, true, '/files/upload')
-
-      expect(upload).toHaveBeenCalledTimes(1)
-
-      const [options, isPublic, url] = (vi.mocked(upload).mock.calls[0] ?? []) as [any, any, any]
-      expect(isPublic).toBe(true)
-      expect(url).toBe('/files/upload')
-      expect(options.xhr).toBeInstanceOf(XMLHttpRequest)
-      expect(options.data).toBeInstanceOf(FormData)
-      expect((options.data as FormData).get('file')).toBe(file)
-
-      await waitFor(() => {
-        expect(callbacks.onSuccessCallback).toHaveBeenCalledWith({ id: 'uploaded-id' })
-      })
-      expect(callbacks.onErrorCallback).not.toHaveBeenCalled()
-    })
-
-    it('should call error callback when upload fails', async () => {
-      const file = new File(['hello'], 'image.png', { type: 'image/png' })
-      const callbacks = createCallbacks()
-      const error = new Error('Upload failed')
-      vi.mocked(upload).mockRejectedValue(error)
-
-      imageUpload({ file, ...callbacks })
-
-      await waitFor(() => {
-        expect(callbacks.onErrorCallback).toHaveBeenCalledWith(error)
-      })
-      expect(callbacks.onSuccessCallback).not.toHaveBeenCalled()
-    })
-
-    it('should report progress percentage when progress is computable', () => {
-      const file = new File(['hello'], 'image.png', { type: 'image/png' })
-      const callbacks = createCallbacks()
-      vi.mocked(upload).mockImplementation(
-        (options: { onprogress?: (e: ProgressEvent) => void }) => {
-          options.onprogress?.({ lengthComputable: true, loaded: 5, total: 8 } as ProgressEvent)
-          return Promise.resolve({ id: 'uploaded-id' })
-        },
-      )
-
-      imageUpload({ file, ...callbacks })
-
-      expect(callbacks.onProgressCallback).toHaveBeenCalledWith(62)
-    })
-
-    it('should not report progress when length is not computable', () => {
-      const file = new File(['hello'], 'image.png', { type: 'image/png' })
-      const callbacks = createCallbacks()
-      vi.mocked(upload).mockImplementation(
-        (options: { onprogress?: (e: ProgressEvent) => void }) => {
-          options.onprogress?.({ lengthComputable: false, loaded: 5, total: 8 } as ProgressEvent)
-          return Promise.resolve({ id: 'uploaded-id' })
-        },
-      )
-
-      imageUpload({ file, ...callbacks })
-
-      expect(callbacks.onProgressCallback).not.toHaveBeenCalled()
-    })
-  })
+it('forwards a failed upload without reporting success', async () => {
+  const error = new Error('Upload failed')
+  consoleUpload.mockRejectedValue(error)
+  const events = callbacks()
+  imageUpload({ file: file(), ...events })
+  await waitFor(() => expect(events.onErrorCallback).toHaveBeenCalledExactlyOnceWith(error))
+  expect(events.onSuccessCallback).not.toHaveBeenCalled()
 })

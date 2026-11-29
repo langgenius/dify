@@ -1,8 +1,8 @@
 'use client'
 
+import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useRefWithInit } from '@/hooks/use-ref-with-init'
 
 type Options<T> = {
   items: T[]
@@ -27,7 +27,7 @@ export function useKeyboardSortable<T>({
   minIndex = 0,
   getItemLabel,
 }: Options<T>) {
-  const { t } = useTranslation('common')
+  const { t } = useTranslation(['common'])
   const descriptionId = useId()
   const [session, setSession] = useState<SortSession<T> | null>(null)
   const [message, setMessage] = useState('')

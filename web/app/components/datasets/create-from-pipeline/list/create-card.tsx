@@ -1,19 +1,23 @@
 import { RiAddCircleLine } from '@remixicon/react'
+import { useMutation } from '@tanstack/react-query'
 import * as React from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude'
 import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
-import { useCreatePipelineDataset } from '@/service/knowledge/use-create-dataset'
-import { useInvalidDatasetList } from '@/service/knowledge/use-dataset'
+import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 
 const CreateCard = () => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetPipeline'])
   const { push } = useRouter()
 
-  const { mutateAsync: createEmptyDataset } = useCreatePipelineDataset()
-  const invalidDatasetList = useInvalidDatasetList()
+  const { mutateAsync: createEmptyDataset } = useMutation(
+    consoleQuery.rag.pipeline.emptyDataset.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
 
   const handleCreate = useCallback(async () => {
     await createEmptyDataset(undefined, {
@@ -21,18 +25,19 @@ const CreateCard = () => {
         if (data) {
           const { id } = data
           toast.success(t(($) => $['creation.successTip'], { ns: 'datasetPipeline' }))
-          invalidDatasetList()
           trackEvent('create_datasets_from_scratch', {
             dataset_id: id,
           })
           push(`/datasets/${id}/pipeline`)
         }
       },
-      onError: () => {
-        toast.error(t(($) => $['creation.errorTip'], { ns: 'datasetPipeline' }))
+      onError: (error) => {
+        toast.error(
+          getErrorMessage(error) ?? t(($) => $['creation.errorTip'], { ns: 'datasetPipeline' }),
+        )
       },
     })
-  }, [createEmptyDataset, push, invalidDatasetList, t])
+  }, [createEmptyDataset, push, t])
 
   return (
     <div

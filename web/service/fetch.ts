@@ -1,26 +1,28 @@
 import type { AfterResponseHook, BeforeRequestHook, Hooks } from 'ky'
 import type { IOtherOptions } from './base'
+import type { RequestGuard } from './request-guard'
 import Cookies from 'js-cookie'
-import ky, { HTTPError } from 'ky'
+import ky from 'ky'
 import {
   API_PREFIX,
   APP_VERSION,
   CSRF_COOKIE_NAME,
   CSRF_HEADER_NAME,
   IS_MARKETPLACE,
-  MARKETPLACE_API_PREFIX,
   PASSPORT_HEADER_NAME,
   PUBLIC_API_PREFIX,
   WEB_APP_SHARE_CODE_HEADER_NAME,
 } from '@/config'
-import { shouldSuppressAppDeletionErrorToast } from './app-deletion'
-import { clearRequestErrorToasts, notifyRequestError } from './request-error-toast'
+import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
+import { markErrorHandled } from './handled-error'
+import { httpErrorFromResponse, isHttpErrorStatus } from './http-error'
+import { captureRequestGuard } from './request-guard'
 import { getWebAppPublicApiPath, resolveWebAppAddress } from './webapp-address'
 import { getWebAppAccessToken, getWebAppPassport } from './webapp-auth'
 
 const TIME_OUT = 100000
 
-export const ContentType = {
+const ContentType = {
   json: 'application/json',
   stream: 'text/event-stream',
   audio: 'audio/mpeg',
@@ -30,9 +32,9 @@ export const ContentType = {
   upload: 'multipart/form-data', // for upload
 }
 
-export type FetchOptionType = Omit<RequestInit, 'body'> & {
-  params?: Record<string, any>
-  body?: BodyInit | Record<string, any> | null
+type FetchOptionType = Omit<RequestInit, 'body'> & {
+  params?: Record<string, string | number | boolean | undefined>
+  body?: BodyInit | Record<string, unknown> | null
 }
 
 const afterResponse204: AfterResponseHook = async ({ response }) => {
@@ -44,53 +46,20 @@ const afterResponse204: AfterResponseHook = async ({ response }) => {
   }
 }
 
-export type ResponseError = {
-  code: string
-  message: string
-  error?: string
-  reason?: string
-  status: number
-}
-
-const createResponseFromHTTPError = (error: HTTPError): Response => {
-  const headers = new Headers(error.response.headers)
-  headers.delete('content-length')
-
-  let body: BodyInit | null = null
-  if (typeof error.data === 'string') body = error.data
-  else if (error.data !== undefined) body = JSON.stringify(error.data)
-
-  if (body !== null && !headers.has('content-type')) headers.set('content-type', ContentType.json)
-
-  return new Response(body, {
-    status: error.response.status,
-    statusText: error.response.statusText,
-    headers,
-  })
-}
-
-const afterResponseErrorCode = (otherOptions: IOtherOptions): AfterResponseHook => {
-  return async ({ request, response }) => {
-    if (!/^[23]\d{2}$/.test(String(response.status))) {
-      let errorData: ResponseError | null = null
-      try {
-        const data: unknown = await response.clone().json()
-        errorData = data as ResponseError
-      } catch {}
-      const shouldNotifyError =
-        response.status !== 401 &&
-        errorData &&
-        !otherOptions.silent &&
-        !shouldSuppressAppDeletionErrorToast(request.url, response.status)
-
-      const errorMessage = errorData?.message || errorData?.error
-      if (shouldNotifyError && errorMessage) notifyRequestError(request, errorMessage)
-
-      if (response.status === 403 && errorData?.code === 'already_setup')
-        globalThis.location.href = `${globalThis.location.origin}/signin`
-    } else {
-      clearRequestErrorToasts(request)
-    }
+/**
+ * Error feedback belongs to the query cache and the request's owners; the transport only marks
+ * failures a request guard presented, or that settle after the guarded surface is gone.
+ */
+const afterResponseErrorCode = (requestGuard: RequestGuard | undefined): AfterResponseHook => {
+  return async ({ response }) => {
+    if (!isHttpErrorStatus(response.status)) return
+    const error = await httpErrorFromResponse(response)
+    if (
+      requestGuard?.handleError(response.status, error.data, error) ||
+      requestGuard?.isActive() === false
+    )
+      markErrorHandled(error)
+    throw error
   }
 }
 
@@ -112,19 +81,11 @@ const baseHooks: Hooks = {
 
 const baseClient = ky.create({
   hooks: baseHooks,
+  throwHttpErrors: isHttpErrorStatus,
   timeout: TIME_OUT,
 })
 
-export const getBaseOptions = (): RequestInit => ({
-  method: 'GET',
-  mode: 'cors',
-  credentials: 'include', // always send cookies、HTTP Basic authentication.
-  headers: new Headers({
-    'Content-Type': ContentType.json,
-  }),
-  redirect: 'follow',
-})
-
+/** @deprecated Use generated contract clients for new APIs. Special transports require a scoped lint exception. */
 async function base<T>(
   url: string,
   options: FetchOptionType = {},
@@ -157,7 +118,11 @@ async function base<T>(
     getAbortController,
     fetchCompat = false,
     request,
+    onUploadProgress,
+    timeout,
   } = otherOptions
+  const requestGuard = captureRequestGuard(url, isPublicAPI, request?.method || init.method)
+  requestGuard?.beforeRequest()
 
   const headers = new Headers(headersFromProps || {})
 
@@ -189,36 +154,36 @@ async function base<T>(
         ...(baseHooks.beforeRequest || []),
         isPublicAPI && beforeRequestPublicWithCode,
       ].filter((h): h is BeforeRequestHook => Boolean(h)),
-      afterResponse: [...(baseHooks.afterResponse || []), afterResponseErrorCode(otherOptions)],
+      afterResponse: [...(baseHooks.afterResponse || []), afterResponseErrorCode(requestGuard)],
     },
   })
 
-  let res: Response
-  try {
-    res = await client(request || fetchPathname, {
-      ...init,
-      headers,
-      credentials: isMarketplaceAPI ? 'omit' : options.credentials || 'include',
-      retry: {
-        methods: [],
-      },
-      ...(bodyStringify && !fetchCompat ? { json: body } : { body: body as BodyInit }),
-      searchParams: !fetchCompat ? params : undefined,
-      fetch(resource: RequestInfo | URL, options?: RequestInit) {
-        if (resource instanceof Request && options) {
-          const mergedHeaders = new Headers(options.headers || {})
-          resource.headers.forEach((value, key) => {
-            mergedHeaders.append(key, value)
-          })
-          options.headers = mergedHeaders
-        }
-        return globalThis.fetch(resource, options)
-      },
-    })
-  } catch (error) {
-    if (error instanceof HTTPError) throw createResponseFromHTTPError(error)
-    throw error
-  }
+  const res = await client(request ? request.clone() : fetchPathname, {
+    ...init,
+    headers,
+    credentials: isMarketplaceAPI ? 'omit' : options.credentials || 'include',
+    retry: {
+      methods: [],
+    },
+    // Event streams and uploads with progress (as the legacy XHR) have no client-side timeout.
+    ...(timeout === false || onUploadProgress ? { timeout: false as const } : {}),
+    ...(bodyStringify && !fetchCompat ? { json: body } : { body: body as BodyInit }),
+    searchParams: !fetchCompat ? params : undefined,
+    async fetch(resource: RequestInfo | URL, options?: RequestInit) {
+      if (resource instanceof Request && options) {
+        const mergedHeaders = new Headers(options.headers || {})
+        resource.headers.forEach((value, key) => {
+          mergedHeaders.append(key, value)
+        })
+        options.headers = mergedHeaders
+      }
+      if (onUploadProgress) {
+        const { createXhrFetch } = await import('./xhr-fetch')
+        return createXhrFetch(onUploadProgress)(resource, options)
+      }
+      return globalThis.fetch(resource, options)
+    },
+  })
 
   if (needAllResponseContent || fetchCompat) return res as T
   const contentType = res.headers.get('content-type')
@@ -237,6 +202,7 @@ async function base<T>(
  * Includes credentials, Authorization (if available), and CSRF header
  * so the request is authenticated, matching the headers sent by the
  * standard `base()` fetch wrapper.
+ * @deprecated New keepalive transports require a scoped lint exception.
  */
 export function postWithKeepalive(url: string, body: Record<string, unknown>): void {
   const headers = new Headers({

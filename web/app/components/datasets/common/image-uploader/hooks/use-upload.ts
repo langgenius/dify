@@ -1,17 +1,20 @@
 import type { FileEntity, FileUploadConfig } from '../types'
+import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
-import { fileUpload, getFileUploadErrorMessage } from '@/app/components/base/file-uploader/utils'
+import { fileUpload } from '@/app/components/base/file-uploader/utils'
 import { toast } from '@/app/notifications'
-import { useFileUploadConfig } from '@/service/use-common'
+import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { ACCEPT_TYPES } from '../constants'
 import { useFileStore } from '../store'
 import { getFileType, getFileUploadConfig, traverseFileEntry } from '../utils'
 
 export const useUpload = () => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'dataset', 'datasetHitTesting'])
+  const describeRequestError = useRequestErrorDescriber()
   const fileStore = useFileStore()
 
   const [dragging, setDragging] = useState(false)
@@ -19,7 +22,7 @@ export const useUpload = () => {
   const dragRef = useRef<HTMLDivElement>(null)
   const dropRef = useRef<HTMLDivElement>(null)
 
-  const { data: fileUploadConfigResponse } = useFileUploadConfig()
+  const { data: fileUploadConfigResponse } = useQuery(consoleQuery.files.upload.get.queryOptions())
 
   const fileUploadConfig: FileUploadConfig = useMemo(() => {
     return getFileUploadConfig(fileUploadConfigResponse)
@@ -150,11 +153,10 @@ export const useUpload = () => {
           onSuccessCallback: (res) => {
             handleUpdateFile({ ...uploadingFile, uploadedId: res.id, progress: 100 })
           },
-          onErrorCallback: (error?: any) => {
-            const errorMessage = getFileUploadErrorMessage(
+          onErrorCallback: (error) => {
+            const errorMessage = describeRequestError(
               error,
               t(($) => $['fileUploader.uploadFromComputerUploadError'], { ns: 'common' }),
-              t,
             )
             toast.error(errorMessage)
             handleUpdateFile({ ...uploadingFile, progress: -1 })
@@ -162,7 +164,7 @@ export const useUpload = () => {
         })
       }
     },
-    [fileStore, t, handleUpdateFile],
+    [fileStore, t, handleUpdateFile, describeRequestError],
   )
 
   const handleLocalFileUpload = useCallback(
@@ -199,11 +201,10 @@ export const useUpload = () => {
                 progress: 100,
               })
             },
-            onErrorCallback: (error?: any) => {
-              const errorMessage = getFileUploadErrorMessage(
+            onErrorCallback: (error) => {
+              const errorMessage = describeRequestError(
                 error,
                 t(($) => $['fileUploader.uploadFromComputerUploadError'], { ns: 'common' }),
-                t,
               )
               toast.error(errorMessage)
               handleUpdateFile({ ...uploadingFile, progress: -1 })
@@ -221,7 +222,7 @@ export const useUpload = () => {
       )
       reader.readAsDataURL(file)
     },
-    [t, handleAddFile, handleUpdateFile],
+    [t, handleAddFile, handleUpdateFile, describeRequestError],
   )
 
   const handleFileUpload = useCallback(
@@ -261,7 +262,7 @@ export const useUpload = () => {
       if (!e.dataTransfer) return
       const nested = await Promise.all(
         Array.from(e.dataTransfer.items).map((it) => {
-          const entry = (it as any).webkitGetAsEntry?.()
+          const entry = it.webkitGetAsEntry?.()
           if (entry) return traverseFileEntry(entry)
           const f = it.getAsFile?.()
           return f ? Promise.resolve([f]) : Promise.resolve([])

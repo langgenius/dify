@@ -1,11 +1,13 @@
 import type { FC } from 'react'
 import type { IndexingType } from '../../../create/step-two'
 import type { RETRIEVE_METHOD } from '@/types/app'
+import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
-import { useProcessRule } from '@/service/knowledge/use-dataset'
+import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { useDocumentContext } from '../context'
 import { ProgressBar, RuleDetail, SegmentProgress, StatusHeader } from './components'
 import { useEmbeddingStatus, usePauseIndexing, useResumeIndexing } from './hooks'
@@ -25,7 +27,7 @@ const EmbeddingDetail: FC<EmbeddingDetailProps> = ({
   indexingType,
   retrievalMethod,
 }) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common'])
   const contextDatasetId = useDocumentContext((s) => s.datasetId)
   const contextDocumentId = useDocumentContext((s) => s.documentId)
   const datasetId = dstId ?? contextDatasetId
@@ -38,20 +40,31 @@ const EmbeddingDetail: FC<EmbeddingDetailProps> = ({
     isError,
     percent,
     resetStatus,
-    refetch,
+    invalidate,
   } = useEmbeddingStatus({
     datasetId,
     documentId,
     onComplete: detailUpdate,
   })
-  const { data: ruleDetail } = useProcessRule(documentId)
+  const { data: ruleDetail } = useQuery(
+    consoleQuery.datasets.processRule.get.queryOptions({
+      input: { query: { document_id: documentId } },
+      enabled: !!documentId,
+    }),
+  )
   const handleSuccess = useCallback(() => {
     toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
   }, [t])
-  const handleError = useCallback(() => {
-    toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
-  }, [t])
+  const handleError = useCallback(
+    (error: unknown) => {
+      toast.error(
+        getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+      )
+    },
+    [t],
+  )
   const pauseMutation = usePauseIndexing({
+    meta: { errorToast: false },
     datasetId,
     documentId,
     onSuccess: () => {
@@ -61,11 +74,12 @@ const EmbeddingDetail: FC<EmbeddingDetailProps> = ({
     onError: handleError,
   })
   const resumeMutation = useResumeIndexing({
+    meta: { errorToast: false },
     datasetId,
     documentId,
     onSuccess: () => {
       handleSuccess()
-      refetch()
+      invalidate()
       detailUpdate()
     },
     onError: handleError,
@@ -97,8 +111,8 @@ const EmbeddingDetail: FC<EmbeddingDetailProps> = ({
           isError={isError}
         />
         <SegmentProgress
-          completedSegments={indexingStatus?.completed_segments}
-          totalSegments={indexingStatus?.total_segments}
+          completedSegments={indexingStatus?.completed_segments ?? undefined}
+          totalSegments={indexingStatus?.total_segments ?? undefined}
           percent={percent}
         />
         <RuleDetail

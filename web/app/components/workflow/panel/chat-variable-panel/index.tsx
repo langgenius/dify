@@ -2,10 +2,12 @@ import type { ConversationVariable } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { useAtomValue } from 'jotai'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { webSocketClient } from '@/app/components/workflow/collaboration/core/websocket-manager'
+import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import RemoveEffectVarConfirm from '@/app/components/workflow/nodes/_base/components/remove-effect-var-confirm'
 import {
   findUsedVarNodes,
@@ -15,17 +17,18 @@ import VariableItem from '@/app/components/workflow/panel/chat-variable-panel/co
 import VariableModalTrigger from '@/app/components/workflow/panel/chat-variable-panel/components/variable-modal-trigger'
 import { useStore } from '@/app/components/workflow/store'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { reportRequestError } from '@/app/query-error-toast'
 import { updateConversationVariables } from '@/service/workflow'
 import { useCollaborativeWorkflow } from '../../hooks/use-collaborative-workflow'
 import useInspectVarsCrud from '../../hooks/use-inspect-vars-crud'
 
 const ChatVariablePanel = () => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'workflow'])
   const setShowChatVariablePanel = useStore((s) => s.setShowChatVariablePanel)
   const varList = useStore((s) => s.conversationVariables) as ConversationVariable[]
   const updateChatVarList = useStore((s) => s.setConversationVariables)
   const setControlPromptEditorRerenderKey = useStore((s) => s.setControlPromptEditorRerenderKey)
-  const appId = useStore((s) => s.appId) as string
+  const { appId } = useAtomValue(workflowAppIdentityAtom)
   const { invalidateConversationVarValues } = useInspectVarsCrud()
 
   const [showTip, setShowTip] = useState(true)
@@ -74,10 +77,7 @@ const ChatVariablePanel = () => {
 
       // Use new dedicated conversation variables API instead of workflow draft sync
       try {
-        await updateConversationVariables({
-          appId,
-          conversationVariables: newVarList,
-        })
+        await updateConversationVariables({ appId, conversationVariables: newVarList })
 
         // Emit update event to other connected clients
         const socket = webSocketClient.getSocket(appId)
@@ -90,6 +90,7 @@ const ChatVariablePanel = () => {
         invalidateConversationVarValues()
       } catch (error) {
         console.error('Failed to update conversation variables:', error)
+        reportRequestError(error)
         // Revert local state on error
         updateChatVarList(varList)
       }
@@ -121,10 +122,7 @@ const ChatVariablePanel = () => {
 
         // Use new dedicated conversation variables API
         try {
-          await updateConversationVariables({
-            appId,
-            conversationVariables: newList,
-          })
+          await updateConversationVariables({ appId, conversationVariables: newList })
 
           const socket = webSocketClient.getSocket(appId)
           if (socket) {
@@ -136,6 +134,7 @@ const ChatVariablePanel = () => {
           invalidateConversationVarValues()
         } catch (error) {
           console.error('Failed to update conversation variables:', error)
+          reportRequestError(error)
           // Revert local state on error
           updateChatVarList(varList)
         }
@@ -166,10 +165,7 @@ const ChatVariablePanel = () => {
 
       // Use new dedicated conversation variables API
       try {
-        await updateConversationVariables({
-          appId,
-          conversationVariables: newList,
-        })
+        await updateConversationVariables({ appId, conversationVariables: newList })
 
         const socket = webSocketClient.getSocket(appId)
         if (socket) {
@@ -181,6 +177,7 @@ const ChatVariablePanel = () => {
         invalidateConversationVarValues()
       } catch (error) {
         console.error('Failed to update conversation variables:', error)
+        reportRequestError(error)
         // Revert local state on error
         updateChatVarList(varList)
       }
@@ -204,7 +201,7 @@ const ChatVariablePanel = () => {
       render={
         <div
           className={cn(
-            'relative flex h-full w-105 flex-col rounded-l-2xl border border-components-panel-border bg-components-panel-bg-alt',
+            'relative flex h-full w-105 flex-col rounded-s-2xl border border-components-panel-border bg-components-panel-bg-alt',
           )}
         />
       }
@@ -274,7 +271,7 @@ const ChatVariablePanel = () => {
               </div>
             </div>
           </div>
-          <div className="absolute -top-1 right-9.5 z-10 h-3 w-3 rotate-45 bg-background-section-burn" />
+          <div className="absolute inset-e-9.5 -top-1 z-10 h-3 w-3 rotate-45 bg-background-section-burn" />
         </div>
       </CollapsiblePanel>
       <div className="shrink-0 px-4 pt-2 pb-3">

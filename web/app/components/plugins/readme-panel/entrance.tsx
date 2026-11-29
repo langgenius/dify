@@ -1,5 +1,4 @@
-import type { PluginDetail } from '../types'
-import type { ReadmePanelPresentation } from './store'
+import type { ReadmePanelPresentation, ReadmePanelState } from './store'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -11,13 +10,15 @@ export const ReadmeEntrance = ({
   presentation = 'drawer',
   className,
   showShortTip = false,
+  showDivider = !showShortTip,
 }: {
-  pluginDetail: PluginDetail
+  pluginDetail: ReadmePanelState['detail']
   presentation?: ReadmePanelPresentation
   className?: string
   showShortTip?: boolean
+  showDivider?: boolean
 }) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['plugin'])
   const triggerId = useId()
   const openReadmePanel = useReadmePanelStore((s) => s.openReadmePanel)
 
@@ -33,7 +34,7 @@ export const ReadmeEntrance = ({
   if (
     !pluginDetail ||
     !pluginDetail?.plugin_unique_identifier ||
-    BUILTIN_TOOLS_ARRAY.includes(pluginDetail.id)
+    ('id' in pluginDetail && BUILTIN_TOOLS_ARRAY.includes(pluginDetail.id))
   )
     return null
 
@@ -45,7 +46,7 @@ export const ReadmeEntrance = ({
         className,
       )}
     >
-      {!showShortTip && (
+      {showDivider && (
         <div className="relative h-1 w-8 shrink-0">
           <div className="h-px w-full bg-divider-regular"></div>
         </div>

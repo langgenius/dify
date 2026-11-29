@@ -4,9 +4,11 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { RiStickyNoteAddLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
 
-export enum AppCategories {
-  RECOMMENDED = 'Recommended',
-}
+export const AppCategories = {
+  RECOMMENDED: 'Recommended',
+} as const
+
+export type AppCategories = (typeof AppCategories)[keyof typeof AppCategories]
 
 type SidebarProps = {
   current: AppCategories | string
@@ -16,7 +18,7 @@ type SidebarProps = {
 }
 
 export default function Sidebar({ current, categories, onClick, onCreateFromBlank }: SidebarProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['app'])
   return (
     <div className="flex size-full flex-col">
       <ul className="pt-0.5">
@@ -39,17 +41,21 @@ export default function Sidebar({ current, categories, onClick, onCreateFromBlan
           />
         ))}
       </ul>
-      <Separator className="my-2 h-[0.5px]" variant="gradient" />
-      <button
-        type="button"
-        className="flex w-full cursor-pointer items-center gap-1 border-none bg-transparent px-3 py-1 text-left text-text-tertiary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
-        onClick={onCreateFromBlank}
-      >
-        <RiStickyNoteAddLine className="size-3.5" aria-hidden="true" />
-        <span className="system-xs-regular">
-          {t(($) => $['newApp.startFromBlank'], { ns: 'app' })}
-        </span>
-      </button>
+      {onCreateFromBlank && (
+        <>
+          <Separator className="my-2 h-[0.5px]" variant="gradient" />
+          <button
+            type="button"
+            className="flex w-full cursor-pointer items-center gap-1 border-none bg-transparent px-3 py-1 text-start text-text-tertiary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            onClick={onCreateFromBlank}
+          >
+            <RiStickyNoteAddLine className="size-3.5" aria-hidden="true" />
+            <span className="system-xs-regular">
+              {t(($) => $['newApp.startFromBlank'], { ns: 'app' })}
+            </span>
+          </button>
+        </>
+      )}
     </div>
   )
 }
@@ -64,8 +70,9 @@ function CategoryItem({ category, active, onClick }: CategoryItemProps) {
     <li>
       <button
         type="button"
+        aria-pressed={active}
         className={cn(
-          'group flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg border-none bg-transparent p-1 pl-3 text-left hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden [&.active]:bg-state-base-active',
+          'group flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg border-none bg-transparent p-1 ps-3 text-start hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden [&.active]:bg-state-base-active',
           active && 'active',
         )}
         onClick={() => {
@@ -89,7 +96,7 @@ type AppCategoryLabelProps = {
   className?: string
 }
 export function AppCategoryLabel({ category, className }: AppCategoryLabelProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['app'])
   return (
     <span className={className}>
       {category === AppCategories.RECOMMENDED

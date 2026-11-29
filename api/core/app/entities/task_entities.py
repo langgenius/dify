@@ -2,6 +2,7 @@ from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import Any, Literal
 
+from dify_agent.protocol.tool_call_limits import AgentToolActivity
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from core.app.entities.agent_strategy import AgentStrategyInfo
@@ -191,6 +192,7 @@ class AgentThoughtStreamResponse(StreamResponse):
     tool_labels: Mapping[str, object] = Field(default_factory=dict)
     tool_input: str | None = None
     message_files: list[str] | None = None
+    tool_activity: AgentToolActivity | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AgentMessageStreamResponse(StreamResponse):
@@ -285,6 +287,7 @@ class HumanInputRequiredResponse(StreamResponse):
         Data entity
         """
 
+        form_version: Literal["1", "2"] = "1"
         form_id: str
         node_id: str
         node_title: str
@@ -309,6 +312,7 @@ class HumanInputRequiredPauseReasonPayload(BaseModel):
     """
 
     TYPE: Literal[DifyHITLEventType.HUMAN_INPUT_REQUIRED] = DifyHITLEventType.HUMAN_INPUT_REQUIRED
+    form_version: Literal["1", "2"] = "1"
     form_id: str
     node_id: str
     node_title: str
@@ -324,6 +328,7 @@ class HumanInputRequiredPauseReasonPayload(BaseModel):
     @classmethod
     def from_response_data(cls, data: HumanInputRequiredResponse.Data) -> "HumanInputRequiredPauseReasonPayload":
         return cls(
+            form_version=data.form_version,
             form_id=data.form_id,
             node_id=data.node_id,
             node_title=data.node_title,
@@ -344,6 +349,7 @@ class HumanInputFormFilledResponse(StreamResponse):
         Data entity
         """
 
+        form_id: str
         node_id: str
         node_title: str
         rendered_content: str
@@ -363,6 +369,7 @@ class HumanInputFormTimeoutResponse(StreamResponse):
         Data entity
         """
 
+        form_id: str
         node_id: str
         node_title: str
         expiration_time: int
