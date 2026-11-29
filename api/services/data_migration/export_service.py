@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, Protocol
 
 import sqlalchemy as sa
 import yaml
 from sqlalchemy.orm import Session
 
-from core.tools.tool_manager import ToolManager
+from core.tools.tool_manager import ApiToolProviderDetail, ToolManager
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from models import Account, Tenant
 from models.account import TenantAccountJoin
@@ -17,6 +17,7 @@ from services.app_dsl_service import AppDslService
 from services.data_migration.dependency_discovery_service import DependencyDiscoveryService, DiscoveredDependency
 from services.data_migration.entities import (
     DependencyKind,
+    ExportedApiTool,
     ExportResult,
     ExportSelection,
     ImportOptions,
@@ -30,6 +31,17 @@ from services.tools.mcp_tools_manage_service import MCPToolManageService
 from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 
 SUPPORTED_APP_MODES = {"workflow", "advanced-chat"}
+
+
+class ApiToolProviderReader(Protocol):
+    """Read one custom API tool provider of a tenant, shaped like
+    ``ToolManager.user_get_api_provider``: it reads through ``session`` without
+    committing, masks credentials when ``mask`` is true, and raises ``ValueError``
+    when the tenant has no provider named ``provider``."""
+
+    def __call__(
+        self, provider: str, tenant_id: str, mask: bool = True, *, session: Session
+    ) -> ApiToolProviderDetail: ...
 
 
 class ExportConfigParser:
@@ -116,9 +128,15 @@ class MigrationExportService:
         *,
         package_service: MigrationPackageService | None = None,
         dependency_discovery_service: DependencyDiscoveryService | None = None,
+        api_tool_provider_reader: ApiToolProviderReader | None = None,
     ) -> None:
+        """``api_tool_provider_reader`` reads the API tool providers to export;
+        ``None`` uses ``ToolManager.user_get_api_provider``."""
         self.package_service = package_service or MigrationPackageService()
         self.dependency_discovery_service = dependency_discovery_service or DependencyDiscoveryService()
+        self.api_tool_provider_reader: ApiToolProviderReader = (
+            api_tool_provider_reader or ToolManager.user_get_api_provider
+        )
 
     def export(self, selection: ExportSelection, *, session: Session) -> ExportResult:
         tenant = self._get_tenant(selection, session=session)
@@ -252,19 +270,26 @@ class MigrationExportService:
     ) -> None:
         for provider_id in self._dedupe(provider_ids):
             try:
-                provider_detail = ToolManager.user_get_api_provider(
+                provider_detail = self.api_tool_provider_reader(
                     provider=provider_id,
                     tenant_id=tenant_id,
                     mask=not include_secrets,
                     session=session,
                 )
-                omitted_keys = {"tools"} if include_secrets else {"tools", "credentials"}
-                tool_data: dict[str, Any] = {
-                    key: value for key, value in provider_detail.items() if key not in omitted_keys
-                }
-                tool_data["provider_name"] = provider_id
-                tool_data["source_tenant_id"] = tenant_id
-                exported_tools.append(tool_data)
+                exported_tool = ExportedApiTool(
+                    schema_type=provider_detail["schema_type"],
+                    schema=provider_detail["schema"],
+                    icon=provider_detail["icon"],
+                    description=provider_detail["description"],
+                    privacy_policy=provider_detail["privacy_policy"],
+                    custom_disclaimer=provider_detail["custom_disclaimer"],
+                    labels=provider_detail["labels"],
+                    provider_name=provider_id,
+                    source_tenant_id=tenant_id,
+                )
+                if include_secrets:
+                    exported_tool["credentials"] = dict(provider_detail["credentials"])
+                exported_tools.append(dict(exported_tool))
                 report_items.append(ResourceReportItem(ResourceType.API_TOOL, provider_id, provider_id, "exported"))
             except Exception as exc:
                 report_items.append(
