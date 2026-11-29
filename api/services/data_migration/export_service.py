@@ -252,15 +252,16 @@ class MigrationExportService:
     ) -> None:
         for provider_id in self._dedupe(provider_ids):
             try:
-                tool_data = ToolManager.user_get_api_provider(
+                provider_detail = ToolManager.user_get_api_provider(
                     provider=provider_id,
                     tenant_id=tenant_id,
                     mask=not include_secrets,
                     session=session,
                 )
-                if not include_secrets:
-                    tool_data.pop("credentials", None)
-                tool_data.pop("tools", None)
+                omitted_keys = {"tools"} if include_secrets else {"tools", "credentials"}
+                tool_data: dict[str, Any] = {
+                    key: value for key, value in provider_detail.items() if key not in omitted_keys
+                }
                 tool_data["provider_name"] = provider_id
                 tool_data["source_tenant_id"] = tenant_id
                 exported_tools.append(tool_data)

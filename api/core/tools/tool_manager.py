@@ -71,6 +71,25 @@ class ApiProviderControllerItem(TypedDict):
     controller: ApiToolProviderController
 
 
+class ApiToolProviderDetail(TypedDict):
+    """A custom API tool provider as ``ToolManager.user_get_api_provider`` returns it.
+
+    ``credentials`` are decrypted, and masked unless the caller asked otherwise.
+    ``privacy_policy`` is ``None`` when the provider has none. ``tools`` holds the
+    JSON dumps of the provider's tool bundles.
+    """
+
+    schema_type: str
+    schema: str
+    tools: list[dict[str, Any]]
+    icon: EmojiIconDict
+    description: str
+    credentials: Mapping[str, Any]
+    privacy_policy: str | None
+    custom_disclaimer: str
+    labels: list[str]
+
+
 _credentials_adapter: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
 
 
@@ -862,7 +881,9 @@ class ToolManager:
         return controller
 
     @classmethod
-    def user_get_api_provider(cls, provider: str, tenant_id: str, mask: bool = True, *, session: Session):
+    def user_get_api_provider(
+        cls, provider: str, tenant_id: str, mask: bool = True, *, session: Session
+    ) -> ApiToolProviderDetail:
         """
         get api provider
 
@@ -913,6 +934,7 @@ class ToolManager:
         else:
             masked_credentials = encrypter.decrypt(credentials)
 
+        icon: EmojiIconDict
         try:
             icon = emoji_icon_adapter.validate_json(provider_obj.icon)
         except Exception:
@@ -923,17 +945,17 @@ class ToolManager:
         schema_type = provider_obj.schema_type
         schema_type_value = schema_type.value if isinstance(schema_type, ApiProviderSchemaType) else schema_type
 
-        return {
-            "schema_type": schema_type_value,
-            "schema": provider_obj.schema,
-            "tools": [tool.model_dump(mode="json") for tool in provider_obj.tools],
-            "icon": icon,
-            "description": provider_obj.description,
-            "credentials": masked_credentials,
-            "privacy_policy": provider_obj.privacy_policy,
-            "custom_disclaimer": provider_obj.custom_disclaimer,
-            "labels": labels,
-        }
+        return ApiToolProviderDetail(
+            schema_type=schema_type_value,
+            schema=provider_obj.schema,
+            tools=[tool.model_dump(mode="json") for tool in provider_obj.tools],
+            icon=icon,
+            description=provider_obj.description,
+            credentials=masked_credentials,
+            privacy_policy=provider_obj.privacy_policy,
+            custom_disclaimer=provider_obj.custom_disclaimer,
+            labels=labels,
+        )
 
     @classmethod
     def generate_builtin_tool_icon_url(cls, provider_id: str) -> str:

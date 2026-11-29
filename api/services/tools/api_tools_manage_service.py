@@ -19,7 +19,7 @@ from core.tools.entities.tool_entities import (
 )
 from core.tools.errors import ApiToolProviderNotFoundError
 from core.tools.tool_label_manager import ToolLabelManager
-from core.tools.tool_manager import ToolManager
+from core.tools.tool_manager import ApiToolProviderDetail, ToolManager
 from core.tools.utils.encryption import create_tool_provider_encrypter
 from core.tools.utils.parser import ApiBasedToolSchemaParser
 from extensions.ext_database import db
@@ -414,7 +414,9 @@ class ApiToolManageService:
         return {"result": "success"}
 
     @staticmethod
-    def get_api_tool_provider(user_id: str, tenant_id: str, provider: str, *, session: Session) -> dict[str, Any]:
+    def get_api_tool_provider(
+        user_id: str, tenant_id: str, provider: str, *, session: Session
+    ) -> ApiToolProviderDetail:
         """
         Get API tool provider details.
 

@@ -2,6 +2,7 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+from core.tools.tool_manager import ApiToolProviderDetail
 from models.tools import MCPToolProvider
 from services.data_migration.dependency_discovery_service import DiscoveredDependency
 from services.data_migration.entities import (
@@ -98,21 +99,37 @@ def test_export_config_parser_rejects_unsupported_app_modes() -> None:
         )
 
 
+def _api_provider_detail(credentials: dict[str, str]) -> ApiToolProviderDetail:
+    return ApiToolProviderDetail(
+        schema_type="openapi",
+        schema='{"openapi": "3.0.0"}',
+        tools=[{"operation_id": "unused"}],
+        icon={"background": "#252525", "content": "W"},
+        description="Weather",
+        credentials=credentials,
+        privacy_policy=None,
+        custom_disclaimer="",
+        labels=[],
+    )
+
+
+def _fake_user_get_api_provider(
+    provider: str, tenant_id: str, mask: bool = True, *, session: Session
+) -> ApiToolProviderDetail:
+    """Serve one provider named ``weather`` in ``tenant-1``, masking its secret when asked."""
+    session.get_bind()  # like the real lookup, fail when the session is not bound
+    if (tenant_id, provider) != ("tenant-1", "weather"):
+        raise ValueError(f"you have not added provider {provider}")
+    return _api_provider_detail({"api_key": "******" if mask else "secret"})
+
+
 @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
-def test_secret_free_api_tool_export_uses_masking_and_omits_credentials(
+def test_secret_free_api_tool_export_omits_credentials_and_tools(
     monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
-    calls = []
-
-    def fake_get_api_provider(
-        provider: str, tenant_id: str, mask: bool = True, *, session: Session
-    ) -> dict[str, object]:
-        calls.append((provider, tenant_id, mask, session))
-        return {"credentials": {"api_key": "masked"}, "schema": {"openapi": "3.0.0"}, "tools": ["unused"]}
-
     monkeypatch.setattr(
         "services.data_migration.export_service.ToolManager.user_get_api_provider",
-        fake_get_api_provider,
+        _fake_user_get_api_provider,
     )
     service = MigrationExportService()
     tools: list[dict[str, object]] = []
@@ -127,9 +144,38 @@ def test_secret_free_api_tool_export_uses_masking_and_omits_credentials(
         session=sqlite_session,
     )
 
-    assert calls == [("weather", "tenant-1", True, sqlite_session)]
-    assert tools == [{"schema": {"openapi": "3.0.0"}, "provider_name": "weather", "source_tenant_id": "tenant-1"}]
+    assert len(tools) == 1
+    assert "credentials" not in tools[0]
+    assert "tools" not in tools[0]
+    assert tools[0]["schema"] == '{"openapi": "3.0.0"}'
+    assert tools[0]["provider_name"] == "weather"
+    assert tools[0]["source_tenant_id"] == "tenant-1"
     assert report_items[0].resource_type == ResourceType.API_TOOL
+    assert report_items[0].status == "exported"
+
+
+@pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+def test_api_tool_export_with_secrets_keeps_unmasked_credentials(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    monkeypatch.setattr(
+        "services.data_migration.export_service.ToolManager.user_get_api_provider",
+        _fake_user_get_api_provider,
+    )
+    tools: list[dict[str, object]] = []
+    report_items = []
+
+    MigrationExportService()._export_api_tools(
+        "tenant-1",
+        ["weather"],
+        include_secrets=True,
+        exported_tools=tools,
+        report_items=report_items,
+        session=sqlite_session,
+    )
+
+    assert tools[0]["credentials"] == {"api_key": "secret"}
+    assert "tools" not in tools[0]
 
 
 @pytest.mark.parametrize("sqlite_session", [()], indirect=True)

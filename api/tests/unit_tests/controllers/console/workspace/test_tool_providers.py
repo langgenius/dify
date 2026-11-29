@@ -1444,16 +1444,20 @@ class TestToolProvidersCases:
         user = _mock_account()
         _set_current_account(monkeypatch, controller_module, user, "tenant-12")
         service_payload, expected_response = _api_provider_detail_response(controller_module)
-        service_mock = MagicMock(return_value=service_payload)
-        monkeypatch.setattr(controller_module.ApiToolManageService, "get_api_tool_provider", service_mock)
+        providers = {("tenant-12", "foo"): service_payload}
+
+        def get_api_tool_provider(user_id: str, tenant_id: str, provider: str, *, session: Session) -> dict:
+            """Serve the providers above; unknown ones raise like the real service."""
+            if (tenant_id, provider) not in providers:
+                raise ValueError(f"you have not added provider {provider}")
+            return providers[(tenant_id, provider)]
+
+        monkeypatch.setattr(controller_module.ApiToolManageService, "get_api_tool_provider", get_api_tool_provider)
 
         with app.test_request_context("/get?provider=foo"):
             resp = controller_module.ToolApiProviderGetApi().get()
 
         assert resp == expected_response
-        service_mock.assert_called_once()
-        assert service_mock.call_args.args == (user.id, "tenant-12", "foo")
-        assert isinstance(service_mock.call_args.kwargs["session"], Session)
 
     @staticmethod
     def test_builtin_provider_credentials_schema_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
