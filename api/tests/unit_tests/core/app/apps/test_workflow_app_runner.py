@@ -1332,7 +1332,9 @@ def test_run_adds_inputs_with_snippet_compatible_start_aliases(
         id="workflow",
         type=ModelWorkflowType.WORKFLOW,
         version="v1",
-        graph=json.dumps({"nodes": [], "edges": []}),
+        graph=json.dumps(
+            {"nodes": [{"id": "root-node", "data": {"type": "start", "title": "Start", "variables": []}}], "edges": []}
+        ),
         kind=WorkflowKind.SNIPPET,
     )
     workflow.environment_variables = []
@@ -1370,7 +1372,7 @@ def test_run_adds_inputs_with_snippet_compatible_start_aliases(
             return_value=("legacy-start",),
         ) as aliases,
         patch("services.workflow.execution.adapters.workflow.app_runner.add_node_inputs_to_pool") as add_inputs,
-        patch.object(runner._graphs, "build", return_value=MagicMock()) as init_graph,
+        patch.object(runner._graphs, "build", wraps=runner._graphs.build) as init_graph,
     ):
         runner.prepare()
 
