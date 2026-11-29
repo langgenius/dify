@@ -1,9 +1,10 @@
 import logging
 import mimetypes
 from collections.abc import Callable, Generator, Mapping
+from enum import StrEnum
 from os import listdir, path
 from threading import Lock
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from typing_extensions import TypedDict
 from yarl import URL
@@ -67,6 +68,12 @@ logger = logging.getLogger(__name__)
 class ApiProviderControllerItem(TypedDict):
     provider: ApiToolProviderRecord
     controller: ApiToolProviderController
+
+
+class ToolParameterContext(StrEnum):
+    AGENT = "agent"
+    WORKFLOW = "workflow"
+    TOOL = "tool"
 
 
 class WorkflowToolRuntimeSpec(Protocol):
@@ -372,7 +379,7 @@ class ToolManager:
             parameters,
             variable_pool,
             agent_tool.tool_parameters,
-            typ="agent",
+            typ=ToolParameterContext.AGENT,
             allow_file_parameters=allow_file_parameters,
             use_default_for_missing_form_parameters=use_default_for_missing_form_parameters,
         )
@@ -428,7 +435,7 @@ class ToolManager:
 
         parameters = tool_runtime.get_merged_runtime_parameters()
         runtime_parameters = cls._convert_tool_parameters_type(
-            parameters, variable_pool, workflow_tool.tool_configurations, typ="workflow"
+            parameters, variable_pool, workflow_tool.tool_configurations, typ=ToolParameterContext.WORKFLOW
         )
         # decrypt runtime parameters
         encryption_manager = ToolParameterConfigurationManager(
@@ -936,7 +943,7 @@ class ToolManager:
         parameters: list[ToolParameter],
         variable_pool: "VariablePool | None",
         tool_configurations: Mapping[str, Any],
-        typ: Literal["agent", "workflow", "tool"] = "workflow",
+        typ: ToolParameterContext = ToolParameterContext.WORKFLOW,
         allow_file_parameters: bool = False,
         use_default_for_missing_form_parameters: bool = False,
     ) -> dict[str, Any]:
@@ -956,7 +963,7 @@ class ToolManager:
                     ToolParameter.ToolParameterType.FILES,
                 }
                 and parameter.required
-                and typ == "agent"
+                and typ == ToolParameterContext.AGENT
                 and not allow_file_parameters
             ):
                 raise ValueError(f"file type parameter {parameter.name} not supported in agent")

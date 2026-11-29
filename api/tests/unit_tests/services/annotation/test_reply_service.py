@@ -1,7 +1,8 @@
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Literal, Protocol
+from enum import StrEnum
+from typing import Protocol
 
 import pytest
 from sqlalchemy import Table, create_engine, event, select
@@ -11,6 +12,7 @@ from sqlalchemy.pool import QueuePool
 
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.models.document import Document
+from extensions.application_services.annotation import build_annotation_replies
 from models.annotation_reply import AnnotationMatch, AnnotationReply, AnnotationSearch
 from models.base import TypeBase
 from models.dataset import Dataset, DatasetCollectionBinding
@@ -78,7 +80,11 @@ class InMemoryAnnotationRetrieval:
         return self.match
 
 
-type OwnershipChange = Literal["disable", "foreign_annotation", "foreign_message", "binding"]
+class OwnershipChange(StrEnum):
+    DISABLE = "disable"
+    FOREIGN_ANNOTATION = "foreign_annotation"
+    FOREIGN_MESSAGE = "foreign_message"
+    BINDING = "binding"
 
 
 @pytest.fixture
@@ -292,7 +298,7 @@ def test_search_releases_connection_and_commits_hit(
         assert (hit.annotation_id, hit.message_id, hit.source) == (reply.id, "msg-1", source)
 
 
-@pytest.mark.parametrize("change", ["disable", "foreign_annotation", "foreign_message", "binding"])
+@pytest.mark.parametrize("change", list(OwnershipChange))
 def test_revalidates_after_remote_search(
     annotation_store: AnnotationStore,
     monkeypatch: pytest.MonkeyPatch,
@@ -300,15 +306,15 @@ def test_revalidates_after_remote_search(
 ) -> None:
     def change_owner() -> None:
         with annotation_store.sessions.begin() as session:
-            if change == "disable":
+            if change == OwnershipChange.DISABLE:
                 setting = session.get(AppAnnotationSetting, "setting-1")
                 assert setting is not None
                 session.delete(setting)
-            elif change == "binding":
+            elif change == OwnershipChange.BINDING:
                 setting = session.get(AppAnnotationSetting, "setting-1")
                 assert setting is not None
                 setting.collection_binding_id = "replacement"
-            elif change == "foreign_annotation":
+            elif change == OwnershipChange.FOREIGN_ANNOTATION:
                 annotation = session.get(MessageAnnotation, "annotation-1")
                 assert annotation is not None
                 annotation.app_id = "foreign"
@@ -364,4 +370,26 @@ def test_history_failure_rolls_back_hit_count(
         annotation = session.get(MessageAnnotation, "annotation-1")
         assert annotation is not None
         assert annotation.hit_count == 0
+        assert session.scalar(select(AppAnnotationHitHistory)) is None
+
+
+def test_disabled_annotation_composition_skips_vector_search_and_hit_history(annotation_store: AnnotationStore) -> None:
+    with annotation_store.sessions.begin() as session:
+        setting = session.get(AppAnnotationSetting, "setting-1")
+        assert setting is not None
+        session.delete(setting)
+
+    service = build_annotation_replies(annotation_store.sessions)
+    result = service.query(
+        tenant_id="tenant-1",
+        app_id="app-1",
+        message_id="msg-1",
+        query="hi",
+        user_id="user",
+        from_source=ConversationFromSource.API,
+    )
+
+    assert result is None
+    assert annotation_store.pool.checkedout() == 0
+    with annotation_store.sessions() as session:
         assert session.scalar(select(AppAnnotationHitHistory)) is None

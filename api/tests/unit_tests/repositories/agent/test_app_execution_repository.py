@@ -1,7 +1,7 @@
 """Agent App generation uses persisted versions and exact workspace/actor ownership."""
 
 from datetime import datetime
-from typing import Literal
+from enum import StrEnum
 
 import pytest
 from sqlalchemy import delete
@@ -27,10 +27,30 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import ConversationFromSource
 from repositories.agent.app_execution_repository import AgentAppExecutionRepository
-from services.agent.agent_config_contracts import AgentConfigVersionKind as RequestedVersionKind
+from services.agent.agent_config_contracts import AgentConfigVersionKind as GenerationVersionKind
 from services.app.generation.agent_config import AgentAppConfiguration
 from services.app.generation.errors import AgentAppGeneratorError, AgentAppNotPublishedError
 from tests.helpers.unit.model_factories import make_conversation
+
+
+class GenerationChange(StrEnum):
+    TENANT = "tenant"
+    APP = "app"
+    ARCHIVED = "archived"
+    MISSING_AGENT = "missing_agent"
+    MISSING_SNAPSHOT = "missing_snapshot"
+    FOREIGN_SNAPSHOT = "foreign_snapshot"
+    HOME = "home"
+    KIND = "kind"
+    AGENT = "agent"
+    WORKSPACE_OWNER = "workspace_owner"
+    WORKSPACE_APP = "workspace_app"
+    BINDING_TENANT = "binding_tenant"
+    RETIRED = "retired"
+    OWNER = "owner"
+    WORKSPACE_TENANT = "workspace_tenant"
+    VERSION = "version"
+    ACCOUNT = "account"
 
 
 def soul(prompt: str = "Published") -> AgentSoulConfig:
@@ -166,24 +186,32 @@ def test_seeded_snapshot_cannot_be_used_before_publication(sessions: sessionmake
 
 
 @pytest.mark.parametrize(
-    "change", ["tenant", "app", "archived", "missing_agent", "missing_snapshot", "foreign_snapshot"]
+    "change",
+    [
+        GenerationChange.TENANT,
+        GenerationChange.APP,
+        GenerationChange.ARCHIVED,
+        GenerationChange.MISSING_AGENT,
+        GenerationChange.MISSING_SNAPSHOT,
+        GenerationChange.FOREIGN_SNAPSHOT,
+    ],
 )
 def test_unavailable_generation_is_rejected(
     sessions: sessionmaker[Session],
-    change: Literal["tenant", "app", "archived", "missing_agent", "missing_snapshot", "foreign_snapshot"],
+    change: GenerationChange,
 ) -> None:
     with sessions.begin() as session:
         agent = session.get(Agent, "agent")
         assert agent is not None
-        if change == "tenant":
+        if change == GenerationChange.TENANT:
             agent.tenant_id = "other"
-        elif change == "app":
+        elif change == GenerationChange.APP:
             agent.app_id = "other"
-        elif change == "archived":
+        elif change == GenerationChange.ARCHIVED:
             agent.status = AgentStatus.ARCHIVED
-        elif change == "missing_agent":
+        elif change == GenerationChange.MISSING_AGENT:
             session.delete(agent)
-        elif change == "missing_snapshot":
+        elif change == GenerationChange.MISSING_SNAPSHOT:
             snapshot = session.get(AgentConfigSnapshot, "snapshot")
             assert snapshot is not None
             session.delete(snapshot)
@@ -260,25 +288,34 @@ def test_existing_conversation_keeps_immutable_published_generation(sessions: se
 
 
 @pytest.mark.parametrize(
-    "change", ["home", "kind", "agent", "workspace_owner", "workspace_app", "binding_tenant", "retired"]
+    "change",
+    [
+        GenerationChange.HOME,
+        GenerationChange.KIND,
+        GenerationChange.AGENT,
+        GenerationChange.WORKSPACE_OWNER,
+        GenerationChange.WORKSPACE_APP,
+        GenerationChange.BINDING_TENANT,
+        GenerationChange.RETIRED,
+    ],
 )
 def test_conversation_binding_cannot_cross_generation_or_ownership(
     sessions: sessionmaker[Session],
-    change: Literal["home", "kind", "agent", "workspace_owner", "workspace_app", "binding_tenant", "retired"],
+    change: GenerationChange,
 ) -> None:
     with sessions.begin() as session:
         workspace, binding = add_participant(session)
-        if change == "home":
+        if change == GenerationChange.HOME:
             binding.base_home_snapshot_id = "another-home"
-        elif change == "kind":
+        elif change == GenerationChange.KIND:
             binding.agent_config_version_kind = AgentConfigVersionKind.DRAFT
-        elif change == "agent":
+        elif change == GenerationChange.AGENT:
             binding.agent_id = "other"
-        elif change == "workspace_owner":
+        elif change == GenerationChange.WORKSPACE_OWNER:
             workspace.owner_id = "other"
-        elif change == "workspace_app":
+        elif change == GenerationChange.WORKSPACE_APP:
             workspace.app_id = "other"
-        elif change == "binding_tenant":
+        elif change == GenerationChange.BINDING_TENANT:
             binding.tenant_id = "other"
         else:
             binding.status = AgentWorkingResourceStatus.RETIRED
@@ -334,10 +371,19 @@ def test_resume_uses_form_bound_build_draft(sessions: sessionmaker[Session]) -> 
     assert result.version_kind == "build_draft"
 
 
-@pytest.mark.parametrize("change", ["owner", "workspace_tenant", "workspace_app", "version", "home"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        GenerationChange.OWNER,
+        GenerationChange.WORKSPACE_TENANT,
+        GenerationChange.WORKSPACE_APP,
+        GenerationChange.VERSION,
+        GenerationChange.HOME,
+    ],
+)
 def test_resume_validates_build_participant_owner_and_generation(
     sessions: sessionmaker[Session],
-    change: Literal["owner", "workspace_tenant", "workspace_app", "version", "home"],
+    change: GenerationChange,
 ) -> None:
     with sessions.begin() as session:
         workspace, binding = add_participant(session)
@@ -348,13 +394,13 @@ def test_resume_validates_build_participant_owner_and_generation(
         binding.agent_config_version_id = "build"
         binding.agent_config_version_kind = AgentConfigVersionKind.BUILD_DRAFT
         add_build_draft(session, binding_id=binding.id)
-        if change == "owner":
+        if change == GenerationChange.OWNER:
             workspace.owner_id = "another-draft"
-        elif change == "workspace_tenant":
+        elif change == GenerationChange.WORKSPACE_TENANT:
             workspace.tenant_id = "other"
-        elif change == "workspace_app":
+        elif change == GenerationChange.WORKSPACE_APP:
             workspace.app_id = "other"
-        elif change == "version":
+        elif change == GenerationChange.VERSION:
             binding.agent_config_version_id = "other"
         else:
             binding.base_home_snapshot_id = "other"
@@ -362,35 +408,39 @@ def test_resume_validates_build_participant_owner_and_generation(
         resolve(sessions, debug=True, conversation_id="conversation", form_id="form")
 
 
-@pytest.mark.parametrize("change", ["app", "tenant", "agent", "account"])
+@pytest.mark.parametrize(
+    "change", [GenerationChange.APP, GenerationChange.TENANT, GenerationChange.AGENT, GenerationChange.ACCOUNT]
+)
 def test_resume_ignores_build_binding_outside_caller_scope(
     sessions: sessionmaker[Session],
-    change: Literal["app", "tenant", "agent", "account"],
+    change: GenerationChange,
 ) -> None:
     with sessions.begin() as session:
         _, binding = add_participant(session)
         binding.pending_form_id = "form"
         draft = add_build_draft(session, binding_id=binding.id)
-        if change == "app":
+        if change == GenerationChange.APP:
             binding.app_id = "other"
-        elif change == "tenant":
+        elif change == GenerationChange.TENANT:
             binding.tenant_id = "other"
-        elif change == "agent":
+        elif change == GenerationChange.AGENT:
             binding.agent_id = "other"
         else:
             draft.account_id = "other"
     assert resolve(sessions, debug=True, conversation_id="conversation", form_id="form").version_kind == "draft"
 
 
-@pytest.mark.parametrize("change", ["app", "tenant", "kind", "account"])
+@pytest.mark.parametrize(
+    "change", [GenerationChange.APP, GenerationChange.TENANT, GenerationChange.KIND, GenerationChange.ACCOUNT]
+)
 def test_worker_reload_requires_same_owner_and_version_kind(
-    sessions: sessionmaker[Session], change: Literal["app", "tenant", "kind", "account"]
+    sessions: sessionmaker[Session], change: GenerationChange
 ) -> None:
     with sessions.begin() as session:
         add_build_draft(session)
     tenant_id: str = "tenant"
     app_id: str = "app"
-    version_kind: Literal["snapshot", "draft", "build_draft"] = "build_draft"
+    version_kind = GenerationVersionKind.BUILD_DRAFT
     account_id: str | None = "account"
     repository = AgentAppExecutionRepository(sessions)
     result = repository.version(
@@ -398,16 +448,16 @@ def test_worker_reload_requires_same_owner_and_version_kind(
         app_id=app_id,
         agent_id="agent",
         version_id="build",
-        version_kind=RequestedVersionKind(version_kind),
+        version_kind=version_kind,
         account_id=account_id,
     )
     assert result.version_kind == "build_draft"
-    if change == "app":
+    if change == GenerationChange.APP:
         app_id = "other"
-    elif change == "tenant":
+    elif change == GenerationChange.TENANT:
         tenant_id = "other"
-    elif change == "kind":
-        version_kind = "snapshot"
+    elif change == GenerationChange.KIND:
+        version_kind = GenerationVersionKind.SNAPSHOT
     else:
         account_id = "other"
     with pytest.raises(AgentAppGeneratorError):
@@ -416,6 +466,6 @@ def test_worker_reload_requires_same_owner_and_version_kind(
             app_id=app_id,
             agent_id="agent",
             version_id="build",
-            version_kind=RequestedVersionKind(version_kind),
+            version_kind=version_kind,
             account_id=account_id,
         )

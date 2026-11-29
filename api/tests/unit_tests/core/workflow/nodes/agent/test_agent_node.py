@@ -13,6 +13,7 @@ from graphon.engine_events import NodeRunStreamChunkEvent
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionStatus
 from graphon.node_events import NodeRunResult, StreamChunkEvent, StreamCompletedEvent
 from graphon.runtime import InitParams, RuntimeState, VariablePool
+from repositories.tools.workflow_repository import WorkflowToolRepository
 from services.workflow.execution.adapters.agent_message_transformer import AgentMessageTransformer
 from services.workflow.execution.adapters.agent_node import AgentNode
 from services.workflow.execution.adapters.agent_runtime import AgentRuntimeSupport
@@ -70,7 +71,8 @@ def test_dispatch_converts_agent_events_and_delegates_other_events(
         presentation_provider=_PresentationProvider(),
         runtime_support=AgentRuntimeSupport(),
         message_transformer=AgentMessageTransformer(
-            session_factory=sqlite_session_factory, provider_icons=lambda _provider, icon: (icon, None)
+            tool_file_mimetype=WorkflowToolRepository(sqlite_session_factory).tool_file_mimetype,
+            provider_icons=lambda _provider, icon: (icon, None),
         ),
     )
     node._node_execution_id = "execution-id"
@@ -142,7 +144,8 @@ def test_run_captures_tool_snapshots_only_for_evaluation(
 
     completed_event = StreamCompletedEvent(node_run_result=NodeRunResult(status=WorkflowNodeExecutionStatus.SUCCEEDED))
     message_transformer = AgentMessageTransformer(
-        session_factory=sqlite_session_factory, provider_icons=lambda _provider, icon: (icon, None)
+        tool_file_mimetype=WorkflowToolRepository(sqlite_session_factory).tool_file_mimetype,
+        provider_icons=lambda _provider, icon: (icon, None),
     )
     transform_calls: list[dict[str, object]] = []
 

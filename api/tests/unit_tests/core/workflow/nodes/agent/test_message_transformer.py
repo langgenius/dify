@@ -13,6 +13,7 @@ from graphon.file import File, FileTransferMethod, FileType
 from graphon.node_events import StreamChunkEvent, StreamCompletedEvent
 from graphon.variables.segments import ArrayFileSegment
 from models import ToolFile
+from repositories.tools.workflow_repository import WorkflowToolRepository
 from services.workflow.execution.adapters.agent_message_transformer import AgentMessageTransformer
 
 
@@ -36,7 +37,8 @@ def _message_stream(messages: list[ToolInvokeMessage]) -> Generator[ToolInvokeMe
 @pytest.fixture
 def transformer(sqlite_session_factory: sessionmaker[Session]) -> AgentMessageTransformer:
     return AgentMessageTransformer(
-        session_factory=sqlite_session_factory, provider_icons=lambda _provider, icon: (icon, None)
+        tool_file_mimetype=WorkflowToolRepository(sqlite_session_factory).tool_file_mimetype,
+        provider_icons=lambda _provider, icon: (icon, None),
     )
 
 

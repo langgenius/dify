@@ -1,24 +1,54 @@
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Protocol
 
 import pytest
 from sqlalchemy.orm import Session
 
 from enums.agent import WorkflowAgentBindingType
 from extensions.storage.storage_type import StorageType
-from models.agent import Agent, AgentConfigSnapshot, AgentScope, AgentSource, AgentStatus, WorkflowAgentNodeBinding
+from models.agent import (
+    Agent,
+    AgentConfigSnapshot,
+    AgentScope,
+    AgentSource,
+    AgentStatus,
+    WorkflowAgentNodeBinding,
+)
 from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, WorkflowNodeJobConfig
 from models.enums import CreatorUserRole
 from models.model import UploadFile
 from models.workflow import Workflow
 from repositories.agent.workflow_binding_repository import WorkflowAgentBindingRepository, workflow_binding_scope
-from services.agent.workflow_validator import (
-    WorkflowAgentNodeValidationError,
-    WorkflowAgentNodeValidator,
-)
+from services.agent import workflow_validator
 from tests.helpers.unit.model_factories import make_dataset, make_workflow
 
 
-def _workflow(graph: dict) -> Workflow:
+class ValidateWorkflow(Protocol):
+    def __call__(self, *, session: Session, workflow: Workflow) -> None: ...
+
+
+@dataclass(frozen=True)
+class Validation:
+    draft: ValidateWorkflow
+    publish: ValidateWorkflow
+    error: type[ValueError]
+
+
+@pytest.fixture
+def validator() -> Validation:
+    def draft(*, session: Session, workflow: Workflow) -> None:
+        service = workflow_validator.WorkflowAgentNodeValidator(repository=WorkflowAgentBindingRepository(session))
+        service.validate_draft_workflow(workflow=workflow_binding_scope(workflow))
+
+    def publish(*, session: Session, workflow: Workflow) -> None:
+        service = workflow_validator.WorkflowAgentNodeValidator(repository=WorkflowAgentBindingRepository(session))
+        service.validate_published_workflow(workflow=workflow_binding_scope(workflow))
+
+    return Validation(draft, publish, workflow_validator.WorkflowAgentNodeValidationError)
+
+
+def _workflow(graph: dict[str, object]) -> Workflow:
     return make_workflow(workflow_id="workflow-1", graph=graph)
 
 
@@ -91,14 +121,14 @@ def _snapshot_with_knowledge_dataset(dataset_id: str) -> AgentConfigSnapshot:
     )
 
 
-def _graph(edges: list[dict]) -> dict:
+def _graph(edges: list[dict[str, str]], *, agent_data: dict[str, object] | None = None) -> dict[str, object]:
     return {
         "nodes": [
             {"id": "start", "data": {"type": "start"}},
             {"id": "previous-node", "data": {"type": "llm"}},
             {
                 "id": "agent-node",
-                "data": {"type": "agent", "version": "2", "agent_node_kind": "dify_agent"},
+                "data": {"type": "agent", "version": "2", "agent_node_kind": "dify_agent", **(agent_data or {})},
             },
             {"id": "later-node", "data": {"type": "llm"}},
         ],
@@ -106,7 +136,7 @@ def _graph(edges: list[dict]) -> dict:
     }
 
 
-def _tool_graph(tool_data: dict) -> dict:
+def _tool_graph(tool_data: dict[str, object]) -> dict[str, object]:
     return {
         "nodes": [
             {"id": "start", "data": {"type": "start"}},
@@ -130,15 +160,15 @@ def _tool_graph(tool_data: dict) -> dict:
     }
 
 
-def test_historical_agent_version_two_is_not_validated_as_dify_agent(unbound_session: Session) -> None:
-    graph = {
+def test_historical_agent_version_two_is_not_validated_as_dify_agent(
+    validator: Validation, unbound_session: Session
+) -> None:
+    graph: dict[str, object] = {
         "nodes": [{"id": "legacy-agent", "data": {"type": "agent", "version": "2"}}],
         "edges": [],
     }
 
-    WorkflowAgentNodeValidator(repository=WorkflowAgentBindingRepository(unbound_session)).validate_published_workflow(
-        workflow=workflow_binding_scope(_workflow(graph))
-    )
+    validator.publish(session=unbound_session, workflow=_workflow(graph))
 
 
 def _persist_validation_scope(
@@ -176,27 +206,30 @@ def _upload_file(*, file_id: str = "file-1", tenant_id: str = "tenant-1") -> Upl
     return upload_file
 
 
-def test_publish_validation_accepts_upstream_previous_output_ref(sqlite_session: Session):
+def test_publish_validation_accepts_upstream_previous_output_ref(
+    validator: Validation, sqlite_session: Session
+) -> None:
     node_job = WorkflowNodeJobConfig.model_validate(
         {"previous_node_output_refs": [{"node_id": "previous-node", "output": "text"}]}
     )
     _persist_validation_scope(sqlite_session, node_job=node_job)
 
-    WorkflowAgentNodeValidator(repository=WorkflowAgentBindingRepository(sqlite_session)).validate_published_workflow(
-        workflow=workflow_binding_scope(
-            _workflow(
-                _graph(
-                    [
-                        {"source": "start", "target": "previous-node"},
-                        {"source": "previous-node", "target": "agent-node"},
-                    ]
-                )
+    validator.publish(
+        session=sqlite_session,
+        workflow=_workflow(
+            _graph(
+                [
+                    {"source": "start", "target": "previous-node"},
+                    {"source": "previous-node", "target": "agent-node"},
+                ]
             )
         ),
     )
 
 
-def test_publish_validation_uses_active_snapshot_for_roster_agent(sqlite_session: Session):
+def test_publish_validation_uses_active_snapshot_for_roster_agent(
+    validator: Validation, sqlite_session: Session
+) -> None:
     node_job = WorkflowNodeJobConfig()
     binding = _binding(node_job)
     binding.binding_type = WorkflowAgentBindingType.ROSTER_AGENT
@@ -211,86 +244,88 @@ def test_publish_validation_uses_active_snapshot_for_roster_agent(sqlite_session
     snapshot.id = "active-snapshot"
     _persist_validation_scope(sqlite_session, node_job=node_job, binding=binding, agent=agent, snapshot=snapshot)
 
-    WorkflowAgentNodeValidator(repository=WorkflowAgentBindingRepository(sqlite_session)).validate_published_workflow(
-        workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    validator.publish(
+        session=sqlite_session,
+        workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
     )
 
 
-def test_publish_validation_rejects_unpublished_roster_agent(sqlite_session: Session):
+def test_publish_validation_rejects_unpublished_roster_agent(validator: Validation, sqlite_session: Session) -> None:
     binding = _binding(WorkflowNodeJobConfig())
     binding.binding_type = WorkflowAgentBindingType.ROSTER_AGENT
     sqlite_session.add(binding)
     sqlite_session.commit()
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="unpublished roster agent"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    with pytest.raises(validator.error, match="unpublished roster agent"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
         )
 
 
-def test_publish_validation_rejects_non_upstream_previous_output_ref(sqlite_session: Session):
+def test_publish_validation_rejects_non_upstream_previous_output_ref(
+    validator: Validation, sqlite_session: Session
+) -> None:
     node_job = WorkflowNodeJobConfig.model_validate(
         {"previous_node_output_refs": [{"node_id": "later-node", "output": "text"}]}
     )
     _persist_validation_scope(sqlite_session, node_job=node_job)
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="non-upstream"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(
-                _workflow(
-                    _graph(
-                        [
-                            {"source": "start", "target": "agent-node"},
-                            {"source": "agent-node", "target": "later-node"},
-                        ]
-                    )
-                )
-            ),
-        )
-
-
-def test_draft_validation_allows_unbound_agent_node(sqlite_session: Session):
-    WorkflowAgentNodeValidator(repository=WorkflowAgentBindingRepository(sqlite_session)).validate_draft_workflow(
-        workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
-    )
-
-
-def test_draft_validation_allows_missing_previous_node(sqlite_session: Session):
-    node_job = WorkflowNodeJobConfig.model_validate(
-        {"previous_node_output_refs": [{"node_id": "missing-node", "output": "text"}]}
-    )
-    _persist_validation_scope(sqlite_session, node_job=node_job)
-
-    WorkflowAgentNodeValidator(repository=WorkflowAgentBindingRepository(sqlite_session)).validate_draft_workflow(
-        workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
-    )
-
-
-def test_draft_validation_allows_non_upstream_previous_output_ref(sqlite_session: Session):
-    node_job = WorkflowNodeJobConfig.model_validate(
-        {"previous_node_output_refs": [{"node_id": "later-node", "output": "text"}]}
-    )
-    _persist_validation_scope(sqlite_session, node_job=node_job)
-
-    WorkflowAgentNodeValidator(repository=WorkflowAgentBindingRepository(sqlite_session)).validate_draft_workflow(
-        workflow=workflow_binding_scope(
-            _workflow(
+    with pytest.raises(validator.error, match="non-upstream"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(
                 _graph(
                     [
                         {"source": "start", "target": "agent-node"},
                         {"source": "agent-node", "target": "later-node"},
                     ]
                 )
+            ),
+        )
+
+
+def test_draft_validation_allows_unbound_agent_node(validator: Validation, sqlite_session: Session) -> None:
+    validator.draft(
+        session=sqlite_session,
+        workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
+    )
+
+
+def test_draft_validation_allows_missing_previous_node(validator: Validation, sqlite_session: Session) -> None:
+    node_job = WorkflowNodeJobConfig.model_validate(
+        {"previous_node_output_refs": [{"node_id": "missing-node", "output": "text"}]}
+    )
+    _persist_validation_scope(sqlite_session, node_job=node_job)
+
+    validator.draft(
+        session=sqlite_session,
+        workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
+    )
+
+
+def test_draft_validation_allows_non_upstream_previous_output_ref(
+    validator: Validation, sqlite_session: Session
+) -> None:
+    node_job = WorkflowNodeJobConfig.model_validate(
+        {"previous_node_output_refs": [{"node_id": "later-node", "output": "text"}]}
+    )
+    _persist_validation_scope(sqlite_session, node_job=node_job)
+
+    validator.draft(
+        session=sqlite_session,
+        workflow=_workflow(
+            _graph(
+                [
+                    {"source": "start", "target": "agent-node"},
+                    {"source": "agent-node", "target": "later-node"},
+                ]
             )
         ),
     )
 
 
-def test_draft_validation_allows_missing_agent_soul_model(sqlite_session: Session) -> None:
+def test_draft_validation_allows_missing_agent_soul_model(validator: Validation, sqlite_session: Session) -> None:
     node_job = WorkflowNodeJobConfig.model_validate({})
     snapshot = AgentConfigSnapshot(
         id="snapshot-1",
@@ -301,31 +336,34 @@ def test_draft_validation_allows_missing_agent_soul_model(sqlite_session: Sessio
     )
     _persist_validation_scope(sqlite_session, node_job=node_job, snapshot=snapshot)
 
-    WorkflowAgentNodeValidator(repository=WorkflowAgentBindingRepository(sqlite_session)).validate_draft_workflow(
-        workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    validator.draft(
+        session=sqlite_session,
+        workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
     )
 
 
-def test_draft_validation_rejects_incomplete_previous_output_ref(sqlite_session: Session):
+def test_draft_validation_rejects_incomplete_previous_output_ref(
+    validator: Validation, sqlite_session: Session
+) -> None:
     node_job = WorkflowNodeJobConfig.model_validate({"previous_node_output_refs": [{"selector": ["previous-node"]}]})
     _persist_validation_scope(sqlite_session, node_job=node_job)
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="incomplete previous node output ref"):
-        WorkflowAgentNodeValidator(repository=WorkflowAgentBindingRepository(sqlite_session)).validate_draft_workflow(
-            workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    with pytest.raises(validator.error, match="incomplete previous node output ref"):
+        validator.draft(
+            session=sqlite_session,
+            workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
         )
 
 
-def test_publish_validation_requires_binding(sqlite_session: Session):
-    with pytest.raises(WorkflowAgentNodeValidationError, match="requires a binding"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+def test_publish_validation_requires_binding(validator: Validation, sqlite_session: Session) -> None:
+    with pytest.raises(validator.error, match="requires a binding"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
         )
 
 
-def test_publish_validation_rejects_duplicate_output_names(sqlite_session: Session):
+def test_publish_validation_rejects_duplicate_output_names(validator: Validation, sqlite_session: Session) -> None:
     node_job = WorkflowNodeJobConfig.model_validate(
         {
             "declared_outputs": [
@@ -336,15 +374,14 @@ def test_publish_validation_rejects_duplicate_output_names(sqlite_session: Sessi
     )
     _persist_validation_scope(sqlite_session, node_job=node_job)
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="duplicate output name"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    with pytest.raises(validator.error, match="duplicate output name"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
         )
 
 
-def test_publish_validation_rejects_missing_agent_soul_model(sqlite_session: Session):
+def test_publish_validation_rejects_missing_agent_soul_model(validator: Validation, sqlite_session: Session) -> None:
     node_job = WorkflowNodeJobConfig.model_validate({})
     snapshot = AgentConfigSnapshot(
         id="snapshot-1",
@@ -355,15 +392,14 @@ def test_publish_validation_rejects_missing_agent_soul_model(sqlite_session: Ses
     )
     _persist_validation_scope(sqlite_session, node_job=node_job, snapshot=snapshot)
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="requires Agent Soul model"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    with pytest.raises(validator.error, match="requires Agent Soul model"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
         )
 
 
-def test_publish_validation_dedupes_provider_level_tool_entries(sqlite_session: Session):
+def test_publish_validation_dedupes_provider_level_tool_entries(validator: Validation, sqlite_session: Session) -> None:
     """Provider-level entries (tool_name omitted = all tools of the provider)
     dedupe per provider; one provider-level + one explicit tool entry for the
     same provider is fine (the runtime builder reconciles those)."""
@@ -392,15 +428,16 @@ def test_publish_validation_dedupes_provider_level_tool_entries(sqlite_session: 
     )
     _persist_validation_scope(sqlite_session, node_job=node_job, snapshot=snapshot)
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="duplicate Dify Plugin Tool"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    with pytest.raises(validator.error, match="duplicate Dify Plugin Tool"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
         )
 
 
-def test_publish_validation_accepts_provider_level_plus_explicit_tool_entry(sqlite_session: Session):
+def test_publish_validation_accepts_provider_level_plus_explicit_tool_entry(
+    validator: Validation, sqlite_session: Session
+) -> None:
     node_job = WorkflowNodeJobConfig.model_validate({})
     snapshot = _snapshot()
     snapshot.config_snapshot = AgentSoulConfig(
@@ -427,12 +464,13 @@ def test_publish_validation_accepts_provider_level_plus_explicit_tool_entry(sqli
     )
     _persist_validation_scope(sqlite_session, node_job=node_job, snapshot=snapshot)
 
-    WorkflowAgentNodeValidator(repository=WorkflowAgentBindingRepository(sqlite_session)).validate_published_workflow(
-        workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    validator.publish(
+        session=sqlite_session,
+        workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
     )
 
 
-def test_publish_validation_rejects_duplicate_cli_tool_names(sqlite_session: Session):
+def test_publish_validation_rejects_duplicate_cli_tool_names(validator: Validation, sqlite_session: Session) -> None:
     node_job = WorkflowNodeJobConfig.model_validate({})
     snapshot = _snapshot()
     snapshot.config_snapshot = AgentSoulConfig(
@@ -445,15 +483,14 @@ def test_publish_validation_rejects_duplicate_cli_tool_names(sqlite_session: Ses
     )
     _persist_validation_scope(sqlite_session, node_job=node_job, snapshot=snapshot)
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="duplicate CLI Tool name pytest"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    with pytest.raises(validator.error, match="duplicate CLI Tool name pytest"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
         )
 
 
-def test_publish_validation_rejects_unauthorized_cli_tool(sqlite_session: Session):
+def test_publish_validation_rejects_unauthorized_cli_tool(validator: Validation, sqlite_session: Session) -> None:
     node_job = WorkflowNodeJobConfig.model_validate({})
     snapshot = _snapshot()
     snapshot.config_snapshot = AgentSoulConfig(
@@ -466,15 +503,16 @@ def test_publish_validation_rejects_unauthorized_cli_tool(sqlite_session: Sessio
     )
     _persist_validation_scope(sqlite_session, node_job=node_job, snapshot=snapshot)
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="unauthorized CLI Tool"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    with pytest.raises(validator.error, match="unauthorized CLI Tool"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
         )
 
 
-def test_publish_validation_rejects_unacknowledged_dangerous_cli_tool(sqlite_session: Session):
+def test_publish_validation_rejects_unacknowledged_dangerous_cli_tool(
+    validator: Validation, sqlite_session: Session
+) -> None:
     node_job = WorkflowNodeJobConfig.model_validate({})
     snapshot = _snapshot()
     snapshot.config_snapshot = AgentSoulConfig(
@@ -489,15 +527,14 @@ def test_publish_validation_rejects_unacknowledged_dangerous_cli_tool(sqlite_ses
     )
     _persist_validation_scope(sqlite_session, node_job=node_job, snapshot=snapshot)
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="unacknowledged dangerous CLI Tool"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    with pytest.raises(validator.error, match="unacknowledged dangerous CLI Tool"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
         )
 
 
-def test_publish_validation_rejects_unauthorized_secret_ref(sqlite_session: Session):
+def test_publish_validation_rejects_unauthorized_secret_ref(validator: Validation, sqlite_session: Session) -> None:
     node_job = WorkflowNodeJobConfig.model_validate({})
     snapshot = _snapshot()
     snapshot.config_snapshot = AgentSoulConfig(
@@ -510,17 +547,17 @@ def test_publish_validation_rejects_unauthorized_secret_ref(sqlite_session: Sess
     )
     _persist_validation_scope(sqlite_session, node_job=node_job, snapshot=snapshot)
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="unauthorized secret reference API_TOKEN"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    with pytest.raises(validator.error, match="unauthorized secret reference API_TOKEN"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
         )
 
 
 def test_publish_validation_rejects_cli_tool_scoped_env_conflicts_and_unauthorized_secret_refs(
+    validator: Validation,
     sqlite_session: Session,
-):
+) -> None:
     node_job = WorkflowNodeJobConfig.model_validate({})
     snapshot = _snapshot()
     snapshot.config_snapshot = AgentSoulConfig(
@@ -541,11 +578,10 @@ def test_publish_validation_rejects_cli_tool_scoped_env_conflicts_and_unauthoriz
     )
     binding, _, snapshot = _persist_validation_scope(sqlite_session, node_job=node_job, snapshot=snapshot)
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="duplicate env/secret name TOKEN"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    with pytest.raises(validator.error, match="duplicate env/secret name TOKEN"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
         )
 
     snapshot.config_snapshot = AgentSoulConfig(
@@ -568,81 +604,79 @@ def test_publish_validation_rejects_cli_tool_scoped_env_conflicts_and_unauthoriz
     sqlite_session.add(snapshot)
     sqlite_session.commit()
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="unauthorized secret reference GITHUB_TOKEN"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    with pytest.raises(validator.error, match="unauthorized secret reference GITHUB_TOKEN"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
         )
 
 
-def test_publish_validation_rejects_missing_previous_node(sqlite_session: Session):
+def test_publish_validation_rejects_missing_previous_node(validator: Validation, sqlite_session: Session) -> None:
     node_job = WorkflowNodeJobConfig.model_validate(
         {"previous_node_output_refs": [{"node_id": "missing-node", "output": "text"}]}
     )
     _persist_validation_scope(sqlite_session, node_job=node_job)
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="references missing previous node"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    with pytest.raises(validator.error, match="references missing previous node"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
         )
 
 
-def test_publish_validation_rejects_self_previous_output_ref(sqlite_session: Session):
+def test_publish_validation_rejects_self_previous_output_ref(validator: Validation, sqlite_session: Session) -> None:
     node_job = WorkflowNodeJobConfig.model_validate(
         {"previous_node_output_refs": [{"node_id": "agent-node", "output": "text"}]}
     )
     _persist_validation_scope(sqlite_session, node_job=node_job)
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="non-upstream"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    with pytest.raises(validator.error, match="non-upstream"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
         )
 
 
-def test_publish_validation_rejects_locked_agent_soul_override_in_metadata(sqlite_session: Session):
+def test_publish_validation_rejects_locked_agent_soul_override_in_metadata(
+    validator: Validation, sqlite_session: Session
+) -> None:
     node_job = WorkflowNodeJobConfig.model_validate({"metadata": {"agent_soul": {"tools": []}}})
     _persist_validation_scope(sqlite_session, node_job=node_job)
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="cannot override locked Agent Soul fields"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    with pytest.raises(validator.error, match="cannot override locked Agent Soul fields"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
         )
 
 
-def test_publish_validation_rejects_invalid_human_contact_ref(sqlite_session: Session):
+def test_publish_validation_rejects_invalid_human_contact_ref(validator: Validation, sqlite_session: Session) -> None:
     node_job = WorkflowNodeJobConfig.model_validate({"human_contacts": [{"channel": "slack"}]})
     _persist_validation_scope(sqlite_session, node_job=node_job)
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="invalid human contact ref"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    with pytest.raises(validator.error, match="invalid human contact ref"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
         )
 
 
-def test_publish_validation_rejects_out_of_scope_human_contact_ref(sqlite_session: Session):
+def test_publish_validation_rejects_out_of_scope_human_contact_ref(
+    validator: Validation, sqlite_session: Session
+) -> None:
     node_job = WorkflowNodeJobConfig.model_validate(
         {"human_contacts": [{"contact_id": "human-1", "tenant_id": "other-tenant", "channel": "slack"}]}
     )
     _persist_validation_scope(sqlite_session, node_job=node_job)
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="out-of-scope human contact"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    with pytest.raises(validator.error, match="out-of-scope human contact"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
         )
 
 
-def test_publish_validation_accepts_tenant_scoped_file_ref(sqlite_session: Session):
+def test_publish_validation_accepts_tenant_scoped_file_ref(validator: Validation, sqlite_session: Session) -> None:
     node_job = WorkflowNodeJobConfig.model_validate(
         {
             "declared_outputs": [
@@ -660,98 +694,98 @@ def test_publish_validation_accepts_tenant_scoped_file_ref(sqlite_session: Sessi
     )
     _persist_validation_scope(sqlite_session, node_job=node_job, extras=(_upload_file(),))
 
-    WorkflowAgentNodeValidator(repository=WorkflowAgentBindingRepository(sqlite_session)).validate_published_workflow(
-        workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    validator.publish(
+        session=sqlite_session,
+        workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
     )
 
 
-def test_publish_validation_rejects_missing_file_ref(sqlite_session: Session):
+def test_publish_validation_rejects_missing_file_ref(validator: Validation, sqlite_session: Session) -> None:
     node_job = WorkflowNodeJobConfig.model_validate({"metadata": {"file_refs": [{"upload_file_id": "missing-file"}]}})
     _persist_validation_scope(sqlite_session, node_job=node_job)
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="missing or out-of-scope metadata file ref"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}]))),
+    with pytest.raises(validator.error, match="missing or out-of-scope metadata file ref"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
         )
 
 
 @pytest.mark.parametrize("owner", [None, "tenant-2", "tenant-1"])
-def test_publish_validation_checks_knowledge_dataset_ownership(sqlite_session: Session, owner: str | None):
+def test_publish_validation_checks_knowledge_dataset_ownership(
+    validator: Validation, sqlite_session: Session, owner: str | None
+) -> None:
     dataset_id = "550e8400-e29b-41d4-a716-446655440000"
     snapshot = _snapshot_with_knowledge_dataset(dataset_id)
     _persist_validation_scope(sqlite_session, node_job=WorkflowNodeJobConfig(), snapshot=snapshot)
     if owner is not None:
         sqlite_session.add(make_dataset(dataset_id=dataset_id, tenant_id=owner))
         sqlite_session.commit()
-    validator = WorkflowAgentNodeValidator(repository=WorkflowAgentBindingRepository(sqlite_session))
-    workflow = workflow_binding_scope(_workflow(_graph([{"source": "start", "target": "agent-node"}])))
+    workflow = _workflow(_graph([{"source": "start", "target": "agent-node"}]))
     if owner == "tenant-1":
-        validator.validate_published_workflow(workflow=workflow)
+        validator.publish(session=sqlite_session, workflow=workflow)
     else:
-        with pytest.raises(WorkflowAgentNodeValidationError, match=dataset_id):
-            validator.validate_published_workflow(workflow=workflow)
+        with pytest.raises(validator.error, match=dataset_id):
+            validator.publish(session=sqlite_session, workflow=workflow)
 
 
-def test_publish_validation_accepts_tool_node_agentic_manual_mode(unbound_session: Session):
-    WorkflowAgentNodeValidator(repository=WorkflowAgentBindingRepository(unbound_session)).validate_published_workflow(
-        workflow=workflow_binding_scope(_workflow(_tool_graph({"agentic_mode": {"state": "manual"}}))),
+def test_publish_validation_accepts_tool_node_agentic_manual_mode(
+    validator: Validation, unbound_session: Session
+) -> None:
+    validator.publish(
+        session=unbound_session,
+        workflow=_workflow(_tool_graph({"agentic_mode": {"state": "manual"}})),
     )
 
 
-def test_publish_validation_accepts_tool_node_agentic_parameter_draft(unbound_session: Session):
-    WorkflowAgentNodeValidator(repository=WorkflowAgentBindingRepository(unbound_session)).validate_published_workflow(
-        workflow=workflow_binding_scope(
-            _workflow(_tool_graph({"agentic_mode": {"state": "agentic", "parameter_draft": {"query": "x"}}}))
-        ),
+def test_publish_validation_accepts_tool_node_agentic_parameter_draft(
+    validator: Validation, unbound_session: Session
+) -> None:
+    validator.publish(
+        session=unbound_session,
+        workflow=_workflow(_tool_graph({"agentic_mode": {"state": "agentic", "parameter_draft": {"query": "x"}}})),
     )
 
 
-def test_publish_validation_rejects_incomplete_tool_node_agentic_config(unbound_session: Session):
-    with pytest.raises(WorkflowAgentNodeValidationError, match="incomplete agentic mode config"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(unbound_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(_workflow(_tool_graph({"agentic_mode": True}))),
+def test_publish_validation_rejects_incomplete_tool_node_agentic_config(
+    validator: Validation, unbound_session: Session
+) -> None:
+    with pytest.raises(validator.error, match="incomplete agentic mode config"):
+        validator.publish(
+            session=unbound_session,
+            workflow=_workflow(_tool_graph({"agentic_mode": True})),
         )
 
-    with pytest.raises(WorkflowAgentNodeValidationError, match="incomplete agentic mode config"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(unbound_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(
-                _workflow(_tool_graph({"agentic_mode": {"state": "agentic", "complete": False}}))
-            ),
-        )
-
-
-def test_publish_validation_rejects_unauthorized_tool_node_agentic_config(unbound_session: Session):
-    with pytest.raises(WorkflowAgentNodeValidationError, match="unauthorized agentic mode config"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(unbound_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(
-                _workflow(_tool_graph({"agentic_mode": {"state": "agentic", "permission": {"allowed": False}}}))
-            ),
+    with pytest.raises(validator.error, match="incomplete agentic mode config"):
+        validator.publish(
+            session=unbound_session,
+            workflow=_workflow(_tool_graph({"agentic_mode": {"state": "agentic", "complete": False}})),
         )
 
 
-def test_incomplete_route_conditions_can_be_saved_but_not_published(sqlite_session: Session):
+def test_publish_validation_rejects_unauthorized_tool_node_agentic_config(
+    validator: Validation, unbound_session: Session
+) -> None:
+    with pytest.raises(validator.error, match="unauthorized agentic mode config"):
+        validator.publish(
+            session=unbound_session,
+            workflow=_workflow(_tool_graph({"agentic_mode": {"state": "agentic", "permission": {"allowed": False}}})),
+        )
+
+
+def test_incomplete_route_conditions_can_be_saved_but_not_published(
+    validator: Validation, sqlite_session: Session
+) -> None:
     routes = [{"id": "a", "name": ""}, {"id": "b", "name": ""}]
     job = WorkflowNodeJobConfig.model_validate({"output_routes": {"enabled": True, "routes": routes}})
     _persist_validation_scope(sqlite_session, node_job=job)
     workflow = _workflow(_graph([{"source": "start", "target": "agent-node"}]))
-    WorkflowAgentNodeValidator(repository=WorkflowAgentBindingRepository(sqlite_session)).validate_draft_workflow(
-        workflow=workflow_binding_scope(workflow)
-    )
+    validator.draft(session=sqlite_session, workflow=workflow)
     with pytest.raises(ValueError, match="route"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(workflow=workflow_binding_scope(workflow))
+        validator.publish(session=sqlite_session, workflow=workflow)
 
 
-def test_route_conditions_must_reference_upstream_nodes(sqlite_session: Session):
+def test_route_conditions_must_reference_upstream_nodes(validator: Validation, sqlite_session: Session) -> None:
     job = WorkflowNodeJobConfig.model_validate(
         {
             "output_routes": {
@@ -764,24 +798,21 @@ def test_route_conditions_must_reference_upstream_nodes(sqlite_session: Session)
         }
     )
     _persist_validation_scope(sqlite_session, node_job=job)
-    with pytest.raises(WorkflowAgentNodeValidationError, match="non-upstream"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(
-            workflow=workflow_binding_scope(
-                _workflow(
-                    _graph(
-                        [
-                            {"source": "start", "target": "agent-node"},
-                            {"source": "agent-node", "target": "later-node"},
-                        ]
-                    )
+    with pytest.raises(validator.error, match="non-upstream"):
+        validator.publish(
+            session=sqlite_session,
+            workflow=_workflow(
+                _graph(
+                    [
+                        {"source": "start", "target": "agent-node"},
+                        {"source": "agent-node", "target": "later-node"},
+                    ]
                 )
             ),
         )
 
 
-def test_publishing_routes_rejects_node_level_default_values(sqlite_session: Session):
+def test_publishing_routes_rejects_node_level_default_values(validator: Validation, sqlite_session: Session) -> None:
     node_job = WorkflowNodeJobConfig.model_validate(
         {
             "output_routes": {
@@ -791,9 +822,128 @@ def test_publishing_routes_rejects_node_level_default_values(sqlite_session: Ses
         }
     )
     _persist_validation_scope(sqlite_session, node_job=node_job)
-    graph = _graph([{"source": "start", "target": "agent-node"}])
-    graph["nodes"][2]["data"]["error_strategy"] = "default-value"
-    with pytest.raises(WorkflowAgentNodeValidationError, match="default-value"):
-        WorkflowAgentNodeValidator(
-            repository=WorkflowAgentBindingRepository(sqlite_session)
-        ).validate_published_workflow(workflow=workflow_binding_scope(_workflow(graph)))
+    graph = _graph([{"source": "start", "target": "agent-node"}], agent_data={"error_strategy": "default-value"})
+    with pytest.raises(validator.error, match="default-value"):
+        validator.publish(session=sqlite_session, workflow=_workflow(graph))
+
+
+@pytest.mark.parametrize(
+    ("tool_data", "error"),
+    [
+        ({}, None),
+        ({"agenticMode": False}, None),
+        ({"agentic": {"enabled": False}}, None),
+        ({"agentic_mode": "bad"}, "invalid agentic mode"),
+        ({"agentic_mode": {"enabled": True}}, "incomplete agentic mode"),
+        ({"agentic_mode": {"enabled": True}, "tool_configurations": {"version": 1}}, None),
+        ({"agentic_mode": {"permission": {"state": "forbidden"}}}, "unauthorized"),
+        ({"agentic_mode": {"permission": {"status": "granted"}, "parameters": {"query": "q"}}}, None),
+    ],
+)
+def test_tool_publication_validates_agentic_fallback_and_permission(
+    validator: Validation, unbound_session: Session, tool_data: dict[str, object], error: str | None
+) -> None:
+    workflow = _workflow(_tool_graph(tool_data))
+    if error:
+        with pytest.raises(validator.error, match=error):
+            validator.publish(session=unbound_session, workflow=workflow)
+    else:
+        validator.publish(session=unbound_session, workflow=workflow)
+
+
+@pytest.mark.parametrize(
+    ("file_ref", "error"),
+    [
+        ({"remote_url": "https://example.org/report.pdf"}, None),
+        ({"upload_file_id": "file-1", "tenant_id": "another-tenant"}, "out-of-scope"),
+        ({"name": "report"}, "invalid"),
+    ],
+)
+def test_publishing_benchmark_files_resolves_local_and_remote_references(
+    validator: Validation, sqlite_session: Session, file_ref: dict[str, str], error: str | None
+) -> None:
+    job = WorkflowNodeJobConfig.model_validate(
+        {
+            "declared_outputs": [
+                {
+                    "name": "report",
+                    "type": "file",
+                    "check": {"enabled": True, "prompt": "Check report", "benchmark_file_ref": file_ref},
+                }
+            ],
+        }
+    )
+    _persist_validation_scope(sqlite_session, node_job=job)
+    workflow = _workflow(_graph([]))
+    if error:
+        with pytest.raises(validator.error, match=error):
+            validator.publish(session=sqlite_session, workflow=workflow)
+    else:
+        validator.publish(session=sqlite_session, workflow=workflow)
+
+
+@pytest.mark.parametrize(("channel", "valid"), [("slack", True), ("carrier-pigeon", False)])
+def test_published_human_contact_channels(
+    validator: Validation, sqlite_session: Session, channel: str, valid: bool
+) -> None:
+    job = WorkflowNodeJobConfig.model_validate({"human_contacts": [{"id": "reviewer", "channel": channel}]})
+    _persist_validation_scope(sqlite_session, node_job=job)
+    workflow = _workflow(_graph([]))
+    if valid:
+        validator.publish(session=sqlite_session, workflow=workflow)
+    else:
+        with pytest.raises(validator.error, match="channel"):
+            validator.publish(session=sqlite_session, workflow=workflow)
+
+
+@pytest.mark.parametrize(
+    ("agent_id", "snapshot_id", "error"),
+    [
+        (None, "snapshot-1", "missing agent binding"),
+        ("agent-1", None, "missing config snapshot binding"),
+        ("agent-1", "missing", "missing config snapshot"),
+    ],
+)
+def test_publishing_incomplete_inline_bindings_reports_the_missing_dependency(
+    validator: Validation, sqlite_session: Session, agent_id: str | None, snapshot_id: str | None, error: str
+) -> None:
+    job = WorkflowNodeJobConfig()
+    binding = _binding(job)
+    binding.agent_id = agent_id
+    binding.current_snapshot_id = snapshot_id
+    _persist_validation_scope(sqlite_session, node_job=job, binding=binding)
+    with pytest.raises(validator.error, match=error):
+        validator.publish(session=sqlite_session, workflow=_workflow(_graph([])))
+
+
+@pytest.mark.parametrize(
+    ("settings", "error"),
+    [
+        ({"tools": {"cli_tools": [{"enabled": False, "permission_status": "denied"}]}}, None),
+        ({"tools": {"cli_tools": [{"name": "shell", "permission": {"state": "denied"}}]}}, "unauthorized"),
+        ({"tools": {"cli_tools": [{"command": "run", "risk_level": "dangerous"}]}}, "dangerous"),
+        ({"tools": {"cli_tools": [{"command": "run", "risk_level": "dangerous", "approved": True}]}}, None),
+        ({"env": {"variables": [{"name": "TOKEN"}, {"name": "TOKEN"}]}}, "duplicate env/secret name"),
+        (
+            {
+                "env": {
+                    "variables": [{"name": "TOKEN"}],
+                    "secret_refs": [{"name": "CRED", "permission": {"state": "granted"}}],
+                }
+            },
+            None,
+        ),
+    ],
+)
+def test_soul_publication_honors_cli_permission_and_env_names(
+    validator: Validation, sqlite_session: Session, settings: dict[str, object], error: str | None
+) -> None:
+    snapshot = _snapshot()
+    snapshot.config_snapshot = AgentSoulConfig.model_validate({**snapshot.config_snapshot_dict, **settings})
+    _persist_validation_scope(sqlite_session, node_job=WorkflowNodeJobConfig(), snapshot=snapshot)
+    workflow = _workflow(_graph([]))
+    if error:
+        with pytest.raises(validator.error, match=error):
+            validator.publish(session=sqlite_session, workflow=workflow)
+    else:
+        validator.publish(session=sqlite_session, workflow=workflow)
