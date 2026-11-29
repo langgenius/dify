@@ -76,7 +76,13 @@ redis.call("ZREMRANGEBYSCORE", KEYS[5], "-inf", now)
 if redis.call("ZCARD", KEYS[5]) > redis.call("LLEN", KEYS[1]) or redis.call("EXISTS", KEYS[3]) == 1 then
     return 0
 end
-return redis.call("SET", KEYS[4], "1", "EX", ARGV[3], "NX") and 1 or 0
+local reservation = redis.call("GET", KEYS[4])
+if reservation then
+    -- Redis may replay the reservation after it wrote the key but lost the reply.
+    return reservation == ARGV[4] and 1 or 0
+end
+redis.call("SET", KEYS[4], ARGV[4], "EX", ARGV[3])
+return 1
 """
 
 _CLAIM_LOG_EXPORT_TASK = """
@@ -208,7 +214,7 @@ def iter_log_export_queue_tenants(redis: "RedisClientWrapper") -> Generator[str]
 
 
 def reserve_log_export_dispatch(redis: "RedisClientWrapper", tenant_id: str) -> tuple[LogExportKind, str, str] | None:
-    """Reserve a delivery window for the current queue head, returning its kind, app and task IDs."""
+    """Reserve delivery for the queue head with a token stable across Redis command retries."""
     queue = _queue_key(tenant_id)
     head = redis.register_script(_READ_LOG_EXPORT_HEAD)
     reserve = redis.register_script(_RESERVE_LOG_EXPORT_DISPATCH)
@@ -219,7 +225,7 @@ def reserve_log_export_dispatch(redis: "RedisClientWrapper", tenant_id: str) -> 
         kind = _EXPORT_KINDS_BY_PREFIX[prefix]
         result = reserve(
             keys=[queue, task_key, f"{task_key}:lease", f"{task_key}:dispatch", _active_key(tenant_id)],
-            args=[entry, f"{app_id}:{requester}", _DISPATCH_LEASE_SECONDS],
+            args=[entry, f"{app_id}:{requester}", _DISPATCH_LEASE_SECONDS, uuid4().hex],
         )
         if result >= 0:
             return (kind, app_id, task_id) if result else None

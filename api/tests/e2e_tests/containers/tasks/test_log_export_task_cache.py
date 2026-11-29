@@ -19,6 +19,7 @@ from services.retention.log_export_task import (
 )
 from services.retention.log_export_task_cache import (
     _CLAIM_LOG_EXPORT_TASK,
+    _RESERVE_LOG_EXPORT_DISPATCH,
     _SAVE_LOG_EXPORT_TASK,
     RedisLogExportTasks,
     reserve_log_export_dispatch,
@@ -42,6 +43,31 @@ def test_replayed_save_preserves_the_admitted_task(application_redis: RedisClien
     assert save(keys=keys, args=args) == 1
     read_queue = application_redis.register_script("return redis.call('LRANGE', KEYS[1], 0, -1)")
     assert read_queue(keys=[keys[3]]) == [f"{task_key}:admin".encode()]
+
+
+def test_replayed_dispatch_recognizes_only_its_own_reservation(application_redis: RedisClientWrapper) -> None:
+    """A lost reply can be replayed until another worker claims the task."""
+    store = RedisLogExportTasks(
+        redis=application_redis, task_type=LogExportTask[str], export_kind=LogExportKind.CONVERSATION
+    )
+    task = LogExportTask[str].pending(tenant_id="tenant", app_id="app", requested_by="admin", filters="all")
+    assert store.save(task)
+    task_key = f"conversation_log_export:{{tenant}}:app:{task.task_id}"
+    keys = [
+        "log_export_queue:{tenant}",
+        task_key,
+        f"{task_key}:lease",
+        f"{task_key}:dispatch",
+        "log_export_active:{tenant}",
+    ]
+    args = [f"{task_key}:admin", "app:admin", 600, "first-token"]
+    reserve = application_redis.register_script(_RESERVE_LOG_EXPORT_DISPATCH)
+
+    assert reserve(keys=keys, args=args) == 1
+    assert reserve(keys=keys, args=args) == 1
+    assert reserve(keys=keys, args=[*args[:-1], "other-token"]) == 0
+    assert store.claim(task) is not None
+    assert reserve(keys=keys, args=args) == 0
 
 
 def test_replayed_claim_recognizes_only_its_own_token(application_redis: RedisClientWrapper) -> None:
