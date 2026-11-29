@@ -947,3 +947,12 @@ def test_soul_publication_honors_cli_permission_and_env_names(
             validator.publish(session=sqlite_session, workflow=workflow)
     else:
         validator.publish(session=sqlite_session, workflow=workflow)
+
+
+@pytest.mark.parametrize("nodes", [None, ["old-editor-layout", {"data": 0}, {"id": "unknown", "data": None}]])
+def test_historical_graphs_without_typed_nodes_have_no_agent_dependencies(
+    validator: Validation, unbound_session: Session, nodes: object
+) -> None:
+    workflow = _workflow({"nodes": nodes, "edges": []})
+    validator.draft(session=unbound_session, workflow=workflow)
+    validator.publish(session=unbound_session, workflow=workflow)

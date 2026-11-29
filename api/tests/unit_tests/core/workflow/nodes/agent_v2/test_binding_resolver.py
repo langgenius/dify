@@ -19,6 +19,7 @@ from core.workflow.nodes.agent_v2.session_store import (
 from enums.agent import WorkflowAgentBindingType
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from models.agent import (
+    WORKFLOW_EXECUTION_BINDING_VERSION,
     Agent,
     AgentConfigRevision,
     AgentConfigRevisionOperation,
@@ -38,7 +39,7 @@ from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, 
 from models.agent_runtime_contracts import WorkflowAgentBindingError
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun, WorkflowType
-from repositories.agent.runtime_repository import WorkflowAgentBindingResolver
+from repositories.agent.runtime_repository import WorkflowAgentBindingResolver, WorkflowAgentExecutionRepository
 from repositories.agent.workflow_binding_repository import WorkflowAgentBindingRepository
 from services.agent.workspace_service import AgentWorkspaceService
 from services.workflow.contracts import WorkflowBindingScope
@@ -1067,3 +1068,95 @@ def test_frozen_run_keeps_its_binding_and_resumes_the_conversations_own_generati
         binding_resolver.resolve(**ids, workflow_run_id=run_id, binding_id=binding.id, snapshot_id=str(uuid4()))
     with pytest.raises(WorkflowAgentBindingError, match="Pinned Agent generation differs"):
         binding_resolver.resolve(**ids, workflow_run_id=run_id, binding_id=str(uuid4()), snapshot_id=frozen.id)
+
+
+def test_binding_cleanup_preserves_running_and_paused_executions(sqlite_session_factory: sessionmaker[Session]) -> None:
+    repository = WorkflowAgentExecutionRepository(sqlite_session_factory)
+    run = WorkflowRun(
+        id="run",
+        app_id="app",
+        tenant_id="tenant",
+        workflow_id="published",
+        type=WorkflowType.WORKFLOW,
+        version="published-v1",
+        graph="{}",
+        status=WorkflowExecutionStatus.RUNNING,
+        triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="owner",
+    )
+
+    def binding(version: str, workflow_id: str, node: str, agent: str) -> WorkflowAgentNodeBinding:
+        return WorkflowAgentNodeBinding(
+            id=f"{workflow_id}-{node}",
+            app_id="app",
+            tenant_id="tenant",
+            workflow_id=workflow_id,
+            workflow_version=version,
+            node_id=node,
+            binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+            agent_id=agent,
+            current_snapshot_id="snapshot",
+            node_job_config=WorkflowNodeJobConfig(),
+        )
+
+    capture = binding(WORKFLOW_EXECUTION_BINDING_VERSION, "run", "node", "agent")
+    draft = binding("draft", "draft-workflow", "node", "agent")
+    other = binding("draft", "draft-workflow", "other", "other-agent")
+    owner = {"tenant_id": "tenant", "app_id": "app", "workflow_id": "published", "execution_id": "run"}
+    with sqlite_session_factory.begin() as session:
+        session.add_all([run, capture, draft, other])
+    with sqlite_session_factory.begin() as session:
+        definitions = WorkflowAgentBindingRepository(session)
+        scope = WorkflowBindingScope(id="draft-workflow", tenant_id="tenant", app_id="app", version="draft", graph="{}")
+        assert [item.node_id for item in definitions.lock_bindings(scope, node_ids={"other"})] == ["other"]
+        removed = definitions.delete_workflow_bindings(scope)
+        assert {item.agent_id for item in removed} == {"agent", "other-agent"}
+        assert session.get(WorkflowAgentNodeBinding, "run-node") is not None
+        assert definitions.delete_workflow_bindings(scope) == []
+    assert repository.finished_agent_ids(**owner) == set()
+    with sqlite_session_factory.begin() as session:
+        persisted = session.get(WorkflowRun, "run")
+        assert persisted is not None
+        persisted.status = WorkflowExecutionStatus.PAUSED
+    with sqlite_session_factory.begin() as session:
+        assert repository.retained_execution_agent_ids(session, "tenant", ["agent", "other-agent"]) == {"agent"}
+        assert repository.retained_execution_agent_ids(session, "tenant", []) == set()
+    assert repository.finished_agent_ids(**owner) == set()
+    with sqlite_session_factory.begin() as session:
+        persisted = session.get(WorkflowRun, "run")
+        assert persisted is not None
+        persisted.status = WorkflowExecutionStatus.SUCCEEDED
+    assert repository.finished_agent_ids(**owner) == {"agent"}
+    assert repository.finished_agent_ids(**{**owner, "tenant_id": "foreign"}) == set()
+
+
+def test_freezing_a_workflow_rejects_unavailable_agents_and_missing_snapshots(sqlite_session: Session) -> None:
+    ids = _resolve_ids()
+    agent = _agent(tenant_id=ids["tenant_id"])
+    sqlite_session.add(agent)
+    sqlite_session.flush()
+    missing = str(uuid4())
+    binding = _binding(
+        ids=ids, agent_id=agent.id, snapshot_id=missing, binding_type=WorkflowAgentBindingType.INLINE_AGENT
+    )
+    sqlite_session.add(binding)
+    sqlite_session.commit()
+    scope = WorkflowBindingScope(
+        id=ids["workflow_id"], tenant_id=ids["tenant_id"], app_id=ids["app_id"], version="draft", graph="{}"
+    )
+    repository = WorkflowAgentBindingRepository(sqlite_session)
+    with pytest.raises(WorkflowAgentBindingError, match="config is unavailable"):
+        repository.execution_bindings(scope)
+    binding.current_snapshot_id = None
+    sqlite_session.commit()
+    with pytest.raises(WorkflowAgentBindingError, match="config is unavailable"):
+        repository.execution_bindings(scope)
+    agent.status = AgentStatus.ARCHIVED
+    sqlite_session.commit()
+    with pytest.raises(WorkflowAgentBindingError, match="Agent is unavailable"):
+        repository.execution_bindings(scope)
+    assert repository.missing_dataset_ids(ids["tenant_id"], ["legacy-dataset-key", missing]) == [
+        "legacy-dataset-key",
+        missing,
+    ]

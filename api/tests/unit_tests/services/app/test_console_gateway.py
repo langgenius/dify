@@ -824,7 +824,9 @@ def test_create_draft_saves_the_starter_graph_of_the_apps_mode(
         assert app is not None
         app.mode = mode
     locks: list[dict[str, object]] = []
-    monkeypatch.setattr(console_gateway, "lock_draft_creation", record_calls(console_gateway.lock_draft_creation, locks))
+    monkeypatch.setattr(
+        console_gateway, "lock_draft_creation", record_calls(console_gateway.lock_draft_creation, locks)
+    )
     syncs: list[dict[str, object]] = []
     monkeypatch.setattr(
         console_gateway.WorkflowDefinitionStore,
