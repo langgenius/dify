@@ -65,7 +65,7 @@ def _persist_provider(session: Session, *, tenant_id: str, name: str = "provider
     return provider
 
 
-def test_api_tool_provider_from_provider_and_parse_tool_bundle(sqlite_session: Session) -> None:
+def test_api_tool_provider_from_provider_and_parse_tool_bundle() -> None:
     controller = ApiToolProviderController.from_provider(
         _db_provider(), ApiProviderAuthType.API_KEY_HEADER, author="test"
     )
@@ -77,7 +77,7 @@ def test_api_tool_provider_from_provider_and_parse_tool_bundle(sqlite_session: S
     assert tool.entity.identity.provider == "provider-id"
 
 
-def test_api_tool_provider_from_provider_query_auth_and_none_auth(sqlite_session: Session) -> None:
+def test_api_tool_provider_from_provider_query_auth_and_none_auth() -> None:
     query_controller = ApiToolProviderController.from_provider(
         _db_provider(), ApiProviderAuthType.API_KEY_QUERY, author="test"
     )
