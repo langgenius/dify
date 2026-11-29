@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import json
+import logging
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
+import pytest
 from pydantic import JsonValue
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -11,6 +14,7 @@ from domain.workflow.retry_history import (
     RETRY_HISTORY_PROCESS_DATA_KEY,
     WorkflowNodeProcessDataPayload,
     WorkflowNodeRetryAttemptPayload,
+    read_retry_history,
 )
 from fields.workflow_run_fields import WorkflowRunNodeExecutionListResponse
 from graphon.enums import WorkflowNodeExecutionStatus
@@ -40,7 +44,7 @@ def _retry_attempt(
     }
 
 
-def _execution(process_data: WorkflowNodeProcessDataPayload) -> WorkflowNodeExecutionModel:
+def _execution(process_data: WorkflowNodeProcessDataPayload | Mapping[str, JsonValue]) -> WorkflowNodeExecutionModel:
     execution = WorkflowNodeExecutionModel(
         id="exec-1",
         tenant_id="tenant-1",
@@ -70,7 +74,9 @@ def _execution(process_data: WorkflowNodeProcessDataPayload) -> WorkflowNodeExec
     return execution
 
 
-def _repository(full_process_data: WorkflowNodeProcessDataPayload | None) -> MagicMock:
+def _repository(
+    full_process_data: WorkflowNodeProcessDataPayload | Mapping[str, JsonValue] | None,
+) -> MagicMock:
     repository = MagicMock()
     repository.load_full_process_data.return_value = full_process_data
     return repository
@@ -133,6 +139,41 @@ def test_assemble_skips_malformed_and_duplicate_retry_attempts(sqlite_session: S
 
     assert [trace.retry_index for trace in traces[:-1]] == [1, 2]
     assert traces[0].error == "attempt 1 failed"
+
+
+def test_read_retry_history_returns_empty_list_for_non_list_history_value() -> None:
+    corrupt_string: dict[str, JsonValue] = {
+        "request": "terminal",
+        RETRY_HISTORY_PROCESS_DATA_KEY: "corrupt",
+    }
+    corrupt_number: dict[str, JsonValue] = {
+        RETRY_HISTORY_PROCESS_DATA_KEY: 123,
+    }
+
+    assert read_retry_history(corrupt_string) == []
+    assert read_retry_history(corrupt_number) == []
+
+
+def test_assemble_skips_non_list_retry_history_and_keeps_terminal_trace(
+    sqlite_session: Session,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    process_data: dict[str, JsonValue] = {
+        "request": "terminal",
+        RETRY_HISTORY_PROCESS_DATA_KEY: "corrupt",
+    }
+    execution = _execution(process_data)
+
+    with caplog.at_level(logging.WARNING, logger="services.workflow_node_execution_trace_service"):
+        traces = assemble_workflow_node_execution_traces([execution], _repository(process_data), session=sqlite_session)
+
+    assert [trace.id for trace in traces] == ["exec-1"]
+    assert traces[0].status == "succeeded"
+    assert traces[0].retry_index is None
+    assert traces[0].process_data == {"request": "terminal"}
+    assert "Skipping retry history with a malformed history key for workflow run run-1 node execution exec-1" in (
+        caplog.text
+    )
 
 
 def test_assemble_truncates_retry_attempt_fields(sqlite_session: Session) -> None:
