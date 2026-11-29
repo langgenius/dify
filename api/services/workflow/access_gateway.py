@@ -3,8 +3,8 @@
 from collections.abc import Sequence
 
 from configs import dify_config
-from services.account_avatar_service import AccountAvatarService
 from machinery.context import RequestContext
+from services.account_avatar_service import AccountAvatarService
 from services.app.access import resolve_app_access_filter
 from services.app.console_service import ConsoleAppAccess
 from services.rbac.members import MemberService

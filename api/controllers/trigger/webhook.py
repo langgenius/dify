@@ -3,6 +3,7 @@ import time
 from http import HTTPStatus
 
 from flask import jsonify, request
+from werkzeug.wrappers import Response
 
 from controllers.common.access_response import webhook_not_found_response
 from controllers.common.errors import reraise_http_error
