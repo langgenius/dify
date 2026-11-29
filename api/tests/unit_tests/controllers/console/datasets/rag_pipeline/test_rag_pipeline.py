@@ -547,7 +547,8 @@ class TestRagPipelineDraftVariableApis:
     def test_list_variables_uses_console_variable_service(
         self, app: Flask, console_workflow_variables: MagicMock
     ) -> None:
-        console_workflow_variables.list_variables.return_value = {"items": list[object](), "total": 0}
+        items: list[dict[str, object]] = []
+        console_workflow_variables.list_variables.return_value = {"items": items, "total": 0}
         context = _draft_variable_context()
         api = RagPipelineVariableCollectionApi()
 
@@ -573,7 +574,8 @@ class TestRagPipelineDraftVariableApis:
     def test_list_node_variables_uses_console_variable_service(
         self, app: Flask, console_workflow_variables: MagicMock
     ) -> None:
-        console_workflow_variables.node.return_value = {"items": list[object]()}
+        items: list[dict[str, object]] = []
+        console_workflow_variables.node.return_value = {"items": items}
         context = _draft_variable_context()
         api = RagPipelineNodeVariableCollectionApi()
 
@@ -668,7 +670,8 @@ class TestRagPipelineDraftVariableApis:
     def test_list_system_variables_uses_console_variable_service(
         self, app: Flask, console_workflow_variables: MagicMock
     ) -> None:
-        console_workflow_variables.system.return_value = {"items": list[object]()}
+        items: list[dict[str, object]] = []
+        console_workflow_variables.system.return_value = {"items": items}
         context = _draft_variable_context()
         api = RagPipelineSystemVariableCollectionApi()
 
