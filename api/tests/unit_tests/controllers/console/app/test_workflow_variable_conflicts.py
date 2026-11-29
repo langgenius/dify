@@ -23,7 +23,7 @@ from models.model import AppMode
 from models.workflow import Workflow
 from services.errors.app import WorkflowHashNotEqualError
 from services.workflow.console_variable_service import ConsoleWorkflowVariableService
-from services.workflow.contracts import WorkflowOwner
+from services.workflow.contracts import WorkflowOwner, WorkflowOwnerKind
 from services.workflow.variable_contracts import DraftVariableContext
 from tests.helpers.unit.model_factories import make_account, make_app, make_workflow
 
@@ -171,7 +171,9 @@ def test_variable_update_conflict_uses_production_http_error_mapping(
     api = Api(app, doc=False)
     api.error_handlers = console_api.error_handlers.copy()
 
-    mapped_post = admission.console_variable_admission("app")(model_validate(payload_type)(unwrap(endpoint.post)))
+    mapped_post = admission.console_variable_admission(WorkflowOwnerKind.APP)(
+        model_validate(payload_type)(unwrap(endpoint.post))
+    )
 
     class Endpoint(Resource):
         def post(self) -> ResponseReturnValue:
