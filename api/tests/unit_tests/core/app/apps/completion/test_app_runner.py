@@ -370,7 +370,6 @@ class TestCompletionAppRunner:
 
     def test_run_closes_explicit_session_before_stream_consumption(
         self,
-        runner: CompletionAppRunner,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
         queue_manager: MessageBasedAppQueueManager,
@@ -378,7 +377,7 @@ class TestCompletionAppRunner:
     ) -> None:
         from core.app.apps.completion.app_runner import CompletionAppRunner as CoreCompletionAppRunner
 
-        runner = CoreCompletionAppRunner()
+        core_runner = CoreCompletionAppRunner()
         _, message = _persist_records(sqlite_session)
         app_config = _build_app_config()
         app_generate_entity = _build_generate_entity(app_config)
@@ -394,19 +393,19 @@ class TestCompletionAppRunner:
             events.append("close")
             original_close()
 
-        runner.organize_prompt_messages = CallRecorder(result=([], None))  # type: ignore[method-assign]
-        runner.moderation_for_inputs = CallRecorder(  # type: ignore[method-assign]
+        core_runner.organize_prompt_messages = CallRecorder(result=([], None))  # type: ignore[method-assign]
+        core_runner.moderation_for_inputs = CallRecorder(  # type: ignore[method-assign]
             result=(None, app_generate_entity.inputs, "query")
         )
-        runner.recalc_llm_max_tokens = CallRecorder()  # type: ignore[method-assign]
+        core_runner.recalc_llm_max_tokens = CallRecorder()  # type: ignore[method-assign]
         handle_invoke_result = CallRecorder(implementation=lambda invoke_result, **kwargs: list(invoke_result))
-        runner._handle_invoke_result = handle_invoke_result  # type: ignore[method-assign]
+        core_runner._handle_invoke_result = handle_invoke_result  # type: ignore[method-assign]
 
         monkeypatch.setattr(session, "close", record_close)
 
         event.listen(session, "after_commit", record_commit)
         try:
-            runner.run(app_generate_entity, queue_manager, message, session)
+            core_runner.run(app_generate_entity, queue_manager, message, session)
         finally:
             event.remove(session, "after_commit", record_commit)
 
