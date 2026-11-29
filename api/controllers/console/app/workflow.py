@@ -7,7 +7,6 @@ from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, RootModel, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
-from werkzeug.exceptions import BadRequest, NotFound, ServiceUnavailable
 
 import services.errors.conversation
 from controllers.common.controller_schemas import DefaultBlockConfigQuery, WorkflowListQuery, WorkflowUpdatePayload
@@ -16,6 +15,7 @@ from controllers.common.errors import (
     InvalidArgumentError,
     InvalidRequestError,
     NotFoundError,
+    ServiceUnavailableError,
     UnsupportedMediaTypeError,
 )
 from controllers.common.fields import GeneratedAppResponse, NewAppResponse, SimpleResultResponse
@@ -31,6 +31,7 @@ from controllers.console.app.error import (
     ConversationCompletedError,
     DraftWorkflowNotExist,
     DraftWorkflowNotSync,
+    EvaluationRouteNotFoundError,
     TriggerNodeLimitExceededError,
 )
 from controllers.console.app.workflow_admission import console_workflow_admission
@@ -93,7 +94,6 @@ from services.workflow.contracts import (
     WorkflowOwner,
     WorkflowTriggerError,
 )
-from services.workflow_service import WorkflowService
 
 logger = logging.getLogger(__name__)
 LISTENING_RETRY_IN = 2000
@@ -456,7 +456,7 @@ class DraftWorkflowApi(Resource):
         except WorkflowHashNotEqualError as error:
             raise DraftWorkflowNotSync() from error
         except WorkflowDraftInitializationBusyError as exc:
-            raise ServiceUnavailable(str(exc)) from exc
+            raise ServiceUnavailableError(str(exc)) from exc
         except VariableError as error:
             raise InvalidArgumentError(description=str(error)) from error
         return dump_response(
@@ -866,11 +866,11 @@ class PublishedWorkflowApi(Resource):
                 marked_comment=args.marked_comment or "",
             )
         except EvaluationDisabledError as exc:
-            raise NotFound() from exc
+            raise EvaluationRouteNotFoundError() from exc
         except EvaluationPlanRequiredError as exc:
             raise PaidPlanRequiredError() from exc
         except EvaluationEntitlementUnavailableError as exc:
-            raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
+            raise ServiceUnavailableError("Billing entitlement is temporarily unavailable.") from exc
         except TriggerNodeLimitExceededServiceError as exc:
             raise TriggerNodeLimitExceededError(count=exc.count, limit=exc.limit) from exc
         payload: dict[str, object] = {
@@ -904,9 +904,8 @@ class EvaluationPublishedWorkflowApi(Resource):
     @edit_permission_required
     @model_validate(PublishWorkflowPayload)
     def post(self, args: PublishWorkflowPayload, current_user: Account, app_model: App):
-        workflow_service = WorkflowService()
         try:
-            created_at = workflow_service.publish_evaluation_workflow_for_app(
+            created_at = application_services().evaluation_workflows.publish_evaluation_workflow_for_app(
                 credentials=application_services().credential_queries,
                 app_model=app_model,
                 account=current_user,
@@ -914,13 +913,13 @@ class EvaluationPublishedWorkflowApi(Resource):
                 marked_comment=args.marked_comment or "",
             )
         except ValueError as exc:
-            raise BadRequest(str(exc)) from exc
+            raise InvalidRequestError(str(exc)) from exc
         except EvaluationDisabledError as exc:
-            raise NotFound() from exc
+            raise EvaluationRouteNotFoundError() from exc
         except EvaluationPlanRequiredError as exc:
             raise PaidPlanRequiredError() from exc
         except EvaluationEntitlementUnavailableError as exc:
-            raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
+            raise ServiceUnavailableError("Billing entitlement is temporarily unavailable.") from exc
 
         response = {"result": "success", "created_at": TimestampField().format(created_at)}
         return dump_response(WorkflowPublishResponse, response)
@@ -950,19 +949,21 @@ class WorkflowKindConvertApi(Resource):
         target_kind = WorkflowKind.EVALUATION if query.target_type == "evaluation" else WorkflowKind.STANDARD
 
         try:
-            workflow_id, workflow_type, kind, updated_at = WorkflowService().convert_published_workflow_kind_for_app(
-                app_model=app_model, target_kind=target_kind, account=current_user
+            workflow_id, workflow_type, kind, updated_at = (
+                application_services().evaluation_workflows.convert_published_workflow_kind_for_app(
+                    app_model=app_model, target_kind=target_kind, account=current_user
+                )
             )
         except WorkflowNotFoundError as exc:
-            raise NotFound(str(exc)) from exc
+            raise NotFoundError(str(exc)) from exc
         except ValueError as exc:
-            raise BadRequest(str(exc)) from exc
+            raise InvalidRequestError(str(exc)) from exc
         except EvaluationDisabledError as exc:
-            raise NotFound() from exc
+            raise EvaluationRouteNotFoundError() from exc
         except EvaluationPlanRequiredError as exc:
             raise PaidPlanRequiredError() from exc
         except EvaluationEntitlementUnavailableError as exc:
-            raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
+            raise ServiceUnavailableError("Billing entitlement is temporarily unavailable.") from exc
 
         response = {
             "result": "success",

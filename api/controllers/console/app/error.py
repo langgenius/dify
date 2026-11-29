@@ -1,5 +1,8 @@
 from http import HTTPStatus
 
+from werkzeug.exceptions import NotFound
+
+from controllers.common.errors import NotFoundError
 from fields.base import ResponseModel
 from libs.exception import BaseHTTPException
 
@@ -13,6 +16,10 @@ class AnnotationIdsRequiredError(BaseHTTPException):
 class AnnotationImportRateLimitError(BaseHTTPException):
     error_code = "too_many_requests"
     code = HTTPStatus.TOO_MANY_REQUESTS
+
+
+class EvaluationRouteNotFoundError(NotFoundError):
+    description = NotFound.description
 
 
 class AppNotFoundError(BaseHTTPException):

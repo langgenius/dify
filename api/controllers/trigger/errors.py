@@ -21,5 +21,4 @@ def register_error_handlers(blueprint: Blueprint) -> None:
     @blueprint.errorhandler(Exception)
     def handle_unexpected_error(error: Exception) -> tuple[Response, int]:
         logger.exception("Trigger request failed for %s", request.path)
-        message = str(error) if request.endpoint == "trigger.handle_webhook" else "An internal error has occurred."
-        return jsonify({"error": "Internal server error", "message": message}), 500
+        return jsonify({"error": "Internal server error", "message": "An internal error has occurred."}), 500
