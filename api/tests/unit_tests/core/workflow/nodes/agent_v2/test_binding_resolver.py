@@ -41,7 +41,6 @@ from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun, WorkflowType
 from repositories.agent.runtime_repository import WorkflowAgentBindingResolver, WorkflowAgentExecutionRepository
 from repositories.agent.workflow_binding_repository import WorkflowAgentBindingRepository
-from repositories.workflow.definition_repository import workflow_snapshot
 from services.agent.workspace_service import AgentWorkspaceService
 from services.workflow.contracts import WorkflowBindingScope
 
@@ -156,6 +155,7 @@ def test_node_binding_resolution_uses_injected_database_through_nested_factories
 
             # Single-node debugging must reach the same injected database,
             # without consulting an installed Flask application container.
+            from repositories.workflow.definition_repository import workflow_snapshot
             from services.workflow.execution.adapters.workflow_entry import WorkflowEntry
             from tests.helpers.unit.model_factories import make_workflow
 
@@ -163,15 +163,17 @@ def test_node_binding_resolution_uses_injected_database_through_nested_factories
                 "id": ids["node_id"],
                 "data": {"type": "agent", "version": "2", "title": "Agent", "agent_node_kind": "dify_agent"},
             }
-            workflow = make_workflow(
-                tenant_id=ids["tenant_id"],
-                app_id=ids["app_id"],
-                workflow_id=ids["workflow_id"],
-                graph={"nodes": [node_config], "edges": []},
+            workflow = workflow_snapshot(
+                make_workflow(
+                    tenant_id=ids["tenant_id"],
+                    app_id=ids["app_id"],
+                    workflow_id=ids["workflow_id"],
+                    graph={"nodes": [node_config], "edges": []},
+                )
             )
             monkeypatch.setattr(WorkflowEntry, "_run_node_with_layers", Mock())
             node, _ = WorkflowEntry.single_step_run(
-                workflow=workflow_snapshot(workflow),
+                workflow=workflow,
                 node_id=ids["node_id"],
                 user_id="account",
                 user_inputs={},
@@ -183,7 +185,7 @@ def test_node_binding_resolution_uses_injected_database_through_nested_factories
             assert node._binding_resolver.resolve(**ids).snapshot.id == snapshot.id
             with pytest.raises(ValueError, match="injected binding resolver"):
                 WorkflowEntry.single_step_run(
-                    workflow=workflow_snapshot(workflow),
+                    workflow=workflow,
                     node_id=ids["node_id"],
                     user_id="account",
                     user_inputs={},

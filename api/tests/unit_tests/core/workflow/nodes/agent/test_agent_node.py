@@ -185,7 +185,7 @@ def test_run_captures_tool_snapshots_only_for_evaluation(
     )
     node._node_execution_id = "execution-id"
 
-    with caplog.at_level(logging.WARNING, logger="core.workflow.nodes.agent.agent_node"):
+    with caplog.at_level(logging.WARNING, logger="services.workflow.execution.adapters.agent_node"):
         events = list(node._run())
 
     assert events == [completed_event]

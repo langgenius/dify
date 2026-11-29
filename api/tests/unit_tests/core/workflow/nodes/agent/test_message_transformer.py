@@ -152,7 +152,7 @@ def test_transform_promotes_serialized_file_mapping_without_tool_file_id(transfo
     )
 
     with patch(
-        "core.workflow.nodes.agent.message_transformer.file_factory.build_from_mapping",
+        "services.workflow.execution.adapters.agent_message_transformer.file_factory.build_from_mapping",
         return_value=file,
     ) as build_file:
         text, files = _run_transform(transformer, [message])

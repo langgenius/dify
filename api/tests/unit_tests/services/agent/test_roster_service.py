@@ -11,7 +11,6 @@ from sqlalchemy import event, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError
 from extensions.application_services.agent_bindings import build_workflow_agent_service
 from models.account import Account
 from models.agent import (
@@ -69,7 +68,7 @@ from services.agent.legacy_workflow_publish_service import WorkflowAgentPublishS
 from services.agent.roster_service import AgentRosterService
 from services.agent.version_store import AgentVersionUnavailableError
 from services.agent.workflow_resources_gateway import WorkflowAgentSkillReader
-from services.agent.workflow_validator import WorkflowAgentNodeValidationError as RepositoryValidationError
+from services.agent.workflow_validator import WorkflowAgentNodeValidationError
 from services.agent.workspace_service import AgentWorkspaceService
 from services.entities.agent_entities import (
     AgentSoulConfig,
@@ -3995,9 +3994,8 @@ class TestWorkflowAgentDraftBindingSync:
             session.add(existing_binding)
         session.commit()
 
-        WorkflowAgentPublishService.sync_roster_agent_bindings_for_draft(
-            session=session,
-            draft_workflow=workflow,
+        build_workflow_agent_service(session).synchronize_bindings(
+            draft_workflow=workflow_binding_scope(workflow),
             account_id="account-1",
         )
 
@@ -4148,7 +4146,7 @@ class TestWorkflowAgentDraftBindingSync:
         session.add_all([binding, agent, snapshot])
         session.commit()
 
-        error = RepositoryValidationError if use_repository else WorkflowAgentNodeValidationError
+        error = WorkflowAgentNodeValidationError
         with pytest.raises(error, match="skill_ref_dangling"):
             self._validate_publication(session, use_repository=use_repository)
 
@@ -4408,9 +4406,8 @@ class TestWorkflowAgentDraftBindingSync:
         session.add_all([agent, self._publish_revision()])
         session.commit()
 
-        WorkflowAgentPublishService.sync_roster_agent_bindings_for_draft(
-            session=session,
-            draft_workflow=workflow,
+        build_workflow_agent_service(session).synchronize_bindings(
+            draft_workflow=workflow_binding_scope(workflow),
             account_id="account-1",
         )
 
@@ -4536,9 +4533,8 @@ class TestWorkflowAgentDraftBindingSync:
         session.add_all([agent, snapshot])
         session.commit()
 
-        WorkflowAgentPublishService.sync_agent_bindings_for_draft(
-            session=session,
-            draft_workflow=workflow,
+        build_workflow_agent_service(session).synchronize_bindings(
+            draft_workflow=workflow_binding_scope(workflow),
             account_id="account-1",
         )
 
@@ -4596,9 +4592,8 @@ class TestWorkflowAgentDraftBindingSync:
         session.add(existing_binding)
         session.commit()
 
-        WorkflowAgentPublishService.sync_agent_bindings_for_draft(
-            session=session,
-            draft_workflow=workflow,
+        build_workflow_agent_service(session).synchronize_bindings(
+            draft_workflow=workflow_binding_scope(workflow),
             account_id="account-1",
         )
 
@@ -4649,8 +4644,9 @@ class TestWorkflowAgentDraftBindingSync:
         )
         session.add(agent)
         session.commit()
+        service = build_workflow_agent_service(session)
         clone = mocker.patch.object(
-            WorkflowAgentPublishService,
+            service,
             "_clone_inline_graph_binding_for_node",
             return_value=(
                 Agent(
@@ -4664,9 +4660,8 @@ class TestWorkflowAgentDraftBindingSync:
             ),
         )
 
-        WorkflowAgentPublishService.sync_agent_bindings_for_draft(
-            session=session,
-            draft_workflow=workflow,
+        service.synchronize_bindings(
+            draft_workflow=workflow_binding_scope(workflow),
             account_id="account-1",
         )
 
@@ -4706,9 +4701,8 @@ class TestWorkflowAgentDraftBindingSync:
         )
 
         with pytest.raises(ValueError, match="unsupported agent_binding type"):
-            WorkflowAgentPublishService.sync_agent_bindings_for_draft(
-                session=session,
-                draft_workflow=workflow,
+            build_workflow_agent_service(session).synchronize_bindings(
+                draft_workflow=workflow_binding_scope(workflow),
                 account_id="account-1",
             )
 
@@ -4739,9 +4733,8 @@ class TestWorkflowAgentDraftBindingSync:
             ),
         )
 
-        WorkflowAgentPublishService.sync_agent_bindings_for_draft(
-            session=session,
-            draft_workflow=workflow,
+        build_workflow_agent_service(session).synchronize_bindings(
+            draft_workflow=workflow_binding_scope(workflow),
             account_id="account-1",
         )
 
@@ -4791,9 +4784,8 @@ class TestWorkflowAgentDraftBindingSync:
         session.commit()
 
         with pytest.raises(ValueError, match="missing inline agent config snapshot"):
-            WorkflowAgentPublishService.sync_agent_bindings_for_draft(
-                session=session,
-                draft_workflow=workflow,
+            build_workflow_agent_service(session).synchronize_bindings(
+                draft_workflow=workflow_binding_scope(workflow),
                 account_id="account-1",
             )
 
@@ -4854,9 +4846,8 @@ class TestWorkflowAgentDraftBindingSync:
         session.add_all([agent, self._publish_revision(), existing_binding])
         session.commit()
 
-        WorkflowAgentPublishService.sync_roster_agent_bindings_for_draft(
-            session=session,
-            draft_workflow=workflow,
+        build_workflow_agent_service(session).synchronize_bindings(
+            draft_workflow=workflow_binding_scope(workflow),
             account_id="account-1",
         )
 
@@ -4927,9 +4918,8 @@ class TestWorkflowAgentDraftBindingSync:
         session.add_all([agent, self._publish_revision(), existing_binding])
         session.commit()
 
-        WorkflowAgentPublishService.sync_roster_agent_bindings_for_draft(
-            session=session,
-            draft_workflow=workflow,
+        build_workflow_agent_service(session).synchronize_bindings(
+            draft_workflow=workflow_binding_scope(workflow),
             account_id="account-1",
         )
 
@@ -5128,9 +5118,8 @@ class TestWorkflowAgentDraftBindingSync:
             ]
         )
         sqlite_session.commit()
-        retirement_candidates = WorkflowAgentPublishService.sync_agent_bindings_for_draft(
-            session=sqlite_session,
-            draft_workflow=workflow,
+        retirement_candidates, _graph = build_workflow_agent_service(sqlite_session).synchronize_bindings(
+            draft_workflow=workflow_binding_scope(workflow),
             account_id="account-1",
         )
 

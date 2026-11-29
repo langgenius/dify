@@ -60,6 +60,13 @@ class WorkflowAgentPublishService:
         self._repository = repository
         self._validator = WorkflowAgentNodeValidator(repository=repository)
 
+    def synchronize_draft(
+        self, *, draft_workflow: WorkflowBindingScope, account_id: str
+    ) -> tuple[set[str], dict[str, Any]]:
+        retired, graph = self.synchronize_bindings(draft_workflow=draft_workflow, account_id=account_id)
+        self.validate_agent_nodes_for_draft_sync(draft_workflow=draft_workflow)
+        return retired, graph
+
     _DRAFT_WORKFLOW_VERSION = "draft"
     _AGENT_BINDING_KEY = "agent_binding"
     _AGENT_TASK_KEY = "agent_task"
@@ -219,7 +226,7 @@ class WorkflowAgentPublishService:
                 f"Workflow Agent node {binding.node_id} has invalid Agent Soul config refs: {'; '.join(missing_refs)}"
             )
 
-    def synchronize_draft(
+    def synchronize_bindings(
         self,
         *,
         draft_workflow: WorkflowBindingScope,

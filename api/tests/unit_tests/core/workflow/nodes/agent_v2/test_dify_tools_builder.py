@@ -38,6 +38,10 @@ def _workflow_queries() -> WorkflowToolQueries:
     return create_autospec(WorkflowToolQueries, instance=True, spec_set=True)
 
 
+def _workflow_queries() -> WorkflowToolQueries:
+    return create_autospec(WorkflowToolQueries, instance=True, spec_set=True)
+
+
 class FakeRuntimeProvider:
     def __init__(self, tool: Tool | Exception) -> None:
         # Either a Tool to hand back, or an exception to raise on lookup. The
@@ -1259,7 +1263,7 @@ def test_tool_scoped_provider_still_requires_credential_id(provider_type: str):
 # ── provider-level entries (tool_name omitted = all tools of the provider) ───
 
 
-def test_provider_level_entry_expands_to_all_tools(tool_providers):
+def test_provider_level_entry_expands_to_all_tools(tool_providers) -> None:
     runtime_provider = FakeRuntimeProvider(_tool())
     listed: list[tuple[str, str, ToolProviderType]] = []
 

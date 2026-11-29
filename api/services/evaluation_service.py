@@ -2848,14 +2848,20 @@ class EvaluationService:
                     f"Pinned workflow version {target_workflow_version_id} no longer exists for app {target_id}."
                 )
 
-            generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+            from extensions.application_services.workflow import build_workflow_execution_dependencies
+            from repositories.workflow.definition_repository import workflow_snapshot
+
+            generator = WorkflowAppGenerator(
+                runtime=build_workflow_execution_dependencies(session_factory.get_session_maker()),
+                execution_driver=WorkflowRunAgg.run,
+            )
             response = cls.run_app_for_evaluation(
                 app=app,
                 cancellation_check=cancellation_check,
                 action=lambda: generator.generate(
                     execution_identity=build_workflow_execution_identity(service_account),
                     app_model=app,
-                    workflow=workflow,
+                    workflow=workflow_snapshot(workflow),
                     user=service_account,
                     args={"inputs": item.inputs},
                     invoke_from=InvokeFrom.SERVICE_API,
