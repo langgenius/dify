@@ -4,7 +4,7 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime, tzinfo
 from string import punctuation
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
 from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -20,23 +20,10 @@ from services.retention.log_export_task import (
     LogExportKind,
     WorkflowLogExportTask,
 )
-from services.retention.log_export_task_cache import log_export_delivery_key
 from services.system_feature_service import SystemFeatureService
 from services.workflow_app_log_contracts import WorkflowLogExportFilters
 
-if TYPE_CHECKING:
-    from extensions.ext_redis import RedisClientWrapper
-
 type LogExportNotificationTask = ConversationLogExportTask | WorkflowLogExportTask | AgentLogExportTask
-
-_SELECT_LOG_EXPORT_NOTICE = """
-local notice = redis.call("HGET", KEYS[1], "notice")
-if notice == "pending" and ARGV[1] then
-    redis.call("HSET", KEYS[1], "notice", ARGV[1])
-    return ARGV[1]
-end
-return notice
-"""
 
 
 class LogExportNotificationQueries(Protocol):
@@ -229,49 +216,12 @@ def log_export_download_url(
 
 
 def notify_log_export_ready(
-    task: LogExportNotificationTask,
-    *,
-    export_kind: LogExportKind,
-    queries: LogExportNotificationQueries,
-    redis: "RedisClientWrapper",
+    task: LogExportNotificationTask, *, export_kind: LogExportKind, queries: LogExportNotificationQueries
 ) -> None:
-    """Bind only the persisted notice ID to the requester and clear the intent on success."""
-    if task.expires_at is None:
-        return
-    key = log_export_delivery_key(
-        tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.task_id, export_kind=export_kind
-    )
-    if not SystemFeatureService.is_log_export_notification_enabled():
-        redis.hdel(key, "notice")
+    """Publish a one-time Cloud notification for the requester of a newly completed export."""
+    if task.expires_at is None or not SystemFeatureService.is_log_export_notification_enabled():
         return
 
-    select_notice = redis.register_script(_SELECT_LOG_EXPORT_NOTICE)
-    notification_id = select_notice(keys=[key])
-    if notification_id in (b"pending", "pending"):
-        # Until a notice is bound to an account, it is invisible to users even if creation is replayed.
-        candidate_id = _create_log_export_notice(
-            task, export_kind=export_kind, expires_at=task.expires_at, queries=queries
-        )
-        notification_id = select_notice(keys=[key], args=[candidate_id])
-    if not notification_id:
-        return
-    if isinstance(notification_id, bytes):
-        notification_id = notification_id.decode()
-    saas.notification_batch_add_notification_accounts(
-        notification_id=notification_id,
-        body=saas.BatchAddNotificationAccountsReq(notification_id=notification_id, account_ids=[task.requested_by]),
-    )
-    redis.hdel(key, "notice")
-
-
-def _create_log_export_notice(
-    task: LogExportNotificationTask,
-    *,
-    export_kind: LogExportKind,
-    expires_at: datetime,
-    queries: LogExportNotificationQueries,
-) -> str:
-    """Create a private notice that remains invisible until the requester is bound."""
     url = log_export_download_url(
         dify_config.CONSOLE_WEB_URL,
         tenant_id=task.tenant_id,
@@ -321,12 +271,15 @@ def _create_log_export_notice(
             notification_id="",
             contents=contents,
             start_time=utc_now(),
-            end_time=expires_at,
+            end_time=task.expires_at,
             frequency="once",
             status="active",
             is_global=False,
         )
     )
-    if not notice.notification_id:
-        raise ValueError("SaaS did not return a log export notification ID.")
-    return notice.notification_id
+    saas.notification_batch_add_notification_accounts(
+        notification_id=notice.notification_id,
+        body=saas.BatchAddNotificationAccountsReq(
+            notification_id=notice.notification_id, account_ids=[task.requested_by]
+        ),
+    )

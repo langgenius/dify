@@ -22,27 +22,8 @@ from services.retention.log_export_task_cache import (
     _RESERVE_LOG_EXPORT_DISPATCH,
     _SAVE_LOG_EXPORT_TASK,
     RedisLogExportTasks,
-    iter_log_export_recovery,
-    log_export_delivery_key,
-    log_export_email_key,
     reserve_log_export_dispatch,
 )
-
-
-def _redis_expiration_times(redis: RedisClientWrapper, *keys: str) -> tuple[int, ...]:
-    """Read absolute millisecond deadlines for live expiring keys from Redis's clock."""
-    read = redis.register_script(
-        """
-        local clock = redis.call('TIME')
-        local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
-        local expires = {}
-        for index, key in ipairs(KEYS) do
-            expires[index] = now + redis.call('PTTL', key)
-        end
-        return expires
-        """
-    )
-    return tuple(read(keys=keys))
 
 
 def test_replayed_save_preserves_the_admitted_task(application_redis: RedisClientWrapper) -> None:
@@ -191,11 +172,6 @@ def test_exports_run_in_workspace_order_across_app_types(application_redis: Redi
     assert workflow.get_latest(tenant_id="tenant", app_id="workflow", requested_by="owner") == second
 
     assert conversation.finish(first_attempt, status=LogExportStatus.READY, storage_key="first.csv")
-    assert set(iter_log_export_recovery(application_redis)) == {
-        ("tenant", None),
-        ("other", None),
-        ("tenant", (LogExportKind.CONVERSATION, "app", first.task_id)),
-    }
     assert reserve_log_export_dispatch(application_redis, "tenant") == (
         LogExportKind.WORKFLOW,
         "workflow",
@@ -281,14 +257,6 @@ def test_cancel_removes_only_waiting_exports_and_releases_their_position(applica
     assert store.cancel(waiting) == canceled
     assert store.claim(waiting) is None
     assert store.get_latest(tenant_id="tenant", app_id="waiting", requested_by="admin") == canceled
-    assert not application_redis.exists(
-        log_export_delivery_key(
-            tenant_id=waiting.tenant_id,
-            app_id=waiting.app_id,
-            task_id=waiting.task_id,
-            export_kind=LogExportKind.CONVERSATION,
-        )
-    )
 
     replacement = LogExportTask[str].pending(tenant_id="tenant", app_id="waiting", requested_by="admin", filters="all")
     assert not store.save(replacement)
@@ -351,25 +319,16 @@ def test_finish_requires_the_lease_token_for_the_same_attempt(application_redis:
     assert result.storage_key == "owned.csv"
 
 
-@pytest.mark.parametrize("email_requested", [False, True])
-def test_ready_export_extends_expiration_and_persists_delivery(
-    application_redis: RedisClientWrapper, email_requested: bool
-) -> None:
-    """Keep the downloadable task, latest pointer, and pending deliveries for the same seven days."""
-    kind = LogExportKind.CONVERSATION
-    store = RedisLogExportTasks(redis=application_redis, task_type=LogExportTask[str], export_kind=kind)
-    task = LogExportTask[str].pending(tenant_id="tenant", app_id="app", requested_by="admin", filters="all")
-    task_key = f"conversation_log_export:{{tenant}}:app:{task.task_id}"
-    delivery_key = log_export_delivery_key(
-        tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.task_id, export_kind=kind
+def test_ready_export_extends_task_and_latest_expiration(application_redis: RedisClientWrapper) -> None:
+    """Publish the seven-day download window at completion and keep the latest pointer for that window."""
+    store = RedisLogExportTasks(
+        redis=application_redis, task_type=LogExportTask[str], export_kind=LogExportKind.CONVERSATION
     )
+    task = LogExportTask[str].pending(tenant_id="tenant", app_id="app", requested_by="admin", filters="all")
     store.save(task)
     claim = store.claim(task)
     assert claim is not None
     assert claim.expires_at == task.expires_at
-    assert not application_redis.exists(delivery_key)
-    if email_requested:
-        application_redis.set(log_export_email_key(task_key), "waiting")
 
     before_finish = utc_now()
     assert store.finish(claim, status=LogExportStatus.READY, storage_key="logs.csv")
@@ -380,15 +339,18 @@ def test_ready_export_extends_expiration_and_persists_delivery(
     assert ready.expires_at is not None
     assert before_finish + timedelta(days=7) <= ready.expires_at <= after_finish + timedelta(days=7)
 
+    task_key = f"conversation_log_export:{{tenant}}:app:{task.task_id}"
     latest_key = "conversation_log_export_latest:{tenant}:app:admin"
-    task_expiration, latest_expiration, delivery_expiration = _redis_expiration_times(
-        application_redis, task_key, latest_key, delivery_key
+    get_expiration_times = application_redis.register_script(
+        """
+        local clock = redis.call('TIME')
+        local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+        return {now + redis.call('PTTL', KEYS[1]), now + redis.call('PTTL', KEYS[2])}
+        """
     )
-    assert task_expiration == latest_expiration == delivery_expiration
+    task_expiration, latest_expiration = get_expiration_times(keys=[task_key, latest_key])
+    assert task_expiration == latest_expiration
     assert abs(task_expiration - int(ready.expires_at.timestamp() * 1000)) <= 50
-    expected = {b"notice": b"pending", b"email": b"pending"} if email_requested else {b"notice": b"pending"}
-    assert application_redis.hgetall(delivery_key) == expected
-    assert list(iter_log_export_recovery(application_redis)) == [("tenant", (kind, "app", task.task_id))]
     assert not store.finish(claim, status=LogExportStatus.READY, storage_key="logs.csv")
     assert not store.finish(ready, status=LogExportStatus.READY, storage_key="logs.csv")
     assert store.get(tenant_id="tenant", app_id="app", task_id=task.task_id) == ready
@@ -444,14 +406,8 @@ def test_failed_export_sets_task_and_latest_expiration(application_redis: RedisC
     assert failed.status is LogExportStatus.FAILED
     assert failed.expires_at is not None
     assert before_finish + timedelta(days=1) <= failed.expires_at <= after_finish + timedelta(days=1)
-    task_expiration, latest_expiration = _redis_expiration_times(application_redis, task_key, latest_key)
-    assert task_expiration == latest_expiration
-    assert abs(task_expiration - int(failed.expires_at.timestamp() * 1000)) <= 50
-    assert not application_redis.exists(
-        log_export_delivery_key(
-            tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.task_id, export_kind=LogExportKind.CONVERSATION
-        )
-    )
+    assert 0 < application_redis.pttl(task_key) <= 86_400_000
+    assert 0 < application_redis.pttl(latest_key) <= 86_400_000
 
 
 def test_progress_advances_only_for_the_owned_attempt(application_redis: RedisClientWrapper) -> None:

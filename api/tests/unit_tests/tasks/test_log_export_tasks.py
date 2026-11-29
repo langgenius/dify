@@ -1,6 +1,5 @@
-"""Check that Conversation exports and notifications recover through the shared task."""
+"""Check that Conversation exports are delivered through the shared task."""
 
-from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -10,7 +9,6 @@ from redis.exceptions import AuthenticationError, NoPermissionError, ResponseErr
 
 from extensions import ext_application_services
 from extensions.ext_application_services import application_services, init_app
-from libs.datetime_utils import utc_now
 from services.entities.conversation_entities import ConsoleConversationLogFilters
 from services.retention.log_export_task import (
     ConversationLogExportTask,
@@ -18,7 +16,7 @@ from services.retention.log_export_task import (
     LogExportLeaseBusyError,
     LogExportStatus,
 )
-from services.retention.log_export_task_cache import RedisLogExportTasks, log_export_task_key
+from services.retention.log_export_task_cache import RedisLogExportTasks
 from tasks import log_export_tasks
 from tests.helpers.unit.log_export_fixtures import LogExportRedisIo
 from tests.helpers.unit.tasks.task_options import task_options
@@ -166,36 +164,3 @@ def test_worker_dispatches_next_workspace_export_after_failure(
         },
         task_id=second.task_id,
     )
-
-
-def test_worker_resumes_notifications_for_a_persisted_ready_export(
-    log_export_redis: LogExportRedisIo,
-    conversation_export_task: ConversationLogExportTask,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A redelivery after READY must resume notification without claiming the CSV."""
-    kind = LogExportKind.CONVERSATION
-    task = conversation_export_task.model_copy(
-        update={
-            "status": LogExportStatus.READY,
-            "storage_key": "ready.csv",
-            "expires_at": utc_now() + timedelta(days=7),
-        }
-    )
-    scope = {"tenant_id": task.tenant_id, "app_id": task.app_id, "task_id": task.task_id}
-    log_export_redis.cache[log_export_task_key(**scope, export_kind=kind)] = task.model_dump_json()
-    log_export_redis.claim_error = AssertionError("The completed CSV must not be regenerated")
-    monkeypatch.setattr(ext_application_services, "redis_client", log_export_redis.client)
-    monkeypatch.setattr(log_export_redis.client, "hexists", lambda _key, _field: False)
-    delivered: list[ConversationLogExportTask] = []
-
-    def deliver(snapshot: ConversationLogExportTask, **_dependencies: object) -> None:
-        delivered.append(snapshot)
-
-    monkeypatch.setattr(log_export_tasks, "notify_log_export_ready", deliver)
-    app = Flask(__name__)
-    init_app(app)
-    with app.app_context():
-        log_export_tasks.prepare_log_export_task.run(**scope, export_kind=kind.value)
-
-    assert delivered == [task]
