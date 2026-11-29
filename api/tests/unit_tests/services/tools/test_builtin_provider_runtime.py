@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Generator, Iterator
+from functools import partial
 from unittest.mock import create_autospec
 from uuid import uuid4
 
@@ -21,6 +22,7 @@ from extensions.ext_database import db
 from models.account import Account
 from models.base import TypeBase
 from models.tools import BuiltinToolProvider, MCPToolProvider, ToolOAuthSystemClient, ToolOAuthTenantClient
+from repositories.tools.file_repository import load_tool_file_metadata
 from services.credentials import tool_runtime_adapters as credential_runtime_module
 from services.credentials.tool_runtime_adapters import ProviderToolCredentialRuntime
 from services.entities.agent_tool_inner import AgentToolInvokeRequest
@@ -235,7 +237,9 @@ def test_selected_oauth_credential_releases_connections_across_full_invocation(
             },
         }
     )
-    gateway = AgentToolInvocationGateway(variables=variables, runtime=runtime)
+    gateway = AgentToolInvocationGateway(
+        load_tool_files=partial(load_tool_file_metadata, sessions), variables=variables, runtime=runtime
+    )
     if outcome == "success":
         gateway.invoke(request)
         assert calls[-1] == "invoke"

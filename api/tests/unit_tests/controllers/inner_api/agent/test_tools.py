@@ -3,12 +3,14 @@
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from unittest.mock import MagicMock, Mock, create_autospec, patch
 
 import pytest
 from flask import Flask
 from redis.exceptions import LockNotOwnedError, RedisError
 from redis.lock import Lock
+from repositories.app.agent_app_repository import AgentAppRepository
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -21,9 +23,9 @@ from extensions.application_services.workflow import build_workflow_execution_de
 from extensions.ext_redis import RedisClientWrapper
 from models.model import App, AppMode
 from models.tools import BuiltinToolProvider
-from repositories.app.agent_app_repository import AgentAppRepository
-from services.agent.tool_invocation_service import AgentToolInnerService
 from repositories.credentials.query_repository import CredentialQueryRepository
+from repositories.tools.file_repository import load_tool_file_metadata
+from services.agent.tool_invocation_service import AgentToolInnerService
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.credentials.tool_runtime import RefreshedToolCredential, ToolCredentialRefreshError
 from services.credentials.tool_runtime_adapters import ProviderToolCredentialRuntime
@@ -254,6 +256,7 @@ def test_post_preserves_refresh_error_classification_through_runtime_ports(
     service = AgentToolInnerService(
         apps=AgentAppRepository(session_factory=sqlite_session_factory),
         tools=AgentToolInvocationGateway(
+            load_tool_files=partial(load_tool_file_metadata, sqlite_session_factory),
             variables=variables,
             runtime=build_workflow_execution_dependencies(sqlite_session_factory),
         ),

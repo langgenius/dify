@@ -10,15 +10,6 @@ from configs import dify_config
 from core.app.file_access import DatabaseFileAccessController
 from enums import CloudPlan, DeploymentEdition
 from extensions.application_services.workflow import build_workflow_execution_dependencies
-from repositories.app.generation_repository import AppGenerationRepository
-from repositories.tools.provider_repository import ToolProviderRepository
-from repositories.tools.workflow_repository import WorkflowToolRepository
-from services.agent.invite_options import AgentInviteOptionsService
-from services.agent.log_file_gateway import AgentLogFileGateway
-from services.agent.log_service import AgentLogService
-from services.agent.observability_contracts import AgentObservability
-from services.agent.tool_invocation_service import AgentToolInnerService
-from services.agent.version_service import AgentVersionService
 from graphon.model_runtime.entities.model_entities import ModelType
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
@@ -27,7 +18,9 @@ from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
 from repositories.app.generation_repository import AppGenerationRepository
 from repositories.knowledge_fs_app_bindings import stage_published_agent_knowledge_bindings
+from repositories.tools.file_repository import load_tool_file_metadata
 from repositories.tools.provider_repository import ToolProviderRepository
+from repositories.tools.workflow_repository import WorkflowToolRepository
 from services.agent.agent_app_feature_gateway import AgentAppFeatureValidator
 from services.agent.agent_app_service import (
     AgentApiAccessService,
@@ -55,6 +48,7 @@ from services.agent.log_service import AgentLogService
 from services.agent.observability_contracts import AgentObservability
 from services.agent.sandbox_file_gateway import AgentSandboxFileGateway, create_sandbox_client
 from services.agent.sandbox_service import AgentAppSandboxService
+from services.agent.tool_invocation_service import AgentToolInnerService
 from services.agent.version_service import AgentVersionService
 from services.app.console_gateway import (
     AgentAppDetailPresentationGateway,
@@ -116,15 +110,23 @@ def build_agent_app_repository(*, database_client: sessionmaker[Session]) -> Age
 
 
 def build_agent_app_services(
-    *, database_client: sessionmaker[Session], rbac_members: MemberService, apps: AgentAppRepository, variables: WorkflowExecutionVariables
+    *,
+    database_client: sessionmaker[Session],
+    rbac_members: MemberService,
+    apps: AgentAppRepository,
+    variables: WorkflowExecutionVariables,
 ) -> AgentAppServices:
     """Wire Agent App use cases to the shared repository and their post-commit effects."""
     providers = ToolProviderRepository(database_client)
     workflow_tools = WorkflowToolRepository(database_client)
-    deletion_service = AgentAppDeletionService(store=apps, notify_deleted=partial(notify_app_deleted, sessions=database_client))
+    deletion_service = AgentAppDeletionService(
+        store=apps, notify_deleted=partial(notify_app_deleted, sessions=database_client)
+    )
     detail = AgentAppDetailService(
         store=apps,
-        presentation=AgentAppDetailPresentationGateway(members=rbac_members, responses=AppResponseGateway(providers, workflow_tools)),
+        presentation=AgentAppDetailPresentationGateway(
+            members=rbac_members, responses=AppResponseGateway(providers, workflow_tools)
+        ),
         notify_updated=notify_agent_app_updated,
     )
     return AgentAppServices(
@@ -136,7 +138,9 @@ def build_agent_app_services(
         tools=AgentToolInnerService(
             apps=apps,
             tools=AgentToolInvocationGateway(
-                variables=variables, runtime=build_workflow_execution_dependencies(database_client)
+                load_tool_files=partial(load_tool_file_metadata, database_client),
+                variables=variables,
+                runtime=build_workflow_execution_dependencies(database_client),
             ),
         ),
         access=AgentAppAccessService(store=apps),

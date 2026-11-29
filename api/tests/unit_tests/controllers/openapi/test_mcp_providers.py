@@ -180,7 +180,7 @@ def test_create_runs_the_short_transaction_then_reconnects(
     _service(
         sqlite_session,
         monkeypatch,
-        create_provider=lambda **kwargs: created.update(kwargs) or _entity(),
+        create_provider=lambda **kwargs: created.update(kwargs) or _entity().id,
         get_provider_by_id=lambda **_k: _provider(),
     )
     reconnect = ReconnectResult(authed=True, tools='[{"name": "fetch_url"}]', encrypted_credentials="")

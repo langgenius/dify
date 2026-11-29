@@ -599,7 +599,7 @@ def test_agent_invoke_parses_json_string_parameters(sqlite_session: Session) -> 
 
     with patch.object(ToolEngine, "_invoke", return_value=iter([tool.create_text_message("ok"), meta])) as invoke:
         with patch(
-            "core.tools.tool_engine.ToolFileMessageTransformer.transform_tool_invoke_messages",
+            "services.tools.tool_engine.ToolFileMessageTransformer.transform_tool_invoke_messages",
             side_effect=lambda messages, **kwargs: messages,
         ):
             with patch.object(ToolEngine, "_extract_tool_response_binary_and_text", return_value=iter([])):
