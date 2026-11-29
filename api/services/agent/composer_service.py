@@ -41,6 +41,7 @@ from repositories.agent.agent_drafts import (
     save_agent_draft,
 )
 from repositories.agent.agent_roster_queries import find_agent_draft, project_agent_draft_summary
+from repositories.agent.workflow_binding_repository import WorkflowAgentBindingRepository, workflow_binding_scope
 from repositories.workflow_agent_composer_queries import read_workflow_agent_impact
 from services.agent.app_composer import composer_validation_findings
 from services.agent.app_composer_store import AgentComposerSnapshotMissingError
@@ -212,9 +213,7 @@ class AgentComposerService:
             if payload.save_strategy in _PUBLISH_SAVE_STRATEGIES:
                 cls.validate_knowledge_datasets(session=session, tenant_id=tenant_id, agent_soul=payload.agent_soul)
             workflow = cls._get_draft_workflow(session=session, tenant_id=tenant_id, app_id=app_id, for_update=True)
-            binding = cls._get_workflow_binding(
-                session=session, tenant_id=tenant_id, workflow_id=workflow.id, node_id=node_id, for_update=True
-            )
+            binding = cls._lock_workflow_binding(session=session, workflow=workflow, node_id=node_id)
             previous_node_job = (
                 WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict) if binding is not None else None
             )
@@ -327,9 +326,7 @@ class AgentComposerService:
         """Copy a callable roster Agent snapshot into a workflow-owned inline Agent."""
 
         workflow = cls._get_draft_workflow(session=session, tenant_id=tenant_id, app_id=app_id)
-        binding = cls._require_binding(
-            cls._get_workflow_binding(session=session, tenant_id=tenant_id, workflow_id=workflow.id, node_id=node_id)
-        )
+        binding = cls._require_binding(cls._lock_workflow_binding(session=session, workflow=workflow, node_id=node_id))
 
         if binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT and idempotency_key:
             agent = cls._get_agent_if_present(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
@@ -1455,6 +1452,20 @@ class AgentComposerService:
         if for_update:
             stmt = stmt.with_for_update().execution_options(populate_existing=True, autoflush=False)
         return session.scalar(stmt.limit(1))
+
+    @staticmethod
+    def _lock_workflow_binding(
+        *, session: Session, workflow: Workflow, node_id: str
+    ) -> WorkflowAgentNodeBinding | None:
+        """Lock every draft binding, then its Agent, before returning the requested binding.
+
+        Debug reservation takes the same stable binding-first lock order while
+        materializing execution bindings. Locking the whole workflow prevents a
+        concurrent writer from acquiring a later binding before this transaction
+        reaches it.
+        """
+        bindings = WorkflowAgentBindingRepository(session).lock_bindings(workflow_binding_scope(workflow))
+        return next((binding for binding in bindings if binding.node_id == node_id), None)
 
     @classmethod
     def _require_binding(cls, binding: WorkflowAgentNodeBinding | None) -> WorkflowAgentNodeBinding:
