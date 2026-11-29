@@ -229,9 +229,7 @@ def test_get_paginated_attaches_completed_evaluation_metrics_when_enabled(
     sqlite_session.add_all([_run(log.workflow_run_id), log, evaluation_run, evaluation_item])
     sqlite_session.commit()
 
-    repository = WorkflowAppLogRepository(
-        session_factory=sqlite_session_factory, include_evaluation=include_evaluation
-    )
+    repository = WorkflowAppLogRepository(session_factory=sqlite_session_factory, include_evaluation=include_evaluation)
     result = repository.get_paginated(tenant_id="tenant-1", app_id="app-1")
 
     assert result.data[0].evaluation == ((metrics,) if include_evaluation else ())

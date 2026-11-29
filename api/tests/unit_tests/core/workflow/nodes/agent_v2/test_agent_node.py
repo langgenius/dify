@@ -97,6 +97,7 @@ from models.agent_config_entities import (
 from models.agent_runtime_contracts import WorkflowAgentBindingBundle
 from models.tool_runtime_contracts import WorkflowToolQueries
 from repositories.agent.runtime_repository import WorkflowAgentBindingResolver
+from repositories.tools.provider_repository import ToolProviderRepository
 from services.agent.workspace_service import AgentWorkspaceNotFoundError
 from services.workflow.execution.adapters.agent_v2.agent_node import DifyAgentNode
 from services.workflow.execution.adapters.agent_v2.dify_tools_builder import WorkflowAgentDifyToolsBuilder
@@ -844,7 +845,9 @@ def test_agent_node_uses_resolved_backend_binding_before_backend_invocation(tool
 
 
 @pytest.mark.parametrize("enabled", [True, False])
-def test_agent_node_uses_graph_frozen_session_policy_instead_of_mutable_binding(enabled: bool) -> None:
+def test_agent_node_uses_graph_frozen_session_policy_instead_of_mutable_binding(
+    tool_providers: ToolProviderRepository, enabled: bool
+) -> None:
     generation = str(uuid4())
     resolver = FakeBindingResolver()
     resolver.binding.node_job_config = WorkflowNodeJobConfig(continue_agent_session=not enabled)
@@ -854,6 +857,7 @@ def test_agent_node_uses_graph_frozen_session_policy_instead_of_mutable_binding(
         session_store=store,
         continue_agent_session=enabled,
         agent_session_generation=generation,
+        tool_providers=tool_providers,
     )
 
     events = list(node._run())
@@ -900,7 +904,9 @@ def test_agent_node_resume_resolves_the_generation_from_the_persisted_execution(
     assert binding_resolver.calls[0]["conversation_id"] == "conversation-1"
 
 
-def test_agent_node_resume_keeps_persisted_policy_after_graph_policy_changes() -> None:
+def test_agent_node_resume_keeps_persisted_policy_after_graph_policy_changes(
+    tool_providers: ToolProviderRepository,
+) -> None:
     generation = str(uuid4())
     resolver = FakeBindingResolver()
     store = FakeSessionStore()
@@ -930,6 +936,7 @@ def test_agent_node_resume_keeps_persisted_policy_after_graph_policy_changes() -
         session_store=store,
         continue_agent_session=True,
         agent_session_generation=str(uuid4()),
+        tool_providers=tool_providers,
     )
 
     events = list(node._run())
@@ -943,9 +950,11 @@ def test_agent_node_resume_keeps_persisted_policy_after_graph_policy_changes() -
     assert result.process_data["agent_session_generation"] == generation
 
 
-def _node_with_container_lineage(ancestors: list[tuple[str, str, int, bool]]) -> DifyAgentNode:
+def _node_with_container_lineage(
+    ancestors: list[tuple[str, str, int, bool]], *, tool_providers: ToolProviderRepository
+) -> DifyAgentNode:
     """Build real public engine ledgers for an outer-to-inner container path."""
-    node = _node()
+    node = _node(tool_providers=tool_providers)
     execution = GraphExecution(workflow_id="workflow-1")
     root = RuntimeState(variable_pool=VariablePool(), start_at=0, graph_execution=execution)
     parent_frame = "root"
@@ -1020,10 +1029,12 @@ def _node_with_container_lineage(ancestors: list[tuple[str, str, int, bool]]) ->
     return node
 
 
-def test_agent_parallel_scope_uses_public_lineage_even_at_parallel_capacity_one() -> None:
-    left = _node_with_container_lineage([("iteration", "parallel", 0, True)])
-    right = _node_with_container_lineage([("iteration", "parallel", 1, True)])
-    next_message = _node_with_container_lineage([("iteration", "parallel", 0, True)])
+def test_agent_parallel_scope_uses_public_lineage_even_at_parallel_capacity_one(
+    tool_providers: ToolProviderRepository,
+) -> None:
+    left = _node_with_container_lineage([("iteration", "parallel", 0, True)], tool_providers=tool_providers)
+    right = _node_with_container_lineage([("iteration", "parallel", 1, True)], tool_providers=tool_providers)
+    next_message = _node_with_container_lineage([("iteration", "parallel", 0, True)], tool_providers=tool_providers)
     assert len(left._session_branch_id()) == 64
     assert left._session_branch_id() != right._session_branch_id()
     assert left._session_branch_id() == next_message._session_branch_id()
@@ -1031,23 +1042,35 @@ def test_agent_parallel_scope_uses_public_lineage_even_at_parallel_capacity_one(
     assert left._session_branch_id() == next_message._session_branch_id()
 
 
-def test_agent_parallel_scope_keeps_nested_sequential_loop_session() -> None:
-    first = _node_with_container_lineage([("iteration", "parallel", 0, True), ("loop", "repeat", 0, False)])
-    second = _node_with_container_lineage([("iteration", "parallel", 0, True), ("loop", "repeat", 1, False)])
+def test_agent_parallel_scope_keeps_nested_sequential_loop_session(tool_providers: ToolProviderRepository) -> None:
+    first = _node_with_container_lineage(
+        [("iteration", "parallel", 0, True), ("loop", "repeat", 0, False)], tool_providers=tool_providers
+    )
+    second = _node_with_container_lineage(
+        [("iteration", "parallel", 0, True), ("loop", "repeat", 1, False)], tool_providers=tool_providers
+    )
     assert first._session_branch_id() == second._session_branch_id()
-    sequential = _node_with_container_lineage([("iteration", "serial", 0, False), ("loop", "repeat", 0, False)])
+    sequential = _node_with_container_lineage(
+        [("iteration", "serial", 0, False), ("loop", "repeat", 0, False)], tool_providers=tool_providers
+    )
     assert sequential._session_branch_id() == ""
 
 
-def test_agent_nested_parallel_scope_includes_every_ancestor_index() -> None:
-    first = _node_with_container_lineage([("iteration", "outer", 0, True), ("iteration", "inner", 0, True)])
-    sibling = _node_with_container_lineage([("iteration", "outer", 1, True), ("iteration", "inner", 0, True)])
-    inner_sibling = _node_with_container_lineage([("iteration", "outer", 0, True), ("iteration", "inner", 1, True)])
+def test_agent_nested_parallel_scope_includes_every_ancestor_index(tool_providers: ToolProviderRepository) -> None:
+    first = _node_with_container_lineage(
+        [("iteration", "outer", 0, True), ("iteration", "inner", 0, True)], tool_providers=tool_providers
+    )
+    sibling = _node_with_container_lineage(
+        [("iteration", "outer", 1, True), ("iteration", "inner", 0, True)], tool_providers=tool_providers
+    )
+    inner_sibling = _node_with_container_lineage(
+        [("iteration", "outer", 0, True), ("iteration", "inner", 1, True)], tool_providers=tool_providers
+    )
     assert len({first._session_branch_id(), sibling._session_branch_id(), inner_sibling._session_branch_id()}) == 3
 
 
-def test_agent_parallel_scope_rejects_missing_lineage() -> None:
-    node = _node_with_container_lineage([("iteration", "parallel", 0, True)])
+def test_agent_parallel_scope_rejects_missing_lineage(tool_providers: ToolProviderRepository) -> None:
+    node = _node_with_container_lineage([("iteration", "parallel", 0, True)], tool_providers=tool_providers)
     node._root_runtime_state.pop_container_frame("opaque-child-0")
     with pytest.raises(ValueError, match="container lineage is unavailable"):
         node._session_branch_id()
@@ -1756,14 +1779,19 @@ def test_agent_node_cancelled_run_closes_unfinished_tool_calls(tool_providers, s
 
 
 @pytest.mark.parametrize("stream_text", [True, False])
-def test_agent_node_retains_terminal_reservations_and_marks_missing_results_unconfirmed(stream_text: bool) -> None:
+def test_agent_node_retains_terminal_reservations_and_marks_missing_results_unconfirmed(
+    tool_providers: ToolProviderRepository, stream_text: bool
+) -> None:
     summary = ToolCallLimitSnapshot(
         tool_identity="operation",
         limit=3,
         used=1,
         call_ids={hashlib.sha256(b"call-1").hexdigest(): 1},
     )
-    node = _node(agent_backend_client=ToolCallThenCancelledBackendClient(call_limits={"digest": summary}))
+    node = _node(
+        agent_backend_client=ToolCallThenCancelledBackendClient(call_limits={"digest": summary}),
+        tool_providers=tool_providers,
+    )
     metadata = {"agent_backend": {}}
     events = list(
         node._consume_event_stream(

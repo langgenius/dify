@@ -205,7 +205,7 @@ class TestOpenApiWorkflowEventsApi:
         api = OpenApiWorkflowEventsApi()
         with app.test_request_context(f"/openapi/v1/apps/app-1/runs/{_RUN_ID}/events"):
             with pytest.raises(NotFoundError):
-                api.get.__handler__(
+                _handler(api)(
                     api,
                     _context(_make_account(), CreatorUserRole.ACCOUNT),
                     app_id="app-1",
@@ -224,7 +224,7 @@ class TestOpenApiWorkflowEventsApi:
         api = OpenApiWorkflowEventsApi()
         with app.test_request_context(f"/openapi/v1/apps/app-1/runs/{_RUN_ID}/events"):
             with pytest.raises(NotFoundError):
-                api.get.__handler__(
+                _handler(api)(
                     api,
                     _context(_make_account(), CreatorUserRole.ACCOUNT),
                     app_id="app-1",
@@ -238,7 +238,7 @@ class TestOpenApiWorkflowEventsApi:
         api = OpenApiWorkflowEventsApi()
         with app.test_request_context(f"/openapi/v1/apps/app-1/runs/{_RUN_ID}/events"):
             with pytest.raises(NotFoundError):
-                api.get.__handler__(
+                _handler(api)(
                     api,
                     _context(_make_account(), CreatorUserRole.ACCOUNT),
                     app_id="app-1",
