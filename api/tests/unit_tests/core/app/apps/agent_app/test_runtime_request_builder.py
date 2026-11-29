@@ -29,21 +29,24 @@ from clients.agent_backend import (
     AgentBackendRunRequestBuilder,
 )
 from clients.agent_backend.request_builder import DIFY_SHELL_LAYER_ID
-from core.app.apps.agent_app.runtime_request_builder import (
-    AgentAppRuntimeBuildContext,
-    AgentAppRuntimeRequestBuilder,
-    AgentAppRuntimeRequestBuildError,
-)
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.tools.entities.common_entities import I18nObject
 from core.workflow.file_reference import build_file_reference
-from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentDifyToolsBuilder, WorkflowAgentToolLayers
 from extensions.tracing import bind_tracing
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
 from graphon.model_runtime.entities.model_entities import ModelFeature
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AppVariableConfig
+from services.agent.agent_config_contracts import AgentConfigVersionKind
+from services.app.generation.adapters.agent_request_builder import (
+    AgentAppRuntimeBuildContext,
+    AgentAppRuntimeRequestBuilder,
+    AgentAppRuntimeRequestBuildError,
+)
+from services.workflow.execution.adapters.agent_v2.dify_tools_builder import (
+    WorkflowAgentToolLayers,
+)
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingModelFactory, llm_schema
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
@@ -67,7 +70,7 @@ class _TraceRecorder:
 @pytest.fixture(autouse=True)
 def _no_runtime_agent_skills(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(
-        "core.app.apps.agent_app.runtime_request_builder.load_runtime_agent_skill_configs",
+        "services.app.generation.adapters.agent_request_builder.load_runtime_agent_skill_configs",
         lambda **_kwargs: [],
     )
 
@@ -163,7 +166,7 @@ def test_builder_carries_application_trace_context_but_redacts_it_from_request_l
     )
 
     with app.app_context():
-        result = AgentAppRuntimeRequestBuilder(dify_tools_builder=WorkflowAgentDifyToolsBuilder()).build(context)
+        result = AgentAppRuntimeRequestBuilder(dify_tools_builder=_NoToolsBuilder()).build(context)  # type: ignore[arg-type]
     layer = next(item for item in result.request.composition.layers if item.name == "execution_context")
     assert DifyExecutionContextLayerConfig.model_validate(layer.config).tracing == tracing
     redacted = next(
@@ -261,7 +264,7 @@ def _ctx(
         idempotency_key="msg-1",
         binding_id="binding-1",
         backend_binding_ref="binding-ref-1",
-        agent_config_version_kind=agent_config_version_kind,  # type: ignore[arg-type]
+        agent_config_version_kind=AgentConfigVersionKind(agent_config_version_kind),
         session_snapshot=session_snapshot,
         files=files,
         image_detail_config=image_detail_config,
@@ -382,7 +385,7 @@ class TestAgentAppRuntimeRequestBuilder:
             )
 
         monkeypatch.setattr(
-            "core.app.apps.agent_app.runtime_request_builder.file_manager.to_prompt_message_content",
+            "services.app.generation.adapters.agent_request_builder.file_manager.to_prompt_message_content",
             to_prompt_message_content,
         )
         builder = AgentAppRuntimeRequestBuilder(dify_tools_builder=_NoToolsBuilder())  # type: ignore[arg-type]
@@ -453,7 +456,8 @@ class TestAgentAppRuntimeRequestBuilder:
             )
 
         monkeypatch.setattr(
-            "core.app.apps.agent_app.runtime_request_builder.file_manager.to_prompt_message_content", image_content
+            "services.app.generation.adapters.agent_request_builder.file_manager.to_prompt_message_content",
+            image_content,
         )
         soul = _soul_with_model()
         soul.knowledge = AgentSoulConfig.model_validate(
@@ -519,7 +523,7 @@ class TestAgentAppRuntimeRequestBuilder:
             lambda **_kwargs: ModelRuntimeProfile(32_768, ["vision"]),
         )
         monkeypatch.setattr(
-            "core.app.apps.agent_app.runtime_request_builder.file_manager.to_prompt_message_content",
+            "services.app.generation.adapters.agent_request_builder.file_manager.to_prompt_message_content",
             lambda *_args, **_kwargs: ImagePromptMessageContent(
                 format="png",
                 base64_data="aW1hZ2UtYnl0ZXM=",
@@ -545,7 +549,7 @@ class TestAgentAppRuntimeRequestBuilder:
             lambda **_kwargs: ModelRuntimeProfile(32_768, ["vision"]),
         )
         monkeypatch.setattr(
-            "core.app.apps.agent_app.runtime_request_builder.file_manager.to_prompt_message_content",
+            "services.app.generation.adapters.agent_request_builder.file_manager.to_prompt_message_content",
             lambda *_args, **_kwargs: ImagePromptMessageContent(
                 format="png",
                 url="https://files.example.com/earth.png",
@@ -1037,7 +1041,7 @@ class TestAgentAppConfigLayer:
 
     def test_config_layer_includes_bound_workspace_skills(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(
-            "core.app.apps.agent_app.runtime_request_builder.load_runtime_agent_skill_configs",
+            "services.app.generation.adapters.agent_request_builder.load_runtime_agent_skill_configs",
             lambda **_kwargs: [
                 DifyConfigSkillConfig(
                     name="workspace-skill",

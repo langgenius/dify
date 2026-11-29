@@ -1,11 +1,11 @@
 """Build dify-agent run requests for one Agent App conversation turn.
 
 Mirrors the workflow ``WorkflowAgentRuntimeRequestBuilder`` but for the Agent
-App surface: the user prompt is the chat message (no workflow-node job / no
-previous-node context), multi-turn continuity flows through the
-conversation-keyed ``session_snapshot`` plus the history layer, and Agent Soul
-knowledge config is mapped into the same fixed ``dify.knowledge_base`` layer
-used by workflow runs.
+App surface: the user prompt combines declared app inputs with the chat message
+(no workflow-node job / previous-node context). Multi-turn continuity flows
+through the conversation-keyed ``session_snapshot`` plus the history layer,
+and Agent Soul knowledge config is mapped into the same fixed
+``dify.knowledge_base`` layer used by workflow runs.
 """
 
 from __future__ import annotations
@@ -91,9 +91,6 @@ class AgentAppRuntimeBuildContext:
     agent_config_version_kind: AgentConfigVersionKind = AgentConfigVersionKind.SNAPSHOT
     session_snapshot: SessionSnapshot | None = None
     inputs: Mapping[str, Any] = field(default_factory=dict)
-
-
-AgentAppRuntimeToolDefinition = AgentRuntimeToolDefinition
 
 
 AgentAppRuntimeToolDefinition = AgentRuntimeToolDefinition

@@ -12,7 +12,6 @@ from core.app.app_config.entities import (
 )
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
-from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.entities.app_invoke_entities import (
     ChatAppGenerateEntity,
     CompletionAppGenerateEntity,
@@ -20,10 +19,13 @@ from core.app.entities.app_invoke_entities import (
     ModelConfigWithCredentialsEntity,
 )
 from core.app.entities.queue_entities import AppQueueEvent
+from models.annotation_reply import AnnotationReplies
 from models.model import App, AppMode, Conversation, Message
+from repositories.app.generation_repository import AppGenerationRepository
+from services.app.generation.message_records import MessageBasedAppGenerator
 from services.errors.app_model_config import AppModelConfigBrokenError
 from tests.helpers.unit.core.model_fixtures import make_model_config
-from tests.helpers.unit.model_factories import make_app
+from tests.helpers.unit.model_factories import make_app, make_end_user
 
 
 def _make_model_conf() -> ModelConfigWithCredentialsEntity:
@@ -91,17 +93,19 @@ def _make_completion_generate_entity(app_config: EasyUIBasedAppConfig) -> Comple
 
 
 def test_init_generate_records_skips_conversation_fields_for_non_conversation_entity(
-    sqlite_session: Session,
+    app_records: AppGenerationRepository, *, annotation_replies: AnnotationReplies
 ) -> None:
     app_config = _make_app_config(AppMode.COMPLETION)
     entity = _make_completion_generate_entity(app_config)
 
-    generator = MessageBasedAppGenerator()
+    generator = MessageBasedAppGenerator(
+        annotations=annotation_replies,
+        records=app_records,
+    )
 
     conversation, message = generator._init_generate_records(
         entity,
         conversation=None,
-        session=sqlite_session,
     )
 
     assert conversation.id is not None
@@ -110,16 +114,20 @@ def test_init_generate_records_skips_conversation_fields_for_non_conversation_en
     assert hasattr(entity, "is_new_conversation") is False
 
 
-def test_init_generate_records_sets_conversation_fields_for_chat_entity(sqlite_session: Session) -> None:
+def test_init_generate_records_sets_conversation_fields_for_chat_entity(
+    app_records: AppGenerationRepository, *, annotation_replies: AnnotationReplies
+) -> None:
     app_config = _make_app_config(AppMode.CHAT)
     entity = _make_chat_generate_entity(app_config)
 
-    generator = MessageBasedAppGenerator()
+    generator = MessageBasedAppGenerator(
+        annotations=annotation_replies,
+        records=app_records,
+    )
 
     conversation, _ = generator._init_generate_records(
         entity,
         conversation=None,
-        session=sqlite_session,
     )
 
     assert entity.conversation_id == conversation.id
@@ -140,8 +148,17 @@ class _RecordedQueueManager(AppQueueManager):
 
 
 class TestMessageBasedAppGeneratorExtras:
-    def test_handle_response_closed_file_raises_stopped(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        generator = MessageBasedAppGenerator()
+    def test_handle_response_closed_file_raises_stopped(
+        self,
+        app_records: AppGenerationRepository,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        annotation_replies: AnnotationReplies,
+    ) -> None:
+        generator = MessageBasedAppGenerator(
+            annotations=annotation_replies,
+            records=app_records,
+        )
 
         class _Pipeline:
             def __init__(self, **kwargs: object) -> None:
@@ -151,7 +168,7 @@ class TestMessageBasedAppGeneratorExtras:
                 raise ValueError("I/O operation on closed file.")
 
         monkeypatch.setattr(
-            "core.app.apps.message_based_app_generator.EasyUIBasedGenerateTaskPipeline",
+            "services.app.generation.message_records.EasyUIBasedGenerateTaskPipeline",
             _Pipeline,
         )
 
@@ -161,32 +178,47 @@ class TestMessageBasedAppGeneratorExtras:
                 queue_manager=_RecordedQueueManager(),
                 conversation=Conversation(id="conv", app_id="app"),
                 message=Message(id="msg", app_id="app", conversation_id="conv"),
+                user=make_end_user(end_user_id="user-id"),
                 stream=False,
             )
 
-    def test_get_app_model_config_requires_valid_config(self, sqlite_session: Session) -> None:
-        generator = MessageBasedAppGenerator()
+    def test_get_app_model_config_requires_valid_config(
+        self, app_records: AppGenerationRepository, *, annotation_replies: AnnotationReplies
+    ) -> None:
+        generator = MessageBasedAppGenerator(
+            annotations=annotation_replies,
+            records=app_records,
+        )
         app_model = _app()
-        session = sqlite_session
 
         with pytest.raises(AppModelConfigBrokenError):
-            generator._get_app_model_config(app_model, conversation=None, session=session)
+            generator._get_app_model_config(app_model, conversation=None)
 
         conversation = Conversation(id="conversation-id", app_id="app", app_model_config_id="missing-id")
         with pytest.raises(AppModelConfigBrokenError):
             generator._get_app_model_config(
                 app_model=_app(),
                 conversation=conversation,
-                session=session,
             )
 
-    def test_get_conversation_introduction_handles_missing_inputs(self) -> None:
+    def test_get_conversation_introduction_handles_missing_inputs(
+        self, app_records: AppGenerationRepository, *, annotation_replies: AnnotationReplies
+    ) -> None:
         app_config = _make_app_config(AppMode.CHAT)
         assert app_config.additional_features is not None
         app_config.additional_features.opening_statement = "Hello {{name}}"
         entity = _make_chat_generate_entity(app_config)
         entity.inputs = {}
 
-        generator = MessageBasedAppGenerator()
+        generator = MessageBasedAppGenerator(
+            annotations=annotation_replies,
+            records=app_records,
+        )
 
         assert generator._get_conversation_introduction(entity) == "Hello {name}"
+
+
+@pytest.fixture(autouse=True)
+def message_app(sqlite_session: Session) -> None:
+    sqlite_session.add(make_app(app_id="app-id", tenant_id="tenant-id"))
+    sqlite_session.commit()
