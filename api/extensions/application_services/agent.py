@@ -171,7 +171,7 @@ def build_agent_app_services(
         composer=AgentAppComposer(
             store=apps,
             authorize_knowledge=partial(authorize_composer_knowledge, session_factory=database_client),
-            workspace_tools=list_workspace_dify_tools,
+            workspace_tools=partial(list_workspace_dify_tools, tool_providers=providers),
             authorize_publication_bindings=partial(
                 authorize_published_agent_knowledge_bindings, session_maker=database_client
             ),

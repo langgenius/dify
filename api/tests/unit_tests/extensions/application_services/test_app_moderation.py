@@ -56,7 +56,9 @@ from extensions.application_services.app_moderation import (
     evaluate_app_input,
 )
 from extensions.application_services.moderation import build_llm_moderation_guard, build_moderation_service
+from extensions.application_services.workflow import WorkflowExecutionDependencies
 from extensions.ext_code_based_extension import code_based_extension
+from graphon.enums import NodeType
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage, UserPromptMessage
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
@@ -67,7 +69,7 @@ from models.model import AppMode, Conversation, Message
 from models.provider import ProviderType
 from services.app.generation.adapters.base_runner import AppRunner
 from services.app.generation.adapters.message_pipeline import EasyUIBasedGenerateTaskPipeline
-from services.moderation_adapters import HostedOpenAIModerationGateway, LLMModerationGuard
+from services.moderation_adapters import LLMModerationGuard
 from services.moderation_invocation_errors import (
     ModerationRejectedInvocationError,
     ModerationUnavailableInvocationError,
@@ -92,7 +94,6 @@ from services.workflow.execution.adapters.chatflow.generate_task_pipeline import
 )
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.core.model_moderation_fixtures import (
-    RecordingHostedModerationClient,
     RecordingLLM,
     make_tenant_moderation_provider,
 )
@@ -105,6 +106,16 @@ def inject_app_moderation(monkeypatch: pytest.MonkeyPatch) -> None:
     moderation = AppModeration()
     monkeypatch.setattr("core.moderation.input_moderation.get_app_moderation", lambda: moderation)
     monkeypatch.setattr("core.app.task_pipeline.based_generate_task_pipeline.get_app_moderation", lambda: moderation)
+
+
+def noop_draft_variable_saver(
+    app_id: str,
+    node_id: str,
+    node_type: NodeType,
+    node_execution_id: str,
+    enclosing_node_id: str | None = None,
+) -> NoopDraftVariableSaver:
+    return NoopDraftVariableSaver()
 
 
 class RecordingGateway:
@@ -461,7 +472,7 @@ def test_independent_model_checks_do_not_serialize_or_deduplicate(same_text: boo
 )
 @pytest.mark.parametrize("registered", [False, True], ids=["standalone", "registered"])
 def test_direct_app_routes_input_and_output_to_exactly_one_openai_backend(
-    workflow_runtime,
+    workflow_runtime: WorkflowExecutionDependencies,
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
     unbound_session_factory: sessionmaker[Session],
@@ -576,7 +587,7 @@ def test_direct_app_routes_input_and_output_to_exactly_one_openai_backend(
 @pytest.mark.parametrize("phase", ["input", "output"])
 @pytest.mark.parametrize("previous_answer", ["", "safe prefix"])
 def test_chat_pipeline_renders_platform_rejection_with_existing_app_reply_events(
-    workflow_runtime,
+    workflow_runtime: WorkflowExecutionDependencies,
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
     phase: ModerationPhase,
@@ -638,7 +649,11 @@ def test_chat_pipeline_renders_platform_rejection_with_existing_app_reply_events
 @pytest.mark.parametrize("background", [False, True])
 @pytest.mark.parametrize("stream", [False, True])
 def test_output_failure_emits_safe_error_and_persists_message_status(
-    workflow_runtime, sqlite_session_factory: sessionmaker[Session], advanced: bool, background: bool, stream: bool
+    workflow_runtime: WorkflowExecutionDependencies,
+    sqlite_session_factory: sessionmaker[Session],
+    advanced: bool,
+    background: bool,
+    stream: bool,
 ) -> None:
     gateway = TransientAppFailureGateway()
     flask_app = Flask(__name__)
@@ -687,7 +702,7 @@ def test_output_failure_emits_safe_error_and_persists_message_status(
                 user=make_account(),
                 stream=stream,
                 dialogue_count=1,
-                draft_var_saver_factory=lambda **_kwargs: NoopDraftVariableSaver(),
+                draft_var_saver_factory=noop_draft_variable_saver,
             )
             pipeline._task_state.answer = "model output"
             handler = pipeline._base_task_pipeline.output_moderation_handler
@@ -803,7 +818,7 @@ def test_final_output_does_not_retry_a_failed_sequential_segment() -> None:
     ],
 )
 def test_sequential_app_replacements_are_delivered_and_persisted_without_final_recheck(
-    workflow_runtime,
+    workflow_runtime: WorkflowExecutionDependencies,
     sqlite_session_factory: sessionmaker[Session],
     config_overrides: Callable[..., None],
     advanced: bool,
@@ -861,7 +876,7 @@ def test_sequential_app_replacements_are_delivered_and_persisted_without_final_r
                 user=make_account(),
                 stream=stream,
                 dialogue_count=1,
-                draft_var_saver_factory=lambda **_kwargs: NoopDraftVariableSaver(),
+                draft_var_saver_factory=noop_draft_variable_saver,
             )
         else:
             chat_entity = ChatAppGenerateEntity(
@@ -945,7 +960,7 @@ def test_sequential_app_replacements_are_delivered_and_persisted_without_final_r
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("previous_answer", ["", "approved prefix"])
 def test_default_chat_reply_finishes_and_persists_without_app_configuration(
-    workflow_runtime,
+    workflow_runtime: WorkflowExecutionDependencies,
     sqlite_session_factory: sessionmaker[Session],
     phase: ModerationPhase,
     stream: bool,
