@@ -29,7 +29,7 @@ from core.workflow.system_variables import (
 )
 from core.workflow.variable_pool_initializer import add_node_inputs_to_pool, add_variables_to_pool
 from enterprise.telemetry.draft_trace import enqueue_draft_node_execution_trace
-from enums import CloudPlan, DeploymentEdition
+from enums import DeploymentEdition
 from events.app_event import app_published_workflow_was_updated
 from extensions.ext_database import db
 from factories.file_factory import build_from_mapping, build_from_mappings
@@ -70,7 +70,6 @@ from repositories.factory import DifyAPIRepositoryFactory
 from repositories.workflow.definition_repository import WorkflowDefinitionStore
 from repositories.workflow.version_repository import allocate_version_number
 from services.app.access import AppRunAccessFilter
-from services.billing_service import BillingService
 from services.credentials.query import CredentialQuery
 from services.errors.app import (
     TriggerNodeLimitExceededError,
@@ -297,18 +296,19 @@ class WorkflowService:
 
         # Evaluators already passed the Cloud paid-plan check above; only standard
         # workflows need the Sandbox trigger limit lookup.
-        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and workflow_kind != WorkflowKind.EVALUATION:
-            if FeatureService.get_workspace_plan(app_model.tenant_id) == CloudPlan.SANDBOX:
-                # Check trigger node count limit for SANDBOX plan
-                trigger_node_count = sum(
-                    1
-                    for _, node_data in draft_workflow.walk_nodes()
-                    if (node_type_str := node_data.get("type"))
-                    and isinstance(node_type_str, str)
-                    and is_trigger_node_type(node_type_str)
-                )
-                if trigger_node_count > 2:
-                    raise TriggerNodeLimitExceededError(count=trigger_node_count, limit=2)
+        if workflow_kind != WorkflowKind.EVALUATION and FeatureService.has_sandbox_workflow_trigger_limit(
+            app_model.tenant_id
+        ):
+            # Check trigger node count limit for SANDBOX plan
+            trigger_node_count = sum(
+                1
+                for _, node_data in draft_workflow.walk_nodes()
+                if (node_type_str := node_data.get("type"))
+                and isinstance(node_type_str, str)
+                and is_trigger_node_type(node_type_str)
+            )
+            if trigger_node_count > 2:
+                raise TriggerNodeLimitExceededError(count=trigger_node_count, limit=2)
 
         # create new workflow
         workflow = Workflow.new(
@@ -520,7 +520,6 @@ class WorkflowService:
             validate_control_space_references,
         )
 
-        cloud = dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
         with self._sessions() as session:
             kind = WorkflowDefinitionStore.resolve_publish_workflow_kind(
                 session=session, app_model=app_model, requested_kind=None
@@ -535,18 +534,17 @@ class WorkflowService:
         if kind == WorkflowKind.EVALUATION:
             self._require_evaluation_workflow_access(app_model.tenant_id)
             self._validate_evaluation_workflow_nodes(draft_workflow)
-        elif cloud:
-            if FeatureService.get_workspace_plan(app_model.tenant_id) == CloudPlan.SANDBOX:
-                # Check trigger node count limit for SANDBOX plan
-                trigger_node_count = sum(
-                    1
-                    for _, node_data in draft_workflow.walk_nodes()
-                    if (node_type_str := node_data.get("type"))
-                    and isinstance(node_type_str, str)
-                    and is_trigger_node_type(node_type_str)
-                )
-                if trigger_node_count > 2:
-                    raise TriggerNodeLimitExceededError(count=trigger_node_count, limit=2)
+        elif FeatureService.has_sandbox_workflow_trigger_limit(app_model.tenant_id):
+            # Check trigger node count limit for SANDBOX plan
+            trigger_node_count = sum(
+                1
+                for _, node_data in draft_workflow.walk_nodes()
+                if (node_type_str := node_data.get("type"))
+                and isinstance(node_type_str, str)
+                and is_trigger_node_type(node_type_str)
+            )
+            if trigger_node_count > 2:
+                raise TriggerNodeLimitExceededError(count=trigger_node_count, limit=2)
 
         return kind
 

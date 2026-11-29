@@ -94,12 +94,12 @@ class NoAnnotations:
 
 
 @pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.COMPLETION, "agent-tool"])
-@pytest.mark.parametrize("strategy", ["single", "multiple"])
+@pytest.mark.parametrize("strategy", list(DatasetRetrieveConfigEntity.RetrieveStrategy))
 def test_runner_releases_connections_during_metadata_and_external_retrieval(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     mode: AppMode | Literal["agent-tool"],
-    strategy: Literal["single", "multiple"],
+    strategy: DatasetRetrieveConfigEntity.RetrieveStrategy,
 ) -> None:
     engine = create_engine(
         f"sqlite:///{tmp_path / 'retrieval.db'}",
