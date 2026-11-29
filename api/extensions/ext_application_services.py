@@ -283,6 +283,7 @@ from services.workflow.draft_service import WorkflowDraftService
 from services.workflow.generation.suggestions import WorkflowInstructionSuggestions
 from services.workflow.variable_service import WorkflowVariableService
 from services.workflow_run_service import WorkflowRunService
+from services.workflow_service import WorkflowService
 from services.workflow_statistic_query_service import WorkflowStatisticQueryService
 from tasks.annotation.add_annotation_to_index_task import add_annotation_to_index_task
 from tasks.annotation.batch_import_annotations_task import batch_import_annotations_task
@@ -343,6 +344,7 @@ class AppScopedEndUserServices:
 class ApplicationServices:
     human_input_debug: HumanInputDebugService
     console_workflows: ConsoleWorkflowService[WorkflowAgentBindingStore]
+    evaluation_workflows: WorkflowService
     workflow_drafts: WorkflowDraftService[WorkflowAgentBindingStore]
     snippet_generation: SnippetGenerateService
     tools: ToolServices
@@ -721,6 +723,7 @@ def build_application_services(
         tools=tools,
         human_input_debug=build_human_input_debug_service(database_client=database_client),
         console_workflows=console_workflows,
+        evaluation_workflows=WorkflowService(database_client, runtime=generation_runtime),
         workflow_drafts=build_workflow_drafts(database_client),
         workflow_variables=workflow_variables,
         console_workflow_variables=build_console_workflow_variables(

@@ -68,6 +68,7 @@ from models.workflow import (
 )
 from repositories.factory import DifyAPIRepositoryFactory
 from repositories.workflow.definition_repository import WorkflowDefinitionStore
+from repositories.workflow.version_repository import allocate_version_number
 from services.app.access import AppRunAccessFilter
 from services.credentials.query import CredentialQuery
 from services.errors.app import (
@@ -93,7 +94,6 @@ from services.workflow.execution.adapters.workflow.app_config_manager import Wor
 from services.workflow.execution.adapters.workflow_entry import WorkflowEntry
 from services.workflow.execution.ports import WorkflowRuntime
 from services.workflow.variable_contracts import WorkflowExecutionVariables, environment_variable_values
-from services.workflow_version_number_service import allocate_version_number
 
 _file_access_controller = DatabaseFileAccessController()
 
@@ -396,7 +396,7 @@ class WorkflowService:
         marked_comment: str = "",
     ) -> datetime:
         """Publish and activate an evaluator in one transaction."""
-        with sessionmaker(db.engine).begin() as session:
+        with self._sessions.begin() as session:
             workflow = self.publish_evaluation_workflow(
                 session=session,
                 app_model=app_model,
@@ -458,7 +458,7 @@ class WorkflowService:
         self, *, app_model: App, target_kind: WorkflowKind, account: Account
     ) -> tuple[str, str, str, datetime]:
         """Convert a published workflow kind and return its response fields."""
-        with sessionmaker(db.engine).begin() as session:
+        with self._sessions.begin() as session:
             workflow = self.convert_published_workflow_kind(
                 session=session, app_model=app_model, target_kind=target_kind, account=account
             )

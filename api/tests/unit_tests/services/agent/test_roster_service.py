@@ -50,6 +50,7 @@ from repositories.agent.agent_roster_repository import list_invite_options_in_se
 from repositories.agent.agent_version_queries import visible_version_operations
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
 from repositories.agent.config_repository import AgentConfigRepository
+from repositories.agent.retirement_repository import WorkflowAgentRetirementRepository
 from repositories.agent.workflow_binding_repository import workflow_binding_scope
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.workflow_agent_composer_queries import read_workflow_agent_impact
@@ -65,6 +66,7 @@ from services.agent.errors import (
     InvalidComposerConfigError,
 )
 from services.agent.legacy_workflow_publish_service import WorkflowAgentPublishService
+from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.roster_service import AgentRosterService
 from services.agent.version_store import AgentVersionUnavailableError
 from services.agent.workflow_resources_gateway import WorkflowAgentSkillReader
@@ -639,10 +641,13 @@ def test_save_workflow_composer_commits_before_retiring_replaced_inline_agent(
     event.listen(session, "after_commit", lambda _session: events.append("commit"))
 
     def retire_unowned(_service, **kwargs):
+        assert isinstance(_service._repository, WorkflowAgentRetirementRepository)
+        assert kwargs["tenant_id"] == "tenant-1"
+        assert kwargs["account_id"] == "account-1"
         assert kwargs["agent_ids"] == {"old-inline-agent"}
         events.append("retire")
 
-    monkeypatch.setattr(composer_service.WorkflowAgentRetirementService, "retire_unowned", retire_unowned)
+    monkeypatch.setattr(WorkflowAgentRetirementService, "retire_unowned", retire_unowned)
     payload = ComposerSavePayload.model_validate(
         {
             "variant": ComposerVariant.WORKFLOW,

@@ -2777,12 +2777,14 @@ class EvaluationService:
         """
         from core.app.entities.app_invoke_entities import InvokeFrom
         from core.evaluation.runners import get_service_account_for_app, get_service_account_for_snippet
+        from extensions.application_services.workflow import build_workflow_execution_dependencies
         from services.workflow.execution.adapters.workflow.app_generator import WorkflowAppGenerator
         from services.workflow_execution_identity import build_workflow_execution_identity
         from services.workflow_run_agg import WorkflowRunAgg
 
         if target_type == EvaluationTargetType.SNIPPETS.value:
             from services.snippet_generate_service import SnippetGenerateService
+            from services.snippet_service import SnippetWorkflowSnapshotReader
 
             snippet = session.scalar(
                 select(CustomizedSnippet).where(
@@ -2795,22 +2797,14 @@ class EvaluationService:
 
             service_account = get_service_account_for_snippet(session, target_id, tenant_id)
 
-            pinned_workflow = _snippet_service(session).get_published_workflow_by_id(
-                snippet,
-                target_workflow_version_id,
-            )
-            if pinned_workflow is None:
-                raise EvaluationWorkflowVersionNotFoundError(
-                    f"Pinned workflow version {target_workflow_version_id} no longer exists for snippet {target_id}."
-                )
-
             try:
                 return SnippetGenerateService.run_published(
                     snippet=snippet,
                     user=service_account,
                     args={"inputs": item.inputs},
                     invoke_from=InvokeFrom.SERVICE_API,
-                    session_maker=session_factory.get_session_maker(),
+                    read_published=SnippetWorkflowSnapshotReader(_snippet_service(session)).get_published_workflow,
+                    runtime=build_workflow_execution_dependencies(session_factory.get_session_maker()),
                     workflow_id=target_workflow_version_id,
                     task_id=task_id,
                     capture_agent_evaluation_trace=True,
@@ -2848,7 +2842,6 @@ class EvaluationService:
                     f"Pinned workflow version {target_workflow_version_id} no longer exists for app {target_id}."
                 )
 
-            from extensions.application_services.workflow import build_workflow_execution_dependencies
             from repositories.workflow.definition_repository import workflow_snapshot
 
             generator = WorkflowAppGenerator(

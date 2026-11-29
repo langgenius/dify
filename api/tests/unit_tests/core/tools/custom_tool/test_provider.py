@@ -7,13 +7,16 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import delete
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from core.tools.custom_tool.provider import ApiToolProviderController
 from core.tools.custom_tool.tool import ApiTool
 from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import ApiProviderAuthType, ApiProviderSchemaType, ToolProviderType
+from core.tools.errors import ToolProviderNotFoundError
 from models.tools import ApiToolProvider
+from repositories.tools.provider_repository import ToolProviderRepository
+from services.tools.api.provider import ApiToolProviderController
+from services.tools.tool_manager import ToolManager
 
 
 def _tool_bundle() -> ApiToolBundle:
@@ -62,9 +65,9 @@ def _persist_provider(session: Session, *, tenant_id: str, name: str = "provider
     return provider
 
 
-def test_api_tool_provider_from_db_and_parse_tool_bundle(sqlite_session: Session) -> None:
-    controller = ApiToolProviderController.from_db(
-        _db_provider(), ApiProviderAuthType.API_KEY_HEADER, session=sqlite_session
+def test_api_tool_provider_from_provider_and_parse_tool_bundle() -> None:
+    controller = ApiToolProviderController.from_provider(
+        _db_provider(), ApiProviderAuthType.API_KEY_HEADER, author="test"
     )
     assert controller.provider_type == ToolProviderType.API
     assert any(c.name == "api_key_value" for c in controller.entity.credentials_schema)
@@ -74,20 +77,18 @@ def test_api_tool_provider_from_db_and_parse_tool_bundle(sqlite_session: Session
     assert tool.entity.identity.provider == "provider-id"
 
 
-def test_api_tool_provider_from_db_query_auth_and_none_auth(sqlite_session: Session) -> None:
-    query_controller = ApiToolProviderController.from_db(
-        _db_provider(), ApiProviderAuthType.API_KEY_QUERY, session=sqlite_session
+def test_api_tool_provider_from_provider_query_auth_and_none_auth() -> None:
+    query_controller = ApiToolProviderController.from_provider(
+        _db_provider(), ApiProviderAuthType.API_KEY_QUERY, author="test"
     )
     assert any(c.name == "api_key_query_param" for c in query_controller.entity.credentials_schema)
 
-    none_controller = ApiToolProviderController.from_db(
-        _db_provider(), ApiProviderAuthType.NONE, session=sqlite_session
-    )
+    none_controller = ApiToolProviderController.from_provider(_db_provider(), ApiProviderAuthType.NONE, author="test")
     assert [c.name for c in none_controller.entity.credentials_schema] == ["auth_type"]
 
 
 def test_api_tool_provider_load_get_tools_and_get_tool(sqlite_session: Session) -> None:
-    controller = ApiToolProviderController.from_db(_db_provider(), ApiProviderAuthType.NONE, session=sqlite_session)
+    controller = ApiToolProviderController.from_provider(_db_provider(), ApiProviderAuthType.NONE, author="test")
     loaded = controller.load_bundled_tools(_db_provider().tools)
     assert len(loaded) == 1
 
@@ -100,19 +101,18 @@ def test_api_tool_provider_load_get_tools_and_get_tool(sqlite_session: Session) 
     cached = controller.get_tools("tenant-1")
     assert len(cached) == 1
 
-    # Force DB fetch branch: providers are persisted with real SQLite sessions,
-    # and get_tools reads them through its own short-lived session.
-    controller.tools = []
     tenant_id = str(uuid4())
-    provider_with_tools = _persist_provider(sqlite_session, tenant_id=tenant_id)
-    _persist_provider(sqlite_session, tenant_id=str(uuid4()))
-    controller.tenant_id = tenant_id
+    provider = _persist_provider(sqlite_session, tenant_id=tenant_id)
+    foreign_tenant = str(uuid4())
+    _persist_provider(sqlite_session, tenant_id=foreign_tenant)
+    providers = ToolProviderRepository(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
+    controller, _ = ToolManager.get_api_provider_controller(tenant_id, provider.id, tool_providers=providers)
+    assert [tool.entity.identity.provider for tool in controller.get_tools(tenant_id)] == [provider.id]
+    with pytest.raises(ToolProviderNotFoundError):
+        ToolManager.get_api_provider_controller(foreign_tenant, provider.id, tool_providers=providers)
 
-    tools = controller.get_tools(tenant_id)
-    assert len(tools) == 1
-    assert tools[0].entity.identity.provider == controller.provider_id
-
-    sqlite_session.execute(delete(ApiToolProvider).where(ApiToolProvider.id == provider_with_tools.id))
+    provider_id = provider.id
+    sqlite_session.execute(delete(ApiToolProvider).where(ApiToolProvider.id == provider_id))
     sqlite_session.commit()
-    controller.tools = []
-    assert controller.get_tools(tenant_id) == []
+    with pytest.raises(ToolProviderNotFoundError):
+        ToolManager.get_api_provider_controller(tenant_id, provider_id, tool_providers=providers)
