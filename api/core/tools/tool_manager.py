@@ -271,7 +271,8 @@ class ToolManager:
                 )
 
             case ToolProviderType.API:
-                api_provider, credentials = cls.get_api_provider_controller(tenant_id, provider_id)
+                with session_factory.create_session() as session:
+                    api_provider, credentials = cls.get_api_provider_controller(tenant_id, provider_id, session=session)
                 encrypter, _ = create_tool_provider_encrypter(
                     tenant_id=tenant_id,
                     controller=api_provider,
@@ -789,47 +790,48 @@ class ToolManager:
 
     @classmethod
     def get_api_provider_controller(
-        cls, tenant_id: str, provider_id: str
+        cls, tenant_id: str, provider_id: str, *, session: Session
     ) -> tuple[ApiToolProviderController, dict[str, Any]]:
         """
         get the api provider
 
         :param tenant_id: the id of the tenant
         :param provider_id: the id of the provider
+        :param session: an open session bound to the application database
 
         :return: the provider controller, the credentials
 
-        Preconditions: the process-wide session factory is configured.
-        Postconditions: the provider row and its author are read in a short-lived
-        read-only session that is closed before returning; nothing is written. The
-        controller reloads tools through a session maker on the same bind. Raises
-        ``ToolProviderNotFoundError`` when ``tenant_id`` has no provider ``provider_id``.
+        Preconditions: ``session`` is open. The caller owns it and its transaction.
+        Postconditions: the provider row and its author are read through ``session``;
+        nothing is written, committed or closed. The controller reloads tools through a
+        session maker on the same bind, so it stays usable after ``session`` closes.
+        Raises ``ToolProviderNotFoundError`` when ``tenant_id`` has no provider
+        ``provider_id``.
         """
-        with session_factory.create_session() as session:
-            provider: ApiToolProvider | None = session.scalar(
-                select(ApiToolProvider)
-                .where(
-                    ApiToolProvider.id == provider_id,
-                    ApiToolProvider.tenant_id == tenant_id,
-                )
-                .limit(1)
+        provider: ApiToolProvider | None = session.scalar(
+            select(ApiToolProvider)
+            .where(
+                ApiToolProvider.id == provider_id,
+                ApiToolProvider.tenant_id == tenant_id,
             )
+            .limit(1)
+        )
 
-            if provider is None:
-                raise ToolProviderNotFoundError(f"api provider {provider_id} not found")
+        if provider is None:
+            raise ToolProviderNotFoundError(f"api provider {provider_id} not found")
 
-            auth_type = ApiProviderAuthType.NONE
-            provider_auth_type = provider.credentials.get("auth_type")
-            if provider_auth_type in ("api_key_header", "api_key"):  # backward compatibility
-                auth_type = ApiProviderAuthType.API_KEY_HEADER
-            elif provider_auth_type == "api_key_query":
-                auth_type = ApiProviderAuthType.API_KEY_QUERY
+        auth_type = ApiProviderAuthType.NONE
+        provider_auth_type = provider.credentials.get("auth_type")
+        if provider_auth_type in ("api_key_header", "api_key"):  # backward compatibility
+            auth_type = ApiProviderAuthType.API_KEY_HEADER
+        elif provider_auth_type == "api_key_query":
+            auth_type = ApiProviderAuthType.API_KEY_QUERY
 
-            controller = ApiToolProviderController.from_db(
-                provider,
-                auth_type,
-                session=session,
-            )
+        controller = ApiToolProviderController.from_db(
+            provider,
+            auth_type,
+            session=session,
+        )
         controller.load_bundled_tools(provider.tools)
 
         return controller, provider.credentials
@@ -860,48 +862,47 @@ class ToolManager:
         return controller
 
     @classmethod
-    def user_get_api_provider(cls, provider: str, tenant_id: str, mask: bool = True):
+    def user_get_api_provider(cls, provider: str, tenant_id: str, mask: bool = True, *, session: Session):
         """
         get api provider
 
-        Preconditions: the process-wide session factory is configured.
-        Postconditions: the provider row and its author are read in a short-lived
-        read-only session that is closed before credentials are decrypted and labels
-        are loaded; nothing is written. Raises ``ValueError`` when ``tenant_id`` has no
-        provider named ``provider``.
+        Preconditions: ``session`` is open and bound to the application database. The
+        caller owns it and its transaction.
+        Postconditions: the provider row and its author are read through ``session``;
+        nothing is written, committed or closed. Raises ``ValueError`` when
+        ``tenant_id`` has no provider named ``provider``.
         """
         provider_name = provider
-        with session_factory.create_session() as session:
-            provider_obj: ApiToolProvider | None = session.scalar(
-                select(ApiToolProvider)
-                .where(
-                    ApiToolProvider.tenant_id == tenant_id,
-                    ApiToolProvider.name == provider,
-                )
-                .limit(1)
+        provider_obj: ApiToolProvider | None = session.scalar(
+            select(ApiToolProvider)
+            .where(
+                ApiToolProvider.tenant_id == tenant_id,
+                ApiToolProvider.name == provider,
             )
+            .limit(1)
+        )
 
-            if provider_obj is None:
-                raise ValueError(f"you have not added provider {provider_name}")
+        if provider_obj is None:
+            raise ValueError(f"you have not added provider {provider_name}")
 
-            try:
-                credentials = _credentials_adapter.validate_json(provider_obj.credentials_str) or {}
-            except Exception:
-                credentials = {}
+        try:
+            credentials = _credentials_adapter.validate_json(provider_obj.credentials_str) or {}
+        except Exception:
+            credentials = {}
 
-            # package tool provider controller
-            auth_type = ApiProviderAuthType.NONE
-            credentials_auth_type = credentials.get("auth_type")
-            if credentials_auth_type in ("api_key_header", "api_key"):  # backward compatibility
-                auth_type = ApiProviderAuthType.API_KEY_HEADER
-            elif credentials_auth_type == "api_key_query":
-                auth_type = ApiProviderAuthType.API_KEY_QUERY
+        # package tool provider controller
+        auth_type = ApiProviderAuthType.NONE
+        credentials_auth_type = credentials.get("auth_type")
+        if credentials_auth_type in ("api_key_header", "api_key"):  # backward compatibility
+            auth_type = ApiProviderAuthType.API_KEY_HEADER
+        elif credentials_auth_type == "api_key_query":
+            auth_type = ApiProviderAuthType.API_KEY_QUERY
 
-            controller = ApiToolProviderController.from_db(
-                provider_obj,
-                auth_type,
-                session=session,
-            )
+        controller = ApiToolProviderController.from_db(
+            provider_obj,
+            auth_type,
+            session=session,
+        )
         # init tool configuration
         encrypter, _ = create_tool_provider_encrypter(
             tenant_id=tenant_id,

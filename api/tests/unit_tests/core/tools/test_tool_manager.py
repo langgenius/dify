@@ -1148,12 +1148,14 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
     assert {"hardcoded", "plugin-provider", "api-provider", "workflow-provider", "mcp-provider"} <= names
 
 
+@pytest.mark.usefixtures("unbound_session_factory")
 def test_get_api_provider_controller_returns_controller_and_credentials(tool_database: _ToolDatabase):
     tenant_id = "00000000-0000-0000-0000-000000000001"
     provider = _api_provider(provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id)
     tool_database.session.add(provider)
     tool_database.session.commit()
-    built_controller, credentials = ToolManager.get_api_provider_controller(tenant_id, provider.id)
+    with Session(tool_database.engine) as session:
+        built_controller, credentials = ToolManager.get_api_provider_controller(tenant_id, provider.id, session=session)
 
     assert built_controller.provider_id == provider.id
     assert built_controller.tenant_id == tenant_id
@@ -1161,6 +1163,7 @@ def test_get_api_provider_controller_returns_controller_and_credentials(tool_dat
     assert credentials == provider.credentials
 
 
+@pytest.mark.usefixtures("unbound_session_factory")
 def test_user_get_api_provider_masks_credentials_and_adds_labels(tool_database: _ToolDatabase):
     tenant_id = "00000000-0000-0000-0000-000000000001"
     provider = _api_provider(provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id)
@@ -1175,13 +1178,15 @@ def test_user_get_api_provider_masks_credentials_and_adds_labels(tool_database: 
     with (
         patch("core.tools.tool_manager.create_tool_provider_encrypter", return_value=(encrypter, cache)),
         patch("core.tools.tool_manager.ToolLabelManager.get_tool_labels", return_value=["search"]),
+        Session(tool_database.engine) as session,
     ):
-        user_payload = ToolManager.user_get_api_provider(provider.name, tenant_id)
+        user_payload = ToolManager.user_get_api_provider(provider.name, tenant_id, session=session)
 
     assert user_payload["credentials"]["api_key_value"] == "******"
     assert user_payload["labels"] == ["search"]
 
 
+@pytest.mark.usefixtures("unbound_session_factory")
 def test_get_api_provider_controller_not_found_raises(tool_database: _ToolDatabase):
     provider_id = "00000000-0000-0000-0000-000000000002"
     tool_database.session.add(
@@ -1192,10 +1197,14 @@ def test_get_api_provider_controller_not_found_raises(tool_database: _ToolDataba
     )
     tool_database.session.commit()
 
-    with pytest.raises(ToolProviderNotFoundError, match=f"api provider {provider_id} not found"):
-        ToolManager.get_api_provider_controller("00000000-0000-0000-0000-000000000001", provider_id)
+    with (
+        Session(tool_database.engine) as session,
+        pytest.raises(ToolProviderNotFoundError, match=f"api provider {provider_id} not found"),
+    ):
+        ToolManager.get_api_provider_controller("00000000-0000-0000-0000-000000000001", provider_id, session=session)
 
 
+@pytest.mark.usefixtures("unbound_session_factory")
 def test_user_get_api_provider_rejects_another_tenants_provider(tool_database: _ToolDatabase):
     provider = _api_provider(
         provider_id="00000000-0000-0000-0000-000000000002",
@@ -1204,8 +1213,11 @@ def test_user_get_api_provider_rejects_another_tenants_provider(tool_database: _
     tool_database.session.add(provider)
     tool_database.session.commit()
 
-    with pytest.raises(ValueError, match=f"you have not added provider {provider.name}"):
-        ToolManager.user_get_api_provider(provider.name, "00000000-0000-0000-0000-000000000001")
+    with (
+        Session(tool_database.engine) as session,
+        pytest.raises(ValueError, match=f"you have not added provider {provider.name}"),
+    ):
+        ToolManager.user_get_api_provider(provider.name, "00000000-0000-0000-0000-000000000001", session=session)
 
 
 def test_get_mcp_provider_controller_returns_controller(monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase):

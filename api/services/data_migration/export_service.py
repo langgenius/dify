@@ -157,6 +157,7 @@ class MigrationExportService:
             include_secrets=selection.include_secrets,
             exported_tools=package.tools,
             report_items=report_items,
+            session=session,
         )
         self._export_workflow_tools(
             tenant,
@@ -247,6 +248,7 @@ class MigrationExportService:
         include_secrets: bool,
         exported_tools: list[dict[str, Any]],
         report_items: list[ResourceReportItem],
+        session: Session,
     ) -> None:
         for provider_id in self._dedupe(provider_ids):
             try:
@@ -254,6 +256,7 @@ class MigrationExportService:
                     provider=provider_id,
                     tenant_id=tenant_id,
                     mask=not include_secrets,
+                    session=session,
                 )
                 if not include_secrets:
                     tool_data.pop("credentials", None)

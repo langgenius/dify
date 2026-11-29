@@ -1451,7 +1451,9 @@ class TestToolProvidersCases:
             resp = controller_module.ToolApiProviderGetApi().get()
 
         assert resp == expected_response
-        service_mock.assert_called_once_with(user.id, "tenant-12", "foo")
+        service_mock.assert_called_once()
+        assert service_mock.call_args.args == (user.id, "tenant-12", "foo")
+        assert isinstance(service_mock.call_args.kwargs["session"], Session)
 
     @staticmethod
     def test_builtin_provider_credentials_schema_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):

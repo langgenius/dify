@@ -98,11 +98,16 @@ def test_export_config_parser_rejects_unsupported_app_modes() -> None:
         )
 
 
-def test_secret_free_api_tool_export_uses_masking_and_omits_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+def test_secret_free_api_tool_export_uses_masking_and_omits_credentials(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
     calls = []
 
-    def fake_get_api_provider(provider: str, tenant_id: str, mask: bool = True) -> dict[str, object]:
-        calls.append((provider, tenant_id, mask))
+    def fake_get_api_provider(
+        provider: str, tenant_id: str, mask: bool = True, *, session: Session
+    ) -> dict[str, object]:
+        calls.append((provider, tenant_id, mask, session))
         return {"credentials": {"api_key": "masked"}, "schema": {"openapi": "3.0.0"}, "tools": ["unused"]}
 
     monkeypatch.setattr(
@@ -119,9 +124,10 @@ def test_secret_free_api_tool_export_uses_masking_and_omits_credentials(monkeypa
         include_secrets=False,
         exported_tools=tools,
         report_items=report_items,
+        session=sqlite_session,
     )
 
-    assert calls == [("weather", "tenant-1", True)]
+    assert calls == [("weather", "tenant-1", True, sqlite_session)]
     assert tools == [{"schema": {"openapi": "3.0.0"}, "provider_name": "weather", "source_tenant_id": "tenant-1"}]
     assert report_items[0].resource_type == ResourceType.API_TOOL
 

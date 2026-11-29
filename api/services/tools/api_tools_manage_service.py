@@ -4,7 +4,7 @@ from typing import Any, Literal, TypedDict, cast
 
 from pydantic import TypeAdapter
 from sqlalchemy import select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.helper import ssrf_proxy
@@ -414,16 +414,17 @@ class ApiToolManageService:
         return {"result": "success"}
 
     @staticmethod
-    def get_api_tool_provider(user_id: str, tenant_id: str, provider: str) -> dict[str, Any]:
+    def get_api_tool_provider(user_id: str, tenant_id: str, provider: str, *, session: Session) -> dict[str, Any]:
         """
         Get API tool provider details.
 
         :param user_id: The ID of the user requesting the provider.
         :param tenant_id: The ID of the workspace/tenant.
         :param provider: The name of the API tool provider.
+        :param session: An open session owned by the caller; it is only read from.
         :return: A dictionary containing the provider details.
         """
-        return ToolManager.user_get_api_provider(provider=provider, tenant_id=tenant_id)
+        return ToolManager.user_get_api_provider(provider=provider, tenant_id=tenant_id, session=session)
 
     @staticmethod
     def test_api_tool_preview(

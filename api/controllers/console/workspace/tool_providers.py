@@ -828,14 +828,14 @@ class ToolApiProviderGetApi(Resource):
     def get(self, tenant_id: str, user: Account):
         query = query_params_from_request(ProviderQuery)
 
-        return dump_response(
-            ApiProviderDetailResponse,
-            ApiToolManageService.get_api_tool_provider(
+        with session_factory.create_session() as session:
+            provider = ApiToolManageService.get_api_tool_provider(
                 user.id,
                 tenant_id,
                 query.provider,
-            ),
-        )
+                session=session,
+            )
+        return dump_response(ApiProviderDetailResponse, provider)
 
 
 @console_ns.route("/workspaces/current/tool-provider/builtin/<path:provider>/credential/schema/<path:credential_type>")
