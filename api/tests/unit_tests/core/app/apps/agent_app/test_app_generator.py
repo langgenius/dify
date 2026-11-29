@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import inspect
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from unittest.mock import create_autospec
 
@@ -21,6 +21,7 @@ from dify_trace_sdk.events import TraceCorrelation, TraceEvent
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session
 
+from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.entities.queue_entities import QueueAnnotationReplyEvent
@@ -369,6 +370,14 @@ class TestGenerateSuccess:
         assert [request["extras"] for request in scope_requests] == [{"auto_generate_conversation_name": True}]
 
 
+@dataclass
+class _ErrorQueue:
+    errors: list[tuple[Exception, PublishFrom]] = field(default_factory=list)
+
+    def publish_error(self, error: Exception, source: PublishFrom) -> None:
+        self.errors.append((error, source))
+
+
 class TestGenerateWorker:
     @pytest.fixture(autouse=True)
     def patch_context(self, mocker: MockerFixture):
@@ -550,12 +559,13 @@ class TestGenerateWorker:
             raise AssertionError("stop intent must not invent a tracing terminal")
 
         monkeypatch.setattr(module, "application_tracing_hooks", application_tracing_hooks)
-        queue_manager = mocker.MagicMock()
+        queue_manager = _ErrorQueue()
         self._call(generator, mocker, queue_manager)
-        queue_manager.publish_error.assert_not_called()
+        assert queue_manager.errors == []
 
     def test_unexpected_error_is_published(self, generator: AgentAppGenerator, mocker: MockerFixture):
-        self._wire(generator, mocker, run_side_effect=ValueError("boom"))
-        queue_manager = mocker.MagicMock()
+        error = ValueError("boom")
+        self._wire(generator, mocker, run_side_effect=error)
+        queue_manager = _ErrorQueue()
         self._call(generator, mocker, queue_manager)
-        assert queue_manager.publish_error.called
+        assert queue_manager.errors == [(error, PublishFrom.APPLICATION_MANAGER)]
