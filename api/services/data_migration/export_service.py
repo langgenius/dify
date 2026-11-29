@@ -169,14 +169,14 @@ class MigrationExportService:
             if selection.include_referenced_tools:
                 discovered_dependencies.extend(self._discover_dependencies(dsl_content))
 
-        self._export_api_tools(
+        exported_api_tools = self._export_api_tools(
             tenant.id,
             self._provider_ids(selection.additional_api_tools, discovered_dependencies, DependencyKind.API_TOOL),
             include_secrets=selection.include_secrets,
-            exported_tools=package.tools,
             report_items=report_items,
             session=session,
         )
+        package.tools.extend(dict(exported_tool) for exported_tool in exported_api_tools)
         self._export_workflow_tools(
             tenant,
             self._provider_ids(
@@ -264,10 +264,16 @@ class MigrationExportService:
         provider_ids: Iterable[str],
         *,
         include_secrets: bool,
-        exported_tools: list[dict[str, Any]],
         report_items: list[ResourceReportItem],
         session: Session,
-    ) -> None:
+    ) -> list[ExportedApiTool]:
+        """Export the API tool providers named in ``provider_ids``.
+
+        Returns one entry per provider that could be read, in ``provider_ids`` order
+        without duplicates. Appends an ``exported`` or ``unresolved`` item per provider
+        to ``report_items``. Reads through ``session`` and writes nothing.
+        """
+        exported_tools: list[ExportedApiTool] = []
         for provider_id in self._dedupe(provider_ids):
             try:
                 provider_detail = self.api_tool_provider_reader(
@@ -289,12 +295,13 @@ class MigrationExportService:
                 )
                 if include_secrets:
                     exported_tool["credentials"] = dict(provider_detail["credentials"])
-                exported_tools.append(dict(exported_tool))
+                exported_tools.append(exported_tool)
                 report_items.append(ResourceReportItem(ResourceType.API_TOOL, provider_id, provider_id, "exported"))
             except Exception as exc:
                 report_items.append(
                     ResourceReportItem(ResourceType.API_TOOL, provider_id, provider_id, "unresolved", str(exc))
                 )
+        return exported_tools
 
     def _export_workflow_tools(
         self,

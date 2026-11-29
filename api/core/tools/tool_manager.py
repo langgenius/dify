@@ -32,6 +32,7 @@ from core.tools.custom_tool.provider import ApiToolProviderController
 from core.tools.custom_tool.tool import ApiTool
 from core.tools.entities.api_entities import ToolProviderApiEntity, ToolProviderTypeApiLiteral
 from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import (
     ApiProviderAuthType,
     ApiProviderSchemaType,
@@ -76,12 +77,12 @@ class ApiToolProviderDetail(TypedDict):
 
     ``credentials`` are decrypted, and masked unless the caller asked otherwise.
     ``privacy_policy`` is ``None`` when the provider has none. ``tools`` holds the
-    JSON dumps of the provider's tool bundles.
+    provider's parsed tool bundles.
     """
 
     schema_type: str
     schema: str
-    tools: list[dict[str, Any]]
+    tools: list[ApiToolBundle]
     icon: EmojiIconDict
     description: str
     credentials: Mapping[str, Any]
@@ -948,7 +949,7 @@ class ToolManager:
         return ApiToolProviderDetail(
             schema_type=schema_type_value,
             schema=provider_obj.schema,
-            tools=[tool.model_dump(mode="json") for tool in provider_obj.tools],
+            tools=provider_obj.tools,
             icon=icon,
             description=provider_obj.description,
             credentials=masked_credentials,

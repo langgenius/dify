@@ -2,6 +2,7 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.tool_manager import ApiToolProviderDetail
 from models.tools import MCPToolProvider
 from services.data_migration.dependency_discovery_service import DiscoveredDependency
@@ -105,7 +106,15 @@ def _api_provider_detail(credentials: dict[str, str]) -> ApiToolProviderDetail:
     return ApiToolProviderDetail(
         schema_type="openapi",
         schema='{"openapi": "3.0.0"}',
-        tools=[{"operation_id": "unused"}],
+        tools=[
+            ApiToolBundle(
+                server_url="https://weather.example.com",
+                method="get",
+                author="caller",
+                openapi={},
+                operation_id="forecast",
+            )
+        ],
         icon={"background": "#252525", "content": "W"},
         description="Weather",
         credentials=credentials,
@@ -142,14 +151,12 @@ def _exported_weather_tool() -> ExportedApiTool:
 @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
 def test_secret_free_api_tool_export_omits_credentials_and_tools(sqlite_session: Session) -> None:
     service = MigrationExportService(api_tool_provider_reader=_fake_user_get_api_provider)
-    tools: list[dict[str, object]] = []
     report_items: list[ResourceReportItem] = []
 
-    service._export_api_tools(
+    tools = service._export_api_tools(
         "tenant-1",
         ["weather"],
         include_secrets=False,
-        exported_tools=tools,
         report_items=report_items,
         session=sqlite_session,
     )
@@ -161,14 +168,12 @@ def test_secret_free_api_tool_export_omits_credentials_and_tools(sqlite_session:
 @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
 def test_api_tool_export_with_secrets_keeps_unmasked_credentials(sqlite_session: Session) -> None:
     service = MigrationExportService(api_tool_provider_reader=_fake_user_get_api_provider)
-    tools: list[dict[str, object]] = []
     report_items: list[ResourceReportItem] = []
 
-    service._export_api_tools(
+    tools = service._export_api_tools(
         "tenant-1",
         ["weather"],
         include_secrets=True,
-        exported_tools=tools,
         report_items=report_items,
         session=sqlite_session,
     )
@@ -181,14 +186,12 @@ def test_api_tool_export_with_secrets_keeps_unmasked_credentials(sqlite_session:
 @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
 def test_api_tool_export_reports_a_missing_provider_as_unresolved(sqlite_session: Session) -> None:
     service = MigrationExportService(api_tool_provider_reader=_fake_user_get_api_provider)
-    tools: list[dict[str, object]] = []
     report_items: list[ResourceReportItem] = []
 
-    service._export_api_tools(
+    tools = service._export_api_tools(
         "tenant-1",
         ["missing"],
         include_secrets=False,
-        exported_tools=tools,
         report_items=report_items,
         session=sqlite_session,
     )
