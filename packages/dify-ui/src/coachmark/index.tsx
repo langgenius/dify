@@ -77,25 +77,38 @@ function getTabbables(root: Element) {
   ].filter(
     (element): element is HTMLElement | SVGElement =>
       (element instanceof HTMLElement || element instanceof SVGElement) &&
+      !element.matches(':disabled') &&
       !element.closest('[hidden], [inert]') &&
       (typeof element.checkVisibility !== 'function' ||
         element.checkVisibility({ visibilityProperty: true })),
   )
 
-  const checkedRadioGroups = new Set<string>()
+  const checkedRadioGroups = new Map<HTMLFormElement | null, Set<string>>()
   for (const element of candidates) {
     if (element instanceof HTMLInputElement && element.type === 'radio' && element.name) {
-      if (element.checked) checkedRadioGroups.add(element.name)
+      if (element.checked) {
+        let names = checkedRadioGroups.get(element.form)
+        if (!names) {
+          names = new Set()
+          checkedRadioGroups.set(element.form, names)
+        }
+        names.add(element.name)
+      }
     }
   }
 
-  const seenUncheckedRadioGroups = new Set<string>()
+  const seenUncheckedRadioGroups = new Map<HTMLFormElement | null, Set<string>>()
   return candidates.filter((element) => {
     if (!(element instanceof HTMLInputElement) || element.type !== 'radio' || !element.name)
       return true
-    if (checkedRadioGroups.has(element.name)) return element.checked
-    if (seenUncheckedRadioGroups.has(element.name)) return false
-    seenUncheckedRadioGroups.add(element.name)
+    if (checkedRadioGroups.get(element.form)?.has(element.name)) return element.checked
+    let seen = seenUncheckedRadioGroups.get(element.form)
+    if (!seen) {
+      seen = new Set()
+      seenUncheckedRadioGroups.set(element.form, seen)
+    }
+    if (seen.has(element.name)) return false
+    seen.add(element.name)
     return true
   })
 }
@@ -114,7 +127,7 @@ function restoreAriaHidden(element: Element, previous: string | null) {
 function deferAriaHiddenRestore(element: Element, host: Element, previous: string | null) {
   pendingAriaHiddenRestores.get(element)?.cancel()
   const observer = new MutationObserver(() => {
-    if (!host.isConnected || !host.hasAttribute(BASE_UI_INERT_ATTR)) {
+    if (!host.hasAttribute(BASE_UI_INERT_ATTR)) {
       observer.disconnect()
       pendingAriaHiddenRestores.delete(element)
       restoreAriaHidden(element, previous)
@@ -355,7 +368,24 @@ function Coachmark<Payload = undefined>(props: CoachmarkProps<Payload>) {
       onOpenChange?.(nextOpen, eventDetails)
   }
 
-  const shownPayload = (shown && !pending && payloadReady ? payload : step?.payload) as Payload
+  const [lastLivePayload, setLastLivePayload] = React.useState<{
+    stepKey: number
+    value: Payload | undefined
+  } | null>(null)
+  if (shown && !pending && payloadReady) {
+    if (lastLivePayload?.stepKey !== step.key || !Object.is(lastLivePayload.value, payload))
+      setLastLivePayload({ stepKey: step.key, value: payload })
+  } else if (!step && lastLivePayload !== null) {
+    setLastLivePayload(null)
+  }
+
+  const shownPayload = (
+    shown && !pending && payloadReady
+      ? payload
+      : lastLivePayload && step && lastLivePayload.stepKey === step.key
+        ? lastLivePayload.value
+        : step?.payload
+  ) as Payload
 
   const contextValue = React.useMemo<CoachmarkContextValue | null>(
     () =>
@@ -472,10 +502,10 @@ function CoachmarkPositioner({
   const inline = side === 'inline-end' || side === 'inline-start'
   const arrowInset = Math.min(ARROW_INSET, layout.width / 2)
 
-  const anchor = React.useMemo(
-    () => ({
+  const anchor = React.useMemo(() => {
+    void layout
+    return {
       contextElement: target,
-      layout,
       getBoundingClientRect() {
         const measured = target.isConnected ? measure(target, parts) : undefined
         const geometry =
@@ -490,9 +520,8 @@ function CoachmarkPositioner({
             : targetRect.left + arrowInset
         return new DOMRect(arrowX, highlight.top, 2, highlight.height)
       },
-    }),
-    [arrowInset, direction, inline, layout, parts, store, target],
-  )
+    }
+  }, [arrowInset, direction, inline, layout, parts, store, target])
 
   return (
     <React.Fragment>
@@ -536,12 +565,32 @@ function CoachmarkPositioner({
 
 type CoachmarkPopupProps = BasePopover.Popup.Props
 
+function collectReadableText(root: Element) {
+  const parts: string[] = []
+  const walk = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const value = node.textContent?.replace(/\s+/g, ' ').trim()
+      if (value) parts.push(value)
+      return
+    }
+    if (node instanceof Element) {
+      if (node.getAttribute('aria-hidden') === 'true' || node.hasAttribute('hidden')) return
+      node.childNodes.forEach(walk)
+    }
+  }
+  walk(root)
+  return parts.join(' ')
+}
+
 function getReferencedText(root: Element, attribute: 'aria-describedby' | 'aria-labelledby') {
   const ids = root.getAttribute(attribute)?.trim()
   if (!ids) return ''
   return ids
     .split(/\s+/)
-    .map((id) => document.getElementById(id)?.textContent?.trim() ?? '')
+    .map((id) => {
+      const element = document.getElementById(id)
+      return element ? collectReadableText(element) : ''
+    })
     .filter(Boolean)
     .join(' ')
 }
@@ -595,11 +644,12 @@ function CoachmarkPopup({
             focusTarget = getTabbables(popup)[0] ?? popup
           } else if (resolved && typeof resolved === 'object') {
             const candidate = 'current' in resolved ? resolved.current : resolved
-            if (candidate instanceof HTMLElement) focusTarget = candidate
+            focusTarget =
+              candidate instanceof HTMLElement ? candidate : (getTabbables(popup)[0] ?? popup)
           }
           if (focusTarget !== activeElement) {
             movedFocusToPopup = focusTarget === popup
-            focusTarget.focus()
+            focusTarget.focus({ preventScroll: movedFocusToPopup })
           }
         }
       }
@@ -611,10 +661,9 @@ function CoachmarkPopup({
       return
     }
 
-    liveRegionRef.current.textContent = [
-      getReferencedText(popup, 'aria-labelledby'),
-      getReferencedText(popup, 'aria-describedby'),
-    ]
+    const titleText =
+      getReferencedText(popup, 'aria-labelledby') || popup.getAttribute('aria-label')?.trim() || ''
+    liveRegionRef.current.textContent = [titleText, getReferencedText(popup, 'aria-describedby')]
       .filter(Boolean)
       .join('. ')
   }, [initialFocus, open, stepKey, target])
@@ -738,9 +787,11 @@ function CoachmarkTitle({ children, className, ...props }: CoachmarkTitleProps) 
       }
       {...props}
     >
-      <span key={stepKey} className={STEP_FADE_CLASS_NAME}>
-        {children}
-      </span>
+      {children !== undefined ? (
+        <span key={stepKey} className={STEP_FADE_CLASS_NAME}>
+          {children}
+        </span>
+      ) : undefined}
     </BasePopover.Title>
   )
 }
@@ -758,10 +809,18 @@ function CoachmarkStepLabel({ className, ...props }: CoachmarkStepLabelProps) {
 
 type CoachmarkDescriptionProps = BasePopover.Description.Props
 
-function CoachmarkDescription({ children, className, ...props }: CoachmarkDescriptionProps) {
+function CoachmarkDescription({ children, className, ref, ...props }: CoachmarkDescriptionProps) {
   const { stepKey } = useCoachmarkContext()
+  const descriptionRef = React.useRef<HTMLParagraphElement>(null)
+  const mergedRef = useMergedRefs(descriptionRef, ref)
+
+  React.useEffect(() => {
+    if (descriptionRef.current) descriptionRef.current.scrollTop = 0
+  }, [stepKey])
+
   return (
     <BasePopover.Description
+      ref={mergedRef}
       className={(state) =>
         cn(
           'mt-1 min-h-0 overflow-y-auto system-xs-regular text-text-secondary',
@@ -770,9 +829,11 @@ function CoachmarkDescription({ children, className, ...props }: CoachmarkDescri
       }
       {...props}
     >
-      <span key={stepKey} className={STEP_FADE_CLASS_NAME}>
-        {children}
-      </span>
+      {children !== undefined ? (
+        <span key={stepKey} className={STEP_FADE_CLASS_NAME}>
+          {children}
+        </span>
+      ) : undefined}
     </BasePopover.Description>
   )
 }

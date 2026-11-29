@@ -11,6 +11,7 @@ import {
   CoachmarkPortal,
   CoachmarkPositioner,
   CoachmarkSpotlight,
+  CoachmarkStepLabel,
   CoachmarkTitle,
 } from '..'
 import { Dialog, DialogContent, DialogTitle } from '../../dialog'
@@ -915,10 +916,18 @@ it('stays above a dialog that opens with the next target inside it', async () =>
 
 it('announces step changes via a polite live region when focus stays on the action button and keeps title id stable', async () => {
   type StepId = 'one' | 'two' | 'three'
-  const copy: Record<StepId, { title: string; description: string; hasAction: boolean }> = {
-    one: { title: 'Step one', description: 'First detail', hasAction: true },
-    two: { title: 'Step two', description: 'Second detail', hasAction: true },
-    three: { title: 'Step three', description: 'Use the control', hasAction: false },
+  const copy: Record<
+    StepId,
+    { label: string; title: string; description: string; hasAction: boolean }
+  > = {
+    one: { label: 'Step 1 of 3', title: 'Step one', description: 'First detail', hasAction: true },
+    two: { label: 'Step 2 of 3', title: 'Step two', description: 'Second detail', hasAction: true },
+    three: {
+      label: 'Step 3 of 3',
+      title: 'Step three',
+      description: 'Use the control',
+      hasAction: false,
+    },
   }
 
   function LiveDemo({ step }: { step: StepId }) {
@@ -945,7 +954,10 @@ it('announces step changes via a polite live region when focus stays on the acti
               <CoachmarkSpotlight />
               <CoachmarkPositioner>
                 <CoachmarkPopup initialFocus={payload.hasAction ? actionRef : undefined}>
-                  <CoachmarkTitle>{payload.title}</CoachmarkTitle>
+                  <CoachmarkTitle>
+                    <CoachmarkStepLabel>{payload.label}</CoachmarkStepLabel>
+                    {payload.title}
+                  </CoachmarkTitle>
                   <CoachmarkDescription>{payload.description}</CoachmarkDescription>
                   <CoachmarkClose>Skip</CoachmarkClose>
                   {payload.hasAction && (
@@ -963,7 +975,7 @@ it('announces step changes via a polite live region when focus stays on the acti
   }
 
   const screen = await render(<LiveDemo step="one" />)
-  const dialog = screen.getByRole('dialog', { name: 'Step one' })
+  const dialog = screen.getByRole('dialog', { name: 'Step 1 of 3 Step one' })
   await expect.element(dialog).toBeVisible()
   await expect.element(screen.getByRole('button', { name: 'Next' })).toHaveFocus()
   const initialLabelId = dialog.element().getAttribute('aria-labelledby')
@@ -972,15 +984,15 @@ it('announces step changes via a polite live region when focus stays on the acti
   await expect.element(status).toHaveTextContent('')
 
   await screen.rerender(<LiveDemo step="two" />)
-  const dialogTwo = screen.getByRole('dialog', { name: 'Step two' })
+  const dialogTwo = screen.getByRole('dialog', { name: 'Step 2 of 3 Step two' })
   await expect.element(dialogTwo).toBeVisible()
   await expect.element(screen.getByRole('button', { name: 'Next' })).toHaveFocus()
   expect(dialogTwo.element().getAttribute('aria-labelledby')).toBe(initialLabelId)
-  await expect.element(status).toHaveTextContent('Step two. Second detail')
+  await expect.element(status).toHaveTextContent('Step 2 of 3 Step two. Second detail')
   expect(status.element().closest('[aria-hidden="true"], [inert]')).toBeNull()
 
   await screen.rerender(<LiveDemo step="three" />)
-  const dialogThree = screen.getByRole('dialog', { name: 'Step three' })
+  const dialogThree = screen.getByRole('dialog', { name: 'Step 3 of 3 Step three' })
   await expect.element(dialogThree).toBeVisible()
   await expect.element(dialogThree).toHaveFocus()
   await expect.element(status).toHaveTextContent('')
@@ -1051,6 +1063,8 @@ it('keeps the previous payload rendered while closing when payload becomes undef
 
   type StepData = { title: string }
 
+  const renderedTitles: string[] = []
+
   function NullablePayloadDemo({ step }: { step: StepData | undefined }) {
     const [target, setTarget] = React.useState<HTMLElement | null>(null)
     return (
@@ -1059,28 +1073,36 @@ it('keeps the previous payload rendered while closing when payload becomes undef
           Action
         </button>
         <Coachmark open={step !== undefined} target={step ? target : null} payload={step}>
-          {({ payload }) => (
-            <CoachmarkPortal>
-              <CoachmarkSpotlight />
-              <CoachmarkPositioner>
-                <CoachmarkPopup>
-                  <CoachmarkTitle>{payload.title}</CoachmarkTitle>
-                  <CoachmarkClose>Skip</CoachmarkClose>
-                </CoachmarkPopup>
-              </CoachmarkPositioner>
-            </CoachmarkPortal>
-          )}
+          {({ payload }) => {
+            renderedTitles.push(payload.title)
+            return (
+              <CoachmarkPortal>
+                <CoachmarkSpotlight />
+                <CoachmarkPositioner>
+                  <CoachmarkPopup>
+                    <CoachmarkTitle>{payload.title}</CoachmarkTitle>
+                    <CoachmarkClose>Skip</CoachmarkClose>
+                  </CoachmarkPopup>
+                </CoachmarkPositioner>
+              </CoachmarkPortal>
+            )
+          }}
         </Coachmark>
       </React.Fragment>
     )
   }
 
   const screen = await render(<NullablePayloadDemo step={{ title: 'First step' }} />)
-  const dialog = screen.getByRole('dialog', { name: 'First step' })
-  await expect.element(dialog).toBeVisible()
+  await expect.element(screen.getByRole('dialog', { name: 'First step' })).toBeVisible()
 
+  await screen.rerender(<NullablePayloadDemo step={{ title: 'Updated step' }} />)
+  const updatedDialog = screen.getByRole('dialog', { name: 'Updated step' })
+  await expect.element(updatedDialog).toBeVisible()
+
+  renderedTitles.length = 0
   await screen.rerender(<NullablePayloadDemo step={undefined} />)
-  await expect.element(dialog).not.toBeInTheDocument()
+  await expect.element(updatedDialog).not.toBeInTheDocument()
+  expect(renderedTitles).not.toContain('First step')
 })
 
 it('keeps descendants of the target interactive when highlightSelectors matches inside the target', async () => {
