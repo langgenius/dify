@@ -1,5 +1,8 @@
+from __future__ import annotations
+
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import pytest
 from flask import Flask
@@ -12,6 +15,9 @@ from domain.moderation.api_parameters import ModerationInputParams, ModerationOu
 from models.api_based_extension import APIBasedExtension
 from repositories.api_based_extension_repository import APIBasedExtensionRepository
 from services.api_moderation_service import APIModerationService
+
+if TYPE_CHECKING:
+    from controllers.console.app.model_config_payload import AppModerationConfigPayload
 
 
 @dataclass
@@ -58,7 +64,7 @@ class TestApiModeration:
             yield outbound
 
     @pytest.fixture
-    def api_config(self) -> dict[str, object]:
+    def api_config(self) -> AppModerationConfigPayload:
         return {
             "inputs_config": {
                 "enabled": True,
@@ -70,11 +76,11 @@ class TestApiModeration:
         }
 
     @pytest.fixture
-    def api_moderation(self, api_config: dict[str, object]) -> ApiModeration:
-        return ApiModeration(app_id="test-app-id", tenant_id="test-tenant-id", config=api_config)
+    def api_moderation(self, api_config: AppModerationConfigPayload) -> ApiModeration:
+        return ApiModeration(app_id="test-app-id", tenant_id="test-tenant-id", config=dict(api_config))
 
-    def test_validate_config_success(self, bound_runtime: _Outbound, api_config: dict[str, object]) -> None:
-        ApiModeration.validate_config("test-tenant-id", api_config)
+    def test_validate_config_success(self, bound_runtime: _Outbound, api_config: AppModerationConfigPayload) -> None:
+        ApiModeration.validate_config("test-tenant-id", dict(api_config))
         assert bound_runtime.decrypt_calls == []
         assert bound_runtime.input_calls == []
         assert bound_runtime.output_calls == []
@@ -87,10 +93,10 @@ class TestApiModeration:
         with pytest.raises(ValueError, match="api_based_extension_id is required"):
             ApiModeration.validate_config("test-tenant-id", config)
 
-    def test_validate_config_extension_not_found(self, api_config: dict[str, object]) -> None:
+    def test_validate_config_extension_not_found(self, api_config: AppModerationConfigPayload) -> None:
         api_config["api_based_extension_id"] = "missing"
         with pytest.raises(ValueError, match="API-based Extension not found"):
-            ApiModeration.validate_config("test-tenant-id", api_config)
+            ApiModeration.validate_config("test-tenant-id", dict(api_config))
 
     def test_moderation_for_inputs_enabled(self, bound_runtime: _Outbound, api_moderation: ApiModeration) -> None:
         bound_runtime.response = {"flagged": True, "action": "direct_output", "preset_response": "Blocked by API"}
@@ -161,10 +167,10 @@ class TestApiModeration:
             moderation.moderation_for_outputs("test")
 
     def test_moderation_for_inputs_extension_not_found(
-        self, api_config: dict[str, object], bound_runtime: _Outbound
+        self, api_config: AppModerationConfigPayload, bound_runtime: _Outbound
     ) -> None:
         api_config["api_based_extension_id"] = "missing"
-        moderation = ApiModeration("test-app-id", "test-tenant-id", api_config)
+        moderation = ApiModeration("test-app-id", "test-tenant-id", dict(api_config))
         with pytest.raises(ValueError, match="API-based Extension not found"):
             moderation.moderation_for_inputs({})
         assert bound_runtime.decrypt_calls == []

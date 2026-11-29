@@ -1,9 +1,12 @@
 """Exercise the named provider with the real repository and observed pool events."""
 
+from __future__ import annotations
+
 import json
 from collections.abc import Iterator
 from contextlib import nullcontext
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import httpx
 import pytest
@@ -22,6 +25,9 @@ from repositories.api_based_extension_repository import APIBasedExtensionReposit
 from services.api_based_extension_adapters import WorkspaceTokenCipher
 from services.api_moderation_adapters import request_inputs, request_outputs
 from services.api_moderation_service import APIModerationService
+
+if TYPE_CHECKING:
+    from controllers.console.app.model_config_payload import AppModerationConfigPayload
 
 
 @pytest.fixture(autouse=True)
@@ -113,12 +119,17 @@ def app(service: APIModerationService) -> Flask:
     return app
 
 
-def config() -> dict[str, object]:
+def config() -> AppModerationConfigPayload:
     return {
         "inputs_config": {"enabled": True},
         "outputs_config": {"enabled": True},
         "api_based_extension_id": "extension-a",
     }
+
+
+def make_provider() -> ApiModeration:
+    """Build a fresh provider without binding an app or looking up the extension."""
+    return ApiModeration("app-a", "tenant-a", dict(config()))
 
 
 def invoke(provider: ApiModeration, operation: str) -> None:
@@ -133,7 +144,7 @@ def invoke(provider: ApiModeration, operation: str) -> None:
 
 def test_validation_releases_connection_without_decrypting(app: Flask, outbound: Outbound) -> None:
     with app.app_context():
-        ApiModeration.validate_config("tenant-a", config())
+        ApiModeration.validate_config("tenant-a", dict(config()))
     assert outbound.events == ["checkout", "checkin"]
     assert outbound.input_calls == []
     assert outbound.output_calls == []
@@ -150,7 +161,7 @@ def test_validation_lookup_failure_checks_in_and_keeps_error_identity(
     event.listen(sqlite_engine, "do_execute", fail_lookup)
     try:
         with app.app_context(), pytest.raises(RuntimeError) as raised:
-            ApiModeration.validate_config("tenant-a", config())
+            ApiModeration.validate_config("tenant-a", dict(config()))
         assert raised.value is failure
         assert outbound.events == ["checkout", "checkin"]
         assert outbound.input_calls == []
@@ -163,7 +174,7 @@ def test_validation_lookup_failure_checks_in_and_keeps_error_identity(
 def test_enabled_entrypoint_checks_in_before_decrypt_and_request(
     app: Flask, outbound: Outbound, direction: str
 ) -> None:
-    provider = ApiModeration("app-a", "tenant-a", config())
+    provider = make_provider()
     assert outbound.events == []
     with app.app_context():
         result = (
@@ -190,8 +201,9 @@ def test_enabled_entrypoint_checks_in_before_decrypt_and_request(
 def test_absent_or_foreign_extension_has_no_outbound_work(
     app: Flask, outbound: Outbound, operation: str, tenant_id: str, extension_id: str
 ) -> None:
-    settings = config() | {"api_based_extension_id": extension_id}
-    provider = ApiModeration("app-a", tenant_id, settings)
+    settings = config()
+    settings["api_based_extension_id"] = extension_id
+    provider = ApiModeration("app-a", tenant_id, dict(settings))
     with app.app_context(), pytest.raises(ValueError, match="API-based Extension not found"):
         invoke(provider, operation)
     assert outbound.events == ["checkout", "checkin"]
@@ -212,7 +224,7 @@ def test_dependency_error_identity_and_cleanup(
 
     if stage == "lookup":
         event.listen(sqlite_engine, "do_execute", fail_lookup)
-    provider = ApiModeration("app-a", "tenant-a", config())
+    provider = make_provider()
     try:
         with app.app_context(), pytest.raises(RuntimeError) as raised:
             invoke(provider, direction)
@@ -254,7 +266,7 @@ def test_first_enabled_operation_binds_active_app_then_survives_other_contexts(
         request_outputs=other_outbound.outputs,
     )
     with other.app_context():
-        provider = ApiModeration("app-a", "tenant-a", config())
+        provider = make_provider()
     with app.app_context():
         provider.moderation_for_inputs({})
     with other.app_context():
@@ -269,7 +281,7 @@ def test_first_enabled_operation_binds_active_app_then_survives_other_contexts(
 
 
 def test_missing_context_does_not_bind_and_can_retry(app: Flask, outbound: Outbound) -> None:
-    provider = ApiModeration("app-a", "tenant-a", config())
+    provider = make_provider()
     with pytest.raises(RuntimeError, match="application context"):
         provider.moderation_for_inputs({})
     assert outbound.events == []
@@ -284,7 +296,7 @@ def test_invalid_binding_fails_before_lookup(outbound: Outbound, registration: o
     invalid_app = Flask("invalid")
     invalid_app.extensions["api_moderation"] = registration
     with invalid_app.app_context(), pytest.raises(TypeError, match="runtime registration"):
-        ApiModeration("app-a", "tenant-a", config()).moderation_for_inputs({})
+        make_provider().moderation_for_inputs({})
     assert outbound.events == []
 
 
@@ -299,8 +311,8 @@ def test_scanner_registers_only_named_api_provider(
     assert provider_class.__name__ == "ApiModeration"
     assert provider_class.__module__ == "core.moderation.api.api"
     with app.app_context():
-        ModerationFactory.validate_config("api", "tenant-a", config())
-        factory = ModerationFactory("api", "app-a", "tenant-a", config())
+        ModerationFactory.validate_config("api", "tenant-a", dict(config()))
+        factory = ModerationFactory("api", "app-a", "tenant-a", dict(config()))
         assert factory.moderation_for_inputs({}).flagged is False
     assert outbound.events == ["checkout", "checkin", "checkout", "checkin", "decrypt", "inputs"]
 
@@ -343,7 +355,7 @@ def test_runtime_adapters_preserve_wire_payload_and_response_validation(
         request_inputs=request_inputs,
         request_outputs=request_outputs,
     )
-    provider = ApiModeration("app-a", "tenant-a", config())
+    provider = make_provider()
     file = File(
         file_id="file-a",
         file_type=FileType.DOCUMENT,
