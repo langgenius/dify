@@ -346,7 +346,12 @@ class RetrievalService:
 
                 query_file_key: str | None = None
                 with Session(db.engine) as session:
-                    vector_type = Vector.resolve_vector_type(dataset, session=session)
+                    vector_type = Vector.resolve_vector_type(
+                        dataset,
+                        session=session,
+                        vector_store=dify_config.VECTOR_STORE,
+                        whitelist_enabled=dify_config.VECTOR_STORE_WHITELIST_ENABLE is True,
+                    )
                     if query_type == QueryType.IMAGE_QUERY:
                         query_file_stmt = select(UploadFile).where(
                             UploadFile.id == query,
@@ -458,7 +463,12 @@ class RetrievalService:
                     raise ValueError("dataset not found")
 
                 with Session(db.engine) as session:
-                    vector_type = Vector.resolve_vector_type(dataset, session=session)
+                    vector_type = Vector.resolve_vector_type(
+                        dataset,
+                        session=session,
+                        vector_store=dify_config.VECTOR_STORE,
+                        whitelist_enabled=dify_config.VECTOR_STORE_WHITELIST_ENABLE is True,
+                    )
 
                 vector_processor = Vector(dataset=dataset, session=None, vector_type=vector_type)
                 documents = vector_processor.search_by_full_text(

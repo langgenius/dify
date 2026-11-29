@@ -23,6 +23,8 @@ from .exc import (
 )
 from .protocols import (
     SUMMARY_INDEX_SERVICE_CONTEXT_KEY,
+    IndexingResultDict,
+    IndexProcessorProtocol,
     SummaryIndexServiceProtocol,
 )
 
@@ -45,11 +47,13 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
         init_params: "InitParams",
         runtime_state: "RuntimeState",
         files: UploadFileCreator | None = None,
+        index_processor: IndexProcessorProtocol | None = None,
+        summary_index_service: SummaryIndexServiceProtocol | None = None,
     ) -> None:
-        """Build the node with an optional summary service validated from the run context.
+        """Use the supplied processor or build one with the run's file creator.
 
-        Invalid injected services raise before indexing; absent services retain the
-        existing path without summary generation.
+        An explicit summary service takes precedence over the run context. An invalid
+        context service raises TypeError during construction. Preview needs no summary service.
         """
         super().__init__(
             node_id=node_id,
@@ -57,8 +61,14 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
             init_params=init_params,
             runtime_state=runtime_state,
         )
-        self.index_processor = IndexProcessor(files=files)
-        summary_service = init_params.run_context.get(SUMMARY_INDEX_SERVICE_CONTEXT_KEY)
+        self.index_processor: IndexProcessorProtocol = (
+            index_processor if index_processor is not None else IndexProcessor(files=files)
+        )
+        summary_service = (
+            summary_index_service
+            if summary_index_service is not None
+            else init_params.run_context.get(SUMMARY_INDEX_SERVICE_CONTEXT_KEY)
+        )
         if summary_service is not None and not isinstance(summary_service, SummaryIndexServiceProtocol):
             raise TypeError("Summary index service does not implement the required interface.")
         self.summary_index_service = summary_service
@@ -161,7 +171,7 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
         summary_index_setting: SummaryIndexSettingDict | None = None,
         *,
         session: Session,
-    ):
+    ) -> IndexingResultDict:
         if not document_id:
             raise KnowledgeIndexNodeError("document_id is required.")
         dify_ctx = DifyRunContext.model_validate(self.require_run_context_value(DIFY_RUN_CONTEXT_KEY))

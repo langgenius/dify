@@ -8,6 +8,7 @@ from typing import Any, override
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from configs import dify_config
 from core.model_manager import ModelManager
 from core.rag.datasource.vdb.vector_backend_registry import get_vector_factory_class
 from core.rag.datasource.vdb.vector_base import BaseVector, VectorIndexStructDict
@@ -155,16 +156,36 @@ class Vector:
         else:
             if session is None:
                 raise ValueError("A resolved vector type is required without a database session")
-            self._vector_processor = self._init_vector(session=session)
+            self._vector_processor = self._init_vector(
+                session=session,
+                vector_store=dify_config.VECTOR_STORE,
+                whitelist_enabled=dify_config.VECTOR_STORE_WHITELIST_ENABLE is True,
+            )
 
     @staticmethod
-    def resolve_vector_type(dataset: Dataset, *, session: Session) -> str:
+    def resolve_vector_type(
+        dataset: Dataset, *, session: Session, vector_store: str | None, whitelist_enabled: bool
+    ) -> str:
+        """Resolve the dataset route in the caller's session or raise if no backend is configured."""
         from repositories.knowledge.dataset_read_repository import resolve_dataset_vector_type
 
-        return resolve_dataset_vector_type(dataset, session=session)
+        return resolve_dataset_vector_type(
+            dataset, session=session, vector_store=vector_store, whitelist_enabled=whitelist_enabled
+        )
 
-    def _init_vector(self, *, session: Session) -> BaseVector:
-        vector_type = self.resolve_vector_type(self._dataset, session=session)
+    def _init_vector(
+        self,
+        *,
+        session: Session,
+        vector_store: str | None,
+        whitelist_enabled: bool,
+    ) -> BaseVector:
+        vector_type = self.resolve_vector_type(
+            self._dataset,
+            session=session,
+            vector_store=vector_store,
+            whitelist_enabled=whitelist_enabled,
+        )
         vector_factory_cls = self.get_vector_factory(vector_type)
         return vector_factory_cls().init_vector(self._dataset, self._attributes, self._embeddings, session=session)
 

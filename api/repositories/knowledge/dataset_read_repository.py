@@ -18,7 +18,6 @@ import sqlalchemy as sa
 from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
-from configs import dify_config
 from enums.account import TenantAccountRole
 from enums.creator import CreatorUserRole
 from libs.helper import escape_like_pattern
@@ -53,13 +52,18 @@ _DEFAULT_PROCESS_RULES: dict[str, Any] = {
 }
 
 
-def resolve_dataset_vector_type(dataset: Dataset, *, session: Session) -> str:
-    """Resolve the configured vector backend using only persisted routing state."""
+def resolve_dataset_vector_type(
+    dataset: Dataset, *, session: Session, vector_store: str | None, whitelist_enabled: bool
+) -> str:
+    """Read routing state in the caller's session using the supplied store and whitelist settings.
 
-    vector_type = dify_config.VECTOR_STORE
+    A persisted dataset route takes precedence. Raise ValueError if no backend resolves.
+    """
+
+    vector_type = vector_store
     if dataset.index_struct_dict:
         vector_type = dataset.index_struct_dict["type"]
-    elif dify_config.VECTOR_STORE_WHITELIST_ENABLE:
+    elif whitelist_enabled:
         whitelist = session.scalar(
             select(Whitelist).where(
                 Whitelist.tenant_id == dataset.tenant_id,
