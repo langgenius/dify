@@ -1,13 +1,14 @@
 import json
 from dataclasses import dataclass
-from unittest.mock import Mock
 
 import pytest
 
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
+from core.plugin.entities.plugin_daemon import PluginTriggerProviderEntity
 from core.plugin.impl.trigger import PluginTriggerClient
 from core.tools.entities.tool_entities import ToolProviderType
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey
+from models.provider_ids import TriggerProviderID
 from models.utils.trigger_endpoint import generate_trigger_plugin_icon_url
 from models.workflow import WorkflowNodeExecutionModel
 from services.tools.tool_manager import ToolManager
@@ -76,14 +77,33 @@ def test_trigger_extras_resolve_plugin_icon(monkeypatch: pytest.MonkeyPatch) -> 
         metadata={WorkflowNodeExecutionMetadataKey.TRIGGER_INFO: {"provider_id": "acme/calendar/calendar"}},
     )
 
-    provider = Mock()
-    provider.declaration.identity.icon = "icon.svg"
-    fetch = Mock(return_value=provider)
+    def fetch(
+        _client: PluginTriggerClient, tenant_id: str, provider_id: TriggerProviderID
+    ) -> PluginTriggerProviderEntity:
+        assert tenant_id == "tenant-1"
+        assert str(provider_id) == "acme/calendar/calendar"
+        return PluginTriggerProviderEntity.model_validate(
+            {
+                "provider": "calendar",
+                "plugin_unique_identifier": "acme/calendar:1.0.0",
+                "plugin_id": "acme/calendar",
+                "declaration": {
+                    "identity": {
+                        "author": "acme",
+                        "name": "calendar",
+                        "label": {"en_US": "Calendar"},
+                        "description": {"en_US": "Calendar events"},
+                        "icon": "icon.svg",
+                    },
+                    "events": [],
+                },
+            }
+        )
+
     monkeypatch.setattr(PluginTriggerClient, "fetch_trigger_provider", fetch)
     assert node_execution_extras(execution, tool_providers=_ToolProviderIconsStub()) == {
         "icon": generate_trigger_plugin_icon_url("tenant-1", "icon.svg")
     }
-    assert fetch.call_args.args[0] == "tenant-1"
 
 
 def test_extras_are_empty_without_supported_metadata() -> None:

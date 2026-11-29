@@ -15,7 +15,7 @@ from uuid import uuid4
 import sqlalchemy as sa
 from flask import request
 from flask_login import UserMixin  # type: ignore[import-untyped]
-from sqlalchemy import Float, Index, PrimaryKeyConstraint, String, exists, func, select, text
+from sqlalchemy import Float, Index, PrimaryKeyConstraint, String, exists, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship, scoped_session, validates
 
 from configs import dify_config

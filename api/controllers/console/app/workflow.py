@@ -27,7 +27,12 @@ from controllers.common.schema import (
     register_schema_models,
 )
 from controllers.console import console_ns
-from controllers.console.app.error import ConversationCompletedError, DraftWorkflowNotExist, DraftWorkflowNotSync, TriggerNodeLimitExceededError
+from controllers.console.app.error import (
+    ConversationCompletedError,
+    DraftWorkflowNotExist,
+    DraftWorkflowNotSync,
+    TriggerNodeLimitExceededError,
+)
 from controllers.console.app.workflow_admission import console_workflow_admission
 from controllers.console.app.wraps import get_app_model
 from controllers.console.error import PaidPlanRequiredError
@@ -77,7 +82,11 @@ from services.errors.evaluation import (
     EvaluationPlanRequiredError,
 )
 from services.errors.llm import InvokeRateLimitError
-from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowDraftInitializationBusyError, WorkflowInUseError
+from services.errors.workflow_service import (
+    DraftWorkflowDeletionError,
+    WorkflowDraftInitializationBusyError,
+    WorkflowInUseError,
+)
 from services.workflow.contracts import (
     RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE,
     DraftSyncCommand,
