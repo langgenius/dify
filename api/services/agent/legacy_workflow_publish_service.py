@@ -31,11 +31,11 @@ from services.agent.prompt_mentions import (
     extract_workflow_node_output_selectors,
     workflow_previous_node_output_refs_from_selectors,
 )
-from services.agent.workflow_validator import WorkflowAgentNodeValidationError, WorkflowAgentNodeValidator
 from services.agent.session_policy import (
     apply_workflow_agent_session_policy_to_node_data,
     merge_workflow_agent_session_policy,
 )
+from services.agent.workflow_validator import WorkflowAgentNodeValidationError, WorkflowAgentNodeValidator
 from services.entities.agent_entities import (
     ComposerSavePayload,
     ComposerSaveStrategy,

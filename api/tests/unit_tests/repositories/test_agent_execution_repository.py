@@ -132,7 +132,7 @@ def test_execution_finish_keeps_retry_candidates_including_cancelled_reservation
 
 
 def test_execution_pins_are_not_reported_as_editable_workflow_nodes(sqlite_session: Session) -> None:
-    from services.agent.composer_service import AgentComposerService
+    from repositories.workflow_agent_composer_queries import read_workflow_agent_impact
 
     pin = _reference("run", "agent-1")
     pin.current_snapshot_id = "snapshot-1"
@@ -142,8 +142,6 @@ def test_execution_pins_are_not_reported_as_editable_workflow_nodes(sqlite_sessi
     sqlite_session.add_all([pin, draft])
     sqlite_session.commit()
 
-    impact = AgentComposerService.calculate_impact(
-        session=sqlite_session, tenant_id="tenant-1", current_snapshot_id="snapshot-1"
-    )
+    impact = read_workflow_agent_impact(session=sqlite_session, tenant_id="tenant-1", current_snapshot_id="snapshot-1")
     assert impact["workflow_node_count"] == 1
     assert impact["bindings"] == [{"app_id": "app-1", "workflow_id": "workflow-1", "node_id": "agent-1"}]

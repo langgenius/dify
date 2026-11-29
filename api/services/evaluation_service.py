@@ -2851,7 +2851,10 @@ class EvaluationService:
             from extensions.application_services.workflow import build_workflow_execution_dependencies
             from repositories.workflow.definition_repository import workflow_snapshot
 
-            generator = WorkflowAppGenerator(runtime=build_workflow_execution_dependencies(session_factory.get_session_maker()), execution_driver=WorkflowRunAgg.run)
+            generator = WorkflowAppGenerator(
+                runtime=build_workflow_execution_dependencies(session_factory.get_session_maker()),
+                execution_driver=WorkflowRunAgg.run,
+            )
             response = cls.run_app_for_evaluation(
                 app=app,
                 cancellation_check=cancellation_check,

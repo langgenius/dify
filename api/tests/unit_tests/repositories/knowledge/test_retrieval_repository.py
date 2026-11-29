@@ -1,6 +1,5 @@
 import json
 from collections.abc import Iterator
-from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -143,8 +142,7 @@ def test_record_hits_ignores_document_without_metadata(
     repository: KnowledgeRetrievalRepository,
 ) -> None:
     # A document loaded from legacy persisted data can carry an explicit null.
-    fields: dict[str, Any] = {"page_content": "content", "metadata": None, "provider": "dify"}
-    document = Document.model_construct(**fields)
+    document = Document.model_construct(**json.loads('{"page_content":"content","metadata":null,"provider":"dify"}'))
 
     repository.record_hits(str(uuid4()), [document])
 

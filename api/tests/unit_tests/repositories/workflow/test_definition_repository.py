@@ -1697,7 +1697,7 @@ def test_publication_requires_knowledge_space_sync(seeded: sessionmaker[Session]
         session_factory=seeded,
     )
     with pytest.raises(RuntimeError, match="requires a KnowledgeFS synchronization callback"):
-        with repository.publication(CONTEXT, "app-1", snapshot):
+        with repository.publication(CONTEXT, "app-1", snapshot, WorkflowKind.STANDARD):
             pytest.fail("publication transaction must not start without its required effect")
 
 

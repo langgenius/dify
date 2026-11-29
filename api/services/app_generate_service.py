@@ -9,11 +9,11 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from configs import dify_config
+from constants.trigger import is_trigger_node_type
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import RateLimit
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db import session_factory
-from constants.trigger import is_trigger_node_type
 from enums import DeploymentEdition, QuotaType
 from extensions.otel import AppGenerateHandler, trace_span
 from models.model import Account, App, AppMode, EndUser

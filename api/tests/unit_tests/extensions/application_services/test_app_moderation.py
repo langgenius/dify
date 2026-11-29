@@ -115,6 +115,7 @@ def noop_draft_variable_saver(
     node_execution_id: str,
     enclosing_node_id: str | None = None,
 ) -> NoopDraftVariableSaver:
+    del app_id, node_id, node_type, node_execution_id, enclosing_node_id
     return NoopDraftVariableSaver()
 
 
