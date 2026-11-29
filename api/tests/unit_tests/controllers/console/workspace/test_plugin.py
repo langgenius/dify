@@ -7,8 +7,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from flask import Flask
 from werkzeug.datastructures import FileStorage
-from werkzeug.exceptions import Forbidden
 
+from controllers.common.errors import AccessDeniedError
 from controllers.console.workspace.plugin import (
     ParserAsset,
     ParserAutoUpgradeChange,
@@ -67,6 +67,7 @@ from core.plugin.plugin_service import PluginService
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
+from extensions.ext_application_services import ApplicationServices
 from models.account import (
     Account,
     TenantAccountRole,
@@ -481,7 +482,9 @@ class TestPluginCategoryListApi:
             language="zh_Hans",
         )
 
-    def test_builtin_tool_providers_use_the_category_list_filters(self) -> None:
+    def test_builtin_tool_providers_use_the_category_list_filters(
+        self, *, workflow_application: ApplicationServices
+    ) -> None:
         search_provider = ToolProviderApiEntity(
             id="search-provider",
             author="dify",
@@ -504,7 +507,7 @@ class TestPluginCategoryListApi:
         )
 
         with (
-            patch("controllers.console.workspace.plugin.ToolManager.list_default_builtin_providers", return_value=[]),
+            patch.object(workflow_application.tools.tool_providers, "default_builtin", return_value=[]),
             patch(
                 "controllers.console.workspace.plugin.ToolManager.list_hardcoded_providers",
                 return_value=[MagicMock(), MagicMock()],
@@ -698,7 +701,7 @@ class TestPluginChangePermissionApi:
         with (
             app.test_request_context("/", json=payload),
         ):
-            with pytest.raises(Forbidden):
+            with pytest.raises(AccessDeniedError):
                 method(api, ParserPermissionChange(), "t1", user)
 
     def test_change_permission_success(self, app: Flask) -> None:
