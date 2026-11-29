@@ -42,6 +42,7 @@ from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType, Huma
 from core.workflow.system_variables import build_system_variables
 from enums import DeploymentEdition
 from enums.human_input import FormInputType, HumanInputFormKind, HumanInputFormStatus, RecipientType
+from extensions.application_services.workflow import WorkflowExecutionDependencies
 from graphon.entities import WorkflowStartReason
 from graphon.enums import NodeType, WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.runtime import RuntimeState, VariablePool
@@ -54,7 +55,11 @@ from models.model import App, AppMode, EndUser
 from models.workflow import Workflow, WorkflowRun, WorkflowType
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.api_workflow_node_execution_repository import WorkflowNodeExecutionSnapshot
+from repositories.app.generation_repository import AppGenerationRepository
 from repositories.entities.workflow_pause import WorkflowPauseEntity
+from repositories.tools.provider_repository import ToolProviderRepository
+from repositories.workflow.definition_repository import workflow_snapshot
+from repositories.workflow.runtime_context_repository import WorkflowRuntimeContextRepository
 from services.app.generation.ports import ConversationSnapshot, MessageSnapshot, WorkflowSnapshot
 from services.app_generate_service import AppGenerateService
 from services.workflow.execution.adapters.response_converter import WorkflowResponseConverter
@@ -205,7 +210,9 @@ def _workflow_queue_manager() -> WorkflowAppQueueManager:
     )
 
 
-def _build_service_api_pause_converter(*, workflow_contexts, tool_providers) -> WorkflowResponseConverter:
+def _build_service_api_pause_converter(
+    *, workflow_contexts: WorkflowRuntimeContextRepository, tool_providers: ToolProviderRepository
+) -> WorkflowResponseConverter:
     application_generate_entity = WorkflowAppGenerateEntity(
         user_from=UserFrom.END_USER,
         task_id="task",
@@ -557,7 +564,11 @@ class TestHitlServiceApi:
         assert "human_input_forms" not in response["data"]
 
     def test_advanced_chat_blocking_pipeline_pause_payload_contract(
-        self, app_records, *, workflow_contexts, tool_providers
+        self,
+        app_records: AppGenerationRepository,
+        *,
+        workflow_contexts: WorkflowRuntimeContextRepository,
+        tool_providers: ToolProviderRepository,
     ) -> None:
         from core.app.app_config.entities import AppAdditionalFeatures
         from services.workflow.execution.adapters.chatflow.generate_task_pipeline import (
@@ -602,7 +613,7 @@ class TestHitlServiceApi:
             user=_hitl_service_api_end_user(user_id="user", app_id="app", tenant_id="tenant"),
             stream=False,
             dialogue_count=1,
-            draft_var_saver_factory=lambda **kwargs: None,
+            draft_var_saver_factory=lambda *args, **kwargs: NoopDraftVariableSaver(),
             tool_providers=tool_providers,
         )
         pipeline._task_state.answer = "partial answer"
@@ -657,9 +668,8 @@ class TestHitlServiceApi:
         assert response.data.reasons[0]["expiration_time"] == 123
 
     def test_workflow_blocking_pipeline_pause_payload_contract(
-        self, monkeypatch: pytest.MonkeyPatch, *, workflow_runtime, tool_providers
+        self, *, workflow_runtime: WorkflowExecutionDependencies, tool_providers: ToolProviderRepository
     ) -> None:
-        from services.workflow.execution.adapters.workflow import generate_task_pipeline as workflow_pipeline_module
         from services.workflow.execution.adapters.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
 
         app_config = WorkflowUIBasedAppConfig(
@@ -688,14 +698,13 @@ class TestHitlServiceApi:
             contexts=workflow_runtime.contexts,
             logs=workflow_runtime.logs,
             application_generate_entity=application_generate_entity,
-            workflow=_workflow(workflow_id="workflow-id", app_id="app", tenant_id="tenant"),
+            workflow=workflow_snapshot(_workflow(workflow_id="workflow-id", app_id="app", tenant_id="tenant")),
             queue_manager=_workflow_queue_manager(),
             user=_hitl_service_api_end_user(user_id="user", app_id="app", tenant_id="tenant"),
             stream=False,
-            draft_var_saver_factory=lambda **kwargs: None,
+            draft_var_saver_factory=lambda *args, **kwargs: NoopDraftVariableSaver(),
             tool_providers=tool_providers,
         )
-        monkeypatch.setattr(workflow_pipeline_module.time, "time", lambda: 1700000000)
 
         def _gen() -> Generator[HumanInputRequiredResponse | WorkflowPauseStreamResponse]:
             yield HumanInputRequiredResponse(
@@ -733,7 +742,11 @@ class TestHitlServiceApi:
         assert response.data.reasons == [{"TYPE": "human_input_required", "form_id": "form-1", "expiration_time": 1}]
 
     def test_service_api_pause_event_serializes_hitl_reason(
-        self, sqlite_session: Session, *, workflow_contexts, tool_providers
+        self,
+        sqlite_session: Session,
+        *,
+        workflow_contexts: WorkflowRuntimeContextRepository,
+        tool_providers: ToolProviderRepository,
     ) -> None:
         converter = _build_service_api_pause_converter(
             workflow_contexts=workflow_contexts,
