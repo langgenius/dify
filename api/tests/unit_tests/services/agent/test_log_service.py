@@ -4,7 +4,8 @@ import json
 from collections.abc import Iterator
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal, TypedDict
+from enum import StrEnum
+from typing import TypedDict
 from uuid import uuid4
 
 import pytest
@@ -247,25 +248,33 @@ def test_log_uses_loaded_timezone_configuration_and_tool_metadata(store: AgentLo
     assert sessions.kw["bind"].pool.checkedout() == 0
 
 
-@pytest.mark.parametrize("failure", ["workspace", "mode", "conversation", "message", "config"])
+class OwnerChainFailure(StrEnum):
+    WORKSPACE = "workspace"
+    MODE = "mode"
+    CONVERSATION = "conversation"
+    MESSAGE = "message"
+    CONFIG = "config"
+
+
+@pytest.mark.parametrize("failure", list(OwnerChainFailure))
 def test_log_enforces_complete_owner_chain(
     store: AgentLogStore,
-    failure: Literal["workspace", "mode", "conversation", "message", "config"],
+    failure: OwnerChainFailure,
 ) -> None:
     sessions, service = store
     context = CONTEXT
     with sessions.begin() as session:
-        if failure == "workspace":
+        if failure == OwnerChainFailure.WORKSPACE:
             context = CONTEXT._replace(active_workspace_id="foreign")
-        elif failure == "mode":
+        elif failure == OwnerChainFailure.MODE:
             app = session.get(App, "app")
             assert app is not None
             app.mode = AppMode.WORKFLOW
-        elif failure == "conversation":
+        elif failure == OwnerChainFailure.CONVERSATION:
             conversation = session.get(Conversation, "conversation")
             assert conversation is not None
             conversation.app_id = "another-app"
-        elif failure == "message":
+        elif failure == OwnerChainFailure.MESSAGE:
             message = session.get(Message, "message")
             assert message is not None
             message.app_id = "another-app"
@@ -275,8 +284,8 @@ def test_log_enforces_complete_owner_chain(
             app.app_model_config_id = None
     error = (
         AgentLogAppNotFoundError
-        if failure in {"workspace", "mode"}
-        else (AgentLogConfigurationError if failure == "config" else AgentLogNotFoundError)
+        if failure in {OwnerChainFailure.WORKSPACE, OwnerChainFailure.MODE}
+        else (AgentLogConfigurationError if failure == OwnerChainFailure.CONFIG else AgentLogNotFoundError)
     )
     with pytest.raises(error):
         get_log(service, context)
@@ -364,7 +373,7 @@ def test_log_handles_missing_executor_and_malformed_thought_metadata(store: Agen
 
 
 @pytest.mark.parametrize("tenant_id", ["tenant", "foreign"])
-def test_log_resolves_end_user_inside_workspace(store: AgentLogStore, tenant_id: Literal["tenant", "foreign"]) -> None:
+def test_log_resolves_end_user_inside_workspace(store: AgentLogStore, tenant_id: str) -> None:
     sessions, service = store
     with sessions.begin() as session:
         user = EndUser(

@@ -17,7 +17,6 @@ from services.workflow.execution.adapters.pipeline.generate_response_converter i
     WorkflowAppGenerateResponseConverter as ServiceConverter,
 )
 
-
 type Converter = type[WorkflowAppGenerateResponseConverter] | type[ServiceConverter]
 
 
