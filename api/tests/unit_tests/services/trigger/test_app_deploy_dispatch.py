@@ -8,6 +8,7 @@ import pytest
 from celery import Celery
 from celery.exceptions import Retry
 from kombu.exceptions import OperationalError
+from pydantic import ValidationError
 
 from core.plugin.entities.request import TriggerInvokeEventResponse
 from services.errors.enterprise import EnterpriseAPIError, EnterpriseAPINotFoundError
@@ -36,6 +37,7 @@ def target():
         "trigger_id": "trigger",
         "revision_id": "revision",
         "event_key": "event-key",
+        "admission_epoch": "7",
         "node": {
             "type": "trigger-plugin",
             "title": "hook",
@@ -51,13 +53,14 @@ def target():
 
 
 def test_dispatch_fans_out_independent_targets(monkeypatch, payload, target):
-    request = Mock(return_value={"data": [target, target | {"trigger_id": "second"}]})
+    request = Mock(return_value={"data": [target, target | {"trigger_id": "second", "admission_epoch": "42"}]})
     enqueue = Mock()
     monkeypatch.setattr(tasks, "enterprise_request", request)
     monkeypatch.setattr(tasks.invoke_deployed_trigger, "delay", enqueue)
     tasks.dispatch_deployed_triggers.run(payload)
     request.assert_called_once_with("/app-deploy/triggers/plugin/targets", payload)
     assert [call.args[1]["trigger_id"] for call in enqueue.call_args_list] == ["trigger", "second"]
+    assert [call.args[1]["admission_epoch"] for call in enqueue.call_args_list] == ["7", "42"]
     assert enqueue.call_args_list[0].args[1]["node"] == target["node"]
 
 
@@ -73,6 +76,7 @@ def test_target_submits_variables_or_error_independently(monkeypatch, payload, t
     result = enqueue.call_args.args[0]
     assert result["trigger_id"] == "trigger"
     assert result["event_key"] == "event-key"
+    assert result["admission_epoch"] == "7"
     assert "node" not in result
     if failure:
         assert result["error"] == "plugin failed"
@@ -80,6 +84,24 @@ def test_target_submits_variables_or_error_independently(monkeypatch, payload, t
     else:
         assert result["variables"] == {"count": 17}
         assert "error" not in result
+
+
+@pytest.mark.parametrize("epoch", ["0", "1", "18446744073709551615"])
+def test_plugin_target_accepts_decimal_admission_epoch(target, epoch):
+    parsed = service.PluginTarget.model_validate(target | {"admission_epoch": epoch})
+    assert parsed.admission_epoch == epoch
+    assert parsed.model_dump(mode="json")["admission_epoch"] == epoch
+
+
+@pytest.mark.parametrize("invalid_epoch", [None, "", "abc", "-1", "1.5", " 7 ", 7])
+def test_plugin_target_rejects_invalid_admission_epoch(target, invalid_epoch):
+    candidate = dict(target)
+    if invalid_epoch is None:
+        candidate.pop("admission_epoch")
+    else:
+        candidate["admission_epoch"] = invalid_epoch
+    with pytest.raises(ValidationError):
+        service.PluginTarget.model_validate(candidate)
 
 
 def test_current_plugin_version_and_subscription_owner_are_used(monkeypatch, payload, target):
@@ -117,7 +139,9 @@ def test_result_conflict_requeries_original_dispatch(monkeypatch, payload):
     monkeypatch.setattr(tasks, "enterprise_request", Mock(side_effect=EnterpriseAPIError(status_code=409)))
     enqueue = Mock()
     monkeypatch.setattr(tasks.dispatch_deployed_triggers, "delay", enqueue)
-    tasks.submit_deployed_trigger_result.run(payload | {"trigger_id": "trigger", "variables": {}})
+    tasks.submit_deployed_trigger_result.run(
+        payload | {"trigger_id": "trigger", "admission_epoch": "7", "variables": {}}
+    )
     enqueue.assert_called_once_with(payload)
 
 

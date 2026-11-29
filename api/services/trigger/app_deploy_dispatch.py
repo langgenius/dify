@@ -19,6 +19,7 @@ class PluginTarget(BaseModel):
     trigger_id: str = Field(min_length=1)
     revision_id: str = Field(min_length=1)
     event_key: str = Field(min_length=1)
+    admission_epoch: str = Field(min_length=1, pattern=r"^[0-9]+$")
     node: dict[str, Any]
 
 

@@ -16,7 +16,6 @@ from datetime import timedelta
 from typing import Literal, NamedTuple, assert_never
 
 from pydantic import EmailStr, NaiveDatetime, SecretStr, TypeAdapter, ValidationError
-from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
@@ -45,7 +44,6 @@ from graphon.variable_loader import VariableLoader, load_into_variable_pool
 from graphon.variables.segments import SecretSegment, StringSegment
 from graphon.variables.template_resolution import convert_template
 from libs.datetime_utils import naive_utc_now
-from models.model import App
 from models.workflow import WorkflowRun
 from repositories.api_workflow_run_repository import APIWorkflowRunRepository
 from repositories.human_input_v2.contact import Contact as ResolvedContact
@@ -80,6 +78,10 @@ _CONTACT_PAGE_SIZE = 100
 
 class HumanInputTestFormError(Exception):
     """The editor's draft cannot produce a usable delivery-test form."""
+
+
+class HumanInputRunTerminatedError(Exception):
+    """The Enterprise workflow run has already been terminated and cannot accept new forms."""
 
 
 class HumanInputDeliveryTestFormService:
@@ -265,16 +267,17 @@ class HumanInputFormService:
         expected_hash = None
         created = None
         with self._session_factory() as session, session.begin():
-            if self._context.run_gateway == "enterprise":
-                # AppDeploy has no local run row to lock. The App owner lock
-                # serializes first initialization before the unique execution
-                # insert; only its creator may initialize recipients/delivery.
-                session.scalar(
-                    select(App.id)
-                    .where(App.id == self._context.app_id, App.tenant_id == self._context.tenant_id)
-                    .with_for_update()
-                )
             repository = SQLAlchemyFormRepository(session, self._context.tenant_id, self._context.app_id)
+            if self._context.run_gateway == "enterprise":
+                # AppDeploy has no local run row to lock. Lock the existing App
+                # row as the first statement of the READ COMMITTED transaction so
+                # :prepare and :expire serialize on the run termination tombstone.
+                if not repository.lock_app_row():
+                    raise LookupError("App not found")
+                if repository.is_enterprise_run_terminated(self._context.workflow_run_id):
+                    raise HumanInputRunTerminatedError(
+                        f"Workflow run '{self._context.workflow_run_id}' has already terminated."
+                    )
             existing = repository.get_form(self._context.workflow_run_id, node_execution_id)
             if existing is not None:
                 if existing.status == HumanInputFormStatus.WAITING:

@@ -223,3 +223,93 @@ def test_prepare_replay_submit_and_expire(
         expired = SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id).get_form_by_id(stopped.json["form_id"])
     assert expired is not None
     assert expired.status.value == "expired"
+
+
+def test_expire_tombstone_blocks_late_prepare_without_creating_waiting_forms(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """V4: once :expire commits, even with 0 existing forms, late :prepare is rejected with 409."""
+    tenant = make_tenant(tenant_id=str(uuid4()))
+    app = make_app(app_id=str(uuid4()), tenant_id=tenant.id, mode=AppMode.WORKFLOW)
+    end_user = EndUser(
+        id=str(uuid4()), tenant_id=tenant.id, app_id=app.id, type=EndUserType.BROWSER, session_id="appdeploy"
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add_all([tenant, app, end_user])
+
+    monkeypatch.setattr("core.db.session_factory.session_factory.create_session", sqlite_session_factory)
+    monkeypatch.setattr("core.db.session_factory.session_factory.get_session_maker", lambda: sqlite_session_factory)
+    monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.ENTERPRISE)
+    monkeypatch.setattr(dify_config, "INNER_API", True)
+    monkeypatch.setattr(dify_config, "INNER_API_KEY", "hitl-contract-key")
+    monkeypatch.setattr(
+        "services.human_input_v2.im_card_service.HumanInputIMCardService.enqueue_updates", lambda *_args: None
+    )
+    cipher = Fernet(Fernet.generate_key())
+    monkeypatch.setattr(encrypter, "encrypt_token", lambda _, token: cipher.encrypt(token.encode()).decode())
+    monkeypatch.setattr(encrypter, "decrypt_token", lambda _, token: cipher.decrypt(token.encode()).decode())
+
+    flask_app = Flask(__name__)
+    flask_app.register_blueprint(bp)
+    client = flask_app.test_client()
+    headers = {"X-Inner-Api-Key": "hitl-contract-key"}
+
+    def make_prepare_payload() -> dict:
+        return {
+            "owner_ref": {"environment_id": "env", "deployment_id": "deploy", "revision_id": "rev"},
+            "node_execution_id": str(uuid4()),
+            "node_id": "approval",
+            "form_version": "2",
+            "node_data": {
+                "title": "Approve",
+                "form_content": "Review {{#start.reviewer#}} {{#$output.note#}}",
+                "inputs": [{"type": "paragraph", "output_variable_name": "note"}],
+                "user_actions": [{"id": "approve", "title": "Approve"}],
+                "recipients_spec": [{"type": "initiator"}],
+                "message_template": {"subject": "Review", "body": "Open {{#url#}}"},
+                "debug_mode": {"enabled": False, "channels": []},
+            },
+            "variables": {"start.reviewer": "reviewer-42"},
+            "initiator": {"type": "end_user", "id": end_user.id},
+            "run_created_at": (naive_utc_now() - timedelta(minutes=5)).isoformat(),
+        }
+
+    # Case 1: :expire runs BEFORE any form exists (0 forms) -> tombstone written -> late :prepare gets 409.
+    zero_form_run_id = str(uuid4())
+    zero_base = f"/inner/api/enterprise/apps/{app.id}/workflow-runs/{zero_form_run_id}/human-input-forms"
+    assert client.post(zero_base + ":expire", headers=headers).status_code == 200
+    assert client.post(zero_base + ":expire", headers=headers).status_code == 200
+
+    rejected_zero = client.post(zero_base + ":prepare", json=make_prepare_payload(), headers=headers)
+    assert rejected_zero.status_code == 409, rejected_zero.json
+    assert rejected_zero.json["code"] == "workflow_not_active"
+    with sqlite_session_factory() as session:
+        repo = SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id)
+        assert repo.is_enterprise_run_terminated(zero_form_run_id) is True
+        assert repo.get_run_forms(zero_form_run_id) == ()
+
+    # Case 2: :prepare succeeds -> :expire terminates existing form & writes tombstone -> new late :prepare gets 409.
+    active_run_id = str(uuid4())
+    active_base = f"/inner/api/enterprise/apps/{app.id}/workflow-runs/{active_run_id}/human-input-forms"
+    first_payload = make_prepare_payload()
+    prepared = client.post(active_base + ":prepare", json=first_payload, headers=headers)
+    assert prepared.status_code == 200, prepared.json
+    assert client.post(active_base + ":expire", headers=headers).status_code == 200
+
+    late_same = client.post(active_base + ":prepare", json=first_payload, headers=headers)
+    assert late_same.status_code == 409
+    assert late_same.json["code"] == "workflow_not_active"
+
+    late_new = client.post(active_base + ":prepare", json=make_prepare_payload(), headers=headers)
+    assert late_new.status_code == 409
+    assert late_new.json["code"] == "workflow_not_active"
+
+    with sqlite_session_factory() as session:
+        forms = SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id).get_run_forms(active_run_id)
+    assert len(forms) == 1
+    assert forms[0].id == prepared.json["form_id"]
+    assert forms[0].status.value == "expired"
+
+    # Case 3: :expire for unknown app_id returns 404.
+    missing_base = f"/inner/api/enterprise/apps/{uuid4()}/workflow-runs/{uuid4()}/human-input-forms"
+    assert client.post(missing_base + ":expire", headers=headers).status_code == 404

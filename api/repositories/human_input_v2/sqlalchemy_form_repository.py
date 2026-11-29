@@ -20,7 +20,7 @@ from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInput
 from graphon.variables.segments import Segment, SerializableSegment
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
-from models.human_input_v2 import HumanInputForm
+from models.human_input_v2 import HumanInputEnterpriseRunTermination, HumanInputForm
 from models.model import App
 
 from .form_repository import (
@@ -251,6 +251,78 @@ class SQLAlchemyFormRepository(FormRepository):
             record.updated_at = self._database_now()
             self._session.flush([record])
         return _form_from_record(record) if record is not None else None
+
+    @staticmethod
+    def lock_app_tenant_id(session: Session, *, app_id: str, tenant_id: TenantId | None = None) -> TenantId | None:
+        """Acquire a row lock on the owning App as the first statement of a write transaction."""
+        predicates: list[sa.ColumnElement[bool]] = [App.id == app_id]
+        if tenant_id is not None:
+            predicates.append(App.tenant_id == tenant_id)
+        if session.get_bind().dialect.name == "sqlite":
+            # SQLite ignores FOR UPDATE. Acquire its write lock without mutating
+            # any App fields before reading tombstones or forms.
+            session.execute(
+                sa.update(App)
+                .where(*predicates)
+                .values({"id": App.id, "updated_at": App.updated_at})
+                .execution_options(
+                    autoflush=False,
+                    synchronize_session=False,
+                )
+            )
+        locked_tenant = session.scalar(sa.select(App.tenant_id).where(*predicates).with_for_update())
+        return TenantId(locked_tenant) if locked_tenant is not None else None
+
+    def lock_app_row(self) -> bool:
+        """Acquire a row lock on the bound (tenant_id, app_id) App owner."""
+        return self.lock_app_tenant_id(self._session, app_id=self._app_id, tenant_id=self._tenant_id) is not None
+
+    def record_enterprise_run_termination(self, workflow_run_id: str) -> None:
+        """Idempotently persist a termination tombstone for the bound Enterprise run."""
+        values = {
+            "tenant_id": self._tenant_id,
+            "app_id": self._app_id,
+            "workflow_run_id": workflow_run_id,
+            "created_at": self._database_now(),
+        }
+        dialect = self._session.get_bind().dialect.name
+        statement: sa.Insert
+        if dialect == "postgresql":
+            statement = (
+                postgresql_insert(HumanInputEnterpriseRunTermination)
+                .values(values)
+                .on_conflict_do_nothing(constraint="hitlv2_enterprise_run_terminations_pkey")
+            )
+        elif dialect == "sqlite":
+            statement = (
+                sqlite_insert(HumanInputEnterpriseRunTermination)
+                .values(values)
+                .on_conflict_do_nothing(index_elements=("tenant_id", "app_id", "workflow_run_id"))
+            )
+        elif dialect == "mysql":
+            statement = (
+                mysql_insert(HumanInputEnterpriseRunTermination)
+                .values(values)
+                .on_duplicate_key_update(workflow_run_id=HumanInputEnterpriseRunTermination.workflow_run_id)
+            )
+        else:
+            raise NotImplementedError(f"Unsupported form persistence dialect: {dialect}")
+        self._session.execute(statement.execution_options(autoflush=False))
+
+    def is_enterprise_run_terminated(self, workflow_run_id: str) -> bool:
+        """Return True when :expire has persisted a termination tombstone for this run."""
+        return (
+            self._session.scalar(
+                sa.select(HumanInputEnterpriseRunTermination.workflow_run_id)
+                .where(
+                    HumanInputEnterpriseRunTermination.tenant_id == self._tenant_id,
+                    HumanInputEnterpriseRunTermination.app_id == self._app_id,
+                    HumanInputEnterpriseRunTermination.workflow_run_id == workflow_run_id,
+                )
+                .execution_options(autoflush=False)
+            )
+            is not None
+        )
 
     def expire_stopped_enterprise_form(self, form_id: str) -> Form | None:
         """Expire an owner-scoped Enterprise form after its run stopped.
