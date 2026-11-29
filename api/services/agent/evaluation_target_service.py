@@ -29,6 +29,7 @@ from models.agent_config_entities import AgentSoulConfig
 from models.enums import AppStatus
 from models.model import App, AppMode
 from services.agent.workspace_service import AgentWorkspaceService, WorkspaceOwnerScope
+from services.workflow.execution.adapters.agent_v2.dify_tools_builder import WorkflowAgentDifyToolLayersBuilder
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,8 +158,9 @@ class AgentEvaluationTargetService:
         backend_binding_ref: str,
         query: str,
         idempotency_key: str,
+        dify_tools_builder: WorkflowAgentDifyToolLayersBuilder,
     ) -> AgentAppRuntimeRequest:
-        return AgentAppRuntimeRequestBuilder().build(
+        return AgentAppRuntimeRequestBuilder(dify_tools_builder=dify_tools_builder).build(
             AgentAppRuntimeBuildContext(
                 dify_context=DifyRunContext(
                     tenant_id=tenant_id,

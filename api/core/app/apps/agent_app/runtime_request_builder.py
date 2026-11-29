@@ -49,6 +49,7 @@ from core.workflow.nodes.agent_v2.tool_snapshot import (
 from extensions.tracing import application_tracing_hooks
 from graphon.file import File, FileTransferMethod, FileType, file_manager
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
+from models.agent import AgentConfigVersionKind
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AgentSoulToolsConfig
 from models.provider_ids import ModelProviderID
 from services.agent.knowledge_runtime_config import build_knowledge_fs_layer_config
@@ -170,7 +171,7 @@ class AgentAppRuntimeRequestBuilder:
             agent_soul,
             agent_id=context.agent_id,
             config_version_id=context.agent_config_snapshot_id,
-            config_version_kind=context.agent_config_version_kind,
+            config_version_kind=AgentConfigVersionKind(context.agent_config_version_kind),
             runtime_config_skills=runtime_config_skills,
         )
         append_runtime_warnings(metadata, config_warnings)
