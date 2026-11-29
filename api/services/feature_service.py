@@ -60,6 +60,13 @@ class ProviderCatalogBilling:
 
 
 class FeatureService:
+    @classmethod
+    def has_sandbox_workflow_trigger_limit(cls, tenant_id: str) -> bool:
+        return (
+            dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
+            and cls.get_workspace_plan(tenant_id) == CloudPlan.SANDBOX
+        )
+
     @staticmethod
     def is_im_centrally_managed() -> bool:
         """Enterprise centrally manages IM channels and default bindings."""

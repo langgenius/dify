@@ -3,7 +3,7 @@
 import json
 from collections.abc import Callable, Generator, Iterable
 from dataclasses import dataclass, replace
-from typing import Literal, NoReturn, Self, override
+from typing import NoReturn, Self, override
 from unittest.mock import create_autospec
 
 import pytest
@@ -24,6 +24,7 @@ from extensions.ext_storage import storage
 from fields.workflow_run_fields import WorkflowRunNodeExecutionResponse
 from graphon.entities import WorkflowNodeExecution
 from graphon.entities.graph_config import NodeConfigDict
+from graphon.enums import BuiltinNodeTypes, NodeType
 from graphon.file import File
 from machinery.context import RequestContext
 from models import Account, EndUser
@@ -1346,13 +1347,13 @@ def test_task_rejects_snapshot_outside_its_debugger_owner(
 
 
 @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
-@pytest.mark.parametrize("entry", ["iteration", "loop"])
+@pytest.mark.parametrize("entry", [BuiltinNodeTypes.ITERATION, BuiltinNodeTypes.LOOP])
 def test_container_debug_prepares_database_records_before_redis(
     runtime: tuple[WorkflowRuntimeGateway, list[RecordingSession]],
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     mode: AppMode,
-    entry: Literal["iteration", "loop"],
+    entry: NodeType,
 ) -> None:
     import threading
 

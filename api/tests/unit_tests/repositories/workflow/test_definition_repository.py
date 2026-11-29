@@ -15,7 +15,7 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from core.helper.encrypter import full_mask_token
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
-from enums import DeploymentEdition
+from enums import CloudPlan, DeploymentEdition
 from enums.agent import WorkflowAgentBindingType
 from extensions.application_services.workflow import build_workflow_definition_gateway
 from extensions.application_services.workflow_variables import (
@@ -77,7 +77,6 @@ from services.workflow.draft_service import DraftAgentRetirement, WorkflowDraftS
 from services.workflow.environment_variable_service import prepare_environment_variables
 from services.workflow.publication_service import prepare_publication, publish_workflow
 from services.workflow_service import WorkflowService
-from tests.helpers import billing_builders as builders
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_workflow
 
 CONTEXT = RequestContext("request", None, "account-1", "tenant-1")
@@ -234,17 +233,24 @@ def test_editor_first_draft_checks_hash_and_does_not_write_after_lease_timeout(
         environment_deletions=[],
         conversation_variables=[],
     )
-    lease = Mock()
-    acquire = Mock(return_value=lease)
-    monkeypatch.setattr(redis_client, "lock", acquire)
+    from redis.lock import Lock
+
+    lease = create_autospec(Lock, instance=True, spec_set=True)
+    requests: list[tuple[str, int, int]] = []
+
+    def request_lock(name: str, *, timeout: int, blocking_timeout: int) -> Lock:
+        requests.append((name, timeout, blocking_timeout))
+        return lease
+
+    monkeypatch.setattr(redis_client, "lock", request_lock)
     with pytest.raises(WorkflowHashNotEqualError):
         service.sync(CONTEXT, WorkflowOwner("app-1"), command)
-    acquire.assert_not_called()
+    assert not requests
 
     lease.acquire.return_value = False
     with pytest.raises(WorkflowDraftInitializationBusyError):
         service.sync(CONTEXT, WorkflowOwner("app-1"), replace(command, unique_hash=None))
-    acquire.assert_called_once_with("workflow:draft-create:tenant-1:app-1", timeout=60, blocking_timeout=60)
+    assert requests == [("workflow:draft-create:tenant-1:app-1", 60, 60)]
     lease.release.assert_not_called()
     with seeded() as session:
         assert session.scalar(select(Workflow).where(Workflow.app_id == "app-1", Workflow.version == "draft")) is None
@@ -1197,9 +1203,9 @@ def test_publication_retains_blocking_domain_validations(
         else:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
             monkeypatch.setattr(
-                workflow_module.BillingService,
-                "get_info",
-                lambda *_args, **_kwargs: builders.subscription_info("sandbox"),
+                workflow_module.FeatureService,
+                "get_workspace_plan",
+                lambda _tenant_id: CloudPlan.SANDBOX,
             )
             draft.graph = json.dumps(
                 {"nodes": [{"id": str(index), "data": {"type": "trigger-webhook"}} for index in range(3)], "edges": []}
