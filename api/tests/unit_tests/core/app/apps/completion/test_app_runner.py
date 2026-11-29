@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 from redis import Redis
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import QueuePool
 
 from core.app.app_config.entities import (
     AppAdditionalFeatures,
@@ -393,7 +394,9 @@ class TestCompletionAppRunner:
         runner.run(app_generate_entity, queue_manager, message, app_record)
 
         assert events == ["invoke", "first-chunk"]
-        assert sqlite_session.get_bind().pool.checkedout() == 0
+        pool = sqlite_session.get_bind().engine.pool
+        assert isinstance(pool, QueuePool)
+        assert pool.checkedout() == 0
         assert len(handle_invoke_result.calls) == 1
         handle_call = handle_invoke_result.calls[0]
         assert handle_call.args == ()
