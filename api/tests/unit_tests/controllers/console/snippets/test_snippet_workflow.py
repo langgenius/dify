@@ -19,7 +19,7 @@ from models.account import Account, TenantAccountRole
 from models.snippet import CustomizedSnippet
 from models.workflow import Workflow
 from repositories.workflow.definition_repository import workflow_record, workflow_snapshot
-from services.workflow.contracts import WorkflowRecord
+from services.workflow.contracts import WorkflowOwnerKind, WorkflowRecord
 from tests.helpers.unit.controllers.error_body import raised_error
 from tests.helpers.unit.model_factories import make_account
 
@@ -586,7 +586,9 @@ def test_delete_published_snippet_workflow(
             with pytest.raises(HTTPException) as error:
                 handler(api, context, "snippet-1", "workflow-1")
             assert error.value.code == (404 if outcome == "missing" else 400)
-    assert calls == [(context, snippet_workflow_module.WorkflowOwner("snippet-1", "snippet"), "workflow-1")]
+    assert calls == [
+        (context, snippet_workflow_module.WorkflowOwner("snippet-1", WorkflowOwnerKind.SNIPPET), "workflow-1")
+    ]
 
 
 def test_workflow_run_detail_raises_not_found_when_run_missing(

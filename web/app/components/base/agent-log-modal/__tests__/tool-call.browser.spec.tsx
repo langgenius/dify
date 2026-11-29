@@ -111,8 +111,7 @@ it.each([0, false, ''])('reveals falsey JSON tool payload %j', async (payload) =
 
   await screen.getByText('Test Tool Label').click()
 
-  const editors = screen.getByTestId('monaco-editor').all()
-  expect(editors).toHaveLength(2)
-  for (const editor of editors)
-    await expect.element(editor).toHaveValue(JSON.stringify(payload))
+  const values = screen.getByText(JSON.stringify(payload), { exact: true })
+  await expect.poll(() => values.all().length).toBe(2)
+  for (const value of values.all()) await expect.element(value).toBeVisible()
 })

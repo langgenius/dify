@@ -75,6 +75,7 @@ from services.workflow.contracts import (
 from services.workflow.definition_gateway import WorkflowDefinitionGateway
 from services.workflow.draft_service import DraftAgentRetirement, WorkflowDraftService
 from services.workflow.environment_variable_service import prepare_environment_variables
+from services.workflow.publication_service import prepare_publication, publish_workflow
 from services.workflow_service import WorkflowService
 from tests.helpers import billing_builders as builders
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_workflow
@@ -242,8 +243,13 @@ def test_editor_first_draft_checks_hash_and_does_not_write_after_lease_timeout(
         session.delete(draft)
     service = build_workflow_drafts(seeded)
     command = DraftSyncCommand(
-        graph={"nodes": [], "edges": []}, features={}, unique_hash="outdated",
-        is_collaborative=False, environment_upserts=None, environment_deletions=[], conversation_variables=[],
+        graph={"nodes": [], "edges": []},
+        features={},
+        unique_hash="outdated",
+        is_collaborative=False,
+        environment_upserts=None,
+        environment_deletions=[],
+        conversation_variables=[],
     )
     lease = Mock()
     acquire = Mock(return_value=lease)
@@ -1208,7 +1214,9 @@ def test_publication_retains_blocking_domain_validations(
         else:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
             monkeypatch.setattr(
-                workflow_module.BillingService, "get_info", lambda *_args, **_kwargs: builders.subscription_info("sandbox")
+                workflow_module.BillingService,
+                "get_info",
+                lambda *_args, **_kwargs: builders.subscription_info("sandbox"),
             )
             draft.graph = json.dumps(
                 {"nodes": [{"id": str(index), "data": {"type": "trigger-webhook"}} for index in range(3)], "edges": []}
@@ -1693,7 +1701,6 @@ def test_agent_bindings_knowledge_spaces_and_active_version_share_the_publicatio
 ) -> None:
     from models.agent import Agent, AgentConfigSnapshot, AgentScope, AgentSource
     from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig
-    from services.workflow.publication_service import prepare_publication, publish_workflow
 
     with seeded.begin() as session:
         draft = session.get(Workflow, "draft")
@@ -2266,3 +2273,44 @@ def test_workflow_record_returns_empty_environment_variables(sqlite_session: Ses
 
     assert record.environment_variables == []
     assert workflow._environment_variables == stored
+
+
+def test_publishing_and_replacing_triggers_updates_the_active_version_atomically(
+    seeded: sessionmaker[Session], repository: WorkflowDefinitionRepository
+) -> None:
+    from models.trigger import WorkflowSchedulePlan, WorkflowWebhookTrigger
+
+    for name in ["first", "second"]:
+        configure_runtime_draft(seeded, name)
+        _, draft = repository.validation_state(CONTEXT, "app-1")
+        assert draft is not None
+        config = prepare_publication(draft)
+        with repository.publication(CONTEXT, "app-1", draft, WorkflowKind.STANDARD) as transaction:
+            version = publish_workflow(
+                transaction,
+                config,
+                agent_service=WorkflowAgentPublishService(repository=transaction.bindings),
+                agents=(),
+                marked_name=name,
+                marked_comment="",
+            )
+        assert assert_runtime_configuration(seeded, name) == version.id
+
+    with seeded.begin() as session:
+        row = session.get(Workflow, "draft")
+        assert row is not None
+        row.graph = '{"nodes": [], "edges": []}'
+    _, draft = repository.validation_state(CONTEXT, "app-1")
+    assert draft is not None
+    with repository.publication(CONTEXT, "app-1", draft, WorkflowKind.STANDARD) as transaction:
+        publish_workflow(
+            transaction,
+            prepare_publication(draft),
+            agent_service=WorkflowAgentPublishService(repository=transaction.bindings),
+            agents=(),
+            marked_name="cleared",
+            marked_comment="",
+        )
+    with seeded() as session:
+        assert session.scalars(select(WorkflowSchedulePlan)).all() == []
+        assert session.scalars(select(WorkflowWebhookTrigger)).all() == []

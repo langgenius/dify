@@ -8,12 +8,13 @@ from flask import Flask
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode, get_current_span, get_tracer
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.rag.rerank.rerank_type import RerankMode
 from core.workflow.nodes.knowledge_retrieval.retrieval import KnowledgeRetrievalRequest
 from extensions.application_services.retrieval import build_dataset_retrieval
 from models.dataset import Dataset
+from services.knowledge.retrieval.dataset_retrieval import DatasetRetrieval
 from tests.unit_tests.extensions.otel.conftest import memory_span_exporter as memory_span_exporter  # noqa: PLC0414
 from tests.unit_tests.extensions.otel.conftest import mock_account_user as mock_account_user  # noqa: PLC0414
 from tests.unit_tests.extensions.otel.conftest import mock_app_model as mock_app_model  # noqa: PLC0414
@@ -34,7 +35,7 @@ def test_knowledge_retrieval_creates_a_child_otel_span(
     memory_span_exporter: InMemorySpanExporter,
     tracer_provider_with_memory_exporter: TracerProvider,
     sqlite_session: Session,
-    sqlite_session_factory,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     """The retrieval entry point must be visible beneath its workflow node span."""
     request = KnowledgeRetrievalRequest(
@@ -47,6 +48,7 @@ def test_knowledge_retrieval_creates_a_child_otel_span(
         query="test query",
     )
     retrieval = build_dataset_retrieval(sqlite_session_factory)()
+    assert isinstance(retrieval, DatasetRetrieval)
 
     with (
         patch.object(retrieval, "_check_knowledge_rate_limit"),
@@ -69,10 +71,11 @@ def test_knowledge_retrieval_creates_a_child_otel_span(
 
 
 def test_multiple_retrieve_preserves_otel_context_in_dataset_thread(
-    app, tracer_provider_with_memory_exporter, sqlite_session_factory
+    app: Flask, tracer_provider_with_memory_exporter: TracerProvider, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     """Per-dataset retrieval spans must remain in the workflow node trace."""
     retrieval = build_dataset_retrieval(sqlite_session_factory)()
+    assert isinstance(retrieval, DatasetRetrieval)
     dataset = Dataset(
         id=str(uuid4()),
         indexing_technique="high_quality",
@@ -110,9 +113,10 @@ def test_retriever_thread_exception_sets_error_span_and_is_collected(
     app: Flask,
     memory_span_exporter: InMemorySpanExporter,
     tracer_provider_with_memory_exporter: TracerProvider,
-    sqlite_session_factory,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     retrieval = build_dataset_retrieval(sqlite_session_factory)()
+    assert isinstance(retrieval, DatasetRetrieval)
     cancel_event = threading.Event()
     thread_exceptions: list[Exception] = []
     expected_error = RuntimeError("retrieval failed")
@@ -147,9 +151,10 @@ def test_retriever_thread_exception_emits_skip_event_when_requested(
     app: Flask,
     memory_span_exporter: InMemorySpanExporter,
     tracer_provider_with_memory_exporter: TracerProvider,
-    sqlite_session_factory,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     retrieval = build_dataset_retrieval(sqlite_session_factory)()
+    assert isinstance(retrieval, DatasetRetrieval)
     cancel_event = threading.Event()
     thread_exceptions: list[Exception] = []
     expected_error = RuntimeError("retrieval failed")

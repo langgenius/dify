@@ -38,6 +38,7 @@ from repositories.workflow.definition_repository import workflow_snapshot
 from services.tools.tool_manager import ToolManager
 from services.tools.workflow.tool import WorkflowTool
 from services.workflow.contracts import WorkflowSnapshot
+from services.workflow.execution.adapters.workflow.app_generator import WorkflowAppGenerator
 from services.workflow.execution.ports import WorkflowRuntime
 
 TENANT_ID = "00000000-0000-0000-0000-000000000001"
@@ -287,7 +288,8 @@ def test_workflow_tool_should_raise_tool_invoke_error_when_result_has_error_fiel
 
     # replace `WorkflowAppGenerator.generate` 's return value.
     monkeypatch.setattr(
-        "services.workflow.execution.adapters.workflow.app_generator.WorkflowAppGenerator.generate",
+        WorkflowAppGenerator,
+        "generate",
         lambda *args, **kwargs: {"data": {"error": "oops"}},
     )
 
@@ -315,9 +317,7 @@ def test_workflow_tool_rejects_paused_generator_result(
     monkeypatch.setattr(tool, "_get_app", lambda *args, **kwargs: None)
     monkeypatch.setattr(tool, "_get_workflow", lambda *args, **kwargs: None)
     monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
-    monkeypatch.setattr(
-        "services.workflow.execution.adapters.workflow.app_generator.WorkflowAppGenerator.generate", generate
-    )
+    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
 
     with pytest.raises(ToolInvokeError, match="requires Engine-managed container execution"):
         list(tool.invoke(session=sqlite_tool_db.caller_session, user_id="test_user", tool_parameters={}))
@@ -338,9 +338,7 @@ def test_workflow_tool_does_not_use_pause_state_config(
     monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
 
     generate, generate_calls = _record_calls(return_value={"data": {}})
-    monkeypatch.setattr(
-        "services.workflow.execution.adapters.workflow.app_generator.WorkflowAppGenerator.generate", generate
-    )
+    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
     monkeypatch.setattr("libs.login.current_user", lambda *args, **kwargs: None)
 
     list(tool.invoke(session=sqlite_tool_db.caller_session, user_id="test_user", tool_parameters={}))
@@ -367,9 +365,7 @@ def test_workflow_tool_passes_parent_trace_context_from_runtime(
     monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
 
     generate, generate_calls = _record_calls(return_value={"data": {}})
-    monkeypatch.setattr(
-        "services.workflow.execution.adapters.workflow.app_generator.WorkflowAppGenerator.generate", generate
-    )
+    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
     monkeypatch.setattr("libs.login.current_user", lambda *args, **kwargs: None)
 
     list(tool.invoke(session=sqlite_tool_db.caller_session, user_id="test_user", tool_parameters={}))
@@ -403,9 +399,7 @@ def test_workflow_tool_passes_parent_trace_session_id(
     monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
 
     generate, generate_calls = _record_calls(return_value={"data": {}})
-    monkeypatch.setattr(
-        "services.workflow.execution.adapters.workflow.app_generator.WorkflowAppGenerator.generate", generate
-    )
+    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
     monkeypatch.setattr("libs.login.current_user", lambda *args, **kwargs: None)
 
     list(
@@ -452,9 +446,7 @@ def test_workflow_tool_keeps_user_inputs_named_like_trace_runtime_keys(
     monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
 
     generate, generate_calls = _record_calls(return_value={"data": {}})
-    monkeypatch.setattr(
-        "services.workflow.execution.adapters.workflow.app_generator.WorkflowAppGenerator.generate", generate
-    )
+    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
     monkeypatch.setattr("libs.login.current_user", lambda *args, **kwargs: None)
 
     list(
@@ -495,9 +487,7 @@ def test_workflow_tool_can_clear_parent_trace_context(
     monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
 
     generate, generate_calls = _record_calls(return_value={"data": {}})
-    monkeypatch.setattr(
-        "services.workflow.execution.adapters.workflow.app_generator.WorkflowAppGenerator.generate", generate
-    )
+    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
     monkeypatch.setattr("libs.login.current_user", lambda *args, **kwargs: None)
 
     list(tool.invoke(session=sqlite_tool_db.caller_session, user_id="test_user", tool_parameters={}))
@@ -521,9 +511,7 @@ def test_workflow_tool_can_clear_trace_session_id(
     monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
 
     generate, generate_calls = _record_calls(return_value={"data": {}})
-    monkeypatch.setattr(
-        "services.workflow.execution.adapters.workflow.app_generator.WorkflowAppGenerator.generate", generate
-    )
+    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
     monkeypatch.setattr("libs.login.current_user", lambda *args, **kwargs: None)
 
     list(tool.invoke(session=sqlite_tool_db.caller_session, user_id="test_user", tool_parameters={}))
@@ -559,9 +547,7 @@ def test_workflow_tool_omits_parent_trace_context_when_runtime_is_incomplete(
     monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
 
     generate, generate_calls = _record_calls(return_value={"data": {}})
-    monkeypatch.setattr(
-        "services.workflow.execution.adapters.workflow.app_generator.WorkflowAppGenerator.generate", generate
-    )
+    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
     monkeypatch.setattr("libs.login.current_user", lambda *args, **kwargs: None)
 
     list(tool.invoke(session=sqlite_tool_db.caller_session, user_id="test_user", tool_parameters={}))
@@ -588,7 +574,8 @@ def test_workflow_tool_should_generate_variable_messages_for_outputs(
 
     # replace `WorkflowAppGenerator.generate` 's return value.
     monkeypatch.setattr(
-        "services.workflow.execution.adapters.workflow.app_generator.WorkflowAppGenerator.generate",
+        WorkflowAppGenerator,
+        "generate",
         lambda *args, **kwargs: {"data": {"outputs": mock_outputs}},
     )
 
@@ -631,7 +618,8 @@ def test_workflow_tool_should_handle_empty_outputs(
 
     # replace `WorkflowAppGenerator.generate` 's return value.
     monkeypatch.setattr(
-        "services.workflow.execution.adapters.workflow.app_generator.WorkflowAppGenerator.generate",
+        WorkflowAppGenerator,
+        "generate",
         lambda *args, **kwargs: {"data": {}},
     )
 
@@ -964,9 +952,7 @@ def test_workflow_tool_invocation_normalizes_optional_files_parameter(
     monkeypatch.setattr(tool, "_resolve_user", lambda *args, **kwargs: user)
 
     generate, generate_calls = _record_calls(return_value={"data": {}})
-    monkeypatch.setattr(
-        "services.workflow.execution.adapters.workflow.app_generator.WorkflowAppGenerator.generate", generate
-    )
+    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
 
     list(
         tool.invoke(

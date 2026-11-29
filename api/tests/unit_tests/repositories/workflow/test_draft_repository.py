@@ -21,7 +21,7 @@ from models.snippet import CustomizedSnippet
 from models.workflow import Workflow, WorkflowKind, WorkflowType
 from repositories.workflow.definition_repository import workflow_snapshot
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
-from services.workflow.contracts import DraftSyncCommand, WorkflowOwner
+from services.workflow.contracts import DraftSyncCommand, WorkflowOwner, WorkflowOwnerKind
 from tests.helpers.unit.model_factories import make_account, make_tenant, make_workflow
 
 CONTEXT = RequestContext("draft", None, "account-1", "tenant-1")
@@ -54,7 +54,7 @@ def owner(request: pytest.FixtureRequest, sqlite_session_factory: sessionmaker[S
             pipeline = Pipeline(tenant_id=CONTEXT.active_workspace_id, name="Pipeline", created_by=CONTEXT.account_id)
             pipeline.id = "owner"
             session.add(pipeline)
-    return WorkflowOwner("owner", kind)
+    return WorkflowOwner("owner", WorkflowOwnerKind(kind))
 
 
 def command() -> DraftSyncCommand:
@@ -232,7 +232,7 @@ def test_snippet_clears_variables_and_rejects_forbidden_graph(sqlite_session_fac
         draft.conversation_variables = [StringVariable(name="old", value="conversation")]
         session.add(draft)
     service = build_workflow_drafts(sqlite_session_factory)
-    owner = WorkflowOwner("snippet", "snippet")
+    owner = WorkflowOwner("snippet", WorkflowOwnerKind.SNIPPET)
     result = service.sync(CONTEXT, owner, replace(command(), unique_hash=draft.unique_hash))
     assert result.environment_variables == result.conversation_variables == "{}"
     with pytest.raises(ValueError, match="start-1:start"):
@@ -308,7 +308,7 @@ def test_pipeline_encryption_runs_after_read_session_closes(
     try:
         result = build_workflow_drafts(sqlite_session_factory).sync(
             CONTEXT,
-            WorkflowOwner(pipeline.id, "pipeline"),
+            WorkflowOwner(pipeline.id, WorkflowOwnerKind.PIPELINE),
             replace(
                 command(),
                 environment_variables=[

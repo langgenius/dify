@@ -39,6 +39,7 @@ from services.app.generation.adapters import agent_app
 from services.app.generation.adapters.agent_app import AgentAppGenerator
 from services.app.generation.adapters.agent_runner import AgentAppRunner
 from services.tools.provider_queries import ToolProviders
+from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.model_factories import make_account, make_app
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
 from tests.unit_tests.repositories.agent.test_app_execution_repository import seed_agent
@@ -195,9 +196,7 @@ def test_generate_closes_config_and_message_transactions(
 
     def convert_model(_app_config: EasyUIBasedAppConfig) -> ModelConfigWithCredentialsEntity:
         assert_released()
-        return ModelConfigWithCredentialsEntity.model_construct(
-            provider="langgenius/openai/openai", model="gpt-4o-mini", mode="chat"
-        )
+        return make_model_config(provider="langgenius/openai/openai", model="gpt-4o-mini", mode="chat")
 
     generator = BoundaryGenerator(
         tool_providers=tool_providers,

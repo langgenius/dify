@@ -28,6 +28,7 @@ from models.model import Message
 from services.agent.chat.cot_runner import CotAgentRunner
 from services.agent.chat.ports import AgentToolInvoker
 from services.app.generation.ports import AgentMessageRecords, MessageFileWriter
+from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.model_factories import make_message
 
 
@@ -241,7 +242,8 @@ def test_cot_runner_invokes_tool_through_injected_port() -> None:
     invoker = _RecordingInvoker()
     records: AgentMessageRecords = create_autospec(AgentMessageRecords, instance=True, spec_set=True)
     queue_manager: AppQueueManager = create_autospec(AppQueueManager, instance=True, spec_set=True)
-    application_generate_entity = AgentChatAppGenerateEntity.model_construct(
+    application_generate_entity = AgentChatAppGenerateEntity(
+        model_conf=make_model_config(provider="openai", model="gpt-4o-mini", mode="chat"),
         task_id="task-1",
         inputs={},
         files=[],

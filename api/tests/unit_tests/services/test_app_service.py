@@ -36,6 +36,8 @@ from models.model import App, AppMode, AppModelConfig, IconType
 from models.provider import TenantDefaultModel
 from models.workflow import Workflow, WorkflowType
 from repositories.app.console_repository import ConsoleAppRepository
+from repositories.tools.provider_repository import ToolProviderRepository
+from repositories.tools.workflow_repository import WorkflowToolRepository
 from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictError
 from services.app_service import AppResponseView, AppService
 from services.entities.app_entities import AppListParams, CreateAppParams
@@ -568,9 +570,9 @@ class TestAppResponseViewAgentConfig:
         sqlite_session: Session,
         sqlite_session_factory: sessionmaker[Session],
         *,
-        tool_providers,
-        workflow_queries,
-    ):
+        tool_providers: ToolProviderRepository,
+        workflow_queries: WorkflowToolRepository,
+    ) -> None:
         tenant_id = str(uuid4())
         app = _persist_app(sqlite_session, tenant_id=tenant_id)
         app.mode = AppMode.AGENT_CHAT

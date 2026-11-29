@@ -2,8 +2,7 @@
 
 from datetime import UTC
 from typing import Any
-
-import pytz
+from zoneinfo import ZoneInfo
 
 from core.app.app_config.easy_ui_based_app.agent.manager import AgentConfigManager
 from core.tools.entities.tool_entities import EmojiIconDict
@@ -84,7 +83,7 @@ class AgentLogService:
                 "executor": log.executor,
                 "start_time": ensure_naive_utc(log.created_at)
                 .replace(tzinfo=UTC)
-                .astimezone(pytz.timezone(log.timezone))
+                .astimezone(ZoneInfo(log.timezone))
                 .isoformat(),
                 "elapsed_time": log.elapsed_time,
                 "total_tokens": log.total_tokens,

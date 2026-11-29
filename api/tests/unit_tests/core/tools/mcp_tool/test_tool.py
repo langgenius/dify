@@ -186,7 +186,9 @@ class TestMcpToolCases:
     def test_mcp_tool_invoke_raises_for_unsupported_embedded_resource(unbound_session: Session) -> None:
         tool = _build_mcp_tool()
         # Use model_construct to bypass pydantic validation and force unsupported resource path.
-        bad_resource = EmbeddedResource.model_construct(type="resource", resource=object())
+        bad_resource = EmbeddedResource(
+            type="resource", resource=TextResourceContents(uri="file:///note", text="")
+        ).model_copy(update={"resource": object()})
         result = CallToolResult(content=[bad_resource], _meta=None)
 
         with patch.object(MCPTool, "invoke_remote_mcp_tool", return_value=result):
@@ -214,10 +216,10 @@ class TestMcpToolCases:
     )
     @pytest.mark.parametrize("domain", [["light", "cover"], "light"])
     def test_mcp_tool_invoke_preserves_values_of_mixed_type_union_parameters(
-        sqlite_session: Session, domain_schema: dict[str, Any], domain: str | list[str]
+        sqlite_session: Session, domain_schema: dict[str, object], domain: str | list[str]
     ) -> None:
         tool = _build_mcp_tool()
-        schema: dict[str, Any] = {
+        schema: dict[str, object] = {
             "type": "object",
             "properties": {"domain": domain_schema, "name": _STRING},
             "required": [],
@@ -313,9 +315,7 @@ class TestMcpToolCases:
         assert issue.call_args.kwargs["user_type"] == "account"
 
     @staticmethod
-    def test_invoke_remote_mcp_tool_fails_closed_when_user_id_missing(
-        config_overrides: Callable[..., None],
-    ) -> None:
+    def test_invoke_remote_mcp_tool_fails_closed_when_user_id_missing(config_overrides: Callable[..., None]) -> None:
         """When forwarding is enabled AND the deployment is enterprise, missing
         user_id must raise — never silently invoke as the static identity."""
         tool = _build_forwarding_tool()
@@ -325,9 +325,7 @@ class TestMcpToolCases:
             tool.invoke_remote_mcp_tool({}, user_id=None, app_id=None)
 
     @staticmethod
-    def test_invoke_skips_forwarding_outside_enterprise_edition(
-        config_overrides: Callable[..., None],
-    ) -> None:
+    def test_invoke_skips_forwarding_outside_enterprise_edition(config_overrides: Callable[..., None]) -> None:
         """Non-enterprise deployments treat the DB selector as a no-op: a stale
         `identity_mode="idp_token"` row must NOT raise (fail-closed) AND must
         NOT call the enterprise inner API. The runtime falls through to the
