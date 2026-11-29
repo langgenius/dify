@@ -3757,7 +3757,7 @@ def test_runtime_agent_skill_pull_normalizes_archive_identity_to_published_metad
         assert archive.read("references/example.md") == b"Example"
 
 
-def test_runtime_agent_skill_pull_reads_legacy_archive_after_releasing_database(
+def test_runtime_agent_skill_list_and_pull_read_legacy_archive_after_releasing_database(
     sqlite_engine: Engine, tmp_path: Path
 ) -> None:
     """Read legacy identity and archive from disk after all database reads have ended."""
@@ -3785,6 +3785,7 @@ def test_runtime_agent_skill_pull_reads_legacy_archive_after_releasing_database(
         name="legacy-skill.zip",
         size=len(archive_bytes),
     )
+    tool_file_id = tool_file.id
     with session_factory.create_session() as session:
         session.get_one(Agent, AGENT).active_config_snapshot_id = snapshot_id
         session.add_all(
@@ -3801,7 +3802,7 @@ def test_runtime_agent_skill_pull_reads_legacy_archive_after_releasing_database(
                     id=version_id,
                     skill_id=skill_id,
                     version_number=1,
-                    archive_tool_file_id=tool_file.id,
+                    archive_tool_file_id=tool_file_id,
                     archive_size=len(archive_bytes),
                     hash_code="legacy-skill-hash",
                     manifest=SkillVersionManifest(files=[]),
@@ -3817,13 +3818,19 @@ def test_runtime_agent_skill_pull_reads_legacy_archive_after_releasing_database(
     previous_storage = vars(storage).copy()
     try:
         storage.storage_runner = local_storage
-        result = SkillManagementService().pull_runtime_agent_skill(
-            tenant_id=TENANT, agent_id=AGENT, name="published-name"
-        )
+        service = SkillManagementService()
+        archives = service.list_runtime_agent_skill_archives(tenant_id=TENANT, agent_id=AGENT)
+        result = service.pull_runtime_agent_skill(tenant_id=TENANT, agent_id=AGENT, name="published-name")
     finally:
         vars(storage).clear()
         vars(storage).update(previous_storage)
 
+    (published,) = archives
+    assert (published.name, published.tool_file_id, published.storage_key) == (
+        "published-name",
+        tool_file_id,
+        archive_key,
+    )
     assert result.filename == "published-name.zip"
     assert result.mime_type == "application/zip"
     with zipfile.ZipFile(io.BytesIO(result.payload)) as archive:
