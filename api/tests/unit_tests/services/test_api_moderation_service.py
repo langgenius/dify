@@ -364,6 +364,13 @@ def test_runtime_adapters_preserve_wire_payload_and_response_validation(
         request_outputs=request_outputs,
     )
     provider = make_provider()
+    response_check = pytest.raises(ValidationError) if malformed_response else nullcontext()
+    if direction == "outputs":
+        with app.app_context(), response_check:
+            provider.moderation_for_outputs("text")
+        assert sent == [{"point": "app.moderation.output", "params": {"app_id": "app-a", "text": "text"}}]
+        return
+
     file = File(
         file_id="file-a",
         file_type=FileType.DOCUMENT,
@@ -383,11 +390,9 @@ def test_runtime_adapters_preserve_wire_payload_and_response_validation(
         "file": file,
         "files": [file],
     }
-    with app.app_context(), pytest.raises(ValidationError) if malformed_response else nullcontext():
-        if direction == "inputs":
-            provider.moderation_for_inputs(inputs)
-        else:
-            provider.moderation_for_outputs("text")
+    with app.app_context(), response_check:
+        provider.moderation_for_inputs(inputs)
+
     expected_file = {
         "dify_model_identity": "__dify__file__",
         "id": "file-a",
@@ -400,11 +405,25 @@ def test_runtime_adapters_preserve_wire_payload_and_response_validation(
         "mime_type": None,
         "size": -1,
     }
-    expected_params: dict[str, object] = (
-        {"app_id": "app-a", "inputs": inputs | {"file": expected_file, "files": [expected_file]}, "query": ""}
-        if direction == "inputs"
-        else {"app_id": "app-a", "text": "text"}
-    )
-    point = "app.moderation.input" if direction == "inputs" else "app.moderation.output"
-    assert sent == [{"point": point, "params": expected_params}]
+    assert sent == [
+        {
+            "point": "app.moderation.input",
+            "params": {
+                "app_id": "app-a",
+                "inputs": {
+                    "nested": {"values": [None, True, 7, 2.5, "text"]},
+                    "file_like": {
+                        "id": "file-like",
+                        "type": "document",
+                        "transfer_method": "remote_url",
+                        "remote_url": "https://example.test/unconstrained.pdf",
+                        "extra": {"keep": [None, False]},
+                    },
+                    "file": expected_file,
+                    "files": [expected_file],
+                },
+                "query": "",
+            },
+        }
+    ]
     assert inputs["file"] is file
