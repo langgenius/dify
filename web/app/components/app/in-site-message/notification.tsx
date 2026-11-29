@@ -1,10 +1,13 @@
 'use client'
 
 import type { InSiteMessageActionItem } from './index'
-import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { useHiddenLogExportNotificationTaskIds } from '@/features/log-export/notification-visibility'
+import {
+  useHiddenLogExportNotificationTaskIds,
+  useLogExportNotificationQuery,
+} from '@/features/log-export/notification-visibility'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
@@ -14,6 +17,10 @@ type NotificationBodyPayload = {
   actions: InSiteMessageActionItem[]
   main: string
   logExportTaskId?: string
+}
+
+function getLogExportTaskId(body: string) {
+  return parseNotificationBody(body)?.logExportTaskId
 }
 
 function isValidActionItem(value: unknown): value is InSiteMessageActionItem {
@@ -78,15 +85,14 @@ function InSiteMessageNotification() {
   )
   const hiddenExportTaskIds = useHiddenLogExportNotificationTaskIds()
 
-  const { data } = useQuery(
-    consoleQuery.notification.get.queryOptions({
-      input: { query: { language: locale } },
-      enabled: isCloudEdition && !hidden,
-    }),
+  const { data } = useLogExportNotificationQuery(
+    locale,
+    isCloudEdition && !hidden,
+    getLogExportTaskId,
   )
 
   const notification = data?.notifications?.find(({ body }) => {
-    const taskId = parseNotificationBody(body)?.logExportTaskId
+    const taskId = getLogExportTaskId(body)
     return !taskId || !hiddenExportTaskIds.has(taskId)
   })
   const parsedBody = notification ? parseNotificationBody(notification.body) : null

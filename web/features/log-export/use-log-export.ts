@@ -10,10 +10,12 @@ import type {
   UseQueryOptions,
 } from '@tanstack/react-query'
 import { keepPreviousData, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useSetAtom } from 'jotai'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { watchLogExportNotificationAtom } from './notification-visibility'
 
 export type LogExportPhase = 'checking' | 'exporting' | 'retry-status' | 'selecting'
 export type LogExportCancellation = {
@@ -70,14 +72,17 @@ export function useLogExport<
   taskParams: (taskId: string) => TaskParams
 }) {
   const { t } = useTranslation(['appLog'])
-  const { data: isEmailSetup } = useSuspenseQuery({
+  const {
+    data: { is_email_setup: isEmailSetup, deployment_edition: edition },
+  } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
-    select: ({ is_email_setup }) => is_email_setup,
   })
+  const watchNotification = useSetAtom(watchLogExportNotificationAtom)
   const [dialog, setDialog] = useState<'filters' | 'progress' | null>(null)
   const [progressTask, setProgressTask] = useState<ConversationLogExportStatusResponse>()
   const [taskIdAtSubmit, setTaskIdAtSubmit] = useState<string>()
   const openProgress = (task: ConversationLogExportStatusResponse) => {
+    if (edition === 'CLOUD') watchNotification(task.task_id, statusOptions(task.task_id))
     setProgressTask(task)
     setDialog('progress')
   }
