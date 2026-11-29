@@ -39,7 +39,11 @@ class Runtime:
         return bool(record.data.get("expired")) and record.encrypted_credentials == "old" and now > 0
 
     def resolve(self, record: MCPCredentialRecord, **_kwargs: object) -> dict[str, object]:
-        return {"server_url": "https://mcp.example/秘密", "headers": {"Authorization": record.encrypted_credentials}}
+        return {
+            "server_url": "https://mcp.example/秘密",
+            "headers": {"Authorization": record.encrypted_credentials},
+            "provider_oauth": record.data.get("provider_oauth", True),
+        }
 
     def refresh(self, _record: MCPCredentialRecord, **_kwargs: object) -> str:
         self.refreshes += 1
@@ -68,6 +72,24 @@ def test_twenty_stale_callers_share_one_rotation() -> None:
     assert results == [runtime.resolve(store.record)] * 20
     assert results[0]["headers"] == {"Authorization": "new"}
     assert runtime.refreshes == 1
+
+
+def test_header_or_delegated_credential_never_rotates_after_rejection() -> None:
+    from services.credentials.refresh import CredentialRefreshUnavailableError
+
+    store, runtime = Store(), Runtime()
+    store.record = replace(store.record, data={"provider_oauth": False})
+    original = store.record
+    service = MCPCredentialService(credentials=store, runtime=runtime, refresh_lock=ThreadCredentialRefreshLock())
+    with pytest.raises(CredentialRefreshUnavailableError):
+        service.resolve(
+            workspace_id="workspace",
+            provider="provider",
+            credential_id="id",
+            failed_credential_digest=mcp_credential_digest(runtime.resolve(original)),
+        )
+    assert runtime.refreshes == 0
+    assert store.record == original
 
 
 def test_revoked_refresh_disables_later_resolution_until_reauthorized() -> None:

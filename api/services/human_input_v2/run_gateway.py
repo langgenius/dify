@@ -71,5 +71,5 @@ def build_run_gateway(form: Form, sessions: sessionmaker[Session]) -> HumanInput
             raise ValueError("Enterprise Human Input run gateway is unavailable")
         from services.enterprise.human_input_run_gateway import EnterpriseHumanInputRunGateway
 
-        return EnterpriseHumanInputRunGateway(sessions)
+        return EnterpriseHumanInputRunGateway()
     return DifyHumanInputRunGateway(sessions)

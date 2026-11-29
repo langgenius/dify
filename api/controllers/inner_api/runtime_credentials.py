@@ -32,7 +32,7 @@ from extensions.ext_database import db
 from fields.base import ResponseModel
 from models.provider import ProviderCredential
 from models.tools import BuiltinToolProvider
-from services.credentials.mcp_runtime import MCPCredentialUnavailableError
+from services.credentials.mcp_runtime import MCPCredentialUnavailableError, mcp_credential_digest
 from services.credentials.refresh import CredentialRefreshUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -120,7 +120,10 @@ class EnterpriseRuntimeCredentialsResolve(Resource):
                         failed_credential_digest=item.failed_credential_digest,
                     )
                     identity_mode = values["identity_mode"]
+                    provider_oauth = values["provider_oauth"]
                     values = {key: values[key] for key in ("server_url", "headers")}
+                    if provider_oauth:
+                        values["credential_version"] = mcp_credential_digest(values)
                     error = None
                 except MCPCredentialUnavailableError:
                     return {

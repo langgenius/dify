@@ -1,10 +1,11 @@
 """Enterprise-authenticated AppDeploy form lifecycle (D1–D4)."""
 
 from typing import Literal, NoReturn
+from uuid import UUID
 
 from flask import request
 from flask_restx import Resource
-from pydantic import BaseModel, JsonValue, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 from werkzeug.exceptions import BadRequest, NotFound
 
 from configs import dify_config
@@ -15,15 +16,17 @@ from controllers.common.human_input_v2_errors import (
     HumanInputV2WorkflowNotActiveError,
     form_http_error,
 )
-from controllers.common.schema import register_schema_models
+from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import enterprise_inner_api_only
 from controllers.web.human_input_file_upload import InvalidUploadTokenForbiddenError
 from core.db.session_factory import session_factory
+from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from enums import DeploymentEdition
 from factories.human_input_v2_form_presentation import build_form_presentation
+from fields.base import ResponseModel
 from libs.external_api import error_responses
-from libs.helper import to_timestamp
+from libs.helper import dump_response, to_timestamp
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from services.enterprise.human_input_service import (
     AppDeployHumanInputService,
@@ -55,7 +58,27 @@ class SubmitPayload(FormQuery):
     inputs: dict[str, JsonValue]
 
 
-register_schema_models(inner_api_ns, PreparePayload, SubmitPayload, FormQuery)
+class FormStatusRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    form_id: UUID
+    tenant_id: UUID
+    app_id: UUID
+    workflow_run_id: UUID
+
+
+class BatchFormStatusPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    forms: list[FormStatusRef] = Field(min_length=1, max_length=500)
+
+
+class BatchFormStatusResponse(ResponseModel):
+    statuses: dict[str, HumanInputFormStatus]
+
+
+register_schema_models(inner_api_ns, PreparePayload, SubmitPayload, FormQuery, BatchFormStatusPayload)
+register_response_schema_models(inner_api_ns, BatchFormStatusResponse)
 
 
 def _tenant_id(app_id: str):
@@ -70,6 +93,28 @@ def _require_enterprise() -> None:
     """Reject AppDeploy routes outside the Enterprise edition before accessing forms."""
     if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
         raise NotFound()
+
+
+@inner_api_ns.route("/enterprise/human-input-forms:batchStatus")
+class BatchHumanInputFormStatus(Resource):
+    @enterprise_inner_api_only
+    @inner_api_ns.expect(inner_api_ns.models[BatchFormStatusPayload.__name__])
+    @inner_api_ns.response(200, "Persisted form statuses", inner_api_ns.models[BatchFormStatusResponse.__name__])
+    def post(self):
+        """Read only persisted statuses for exact Enterprise form owners; omitted IDs are unknown."""
+        _require_enterprise()
+        try:
+            payload = BatchFormStatusPayload.model_validate(request.get_json())
+        except ValidationError as error:
+            raise BadRequest(str(error)) from error
+        references = [
+            (str(ref.form_id), str(ref.tenant_id), str(ref.app_id), str(ref.workflow_run_id)) for ref in payload.forms
+        ]
+        if len({ref[0] for ref in references}) != len(references):
+            raise BadRequest("Duplicate form IDs")
+        with session_factory.create_session() as session:
+            statuses = SQLAlchemyFormRepository.batch_enterprise_statuses(session, references)
+        return dump_response(BatchFormStatusResponse, {"statuses": statuses})
 
 
 @inner_api_ns.route("/enterprise/apps/<string:app_id>/workflow-runs/<string:workflow_run_id>/human-input-forms:prepare")

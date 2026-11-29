@@ -126,7 +126,7 @@ def test_deployed_returns_raw_connection_and_identity_without_issuing_tokens(
     ):
         deployed = runtime.resolve(record)
         debug = runtime.resolve(record, deployed=False)
-    assert deployed == {**debug, "identity_mode": identity}
+    assert deployed == {**debug, "identity_mode": identity, "provider_oauth": identity == "off" and not headers}
     assert debug == {
         "server_url": "https://api.example.com",
         "headers": headers or {"Authorization": "Bearer old"},
@@ -246,6 +246,7 @@ def test_short_token_resolve_refreshes_before_expiry_then_reuses_new_token(recor
             "server_url": "https://api.example.com",
             "headers": {"Authorization": "Bearer new"},
             "identity_mode": "off",
+            "provider_oauth": True,
         }
     )
     assert snapshots[0].data["credentials"]["expires_at"] == 1120

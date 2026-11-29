@@ -17,7 +17,7 @@ from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from factories.human_input_v2_form_presentation import build_form_presentation, render_filled_content
 from graphon.runtime import VariablePool
-from libs.datetime_utils import ensure_naive_utc
+from libs.datetime_utils import ensure_naive_utc, to_utc_timestamp
 from libs.helper import to_timestamp
 from models.model import App, EndUser
 from models.utils.file_input_compat import restore_input_files
@@ -260,6 +260,7 @@ def project_prepared(prepared: PreparedForm) -> dict[str, JsonValue]:
     return {
         "status": form.status.value,
         "form_id": form.id,
+        "global_timeout_deadline": to_utc_timestamp(form.global_timeout_deadline),
         "session_id": form.id if form.form_version == "1" else f"hitlv2:{form.id}",
         "form_token": token if form.status == HumanInputFormStatus.WAITING else None,
         "event": event,

@@ -92,11 +92,10 @@ def test_submitted_form_requires_submission_delivery(sqlite_session_factory: ses
 def test_stopped_enterprise_expiration_is_idempotent(
     sqlite_session_factory: sessionmaker[Session], form: Form, submitted: bool
 ) -> None:
-    """Committed stop expires waiting forms, preserves submissions and clears reverse effects."""
+    """Committed stop expires waiting forms and preserves submissions."""
     with sqlite_session_factory.begin() as session:
         record = session.get_one(HumanInputForm, form.id)
         record.run_gateway = "enterprise"
-        record.run_effect_pending = True
         repository = SQLAlchemyFormRepository(session, form.tenant_id, form.app_id)
         if submitted:
             repository.submit_form(
@@ -113,7 +112,6 @@ def test_stopped_enterprise_expiration_is_idempotent(
             result = repository.expire_stopped_enterprise_form(form.id)
             assert result is not None
             assert result.status == (HumanInputFormStatus.SUBMITTED if submitted else HumanInputFormStatus.EXPIRED)
-            assert not session.get_one(HumanInputForm, form.id).run_effect_pending
 
 
 def test_stopped_enterprise_expiration_preserves_other_gateway(
