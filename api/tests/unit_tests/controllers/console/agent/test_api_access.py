@@ -2121,7 +2121,7 @@ def test_publication_rejects_a_draft_changed_after_preparation(harness: Harness)
             session_factory=harness.sessions, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
         ),
         authorize_knowledge=partial(authorize_composer_knowledge, session_factory=harness.sessions),
-        workspace_tools=list_workspace_dify_tools,
+        workspace_tools=partial(list_workspace_dify_tools, tool_providers=services.tools.tool_providers),
         authorize_publication_bindings=authorize_with_concurrent_save,
     )
     app.extensions["application_services"] = replace(
