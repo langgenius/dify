@@ -5,10 +5,7 @@ from typing import Protocol
 import pytest
 from sqlalchemy.orm import Session
 
-from core.workflow.nodes.agent_v2.validators import (
-    WorkflowAgentNodeValidationError,
-    WorkflowAgentNodeValidator,
-)
+from enums.agent import WorkflowAgentBindingType
 from extensions.storage.storage_type import StorageType
 from models.agent import (
     Agent,
@@ -16,7 +13,6 @@ from models.agent import (
     AgentScope,
     AgentSource,
     AgentStatus,
-    WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, WorkflowNodeJobConfig
@@ -39,15 +35,8 @@ class Validation:
     error: type[ValueError]
 
 
-@pytest.fixture(params=["core", "repository"])
-def validator(request: pytest.FixtureRequest) -> Validation:
-    if request.param == "core":
-        return Validation(
-            WorkflowAgentNodeValidator.validate_draft_workflow,
-            WorkflowAgentNodeValidator.validate_published_workflow,
-            WorkflowAgentNodeValidationError,
-        )
-
+@pytest.fixture
+def validator() -> Validation:
     def draft(*, session: Session, workflow: Workflow) -> None:
         service = workflow_validator.WorkflowAgentNodeValidator(repository=WorkflowAgentBindingRepository(session))
         service.validate_draft_workflow(workflow=workflow_binding_scope(workflow))
