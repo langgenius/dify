@@ -1,4 +1,4 @@
-"""Direct-call tests for the rag-pipeline draft-variable handlers through the application services."""
+"""Draft-variable handlers return decoded values and write through the configured SQLite services."""
 
 import json
 from inspect import unwrap
@@ -25,6 +25,7 @@ def _make_pipeline() -> Pipeline:
     pipeline = Pipeline(
         tenant_id="tenant-1",
         name="Pipeline",
+        description="",
     )
     pipeline.id = _PIPELINE_ID
     return pipeline

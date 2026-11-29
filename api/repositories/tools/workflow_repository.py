@@ -11,7 +11,7 @@ from libs.datetime_utils import naive_utc_now
 from models import Account, EndUser, Tenant, Workflow
 from models.model import App
 from models.tool_runtime_contracts import WorkflowToolDefinition
-from models.tools import ToolLabelBinding, WorkflowToolProvider
+from models.tools import ToolFile, ToolLabelBinding, WorkflowToolProvider
 from repositories.workflow.definition_repository import WorkflowDefinitionStore
 
 
@@ -22,6 +22,12 @@ def select_workflow_providers(tenant_id: str):
 class WorkflowToolRepository:
     def __init__(self, sessions: sessionmaker[Session]) -> None:
         self._sessions = sessions
+
+    def tool_file_mimetype(self, tenant_id: str, file_id: str) -> str | None:
+        with self._sessions() as session:
+            return session.scalar(
+                select(ToolFile.mimetype).where(ToolFile.id == file_id, ToolFile.tenant_id == tenant_id)
+            )
 
     def provider(self, *, tenant_id: str, provider_id: str) -> WorkflowToolProvider | None:
         with self._sessions() as session:

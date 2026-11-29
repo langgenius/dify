@@ -134,7 +134,7 @@ class McpProvidersApi(Resource):
         """
         configuration = body.configuration or MCPConfiguration()
         with _session() as session, _mcp_errors():
-            result = _service(session).create_provider(
+            provider_id = _service(session).create_provider(
                 tenant_id=ctx.workspace.id,
                 user_id=ctx.account.id,
                 server_url=body.server_url,
@@ -148,7 +148,6 @@ class McpProvidersApi(Resource):
                 authentication=body.authentication,
                 identity_mode=IdentityMode.OFF,
             )
-            provider_id = result.id
             session.commit()
 
         # Best-effort tool fetch in a second, short transaction so the first

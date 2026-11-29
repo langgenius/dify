@@ -91,6 +91,7 @@ from services.workflow.contracts import (
     RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE,
     DraftSyncCommand,
     WorkflowOwner,
+    WorkflowOwnerKind,
 )
 from services.workflow_ref_service import WorkflowRefService
 
@@ -295,7 +296,7 @@ class DraftRagPipelineApi(Resource):
         try:
             workflow = application_services().workflow_drafts.sync(
                 context,
-                WorkflowOwner(str(pipeline_id), "pipeline"),
+                WorkflowOwner(str(pipeline_id), WorkflowOwnerKind.PIPELINE),
                 DraftSyncCommand(
                     graph=payload.graph,
                     features={},
@@ -766,7 +767,7 @@ class RagPipelineDraftWorkflowRestoreApi(Resource):
         try:
             workflow = application_services().workflow_drafts.restore(
                 context,
-                WorkflowOwner(str(pipeline_id), "pipeline"),
+                WorkflowOwner(str(pipeline_id), WorkflowOwnerKind.PIPELINE),
                 workflow_id,
             )
         except WorkflowHashNotEqualError as exc:
@@ -833,7 +834,7 @@ class RagPipelineByIdApi(Resource):
     def delete(self, context: RequestContext, pipeline_id: UUID, workflow_id: str):
         try:
             application_services().console_workflows.delete(
-                context, WorkflowOwner(str(pipeline_id), "pipeline"), workflow_id
+                context, WorkflowOwner(str(pipeline_id), WorkflowOwnerKind.PIPELINE), workflow_id
             )
         except (WorkflowInUseError, DraftWorkflowDeletionError) as error:
             raise InvalidRequestError(str(error)) from error

@@ -198,7 +198,7 @@ def test_create_snippet_returns_database_defaults_without_committing(
     assert sqlite_session.scalar(select(CustomizedSnippet).where(CustomizedSnippet.id == snippet_id)) is None
 
 
-def test_create_snippet_rejects_forbidden_nodes(app: Flask, sqlite_session: Session):
+def test_create_snippet_rejects_forbidden_nodes(app: Flask, sqlite_session: Session) -> None:
     user = _account("account-1")
 
     req_data = snippets_module.CreateSnippetPayload(
@@ -232,7 +232,9 @@ def test_create_snippet_rejects_forbidden_nodes(app: Flask, sqlite_session: Sess
         response, status_code = raised_error(lambda: handler(api, req_data, sqlite_session, "tenant-1", user))
 
     assert status_code == 400
-    assert "knowledge-retrieval" in response["message"]
+    message = response["message"]
+    assert isinstance(message, str)
+    assert "knowledge-retrieval" in message
     assert sqlite_session.query(CustomizedSnippet).count() == 0
 
 

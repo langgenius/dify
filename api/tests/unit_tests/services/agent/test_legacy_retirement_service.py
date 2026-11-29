@@ -23,7 +23,7 @@ from models.enums import AppStatus
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowType
 from repositories.agent.home_snapshot_repository import AgentHomeSnapshotRepository
-from repositories.agent.retirement_repository import WorkflowAgentRetirementRepository
+from repositories.agent.retirement_repository import AgentRetirement, WorkflowAgentRetirementRepository
 from services.agent.retirement_service import WorkflowAgentRetirementService
 
 
@@ -742,3 +742,33 @@ def test_non_candidate_same_tenant_aggregate_is_untouched(
         home_snapshot_ids=[target.home_id],
         purge_agent_ids=[target.agent_id],
     )
+
+
+def test_retirement_repository_commits_only_owned_cleanup_and_replays_its_result(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    owned = _seed_orphan_aggregate(sqlite_session)
+    foreign = _seed_orphan_aggregate(sqlite_session, tenant_id="tenant-2", suffix="2")
+    repository = WorkflowAgentRetirementRepository(sqlite_session_factory)
+    expected = AgentRetirement(
+        agent_ids=[owned.agent_id],
+        app_ids=[owned.app_id],
+        workspace_ids=[owned.workspace_id],
+        binding_ids=[owned.binding_id],
+        home_snapshot_ids=[owned.home_id],
+    )
+    for _ in range(2):
+        result = repository.retire(
+            tenant_id="tenant-1", agent_ids=[owned.agent_id, foreign.agent_id, owned.agent_id], account_id="account-1"
+        )
+        assert result == expected
+
+    sqlite_session.expire_all()
+    assert _must_get(sqlite_session, Agent, owned.agent_id).status is AgentStatus.ARCHIVED
+    assert sqlite_session.get(App, owned.app_id) is None
+    assert _must_get(sqlite_session, AgentWorkspace, owned.workspace_id).status is AgentWorkingResourceStatus.RETIRED
+    assert (
+        _must_get(sqlite_session, AgentWorkspaceBinding, owned.binding_id).status is AgentWorkingResourceStatus.RETIRED
+    )
+    assert _must_get(sqlite_session, AgentHomeSnapshot, owned.home_id).status is AgentWorkingResourceStatus.RETIRED
+    _assert_aggregate_untouched(sqlite_session, foreign)

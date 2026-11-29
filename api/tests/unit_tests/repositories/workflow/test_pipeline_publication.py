@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable, Generator
-from typing import Literal, override
+from typing import override
 
 import pytest
 from sqlalchemy import event, select
@@ -14,7 +14,7 @@ from models.dataset import Dataset, DatasetCollectionBinding, Pipeline
 from models.workflow import Workflow, WorkflowType
 from repositories.workflow.pipeline_publication_repository import PipelinePublicationRepository
 from services.errors.app import WorkflowHashNotEqualError, WorkflowNotFoundError
-from services.rag_pipeline.publication_contracts import EmbeddingModel
+from services.rag_pipeline.publication_contracts import EmbeddingModel, PipelineIndexAction
 from services.rag_pipeline.publication_gateway import PipelinePublicationModelGateway
 from services.rag_pipeline.publication_service import PipelinePublicationService
 from services.workflow.contracts import WorkflowSnapshot
@@ -74,7 +74,7 @@ class IndexUpdates:
         self.boundary = boundary
         self.dispatched: list[tuple[str, str]] = []
 
-    def dispatch(self, dataset_id: str, action: Literal["add", "update"]) -> None:
+    def dispatch(self, dataset_id: str, action: PipelineIndexAction) -> None:
         self.boundary()
         with self.sessions() as session:
             pipeline = required(session, Pipeline, "pipeline-1")

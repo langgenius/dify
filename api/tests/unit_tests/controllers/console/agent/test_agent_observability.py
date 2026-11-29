@@ -39,7 +39,6 @@ from clients.agent_backend import (
     AgentBackendRunSucceededInternalEvent,
     AgentBackendStreamInternalEvent,
 )
-from core.app.apps.agent_app.app_runner import _AgentProcessRecorder
 from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.apps.execution_coordinator import AppExecutionState
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
@@ -48,6 +47,7 @@ from models import Account
 from models.agent import Agent, AgentScope, AgentSource
 from models.enums import ConversationFromSource, CreatorUserRole, MessageStatus
 from models.model import App, AppMode, MessageAgentThought
+from services.app.generation.adapters.agent_runner import _AgentProcessRecorder
 from services.enterprise.base import EnterpriseRequest
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_conversation, make_message

@@ -3,6 +3,7 @@ from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from models.tools import MCPToolProvider
+from repositories.tools.provider_repository import ToolProviderRepository
 from services.data_migration.dependency_discovery_service import DiscoveredDependency
 from services.data_migration.entities import (
     ConflictStrategy,
@@ -12,6 +13,7 @@ from services.data_migration.entities import (
     ResourceType,
 )
 from services.data_migration.export_service import ExportConfigParser, MigrationExportService
+from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 
 _TENANT_ID = "11111111-1111-1111-1111-111111111111"
 _OTHER_TENANT_ID = "22222222-2222-2222-2222-222222222222"
@@ -99,11 +101,16 @@ def test_export_config_parser_rejects_unsupported_app_modes() -> None:
 
 
 def test_secret_free_api_tool_export_uses_masking_and_omits_credentials(
-    monkeypatch: pytest.MonkeyPatch, *, workflow_tools, tool_providers
-):
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    workflow_tools: WorkflowToolManageService,
+    tool_providers: ToolProviderRepository,
+) -> None:
     calls = []
 
-    def fake_get_api_provider(provider: str, tenant_id: str, mask: bool = True, *, tool_providers):
+    def fake_get_api_provider(
+        provider: str, tenant_id: str, mask: bool = True, *, tool_providers: ToolProviderRepository
+    ) -> dict[str, object]:
         assert tool_providers is service._tool_providers
         calls.append((provider, tenant_id, mask))
         return {"credentials": {"api_key": "masked"}, "schema": {"openapi": "3.0.0"}, "tools": ["unused"]}
@@ -113,7 +120,7 @@ def test_secret_free_api_tool_export_uses_masking_and_omits_credentials(
         fake_get_api_provider,
     )
     service = MigrationExportService(workflow_tools=workflow_tools, tool_providers=tool_providers)
-    tools: list[dict] = []
+    tools: list[dict[str, object]] = []
     report_items = []
 
     service._export_api_tools(
@@ -130,10 +137,12 @@ def test_secret_free_api_tool_export_uses_masking_and_omits_credentials(
 
 
 @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
-def test_secret_free_mcp_dependencies_are_dependency_only(sqlite_session: Session, *, workflow_tools, tool_providers):
+def test_secret_free_mcp_dependencies_are_dependency_only(
+    sqlite_session: Session, *, workflow_tools: WorkflowToolManageService, tool_providers: ToolProviderRepository
+) -> None:
     service = MigrationExportService(workflow_tools=workflow_tools, tool_providers=tool_providers)
-    dependencies: list[dict] = []
-    mcp_tools: list[dict] = []
+    dependencies: list[dict[str, object]] = []
+    mcp_tools: list[dict[str, object]] = []
     report_items = []
 
     service._export_mcp_tools(
@@ -162,8 +171,8 @@ def test_secret_free_mcp_dependencies_are_dependency_only(sqlite_session: Sessio
 
 @pytest.mark.parametrize("sqlite_session", [(MCPToolProvider,)], indirect=True)
 def test_get_mcp_provider_does_not_compare_non_uuid_identifier_to_uuid_id(
-    sqlite_session: Session, *, workflow_tools, tool_providers
-):
+    sqlite_session: Session, *, workflow_tools: WorkflowToolManageService, tool_providers: ToolProviderRepository
+) -> None:
     sqlite_session.add(
         MCPToolProvider(
             name="Other tenant provider",
@@ -181,7 +190,7 @@ def test_get_mcp_provider_does_not_compare_non_uuid_identifier_to_uuid_id(
 
     statements = []
 
-    def capture_statement(_conn, _cursor, statement, _parameters, _context, _executemany):
+    def capture_statement(_conn, _cursor, statement: str, _parameters, _context, _executemany) -> None:
         statements.append(statement)
 
     bind = sqlite_session.get_bind()
@@ -200,7 +209,9 @@ def test_get_mcp_provider_does_not_compare_non_uuid_identifier_to_uuid_id(
     assert "tool_mcp_providers.server_identifier =" in statements[0]
 
 
-def test_dependency_ids_are_deduplicated_with_manual_selection_first(*, workflow_tools, tool_providers):
+def test_dependency_ids_are_deduplicated_with_manual_selection_first(
+    *, workflow_tools: WorkflowToolManageService, tool_providers: ToolProviderRepository
+) -> None:
     service = MigrationExportService(workflow_tools=workflow_tools, tool_providers=tool_providers)
     provider_ids = service._provider_ids(
         manual_provider_ids=["weather", "weather", "manual"],
@@ -215,7 +226,9 @@ def test_dependency_ids_are_deduplicated_with_manual_selection_first(*, workflow
     assert provider_ids == ["weather", "manual", "forecast"]
 
 
-def test_api_provider_ids_use_provider_name_from_discovered_dependencies(*, workflow_tools, tool_providers):
+def test_api_provider_ids_use_provider_name_from_discovered_dependencies(
+    *, workflow_tools: WorkflowToolManageService, tool_providers: ToolProviderRepository
+) -> None:
     service = MigrationExportService(workflow_tools=workflow_tools, tool_providers=tool_providers)
     provider_ids = service._provider_ids(
         manual_provider_ids=[],
@@ -228,7 +241,9 @@ def test_api_provider_ids_use_provider_name_from_discovered_dependencies(*, work
     assert provider_ids == ["weather"]
 
 
-def test_mcp_authentication_export_omits_runtime_header_shape(*, workflow_tools, tool_providers):
+def test_mcp_authentication_export_omits_runtime_header_shape(
+    *, workflow_tools: WorkflowToolManageService, tool_providers: ToolProviderRepository
+) -> None:
     service = MigrationExportService(workflow_tools=workflow_tools, tool_providers=tool_providers)
 
     assert service._serialize_mcp_authentication({"Authorization": "Bearer token"}) is None

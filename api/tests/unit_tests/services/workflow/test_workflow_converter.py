@@ -28,10 +28,10 @@ try:
     from graphon.model_runtime.entities.message_entities import PromptMessageRole
     from graphon.variables.input_entities import VariableEntity, VariableEntityType
 except ModuleNotFoundError:
-    from dify_graph.enums import BuiltinNodeTypes
-    from dify_graph.model_runtime.entities.llm_entities import LLMMode
-    from dify_graph.model_runtime.entities.message_entities import PromptMessageRole
-    from dify_graph.variables.input_entities import VariableEntity, VariableEntityType
+    from graphon.enums import BuiltinNodeTypes
+    from graphon.model_runtime.entities.llm_entities import LLMMode
+    from graphon.model_runtime.entities.message_entities import PromptMessageRole
+    from graphon.variables.input_entities import VariableEntity, VariableEntityType
 
 
 @pytest.fixture
@@ -507,7 +507,10 @@ def test_replace_template_variables_should_replace_start_and_external_references
 
 
 def test_graph_helpers_should_create_edges_and_append_nodes(converter: WorkflowConverter) -> None:
-    graph = {"nodes": [{"id": "start", "position": None, "data": {"type": BuiltinNodeTypes.START}}], "edges": []}
+    graph: WorkflowGraph = {
+        "nodes": [{"id": "start", "position": None, "data": {"type": BuiltinNodeTypes.START}}],
+        "edges": [],
+    }
     node = {"id": "llm", "position": None, "data": {"type": BuiltinNodeTypes.LLM}}
 
     edge = converter._create_edge("start", "llm")

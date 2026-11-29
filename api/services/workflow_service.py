@@ -68,6 +68,7 @@ from models.workflow import (
 )
 from repositories.factory import DifyAPIRepositoryFactory
 from repositories.workflow.definition_repository import WorkflowDefinitionStore
+from repositories.workflow.version_repository import allocate_version_number
 from services.app.access import AppRunAccessFilter
 from services.billing_service import BillingService
 from services.credentials.query import CredentialQuery
@@ -76,9 +77,12 @@ from services.errors.app import (
     WorkflowNotFoundError,
 )
 from services.errors.billing import BillingError
+from services.errors.evaluation import (
+    EvaluationDisabledError,
+    EvaluationEntitlementUnavailableError,
+    EvaluationPlanRequiredError,
+)
 from services.feature_service import FeatureService
-from services.errors.evaluation import EvaluationDisabledError
-from services.errors.evaluation import EvaluationEntitlementUnavailableError, EvaluationPlanRequiredError
 from services.system_feature_service import SystemFeatureService
 from services.workflow.contracts import WorkflowSnapshot
 from services.workflow.execution.adapters.chatflow.app_config_manager import AdvancedChatAppConfigManager
@@ -91,7 +95,6 @@ from services.workflow.execution.adapters.workflow.app_config_manager import Wor
 from services.workflow.execution.adapters.workflow_entry import WorkflowEntry
 from services.workflow.execution.ports import WorkflowRuntime
 from services.workflow.variable_contracts import WorkflowExecutionVariables, environment_variable_values
-from services.workflow_version_number_service import allocate_version_number
 
 _file_access_controller = DatabaseFileAccessController()
 

@@ -30,6 +30,7 @@ from services.app.generation.adapters.agent_request_builder import (
     AgentAppRuntimeRequest,
     AgentAppRuntimeRequestBuilder,
 )
+from services.workflow.execution.adapters.agent_v2.dify_tools_builder import WorkflowAgentDifyToolLayersBuilder
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,8 +159,9 @@ class AgentEvaluationTargetService:
         backend_binding_ref: str,
         query: str,
         idempotency_key: str,
+        dify_tools_builder: WorkflowAgentDifyToolLayersBuilder,
     ) -> AgentAppRuntimeRequest:
-        return AgentAppRuntimeRequestBuilder().build(
+        return AgentAppRuntimeRequestBuilder(dify_tools_builder=dify_tools_builder).build(
             AgentAppRuntimeBuildContext(
                 dify_context=DifyRunContext(
                     tenant_id=tenant_id,
