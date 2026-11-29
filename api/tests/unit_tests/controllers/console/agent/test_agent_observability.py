@@ -47,6 +47,7 @@ from models import Account
 from models.agent import Agent, AgentScope, AgentSource
 from models.enums import ConversationFromSource, CreatorUserRole, MessageStatus
 from models.model import App, AppMode, MessageAgentThought
+from repositories.app.generation_repository import AppGenerationRepository
 from services.app.generation.adapters.agent_runner import _AgentProcessRecorder
 from services.enterprise.base import EnterpriseRequest
 from tests.helpers.unit.config_override import config_overrides_context
@@ -166,7 +167,13 @@ def test_native_terminal_activity_survives_into_fresh_history_and_logs_reads(
         try:
             if scenario == _NativeActivityScenario.CANCELLED:
                 assert queue.is_stopped()
-            recorder = _AgentProcessRecorder(dify_context=context, message_id=message_id, queue_manager=queue)
+            recorder = _AgentProcessRecorder(
+                dify_context=context,
+                message_id=message_id,
+                conversation_id=conversation_id,
+                records=AppGenerationRepository(harness.sessions),
+                queue_manager=queue,
+            )
             recorder.handle_stream_event(call_event)
             if scenario != _NativeActivityScenario.CANCELLED:
                 metadata = (
@@ -193,7 +200,13 @@ def test_native_terminal_activity_survives_into_fresh_history_and_logs_reads(
             recorder.finish(terminal_event)
             if scenario == _NativeActivityScenario.REPLAY:
                 assert result_event is not None
-                restored = _AgentProcessRecorder(dify_context=context, message_id=message_id, queue_manager=queue)
+                restored = _AgentProcessRecorder(
+                    dify_context=context,
+                    message_id=message_id,
+                    conversation_id=conversation_id,
+                    records=AppGenerationRepository(harness.sessions),
+                    queue_manager=queue,
+                )
                 restored.handle_stream_event(call_event)
                 restored.handle_stream_event(result_event)
                 restored.finish(terminal_event)

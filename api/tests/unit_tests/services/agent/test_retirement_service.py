@@ -267,7 +267,14 @@ def test_hidden_app_enqueue_failure_prevents_agent_purge_enqueue(monkeypatch: py
         ["agent-1", "agent-2"], ["hidden-app-1", "hidden-app-2"], [], [], []
     )
     error = RuntimeError("broker unavailable")
-    cleanup_app = MagicMock(side_effect=[None, error])
+    cleaned: list[str] = []
+
+    def cleanup_app(*, tenant_id: str, app_id: str) -> None:
+        assert tenant_id == "tenant-1"
+        cleaned.append(app_id)
+        if app_id == "hidden-app-2":
+            raise error
+
     monkeypatch.setattr("services.agent.retirement_service.remove_app_and_related_data_task.delay", cleanup_app)
     enqueue_collection = MagicMock()
     monkeypatch.setattr(
@@ -283,7 +290,7 @@ def test_hidden_app_enqueue_failure_prevents_agent_purge_enqueue(monkeypatch: py
         )
 
     assert exc_info.value is error
-    assert [call.kwargs["app_id"] for call in cleanup_app.call_args_list] == ["hidden-app-1", "hidden-app-2"]
+    assert cleaned == ["hidden-app-1", "hidden-app-2"]
     enqueue_collection.assert_not_called()
 
 

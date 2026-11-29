@@ -128,7 +128,7 @@ class TestBasedGenerateTaskPipeline:
         assert "Knowledge retrieval failed" in str(err)
         assert "agent_run_id=run-1" in str(err)
 
-    def test_error_to_stream_response_and_ping(self, pipeline):
+    def test_error_to_stream_response_and_ping(self, pipeline: BasedGenerateTaskPipeline[AppGenerateEntity]) -> None:
         error_response = pipeline.error_to_stream_response(ValueError("boom"))
         ping_response = pipeline.ping_stream_response()
 
