@@ -7,6 +7,9 @@ import type { ConsoleClient } from '@/service/console'
 import { ORPCError } from '@orpc/client'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
+import { beforeEach, onTestFinished } from 'vite-plus/test'
+import { page } from 'vite-plus/test/browser'
+import { render } from 'vitest-browser-react'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import app from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
@@ -17,6 +20,8 @@ import {
   createExternalAgentReferences,
 } from '@/test/console/external-agents'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { setupFakeApi } from '@/test/fake-api'
+import { createTestNavigation } from '@/test/next-navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { ExternalRoster } from '../external-roster'
 import RosterPage from '../page'
@@ -77,6 +82,8 @@ export function resetRoster(requests: RosterRequests) {
   requests.difyList.mockReset().mockResolvedValue({
     data: [],
     page: 1,
+    limit: 30,
+    total: 0,
     has_more: false,
     publication_counts: { drafts: 0, published: 0 },
   })
@@ -85,7 +92,7 @@ export function resetRoster(requests: RosterRequests) {
       id: vendorId,
       name: 'Vendor Screening Agent',
       enabled: false,
-      created_by: 'another-actor',
+      created_by: '33333333-3333-4333-8333-333333333333',
     }),
     createExternalAgentAsset(),
   ]
@@ -164,4 +171,82 @@ export function resetRoster(requests: RosterRequests) {
         server.assets = server.assets.filter((item) => item.id !== params.agent_id)
       },
     )
+}
+
+export function setupRosterRequests() {
+  const api = setupFakeApi({
+    console: {
+      agent: {
+        get: () => ({
+          data: [],
+          page: 1,
+          limit: 30,
+          total: 0,
+          has_more: false,
+          publication_counts: { drafts: 0, published: 0 },
+        }),
+      },
+      externalAgents: {
+        get: () => ({
+          items: [],
+          page: 1,
+          limit: 20,
+          total: 0,
+          enabled_count: 0,
+          disabled_count: 0,
+        }),
+        capabilities: { get: () => createExternalAgentCapabilities() },
+        byAgentId: {
+          get: () => createExternalAgentDetail(),
+          references: { get: () => createExternalAgentReferences() },
+          info: { patch: () => createExternalAgentAsset() },
+          enabled: { put: () => createExternalAgentAsset() },
+          delete: () => undefined,
+        },
+      },
+      tags: { get: () => [] },
+    },
+  })
+  const requests = {
+    get list() {
+      return api.console.externalAgents.get
+    },
+    get capabilities() {
+      return api.console.externalAgents.capabilities.get
+    },
+    get detail() {
+      return api.console.externalAgents.byAgentId.get
+    },
+    get references() {
+      return api.console.externalAgents.byAgentId.references.get
+    },
+    get info() {
+      return api.console.externalAgents.byAgentId.info.patch
+    },
+    get enabled() {
+      return api.console.externalAgents.byAgentId.enabled.put
+    },
+    get remove() {
+      return api.console.externalAgents.byAgentId.delete
+    },
+    get difyList() {
+      return api.console.agent.get
+    },
+  }
+  beforeEach(() => resetRoster(requests))
+  return requests
+}
+
+export async function renderExternalRoster(options?: Parameters<typeof createRosterFixture>[0]) {
+  const fixture = await createRosterFixture(options)
+  const { NavigationProvider } = createTestNavigation({
+    url: `/agents${options?.searchParams ?? ''}`,
+  })
+  await page.viewport(1440, 900)
+  const rendered = await render(<NavigationProvider>{fixture.ui}</NavigationProvider>)
+  onTestFinished(async () => {
+    await rendered.unmount()
+    fixture.queryClient.clear()
+  })
+  return fixture
 }
