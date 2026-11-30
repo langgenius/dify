@@ -180,15 +180,29 @@ it('keeps Change as an agent picker and opens the selected Document Review ident
   expect(draftApi.save).toHaveBeenCalledTimes(savesBefore)
 })
 
-it('uses the shared picker to replace an external agent with a Dify agent', async () => {
-  const { panel } = await setup({
-    graph: createExternalAgentWorkflowGraph({
-      nodeData: {
-        agent_task: 'Keep this task',
-        agent_declared_outputs: [{ name: 'external_summary', type: 'string', required: false }],
-      },
-    }),
+it('replaces an external agent with a Dify agent and removes its failure branch', async () => {
+  const graph = createExternalAgentWorkflowGraph({
+    withErrorBranches: true,
+    nodeData: {
+      agent_task: 'Keep this task',
+      agent_declared_outputs: [{ name: 'external_summary', type: 'string', required: false }],
+    },
   })
+  graph.nodes = graph.nodes.map((node) =>
+    node.id === 'failure-handler'
+      ? {
+          ...node,
+          data: {
+            ...node.data,
+            variables: [
+              { variable: 'message', value_selector: ['external-agent', 'error_message'] },
+            ],
+          },
+        }
+      : node,
+  )
+  const { panel, canvas } = await setup({ graph })
+  await expect.element(canvas.getByRole('button', { name: 'Failure connection' })).toBeVisible()
   await panel.getByRole('button', { name: 'Change', exact: true }).click()
   const picker = page.getByRole('dialog', { name: 'Select an agent', exact: true })
   await expect.element(picker.getByRole('tab', { name: 'Dify', exact: true })).toBeVisible()
@@ -212,11 +226,15 @@ it('uses the shared picker to replace an external agent with a Dify agent', asyn
     agent_task: 'Keep this task',
     agent_declared_outputs: [],
   })
-  const difyNode = ((await readDraft()).graph as WorkflowDataUpdater).nodes.find(
-    (node) => node.id === 'external-agent',
-  )!
+  const savedGraph = (await readDraft()).graph as WorkflowDataUpdater
+  const difyNode = savedGraph.nodes.find((node) => node.id === 'external-agent')!
   expect(difyNode.data).not.toHaveProperty('external_wait')
   expect(difyNode.data).not.toHaveProperty('error_strategy')
+  expect(savedGraph.edges.map((edge) => edge.id)).toContain('normal-connection')
+  expect(savedGraph.edges.map((edge) => edge.id)).not.toContain('failure-connection')
+  expect(savedGraph.nodes.find((node) => node.id === 'failure-handler')?.data).toMatchObject({
+    variables: [{ variable: 'message', value_selector: [] }],
+  })
   expect(draftApi.rebind).not.toHaveBeenCalled()
   await expect.element(picker).not.toBeInTheDocument()
 })
