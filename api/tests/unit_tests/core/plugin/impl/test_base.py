@@ -15,7 +15,12 @@ from core.plugin.entities.plugin_daemon import (
     PluginListResponse,
 )
 from core.plugin.impl.base import PLUGIN_DAEMON_MAX_PATH_LENGTH, BasePluginClient
-from core.plugin.impl.exc import PluginLLMPollingUnsupportedError, PluginRuntimeError
+from core.plugin.impl.exc import (
+    PluginDaemonClientSideError,
+    PluginDaemonInternalServerError,
+    PluginLLMPollingUnsupportedError,
+    PluginRuntimeError,
+)
 from core.trigger.errors import (
     EventIgnoreError,
     TriggerInvokeError,
@@ -64,12 +69,22 @@ class TestBasePluginClientImpl:
         client._inject_trace_headers(headers_with_existing)
         assert headers_with_existing["TraceParent"] == "exists"
 
+    def test_stream_request_exposes_status_but_not_internal_url(self) -> None:
+        """A daemon HTTP rejection carries only its status in the public error description."""
+        transport = httpx.MockTransport(lambda request: httpx.Response(404, request=request))
+        with httpx.Client(transport=transport) as daemon:
+            with pytest.raises(PluginDaemonClientSideError) as exc_info:
+                list(BasePluginClient(httpx_client=daemon)._stream_request("GET", "plugin/private-scope/stream"))
+
+        assert exc_info.value.description == "Plugin daemon returned HTTP 404"
+        assert "private-scope" not in str(exc_info.value)
+
     def test_stream_request_handles_data_lines_and_dict_payload(self) -> None:
         seen: dict[str, bytes] = {}
 
         def handler(request: httpx.Request) -> httpx.Response:
             seen["content"] = request.content
-            return httpx.Response(200, content=b"\n\ndata: hello\nworld\n")
+            return httpx.Response(200, content=b"\n\n: keepalive\ndata: hello\nworld\n")
 
         client = BasePluginClient(httpx_client=httpx.Client(transport=httpx.MockTransport(handler)))
 
@@ -208,7 +223,7 @@ class TestBasePluginClientImpl:
             )
         )
 
-        with pytest.raises(ValueError, match="bad-line"):
+        with pytest.raises(PluginDaemonInternalServerError, match="Invalid response"):
             list(client._request_with_plugin_daemon_response_stream("GET", "plugin/tenant/stream", bool))
 
     def test_request_with_plugin_daemon_response_stream_plugin_daemon_inner_error(self) -> None:
@@ -233,8 +248,10 @@ class TestBasePluginClientImpl:
             )
         )
 
-        with pytest.raises(ValueError, match="plugin daemon: err, code: -1"):
+        with pytest.raises(PluginDaemonInnerError) as exc_info:
             list(client._request_with_plugin_daemon_response_stream("GET", "plugin/tenant/stream", bool))
+        assert exc_info.value.code == -1
+        assert exc_info.value.message == "err"
 
     def test_request_with_plugin_daemon_response_stream_empty_data_error(self) -> None:
         client = BasePluginClient(
@@ -243,7 +260,7 @@ class TestBasePluginClientImpl:
             )
         )
 
-        with pytest.raises(ValueError, match="got empty data"):
+        with pytest.raises(PluginDaemonInternalServerError, match="got empty data"):
             list(client._request_with_plugin_daemon_response_stream("GET", "plugin/tenant/stream", bool))
 
     @pytest.mark.parametrize(
