@@ -294,12 +294,13 @@ type InstalledPluginListFilters = {
   tags?: string[]
 }
 
+// fr_FR is not forwarded yet: plugin daemons released before fr_FR support reject it with a 400,
+// which would break the installed plugin list. Labels still render in French; only search falls back.
 export const normalizePluginCategoryListLanguage = (locale: string): PluginCategoryListLanguage => {
   switch (locale) {
     case 'zh_Hans':
     case 'ja_JP':
     case 'pt_BR':
-    case 'fr_FR':
     case 'en_US':
       return locale
     default:
