@@ -77,7 +77,7 @@ def test_access_precedes_input_validation_and_retrieval() -> None:
     ("hit_testing_request", "message"),
     [
         (_request(""), "Query or attachment_ids is required"),
-        (_request("x" * 251), "Query cannot exceed 250 characters"),
+        (_request("x" * 16001), "Query cannot exceed 16000 characters"),
     ],
 )
 def test_invalid_input_stops_before_retrieval(hit_testing_request: HitTestingRequest, message: str) -> None:
