@@ -70,7 +70,7 @@ const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
             {...triggerProps}
             type="button"
             className={cn(
-              'flex h-8 max-w-50 cursor-pointer items-center rounded-lg px-2 data-popup-open:bg-state-base-hover',
+              'flex h-8 max-w-50 items-center rounded-lg px-2 data-popup-open:bg-state-base-hover',
               !isEmpty && !isActive && 'bg-[#FFFAEB]!',
               className,
             )}

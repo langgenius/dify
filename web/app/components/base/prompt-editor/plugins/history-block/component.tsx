@@ -56,7 +56,7 @@ const HistoryBlockComponent: FC<HistoryBlockComponentProps> = ({
             <button
               type="button"
               aria-label={t(($) => $['operation.more'], { ns: 'common' })}
-              className={`flex h-4.5 w-4.5 cursor-pointer items-center justify-center rounded ${open ? 'bg-[#DD2590] text-white' : 'bg-white/50 group-hover:bg-white group-hover:shadow-xs'} `}
+              className={`flex h-4.5 w-4.5 items-center justify-center rounded ${open ? 'bg-[#DD2590] text-white' : 'bg-white/50 group-hover:bg-white group-hover:shadow-xs'} `}
               ref={triggerRef}
               onClick={(e) => e.preventDefault()}
             >
@@ -87,7 +87,7 @@ const HistoryBlockComponent: FC<HistoryBlockComponentProps> = ({
             </div>
             <button
               type="button"
-              className="w-full cursor-pointer rounded-b-xl border-t border-black/5 px-4 py-3 text-start text-xs text-primary-600"
+              className="w-full rounded-b-xl border-t border-black/5 px-4 py-3 text-start text-xs text-primary-600"
               onClick={onEditRole}
             >
               {t(($) => $['promptEditor.history.modal.edit'], { ns: 'common' })}

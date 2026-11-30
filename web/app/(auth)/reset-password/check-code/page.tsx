@@ -113,7 +113,7 @@ export default function CheckCode() {
       <button
         type="button"
         onClick={() => router.back()}
-        className="flex h-9 cursor-pointer appearance-none items-center justify-center text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="flex h-9 appearance-none items-center justify-center text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
       >
         <span className="inline-block rounded-full bg-background-default-dimmed p-1">
           <span className="i-ri-arrow-left-line size-3" aria-hidden="true" />

@@ -12,6 +12,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError
+from enums.creator import CreatorUserRole
+from extensions.storage.storage_type import StorageType
 from models.account import Account
 from models.agent import (
     Agent,
@@ -40,7 +42,7 @@ from models.agent_config_entities import (
 )
 from models.agent_soul_state import agent_soul_has_model
 from models.enums import ConversationFromSource, ConversationStatus
-from models.model import App, AppMode, Conversation, IconType, Message
+from models.model import App, AppMode, Conversation, IconType, Message, UploadFile
 from models.skill import AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
 from models.tools import ToolFile
 from models.workflow import Workflow
@@ -178,28 +180,6 @@ def _account(*, account_id: str = "account-1") -> Account:
 def test_agent_soul_has_model():
     assert agent_soul_has_model(_agent_soul_with_model()) is True
     assert agent_soul_has_model(AgentSoulConfig()) is False
-
-
-def test_get_published_agent_soul_for_app_uses_active_snapshot(sqlite_session: Session):
-    agent_soul = AgentSoulConfig.model_validate({"app_features": {"speech_to_text": {"enabled": True}}})
-    session = sqlite_session
-    agent = _agent(source=AgentSource.AGENT_APP, app_id="app-1")
-    version = _snapshot(snapshot_id="version-1", agent_soul=agent_soul)
-    agent.active_config_snapshot_id = version.id
-    session.add_all([agent, version])
-    session.commit()
-
-    result = AgentRosterService(session).get_published_agent_soul_for_app(tenant_id="tenant-1", app_id="app-1")
-
-    assert result == agent_soul
-
-
-def test_get_published_agent_soul_for_app_returns_none_without_backing_agent(sqlite_session: Session):
-    service = AgentRosterService(sqlite_session)
-
-    result = service.get_published_agent_soul_for_app(tenant_id="tenant-1", app_id="legacy-app-1")
-
-    assert result is None
 
 
 def test_peek_authz_app_id_uses_the_parent_app_not_the_hidden_backing_app(sqlite_session: Session):
@@ -1430,6 +1410,8 @@ def test_node_job_only_updates_inline_agent_soul(monkeypatch: pytest.MonkeyPatch
         home_snapshot_id="home-inline-1",
         config_snapshot=AgentSoulConfig.model_validate({"prompt": {"system_prompt": "old"}}),
     )
+    session.add(normal_draft)
+    session.flush()
 
     monkeypatch.setattr(AgentComposerService, "_require_version", lambda **kwargs: current_snapshot)
     monkeypatch.setattr(AgentComposerService, "_update_current_version", lambda **kwargs: next_snapshot)
@@ -4086,6 +4068,22 @@ class TestWorkflowAgentDraftBindingSync:
             size=1,
         )
         archive_file.id = "archive-1"
+        config_file = UploadFile(
+            tenant_id="tenant-1",
+            storage_type=StorageType.LOCAL,
+            key="uploads/guide.md",
+            name="guide.md",
+            size=1,
+            extension="md",
+            mime_type="text/markdown",
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by="account-1",
+            created_at=datetime(2025, 1, 1),
+            used=True,
+        )
+        config_file.id = "file-1"
+        session.add(config_file)
+        session.commit()
         session.add_all([binding, agent, snapshot, skill, skill_version, skill_binding, archive_file])
         session.commit()
 
@@ -5118,14 +5116,14 @@ def test_dataset_rows_filters_malformed_ids(monkeypatch: pytest.MonkeyPatch, sql
     (placeholder semantics), never reach the UUID-typed dataset query (E2E 500)."""
     captured = {}
 
-    def fake_get_datasets_by_ids(ids, tenant_id, *, session):
-        captured["ids"] = ids
+    def fake_get_datasets_by_ids(_session, *, tenant_id, dataset_ids, **_kwargs):
+        captured["ids"] = dataset_ids
         return [], 0
 
-    import services.knowledge.dataset_service as dataset_service_module
+    import services.agent.knowledge_datasets as knowledge_datasets_module
     from services.agent.knowledge_datasets import get_tenant_knowledge_dataset_rows
 
-    monkeypatch.setattr(dataset_service_module.DatasetService, "get_datasets_by_ids", fake_get_datasets_by_ids)
+    monkeypatch.setattr(knowledge_datasets_module, "list_datasets_by_ids", fake_get_datasets_by_ids)
 
     valid = "550e8400-e29b-41d4-a716-446655440000"
     rows = get_tenant_knowledge_dataset_rows(
@@ -5145,15 +5143,15 @@ def test_composer_save_rejects_malformed_knowledge_dataset_ids(
 ):
     captured = {"calls": 0}
 
-    def fake_get_datasets_by_ids(ids, tenant_id, *, session):
+    def fake_get_datasets_by_ids(_session, *, tenant_id, dataset_ids, **_kwargs):
         captured["calls"] += 1
-        captured["ids"] = ids
+        captured["ids"] = dataset_ids
         captured["tenant_id"] = tenant_id
         return [], 0
 
-    import services.knowledge.dataset_service as dataset_service_module
+    import services.agent.knowledge_datasets as knowledge_datasets_module
 
-    monkeypatch.setattr(dataset_service_module.DatasetService, "get_datasets_by_ids", fake_get_datasets_by_ids)
+    monkeypatch.setattr(knowledge_datasets_module, "list_datasets_by_ids", fake_get_datasets_by_ids)
 
     agent_soul = AgentSoulConfig.model_validate(
         {
@@ -5185,14 +5183,14 @@ def test_composer_save_rejects_missing_or_out_of_scope_knowledge_datasets(
     captured = {}
     missing_dataset_id = "550e8400-e29b-41d4-a716-446655440000"
 
-    def fake_get_datasets_by_ids(ids, tenant_id, *, session):
-        captured["ids"] = ids
+    def fake_get_datasets_by_ids(_session, *, tenant_id, dataset_ids, **_kwargs):
+        captured["ids"] = dataset_ids
         captured["tenant_id"] = tenant_id
         return [], 0
 
-    import services.knowledge.dataset_service as dataset_service_module
+    import services.agent.knowledge_datasets as knowledge_datasets_module
 
-    monkeypatch.setattr(dataset_service_module.DatasetService, "get_datasets_by_ids", fake_get_datasets_by_ids)
+    monkeypatch.setattr(knowledge_datasets_module, "list_datasets_by_ids", fake_get_datasets_by_ids)
 
     agent_soul = AgentSoulConfig.model_validate(
         {

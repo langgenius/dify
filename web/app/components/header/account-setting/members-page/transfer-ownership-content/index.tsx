@@ -238,7 +238,7 @@ export const TransferOwnershipContent = () => {
                   type="button"
                   onClick={sendCodeToOriginEmail}
                   disabled={isSendingCode}
-                  className="cursor-pointer border-none bg-transparent p-0 text-start system-xs-medium text-text-accent-secondary"
+                  className="border-none bg-transparent p-0 text-start system-xs-medium text-text-accent-secondary"
                 >
                   {t(($) => $['members.transferModal.resend'], { ns: 'workspaceMembers' })}
                 </button>

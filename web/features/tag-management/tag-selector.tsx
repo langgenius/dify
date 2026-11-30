@@ -356,7 +356,7 @@ export const TagSelector = ({
         aria-disabled={isSavingAgentTags || undefined}
         aria-label={accessibleTriggerLabel}
         className={cn(
-          'group/tag-area relative flex w-full min-w-0 cursor-pointer items-center gap-0.5 rounded-lg p-1 text-start transition-colors hover:bg-state-base-hover data-popup-open:bg-state-base-hover motion-reduce:transition-none',
+          'group/tag-area relative flex w-full min-w-0 items-center gap-0.5 rounded-lg p-1 text-start transition-colors hover:bg-state-base-hover data-popup-open:bg-state-base-hover motion-reduce:transition-none',
           (!canChangeBindings || isSavingAgentTags) &&
             'cursor-not-allowed opacity-50 hover:bg-transparent',
           className,

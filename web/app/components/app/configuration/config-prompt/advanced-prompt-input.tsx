@@ -163,10 +163,14 @@ const AdvancedPromptInput: FC<Props> = ({
             )}
             <div className={cn(s.optionWrap, 'items-center space-x-1')}>
               {canDelete && (
-                <RiDeleteBinLine
+                <button
+                  type="button"
+                  aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+                  className="flex p-1 text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
                   onClick={onDelete}
-                  className="size-6 cursor-pointer p-1 text-text-tertiary"
-                />
+                >
+                  <RiDeleteBinLine className="size-4" aria-hidden />
+                </button>
               )}
               <IconButton
                 aria-label={t(($) => $['operation.copy'], { ns: 'common' })}

@@ -10,7 +10,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Input } from '@langgenius/dify-ui/input'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
-import { formatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { produce } from 'immer'
 import * as React from 'react'
 import { useCallback, useMemo, useRef, useState } from 'react'
@@ -51,6 +51,7 @@ const InputField: React.FC<InputFieldProps> = ({
   onChange,
   onCancel,
 }) => {
+  const formatForDisplay = useFormatForDisplay()
   const rootRef = useRef<HTMLFormElement>(null)
   const outputVariableNameInputId = React.useId()
   const optionsErrorId = React.useId()
