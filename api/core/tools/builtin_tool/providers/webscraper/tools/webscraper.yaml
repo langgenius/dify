@@ -5,11 +5,13 @@ identity:
     en_US: Web Scraper
     zh_Hans: 网页爬虫
     pt_BR: Web Scraper
+    fr_FR: Extracteur web
 description:
   human:
     en_US: A tool for scraping webpages.
     zh_Hans: 一个用于爬取网页的工具。
     pt_BR: A tool for scraping webpages.
+    fr_FR: Un outil pour extraire le contenu de pages web.
   llm: A tool for scraping webpages. Input should be a URL.
 parameters:
   - name: url
@@ -19,10 +21,12 @@ parameters:
       en_US: URL
       zh_Hans: 网页链接
       pt_BR: URL
+      fr_FR: URL
     human_description:
       en_US: used for linking to webpages
       zh_Hans: 用于链接到网页
       pt_BR: used for linking to webpages
+      fr_FR: utilisée pour accéder aux pages web
     llm_description: url for scraping
     form: llm
   - name: user_agent
@@ -32,10 +36,12 @@ parameters:
       en_US: User Agent
       zh_Hans: User Agent
       pt_BR: User Agent
+      fr_FR: User-Agent
     human_description:
       en_US: used for identifying the browser.
       zh_Hans: 用于识别浏览器。
       pt_BR: used for identifying the browser.
+      fr_FR: utilisé pour identifier le navigateur.
     form: form
     default: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.1000.0 Safari/537.36
   - name: generate_summary
@@ -44,17 +50,21 @@ parameters:
     label:
       en_US: Whether to generate summary
       zh_Hans: 是否生成摘要
+      fr_FR: "Générer un résumé"
     human_description:
       en_US: If true, the crawler will only return the page summary content.
       zh_Hans: 如果启用，爬虫将仅返回页面摘要内容。
+      fr_FR: "Si activé, l'extracteur ne renvoie que le résumé de la page."
     form: form
     options:
       - value: "true"
         label:
           en_US: "Yes"
           zh_Hans: 是
+          fr_FR: "Oui"
       - value: "false"
         label:
           en_US: "No"
           zh_Hans: 否
+          fr_FR: "Non"
     default: "false"
