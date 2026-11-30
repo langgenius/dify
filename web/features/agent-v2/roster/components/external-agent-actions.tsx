@@ -132,7 +132,7 @@ function EditAgentInfo({
               />
               <span
                 aria-hidden
-                className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#1a2133]/60 opacity-0 transition-opacity group-hover/icon:opacity-100 group-focus-visible/icon:opacity-100 motion-reduce:transition-none"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background-overlay-alt opacity-0 transition-opacity group-hover/icon:opacity-100 group-focus-visible/icon:opacity-100 motion-reduce:transition-none"
               >
                 <span className="i-ri-edit-line size-5 text-text-primary-on-surface" />
               </span>
