@@ -1,6 +1,5 @@
 import type { DatasetCardItem } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import {
   Popover,
   PopoverContent,
@@ -42,20 +41,17 @@ const DatasetCardFooter = ({ dataset }: DatasetCardFooterProps) => {
     return t(($) => $.docAllEnabled, { ns: 'dataset', count: availableDocCount })
   }, [t, dataset.document_count, dataset.total_available_documents])
 
+  const updatedText = `${t(($) => $.updated, { ns: 'dataset' })} ${formatTimeFromNow(dataset.updated_at * 1000)}`
+
   return (
-    <div
-      className={cn(
-        'flex items-center gap-x-3 px-4 pt-2 pb-3 text-text-tertiary',
-        !dataset.embedding_available && 'opacity-30',
-      )}
-    >
+    <div className="mt-auto flex min-w-0 items-center gap-x-3 ps-3 pe-4 pb-2 whitespace-nowrap text-text-tertiary">
       <Popover>
         <PopoverTrigger
           render={
             <Button
               variant="ghost"
               size="small"
-              className="relative min-w-6 px-1 text-text-tertiary"
+              className="relative min-w-6 shrink-0 px-1 text-text-tertiary"
             />
           }
         >
@@ -79,7 +75,7 @@ const DatasetCardFooter = ({ dataset }: DatasetCardFooterProps) => {
               <Button
                 variant="ghost"
                 size="small"
-                className="relative min-w-6 px-1 text-text-tertiary"
+                className="relative min-w-6 shrink-0 px-1 text-text-tertiary"
               />
             }
           >
@@ -94,8 +90,10 @@ const DatasetCardFooter = ({ dataset }: DatasetCardFooterProps) => {
           </PopoverContent>
         </Popover>
       )}
-      <span className="system-xs-regular text-divider-deep">/</span>
-      <span className="system-xs-regular">{`${t(($) => $.updated, { ns: 'dataset' })} ${formatTimeFromNow(dataset.updated_at * 1000)}`}</span>
+      <span className="shrink-0 system-xs-regular text-divider-deep">/</span>
+      <span className="min-w-0 truncate system-xs-regular" title={updatedText}>
+        {updatedText}
+      </span>
     </div>
   )
 }

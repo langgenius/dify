@@ -5,7 +5,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import CornerLabel from '@/app/components/base/corner-label'
-import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skeleton'
+import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
 import Link from '@/next/link'
 import { newKnowledgeCreatePathWithStartMode } from '../routes'
@@ -35,19 +35,24 @@ export function NewKnowledgeLoadingState() {
       {LOADING_CARD_IDS.map((id) => (
         <div
           key={id}
-          className="h-41.5 rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg p-4 shadow-xs"
+          className="flex h-41.5 flex-col rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3"
         >
-          <SkeletonContainer className="h-full">
-            <div className="flex gap-3">
-              <SkeletonRectangle className="size-10 animate-pulse rounded-lg motion-reduce:animate-none" />
-              <div className="flex-1 space-y-2">
-                <SkeletonRectangle className="h-4 w-2/3 animate-pulse motion-reduce:animate-none" />
-                <SkeletonRectangle className="h-3 w-1/3 animate-pulse motion-reduce:animate-none" />
-              </div>
-            </div>
-            <SkeletonRectangle className="mt-4 h-3 w-full animate-pulse motion-reduce:animate-none" />
-            <SkeletonRectangle className="mt-2 h-3 w-4/5 animate-pulse motion-reduce:animate-none" />
-          </SkeletonContainer>
+          <div className="flex items-center gap-3 px-4 pt-4 pb-2">
+            <SkeletonRectangle className="my-0 size-10 shrink-0 rounded-[10px] opacity-20" />
+            <SkeletonRectangle className="my-0 h-3 w-36 max-w-full rounded-md opacity-20" />
+          </div>
+          <div className="flex min-h-10 flex-col gap-2 px-4 py-2">
+            <SkeletonRectangle className="my-0 h-2 w-full rounded-md opacity-12" />
+            <SkeletonRectangle className="my-0 h-2 w-3/4 rounded-md opacity-10" />
+          </div>
+          <div className="flex h-6.5 items-start px-4">
+            <SkeletonRectangle className="my-0 h-5 w-16 rounded-md opacity-12" />
+          </div>
+          <div className="mt-auto flex items-center gap-2 px-4 pt-2 pb-3">
+            <SkeletonRectangle className="my-0 h-3 w-8 rounded-md opacity-12" />
+            <SkeletonRectangle className="my-0 h-3 w-8 rounded-md opacity-12" />
+            <SkeletonRectangle className="my-0 ms-auto h-3 w-28 rounded-md opacity-10" />
+          </div>
         </div>
       ))}
     </div>

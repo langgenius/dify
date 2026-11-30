@@ -103,7 +103,7 @@ const Datasets = ({
       role="region"
       aria-label={t(($) => $.knowledge, { ns: 'dataset' })}
       aria-busy={isFetching}
-      className="relative grow px-8 pt-2 focus-visible:outline-2 focus-visible:outline-state-accent-solid"
+      className="relative grow px-8 pt-2 pb-8 focus-visible:outline-2 focus-visible:outline-state-accent-solid"
     >
       {showDatasetSkeleton ? (
         <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>

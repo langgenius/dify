@@ -120,12 +120,7 @@ const DatasetCardHeader = ({ dataset, nameId }: DatasetCardHeaderProps) => {
   }, [dataset.icon_info])
 
   return (
-    <div
-      className={cn(
-        'flex items-center gap-x-3 ps-4 pe-14 pt-4 pb-2',
-        !dataset.embedding_available && 'opacity-30',
-      )}
-    >
+    <div className="flex items-center gap-x-3 px-4 pt-4 pb-2">
       <div className="relative shrink-0">
         <AppIcon size="large" icon={iconInfo} />
         {(isShowChunkingModeIcon || isExternalProvider) && (

@@ -1,4 +1,4 @@
-import { SkeletonContainer, SkeletonRectangle, SkeletonRow } from '@/app/components/base/skeleton'
+import { SkeletonRectangle } from '@/app/components/base/skeleton'
 
 type DatasetCardSkeletonProps = {
   count?: number
@@ -9,25 +9,27 @@ const DatasetCardSkeleton = ({ count = 6 }: DatasetCardSkeletonProps) => (
     {Array.from({ length: count }, (_, index) => (
       <li
         key={index}
-        className="h-41.5 rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg p-4 shadow-xs shadow-shadow-shadow-3"
+        className="flex h-41.5 flex-col rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3"
       >
-        <SkeletonContainer className="h-full">
-          <SkeletonRow>
-            <SkeletonRectangle className="size-10 animate-pulse rounded-lg" />
-            <div className="flex flex-1 flex-col gap-1">
-              <SkeletonRectangle className="h-4 w-2/3 animate-pulse" />
-              <SkeletonRectangle className="h-3 w-1/3 animate-pulse" />
-            </div>
-          </SkeletonRow>
-          <div className="mt-4 flex flex-col gap-2">
-            <SkeletonRectangle className="h-3 w-full animate-pulse" />
-            <SkeletonRectangle className="h-3 w-4/5 animate-pulse" />
+        <div className="flex items-center gap-3 px-4 pt-4 pb-2">
+          <SkeletonRectangle className="my-0 size-10 shrink-0 rounded-[10px] opacity-20" />
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <SkeletonRectangle className="my-0 h-3 w-36 max-w-full rounded-md opacity-20" />
+            <SkeletonRectangle className="my-0 h-2 w-24 max-w-full rounded-md opacity-12" />
           </div>
-          <div className="mt-auto flex items-center justify-between">
-            <SkeletonRectangle className="h-3 w-24 animate-pulse" />
-            <SkeletonRectangle className="h-3 w-16 animate-pulse" />
-          </div>
-        </SkeletonContainer>
+        </div>
+        <div className="flex min-h-10 flex-col gap-2 px-4 py-2">
+          <SkeletonRectangle className="my-0 h-2 w-full rounded-md opacity-12" />
+          <SkeletonRectangle className="my-0 h-2 w-3/4 rounded-md opacity-10" />
+        </div>
+        <div className="flex h-6.5 items-start gap-1 px-4">
+          <SkeletonRectangle className="my-0 h-5 w-16 rounded-md opacity-12" />
+        </div>
+        <div className="mt-auto flex h-8 items-center gap-3 px-4 pb-2">
+          <SkeletonRectangle className="my-0 h-3 w-8 rounded-md opacity-12" />
+          <SkeletonRectangle className="my-0 h-3 w-8 rounded-md opacity-12" />
+          <SkeletonRectangle className="my-0 h-3 w-28 rounded-md opacity-10" />
+        </div>
       </li>
     ))}
   </>

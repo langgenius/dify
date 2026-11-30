@@ -44,10 +44,10 @@ export function KnowledgeSpaceCard({
     <li
       ref={itemRef}
       className={cn(
-        "group relative isolate h-41.5 overflow-hidden rounded-xl bg-components-card-bg text-start transition-[background-color,box-shadow] after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt focus-within:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] hover:bg-components-card-bg-alt hover:shadow-md hover:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] has-[>a:focus-visible]:after:inset-ring-2 has-[>a:focus-visible]:after:inset-ring-state-accent-solid motion-reduce:transition-none [@media(hover:none)]:bg-components-card-bg-alt [@media(hover:none)]:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)]",
+        "group relative isolate col-span-1 h-41.5 min-w-0 overflow-hidden rounded-xl bg-components-card-bg text-start transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt focus-within:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 hover:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 has-data-popup-open:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] has-[>a:focus-visible]:after:inset-ring-2 has-[>a:focus-visible]:after:inset-ring-state-accent-solid motion-reduce:transition-none [@media(hover:none)]:bg-components-card-bg-alt [@media(hover:none)]:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)]",
         highlighted
           ? 'border-2 border-state-accent-solid shadow-[0_0_12px_4px_rgba(21,94,239,0.18)]'
-          : 'border-[0.5px] border-components-card-border shadow-xs',
+          : 'border-[0.5px] border-components-card-border shadow-xs shadow-shadow-shadow-3',
       )}
     >
       <Link
@@ -56,7 +56,7 @@ export function KnowledgeSpaceCard({
         aria-describedby={`${descriptionId} ${linkedAppsDescriptionId}`}
         className="flex h-full touch-manipulation flex-col rounded-xl outline-hidden"
       >
-        <div className="flex w-full items-center gap-3 px-4 pt-4 pb-1.5">
+        <div className="flex w-full items-center gap-3 px-4 pt-4 pb-2">
           <div title={iconName} className="shrink-0">
             <KnowledgeSpaceIcon
               background={summary?.icon_background}
@@ -70,13 +70,12 @@ export function KnowledgeSpaceCard({
             </h2>
           </div>
         </div>
-        <p
-          id={descriptionId}
-          className="line-clamp-2 min-h-8 w-full px-4 py-0.5 body-xs-regular wrap-break-word text-text-tertiary"
-        >
-          {summary?.description || t(($) => $.noDescription)}
-        </p>
-        <div className="mt-auto flex w-full min-w-0 items-center gap-2 px-4 pt-1 pb-2.5 system-xs-regular text-text-tertiary">
+        <div className="w-full px-4 py-1 system-xs-regular text-text-tertiary">
+          <p id={descriptionId} className="line-clamp-2 min-h-8 wrap-break-word">
+            {summary?.description || t(($) => $.noDescription)}
+          </p>
+        </div>
+        <div className="mt-auto flex w-full min-w-0 items-center gap-2 px-4 pt-2 pb-3 system-xs-regular text-text-tertiary">
           <span className="flex shrink-0 items-center gap-1 text-text-disabled">
             <span aria-hidden className="i-ri-file-text-line size-3.5" />
             <span>{summary?.document_count ?? 0}</span>
@@ -95,7 +94,7 @@ export function KnowledgeSpaceCard({
           </span>
         </div>
       </Link>
-      <div className="absolute inset-s-3 inset-e-3 top-25 flex h-6.5 min-w-0 items-start">
+      <div className="absolute inset-s-3 inset-e-3 top-26 flex h-6.5 min-w-0 items-start">
         <KnowledgeSpaceCardTags
           knowledgeSpace={knowledgeSpace}
           onOpenTagManagement={onOpenTagManagement}

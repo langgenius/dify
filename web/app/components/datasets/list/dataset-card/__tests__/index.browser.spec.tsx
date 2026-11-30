@@ -66,6 +66,44 @@ it('makes the whole card the entry while footer details and tags stay separate c
     .toBeVisible()
 })
 
+it('keeps a long footer on one row below the tags in a narrow fixed-height card', async () => {
+  // Real layout proves the fixed card height cannot push a wrapped footer into the tag row.
+  const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({
+    accountProfile: { id: 'user-1' },
+    systemFeatures: { rbac_enabled: true },
+  })
+  queryClient.setQueryData(
+    consoleQuery.tags.get.queryOptions({ input: { query: { type: 'knowledge' } } }).queryKey,
+    [],
+  )
+  const screen = await render(
+    <Providers>
+      <ul className="grid w-60">
+        <DatasetCard
+          onDelete={vi.fn()}
+          dataset={createDatasetFixture({
+            permission_keys: [DatasetACLPermission.Edit],
+            document_count: 56789,
+            total_available_documents: 12345,
+            app_count: 9999,
+          })}
+        />
+      </ul>
+    </Providers>,
+    { wrapper: createTestNavigation({ url: '/datasets' }).NavigationProvider },
+  )
+
+  const tags = screen.getByRole('combobox', { name: /^common.tag/ }).element()
+  const documents = screen.getByRole('button', { name: /common.datasetMenus.documents$/ }).element()
+  const updated = screen.getByText(/^dataset.updated /).element()
+  const card = documents.closest('li')!.getBoundingClientRect()
+  expect(documents.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    tags.getBoundingClientRect().bottom,
+  )
+  expect(updated.getBoundingClientRect().height).toBeLessThanOrEqual(16)
+  expect(updated.getBoundingClientRect().right).toBeLessThanOrEqual(card.right)
+})
+
 it('returns focus after renaming is cancelled and resets the draft on reopening', async () => {
   vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
   const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({
@@ -87,7 +125,7 @@ it('returns focus after renaming is cancelled and resets the draft on reopening'
     </Providers>,
     { wrapper: createTestNavigation({ url: '/datasets' }).NavigationProvider },
   )
-  const trigger = screen.getByRole('button', { name: 'common.operation.more' })
+  const trigger = screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ })
   const open = async () => {
     await screen.getByRole('link', { name: 'Test Dataset' }).hover()
     await trigger.click()

@@ -48,6 +48,7 @@ const DatasetCard = ({
   const itemRef = useRef<HTMLLIElement>(null)
   const { t } = useTranslation(['app'])
   const nameId = useId()
+  const statusId = useId()
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile.id,
@@ -78,6 +79,8 @@ const DatasetCard = ({
     toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
   }
 
+  const describedBy = dataset.embedding_available ? undefined : statusId
+
   const href = isExternalProvider
     ? datasetACLCapabilities.canRetrievalRecall
       ? `/datasets/${dataset.id}/hitTesting`
@@ -101,20 +104,21 @@ const DatasetCard = ({
     <li
       ref={itemRef}
       className={cn(
-        "group relative isolate col-span-1 flex min-h-41.5 min-w-0 flex-col overflow-hidden rounded-xl border-[0.5px] border-solid border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-[background-color,box-shadow] duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt focus-within:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] has-[>[data-dataset-card-entry]:focus-visible]:after:inset-ring-2 has-[>[data-dataset-card-entry]:focus-visible]:after:inset-ring-state-accent-solid motion-reduce:transition-none",
+        "group relative isolate col-span-1 flex h-41.5 min-w-0 flex-col overflow-hidden rounded-xl border-[0.5px] border-solid border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt focus-within:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] has-[>[data-dataset-card-entry]:focus-visible]:after:inset-ring-2 has-[>[data-dataset-card-entry]:focus-visible]:after:inset-ring-state-accent-solid motion-reduce:transition-none",
         isPreviewOnly
           ? 'opacity-60'
-          : 'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 hover:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] has-data-popup-open:bg-components-card-bg-alt',
+          : 'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 hover:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 has-data-popup-open:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] [@media(hover:none)]:bg-components-card-bg-alt [@media(hover:none)]:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)]',
       )}
       data-disable-nprogress={true}
       data-step-by-step-tour-target={stepByStepTourCardTarget}
     >
-      <CornerLabels dataset={dataset} />
+      <CornerLabels dataset={dataset} id={statusId} />
       {isPreviewOnly ? (
         <button
           type="button"
           data-dataset-card-entry=""
           aria-labelledby={nameId}
+          aria-describedby={describedBy}
           className={cn(entryClassName, 'w-full cursor-not-allowed')}
           onClick={showPreviewOnlyAccessWarning}
         >
@@ -125,20 +129,23 @@ const DatasetCard = ({
           href={href}
           data-dataset-card-entry=""
           aria-labelledby={nameId}
+          aria-describedby={describedBy}
           className={entryClassName}
         >
           {content}
         </Link>
       )}
-      <TagSelector
-        type="knowledge"
-        targetId={dataset.id}
-        value={dataset.tags}
-        className={cn('relative mx-3 w-auto', !dataset.embedding_available && 'opacity-30')}
-        onOpenTagManagement={onOpenTagManagement}
-        onTagsChange={onSuccess}
-        canBindOrUnbindTags={canBindOrUnbindTags}
-      />
+      <div className="absolute inset-s-3 inset-e-3 top-26 flex h-6.5 min-w-0 items-start">
+        <TagSelector
+          type="knowledge"
+          targetId={dataset.id}
+          contextLabel={dataset.name}
+          value={dataset.tags}
+          onOpenTagManagement={onOpenTagManagement}
+          onTagsChange={onSuccess}
+          canBindOrUnbindTags={canBindOrUnbindTags}
+        />
+      </div>
       <DatasetCardFooter dataset={dataset} />
       {!isPreviewOnly && (
         <OperationsMenu

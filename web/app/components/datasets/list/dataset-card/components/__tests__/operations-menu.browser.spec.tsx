@@ -32,7 +32,7 @@ function createCardQueryWrapper() {
   }
 }
 
-it('keeps operations visible on keyboard focus without covering the unavailable label', async () => {
+it('keeps operations in the top corner over the unavailable label on keyboard focus', async () => {
   // Real CSS and native Tab navigation catch visibility-hidden triggers that happy-dom misses.
   const Provider = createCardQueryWrapper()
   const dataset = createDatasetFixture({
@@ -56,7 +56,7 @@ it('keeps operations visible on keyboard focus without covering the unavailable 
   await userEvent.keyboard('{Tab}')
   await expect.element(screen.getByRole('link', { name: 'Test Dataset' })).toHaveFocus()
   await userEvent.keyboard('{Tab}')
-  await expect.element(screen.getByRole('combobox', { name: 'common.tag.addTag' })).toHaveFocus()
+  await expect.element(screen.getByRole('combobox', { name: /^common\.tag\.addTag/ })).toHaveFocus()
   await userEvent.keyboard('{Tab}')
   await expect
     .element(screen.getByRole('button', { name: '0 common.datasetMenus.documents' }))
@@ -64,7 +64,7 @@ it('keeps operations visible on keyboard focus without covering the unavailable 
   await userEvent.keyboard('{Tab}')
   await expect.element(screen.getByRole('button', { name: '0 dataset.appCount' })).toHaveFocus()
   await userEvent.keyboard('{Tab}')
-  const trigger = screen.getByRole('button', { name: 'common.operation.more' })
+  const trigger = screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ })
   await expect.element(trigger).toHaveFocus()
   await expect.element(trigger).toBeVisible()
   await userEvent.keyboard('{Enter}')
@@ -72,9 +72,9 @@ it('keeps operations visible on keyboard focus without covering the unavailable 
     .element(screen.getByRole('menuitem', { name: 'common.operation.edit' }))
     .toBeVisible()
   const unavailableLabel = screen.getByText('dataset.cornerLabel.unavailable')
-  await expect.element(unavailableLabel).toBeVisible()
-  expect(unavailableLabel.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
-    trigger.element().getBoundingClientRect().top,
+  // The actions mask covers the label instead of pushing the trigger below it.
+  expect(trigger.element().getBoundingClientRect().top).toBeLessThan(
+    unavailableLabel.element().getBoundingClientRect().bottom,
   )
 })
 
@@ -109,7 +109,7 @@ it.each([true, false])(
     )
 
     const before = screen.getByRole('button', { name: 'Before dataset' })
-    const trigger = screen.getByRole('button', { name: 'common.operation.more' })
+    const trigger = screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ })
     const isTriggerVisible = () => trigger.element().checkVisibility({ opacityProperty: true })
     await userEvent.hover(before)
     before.element().focus()
@@ -124,9 +124,8 @@ it.each([true, false])(
     await expect.element(trigger).toBeVisible()
     if (!embeddingAvailable) {
       const unavailableLabel = screen.getByText('dataset.cornerLabel.unavailable')
-      await expect.element(unavailableLabel).toBeVisible()
-      expect(unavailableLabel.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
-        trigger.element().getBoundingClientRect().top,
+      expect(trigger.element().getBoundingClientRect().top).toBeLessThan(
+        unavailableLabel.element().getBoundingClientRect().bottom,
       )
     }
     await userEvent.keyboard('{Enter}')
