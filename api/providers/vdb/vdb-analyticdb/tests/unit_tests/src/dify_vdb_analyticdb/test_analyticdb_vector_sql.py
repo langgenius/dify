@@ -1,6 +1,8 @@
 import json
 import sqlite3
+from collections.abc import Iterator
 from contextlib import closing
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import dify_vdb_analyticdb.analyticdb_vector_sql as sql_module
@@ -10,6 +12,8 @@ from dify_vdb_analyticdb.analyticdb_vector_sql import (
     AnalyticdbVectorBySql,
     AnalyticdbVectorBySqlConfig,
 )
+from psycopg2.extensions import TRANSACTION_STATUS_IDLE
+from psycopg2.pool import SimpleConnectionPool
 
 from core.rag.models.document import Document
 
@@ -33,14 +37,17 @@ def _config_values() -> dict[str, str | int]:
 
 
 @pytest.fixture
-def sql_vector_and_cursor(monkeypatch: pytest.MonkeyPatch) -> _SqlVectorAndCursor:
-    """Build a SQL vector whose real cursor lifecycle uses an isolated connection pool."""
-    pool = MagicMock()
-    cursor = pool.getconn.return_value.cursor.return_value
-    monkeypatch.setattr(AnalyticdbVectorBySql, "_initialize", lambda self: None)
-    monkeypatch.setattr(AnalyticdbVectorBySql, "_create_connection_pool", lambda self: pool)
-    vector = AnalyticdbVectorBySql("collection", AnalyticdbVectorBySqlConfig.model_validate(_config_values()))
-    return vector, cursor
+def sql_vector_and_cursor() -> Iterator[_SqlVectorAndCursor]:
+    """Lend an idle connection from a real pool; individual query tests control its cursor."""
+    connection = MagicMock()
+    connection.closed = False
+    connection.info.transaction_status = TRANSACTION_STATUS_IDLE
+    pool = SimpleConnectionPool(1, 1, connection_factory=lambda _dsn: connection)
+    try:
+        config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
+        yield AnalyticdbVectorBySql("collection", config, initialized_pool=pool), connection.cursor.return_value
+    finally:
+        pool.closeall()
 
 
 @pytest.mark.parametrize(
@@ -303,11 +310,22 @@ def test_search_by_full_text_returns_documents(sql_vector_and_cursor: _SqlVector
     assert "AND metadata_->>'document_id' IN ('doc-1') ORDER BY score DESC, id DESC LIMIT 1" in normalized_sql
 
 
-def test_delete_drops_table(sql_vector_and_cursor: _SqlVectorAndCursor) -> None:
-    vector, cursor = sql_vector_and_cursor
-    vector.delete()
-
-    cursor.execute.assert_called_once()
+def test_delete_drops_table(tmp_path: Path) -> None:
+    """A provider borrowing a prepared pool drops the collection in that pool's database."""
+    database = tmp_path / "vectors.db"
+    values = _config_values()
+    values["namespace"] = "main"
+    config = AnalyticdbVectorBySqlConfig.model_validate(values)
+    with closing(sqlite3.connect(database)) as observer:
+        observer.execute("CREATE TABLE collection (id TEXT PRIMARY KEY)")
+        pool = SimpleConnectionPool(0, 1, connection_factory=lambda _dsn: sqlite3.connect(database))
+        try:
+            vector = AnalyticdbVectorBySql("collection", config, initialized_pool=pool)
+            vector.delete()
+            with pytest.raises(sqlite3.OperationalError, match="no such table"):
+                observer.execute("SELECT id FROM collection")
+        finally:
+            pool.closeall()
 
 
 def test_init_normalizes_collection_name_and_creates_pool_when_missing(monkeypatch: pytest.MonkeyPatch) -> None:
