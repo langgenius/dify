@@ -1,5 +1,7 @@
 """Coverage for the bundled email catalogs and Flask templates."""
 
+import re
+from collections import Counter
 from pathlib import Path
 from string import Formatter
 
@@ -7,6 +9,7 @@ import pytest
 from flask import Flask
 from jinja2 import StrictUndefined
 
+from constants.languages import languages
 from extensions.ext_mail import mail
 from libs.email_i18n import (
     EmailI18nConfig,
@@ -54,6 +57,8 @@ _RECIPIENT = "recipient@example.com"
 _CODE = "123456"
 _URL = "https://console.example.com/action?a=1&b=2"
 _URL_HTML = "https://console.example.com/action?a=1&amp;b=2"
+_DOCUMENT_COUNT = 2467
+_DEFERRED_PLACEHOLDER = re.compile(r"\{\{([a-zA-Z_]\w*)\}\}")
 
 # Variables match what the mail tasks and the direct Human Input sender supply.
 _EMAIL_CONTEXTS: dict[EmailType, tuple[dict[str, object], tuple[str, ...]]] = {
@@ -84,8 +89,8 @@ _EMAIL_CONTEXTS: dict[EmailType, tuple[dict[str, object], tuple[str, ...]]] = {
         ("Example &lt;Queue&gt;", "12", "10", "2026-11-30 12:00"),
     ),
     EmailType.DOCUMENT_CLEAN_NOTIFY: (
-        {"userName": _RECIPIENT, "knowledge_details": [("Knowledge <Base>", 2)], "url": _URL},
-        ("Knowledge &lt;Base&gt;", _URL_HTML, _RECIPIENT),
+        {"userName": _RECIPIENT, "knowledge_details": [("Knowledge <Base>", _DOCUMENT_COUNT)], "url": _URL},
+        ("Knowledge &lt;Base&gt;", str(_DOCUMENT_COUNT), _URL_HTML, _RECIPIENT),
     ),
     EmailType.WORKFLOW_COMMENT_MENTION: (
         {
@@ -118,29 +123,45 @@ def email_config() -> EmailI18nConfig:
     return create_default_email_config()
 
 
+@pytest.fixture(scope="module")
+def email_app() -> Flask:
+    return _flask_app()
+
+
 def test_localized_email_catalogs_keep_keys_and_placeholders(email_config: EmailI18nConfig) -> None:
     formatter = Formatter()
     assert set(email_config) == set(EmailType) == set(_EMAIL_CONTEXTS)
     for email_type, template in email_config.items():
         english = template.messages["en-US"]
-        assert {"zh-Hans", "ja-JP"} <= template.messages.keys()
+        assert template.messages.keys() == set(languages), template.template_path
         for locale, messages in template.messages.items():
             assert messages.keys() == english.keys(), (template.template_path, locale)
             for key, message in messages.items():
-                expected = {field for _, field, _, _ in formatter.parse(english[key]) if field is not None}
-                actual = {field for _, field, _, _ in formatter.parse(message) if field is not None}
+                source = english[key]
+                context = (template.template_path, locale, key)
+                expected = Counter(field for _, field, _, _ in formatter.parse(source) if field is not None)
+                actual = Counter(field for _, field, _, _ in formatter.parse(message) if field is not None)
                 if (email_type, locale, key) == (EmailType.EMAIL_REGISTER, "zh-Hans", "branded_description"):
                     # The existing Chinese white-label copy names the product here.
-                    expected.add("application_title")
-                assert message.strip(), (template.template_path, locale, key)
-                assert actual == expected, (template.template_path, locale, key)
+                    expected["application_title"] = 1
+                assert message.strip(), context
+                assert actual == expected, context
+                assert sorted(_DEFERRED_PLACEHOLDER.findall(message)) == sorted(
+                    _DEFERRED_PLACEHOLDER.findall(source)
+                ), context
+                assert message.count("[link]") == source.count("[link]"), context
+                assert message.count("[/link]") == source.count("[/link]"), context
+                if "[link]" in source:
+                    label, closing, _ = message.partition("[link]")[2].partition("[/link]")
+                    assert closing, context
+                    assert label.strip(), context
 
 
 @pytest.mark.parametrize("email_type", list(EmailType))
-@pytest.mark.parametrize("locale", ["en-US", "zh-Hans", "ja-JP"])
+@pytest.mark.parametrize("locale", languages)
 @pytest.mark.parametrize("branding_enabled", [False, True])
 def test_all_builtin_emails_render(
-    email_config: EmailI18nConfig, email_type: EmailType, locale: str, branding_enabled: bool
+    email_app: Flask, email_config: EmailI18nConfig, email_type: EmailType, locale: str, branding_enabled: bool
 ) -> None:
     service = EmailI18nService(
         config=email_config,
@@ -149,12 +170,18 @@ def test_all_builtin_emails_render(
         sender=MockEmailSender(),
     )
     variables, expected_html_fragments = _EMAIL_CONTEXTS[email_type]
-    with _flask_app().app_context():
+    with email_app.app_context():
         content = service.render_email(email_type, locale, variables)
+    direction = "rtl" if locale in {"ar-TN", "fa-IR"} else "ltr"
     assert content.subject
-    assert f'<html lang="{locale}">' in content.html_content
+    assert f'<html lang="{locale}" dir="{direction}">' in content.html_content
+    assert f'<body dir="{direction}">' in content.html_content
     for fragment in expected_html_fragments:
         assert fragment in content.html_content
+    if _URL_HTML in expected_html_fragments:
+        assert f'href="{_URL_HTML}"' in content.html_content
+    if _CODE in expected_html_fragments:
+        assert f'dir="ltr">{_CODE}' in content.html_content
 
 
 @pytest.mark.parametrize(
@@ -203,10 +230,11 @@ def test_default_service_is_reused() -> None:
             "ja-JP",
             "{brand} のログイン認証コード",
             "ログイン認証コード",
-            "{brand} のワークスペースへの招待",
+            "{brand} のワークスペースへのご招待",
             "ログインする",
         ),
-        ("zh-Hant", "en-US", "{brand} Login Code", "Your login code", "Join {brand} Workspace Now", "Login Here"),
+        ("zh-Hant", "zh-Hant", "{brand} 登入驗證碼", "登入驗證碼", "加入 {brand} 工作區", "前往登入"),
+        ("en-GB", "en-US", "{brand} Login Code", "Your login code", "Join {brand} Workspace Now", "Login Here"),
     ],
 )
 def test_pilot_tasks_render_localized_subject_and_html(
@@ -248,16 +276,29 @@ def test_pilot_tasks_render_localized_subject_and_html(
     assert "A &amp; B &lt;C&gt;" in invite["html_content"]
     for sent in (login, invite):
         assert sent["to"] == "recipient@example.com"
-        assert f'<html lang="{resolved_locale}">' in sent["html_content"]
+        assert f'<html lang="{resolved_locale}" dir="ltr">' in sent["html_content"]
         assert ("https://assets.dify.ai/images/logo.png" in sent["html_content"]) is not branding_enabled
         if branding_enabled:
             assert "Acme &amp; Co" in sent["html_content"]
 
 
-def test_localized_template_falls_back_as_a_bundle_and_uses_catalog_locales() -> None:
-    template = create_default_email_config()[EmailType.INVITE_MEMBER]
+def test_localized_template_falls_back_as_a_bundle_and_uses_catalog_locales(email_app: Flask) -> None:
+    config = create_default_email_config()
+    template = config[EmailType.INVITE_MEMBER]
     assert template.resolve("zh-CN")[0] == "zh-Hans"
     assert template.resolve("ja_JP")[0] == "ja-JP"
 
-    template.messages["ja-JP"].pop("button")
-    assert template.resolve("ja-JP") == ("en-US", template.messages["en-US"])
+    template.messages["ar-TN"].pop("button")
+    service = EmailI18nService(
+        config=config,
+        renderer=FlaskEmailRenderer(),
+        branding_service=MockBrandingService(),
+        sender=MockEmailSender(),
+    )
+    variables, _ = _EMAIL_CONTEXTS[EmailType.INVITE_MEMBER]
+    with email_app.app_context():
+        content = service.render_email(EmailType.INVITE_MEMBER, "ar-TN", variables)
+
+    assert content.subject == "Join Dify Workspace Now"
+    assert '<html lang="en-US" dir="ltr">' in content.html_content
+    assert "Login Here" in content.html_content

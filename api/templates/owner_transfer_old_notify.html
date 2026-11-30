@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ locale }}">
+<html lang="{{ locale }}" dir="{{ direction }}">
 <head>
   <meta charset="UTF-8">
   <style>
@@ -102,7 +102,7 @@
     }
   </style>
 </head>
-<body>
+<body dir="{{ direction }}">
   <div class="container">
     <div class="header">
       {% if not branding_enabled %}

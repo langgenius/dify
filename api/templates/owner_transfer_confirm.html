@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ locale }}">
+<html lang="{{ locale }}" dir="{{ direction }}">
 <head>
   <meta charset="UTF-8">
   <style>
@@ -100,7 +100,7 @@
 
     .warningList {
       margin: 0;
-      padding-left: 21px;
+      padding-{{ "right" if direction == "rtl" else "left" }}: 21px;
       color: #354052;
       font-family: Inter;
       font-size: 14px;
@@ -124,7 +124,7 @@
     }
   </style>
 </head>
-<body>
+<body dir="{{ direction }}">
   <div class="container">
     <div class="header">
       {% if not branding_enabled %}
@@ -138,7 +138,7 @@
       <p class="content3">{{ copy.expiration }}</p>
     </div>
     <div class="code-content">
-      <span class="code">{{ code }}</span>
+      <span class="code" dir="ltr">{{ code }}</span>
     </div>
     <div class="warning">{{ copy.warning }}</div>
     <ul class="warningList">

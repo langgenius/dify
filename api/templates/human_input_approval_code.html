@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="{{ locale }}">
+<html lang="{{ locale }}" dir="{{ direction }}">
   <head>
     <meta charset="UTF-8" />
   </head>
-  <body>
+  <body dir="{{ direction }}">
     <p>{{ copy.instructions }}</p>
-    <p><strong>{{ code }}</strong></p>
+    <p><strong dir="ltr">{{ code }}</strong></p>
     <p>{{ copy.expiration }}</p>
   </body>
 </html>

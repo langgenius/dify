@@ -20,6 +20,7 @@ from services.entities.feature_entities import BrandingModel
 from services.system_feature_service import SystemFeatureService
 
 _DEFAULT_LOCALE = "en-US"
+_RTL_LANGUAGES = frozenset({"ar", "fa"})
 
 
 class EmailType(StrEnum):
@@ -239,7 +240,8 @@ class EmailI18nService:
         """Render a configured email without sending it.
 
         The caller supplies the template variables. Subject and body use the
-        same resolved locale. Missing template variables raise before delivery.
+        same resolved locale, which also determines text direction. Missing
+        template variables raise before delivery.
         """
         template = self._config.get(email_type)
         if template is None:
@@ -253,8 +255,9 @@ class EmailI18nService:
             "application_title": branding.application_title if branding.enabled else "Dify",
         }
         locale, messages = template.resolve(language_code)
+        direction = "rtl" if locale.partition("-")[0] in _RTL_LANGUAGES else "ltr"
         copy = {key: message.format_map(context) for key, message in messages.items()}
-        context.update(locale=locale, copy=copy)
+        context.update(locale=locale, direction=direction, copy=copy)
         return EmailContent(
             subject=copy["subject"],
             html_content=self._renderer.render_template(template.template_path, **context),

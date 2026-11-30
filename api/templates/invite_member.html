@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ locale }}">
+<html lang="{{ locale }}" dir="{{ direction }}">
 <head>
   <style>
     body {
@@ -73,7 +73,7 @@
     }
   </style>
 </head>
-<body>
+<body dir="{{ direction }}">
   <div class="container">
     <div class="header">
       {% if not branding_enabled %}
@@ -103,7 +103,7 @@
                   ">{{ copy.button }}</a>
         <p style="font-size: 12px; color: #666666; margin-top: 20px; margin-bottom: 0;">
           {{ copy.fallback }}<br>
-          <a href="{{ url }}" style="color: #2563eb; text-decoration: underline; word-break: break-all;">
+          <a href="{{ url }}" dir="ltr" style="color: #2563eb; text-decoration: underline; word-break: break-all;">
             {{ url }}
           </a>
         </p>

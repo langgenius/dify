@@ -103,14 +103,14 @@
     "expiration": "此验证码仅在5分钟内有效：",
     "warning": "请注意：",
     "immediate": "所有权转移一旦确认将立即生效且无法撤销。",
-    "permissions": "您将成为管理员成员，新的所有者将拥有工作空间的完全控制权。",
+    "permissions": "转让完成后，您将失去此工作空间的所有者权限，接收转让的成员将成为新的所有者。",
     "unexpected_request": "如果您没有发起此请求，请忽略此邮件或立即联系客服。"
   },
   "owner_transfer_old_notify": {
     "subject": "工作区所有权已转移",
     "logo_alt": "Dify 标志",
     "ownership": "您已成功将工作空间“{WorkspaceName}”的所有权转移给{NewOwnerEmail}。",
-    "permissions": "您不再拥有此工作空间的拥有者权限。您的访问级别已更改为管理员。",
+    "permissions": "您不再拥有此工作空间的所有者权限。",
     "support": "如果您没有发起此转移或对此变更有任何疑问，请立即联系support@dify.ai。",
     "branded_support": "如果您没有发起此转移或对此变更有任何疑问，请立即联系支持团队。"
   },

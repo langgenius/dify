@@ -103,14 +103,14 @@
     "expiration": "This code will only be valid for the next 5 minutes:",
     "warning": "Please note:",
     "immediate": "The ownership transfer will take effect immediately once confirmed and cannot be undone.",
-    "permissions": "You’ll become an admin member, and the new owner will have full control of the workspace.",
+    "permissions": "After the transfer, you will lose owner privileges for this workspace. The recipient will become the new owner.",
     "unexpected_request": "If you didn’t make this request, please ignore this email or contact support immediately."
   },
   "owner_transfer_old_notify": {
     "subject": "Workspace ownership has been transferred",
     "logo_alt": "Dify Logo",
     "ownership": "You have successfully transferred ownership of the workspace \"{WorkspaceName}\" to {NewOwnerEmail}.",
-    "permissions": "You no longer have owner privileges for this workspace. Your access level has been changed to Admin.",
+    "permissions": "You no longer have owner privileges for this workspace.",
     "support": "If you did not initiate this transfer or have concerns about this change, please contact support@dify.ai immediately.",
     "branded_support": "If you did not initiate this transfer or have concerns about this change, please contact support immediately."
   },

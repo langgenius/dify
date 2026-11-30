@@ -420,7 +420,7 @@ def test_field_validation_failure_does_not_write_success_audit(context: Context)
 
 @pytest.mark.parametrize(
     ("language_code", "subject"),
-    [("en-US", "Verify your approval form submission"), ("ja-JP", "承認フォーム送信の確認")],
+    [("en-US", "Verify your approval form submission"), ("ja-JP", "承認フォームのメール確認コード")],
 )
 def test_deployment_mail_content_and_provider_failure_redaction(
     context: Context,
@@ -446,7 +446,7 @@ def test_deployment_mail_content_and_provider_failure_redaction(
     assert error.value.reason == OtpFailure.DELIVERY
     sent = mail.send.call_args.kwargs
     assert sent["subject"] == subject
-    assert f'<html lang="{language_code}">' in sent["html"]
+    assert f'<html lang="{language_code}" dir="ltr">' in sent["html"]
     assert "001234" in sent["html"]
     assert "otp-secret" not in caplog.text
     assert "001234" not in caplog.text

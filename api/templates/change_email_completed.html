@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ locale }}">
+<html lang="{{ locale }}" dir="{{ direction }}">
 
 <head>
   <style>
@@ -114,7 +114,7 @@
   </style>
 </head>
 
-<body>
+<body dir="{{ direction }}">
   <div class="container">
     <div class="header">
       {% if not branding_enabled %}
@@ -126,12 +126,12 @@
       <p class="content1">{{ copy.description }}</p>
     </div>
     <div class="code-content">
-      <span class="code">{{ email }}</span>
+      <span class="code" dir="ltr">{{ email }}</span>
     </div>
     {% if branding_enabled %}
     <p class="tips">{{ copy.branded_tips }}</p>
     {% else %}
-    <p class="tips">{{ copy.support_prefix }}<a class="support" href="mailto:support@dify.ai">support@dify.ai</a>{{ copy.support_suffix }}</p>
+    <p class="tips">{{ copy.support_prefix }}<a class="support" dir="ltr" href="mailto:support@dify.ai">support@dify.ai</a>{{ copy.support_suffix }}</p>
     {% endif %}
   </div>
 </body>

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ locale }}">
+<html lang="{{ locale }}" dir="{{ direction }}">
 
 <head>
   <style>
@@ -102,7 +102,7 @@
   </style>
 </head>
 
-<body>
+<body dir="{{ direction }}">
   <div class="container">
     <div class="header">
       {% if not branding_enabled %}
@@ -117,7 +117,7 @@
       <p class="content3">{{ copy.validity }}</p>
     </div>
     <div class="code-content">
-      <span class="code">{{ code }}</span>
+      <span class="code" dir="ltr">{{ code }}</span>
     </div>
     <p class="tips">{{ copy.tips }}</p>
   </div>
