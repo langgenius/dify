@@ -2,6 +2,7 @@ import type {
   WorkflowRunDetailResponse,
   WorkflowRunNodeExecutionResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
+import { focusManager } from '@tanstack/react-query'
 import { act } from '@testing-library/react'
 import {
   baseRunningData,
@@ -22,10 +23,10 @@ const api = vi.hoisted(() => ({
 // boundary: generated Console read operations only; the workflow store and polling owner stay real.
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'apps.byAppId.workflowRuns.byRunId.get': api.run,
       'apps.byAppId.workflowRuns.byRunId.nodeExecutions.get': api.nodes,
     }),
@@ -58,15 +59,16 @@ const initialStoreState = () => ({
 })
 
 beforeEach(({ onTestFinished }) => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   onTestFinished(() => {
     vi.useRealTimers()
+    focusManager.setFocused(undefined)
   })
   api.run.mockReset().mockResolvedValue(run())
   api.nodes.mockReset().mockResolvedValue({ data: [node()] })
 })
 
-it('reads the same engine run serially through paused/running until terminal, preserving missing remote token totals', async () => {
+it('polls the same run through paused/running until terminal, preserving missing token totals', async () => {
   api.run
     .mockResolvedValueOnce(run())
     .mockResolvedValueOnce(run('running'))
@@ -103,7 +105,7 @@ it('reads the same engine run serially through paused/running until terminal, pr
   expect(api.run).toHaveBeenCalledTimes(3)
 })
 
-it('never overlaps reads and ignores late responses after stopping or changing the current run', async () => {
+it('starts both reads in parallel and ignores late responses after the run stops', async () => {
   const pending = createDeferred<WorkflowRunDetailResponse>()
   api.run.mockReturnValueOnce(pending.promise)
   const { store } = renderWorkflowFlowHook(() => useExternalWaitRun('app-1', vi.fn()), {
@@ -113,7 +115,7 @@ it('never overlaps reads and ignores late responses after stopping or changing t
     await vi.advanceTimersByTimeAsync(5000)
   })
   expect(api.run).toHaveBeenCalledOnce()
-  expect(api.nodes).not.toHaveBeenCalled()
+  expect(api.nodes).toHaveBeenCalledOnce()
   act(() =>
     store
       .getState()
@@ -125,7 +127,7 @@ it('never overlaps reads and ignores late responses after stopping or changing t
     pending.resolve(run('succeeded'))
   })
   expect(store.getState().workflowRunningData?.result.status).toBe('stopped')
-  expect(api.nodes).not.toHaveBeenCalled()
+  expect(api.nodes).toHaveBeenCalledOnce()
 })
 
 it('leaves genuine human input pauses with the existing human resume owner', async () => {
@@ -191,7 +193,24 @@ it('discards the prior observer immediately when a new command begins before dra
     await vi.advanceTimersByTimeAsync(5000)
   })
   expect(api.run).toHaveBeenCalledOnce()
-  expect(api.nodes).not.toHaveBeenCalled()
+  expect(api.nodes).toHaveBeenCalledOnce()
   expect(snapshot).not.toHaveBeenCalled()
   expect(complete).not.toHaveBeenCalled()
+})
+
+it('keeps background tabs idle and publishes a snapshot only when the read model changes', async () => {
+  const snapshot = vi.fn()
+  const complete = vi.fn()
+  renderWorkflowFlowHook(() => useExternalWaitRun('app-1', complete, snapshot), {
+    initialStoreState: initialStoreState(),
+  })
+  await act(async () => {})
+  expect(snapshot).toHaveBeenCalledOnce()
+  act(() => focusManager.setFocused(false))
+  await act(async () => vi.advanceTimersByTimeAsync(4500))
+  expect(api.run).toHaveBeenCalledOnce()
+  act(() => focusManager.setFocused(true))
+  await act(async () => vi.advanceTimersByTimeAsync(1500))
+  expect(api.run.mock.calls.length).toBeGreaterThan(1)
+  expect(snapshot).toHaveBeenCalledOnce()
 })

@@ -4,7 +4,7 @@ import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { ChatItem, ChatItemInTree, Inputs } from '@/app/components/base/chat/types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { StreamCallbacks } from '@/service/event-stream'
-import type { NodeTracing, ReasoningChunkResponse } from '@/types/workflow'
+import type { ReasoningChunkResponse } from '@/types/workflow'
 import { useQueryClient } from '@tanstack/react-query'
 import { uniqBy } from 'es-toolkit/compat'
 import { produce, setAutoFreeze } from 'immer'
@@ -27,6 +27,7 @@ import {
   getProcessedFiles,
   getProcessedFilesFromResponse,
 } from '@/app/components/base/file-uploader/utils'
+import { mergeExternalRunTracing } from '@/app/components/workflow-app/hooks/external-run-tracing'
 import { CUSTOM_NODE } from '@/app/components/workflow/constants'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { isExternalAgentWaiting } from '@/app/components/workflow/nodes/agent-v2/execution'
@@ -515,9 +516,6 @@ export const useChat = (
           })
         },
         onExternalWorkflowSnapshot: (run, executions) => {
-          const previous = new Map(
-            responseItem.workflowProcess?.tracing?.map((execution) => [execution.id, execution]),
-          )
           responseItem.workflowProcess = {
             ...responseItem.workflowProcess!,
             status: run.status as WorkflowRunningStatus,
@@ -526,9 +524,7 @@ export const useChat = (
               run.status === 'paused' && executions.some(isExternalAgentWaiting)
                 ? responseItem.workflowProcess?.pauseReasons
                 : undefined,
-            tracing: executions.map(
-              (execution) => ({ ...previous.get(execution.id), ...execution }) as NodeTracing,
-            ),
+            tracing: mergeExternalRunTracing(responseItem.workflowProcess?.tracing, executions),
           }
           if (run.outputs && typeof run.outputs === 'object' && !Array.isArray(run.outputs)) {
             const values = Object.values(run.outputs)

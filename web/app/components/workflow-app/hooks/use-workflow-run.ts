@@ -1,3 +1,4 @@
+import type { WorkflowRunDetailResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { HandleRunOptions } from './use-workflow-run-utils'
 import type { AudioPlayer } from '@/app/components/base/audio-btn/audio'
 import type { WorkflowRunCallbacks } from '@/app/components/workflow/hooks-store'
@@ -153,12 +154,16 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   >((run, executions) => {
     externalCallbacksRef.current.onExternalWorkflowSnapshot?.(run, executions)
   }, [])
-  const completeExternalWaitRun = useCallback(() => {
-    void fetchInspectVars({})
-    invalidAllLastRun()
-    invalidateRunHistory()
-    externalCallbacksRef.current.onCompleted?.(false)
-  }, [fetchInspectVars, invalidAllLastRun, invalidateRunHistory])
+  const completeExternalWaitRun = useCallback(
+    (run: WorkflowRunDetailResponse) => {
+      void fetchInspectVars({})
+      invalidAllLastRun()
+      invalidateRunHistory()
+      const failed = run.status === 'failed' || run.status === 'stopped'
+      externalCallbacksRef.current.onCompleted?.(failed, run.error ?? undefined)
+    },
+    [fetchInspectVars, invalidAllLastRun, invalidateRunHistory],
+  )
   const discardExternalWaitRun = useExternalWaitRun(
     appId,
     completeExternalWaitRun,
