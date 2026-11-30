@@ -227,9 +227,9 @@ it('offers list retry without presenting a failed request as empty results', asy
   await expect.element(alert).not.toBeInTheDocument()
 })
 
-it('keeps unavailable references distinct from zero apps without a query error or Retry block', async () => {
+it('offers a references retry without presenting the failed request as zero apps', async () => {
   const pending = createDeferred<never>()
-  requests.references.mockImplementation(() => pending.promise)
+  requests.references.mockImplementationOnce(() => pending.promise)
   await setup()
   const trigger = card('Contract Review Agent').getByRole('button', {
     name: 'Apps using Contract Review Agent',
@@ -243,10 +243,10 @@ it('keeps unavailable references distinct from zero apps without a query error o
   await expect
     .element(page.getByText('No apps using this agent are visible to you.', { exact: true }))
     .not.toBeInTheDocument()
+  await expect.element(page.getByRole('alert')).toBeVisible()
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
   await expect.element(page.getByRole('alert')).not.toBeInTheDocument()
-  await expect
-    .element(page.getByRole('button', { name: 'Retry', exact: true }))
-    .not.toBeInTheDocument()
+  expect(requests.references).toHaveBeenCalledTimes(2)
 })
 
 it('appends actual server pages in returned order and resets pagination on a new filter', async () => {

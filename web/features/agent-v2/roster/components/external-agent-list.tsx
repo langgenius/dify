@@ -9,6 +9,7 @@ import type {
   ExternalAgentEditRequest,
 } from './external-agent-actions'
 import type { AppIconProps } from '@/app/components/base/app-icon'
+import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
@@ -262,35 +263,52 @@ function ExternalAgentReferencesContent({ agentId }: { agentId: string }) {
     <p role="status" className="px-3 py-2 system-xs-regular text-text-tertiary">
       {t(($) => $.loading, { ns: 'common' })}
     </p>
-  ) : references.isError ? null : (
-    references.data &&
-    (references.data.apps.length ? (
-      <ul>
-        {references.data.apps.map((app) => (
-          <li key={app.app_id}>
-            <Link
-              href={`/app/${encodeURIComponent(app.app_id)}/workflow`}
-              className="flex min-w-0 items-center gap-2 rounded-md px-3 py-2 system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-            >
-              <span
-                aria-hidden
-                className={cn(
-                  'size-4 shrink-0 text-text-tertiary',
-                  app.mode === 'advanced-chat' || app.mode === 'chatflow'
-                    ? 'i-ri-chat-3-line'
-                    : 'i-ri-flow-chart',
-                )}
-              />
-              <span className="min-w-0 wrap-break-word">{app.name}</span>
-            </Link>
-          </li>
+  ) : (
+    <>
+      {references.isError && (
+        <div className="flex flex-col items-start gap-2 px-3 py-2">
+          <p role="alert" className="system-xs-regular text-text-tertiary">
+            {t(($) => $['errorBoundary.title'], { ns: 'common' })}
+          </p>
+          <Button
+            variant="secondary"
+            size="small"
+            loading={references.isFetching}
+            onClick={() => void references.refetch()}
+          >
+            {t(($) => $['operation.retry'], { ns: 'common' })}
+          </Button>
+        </div>
+      )}
+      {references.data &&
+        (references.data.apps.length ? (
+          <ul>
+            {references.data.apps.map((app) => (
+              <li key={app.app_id}>
+                <Link
+                  href={`/app/${encodeURIComponent(app.app_id)}/workflow`}
+                  className="flex min-w-0 items-center gap-2 rounded-md px-3 py-2 system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'size-4 shrink-0 text-text-tertiary',
+                      app.mode === 'advanced-chat' || app.mode === 'chatflow'
+                        ? 'i-ri-chat-3-line'
+                        : 'i-ri-flow-chart',
+                    )}
+                  />
+                  <span className="min-w-0 wrap-break-word">{app.name}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="px-3 py-2 system-xs-regular text-text-tertiary">
+            {t(($) => $['external.overview.emptyApps'])}
+          </p>
         ))}
-      </ul>
-    ) : (
-      <p className="px-3 py-2 system-xs-regular text-text-tertiary">
-        {t(($) => $['external.overview.emptyApps'])}
-      </p>
-    ))
+    </>
   )
 }
 

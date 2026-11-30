@@ -1,3 +1,5 @@
+import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
+import { Button } from '@langgenius/dify-ui/button'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
@@ -20,10 +22,25 @@ export function ExternalAgentUsedInApps({ agentId }: { agentId: string }) {
     <section>
       <h2 className="flex items-center gap-2 pb-2 body-lg-regular leading-6 font-medium text-text-secondary">
         {t(($) => $['external.overview.usedInApps'])}
-        {references.isSuccess && (
+        {references.data && (
           <span className="system-sm-regular text-text-quaternary">{apps.length}</span>
         )}
       </h2>
+      {references.isError && (
+        <Alert type="error">
+          <AlertTitle>{t(($) => $['errorBoundary.title'], { ns: 'common' })}</AlertTitle>
+          <AlertActions>
+            <Button
+              variant="secondary"
+              size="small"
+              loading={references.isFetching}
+              onClick={() => void references.refetch()}
+            >
+              {t(($) => $['operation.retry'], { ns: 'common' })}
+            </Button>
+          </AlertActions>
+        </Alert>
+      )}
       {references.isPending ? (
         <>
           <span role="status" className="sr-only">
@@ -41,7 +58,7 @@ export function ExternalAgentUsedInApps({ agentId }: { agentId: string }) {
             ))}
           </div>
         </>
-      ) : references.isError ? null : apps.length === 0 ? (
+      ) : !references.data ? null : apps.length === 0 ? (
         <p className="rounded-[10px] bg-background-section p-3 text-center system-xs-regular text-text-tertiary">
           {t(($) => $['external.overview.emptyApps'])}
         </p>
