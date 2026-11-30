@@ -7,9 +7,14 @@ import { skipToken, useQuery } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
+import { useEdgesInteractions } from '@/app/components/workflow/hooks/use-edges-interactions'
 import { useNodeDataUpdate } from '@/app/components/workflow/hooks/use-node-data-update'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
-import { useNodesReadOnly } from '@/app/components/workflow/hooks/use-workflow'
+import { useNodesReadOnly, useWorkflow } from '@/app/components/workflow/hooks/use-workflow'
+import {
+  useWorkflowHistory,
+  WorkflowHistoryEvent,
+} from '@/app/components/workflow/hooks/use-workflow-history'
 import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import { mergeDefaultValue } from '@/app/components/workflow/nodes/_base/components/error-handle/utils'
 import { AgentOutputVariables } from '@/app/components/workflow/nodes/agent-v2/components/agent-output-variables'
@@ -41,6 +46,9 @@ export function ExternalAgentWorkflowPreviewPanel({
   const { t } = useTranslation(['agentRoster'])
   const collaborativeWorkflow = useCollaborativeWorkflow()
   const { handleNodeDataUpdate, handleNodeDataUpdateWithSyncDraft } = useNodeDataUpdate()
+  const { removeBranchEdges } = useEdgesInteractions()
+  const { removeUsedVarInNodes } = useWorkflow()
+  const { saveStateToHistory } = useWorkflowHistory()
   const { doSyncWorkflowDraft } = useNodesSyncDraft()
   const workflowStore = useWorkflowStore()
   const { createInlineAgentBinding } = useCreateInlineAgentBinding()
@@ -58,6 +66,9 @@ export function ExternalAgentWorkflowPreviewPanel({
   const { changeAgent, isChanging, hasError } = useExternalAgentBinding(id)
   const switchToDifyAgent = useCallback(
     (binding: AgentBinding, title?: string) => {
+      removeUsedVarInNodes([id, 'error_type'])
+      removeUsedVarInNodes([id, 'error_message'])
+      removeBranchEdges(id, [ErrorHandleTypeEnum.failBranch])
       const changes = {
         agent_node_kind: 'dify_agent',
         agent_binding: binding,
@@ -73,8 +84,9 @@ export function ExternalAgentWorkflowPreviewPanel({
         ...(title ? { title } : {}),
       }
       handleNodeDataUpdate({ id, data: changes })
+      saveStateToHistory(WorkflowHistoryEvent.NodeChange)
     },
-    [handleNodeDataUpdate, id],
+    [handleNodeDataUpdate, id, removeBranchEdges, removeUsedVarInNodes, saveStateToHistory],
   )
   const selectDifyAgent = useCallback(
     (agent: AgentRosterNodeData) => {
