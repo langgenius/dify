@@ -2,7 +2,11 @@ import type { TSESTree } from '@typescript-eslint/utils'
 import type { Rule } from 'eslint'
 
 const NEXT_LINK_SOURCE = /(?:^|\/)next\/link$/u
-const ROUTER_LINK_NAME = /(?:^|\.)\w*Link$/u
+const CONDITIONAL_TYPES = new Set([
+  'ConditionalExpression',
+  'LogicalExpression',
+  'ObjectExpression',
+])
 const TEXT_LINK_COLOR = /^text-text-accent(?:-secondary|-light-mode-only)?$/u
 
 function getJsxName(node: TSESTree.JSXTagNameExpression): string | null {
@@ -26,6 +30,7 @@ function getAttribute(openingElement: TSESTree.JSXOpeningElement, name: string) 
 function collectStrings(node: unknown, strings: string[]) {
   if (!node || typeof node !== 'object' || !('type' in node)) return
   const current = node as TSESTree.Node
+  if (CONDITIONAL_TYPES.has(current.type)) return
   if (current.type === 'Literal') {
     if (typeof current.value === 'string') strings.push(current.value)
     return
@@ -86,13 +91,13 @@ const rule: Rule.RuleModule = {
     },
   },
   create(context) {
-    const rawLinkElements = new Set(['a', 'Link'])
+    const routerLinks = new Set<string>()
     return {
       ImportDeclaration(estreeNode: Rule.Node) {
         const node = estreeNode as unknown as TSESTree.ImportDeclaration
         if (!NEXT_LINK_SOURCE.test(node.source.value)) return
         for (const specifier of node.specifiers) {
-          if (specifier.type === 'ImportDefaultSpecifier') rawLinkElements.add(specifier.local.name)
+          if (specifier.type === 'ImportDefaultSpecifier') routerLinks.add(specifier.local.name)
         }
       },
       JSXOpeningElement(estreeNode: Rule.Node) {
@@ -100,7 +105,7 @@ const rule: Rule.RuleModule = {
         const element = getJsxName(node.name)
         if (!element) return
 
-        if (rawLinkElements.has(element)) {
+        if (element === 'a' || routerLinks.has(element)) {
           const className = getAttribute(node, 'className')
           if (className && hasTextLinkColor(className))
             context.report({ node: estreeNode, messageId: 'rawTextLink', data: { element } })
@@ -117,11 +122,7 @@ const rule: Rule.RuleModule = {
           render.value?.type === 'JSXExpressionContainer' ? render.value.expression : null
         const renderName =
           expression?.type === 'JSXElement' ? getJsxName(expression.openingElement.name) : null
-        if (
-          expression?.type !== 'JSXElement' ||
-          !renderName ||
-          !ROUTER_LINK_NAME.test(renderName)
-        ) {
+        if (expression?.type !== 'JSXElement' || !renderName || !routerLinks.has(renderName)) {
           context.report({ node: reportNode, messageId: 'renderNonLink' })
           return
         }
