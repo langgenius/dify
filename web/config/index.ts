@@ -312,7 +312,7 @@ export const STOP_PARAMETER_RULE: ModelParameterRule = {
       'Up to four sequences where the API will stop generating further tokens. The returned text will not contain the stop sequence.',
     zh_Hans: '最多四个序列，API 将停止生成更多的 token。返回的文本将不包含停止序列。',
     fr_FR:
-      "Jusqu'à quatre séquences à partir desquelles l'API cesse de générer des tokens. Le texte renvoyé ne contient pas la séquence d'arrêt.",
+      "Jusqu'à quatre séquences à partir desquelles l'API cesse de générer des jetons. Le texte renvoyé ne contient pas la séquence d'arrêt.",
   },
   label: {
     en_US: 'Stop sequences',
