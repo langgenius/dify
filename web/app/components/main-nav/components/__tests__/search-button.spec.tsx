@@ -1,6 +1,7 @@
 import { act, waitFor, within } from '@testing-library/react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
+import { getHotkeyPlatform } from '@/app/hotkey-platform'
 import { HotkeysProvider } from '@/app/hotkeys-provider'
 import { MainNavSearchButton } from '../search-button'
 
@@ -55,7 +56,7 @@ describe('MainNavSearchButton', () => {
     async ({ platform, userAgent, initialLabel, initialShortcut, label, shortcut }) => {
       vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform)
       const app = (
-        <HotkeysProvider userAgent={userAgent}>
+        <HotkeysProvider platform={getHotkeyPlatform(userAgent)}>
           <MainNavSearchButton />
         </HotkeysProvider>
       )

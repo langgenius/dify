@@ -1,19 +1,20 @@
+'use client'
+
+import type { HotkeyPlatform } from '@tanstack/react-hotkeys'
 import type { ReactNode } from 'react'
 import { HotkeysProvider as TanStackHotkeysProvider } from '@tanstack/react-hotkeys'
-import { getHotkeyPlatform } from './hotkey-platform'
+import { useMemo } from 'react'
 
 export function HotkeysProvider({
   children,
-  userAgent,
+  platform,
 }: {
   children: ReactNode
-  userAgent: string | null
+  platform: HotkeyPlatform | null
 }) {
-  const platform = getHotkeyPlatform(userAgent)
+  const defaultOptions = useMemo(() => (platform ? { platform } : undefined), [platform])
 
   return (
-    <TanStackHotkeysProvider defaultOptions={platform ? { platform } : undefined}>
-      {children}
-    </TanStackHotkeysProvider>
+    <TanStackHotkeysProvider defaultOptions={defaultOptions}>{children}</TanStackHotkeysProvider>
   )
 }

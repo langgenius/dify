@@ -23,6 +23,7 @@ import { CloudAnalytics } from './components/base/analytics-consent/cloud-analyt
 import { AgentationLoader } from './components/devtools/agentation-loader'
 import { ReactScanLoader } from './components/devtools/react-scan/loader'
 import { I18nServerProvider } from './components/provider/i18n-server'
+import { getHotkeyPlatform } from './hotkey-platform'
 import { HotkeysProvider } from './hotkeys-provider'
 import { TanStackQueryProvider } from './query-provider'
 import { QueryStateProvider } from './query-state-provider'
@@ -58,9 +59,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const datasetMap = getDatasetMap()
   const requestHeaders = await headers()
   const nonce = IS_PROD ? (requestHeaders.get('x-nonce') ?? undefined) : undefined
-  const userAgent = requestHeaders.get('user-agent')
 
   const errorDocument = getAppAccessErrorDocument(requestHeaders)
+  const hotkeyPlatform = errorDocument ? null : getHotkeyPlatform(requestHeaders.get('user-agent'))
   const [locale] = errorDocument
     ? [errorDocument.locale]
     : await Promise.all([getLocaleOnServer(), getOptionalSystemFeatures()])
@@ -84,7 +85,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                         <I18nServerProvider>
                           <AppToaster timeout={5000} limit={3} />
                           <SystemFeaturesBootstrapBoundary>
-                            <HotkeysProvider userAgent={userAgent}>
+                            <HotkeysProvider platform={hotkeyPlatform}>
                               <TooltipProvider delay={300} closeDelay={200}>
                                 <AppAccessBoundary>{children}</AppAccessBoundary>
                               </TooltipProvider>
