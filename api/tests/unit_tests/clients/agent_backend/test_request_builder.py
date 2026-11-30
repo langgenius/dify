@@ -728,6 +728,40 @@ def test_agent_backend_log_redacts_shell_env_values_without_over_redacting_metad
     ]
 
 
+def test_agent_backend_log_handles_partial_and_unstructured_shell_config_dicts() -> None:
+    payload: dict[str, object] = {
+        "name": DIFY_SHELL_LAYER_ID,
+        "config": {
+            "env": [{"name": "NAME_ONLY"}, "raw-entry", {"name": "API_HOST", "value": "secret-host"}],
+            "cli_tools": [
+                {"name": "minimal-tool"},
+                "unstructured-tool-entry",
+                {"name": "gh", "env": [{"name": "GH_PAT", "value": "ghp-secret"}]},
+            ],
+        },
+    }
+    original_serialized = json.dumps(payload)
+
+    redacted = redact_for_agent_backend_log(payload)
+
+    assert redacted == {
+        "name": DIFY_SHELL_LAYER_ID,
+        "config": {
+            "env": [{"name": "NAME_ONLY"}, "raw-entry", {"name": "API_HOST", "value": "[REDACTED]"}],
+            "cli_tools": [
+                {"name": "minimal-tool"},
+                "unstructured-tool-entry",
+                {"name": "gh", "env": [{"name": "GH_PAT", "value": "[REDACTED]"}]},
+            ],
+        },
+    }
+    assert json.dumps(payload) == original_serialized
+    assert redact_for_agent_backend_log({"name": DIFY_SHELL_LAYER_ID, "config": {"runtime": "runtime"}}) == {
+        "name": DIFY_SHELL_LAYER_ID,
+        "config": {"runtime": "runtime"},
+    }
+
+
 def test_agent_app_request_builder_keeps_build_draft_prompt_when_agent_soul_prompt_is_blank() -> None:
     run_input = _agent_app_input().model_copy(
         update={"agent_soul_prompt": "   ", "agent_config_version_kind": "build_draft"}
