@@ -64,7 +64,7 @@ export const StarredAppCard = memo(
     })
     const cardClassName = cn(
       'flex h-18 min-w-0 items-center gap-3 rounded-xl px-4 py-3 outline-hidden',
-      isPreviewOnly ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
+      isPreviewOnly && 'cursor-not-allowed opacity-60',
     )
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))

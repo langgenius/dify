@@ -98,7 +98,7 @@ export const InvitationResultsContent = ({ invitationResults }: IInvitationResul
                         openOnHover
                         delay={300}
                         closeDelay={200}
-                        className="flex min-h-6 min-w-0 cursor-pointer items-center justify-center gap-1 rounded-sm text-start text-sm"
+                        className="flex min-h-6 min-w-0 items-center justify-center gap-1 rounded-sm text-start text-sm"
                       >
                         <span id={`${failedEmailId}-${index}`} className="min-w-0 wrap-anywhere">
                           <span dir="ltr">{item.email}</span>

@@ -41,7 +41,7 @@ export const EnvironmentRow = memo(
 
     return (
       <tr className="h-14 border-b border-divider-subtle hover:bg-state-base-hover">
-        <th scope="row" className="border-b border-divider-subtle ps-3 pe-2 text-start font-normal">
+        <th scope="row" className="border-b border-divider-subtle ps-3 pe-2 font-normal">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="flex size-6 shrink-0 items-center justify-center rounded-md border-[0.5px] border-divider-regular bg-components-panel-bg text-text-secondary">
               <span aria-hidden className="i-ri-instance-line size-3.5" />

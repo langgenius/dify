@@ -45,7 +45,7 @@ export function AccessPointIcon({
   const triggerClassName = cn(
     'flex size-6 shrink-0 items-center justify-center rounded-md border border-divider-regular text-text-secondary shadow-xs outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
     active ? 'opacity-100' : 'opacity-30',
-    navigable ? 'cursor-pointer hover:bg-state-base-hover' : 'cursor-not-allowed',
+    navigable ? 'hover:bg-state-base-hover' : 'cursor-not-allowed',
   )
   const icon = (
     <span aria-hidden className={cn(ACCESS_POINT_ICON_CLASS_NAMES[accessPoint], 'size-3')} />

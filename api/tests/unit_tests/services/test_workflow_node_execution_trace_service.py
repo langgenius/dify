@@ -16,10 +16,10 @@ from domain.workflow.retry_history import (
     WorkflowNodeRetryAttemptPayload,
     read_retry_history,
 )
+from enums.creator import CreatorUserRole
 from fields.workflow_run_fields import WorkflowRunNodeExecutionListResponse
 from graphon.enums import WorkflowNodeExecutionStatus
 from models.account import Account
-from models.enums import CreatorUserRole
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom
 from services.workflow_node_execution_trace_service import assemble_workflow_node_execution_traces
 
