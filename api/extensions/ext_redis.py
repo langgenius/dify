@@ -21,6 +21,7 @@ from redis.sentinel import Sentinel
 from typing_extensions import TypedDict
 
 from configs import dify_config
+from configs.middleware.cache.redis_config import DEFAULT_REDIS_MAX_CONNECTIONS
 from dify_app import DifyApp
 from extensions.redis_names import (
     normalize_redis_key_prefix,
@@ -465,19 +466,18 @@ def _create_sentinel_client(redis_params: RedisBaseParamsDict) -> redis.Redis | 
         "socket_timeout": dify_config.REDIS_SENTINEL_SOCKET_TIMEOUT,
         "username": dify_config.REDIS_SENTINEL_USERNAME,
         "password": dify_config.REDIS_SENTINEL_PASSWORD,
+        "protocol": 2,
+        "max_connections": dify_config.redis_max_connections,
         "socket_keepalive": health_params["socket_keepalive"],
         "socket_keepalive_options": health_params["socket_keepalive_options"],
     }
-
-    if dify_config.REDIS_MAX_CONNECTIONS:
-        sentinel_kwargs["max_connections"] = dify_config.REDIS_MAX_CONNECTIONS
 
     sentinel = Sentinel(
         sentinel_hosts,
         sentinel_kwargs=sentinel_kwargs,
     )
 
-    params: dict[str, Any] = {**redis_params}
+    params: dict[str, Any] = {**redis_params, "max_connections": DEFAULT_REDIS_MAX_CONNECTIONS}
     master: redis.Redis = sentinel.master_for(dify_config.REDIS_SENTINEL_SERVICE_NAME, **params)
     return master
 
@@ -494,10 +494,9 @@ def _create_cluster_client() -> redis.Redis | RedisCluster:
         "password": dify_config.REDIS_CLUSTERS_PASSWORD,
         "protocol": dify_config.REDIS_SERIALIZATION_PROTOCOL,
         "cache_config": _get_cache_configuration(),
+        "max_connections": dify_config.redis_max_connections,
         **_get_cluster_connection_health_params(),
     }
-    if dify_config.REDIS_MAX_CONNECTIONS:
-        cluster_kwargs["max_connections"] = dify_config.REDIS_MAX_CONNECTIONS
     cluster: RedisCluster = RedisCluster(**cluster_kwargs)
     return cluster
 
@@ -511,10 +510,8 @@ def _create_standalone_client(redis_params: RedisBaseParamsDict) -> redis.Redis 
         "host": dify_config.REDIS_HOST,
         "port": dify_config.REDIS_PORT,
         "connection_class": connection_class,
+        "max_connections": dify_config.redis_max_connections,
     }
-
-    if dify_config.REDIS_MAX_CONNECTIONS:
-        params["max_connections"] = dify_config.REDIS_MAX_CONNECTIONS
 
     if ssl_kwargs:
         params.update(ssl_kwargs)
@@ -525,20 +522,16 @@ def _create_standalone_client(redis_params: RedisBaseParamsDict) -> redis.Redis 
 
 
 def _create_pubsub_client(pubsub_url: str, use_clusters: bool) -> redis.Redis | RedisCluster:
-    max_conns = dify_config.REDIS_MAX_CONNECTIONS
+    """Build a client for the given Redis URL and topology.
+
+    Connection settings in the URL take precedence over the shared defaults.
+    """
+    kwargs: dict[str, Any] = {"max_connections": dify_config.redis_max_connections, "protocol": 2}
 
     if use_clusters:
-        health_params = _get_cluster_connection_health_params()
-        kwargs: dict[str, Any] = {**health_params}
-        if max_conns:
-            kwargs["max_connections"] = max_conns
-        return RedisCluster.from_url(pubsub_url, **kwargs)
+        return RedisCluster.from_url(pubsub_url, **kwargs, **_get_cluster_connection_health_params())
 
-    standalone_health_params: dict[str, Any] = dict(_get_connection_health_params())
-    kwargs = {**standalone_health_params}
-    if max_conns:
-        kwargs["max_connections"] = max_conns
-    return redis.Redis.from_url(pubsub_url, **kwargs)
+    return redis.Redis.from_url(pubsub_url, **kwargs, **_get_connection_health_params())
 
 
 def init_app(app: DifyApp) -> None:

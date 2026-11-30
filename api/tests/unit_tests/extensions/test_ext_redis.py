@@ -148,6 +148,19 @@ def test_init_app_forwards_pubsub_cluster_setting(
     assert ext_redis._pubsub_redis_client is not primary_client
 
 
+@pytest.mark.parametrize(("configured_limit", "expected_limit"), [(None, 2**31), (256, 256)])
+def test_standalone_pubsub_pool_preserves_default_and_configured_limits(
+    config_overrides: Callable[..., None], configured_limit: int | None, expected_limit: int
+) -> None:
+    """Build a client without opening a connection and check its pool limit and protocol."""
+    config_overrides(REDIS_MAX_CONNECTIONS=configured_limit)
+
+    client = ext_redis._create_pubsub_client("redis://example.com:6379/0", use_clusters=False)
+    assert isinstance(client, redis.Redis)
+    assert client.connection_pool.max_connections == expected_limit
+    assert client.connection_pool.connection_kwargs["protocol"] == 2
+
+
 class TestPubsubChannelCases:
     @staticmethod
     def test_get_pubsub_broadcast_channel_defaults_to_pubsub(monkeypatch: pytest.MonkeyPatch) -> None:
