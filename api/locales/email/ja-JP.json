@@ -1,0 +1,20 @@
+{
+  "email_code_login": {
+    "subject": "{application_title} のログイン認証コード",
+    "logo_alt": "Dify のロゴ",
+    "title": "{application_title} のログイン認証コード",
+    "description": "このコードをコピーして貼り付けてください。コードの有効期限は 5 分です。",
+    "tips": "ログインをリクエストした覚えがない場合は、このメールを無視していただいて構いません。"
+  },
+  "invite_member": {
+    "subject": "{application_title} のワークスペースへの招待",
+    "logo_alt": "Dify のロゴ",
+    "greeting": "{to} 様",
+    "invitation": "{inviter_name} さんが、{application_title} のワークスペースにあなたを招待しました。{application_title} は、大規模言語モデル（LLM）を活用したアプリの開発に特化したプラットフォームです。AI アプリの作成から運用まで、チームで協力して進められます。",
+    "instructions": "下のボタンから {application_title} にログインして、ワークスペースに参加してください。",
+    "button": "ログインする",
+    "fallback": "ボタンが機能しない場合は、以下のリンクをコピーしてブラウザーで開いてください。",
+    "signoff": "よろしくお願いいたします。",
+    "team": "{application_title} チーム"
+  }
+}

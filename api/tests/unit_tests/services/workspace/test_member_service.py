@@ -360,6 +360,42 @@ class TestMemberServiceCases:
         account_domain.delivery.acquire.assert_called_once_with(workspace_id)
 
     @staticmethod
+    @pytest.mark.parametrize(
+        ("existing_account", "preference", "hint", "expected_locale"),
+        [
+            pytest.param(True, "ja-JP", "zh-Hans", "ja-JP", id="recipient-preference"),
+            pytest.param(True, None, "ja-JP", "ja-JP", id="recipient-without-preference"),
+            pytest.param(False, None, "ja_JP", "ja_JP", id="new-recipient-hint"),
+            pytest.param(False, None, None, "en-US", id="default"),
+        ],
+    )
+    def test_invitation_enqueues_selected_locale(
+        account_domain: AccountDomain,
+        members: tuple[str, str, str],
+        sqlite_session: Session,
+        monkeypatch: pytest.MonkeyPatch,
+        existing_account: bool,
+        preference: str | None,
+        hint: str | None,
+        expected_locale: str,
+    ) -> None:
+        workspace_id, owner_id, _ = members
+        email = "invitee@example.com"
+        if existing_account:
+            sqlite_session.add(Account(name="Invitee", email=email, interface_language=preference))
+            sqlite_session.commit()
+        redis = create_autospec(RedisClientWrapper, instance=True)
+        gateway = WorkspaceInvitationGateway(tokens=RedisInvitationTokenStore(redis=redis), redis=redis)
+        account_domain.delivery.send.side_effect = gateway.send
+        enqueue = Mock()
+        monkeypatch.setattr("services.workspace.gateways.send_invite_member_mail_task.delay", enqueue)
+
+        account_domain.invitations.invite(RequestContext("request", None, owner_id, workspace_id), email, hint)
+
+        enqueue.assert_called_once()
+        assert enqueue.call_args.kwargs["language"] == expected_locale
+
+    @staticmethod
     def test_reinvitation_retires_earlier_links_after_the_new_one_is_sent(
         account_domain: AccountDomain, members: tuple[str, str, str]
     ) -> None:

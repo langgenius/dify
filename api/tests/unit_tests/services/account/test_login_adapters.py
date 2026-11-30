@@ -41,6 +41,7 @@ from services.entities.account_entities import AccountSessionTokens
 from services.entities.account_login_entities import (
     EmailCodeChallengeStatus,
     EmailCodeLoginCommand,
+    EmailCodeSendCommand,
     LoginMode,
     PasswordLoginCommand,
     RefreshAccountStatus,
@@ -598,6 +599,23 @@ def test_email_code_gateway_sends_and_maps_shared_challenge_status(
         == EmailCodeChallengeStatus.EMAIL_MISMATCH
     )
     assert verified == [("user@example.com", "123456", "challenge-token")]
+
+
+def test_console_email_code_request_enqueues_the_requested_locale(monkeypatch: pytest.MonkeyPatch) -> None:
+    task = FakeTask()
+    gateway = adapters.RedisEmailCodeGateway(rate_limiter=FakeRateLimiter())
+    dependencies = Dependencies()
+    monkeypatch.setattr(adapters.EmailCodeLoginChallengeStore, "create", lambda **_kwargs: "challenge-token")
+    monkeypatch.setattr(adapters, "send_email_code_login_mail_task", task)
+    monkeypatch.setattr(dependencies.email_codes, "send", gateway.send)
+
+    token = dependencies.service().send_email_code(
+        EmailCodeSendCommand(email="user@example.com", language="ja-JP", turnstile_token=None, ip_address="127.0.0.1")
+    )
+
+    assert token == "challenge-token"
+    assert len(task.calls) == 1
+    assert task.calls[0]["language"] == "ja-JP"
 
 
 def test_email_code_gateway_maps_challenge_store_outage(

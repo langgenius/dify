@@ -1,19 +1,19 @@
-"""
-Email Internationalization Module
+"""Render built-in emails with one locale for their subject and body.
 
-This module provides a centralized, elegant way to handle email internationalization
-in Dify. It follows Domain-Driven Design principles with proper type hints and
-eliminates the need for repetitive language switching logic.
+Migrated emails share a Jinja template across locales and branding modes. Their
+copy lives in ``api/locales/email``, and an incomplete translation falls back as
+a whole to English. Other emails still use per-locale HTML templates.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum, auto
+from pathlib import Path
 from typing import Any, Protocol
 
 from flask import render_template
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter
 
 from extensions.ext_mail import Mail, mail
 from services.entities.feature_entities import BrandingModel
@@ -51,7 +51,7 @@ class EmailType(StrEnum):
 
 
 class EmailLanguage(StrEnum):
-    """Supported email languages with fallback handling."""
+    """Languages supported by the legacy per-language HTML templates."""
 
     EN_US = "en-US"
     ZH_HANS = "zh-Hans"
@@ -74,6 +74,27 @@ class EmailTemplate:
 
 
 @dataclass(frozen=True)
+class LocalizedEmailTemplate:
+    """One HTML template with a complete English copy bundle as its fallback."""
+
+    template_path: str
+    messages: dict[str, dict[str, str]]
+
+    def resolve(self, language_code: str) -> tuple[str, dict[str, str]]:
+        """Resolve a locale hint to a complete copy bundle and its canonical locale."""
+        default = EmailLanguage.EN_US.value
+        english = self.messages[default]
+        requested = language_code.strip().replace("_", "-").lower()
+        if requested == "zh-cn":
+            requested = "zh-hans"
+        locale = next((locale for locale in self.messages if locale.lower() == requested), default)
+        messages = self.messages[locale]
+        if all(messages.get(key, "").strip() for key in english):
+            return locale, messages
+        return default, english
+
+
+@dataclass(frozen=True)
 class EmailContent:
     """Immutable value object containing rendered email content."""
 
@@ -90,6 +111,7 @@ class EmailI18nConfig(BaseModel):
     templates: dict[EmailType, dict[EmailLanguage, EmailTemplate]] = Field(
         default_factory=dict, description="Mapping of email types to language-specific templates"
     )
+    localized_templates: dict[EmailType, LocalizedEmailTemplate] = Field(default_factory=dict)
 
     def get_template(self, email_type: EmailType, language: EmailLanguage) -> EmailTemplate:
         """Get template configuration for specific email type and language."""
@@ -200,8 +222,7 @@ class EmailI18nService:
         if template_context is None:
             template_context = {}
 
-        language = EmailLanguage.from_language_code(language_code)
-        email_content = self._render_email_content(email_type, language, template_context)
+        email_content = self._render_email_content(email_type, language_code, template_context)
 
         self._sender.send_email(to=to, subject=email_content.subject, html_content=email_content.html_content)
 
@@ -265,22 +286,31 @@ class EmailI18nService:
     def _render_email_content(
         self,
         email_type: EmailType,
-        language: EmailLanguage,
+        language_code: str,
         template_context: dict[str, Any],
     ) -> EmailContent:
-        """Render email content with branding and internationalization."""
-        template_config = self._config.get_template(email_type, language)
+        """Render the subject and HTML using the same locale and branding context."""
+        template_config = self._config.localized_templates.get(email_type) or self._config.get_template(
+            email_type, EmailLanguage.from_language_code(language_code)
+        )
         branding = self._branding_service.get_branding_config()
-
-        # Determine template path based on branding
-        template_path = template_config.branded_template_path if branding.enabled else template_config.template_path
-
-        # Prepare template context with branding information
         full_context = {
             **template_context,
             "branding_enabled": branding.enabled,
             "application_title": branding.application_title if branding.enabled else "Dify",
         }
+
+        if isinstance(template_config, LocalizedEmailTemplate):
+            locale, messages = template_config.resolve(language_code)
+            copy = {key: message.format_map(full_context) for key, message in messages.items()}
+            full_context.update(locale=locale, copy=copy)
+            return EmailContent(
+                subject=copy["subject"],
+                html_content=self._renderer.render_template(template_config.template_path, **full_context),
+                template_context=full_context,
+            )
+
+        template_path = template_config.branded_template_path if branding.enabled else template_config.template_path
 
         # Render template
         html_content = self._renderer.render_template(template_path, **full_context)
@@ -314,30 +344,6 @@ def create_default_email_config() -> EmailI18nConfig:
                 subject="设置您的 {application_title} 密码",
                 template_path="reset_password_mail_template_zh-CN.html",
                 branded_template_path="without-brand/reset_password_mail_template_zh-CN.html",
-            ),
-        },
-        EmailType.INVITE_MEMBER: {
-            EmailLanguage.EN_US: EmailTemplate(
-                subject="Join {application_title} Workspace Now",
-                template_path="invite_member_mail_template_en-US.html",
-                branded_template_path="without-brand/invite_member_mail_template_en-US.html",
-            ),
-            EmailLanguage.ZH_HANS: EmailTemplate(
-                subject="立即加入 {application_title} 工作空间",
-                template_path="invite_member_mail_template_zh-CN.html",
-                branded_template_path="without-brand/invite_member_mail_template_zh-CN.html",
-            ),
-        },
-        EmailType.EMAIL_CODE_LOGIN: {
-            EmailLanguage.EN_US: EmailTemplate(
-                subject="{application_title} Login Code",
-                template_path="email_code_login_mail_template_en-US.html",
-                branded_template_path="without-brand/email_code_login_mail_template_en-US.html",
-            ),
-            EmailLanguage.ZH_HANS: EmailTemplate(
-                subject="{application_title} 登录验证码",
-                template_path="email_code_login_mail_template_zh-CN.html",
-                branded_template_path="without-brand/email_code_login_mail_template_zh-CN.html",
             ),
         },
         EmailType.CHANGE_EMAIL_OLD: {
@@ -594,7 +600,23 @@ def create_default_email_config() -> EmailI18nConfig:
         },
     }
 
-    return EmailI18nConfig(templates=templates)
+    template_paths = {
+        EmailType.EMAIL_CODE_LOGIN: "email_code_login.html",
+        EmailType.INVITE_MEMBER: "invite_member.html",
+    }
+    catalog_adapter: TypeAdapter[dict[EmailType, dict[str, str]]] = TypeAdapter(dict[EmailType, dict[str, str]])
+    catalogs = {
+        path.stem: catalog_adapter.validate_json(path.read_bytes())
+        for path in (Path(__file__).resolve().parents[1] / "locales" / "email").glob("*.json")
+    }
+    localized_templates = {
+        email_type: LocalizedEmailTemplate(
+            template_path=template_path,
+            messages={locale: catalog[email_type] for locale, catalog in catalogs.items() if email_type in catalog},
+        )
+        for email_type, template_path in template_paths.items()
+    }
+    return EmailI18nConfig(templates=templates, localized_templates=localized_templates)
 
 
 # Singleton instance for application-wide use

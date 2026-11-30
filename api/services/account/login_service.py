@@ -278,6 +278,7 @@ class ConsoleAuthenticationService:
         )
 
     def send_email_code(self, command: EmailCodeSendCommand) -> str:
+        """Issue a login challenge with the request's locale hint, defaulting to English when omitted."""
         if self._security.is_email_send_ip_limited(command.ip_address):
             raise account_errors.EmailCodeSendIPLimitedError
         if self._turnstile_enabled:
@@ -295,7 +296,7 @@ class ConsoleAuthenticationService:
             account_id=account.id if account is not None else None,
             normalized_email=normalized_email,
             recipient_email=account.email if account is not None else normalized_email,
-            language=self._email_language(command.language),
+            language=command.language if command.language is not None else "en-US",
             registration_allowed=account is not None or self._policies.is_registration_allowed(),
         )
 

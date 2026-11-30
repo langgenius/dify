@@ -574,8 +574,10 @@ class WorkspaceInvitationService:
         """Issue one invitation; the caller holds the workspace lock and has admitted the email.
 
         Postconditions on success: exactly one indexed link is live for the email in this
-        workspace and its mail is enqueued. When the new link cannot be issued or its mail cannot
-        be enqueued, the new link is gone, earlier links stay valid, and the error propagates.
+        workspace and its mail is enqueued with the existing recipient's locale preference when
+        available, otherwise the request's locale hint or English. When the new link cannot be
+        issued or its mail cannot be enqueued, the new link is gone, earlier links stay valid,
+        and the error propagates.
         """
         workspace_id = context.active_workspace_id
         inviter_id = context.account_id
@@ -589,6 +591,7 @@ class WorkspaceInvitationService:
         normalized_email = email.lower()
         join_role = TenantAccountRole.NORMAL if self._members.rbac_enabled else TenantAccountRole(role)
         account = self._accounts.get_account_by_email_with_case_fallback(email)
+        recipient_language = account.interface_language if account is not None else None
         rbac_enabled = self._members.rbac_enabled
         requires_setup = False
         already_member = False
@@ -636,7 +639,7 @@ class WorkspaceInvitationService:
         token = self._invitations.create(InvitationToken(account.id, account.email, workspace_id, role, requires_setup))
         try:
             self._invitations.send(
-                language=account.interface_language or "en-US",
+                language=recipient_language or language or "en-US",
                 email=account.email,
                 token=token,
                 inviter_name=inviter.name,

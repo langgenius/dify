@@ -1,0 +1,20 @@
+{
+  "email_code_login": {
+    "subject": "{application_title} Login Code",
+    "logo_alt": "Dify Logo",
+    "title": "Your login code for {application_title}",
+    "description": "Copy and paste this code, this code will only be valid for the next 5 minutes.",
+    "tips": "If you didn't request a login, don't worry. You can safely ignore this email."
+  },
+  "invite_member": {
+    "subject": "Join {application_title} Workspace Now",
+    "logo_alt": "Dify Logo",
+    "greeting": "Dear {to},",
+    "invitation": "{inviter_name} is pleased to invite you to join our workspace on {application_title}, a platform specifically designed for LLM application development. On {application_title}, you can explore, create, and collaborate to build and operate AI applications.",
+    "instructions": "Click the button below to log in to {application_title} and join the workspace.",
+    "button": "Login Here",
+    "fallback": "If the button doesn't work, copy and paste this link into your browser:",
+    "signoff": "Best regards,",
+    "team": "{application_title} Team"
+  }
+}

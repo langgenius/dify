@@ -225,6 +225,7 @@ class WebAuthenticationService:
         return WebLoginStatus(logged_in=logged_in, app_logged_in=app_logged_in)
 
     def send_email_login_code(self, *, email: str, language: str | None) -> str:
+        """Issue a login challenge using the request's locale hint, defaulting to English when omitted."""
         account = self._accounts.find_for_authentication(email)
         if account is None:
             raise WebAuthenticationFailedError
@@ -233,7 +234,7 @@ class WebAuthenticationService:
         return self._tokens.send_email_login_code(
             account_id=account.id,
             email=account.email,
-            language=self._language(language),
+            language=language if language is not None else "en-US",
         )
 
     def login_with_email_code(

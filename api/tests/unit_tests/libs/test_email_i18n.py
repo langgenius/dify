@@ -6,12 +6,15 @@ following Domain-Driven Design principles.
 """
 
 from pathlib import Path
+from string import Formatter
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 from flask import Flask
+from jinja2 import StrictUndefined, TemplateNotFound
 
+from extensions.ext_mail import mail
 from libs.email_i18n import (
     EmailI18nConfig,
     EmailI18nService,
@@ -24,6 +27,7 @@ from libs.email_i18n import (
     get_email_i18n_service,
 )
 from services.entities.feature_entities import BrandingModel
+from tasks import mail_email_code_login, mail_invite_member_task
 
 
 class MockEmailRenderer:
@@ -491,8 +495,6 @@ class TestEmailI18nIntegration:
         # Verify key email types have at least English template
         expected_types = [
             EmailType.RESET_PASSWORD,
-            EmailType.INVITE_MEMBER,
-            EmailType.EMAIL_CODE_LOGIN,
             EmailType.CHANGE_EMAIL_OLD,
             EmailType.CHANGE_EMAIL_NEW,
             EmailType.OWNER_TRANSFER_CONFIRM,
@@ -511,7 +513,6 @@ class TestEmailI18nIntegration:
 
         # Verify some have Chinese translations
         assert EmailLanguage.ZH_HANS in config.templates[EmailType.RESET_PASSWORD]
-        assert EmailLanguage.ZH_HANS in config.templates[EmailType.INVITE_MEMBER]
 
     def test_get_email_i18n_service(self) -> None:
         """Test getting global email i18n service instance"""
@@ -526,8 +527,6 @@ class TestEmailI18nIntegration:
         renderer = FlaskEmailRenderer()
 
         # Should raise TemplateNotFound when template doesn't exist
-        from jinja2.exceptions import TemplateNotFound
-
         with pytest.raises(TemplateNotFound):
             renderer.render_template("test.html", foo="bar")
 
@@ -601,3 +600,90 @@ def test_account_deletion_success_email_renders_chinese_template(branding_enable
     assert sent_email["subject"] == "您的 Dify.AI 账户已成功删除"
     assert "您的 Dify.AI 账户已成功删除" in sent_email["html_content"]
     assert "30 天后" in sent_email["html_content"]
+
+
+def test_localized_email_catalogs_keep_english_keys_and_placeholders() -> None:
+    formatter = Formatter()
+    config = create_default_email_config()
+    assert set(config.localized_templates) == {EmailType.EMAIL_CODE_LOGIN, EmailType.INVITE_MEMBER}
+    for template in config.localized_templates.values():
+        english = template.messages["en-US"]
+        for locale, messages in template.messages.items():
+            assert messages.keys() == english.keys(), (template.template_path, locale)
+            for key, message in messages.items():
+                expected = {field for _, field, _, _ in formatter.parse(english[key]) if field is not None}
+                actual = {field for _, field, _, _ in formatter.parse(message) if field is not None}
+                assert message.strip(), (template.template_path, locale, key)
+                assert actual == expected, (template.template_path, locale, key)
+
+
+@pytest.mark.parametrize("branding_enabled", [False, True])
+@pytest.mark.parametrize(
+    ("language", "resolved_locale", "login_subject", "login_body", "invite_subject", "invite_button"),
+    [
+        ("en-US", "en-US", "{brand} Login Code", "Your login code", "Join {brand} Workspace Now", "Login Here"),
+        ("zh-Hans", "zh-Hans", "{brand} 登录验证码", "登录验证码", "立即加入 {brand} 工作空间", "在此登录"),
+        (
+            "ja-JP",
+            "ja-JP",
+            "{brand} のログイン認証コード",
+            "ログイン認証コード",
+            "{brand} のワークスペースへの招待",
+            "ログインする",
+        ),
+        ("zh-Hant", "en-US", "{brand} Login Code", "Your login code", "Join {brand} Workspace Now", "Login Here"),
+    ],
+)
+def test_pilot_tasks_render_localized_subject_and_html(
+    monkeypatch: pytest.MonkeyPatch,
+    branding_enabled: bool,
+    language: str,
+    resolved_locale: str,
+    login_subject: str,
+    login_body: str,
+    invite_subject: str,
+    invite_button: str,
+) -> None:
+    app = Flask(__name__, template_folder=str(Path(__file__).resolve().parents[3] / "templates"))
+    app.jinja_env.undefined = StrictUndefined
+    sender = MockEmailSender()
+    service = EmailI18nService(
+        config=create_default_email_config(),
+        renderer=FlaskEmailRenderer(),
+        branding_service=MockBrandingService(enabled=branding_enabled, application_title="Acme & Co"),
+        sender=sender,
+    )
+    monkeypatch.setattr(mail, "is_inited", lambda: True)
+    monkeypatch.setattr(mail_email_code_login, "get_email_i18n_service", lambda: service)
+    monkeypatch.setattr(mail_invite_member_task, "get_email_i18n_service", lambda: service)
+
+    with app.app_context():
+        mail_email_code_login.send_email_code_login_mail_task(language, "recipient@example.com", "123456")
+        mail_invite_member_task.send_invite_member_mail_task(
+            language, "recipient@example.com", "invite-token", "A & B <C>", "My Workspace"
+        )
+
+    login, invite = sender.sent_emails
+    brand = "Acme & Co" if branding_enabled else "Dify"
+    assert login["subject"] == login_subject.format(brand=brand)
+    assert invite["subject"] == invite_subject.format(brand=brand)
+    assert login_body in login["html_content"]
+    assert "123456" in login["html_content"]
+    assert invite_button in invite["html_content"]
+    assert "/activate?token=invite-token" in invite["html_content"]
+    assert "A &amp; B &lt;C&gt;" in invite["html_content"]
+    for sent in (login, invite):
+        assert sent["to"] == "recipient@example.com"
+        assert f'<html lang="{resolved_locale}">' in sent["html_content"]
+        assert ("https://assets.dify.ai/images/logo.png" in sent["html_content"]) is not branding_enabled
+        if branding_enabled:
+            assert "Acme &amp; Co" in sent["html_content"]
+
+
+def test_localized_template_falls_back_as_a_bundle_and_uses_catalog_locales() -> None:
+    template = create_default_email_config().localized_templates[EmailType.INVITE_MEMBER]
+    assert template.resolve("zh-CN")[0] == "zh-Hans"
+    assert template.resolve("ja_JP")[0] == "ja-JP"
+
+    template.messages["ja-JP"].pop("button")
+    assert template.resolve("ja-JP") == ("en-US", template.messages["en-US"])

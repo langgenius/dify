@@ -475,9 +475,10 @@ def test_login_status_applies_public_access_policy(
     [
         pytest.param(None, "en-US", id="default"),
         pytest.param("zh-Hans", "zh-Hans", id="simplified-chinese"),
+        pytest.param("ja-JP", "ja-JP", id="japanese"),
     ],
 )
-def test_send_email_login_code_uses_supported_language(
+def test_send_email_login_code_preserves_the_request_locale(
     service_fixture: ServiceFixture,
     language: str | None,
     expected_language: str,
