@@ -55,7 +55,9 @@ export type ExternalAgentWorkflowPreviewDefaultValue = {
 }
 
 export type ExternalAgentWorkflowPreviewNodeData = CommonNodeType &
-  ExternalAgentWorkflowPreviewDefaultValue
+  ExternalAgentWorkflowPreviewDefaultValue & {
+    _externalSingleRunExecutionId?: string
+  }
 
 export function isExternalAgentWorkflowPreviewData(
   data: CommonNodeType,

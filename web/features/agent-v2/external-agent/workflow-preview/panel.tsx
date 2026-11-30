@@ -80,6 +80,7 @@ export function ExternalAgentWorkflowPreviewPanel({
         retry_config: undefined,
         _targetBranches: [],
         _singleRunningStatus: undefined,
+        _externalSingleRunExecutionId: undefined,
         _isSingleRun: undefined,
         ...(title ? { title } : {}),
       }

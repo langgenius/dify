@@ -2124,6 +2124,9 @@ export const useNodesInteractions = () => {
       if (isExternalAgentWorkflowPreviewData(node.data) && node.data.agent_binding) {
         // The new node receives its own binding epoch when its draft is saved.
         node.data.agent_binding = { ...node.data.agent_binding, binding_epoch: undefined }
+        delete node.data._externalSingleRunExecutionId
+        delete node.data._singleRunningStatus
+        delete node.data._isSingleRun
       }
       const remappedNode = getNodeUsedVars(node).reduce((currentNode, selector) => {
         if (!Array.isArray(selector) || !selector.length) return currentNode

@@ -29,7 +29,6 @@ type Props = Readonly<{
   singleRunDisabledReason?: string
   singleRunResult?: NodeTracing
   isPaused?: boolean
-  onExternalRunCompleted?: (result: NodeTracing) => Promise<void>
 }> &
   Partial<ResultPanelProps>
 
@@ -44,7 +43,6 @@ const LastRun: FC<Props> = ({
   singleRunDisabledReason,
   singleRunResult,
   isPaused,
-  onExternalRunCompleted,
   ...otherResultPanelProps
 }) => {
   const finishedStatuses: readonly NodeRunningStatus[] = [
@@ -107,35 +105,6 @@ const LastRun: FC<Props> = ({
     resolvedStatus = NodeRunningStatus.Stopped
   else if (oneStepRunRunningStatus === NodeRunningStatus.Listening)
     resolvedStatus = NodeRunningStatus.Listening
-
-  useEffect(() => {
-    if (
-      !lastRunResult ||
-      !expectedExecutionId ||
-      !getExternalAgentInvocationId(lastRunResult) ||
-      (expectedExecutionId && lastRunResult.id !== expectedExecutionId)
-    )
-      return
-    const status = lastRunResult.status
-    if (
-      status &&
-      Object.values(NodeRunningStatus).includes(status as NodeRunningStatus) &&
-      status !== oneStepRunRunningStatus
-    ) {
-      updateNodeRunningStatus(status as NodeRunningStatus)
-      if (!['paused', 'running'].includes(status)) {
-        void onExternalRunCompleted?.(lastRunResult as NodeTracing).catch(() => {
-          // The request layer reports variable-refresh failures.
-        })
-      }
-    }
-  }, [
-    lastRunResult,
-    expectedExecutionId,
-    oneStepRunRunningStatus,
-    onExternalRunCompleted,
-    updateNodeRunningStatus,
-  ])
 
   const resetHidePageStatus = useCallback(() => {
     setPageHasHide(false)

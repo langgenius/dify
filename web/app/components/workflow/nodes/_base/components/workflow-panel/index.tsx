@@ -56,6 +56,7 @@ import {
 } from '@/app/components/workflow/utils'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { useExternalAgentSingleRunCompletion } from '@/features/agent-v2/external-agent/workflow-preview/use-single-run-completion'
 import { consoleQuery } from '@/service/console'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { useAvailableBlocks } from '../../../../hooks/use-available-blocks'
@@ -337,6 +338,14 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     data,
     defaultRunInputData: nodesMap?.[nodeMetaType]?.defaultRunInputData || {},
     isPaused,
+  })
+  useExternalAgentSingleRunCompletion({
+    resource,
+    nodeId: id,
+    executionId: isExternalAgentWorkflowPreviewData(data)
+      ? data._externalSingleRunExecutionId
+      : undefined,
+    onCompleted: completeExternalRun,
   })
 
   useEffect(() => {
@@ -819,7 +828,6 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
               nodeInfo={nodeInfo!}
               singleRunResult={runResult!}
               isPaused={isPaused}
-              onExternalRunCompleted={completeExternalRun}
               {...passedLogParams}
             />
           </TabsPanel>

@@ -1191,6 +1191,11 @@ const useOneStepRun = <T>({
         id,
         data: {
           ...(isExternalRun ? {} : data),
+          ...(isExternalRun &&
+          ['paused', 'running'].includes(res?.status) &&
+          getExternalAgentInvocationId(res)
+            ? { _externalSingleRunExecutionId: res.id }
+            : {}),
           _isSingleRun: false,
           _singleRunningStatus: isExternalRun
             ? Object.values(NodeRunningStatus).includes(res?.status)

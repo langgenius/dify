@@ -67,7 +67,11 @@ export function useExternalAgentBinding(nodeId: string) {
             },
             ...(shouldRename ? { title: agent.name } : {}),
             ...(identityChanged
-              ? { _singleRunningStatus: undefined, _isSingleRun: undefined }
+              ? {
+                  _singleRunningStatus: undefined,
+                  _isSingleRun: undefined,
+                  _externalSingleRunExecutionId: undefined,
+                }
               : {}),
           },
         }
