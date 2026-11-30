@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from pytest_mock import MockerFixture
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import HTTPException, NotFound, UnprocessableEntity
+from werkzeug.exceptions import BadRequest, HTTPException, NotFound, ServiceUnavailable, UnprocessableEntity
 
 from controllers.common.errors import InvalidArgumentError
 from controllers.console import wraps as console_wraps
@@ -237,8 +237,13 @@ class TestWorkflowCases:
             assert "warning" not in response
 
     @staticmethod
+    @pytest.mark.parametrize("error_type", [RuntimeError, workflow_module.WorkflowToolEndUserAuthError])
     def test_publish_workflow_rolls_back_on_service_failure(
-        app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_engine: Engine
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+        sqlite_engine: Engine,
+        error_type: type[Exception],
     ) -> None:
         app_model = _workflow_app(app_id="app-1", tenant_id="tenant-1")
         sqlite_session.add(app_model)
@@ -249,7 +254,7 @@ class TestWorkflowCases:
             assert persisted_app is not None
             persisted_app.name = "changed"
             session.flush()
-            raise RuntimeError("publish failed")
+            raise error_type("publish failed")
 
         service = workflow_module.WorkflowService(session_maker=sessionmaker(bind=sqlite_engine))
         monkeypatch.setattr(service, "publish_workflow", fail_after_update)
@@ -257,7 +262,8 @@ class TestWorkflowCases:
         current_user = _workflow_Account(name="Test", email="test@example.com")
         current_user.id = "account-1"
         with app.test_request_context("/apps/app-1/workflows/publish", method="POST", json={}):
-            with pytest.raises(RuntimeError, match="publish failed"):
+            expected_error = BadRequest if error_type is workflow_module.WorkflowToolEndUserAuthError else RuntimeError
+            with pytest.raises(expected_error, match="publish failed"):
                 inspect.unwrap(workflow_module.PublishedWorkflowApi.post)(
                     workflow_module.PublishedWorkflowApi(),
                     workflow_module.PublishWorkflowPayload.model_validate({}),
@@ -449,6 +455,7 @@ class TestWorkflowCases:
         assert response["result"] == "success"
         assert sync_draft_workflow.call_args.kwargs["environment_variables"] == []
         assert sync_draft_workflow.call_args.kwargs["preserve_environment_variables"] is True
+        assert sync_draft_workflow.call_args.kwargs["serialize_creation"] is True
 
     @staticmethod
     @pytest.mark.parametrize("content_type", ["application/json", "text/plain"])
@@ -656,9 +663,23 @@ class TestWorkflowCases:
             )
 
     @staticmethod
-    def test_sync_draft_workflow_hash_mismatch(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-        def _raise(*_args, **_kwargs):
-            raise workflow_module.WorkflowHashNotEqualError()
+    @pytest.mark.parametrize(
+        ("draft_hash", "service_error", "http_error"),
+        [
+            ("stale", workflow_module.WorkflowHashNotEqualError(), DraftWorkflowNotSync),
+            (None, workflow_module.WorkflowDraftInitializationBusyError(), ServiceUnavailable),
+        ],
+        ids=["stale-hash", "initialization-busy"],
+    )
+    def test_sync_draft_workflow_reports_save_conflicts(
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        draft_hash: str | None,
+        service_error: Exception,
+        http_error: type[HTTPException],
+    ) -> None:
+        def _raise(*_args: object, **_kwargs: object) -> NoReturn:
+            raise service_error
 
         service = SimpleNamespace(sync_draft_workflow=_raise)
         monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
@@ -669,9 +690,9 @@ class TestWorkflowCases:
         with app.test_request_context(
             "/apps/app/workflows/draft",
             method="POST",
-            json={"graph": {}, "features": {}, "hash": "h"},
+            json={"graph": {}, "features": {}, "hash": draft_hash},
         ):
-            with pytest.raises(DraftWorkflowNotSync):
+            with pytest.raises(http_error):
                 handler(api, _account(), app_model=_workflow_app())
 
     @staticmethod

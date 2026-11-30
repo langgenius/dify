@@ -439,6 +439,25 @@ export const stylingContractRules = {
             '"{{className}}" is outside the {{component}} styling contract. The part owns its spacing and position.',
         },
         {
+          pattern: '^CoachmarkPopup$',
+          allow: ['min-h-*'],
+          message:
+            '"{{className}}" is outside the CoachmarkPopup styling contract. The popup owns its surface, width, spacing and focus ring; callers may only reserve a minimum height.',
+        },
+        {
+          pattern: '^CoachmarkActions$',
+          allow: ['items-*'],
+          message:
+            '"{{className}}" is outside the CoachmarkActions styling contract. The row owns its spacing and wrapping; callers may only change the cross-axis alignment.',
+        },
+        {
+          pattern:
+            '^(CoachmarkPortal|CoachmarkSpotlight|CoachmarkPositioner|CoachmarkArrow|CoachmarkTitle|CoachmarkStepLabel|CoachmarkDescription|CoachmarkClose)$',
+          allow: [],
+          message:
+            '"{{className}}" is outside the {{component}} styling contract. The part owns its appearance and position.',
+        },
+        {
           pattern: '^(Dialog|AlertDialog)Content$',
           allow: [
             'w-*',
@@ -1950,6 +1969,19 @@ export const lintConfig = {
       rules: {
         'dify/no-module-scope-clock': 'error',
         'dify/no-mutation-policy-bypass': 'error',
+      },
+    },
+    {
+      ...handwrittenApiScope,
+      files: ['web/app/components/{workflow,workflow-app}/**/*.{ts,tsx}'],
+      excludeFiles: [
+        ...handwrittenApiScope.excludeFiles,
+        'web/app/components/workflow/collaboration/**',
+        'web/app/components/workflow/hooks/use-collaborative-workflow.ts',
+        'web/app/components/workflow/workflow-preview/**',
+      ],
+      rules: {
+        'dify/no-raw-reactflow-graph-write': 'error',
       },
     },
   ],

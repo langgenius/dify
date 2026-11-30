@@ -29,6 +29,7 @@ import {
 import { agentComposerToolPresentationIdentitiesAtom } from '@/features/agent-v2/agent-composer/store-modules/tools'
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import {
   getAgentToolPublishIssue,
   useAgentToolPresentation,
@@ -58,6 +59,7 @@ export function useAgentConfigureSync({
 }) {
   const { t: tCommon } = useTranslation(['common', 'modelProvider'])
   const { t: tWorkflow } = useTranslation(['workflow'])
+  const describeRequestError = useRequestErrorDescriber()
   const getKnowledgeValidationMessage = useKnowledgeValidationMessage()
   const toolPresentationIdentities = useAtomValue(agentComposerToolPresentationIdentitiesAtom)
   const toolProviderCatalog = useAgentToolProviderCatalog()
@@ -113,6 +115,7 @@ export function useAgentConfigureSync({
       context: {
         keepalive: true,
       },
+      // Best-effort save while the page closes; nothing is left on screen to report to.
       meta: { errorToast: false },
     }),
   )
@@ -176,10 +179,7 @@ export function useAgentConfigureSync({
           })
         } catch (error) {
           // Autosave is silent and keeps the local draft intact; explicit commands must stop at this boundary.
-          if (!silent) {
-            if (publish) throw error
-            throw new Error('Failed to save agent composer draft.')
-          }
+          if (!silent) throw error
 
           return false
         }
@@ -302,7 +302,12 @@ export function useAgentConfigureSync({
         silent: false,
       })
     } catch (error) {
-      toast.error(tCommon(($) => $['api.actionFailed']))
+      toast.error(
+        describeRequestError(
+          error,
+          tCommon(($) => $['api.actionFailed']),
+        ),
+      )
       throw error
     } finally {
       explicitlySavingDraftKeysRef.current.delete(draftKey)
@@ -313,6 +318,7 @@ export function useAgentConfigureSync({
     saveComposer,
     store,
     tCommon,
+    describeRequestError,
     explicitlySavingDraftKeysRef,
   ])
 
