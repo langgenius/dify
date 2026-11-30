@@ -1110,7 +1110,8 @@ class TestToolNodeRuntimeCases:
 
         run_context = resolve_dify_run_context(_build_run_context(invoke_from=InvokeFrom.WEB_APP))
         node_data = _build_tool_node_data(credential_source=source)
-        graph = {"nodes": [{"id": "tool-node", "data": node_data.model_dump()}], "edges": []}
+        edges: list[object] = []
+        graph = {"nodes": [{"id": "tool-node", "data": node_data.model_dump()}], "edges": edges}
         runtime = DifyToolNodeRuntime(
             run_context, graph=graph, workflow_id="workflow-id", knowledge_retrieval=make_knowledge_retriever()
         )
@@ -1144,7 +1145,7 @@ class TestToolNodeRuntimeCases:
         assert supplied["graph"] == graph
         assert supplied["spec"].provider_id == node_data.provider_id
         assert supplied["spec"].tool_name == node_data.tool_name
-        assert handle.raw.tool is tool
+        assert _tool_binding(handle).tool is tool
         assert tool.runtime.dify_run_context is run_context
         resolve_workspace.assert_not_called()
 
