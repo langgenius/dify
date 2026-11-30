@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import pytest
 from sqlalchemy.orm import Session
 
@@ -117,6 +119,42 @@ def test_debug_without_current_draft_falls_back_to_published_soul(
     assert _resolve(sqlite_session, account_id="account-1", use_debug_draft=True) == published_soul
     assert sqlite_session.get_transaction() is transaction
     assert transaction.is_active
+
+
+def test_normal_debug_draft_ignores_newer_account_owned_draft(sqlite_session: Session) -> None:
+    """A normal debug mapping resolves the shared draft even if a newer row has an owner."""
+    shared_soul = _soul("shared draft")
+    sqlite_session.add_all(
+        [
+            AgentDebugConversation(
+                tenant_id="tenant-1",
+                app_id="app-1",
+                account_id="account-1",
+                conversation_id="conversation-1",
+                agent_id="agent-1",
+                draft_type=AgentConfigDraftType.DRAFT,
+            ),
+            AgentConfigDraft(
+                tenant_id="tenant-1",
+                agent_id="agent-1",
+                draft_type=AgentConfigDraftType.DRAFT,
+                config_snapshot=shared_soul,
+                updated_at=datetime(2026, 1, 1),
+            ),
+            AgentConfigDraft(
+                tenant_id="tenant-1",
+                agent_id="agent-1",
+                draft_type=AgentConfigDraftType.DRAFT,
+                account_id="account-2",
+                draft_owner_key="account-2",
+                config_snapshot=_soul("malformed account-owned draft"),
+                updated_at=datetime(2026, 1, 2),
+            ),
+        ]
+    )
+    sqlite_session.flush()
+
+    assert _resolve(sqlite_session, account_id="account-1", use_debug_draft=True) == shared_soul
 
 
 @pytest.mark.parametrize(

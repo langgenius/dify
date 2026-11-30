@@ -7,7 +7,6 @@ from models.agent import (
     APP_BACKED_AGENT_SOURCES,
     Agent,
     AgentConfigDraft,
-    AgentConfigDraftType,
     AgentConfigVersionKind,
     AgentDebugConversation,
     AgentScope,
@@ -18,6 +17,7 @@ from models.agent_config_entities import AgentSoulConfig
 from models.enums import AppStatus
 from models.model import App, AppMode
 from repositories.agent.agent_drafts import find_agent_snapshot
+from repositories.agent.agent_roster_queries import find_agent_draft
 
 
 def get_app_backing_agent(session: Session, *, tenant_id: str, app_id: str) -> Agent | None:
@@ -72,7 +72,11 @@ class AgentRuntimeSnapshotUnavailableError(Exception):
 def find_agent_debug_draft_soul(
     session: Session, *, tenant_id: str, app_id: str, conversation_id: str, account_id: str
 ) -> AgentSoulConfig | None:
-    """Return the editor's current Soul, or None if the scoped mapping or draft is absent."""
+    """Read the shared or personal draft Soul for a matching debug conversation.
+
+    The caller owns the session. Normal debug reads use the shared draft;
+    Build reads use the account's draft. A missing mapping or draft returns None.
+    """
     debug_conversation = session.scalar(
         select(AgentDebugConversation)
         .where(
@@ -86,15 +90,13 @@ def find_agent_debug_draft_soul(
     if debug_conversation is None:
         return None
 
-    draft_stmt = select(AgentConfigDraft).where(
-        AgentConfigDraft.tenant_id == tenant_id,
-        AgentConfigDraft.agent_id == debug_conversation.agent_id,
-        AgentConfigDraft.draft_type == debug_conversation.draft_type,
+    draft = find_agent_draft(
+        session,
+        tenant_id=tenant_id,
+        agent_id=debug_conversation.agent_id,
+        draft_type=debug_conversation.draft_type,
+        account_id=account_id,
     )
-    # Build drafts are personal. A normal debug conversation uses the shared draft.
-    if debug_conversation.draft_type == AgentConfigDraftType.DEBUG_BUILD:
-        draft_stmt = draft_stmt.where(AgentConfigDraft.account_id == account_id)
-    draft = session.scalar(draft_stmt.order_by(AgentConfigDraft.updated_at.desc()).limit(1))
     return AgentSoulConfig.model_validate(draft.config_snapshot_dict) if draft is not None else None
 
 
