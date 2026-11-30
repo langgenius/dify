@@ -75,6 +75,7 @@
   "entry.checkFailed": "ไม่สามารถตรวจสอบเวอร์ชันที่เผยแพร่แล้วได้ โปรดลองอีกครั้ง",
   "entry.duplicateNodeNames": "เวอร์ชันที่เผยแพร่มีโหนดชื่อซ้ำกัน ({{names}}) คุณสามารถประเมินต่อได้ แต่การเปลี่ยนชื่อโหนดและเผยแพร่เวอร์ชันใหม่จะช่วยให้แยกผลลัพธ์ได้ง่ายขึ้น",
   "entry.duplicateNodeNamesTitle": "ชื่อโหนดซ้ำ",
+  "entry.triggerUnsupported": "ไม่สามารถประเมินเวิร์กโฟลว์ที่เริ่มด้วยทริกเกอร์ได้ โปรดเผยแพร่เวิร์กโฟลว์ที่มีโหนดเริ่มต้นสำหรับข้อมูลจากผู้ใช้",
   "history.actions.cancel": "ยกเลิกการเรียกใช้",
   "history.actions.downloadFailed": "ดาวน์โหลดไฟล์การประเมินไม่สำเร็จ",
   "history.actions.downloadResultFile": "ดาวน์โหลดผลลัพธ์",
@@ -97,6 +98,7 @@
   "history.status.cancelled": "ยกเลิกแล้ว",
   "history.status.completed": "เสร็จสิ้น",
   "history.status.failed": "ล้มเหลว",
+  "history.status.notCompleted": "ไม่สามารถทำงานให้เสร็จสมบูรณ์ได้",
   "history.status.partiallyFailed": "เสร็จสิ้นแต่มีบางรายการล้มเหลว",
   "history.status.pending": "รอดำเนินการ",
   "history.status.running": "กำลังทำงาน",
@@ -167,5 +169,7 @@
   "results.status.passed": "ผ่าน",
   "results.title": "รายละเอียดการทดสอบ",
   "title": "การประเมิน",
-  "unavailableUntilPublished": "เผยแพร่ก่อนเพื่อตั้งค่าการประเมิน"
+  "unavailableUntilPublished": "เผยแพร่ก่อนเพื่อตั้งค่าการประเมิน",
+  "upgradePreview.description": "อัปเกรดเป็นแผน Professional หรือ Team เพื่อกำหนดค่าเมตริกและเรียกใช้การทดสอบแบบกลุ่มกับข้อมูลของคุณเอง",
+  "upgradePreview.title": "คุณกำลังดูตัวอย่างการประเมินด้วยข้อมูลตัวอย่าง"
 }

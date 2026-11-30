@@ -75,6 +75,7 @@
   "entry.checkFailed": "प्रकाशित संस्करण की जाँच नहीं हो सकी। कृपया फिर से प्रयास करें।",
   "entry.duplicateNodeNames": "प्रकाशित संस्करण में समान नाम वाले नोड हैं ({{names}})। आप मूल्यांकन जारी रख सकते हैं, लेकिन उनके नाम बदलकर नया संस्करण प्रकाशित करने से परिणामों में अंतर करना आसान होगा।",
   "entry.duplicateNodeNamesTitle": "डुप्लिकेट नोड नाम",
+  "entry.triggerUnsupported": "ट्रिगर से शुरू होने वाले वर्कफ़्लो का मूल्यांकन नहीं किया जा सकता। उपयोगकर्ता इनपुट प्रारंभ नोड वाला वर्कफ़्लो प्रकाशित करें।",
   "history.actions.cancel": "रन रद्द करें",
   "history.actions.downloadFailed": "मूल्यांकन फ़ाइल डाउनलोड नहीं हो सकी।",
   "history.actions.downloadResultFile": "परिणाम डाउनलोड करें",
@@ -97,6 +98,7 @@
   "history.status.cancelled": "रद्द",
   "history.status.completed": "पूर्ण",
   "history.status.failed": "विफल",
+  "history.status.notCompleted": "कार्य पूरा नहीं हो सका",
   "history.status.partiallyFailed": "विफलताओं के साथ पूर्ण",
   "history.status.pending": "लंबित",
   "history.status.running": "चल रहा है",
@@ -167,5 +169,7 @@
   "results.status.passed": "पास",
   "results.title": "परीक्षण विवरण",
   "title": "मूल्यांकन",
-  "unavailableUntilPublished": "मूल्यांकन सेट करने के लिए पहले प्रकाशित करें।"
+  "unavailableUntilPublished": "मूल्यांकन सेट करने के लिए पहले प्रकाशित करें।",
+  "upgradePreview.description": "मेट्रिक्स कॉन्फ़िगर करने और अपने डेटा पर बैच टेस्ट चलाने के लिए Professional या Team प्लान में अपग्रेड करें।",
+  "upgradePreview.title": "आप नमूना डेटा के साथ मूल्यांकन का पूर्वावलोकन कर रहे हैं"
 }

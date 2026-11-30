@@ -75,6 +75,7 @@
   "entry.checkFailed": "Versi yang diterbitkan tidak dapat diperiksa. Silakan coba lagi.",
   "entry.duplicateNodeNames": "Versi yang diterbitkan memiliki node dengan nama yang sama ({{names}}). Anda dapat melanjutkan evaluasi, tetapi mengganti namanya dan menerbitkan versi baru akan memudahkan pembedaan hasil.",
   "entry.duplicateNodeNamesTitle": "Nama node duplikat",
+  "entry.triggerUnsupported": "Alur kerja yang dimulai oleh pemicu tidak dapat dievaluasi. Publikasikan alur kerja dengan node awal Input Pengguna.",
   "history.actions.cancel": "Batalkan eksekusi",
   "history.actions.downloadFailed": "Gagal mengunduh file evaluasi.",
   "history.actions.downloadResultFile": "Unduh hasil",
@@ -97,6 +98,7 @@
   "history.status.cancelled": "Dibatalkan",
   "history.status.completed": "Selesai",
   "history.status.failed": "Gagal",
+  "history.status.notCompleted": "Tugas tidak dapat diselesaikan",
   "history.status.partiallyFailed": "Selesai dengan kegagalan",
   "history.status.pending": "Menunggu",
   "history.status.running": "Berjalan",
@@ -167,5 +169,7 @@
   "results.status.passed": "Lulus",
   "results.title": "Detail Pengujian",
   "title": "Evaluasi",
-  "unavailableUntilPublished": "Terbitkan terlebih dahulu untuk menyiapkan evaluasi."
+  "unavailableUntilPublished": "Terbitkan terlebih dahulu untuk menyiapkan evaluasi.",
+  "upgradePreview.description": "Tingkatkan ke paket Professional atau Team untuk mengonfigurasi metrik dan menjalankan pengujian batch pada data Anda sendiri.",
+  "upgradePreview.title": "Anda sedang melihat pratinjau Evaluasi dengan data contoh"
 }

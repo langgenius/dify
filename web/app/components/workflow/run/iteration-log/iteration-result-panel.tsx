@@ -76,8 +76,9 @@ const IterationResultPanel: FC<Props> = ({ list, onBack, iterDurationMap, extern
 
   return (
     <div className="bg-components-panel-bg">
-      <div
-        className="flex h-8 cursor-pointer items-center border-b-[0.5px] border-b-divider-regular px-4 text-text-accent-secondary"
+      <button
+        type="button"
+        className="flex h-8 w-full items-center border-b-[0.5px] border-b-divider-regular px-4 text-start text-text-accent-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
         onClick={(e) => {
           e.stopPropagation()
           e.nativeEvent.stopImmediatePropagation()
@@ -88,7 +89,7 @@ const IterationResultPanel: FC<Props> = ({ list, onBack, iterDurationMap, extern
         <div className="system-sm-medium">
           {t(($) => $[`${i18nPrefix}.back`], { ns: 'workflow' })}
         </div>
-      </div>
+      </button>
       {/* List */}
       <div className="bg-components-panel-bg p-2">
         {list.map((iteration, index) => (
@@ -100,7 +101,7 @@ const IterationResultPanel: FC<Props> = ({ list, onBack, iterDurationMap, extern
               type="button"
               aria-expanded={!!expandedIterations[index]}
               className={cn(
-                'flex w-full cursor-pointer items-center justify-between px-3 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                'flex w-full items-center justify-between px-3 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
                 expandedIterations[index] ? 'pt-3 pb-2' : 'py-3',
                 'rounded-xl text-start',
               )}

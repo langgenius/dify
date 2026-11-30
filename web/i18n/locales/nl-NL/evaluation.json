@@ -75,6 +75,7 @@
   "entry.checkFailed": "De gepubliceerde versie kon niet worden gecontroleerd. Probeer het opnieuw.",
   "entry.duplicateNodeNames": "De gepubliceerde versie bevat nodes met dezelfde naam ({{names}}). Je kunt doorgaan met de evaluatie, maar als je ze hernoemt en een nieuwe versie publiceert, zijn de resultaten gemakkelijker te onderscheiden.",
   "entry.duplicateNodeNamesTitle": "Dubbele nodenamen",
+  "entry.triggerUnsupported": "Workflows die door een trigger starten, kunnen niet worden geëvalueerd. Publiceer een workflow met een startknooppunt voor gebruikersinvoer.",
   "history.actions.cancel": "Uitvoering annuleren",
   "history.actions.downloadFailed": "Kan het evaluatiebestand niet downloaden.",
   "history.actions.downloadResultFile": "Resultaat downloaden",
@@ -97,6 +98,7 @@
   "history.status.cancelled": "Geannuleerd",
   "history.status.completed": "Voltooid",
   "history.status.failed": "Mislukt",
+  "history.status.notCompleted": "Taak kon niet worden voltooid",
   "history.status.partiallyFailed": "Voltooid met fouten",
   "history.status.pending": "In afwachting",
   "history.status.running": "Bezig",
@@ -167,5 +169,7 @@
   "results.status.passed": "Geslaagd",
   "results.title": "Testdetails",
   "title": "Evaluatie",
-  "unavailableUntilPublished": "Publiceer eerst om de evaluatie in te stellen."
+  "unavailableUntilPublished": "Publiceer eerst om de evaluatie in te stellen.",
+  "upgradePreview.description": "Upgrade naar een Professional- of Team-abonnement om metrics te configureren en batchtests op je eigen gegevens uit te voeren.",
+  "upgradePreview.title": "Je bekijkt een voorbeeld van evaluatie met voorbeeldgegevens"
 }

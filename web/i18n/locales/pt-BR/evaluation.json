@@ -75,6 +75,7 @@
   "entry.checkFailed": "Não foi possível verificar a versão publicada. Tente novamente.",
   "entry.duplicateNodeNames": "A versão publicada contém nós com o mesmo nome ({{names}}). Você pode continuar a avaliação, mas renomeá-los e publicar uma nova versão facilitará a distinção dos resultados.",
   "entry.duplicateNodeNamesTitle": "Nomes de nós duplicados",
+  "entry.triggerUnsupported": "Fluxos de trabalho iniciados por um gatilho não podem ser avaliados. Publique um fluxo com um nó inicial de entrada do usuário.",
   "history.actions.cancel": "Cancelar execução",
   "history.actions.downloadFailed": "Falha ao baixar o arquivo de avaliação.",
   "history.actions.downloadResultFile": "Baixar resultado",
@@ -97,6 +98,7 @@
   "history.status.cancelled": "Cancelado",
   "history.status.completed": "Concluído",
   "history.status.failed": "Falhou",
+  "history.status.notCompleted": "Não foi possível concluir a tarefa",
   "history.status.partiallyFailed": "Concluído com falhas",
   "history.status.pending": "Pendente",
   "history.status.running": "Em execução",
@@ -168,5 +170,7 @@
   "results.status.passed": "Aprovado",
   "results.title": "Detalhes do teste",
   "title": "Avaliação",
-  "unavailableUntilPublished": "Publique primeiro para configurar a avaliação."
+  "unavailableUntilPublished": "Publique primeiro para configurar a avaliação.",
+  "upgradePreview.description": "Faça upgrade para um plano Professional ou Team para configurar métricas e executar testes em lote com seus próprios dados.",
+  "upgradePreview.title": "Você está visualizando a avaliação com dados de exemplo"
 }

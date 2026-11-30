@@ -75,6 +75,7 @@
   "entry.checkFailed": "Не удалось проверить опубликованную версию. Повторите попытку.",
   "entry.duplicateNodeNames": "В опубликованной версии есть узлы с одинаковыми именами ({{names}}). Оценку можно продолжить, но если переименовать узлы и опубликовать новую версию, результаты будет легче различать.",
   "entry.duplicateNodeNamesTitle": "Повторяющиеся имена узлов",
+  "entry.triggerUnsupported": "Нельзя оценивать рабочие процессы, запускаемые триггером. Опубликуйте процесс с начальным узлом пользовательского ввода.",
   "history.actions.cancel": "Отменить запуск",
   "history.actions.downloadFailed": "Не удалось скачать файл оценки.",
   "history.actions.downloadResultFile": "Скачать результат",
@@ -97,6 +98,7 @@
   "history.status.cancelled": "Отменено",
   "history.status.completed": "Завершено",
   "history.status.failed": "Ошибка",
+  "history.status.notCompleted": "Не удалось завершить задачу",
   "history.status.partiallyFailed": "Завершено с ошибками",
   "history.status.pending": "В ожидании",
   "history.status.running": "Выполняется",
@@ -169,5 +171,7 @@
   "results.status.passed": "Пройдено",
   "results.title": "Подробности теста",
   "title": "Оценка",
-  "unavailableUntilPublished": "Сначала опубликуйте, чтобы настроить оценку."
+  "unavailableUntilPublished": "Сначала опубликуйте, чтобы настроить оценку.",
+  "upgradePreview.description": "Перейдите на тариф Professional или Team, чтобы настраивать метрики и запускать пакетные тесты на собственных данных.",
+  "upgradePreview.title": "Вы просматриваете оценку на примере данных"
 }

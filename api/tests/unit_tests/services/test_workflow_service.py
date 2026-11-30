@@ -37,6 +37,7 @@ from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_database import db
+from extensions.ext_redis import RedisClientWrapper
 from extensions.logstore.repositories.logstore_workflow_node_execution_repository import (
     LogstoreWorkflowNodeExecutionRepository,
 )
@@ -77,11 +78,17 @@ from models.human_input import HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
 from models.tools import BuiltinToolProvider, WorkflowToolProvider
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowType
-from repositories.factory import DifyAPIRepositoryFactory
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from services import workflow_service as workflow_service_module
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.errors.app import IsDraftWorkflowError, TriggerNodeLimitExceededError, WorkflowHashNotEqualError
-from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
+from services.errors.workflow_service import (
+    DraftWorkflowDeletionError,
+    WorkflowDraftInitializationBusyError,
+    WorkflowInUseError,
+)
+from services.file_adapters import build_file_service
+from services.workflow import draft_creation_lock
 from services.workflow_ref_service import WorkflowRef
 from services.workflow_service import (
     WorkflowService,
@@ -92,6 +99,7 @@ from services.workflow_service import (
 )
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_workflow
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 
 """
@@ -187,6 +195,141 @@ def test_restore_locks_both_the_source_and_destination_draft(
     assert restored.id == draft.id
     assert restored.graph_dict == source.graph_dict
     assert len(locking_reads) == 2
+
+
+def test_draft_sync_rejects_a_hash_when_the_draft_is_missing(sqlite_session_factory: sessionmaker[Session]) -> None:
+    """An update request cannot recreate a missing draft from its old snapshot."""
+    service = WorkflowService(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        app = make_app(mode=AppMode.WORKFLOW)
+        session.add(app)
+        session.flush()
+        with pytest.raises(WorkflowHashNotEqualError):
+            service.sync_draft_workflow(
+                app_model=app,
+                graph={"nodes": [], "edges": []},
+                features={},
+                unique_hash="old-hash",
+                account=make_account(),
+                environment_variables=[],
+                conversation_variables=[],
+                session=session,
+                serialize_creation=True,
+                commit=False,
+                sync_agent_bindings=False,
+            )
+        assert service.get_draft_workflow(app, session=session) is None
+
+
+def test_first_draft_save_aborts_when_redis_lock_times_out(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
+) -> None:
+    """An expired wait returns a retryable failure and leaves the draft absent."""
+    service = WorkflowService(sqlite_session_factory)
+    redis, commands = redis_transport
+    monkeypatch.setattr(draft_creation_lock, "redis_client", redis)
+    monkeypatch.setattr(draft_creation_lock, "_DRAFT_CREATION_WAIT_SECONDS", 0)
+    with sqlite_session_factory.begin() as session:
+        app = make_app(mode=AppMode.WORKFLOW)
+        session.add(app)
+        session.flush()
+        with pytest.raises(WorkflowDraftInitializationBusyError):
+            service.sync_draft_workflow(
+                app_model=app,
+                graph={"nodes": [], "edges": []},
+                features={},
+                unique_hash=None,
+                account=make_account(),
+                environment_variables=[],
+                conversation_variables=[],
+                session=session,
+                serialize_creation=True,
+            )
+        assert service.get_draft_workflow(app, session=session) is None
+        commands.assert_called_once()
+        command, key, *_token_and_options = commands.call_args.args
+        assert command == "SET"
+        assert key == f"workflow:draft-create:{app.tenant_id}:{app.id}"
+        assert "NX" in _token_and_options
+        assert 60_000 in _token_and_options
+
+
+def test_draft_sync_checks_the_hash_against_the_refreshed_draft(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """A cached workflow from before another writer committed cannot authorize an update."""
+    app = make_app(mode=AppMode.WORKFLOW)
+    draft = make_workflow()
+    with sqlite_session_factory.begin() as seed_session:
+        seed_session.add_all([app, draft])
+
+    service = WorkflowService(sqlite_session_factory)
+    latest_graph = {"nodes": [{"id": "latest", "data": {"type": "start"}}], "edges": []}
+    with sqlite_session_factory() as stale_session:
+        cached_draft = stale_session.get(Workflow, draft.id)
+        assert cached_draft is not None
+        stale_hash = cached_draft.unique_hash
+
+        with sqlite_session_factory.begin() as other_writer:
+            other_writer.execute(update(Workflow).where(Workflow.id == draft.id).values(graph=json.dumps(latest_graph)))
+
+        with pytest.raises(WorkflowHashNotEqualError):
+            service.sync_draft_workflow(
+                app_model=app,
+                graph={"nodes": [], "edges": []},
+                features={},
+                unique_hash=stale_hash,
+                account=make_account(),
+                environment_variables=[],
+                conversation_variables=[],
+                session=stale_session,
+                serialize_creation=True,
+                commit=False,
+                sync_agent_bindings=False,
+            )
+        assert cached_draft.graph_dict == latest_graph
+        assert not stale_session.is_modified(cached_draft)
+
+
+def test_first_draft_save_rechecks_after_taking_the_redis_lock(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
+) -> None:
+    """A draft committed while this request was waiting wins the first save."""
+    service = WorkflowService(sqlite_session_factory)
+    app = make_app(mode=AppMode.WORKFLOW)
+    winner = make_workflow(workflow_id="winner", app_id=app.id, tenant_id=app.tenant_id)
+    with sqlite_session_factory.begin() as seed_session:
+        seed_session.add(app)
+
+    redis, commands = redis_transport
+    monkeypatch.setattr(draft_creation_lock, "redis_client", redis)
+
+    def dispatch_redis(command: str, *_args: object, **_kwargs: object) -> int:
+        if command == "SET":
+            with sqlite_session_factory.begin() as other_writer:
+                other_writer.add(winner)
+        return 1
+
+    commands.side_effect = dispatch_redis
+    with sqlite_session_factory() as session, pytest.raises(WorkflowHashNotEqualError):
+        service.sync_draft_workflow(
+            app_model=app,
+            graph={"nodes": [], "edges": []},
+            features={},
+            unique_hash=None,
+            account=make_account(),
+            environment_variables=[],
+            conversation_variables=[],
+            session=session,
+            serialize_creation=True,
+        )
+    with sqlite_session_factory() as reader:
+        assert list(reader.scalars(select(Workflow.id))) == [winner.id]
+    assert [call.args[0] for call in commands.call_args_list] == ["SET", "EVALSHA"]
 
 
 class TestWorkflowAssociatedDataFactory:
@@ -1380,6 +1523,136 @@ class TestWorkflowServiceCases:
         # ==================== Publish Workflow Tests ====================
         # These tests verify creating published versions from draft workflows
 
+        def test_publish_rejects_incomplete_end_user_auth_before_creating_version(
+            self, workflow_service: WorkflowService, sqlite_session: Session
+        ) -> None:
+            app = TestWorkflowAssociatedDataFactory.create_app()
+            account = TestWorkflowAssociatedDataFactory.create_account()
+            graph = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
+            graph["nodes"].append({"id": "personal", "data": {"type": "tool", "credential_source": "end_user"}})
+            draft = TestWorkflowAssociatedDataFactory.create_workflow(version=Workflow.VERSION_DRAFT, graph=graph)
+            sqlite_session.add(draft)
+            sqlite_session.commit()
+
+            with patch("services.workflow_service.app_published_workflow_was_updated") as published:
+                with pytest.raises(ValueError, match="Node personal"):
+                    workflow_service.publish_workflow(session=sqlite_session, app_model=app, account=account)
+
+            published.send.assert_not_called()
+            assert sqlite_session.scalar(select(func.count()).select_from(Workflow)) == 1
+
+        def test_publish_rejects_unsupported_end_user_authentication(self, workflow_service: WorkflowService) -> None:
+            workflow = MagicMock()
+            workflow.tenant_id = "tenant"
+            workflow.graph_dict = {
+                "nodes": [
+                    {
+                        "id": "personal",
+                        "data": {
+                            "type": "tool",
+                            "provider_id": "provider",
+                            "provider_type": "builtin",
+                            "tool_name": "send",
+                            "credential_source": "end_user",
+                            "end_user_auth": {
+                                "allowed_credential_types": ["oauth2"],
+                                "oauth_client_type": "default",
+                                "purpose": "Send",
+                            },
+                        },
+                    }
+                ]
+            }
+            provider = MagicMock()
+            provider.get_supported_credential_types.return_value = []
+            with patch(
+                "services.end_user_connection_adapters.PluginApiKeyCredentialGateway.provider", return_value=provider
+            ):
+                with pytest.raises(ValueError, match="Node personal: The provider or tool"):
+                    workflow_service._validate_publish_tool_credentials(workflow)
+
+        def test_publish_credential_check_stops_at_first_static_issue(self, workflow_service: WorkflowService) -> None:
+            workflow = MagicMock()
+            workflow.graph_dict = {
+                "nodes": [
+                    {"id": "first", "data": {"type": "tool", "credential_source": "invalid"}},
+                    {"id": "second", "data": {"type": "tool", "credential_source": "end_user"}},
+                ]
+            }
+            with patch("services.end_user_connection_adapters.PluginApiKeyCredentialGateway.provider") as provider:
+                with pytest.raises(ValueError, match="Node first") as exc:
+                    workflow_service._validate_publish_tool_credentials(workflow)
+            assert "second" not in str(exc.value)
+            provider.assert_not_called()
+
+        def test_publish_credential_check_propagates_provider_outage(self, workflow_service: WorkflowService) -> None:
+            from services.end_user_connections.errors import ConnectionCheckUnavailableError
+
+            workflow = MagicMock()
+            workflow.graph_dict = {
+                "nodes": [
+                    {
+                        "id": "personal",
+                        "data": {
+                            "type": "tool",
+                            "provider_id": "provider",
+                            "provider_type": "builtin",
+                            "tool_name": "send",
+                            "credential_source": "end_user",
+                            "end_user_auth": {
+                                "allowed_credential_types": ["api-key"],
+                                "purpose": "Send",
+                            },
+                        },
+                    }
+                ]
+            }
+            with patch(
+                "services.end_user_connection_adapters.PluginApiKeyCredentialGateway.provider",
+                side_effect=ConnectionCheckUnavailableError(),
+            ):
+                with pytest.raises(ConnectionCheckUnavailableError):
+                    workflow_service._validate_publish_tool_credentials(workflow)
+
+        @pytest.mark.parametrize("trigger", ["trigger-schedule", "trigger-webhook", "trigger-plugin"])
+        def test_publish_rejects_end_user_auth_in_trigger_workflow(
+            self, workflow_service: WorkflowService, trigger: str
+        ) -> None:
+            workflow = MagicMock()
+            workflow.graph_dict = {
+                "nodes": [
+                    {"id": "trigger", "data": {"type": trigger}},
+                    {
+                        "id": "personal",
+                        "data": {
+                            "type": "tool",
+                            "provider_id": "provider",
+                            "provider_type": "builtin",
+                            "tool_name": "send",
+                            "credential_source": "end_user",
+                            "end_user_auth": {
+                                "allowed_credential_types": ["api-key"],
+                                "purpose": "Send",
+                            },
+                        },
+                    },
+                ]
+            }
+            with patch("services.end_user_connection_adapters.PluginApiKeyCredentialGateway.provider") as provider:
+                with pytest.raises(ValueError, match="Node personal: EndUser credentials.*trigger workflows"):
+                    workflow_service._validate_publish_tool_credentials(workflow)
+            provider.assert_not_called()
+
+        def test_publish_allows_trigger_with_workspace_credentials(self, workflow_service: WorkflowService) -> None:
+            workflow = MagicMock()
+            workflow.graph_dict = {
+                "nodes": [
+                    {"id": "trigger", "data": {"type": "trigger-schedule"}},
+                    {"id": "workspace", "data": {"type": "tool", "credential_source": "workspace"}},
+                ]
+            }
+            workflow_service._validate_publish_tool_credentials(workflow)
+
         def test_publish_workflow_success(self, workflow_service: WorkflowService, sqlite_session: Session):
             """
             Test publish_workflow creates new published version.
@@ -2265,6 +2538,85 @@ class TestWorkflowServiceCases:
             with pytest.raises(ValueError, match="not supported convert to workflow"):
                 workflow_service.convert_to_workflow(app, account, args, session=sqlite_session)
 
+        @pytest.mark.parametrize("collaborative", [False, True])
+        @pytest.mark.parametrize(
+            "credential_settings",
+            [
+                {"credential_source": "end_user", "end_user_auth": {}},
+                {
+                    "credential_source": "end_user",
+                    "end_user_auth": {"allowed_credential_types": ["oauth2", "api-key"], "purpose": "Read mail."},
+                    "test_credential_id": "workspace-test-credential",
+                },
+                {"credential_source": "reuse_node"},
+                {"credential_source": "reuse_node", "reuse_node_id": "workspace"},
+            ],
+        )
+        def test_sync_draft_preserves_tool_credentials_and_unfinished_configuration(
+            self,
+            workflow_service: WorkflowService,
+            sqlite_session: Session,
+            collaborative: bool,
+            credential_settings: dict[str, object],
+        ) -> None:
+            app = TestWorkflowAssociatedDataFactory.create_app()
+            account = TestWorkflowAssociatedDataFactory.create_account()
+            graph = {
+                "nodes": [
+                    {
+                        "id": "personal",
+                        "data": {
+                            "type": "tool",
+                            "provider_type": "builtin",
+                            "provider_id": "langgenius/mail/mail",
+                            **credential_settings,
+                        },
+                    },
+                    {"id": "workspace", "data": {"type": "tool", "credential_id": "shared"}},
+                ],
+                "edges": [],
+            }
+            with patch("services.workflow_service.app_draft_workflow_was_synced"):
+                saved = workflow_service.sync_draft_workflow(
+                    app_model=app,
+                    graph=graph,
+                    features={},
+                    unique_hash=None,
+                    account=account,
+                    environment_variables=[],
+                    conversation_variables=[],
+                    session=sqlite_session,
+                    graph_only=collaborative,
+                )
+
+            sqlite_session.expire(saved)
+            loaded = workflow_service.get_draft_workflow(app, session=sqlite_session)
+            assert loaded is not None
+            assert loaded.graph_dict == graph
+
+        def test_malformed_tool_credentials_do_not_replace_the_saved_graph(
+            self, workflow_service: WorkflowService, sqlite_session: Session
+        ) -> None:
+            workflow = TestWorkflowAssociatedDataFactory.create_workflow()
+            sqlite_session.add(workflow)
+            sqlite_session.commit()
+            original = workflow.graph_dict
+            invalid = {"nodes": [{"id": "personal", "data": {"type": "tool", "credential_source": "invalid"}}]}
+
+            with pytest.raises(ValueError, match="personal.*credential_source"):
+                workflow_service.sync_draft_workflow(
+                    app_model=TestWorkflowAssociatedDataFactory.create_app(),
+                    graph=invalid,
+                    features={},
+                    unique_hash=workflow.unique_hash,
+                    account=TestWorkflowAssociatedDataFactory.create_account(),
+                    environment_variables=[],
+                    conversation_variables=[],
+                    session=sqlite_session,
+                )
+
+            assert workflow.graph_dict == original
+
     # ===========================================================================
     # TestWorkflowServiceCredentialValidation
     # Tests for _validate_workflow_credentials and related private helpers
@@ -2751,6 +3103,62 @@ class TestWorkflowServiceCases:
                     service._validate_load_balancing_credentials(
                         "tenant-1", node_data, "node-1", session=sqlite_session
                     )
+
+        @pytest.mark.parametrize("credential_id", [None, "old-workspace-credential"])
+        @pytest.mark.parametrize("source", ["end_user", "reuse_node"])
+        def test_indirect_credentials_do_not_check_workspace_or_test_credentials(
+            self, service: WorkflowService, sqlite_session: Session, credential_id: str | None, source: str
+        ) -> None:
+            workflow = self._make_workflow(
+                [
+                    {
+                        "id": "personal",
+                        "data": {
+                            "type": "tool",
+                            "provider_id": "langgenius/mail/mail",
+                            "credential_source": source,
+                            "credential_id": credential_id,
+                            "test_credential_id": "deleted-test-credential",
+                        },
+                    }
+                ]
+            )
+
+            with (
+                patch.object(service, "_check_default_tool_credential") as check_default,
+                patch("core.helper.credential_utils.check_credential_policy_compliance") as check_policy,
+            ):
+                service._validate_workflow_credentials(workflow, session=sqlite_session)
+
+            check_default.assert_not_called()
+            check_policy.assert_not_called()
+
+        def test_reused_workspace_credential_is_checked_on_the_target_node(
+            self, service: WorkflowService, sqlite_session: Session
+        ) -> None:
+            workflow = self._make_workflow(
+                [
+                    {"id": "target", "data": {"type": "tool", "provider_id": "provider", "credential_id": "shared"}},
+                    {
+                        "id": "reuse",
+                        "data": {
+                            "type": "tool",
+                            "provider_id": "provider",
+                            "credential_source": "reuse_node",
+                            "reuse_node_id": "target",
+                        },
+                    },
+                ]
+            )
+            with (
+                patch.object(service, "_check_default_tool_credential") as check_default,
+                patch("core.helper.credential_utils.check_credential_policy_compliance") as check_policy,
+            ):
+                service._validate_workflow_credentials(workflow, session=sqlite_session)
+
+            check_default.assert_not_called()
+            check_policy.assert_called_once()
+            assert check_policy.call_args.kwargs["credential_id"] == "shared"
 
     # ===========================================================================
     # TestWorkflowServiceExecutionHelpers
@@ -3456,7 +3864,10 @@ class TestWorkflowServiceCases:
                 patch("services.workflow_service._setup_variable_pool"),
                 patch("services.workflow_service.DraftVarLoader"),
                 patch("services.workflow_service.WorkflowEntry.single_step_run") as mock_run,
-                patch("services.workflow_service.DifyCoreRepositoryFactory") as mock_repo_factory,
+                patch.object(
+                    WorkflowRepositoryFactory,
+                    "create_workflow_node_execution_repository",
+                ) as create_node_repository,
                 patch("services.workflow_service.DraftVariableSaver") as mock_saver_cls,
                 patch("services.workflow_service.storage"),
             ):
@@ -3476,7 +3887,7 @@ class TestWorkflowServiceCases:
                 mock_run.return_value = (mock_node, [mock_event])
 
                 mock_repo = MagicMock()
-                mock_repo_factory.create_workflow_node_execution_repository.return_value = mock_repo
+                create_node_repository.return_value = mock_repo
 
                 service._node_execution_service_repo = MagicMock()
                 mock_execution_record = MagicMock()
@@ -3494,6 +3905,7 @@ class TestWorkflowServiceCases:
                     user_inputs={"key": "val"},
                     query="hi",
                     files=[],
+                    knowledge_retrieval=make_knowledge_retriever(),
                 )
 
                 # Assert
@@ -3537,7 +3949,7 @@ class TestWorkflowServiceCases:
                 patch("services.workflow_service.add_variables_to_pool") as mock_add_variables_to_pool,
                 patch("services.workflow_service.DraftVarLoader"),
                 patch("services.workflow_service.WorkflowEntry.single_step_run") as mock_run,
-                patch("services.workflow_service.DifyCoreRepositoryFactory"),
+                patch.object(WorkflowRepositoryFactory, "create_workflow_node_execution_repository"),
                 patch("services.workflow_service.DraftVariableSaver"),
                 patch("services.workflow_service.storage"),
             ):
@@ -3572,6 +3984,7 @@ class TestWorkflowServiceCases:
                     user_inputs={},
                     query="",
                     files=None,
+                    knowledge_retrieval=make_knowledge_retriever(),
                 )
 
                 # Assert
@@ -3628,6 +4041,10 @@ class TestWorkflowServiceCases:
                     user_id=account.id,
                 ),
                 runtime_state=RuntimeState(workflow_id=workflow.id, variable_pool=VariablePool(), start_at=0),
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=build_file_service(
+                    session_factory=sessionmaker(bind=sqlite_engine, expire_on_commit=False)
+                ),
             ).create_node(
                 {
                     "id": node_id,
@@ -3655,6 +4072,7 @@ class TestWorkflowServiceCases:
                     user=account,
                     app_id=app.id,
                     triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
+                    files=build_file_service(session_factory=sessionmaker(bind=sqlite_engine, expire_on_commit=False)),
                 )
                 if repository_type is LogstoreWorkflowNodeExecutionRepository:
                     config_overrides(
@@ -3664,7 +4082,7 @@ class TestWorkflowServiceCases:
                         )
                     )
                     service._node_execution_service_repo = (
-                        DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(
+                        WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
                             session_maker=sessionmaker(sqlite_engine)
                         )
                     )
@@ -3722,8 +4140,9 @@ class TestWorkflowServiceCases:
                     "services.workflow_service.WorkflowEntry.single_step_run",
                     side_effect=lambda **kwargs: (node, node_events(kwargs["variable_pool"])),
                 ),
-                patch(
-                    "services.workflow_service.DifyCoreRepositoryFactory.create_workflow_node_execution_repository",
+                patch.object(
+                    WorkflowRepositoryFactory,
+                    "create_workflow_node_execution_repository",
                     return_value=repository,
                 ),
                 patch("services.workflow_service.DraftVariableSaver"),
@@ -3733,7 +4152,12 @@ class TestWorkflowServiceCases:
                 ) as async_save,
             ):
                 result = service.run_draft_workflow_node(
-                    app_model=app, draft_workflow=workflow, node_id=node_id, user_inputs={}, account=account
+                    app_model=app,
+                    draft_workflow=workflow,
+                    node_id=node_id,
+                    user_inputs={},
+                    account=account,
+                    knowledge_retrieval=make_knowledge_retriever(),
                 )
 
             assert result.id == execution_id
@@ -4012,7 +4436,14 @@ class TestWorkflowServiceCases:
                 patch.object(service, "_handle_single_step_result", return_value=node_execution),
                 patch("services.workflow_service.WorkflowEntry.run_free_node"),
             ):
-                result = service.run_free_workflow_node({}, "tenant-1", "user-1", "node-1", {})
+                result = service.run_free_workflow_node(
+                    {},
+                    "tenant-1",
+                    "user-1",
+                    "node-1",
+                    {},
+                    knowledge_retrieval=make_knowledge_retriever(),
+                )
                 assert result == node_execution
 
         def test_validate_graph_structure_coexist_error(self, service: WorkflowService) -> None:
@@ -4194,131 +4625,53 @@ class TestWorkflowHumanInputDeliveryCases:
         assert sqlite_session.in_transaction()
 
     @staticmethod
-    @pytest.mark.parametrize("sqlite_session", [(Workflow,)], indirect=True)
-    def test_human_input_delivery_allows_disabled_method(
+    @pytest.mark.parametrize(
+        ("enabled", "debug_mode", "manual_inputs"),
+        [
+            pytest.param(False, False, {}, id="disabled-method"),
+            pytest.param(True, False, {"#node-1.output#": "value"}, id="manual-inputs"),
+            pytest.param(True, True, {}, id="debug-recipient"),
+        ],
+    )
+    def test_human_input_delivery_dispatches_with_expected_methods_and_inputs(
         monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
-    ):
+        sqlite_engine: _workflow_service_Engine,
+        enabled: bool,
+        debug_mode: bool,
+        manual_inputs: dict[str, str],
+    ) -> None:
         service = _make_service(sqlite_session)
-        delivery_method = _make_email_method(enabled=False)
+        delivery_method = _make_email_method(enabled=enabled, debug_mode=debug_mode)
         _persist_workflow(sqlite_session, [delivery_method])
-        service._build_human_input_variable_pool = MagicMock(return_value=MagicMock())  # type: ignore[attr-defined]
-        node_stub = MagicMock()
-        node_stub.render_form_content_before_submission.return_value = "rendered"
-        node_stub.resolve_default_values.return_value = {}
-        service._build_human_input_node_for_debugging = MagicMock(return_value=node_stub)  # type: ignore[attr-defined]
-        service._create_human_input_delivery_test_form = MagicMock(  # type: ignore[attr-defined]
-            return_value=("form-1", [])
-        )
-
-        test_service_instance = MagicMock()
-        monkeypatch.setattr(
-            workflow_service_module,
-            "HumanInputDeliveryTestService",
-            MagicMock(return_value=test_service_instance),
-        )
-
-        app_model = _app()
+        monkeypatch.setattr(type(db), "engine", property(lambda _: sqlite_engine))
         account = _account()
 
-        service.test_human_input_delivery(
-            app_model=app_model,
-            account=account,
-            node_id="node-1",
-            delivery_method_id=str(delivery_method.id),
-            session=sqlite_session,
-        )
+        with (
+            patch.object(service, "_build_human_input_variable_pool", return_value=VariablePool()) as build_pool,
+            patch.object(service, "_create_human_input_delivery_test_form", return_value=("form-1", [])),
+            patch.object(workflow_service_module.HumanInputDeliveryTestService, "send_test") as send,
+        ):
+            service.test_human_input_delivery(
+                app_model=_app(),
+                account=account,
+                node_id="node-1",
+                delivery_method_id=str(delivery_method.id),
+                inputs=manual_inputs,
+                session=sqlite_session,
+            )
 
-        test_service_instance.send_test.assert_called_once()
-        assert sqlite_session.in_transaction()
-
-    @staticmethod
-    @pytest.mark.parametrize("sqlite_session", [(Workflow,)], indirect=True)
-    def test_human_input_delivery_dispatches_to_test_service(
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite_session: Session,
-    ):
-        service = _make_service(sqlite_session)
-        delivery_method = _make_email_method(enabled=True)
-        _persist_workflow(sqlite_session, [delivery_method])
-        service._build_human_input_variable_pool = MagicMock(return_value=MagicMock())  # type: ignore[attr-defined]
-        node_stub = MagicMock()
-        node_stub.render_form_content_before_submission.return_value = "rendered"
-        node_stub.resolve_default_values.return_value = {}
-        service._build_human_input_node_for_debugging = MagicMock(return_value=node_stub)  # type: ignore[attr-defined]
-        service._create_human_input_delivery_test_form = MagicMock(  # type: ignore[attr-defined]
-            return_value=("form-1", [])
-        )
-
-        test_service_instance = MagicMock()
-        monkeypatch.setattr(
-            workflow_service_module,
-            "HumanInputDeliveryTestService",
-            MagicMock(return_value=test_service_instance),
-        )
-
-        app_model = _app()
-        account = _account()
-
-        service.test_human_input_delivery(
-            app_model=app_model,
-            account=account,
-            node_id="node-1",
-            delivery_method_id=str(delivery_method.id),
-            inputs={"#node-1.output#": "value"},
-            session=sqlite_session,
-        )
-
-        pool_args = service._build_human_input_variable_pool.call_args.kwargs
-        assert pool_args["manual_inputs"] == {"#node-1.output#": "value"}
-        test_service_instance.send_test.assert_called_once()
-        assert sqlite_session.in_transaction()
-
-    @staticmethod
-    @pytest.mark.parametrize("sqlite_session", [(Workflow,)], indirect=True)
-    def test_human_input_delivery_debug_mode_overrides_recipients(
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite_session: Session,
-    ):
-        service = _make_service(sqlite_session)
-        delivery_method = _make_email_method(enabled=True, debug_mode=True)
-        _persist_workflow(sqlite_session, [delivery_method])
-        service._build_human_input_variable_pool = MagicMock(return_value=MagicMock())  # type: ignore[attr-defined]
-        node_stub = MagicMock()
-        node_stub.render_form_content_before_submission.return_value = "rendered"
-        node_stub.resolve_default_values.return_value = {}
-        service._build_human_input_node_for_debugging = MagicMock(return_value=node_stub)  # type: ignore[attr-defined]
-        service._create_human_input_delivery_test_form = MagicMock(  # type: ignore[attr-defined]
-            return_value=("form-1", [])
-        )
-
-        test_service_instance = MagicMock()
-        monkeypatch.setattr(
-            workflow_service_module,
-            "HumanInputDeliveryTestService",
-            MagicMock(return_value=test_service_instance),
-        )
-
-        app_model = _app()
-        account = _account()
-
-        service.test_human_input_delivery(
-            app_model=app_model,
-            account=account,
-            node_id="node-1",
-            delivery_method_id=str(delivery_method.id),
-            session=sqlite_session,
-        )
-
-        test_service_instance.send_test.assert_called_once()
-        sent_method = test_service_instance.send_test.call_args.kwargs["method"]
+        assert build_pool.call_args.kwargs["manual_inputs"] == manual_inputs
+        send.assert_called_once()
+        sent_method = send.call_args.kwargs["method"]
         assert isinstance(sent_method, EmailDeliveryMethod)
-        assert sent_method.config.debug_mode is True
-        assert sent_method.config.recipients.include_bound_group is False
-        assert len(sent_method.config.recipients.items) == 1
-        recipient = sent_method.config.recipients.items[0]
-        assert isinstance(recipient, MemberRecipient)
-        assert recipient.reference_id == account.id
+        assert sent_method.enabled is enabled
+        assert sent_method.config.debug_mode is debug_mode
+        if debug_mode:
+            assert not sent_method.config.recipients.include_bound_group
+            (recipient,) = sent_method.config.recipients.items
+            assert isinstance(recipient, MemberRecipient)
+            assert recipient.reference_id == account.id
         assert sqlite_session.in_transaction()
 
 
@@ -4401,7 +4754,12 @@ class TestWorkflowAgentPreviewIdentityCases:
         with sessions.begin() as session:
             session.add_all([app, account, workflow, agent, snapshot, binding])
         repository = SQLAlchemyWorkflowNodeExecutionRepository(
-            sessions, tenant_id, account, app_id, WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP
+            sessions,
+            tenant_id,
+            account,
+            app_id,
+            WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
+            files=build_file_service(session_factory=sessions),
         )
         observed_created_at = []
         execution_ids: list[str] = []
@@ -4508,8 +4866,9 @@ class TestWorkflowAgentPreviewIdentityCases:
                 "services.workflow_service.WorkflowDraftVariableService.prefill_conversation_variable_default_values"
             ),
             patch.object(DifyAgentNode, "run", events),
-            patch(
-                "services.workflow_service.DifyCoreRepositoryFactory.create_workflow_node_execution_repository",
+            patch.object(
+                WorkflowRepositoryFactory,
+                "create_workflow_node_execution_repository",
                 return_value=repository,
             ),
             patch("services.workflow_service.DraftVariableSaver.save"),
@@ -4520,9 +4879,23 @@ class TestWorkflowAgentPreviewIdentityCases:
         ):
             if outcome in {"exception", "cancel"}:
                 with pytest.raises(RuntimeError if outcome == "exception" else PreviewCancelled):
-                    service.run_draft_workflow_node(app, workflow, node_id, {}, account)
+                    service.run_draft_workflow_node(
+                        app,
+                        workflow,
+                        node_id,
+                        {},
+                        account,
+                        knowledge_retrieval=make_knowledge_retriever(),
+                    )
             else:
-                response = service.run_draft_workflow_node(app, workflow, node_id, {}, account)
+                response = service.run_draft_workflow_node(
+                    app,
+                    workflow,
+                    node_id,
+                    {},
+                    account,
+                    knowledge_retrieval=make_knowledge_retriever(),
+                )
                 assert response.id == response.node_execution_id == execution_ids[0]
 
         assert len(execution_ids) == 1
@@ -4579,7 +4952,14 @@ class TestWorkflowAgentPreviewIdentityCases:
             ) as prefill,
             pytest.raises(ValueError, match="does not belong"),
         ):
-            WorkflowService(sessions).run_draft_workflow_node(app, workflow, "agent", {}, account)
+            WorkflowService(sessions).run_draft_workflow_node(
+                app,
+                workflow,
+                "agent",
+                {},
+                account,
+                knowledge_retrieval=make_knowledge_retriever(),
+            )
         prefill.assert_not_called()
         with sessions() as session:
             assert session.scalar(select(func.count()).select_from(WorkflowNodeExecutionModel)) == 0

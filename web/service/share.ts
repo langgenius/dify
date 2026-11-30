@@ -24,7 +24,6 @@ import type {
   StreamSender,
 } from './event-stream'
 import type { OnUploadProgress } from './xhr-fetch'
-import type { ChatConfig } from '@/app/components/base/chat/types'
 import type { LegacyHumanInputFormData as HumanInputFormData } from '@/features/human-input/form/types'
 import type { AccessMode } from '@/models/access-control'
 import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/models/share'
@@ -38,7 +37,6 @@ import {
   isAppAccessScopeCurrent,
 } from '@/features/app-access-error/state'
 import { consoleClient } from '@/service/console'
-import { selectAppParameters } from '@/service/console/app-parameters-select'
 import { request } from './base'
 import { streamEvents } from './event-stream'
 import { resolveWebAppAddress } from './webapp-address'
@@ -69,26 +67,16 @@ export const stopChatMessageResponding = async (
   taskId: string,
   appSourceType: AppSourceType,
   installedAppId = '',
-  options?: Pick<StreamCallbacks, 'silent'>,
 ) => {
   if (appSourceType === AppSourceType.installedApp)
-    return consoleClient.installedApps.byInstalledAppId.chatMessages.byTaskId.stop.post(
-      {
-        params: { installed_app_id: installedAppId, task_id: taskId },
-      },
-      { context: options },
-    )
+    return consoleClient.installedApps.byInstalledAppId.chatMessages.byTaskId.stop.post({
+      params: { installed_app_id: installedAppId, task_id: taskId },
+    })
   if (appSourceType === AppSourceType.tryApp)
-    return consoleClient.trialApps.byAppId.chatMessages.byTaskId.stop.post(
-      {
-        params: { app_id: installedAppId, task_id: taskId },
-      },
-      { context: options },
-    )
-  return webAppClient.chatMessages.byTaskId.stop.post(
-    { params: { task_id: taskId } },
-    { context: options },
-  )
+    return consoleClient.trialApps.byAppId.chatMessages.byTaskId.stop.post({
+      params: { app_id: installedAppId, task_id: taskId },
+    })
+  return webAppClient.chatMessages.byTaskId.stop.post({ params: { task_id: taskId } })
 }
 
 // The app's input form builds these bodies, so they are passed through as the contract bodies.
@@ -207,27 +195,17 @@ export const stopWorkflowMessage = async (
   taskId: string,
   appSourceType: AppSourceType,
   installedAppId = '',
-  options?: Pick<StreamCallbacks, 'silent'>,
 ) => {
   if (!taskId) return
   if (appSourceType === AppSourceType.installedApp)
-    return consoleClient.installedApps.byInstalledAppId.workflows.tasks.byTaskId.stop.post(
-      {
-        params: { installed_app_id: installedAppId, task_id: taskId },
-      },
-      { context: options },
-    )
+    return consoleClient.installedApps.byInstalledAppId.workflows.tasks.byTaskId.stop.post({
+      params: { installed_app_id: installedAppId, task_id: taskId },
+    })
   if (appSourceType === AppSourceType.tryApp)
-    return consoleClient.trialApps.byAppId.workflows.tasks.byTaskId.stop.post(
-      {
-        params: { app_id: installedAppId, task_id: taskId },
-      },
-      { context: options },
-    )
-  return webAppClient.workflows.tasks.byTaskId.stop.post(
-    { params: { task_id: taskId } },
-    { context: options },
-  )
+    return consoleClient.trialApps.byAppId.workflows.tasks.byTaskId.stop.post({
+      params: { app_id: installedAppId, task_id: taskId },
+    })
+  return webAppClient.workflows.tasks.byTaskId.stop.post({ params: { task_id: taskId } })
 }
 
 export const fetchAppInfo = async () => {
@@ -369,20 +347,6 @@ export const fetchChatList = async (
 //   return get(`variables`)
 // }
 
-// init value. wait for server update
-export const fetchAppParams = async (appSourceType: AppSourceType, appId = '') => {
-  if (appSourceType !== AppSourceType.webApp) {
-    const parameters =
-      appSourceType === AppSourceType.installedApp
-        ? await consoleClient.installedApps.byInstalledAppId.parameters.get({
-            params: { installed_app_id: appId },
-          })
-        : await consoleClient.trialApps.byAppId.parameters.get({ params: { app_id: appId } })
-    return selectAppParameters(parameters)
-  }
-  return webAppClient.parameters.get() as Promise<ChatConfig>
-}
-
 export const fetchWebSAMLSSOUrl = async (appCode: string, redirectUrl: string) => {
   return webAppClient.enterprise.sso.samlLogin({
     query: { app_code: appCode, redirect_url: redirectUrl },
@@ -483,14 +447,10 @@ export const saveMessage = (
 
 export const fetchSavedMessage = async (appSourceType: AppSourceType, installedAppId = '') => {
   if (appSourceType === AppSourceType.installedApp)
-    return consoleClient.installedApps.byInstalledAppId.savedMessages.get(
-      {
-        params: { installed_app_id: installedAppId },
-      },
-      { context: { silent: true } },
-    )
-  if (appSourceType === AppSourceType.webApp)
-    return webAppClient.savedMessages.get(undefined, { context: { silent: true } })
+    return consoleClient.installedApps.byInstalledAppId.savedMessages.get({
+      params: { installed_app_id: installedAppId },
+    })
+  if (appSourceType === AppSourceType.webApp) return webAppClient.savedMessages.get()
   return unsupportedTrialAppRequest()
 }
 
@@ -722,7 +682,6 @@ const uploadHumanInputFormFile = async (
     { body },
     {
       context: {
-        silent: true,
         headers: { Authorization: `bearer ${uploadToken}` },
         onUploadProgress,
         // The legacy XHR upload had no time limit; remote URLs finish only after the server fetches the file.

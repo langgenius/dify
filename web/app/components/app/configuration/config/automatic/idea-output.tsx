@@ -17,7 +17,7 @@ const IdeaOutput: FC<Props> = ({ value, onChange }) => {
 
   return (
     <Collapsible className="mt-4 text-[0px]">
-      <CollapsibleTrigger className="group mb-1.5 flex cursor-pointer flex-wrap items-center text-start text-sm/5 font-medium text-text-primary">
+      <CollapsibleTrigger className="group mb-1.5 flex flex-wrap items-center text-start text-sm/5 font-medium text-text-primary">
         <span className="me-1 system-sm-semibold-uppercase text-text-secondary">
           {t(($) => $[`${i18nPrefix}.idealOutput`], { ns: 'appGeneration' })}
         </span>

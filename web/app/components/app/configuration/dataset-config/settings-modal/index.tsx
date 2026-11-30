@@ -10,7 +10,7 @@ import { RiCloseLine } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
 import { isEqual } from 'es-toolkit/predicate'
 import { useQueryState } from 'nuqs'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
 import {
@@ -86,9 +86,11 @@ const SettingsModal: FC<SettingsModalProps> = ({
   const [selectedMemberIDs, setSelectedMemberIDs] = useState<string[]>(
     currentDataset.partial_member_list || [],
   )
-  const [memberList, setMemberList] = useState<AccountWithRoleResponse[]>([])
-  const { data: membersData } = useQuery(
-    consoleQuery.workspaces.current.members.get.queryOptions({ input: {} }),
+  const { data: memberList = [] } = useQuery(
+    consoleQuery.workspaces.current.members.get.queryOptions({
+      input: {},
+      select: (data): AccountWithRoleResponse[] => data.accounts ?? [],
+    }),
   )
 
   const [indexMethod, setIndexMethod] = useState(currentDataset.indexing_technique ?? undefined)
@@ -183,7 +185,7 @@ const SettingsModal: FC<SettingsModalProps> = ({
           }
         })
       }
-      await updateDatasetSetting(requestParams, { silent: true })
+      await updateDatasetSetting(requestParams)
       toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
       onSave({
         ...localeCurrentDataset,
@@ -198,11 +200,6 @@ const SettingsModal: FC<SettingsModalProps> = ({
       setLoading(false)
     }
   }
-
-  useEffect(() => {
-    if (!membersData?.accounts) setMemberList([])
-    else setMemberList(membersData.accounts)
-  }, [membersData])
 
   const showMultiModalTip = useMemo(() => {
     return checkShowMultiModalTip({
@@ -242,12 +239,14 @@ const SettingsModal: FC<SettingsModalProps> = ({
           <div className="leading-6">{t(($) => $.title, { ns: 'datasetSettings' })}</div>
         </div>
         <div className="flex items-center">
-          <div
+          <button
+            type="button"
+            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             onClick={onCancel}
-            className="flex size-6 cursor-pointer items-center justify-center"
+            className="flex size-6 items-center justify-center focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
           >
             <RiCloseLine className="size-4 text-text-tertiary" />
-          </div>
+          </button>
         </div>
       </div>
       {/* Body */}
@@ -340,7 +339,7 @@ const SettingsModal: FC<SettingsModalProps> = ({
                 {t(($) => $['form.embeddingModelTip'], { ns: 'datasetSettings' })}
                 <button
                   type="button"
-                  className="cursor-pointer border-none bg-transparent p-0 text-start text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="border-none bg-transparent p-0 text-start text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
                   onClick={() => setSettingsDestination('provider')}
                 >
                   {t(($) => $['form.embeddingModelTipLink'], { ns: 'datasetSettings' })}

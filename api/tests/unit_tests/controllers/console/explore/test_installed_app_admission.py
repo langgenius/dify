@@ -26,14 +26,18 @@ import libs.login as login_module
 import services.app_task_service as app_task_module
 from controllers.console.explore.installed_app_admission import get_installed_app
 from controllers.console.flask_admission import console_account_admission
-from enums import DeploymentEdition, WebAppAccessMode
+from enums import (
+    DeploymentEdition,
+    WebAppAccessMode,
+)
+from enums.creator import CreatorUserRole
 from extensions.ext_login import DifyLoginManager, unauthorized_handler
 from graphon.enums import WorkflowExecutionStatus
 from libs.external_api import ExternalApi
 from machinery.context import RequestContext
 from models import Account, App, AppMode, InstalledApp, Tenant, WorkflowRun
 from models.account import AccountStatus
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
 from services.app_task_service import AppTaskControlService
@@ -450,8 +454,9 @@ class _AppDefinitions:
     app_id: str
     parameters: dict[str, object]
 
-    def get_parameters(self, app_id: str) -> dict[str, object]:
+    def get_web_parameters(self, app_id: str, tenant_id: str) -> dict[str, object]:
         assert app_id == self.app_id
+        assert tenant_id
         return self.parameters
 
     def get_tool_icons(self, app_id: str) -> dict[str, str]:
@@ -497,6 +502,7 @@ def test_migrated_saved_message_and_parameter_handlers_dispatch_through_full_adm
             )
         }
     )
+    parameters.update(connection_revision=None, requires_end_user_connections=False, connection_requirements=[])
     store = _SavedMessageStore()
     handler_services = _HandlerServices(
         saved_messages=SavedMessageService(saved_messages=store),

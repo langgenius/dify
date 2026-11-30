@@ -75,6 +75,7 @@
   "entry.checkFailed": "Die veröffentlichte Version konnte nicht überprüft werden. Bitte versuchen Sie es erneut.",
   "entry.duplicateNodeNames": "Die veröffentlichte Version enthält gleichnamige Knoten ({{names}}). Sie können die Evaluierung fortsetzen. Benennen Sie die Knoten um und veröffentlichen Sie eine neue Version, damit sich die Ergebnisse leichter unterscheiden lassen.",
   "entry.duplicateNodeNamesTitle": "Doppelte Knotennamen",
+  "entry.triggerUnsupported": "Workflows, die durch einen Trigger gestartet werden, können nicht evaluiert werden. Veröffentlichen Sie einen Workflow mit einem Benutzereingabe-Startknoten.",
   "history.actions.cancel": "Lauf abbrechen",
   "history.actions.downloadFailed": "Die Evaluierungsdatei konnte nicht heruntergeladen werden.",
   "history.actions.downloadResultFile": "Ergebnis herunterladen",
@@ -97,6 +98,7 @@
   "history.status.cancelled": "Abgebrochen",
   "history.status.completed": "Abgeschlossen",
   "history.status.failed": "Fehlgeschlagen",
+  "history.status.notCompleted": "Aufgabe konnte nicht abgeschlossen werden",
   "history.status.partiallyFailed": "Mit Fehlern abgeschlossen",
   "history.status.pending": "Ausstehend",
   "history.status.running": "Wird ausgeführt",
@@ -167,5 +169,7 @@
   "results.status.passed": "Bestanden",
   "results.title": "Testdetails",
   "title": "Evaluierung",
-  "unavailableUntilPublished": "Veröffentlichen Sie zuerst, um die Evaluierung einzurichten."
+  "unavailableUntilPublished": "Veröffentlichen Sie zuerst, um die Evaluierung einzurichten.",
+  "upgradePreview.description": "Führen Sie ein Upgrade auf den Professional- oder Team-Plan durch, um Metriken zu konfigurieren und Batch-Tests mit Ihren eigenen Daten auszuführen.",
+  "upgradePreview.title": "Sie sehen eine Vorschau der Evaluierung mit Beispieldaten"
 }

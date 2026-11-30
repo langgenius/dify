@@ -75,6 +75,7 @@
   "entry.checkFailed": "تعذّر التحقق من الإصدار المنشور. يُرجى المحاولة مرة أخرى.",
   "entry.duplicateNodeNames": "يحتوي الإصدار المنشور على عقد تحمل الاسم نفسه ({{names}}). يمكنك متابعة التقييم، لكن يُنصح بإعادة تسميتها ونشر إصدار جديد لتسهيل التمييز بين النتائج.",
   "entry.duplicateNodeNamesTitle": "أسماء عقد مكررة",
+  "entry.triggerUnsupported": "لا يمكن تقييم تدفقات العمل التي تبدأ بمُشغِّل. انشر تدفق عمل يبدأ بعقدة إدخال المستخدم.",
   "history.actions.cancel": "إلغاء التشغيل",
   "history.actions.downloadFailed": "تعذّر تنزيل ملف التقييم.",
   "history.actions.downloadResultFile": "تنزيل النتيجة",
@@ -97,6 +98,7 @@
   "history.status.cancelled": "ملغى",
   "history.status.completed": "مكتمل",
   "history.status.failed": "فشل",
+  "history.status.notCompleted": "تعذّر إكمال المهمة",
   "history.status.partiallyFailed": "اكتمل مع إخفاقات",
   "history.status.pending": "قيد الانتظار",
   "history.status.running": "قيد التشغيل",
@@ -171,5 +173,7 @@
   "results.status.passed": "نجح",
   "results.title": "تفاصيل الاختبار",
   "title": "التقييم",
-  "unavailableUntilPublished": "انشر أولاً لإعداد التقييم."
+  "unavailableUntilPublished": "انشر أولاً لإعداد التقييم.",
+  "upgradePreview.description": "قم بالترقية إلى خطة Professional أو Team لتكوين المقاييس وتشغيل الاختبارات الدفعية على بياناتك الخاصة.",
+  "upgradePreview.title": "أنت تعاين التقييم باستخدام بيانات نموذجية"
 }

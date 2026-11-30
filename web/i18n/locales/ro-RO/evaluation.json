@@ -75,6 +75,7 @@
   "entry.checkFailed": "Versiunea publicată nu a putut fi verificată. Încercați din nou.",
   "entry.duplicateNodeNames": "Versiunea publicată conține noduri cu același nume ({{names}}). Puteți continua evaluarea, dar redenumirea lor și publicarea unei versiuni noi vor face rezultatele mai ușor de deosebit.",
   "entry.duplicateNodeNamesTitle": "Nume de noduri duplicate",
+  "entry.triggerUnsupported": "Fluxurile de lucru pornite de un declanșator nu pot fi evaluate. Publicați un flux cu un nod de pornire pentru introducerea datelor de către utilizator.",
   "history.actions.cancel": "Anulați rularea",
   "history.actions.downloadFailed": "Descărcarea fișierului de evaluare a eșuat.",
   "history.actions.downloadResultFile": "Descărcați rezultatul",
@@ -97,6 +98,7 @@
   "history.status.cancelled": "Anulat",
   "history.status.completed": "Finalizat",
   "history.status.failed": "Eșuat",
+  "history.status.notCompleted": "Sarcina nu a putut fi finalizată",
   "history.status.partiallyFailed": "Finalizat cu erori",
   "history.status.pending": "În așteptare",
   "history.status.running": "În curs",
@@ -168,5 +170,7 @@
   "results.status.passed": "Trecut",
   "results.title": "Detaliile testului",
   "title": "Evaluare",
-  "unavailableUntilPublished": "Publicați mai întâi pentru a configura evaluarea."
+  "unavailableUntilPublished": "Publicați mai întâi pentru a configura evaluarea.",
+  "upgradePreview.description": "Faceți upgrade la un plan Professional sau Team pentru a configura metrici și a rula teste în lot pe propriile date.",
+  "upgradePreview.title": "Previzualizați evaluarea cu date exemplu"
 }

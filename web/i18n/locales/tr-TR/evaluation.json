@@ -75,6 +75,7 @@
   "entry.checkFailed": "Yayınlanan sürüm kontrol edilemedi. Lütfen tekrar deneyin.",
   "entry.duplicateNodeNames": "Yayınlanan sürümde aynı ada sahip düğümler var ({{names}}). Değerlendirmeye devam edebilirsiniz; ancak düğümleri yeniden adlandırıp yeni bir sürüm yayınlamak sonuçları ayırt etmeyi kolaylaştırır.",
   "entry.duplicateNodeNamesTitle": "Yinelenen düğüm adları",
+  "entry.triggerUnsupported": "Tetikleyiciyle başlayan iş akışları değerlendirilemez. Kullanıcı Girişi başlangıç düğümü olan bir iş akışı yayımlayın.",
   "history.actions.cancel": "Çalıştırmayı iptal et",
   "history.actions.downloadFailed": "Değerlendirme dosyası indirilemedi.",
   "history.actions.downloadResultFile": "Sonucu indir",
@@ -97,6 +98,7 @@
   "history.status.cancelled": "İptal edildi",
   "history.status.completed": "Tamamlandı",
   "history.status.failed": "Başarısız",
+  "history.status.notCompleted": "Görev tamamlanamadı",
   "history.status.partiallyFailed": "Hatalarla tamamlandı",
   "history.status.pending": "Beklemede",
   "history.status.running": "Çalışıyor",
@@ -167,5 +169,7 @@
   "results.status.passed": "Başarılı",
   "results.title": "Test Ayrıntıları",
   "title": "Değerlendirme",
-  "unavailableUntilPublished": "Değerlendirmeyi ayarlamak için önce yayınlayın."
+  "unavailableUntilPublished": "Değerlendirmeyi ayarlamak için önce yayınlayın.",
+  "upgradePreview.description": "Metrikleri yapılandırmak ve kendi verilerinizle toplu testler çalıştırmak için Professional veya Team planına yükseltin.",
+  "upgradePreview.title": "Değerlendirmeyi örnek verilerle önizliyorsunuz"
 }

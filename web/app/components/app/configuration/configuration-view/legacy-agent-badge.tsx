@@ -15,7 +15,7 @@ export function LegacyAgentBadge() {
         delay={300}
         closeDelay={200}
         type="button"
-        className="inline-flex h-5 shrink-0 cursor-pointer items-center gap-0.5 rounded-[5px] border border-text-warning bg-components-badge-bg-dimm px-1.25 system-2xs-medium-uppercase whitespace-nowrap text-text-warning hover:bg-state-warning-hover"
+        className="inline-flex h-5 shrink-0 items-center gap-0.5 rounded-[5px] border border-text-warning bg-components-badge-bg-dimm px-1.25 system-2xs-medium-uppercase whitespace-nowrap text-text-warning hover:bg-state-warning-hover"
       >
         <span aria-hidden className="i-ri-alert-fill size-3 shrink-0" />
         {t(($) => $['legacyAgentBadge.label'], { ns: 'appDebug' })}
