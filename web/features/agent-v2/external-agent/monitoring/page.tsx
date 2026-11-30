@@ -1,7 +1,7 @@
 'use client'
 
 import type { AgentMonitoringPeriod } from '../../agent-detail/monitoring/time-range-picker'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -37,11 +37,21 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
           ...(appId !== 'all' ? { app_id: appId } : {}),
         },
       },
+      placeholderData: keepPreviousData,
       retry: false,
     }),
   )
   const status = getHttpErrorStatus(monitoring.error)
   const missing = status === 404 || status === 410
+  const appIsUnavailable =
+    appId !== 'all' &&
+    (status === 403 ||
+      (monitoring.isSuccess &&
+        !monitoring.isPlaceholderData &&
+        !monitoring.isFetching &&
+        !monitoring.data.apps?.some((app) => app.id === appId && app.name)))
+  if (appIsUnavailable) setAppId('all')
+
   useEffect(() => {
     if (missing) router.replace('/agents?agent_type=external')
   }, [missing, router])
@@ -84,7 +94,10 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
           </div>
           <ExternalAgentTracingConfiguration agentId={agentId} />
         </div>
-        <div className="grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-2">
+        <div
+          className="grid min-w-0 grid-cols-1 gap-3 aria-busy:opacity-60 xl:grid-cols-2"
+          aria-busy={monitoring.isPlaceholderData}
+        >
           {monitoring.isPending ? (
             ['calls', 'reportedTokens', 'averageCallDuration', 'tokenReportingCoverage'].map(
               (metric) => (
@@ -170,7 +183,7 @@ export function ExternalAgentMonitoringPage({ agentId }: { agentId: string }) {
   const timezone = profile.data.profile.timezone ?? 'UTC'
   return (
     <MonitoringSession
-      key={`${workspace.id}:${agentId}:${timezone}`}
+      key={`${workspace.id}:${workspace.role}:${agentId}:${timezone}`}
       agentId={agentId}
       timezone={timezone}
     />

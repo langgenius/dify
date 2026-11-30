@@ -174,6 +174,25 @@ it('keeps Today consistent with the browser calendar while requesting account-ti
     })
 })
 
+it('keeps the Apps filter mounted during a new read and clears a removed App', async () => {
+  await setup()
+  const apps = page.getByRole('combobox', { name: 'Apps', exact: true })
+  await apps.click()
+  await page.getByRole('option', { name: 'Procurement Contract Review', exact: true }).click()
+  await expect.poll(() => api.monitoring.mock.calls.at(-1)?.[0].query.app_id).toBe(appId)
+  await expect.element(metric(/^Calls$/i)).toBeVisible()
+
+  const next = createDeferred<ExternalMonitoringResponse>()
+  api.monitoring.mockImplementationOnce(() => next.promise)
+  await page.getByRole('combobox', { name: 'Time range', exact: true }).click()
+  await page.getByRole('option', { name: 'Last 30 days', exact: true }).click()
+  await expect.element(apps).toHaveTextContent('Procurement Contract Review')
+
+  next.resolve({ ...response(), apps: [] })
+  await expect.element(apps).toHaveTextContent('All apps')
+  await expect.poll(() => api.monitoring.mock.calls.at(-1)?.[0].query.app_id).toBeUndefined()
+})
+
 it('shows Normal aggregate data without App or provider access and distinguishes unknown, zero and an empty period', async () => {
   api.monitoring
     .mockResolvedValueOnce(
@@ -260,7 +279,7 @@ it('shows Normal aggregate data without App or provider access and distinguishes
   await page.getByRole('combobox', { name: 'Time range', exact: true }).click()
   await page.getByRole('option', { name: 'Last 30 days', exact: true }).click()
   await expect
-    .element(page.getByRole('progressbar', { name: 'Loading', exact: true }).first())
+    .element(metric(/^Calls$/i).getByText('No calls in this period.', { exact: true }))
     .toBeVisible()
   failedRequest.reject(new ORPCError('SERVICE_UNAVAILABLE', { status: 503 }))
   await expect
