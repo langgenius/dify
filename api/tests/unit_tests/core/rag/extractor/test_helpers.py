@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import os
 import tempfile
-from collections.abc import Callable
+import threading
 from pathlib import Path
-from types import SimpleNamespace, TracebackType
 
 import pytest
 
-from core.rag.extractor import helpers
-from core.rag.extractor.helpers import FileEncoding, detect_file_encodings
+from core.rag.extractor.helpers import detect_file_encodings, read_file_sample
 
 
 class _RecordingSampleReader:
@@ -64,49 +62,24 @@ class TestHelpers:
         # Assert the language field for full coverage
         assert encodings[0].language is not None
 
-    def test_detect_file_encodings_timeout(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        class FakeFuture:
-            def result(self, timeout: int | None = None) -> None:
-                raise helpers.concurrent.futures.TimeoutError()
-
-        class FakeExecutor:
-            def __enter__(self) -> FakeExecutor:
-                return self
-
-            def __exit__(
-                self,
-                exc_type: type[BaseException] | None,
-                exc: BaseException | None,
-                tb: TracebackType | None,
-            ) -> bool:
-                return False
-
-            def submit[**P](
-                self, fn: Callable[P, list[FileEncoding]], /, *args: P.args, **kwargs: P.kwargs
-            ) -> FakeFuture:
-                return FakeFuture()
-
-        monkeypatch.setattr(helpers.concurrent.futures, "ThreadPoolExecutor", lambda: FakeExecutor())
-
-        with pytest.raises(TimeoutError, match="Timeout reached while detecting encoding"):
-            detect_file_encodings("file.txt", timeout=1)
-
-    @pytest.mark.parametrize("no_match", [False, True])
-    def test_detect_file_encodings_raises_when_encoding_not_detected(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, no_match: bool
-    ) -> None:
-        class FakeResult:
-            encoding: str | None = None
-            coherence: float = 0.0
-            language: str | None = None
-
+    def test_detect_file_encodings_timeout(self, tmp_path: Path) -> None:
         file_path = tmp_path / "sample.txt"
         file_path.write_bytes(b"sample")
-        monkeypatch.setattr(
-            helpers.charset_normalizer,
-            "from_bytes",
-            lambda _: SimpleNamespace(best=lambda: None if no_match else FakeResult()),
-        )
+        release = threading.Event()
+
+        def slow_reader(file_path: str, sample_size: int) -> bytes:
+            release.wait(timeout=0.2)
+            return read_file_sample(file_path, sample_size)
+
+        try:
+            with pytest.raises(TimeoutError, match="Timeout reached while detecting encoding"):
+                detect_file_encodings(str(file_path), timeout=0, read_sample=slow_reader)
+        finally:
+            release.set()
+
+    def test_detect_file_encodings_raises_when_encoding_not_detected(self, tmp_path: Path) -> None:
+        file_path = tmp_path / "binary.bin"
+        file_path.write_bytes(bytes(range(256)) * 4)
 
         with pytest.raises(RuntimeError, match="Could not detect encoding"):
             detect_file_encodings(str(file_path))
