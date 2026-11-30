@@ -40,7 +40,6 @@ from models.agent import WorkflowAgentNodeBinding
 from models.base import Base
 from models.dify_builder import (
     DifyBuilderConversationItem,
-    DifyBuilderExecutionRequest,
     DifyBuilderRun,
     DifyBuilderSession,
     DifyBuilderSessionCommit,
@@ -120,7 +119,6 @@ def task_postgres_engine() -> Iterator[Engine]:
                         DifyBuilderSessionCommit,
                         DifyBuilderWorkflowWriter,
                         DifyBuilderConversationItem,
-                        DifyBuilderExecutionRequest,
                         DifyBuilderRun,
                     )
                 ],

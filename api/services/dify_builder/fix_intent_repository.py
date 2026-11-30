@@ -350,8 +350,7 @@ class SqlFixIntentRepository:
             context.retained_test_input_ref = ""
             context.test_input_ref = context.verify_run_id = context.checkpoint_id = ""
             context.checkpoint_seq = context.next_seq
-            context.confirmed_consent_id = context.confirmed_command_id = ""
-            context.effect_confirmation = context.effect_confirmation_form = context.code_risk_assessments = {}
+
             context.staged_repair = []
             context.change_set = context.diagnosis = context.risk = None
             context.recovery_class = ""

@@ -53,24 +53,6 @@ def test_invalid_fixture_rejected(overrides: dict[str, object]) -> None:
         fixture(**overrides)
 
 
-def test_untrusted_fixture_decoder_is_strict_and_sanitized() -> None:
-    sample = fixture().model_dump(mode="json")
-    sample.pop("source")
-    assert execution.decode_http_fixture_submission([sample])[0].source == "user_sample"
-    invalid_cases: tuple[object, ...] = (
-        None,
-        {},
-        [dict(sample, source="generated_sample")],
-        [dict(sample, body="private", status_code=True)],
-    )
-    for raw in invalid_cases:
-        with pytest.raises(execution.BuilderExecutionPolicyError) as error:
-            execution.decode_http_fixture_submission(raw)
-        assert "private" not in str(error.value)
-    with pytest.raises(execution.BuilderExecutionPolicyError):
-        execution.decode_http_fixture_submission([sample, sample])
-
-
 def test_canonical_digests_reject_nonfinite_and_surrogates_preserve_array_order() -> None:
     assert execution.canonical_digest({"a": 1, "b": 2}) == execution.canonical_digest({"b": 2, "a": 1})
     assert execution.canonical_digest([1, 2]) != execution.canonical_digest([2, 1])

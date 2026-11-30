@@ -308,18 +308,15 @@ def test_stopped_task_activation_discards_old_permissions_and_keeps_history(repo
     _, context = repo.get_session(session.id)
     context.paused = True
     context.task_control = {"generation": 5, "settlement": "settled"}
-    context.effect_confirmation = {"old-node": "old-consent"}
-    context.confirmed_consent_id = "old-real-call"
+
     context.attachment_material = [{"text": "unconsumed old source"}]
     repo.compare_and_advance(session.id, 1, session.current_state, context, [])
     adapter.activate(ACTOR, session.id, intent.id, dsl={}, revision="draft")
     _, current = repo.get_session(session.id)
     assert current.logical_task_id == f"{session.id}:1"
     assert current.task_control["generation"] == 6
-    assert current.effect_confirmation == {}
-    assert current.confirmed_consent_id == ""
+
     assert current.attachment_material == []
-    assert repo.get_session_at_version(session.id, 2)[1].confirmed_consent_id == "old-real-call"
 
 
 def test_dispatch_reservation_cannot_adopt_a_resumed_generation(repo: SqlDifyBuilderRepository) -> None:

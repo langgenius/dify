@@ -202,15 +202,21 @@ def test_context_roundtrip_cannot_replace_repository_owned_execution_evidence(ha
     assert decision.reason == ("simulation_only" if has_run_evidence else "execution_provenance_unbound")
 
 
-def test_confirmed_command_survives_session_commit_round_trip() -> None:
-    from core.dify_builder.models import DifyBuilderContext
+def test_legacy_effect_state_is_ignored_when_loading_a_session() -> None:
+    original = {
+        "goal_text": "Build a workflow",
+        "test_input_ref": "input-1",
+        "confirmed_consent_id": "consent-1",
+        "confirmed_command_id": "command-1",
+        "effect_confirmation": {"http": "legacy-signature"},
+        "effect_confirmation_form": {"http": "legacy-signature"},
+        "code_risk_assessments": {"code": {"status": "available"}},
+    }
 
-    original = DifyBuilderContext(confirmed_consent_id="consent-1", confirmed_command_id="command-1")
-    loaded = context_from_dict(context_to_dict(original))
-    assert loaded.confirmed_consent_id == "consent-1"
-    assert loaded.confirmed_command_id == "command-1"
-    assert context_from_dict({}).confirmed_consent_id == ""
-    assert context_from_dict({}).confirmed_command_id == ""
+    stored = context_to_dict(context_from_dict(original))
+    assert stored["goal_text"] == original["goal_text"]
+    assert stored["test_input_ref"] == original["test_input_ref"]
+    assert set(original.keys() & stored.keys()) == {"goal_text", "test_input_ref"}
 
 
 def test_confirmed_evidence_summary_round_trips_through_persisted_run_json() -> None:

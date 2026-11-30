@@ -503,30 +503,6 @@ class DifyBuilderContext:
     # command_finished without replaying conversation rows over SSE.
     last_command_id: str = ""
 
-    # -- Confirmed real-call reservation (additive) --
-    # Set only by the consent service's atomic launch reservation, in the same
-    # commit as ``last_command_id``; public payloads never set them. Empty means
-    # no reserved confirmed command (all older rows). A pending reference, not
-    # authority: the worker reloads the reserved command and sidecar, and the
-    # terminal or recovery commit clears both.
-    confirmed_consent_id: str = ""
-    confirmed_command_id: str = ""
-
-    # -- Test Run effect confirmation (PRD §9.1, additive) --
-    # Side-effect node id -> the effect signature the user ticked in the
-    # test-data form. A node runs for real only while its current signature
-    # still matches; every other side effect, and every destructive node, is
-    # mocked. Empty (all older rows) means nothing was confirmed.
-    effect_confirmation: dict[str, str] = field(default_factory=dict)
-    # Configuration signatures actually shown in the latest server form.
-    # Separate from approval: submitting a checkbox cannot approve new config
-    # under the same node ID. Only hashes are persisted, never account secrets.
-    effect_confirmation_form: dict[str, str] = field(default_factory=dict)
-
-    # Server-prepared Code explanations, never public action authority. Only
-    # validated DTO projections (hashes, classification, notice) are persisted.
-    code_risk_assessments: dict[str, dict[str, Any]] = field(default_factory=dict)
-
     # -- Governance fields (C-2, additive) --
     skill_learning_policy: str = "ask"
 
@@ -537,8 +513,7 @@ class DifyBuilderContext:
     model_config: dict[str, Any] = field(default_factory=dict)
 
 
-# Internal kind of a reserved confirmed Tool command. Only the dispatch owner's
-# reservation winner enqueues it; the public action route refuses it.
+# Retired queue command. A worker can still receive envelopes from before deployment.
 CONFIRMED_TOOL_ACTION = "run_confirmed_tool"
 
 

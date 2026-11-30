@@ -465,7 +465,7 @@ def test_test_stage_text_supplement_invalidates_old_approvals_but_upload_remains
 
     repo, session, context, upload_id = queued
     context.test_input_ref = "old-input"
-    context.effect_confirmation = {"effect": "old-approval"}
+
     session.current_state = PcState.BUILD_AWAIT_TESTDATA
     session.version = repo.compare_and_advance(session.id, 1, session.current_state, context, [])
     queue(repo, session, upload_id, text="Change the output format")
@@ -474,7 +474,7 @@ def test_test_stage_text_supplement_invalidates_old_approvals_but_upload_remains
     ).consume(session, context, ACTOR)
     assert invalidated
     assert updated.test_input_ref == ""
-    assert updated.effect_confirmation == {}
+
     assert [item["source"] for item in updated.attachment_material] == ["user_supplement"]
 
 

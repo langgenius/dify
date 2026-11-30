@@ -21,8 +21,7 @@ def prepare_recovery_step(
     action = turn.action
     assert action is not None
     # Recovery invalidates a reserved real call; a later call needs fresh consent.
-    context.confirmed_consent_id = ""
-    context.confirmed_command_id = ""
+
     response_item = None
     if action.interaction_response is not None:
         response_item = ConversationItem(

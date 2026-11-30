@@ -198,23 +198,6 @@ class HttpFixtureSetV1(_TrustedModel):
         return tuple(sorted(fixtures, key=lambda f: f.node_id))
 
 
-def decode_http_fixture_submission(raw: Any) -> tuple[HttpResponseFixtureV1, ...]:
-    """Decode only a public fixture list. Provenance cannot be impersonated."""
-    if not isinstance(raw, list) or len(raw) > 128:
-        raise BuilderExecutionPolicyError("invalid_http_fixtures")
-    try:
-        fixtures = []
-        for item in raw:
-            if not isinstance(item, dict) or item.get("source", "user_sample") != "user_sample":
-                raise ValueError("invalid fixture source")
-            fixtures.append(HttpResponseFixtureV1.model_validate({**item, "source": "user_sample"}))
-        if len({f.node_id for f in fixtures}) != len(fixtures):
-            raise ValueError("duplicate fixture")
-        return tuple(sorted(fixtures, key=lambda f: f.node_id))
-    except (ValidationError, ValueError, TypeError):
-        raise BuilderExecutionPolicyError("invalid_http_fixtures") from None
-
-
 def decode_http_fixture_set(raw: Any) -> HttpFixtureSetV1 | None:
     """SQL NULL is historical absence; a stored malformed envelope refuses use."""
     if raw is None:

@@ -23,7 +23,7 @@ from core.dify_builder.models import (
     TestInput,
 )
 from core.dify_builder.state import PcState
-from models.dify_builder import DifyBuilderConversationItem, DifyBuilderExecutionRequest, DifyBuilderRun
+from models.dify_builder import DifyBuilderConversationItem, DifyBuilderRun
 from services.dify_builder.repository import SqlDifyBuilderRepository
 from services.dify_builder.service import DifyBuilderService
 from services.dify_builder.task_controls import ExecutionFence, execution_scope, require_active
@@ -167,28 +167,24 @@ def test_clear_reload_projects_durable_settlement_without_reviving_history(
         service.get_session_view(session.id, Actor(account_id="other", tenant_id=TENANT_ID))
 
 
-@pytest.mark.parametrize("request_state", ["sealed", "running"])
-def test_clear_observes_the_original_native_test_without_replaying_it(
+@pytest.mark.parametrize("run_status", ["succeeded", "running"])
+def test_clear_observes_the_original_debug_run_without_replaying_it(
     service: DifyBuilderService,
     repo: SqlDifyBuilderRepository,
-    request_state: str,
+    run_status: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     session = seed(repo)
-    request_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    run_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
     with repo._session_factory() as sql, sql.begin():
         sql.add(
-            DifyBuilderExecutionRequest(
-                id=request_id,
-                tenant_id=TENANT_ID,
-                app_id=APP_ID,
-                workflow_id="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
-                actor_id=ACCOUNT_ID,
+            DifyBuilderRun(
+                id=run_id,
                 session_id=session.id,
-                test_input_id="inputs",
-                context={"policy_version": "builder-native-test-v1"},
-                context_digest="a" * 64,
-                state=request_state,
+                kind="native_test_launch",
+                inputs_ref="inputs",
+                status=run_status,
+                immutable=run_status == "succeeded",
             )
         )
     service._get_app_revision_fn = forbidden
@@ -199,15 +195,16 @@ def test_clear_observes_the_original_native_test_without_replaying_it(
         lifecycle().clear, service, session.id, _actor(), base_version=1, client_action_id="clear", confirmed=True
     )
     receipt = clear()
-    expected = "settled" if request_state == "sealed" else "pending"
+    expected = "settled" if run_status == "succeeded" else "pending"
     assert receipt["settlement"] == expected
     assert service.get_session_view(session.id, _actor()).lifecycle_settlement == expected
 
-    if request_state == "running":
+    if run_status == "running":
         with repo._session_factory() as sql, sql.begin():
-            request = sql.get(DifyBuilderExecutionRequest, request_id)
-            assert request is not None
-            request.state = "sealed"
+            run = sql.get(DifyBuilderRun, run_id)
+            assert run is not None
+            run.status = "succeeded"
+            run.immutable = True
 
     view = service.get_session_view(session.id, _actor())
     assert view.conversation_cleared

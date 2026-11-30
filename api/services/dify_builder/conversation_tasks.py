@@ -38,11 +38,7 @@ def _reset_for_new_task(session: Session, context: DifyBuilderContext, mode: Ent
     context.attachment_material = []
     context.confirmed_requirement_keys = None
     context.retained_test_input_ref = context.test_input_ref or context.retained_test_input_ref
-    context.confirmed_consent_id = ""
-    context.confirmed_command_id = ""
-    context.effect_confirmation = {}
-    context.effect_confirmation_form = {}
-    context.code_risk_assessments = {}
+
     clear_task_acceptance(context)
     context.staged_repair = []
     context.change_set = None

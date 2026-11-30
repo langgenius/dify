@@ -14,7 +14,6 @@ from configs import dify_config
 from core.app.llm.model_access import ModelRuntimeProfile
 from models.agent import WorkflowAgentBindingType, WorkflowAgentNodeBinding
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
-from models.dify_builder import DifyBuilderExecutionRequest
 from models.workflow import Workflow, WorkflowRun
 from services.agent.workspace_service import AgentWorkspaceService
 from services.dify_builder.agent_binding import native_node_data
@@ -96,5 +95,4 @@ def test_builder_runs_workflow_agent_with_ordinary_debugger(
     assert backend.request is not None
     assert any(e.get("event") == "workflow_finished" for e in events)
     with factory() as sql:
-        assert sql.scalars(select(DifyBuilderExecutionRequest)).first() is None
         assert len(sql.scalars(select(WorkflowRun).where(WorkflowRun.app_id == app.id)).all()) == 1
