@@ -14,15 +14,16 @@ type Props = Readonly<{
 }>
 
 const VarPanel: FC<Props> = ({ varList, message_files }) => {
-  const { t } = useTranslation(['appLog'])
+  const { t } = useTranslation(['appLog', 'common'])
   const [isCollapse, { toggle: toggleCollapse }] = useBoolean(false)
   const [imagePreviewUrl, setImagePreviewUrl] = useState('')
 
   return (
     <div className="rounded-[10px] border border-divider-subtle bg-chat-bubble-bg">
-      <div
+      <button
+        type="button"
         className={cn(
-          'flex cursor-pointer items-center gap-1 border-b border-divider-subtle px-3 pt-2.5 pb-2 text-text-secondary',
+          'flex w-full items-center gap-1 border-b border-divider-subtle px-3 pt-2.5 pb-2 text-start text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
           isCollapse && 'border-0 pb-2.5',
         )}
         onClick={toggleCollapse}
@@ -36,7 +37,7 @@ const VarPanel: FC<Props> = ({ varList, message_files }) => {
         ) : (
           <RiArrowDownSLine className="size-4" />
         )}
-      </div>
+      </button>
       {!isCollapse && (
         <div className="flex max-h-125 flex-col gap-2 overflow-y-auto p-3">
           {varList.map(({ label, value }, index) => (
@@ -46,7 +47,7 @@ const VarPanel: FC<Props> = ({ varList, message_files }) => {
                 <span className="truncate">{label}</span>
                 <span className="shrink-0 opacity-60">{'}}'}</span>
               </div>
-              <div className="pl-2.5 whitespace-pre-wrap text-text-secondary">{value}</div>
+              <div className="ps-2.5 whitespace-pre-wrap text-text-secondary">{value}</div>
             </div>
           ))}
 
@@ -57,9 +58,11 @@ const VarPanel: FC<Props> = ({ varList, message_files }) => {
               </div>
               <div className="flex space-x-2">
                 {message_files.map((url, index) => (
-                  <div
+                  <button
+                    type="button"
+                    aria-label={t(($) => $['operation.view'], { ns: 'common' })}
                     key={index}
-                    className="ml-2.5 size-16 cursor-pointer rounded-lg bg-cover bg-center bg-no-repeat"
+                    className="ms-2.5 size-16 rounded-lg bg-cover bg-center bg-no-repeat focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
                     style={{ backgroundImage: `url(${url})` }}
                     onClick={() => setImagePreviewUrl(url)}
                   />

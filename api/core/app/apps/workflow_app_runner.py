@@ -6,6 +6,7 @@ from typing import Any, cast
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.entities.agent_strategy import AgentStrategyInfo
 from core.app.entities.app_invoke_entities import (
@@ -239,6 +240,7 @@ class WorkflowBasedAppRunner:
         root_node_id: str | None = None,
         app_type: CreditUsageAppType | None = None,
         trace_session_id: str | None = None,
+        connection_context: ConnectionExecutionContext | None = None,
         capture_agent_evaluation_trace: bool = False,
     ) -> Graph:
         """
@@ -248,6 +250,7 @@ class WorkflowBasedAppRunner:
 
         # Create explicit graph init context for Graph.init.
         run_context = build_dify_run_context(
+            connection_context=connection_context,
             tenant_id=tenant_id or "",
             app_id=self._app_id,
             user_id=user_id,
@@ -597,7 +600,7 @@ class WorkflowBasedAppRunner:
         human_input_v2_forms: Mapping[str, PreparedForm] | None = None,
     ) -> None:
         """
-        Handle event
+        Project ordered engine events without reinterpreting Graphon's failure strategy or terminal cause.
         :param workflow_entry: workflow entry
         :param event: event
         """
@@ -654,7 +657,10 @@ class WorkflowBasedAppRunner:
                 )
             case GraphRunFailedEvent():
                 self._publish_event(
-                    QueueWorkflowFailedEvent(error=event.error, exceptions_count=event.exceptions_count)
+                    QueueWorkflowFailedEvent(
+                        error=event.error,
+                        exceptions_count=event.exceptions_count,
+                    )
                 )
             case GraphRunAbortedEvent():
                 self._publish_event(

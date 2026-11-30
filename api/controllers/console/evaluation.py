@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from functools import wraps
 from typing import Any, ParamSpec, TypeVar
@@ -9,12 +9,13 @@ from uuid import UUID
 
 from flask import Response, request
 from flask_restx import Resource
-from pydantic import AliasChoices, BaseModel, Field, RootModel, field_validator
+from pydantic import AliasChoices, AliasPath, BaseModel, Field, RootModel, field_validator
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import BadRequest, Forbidden, NotFound, TooManyRequests
+from werkzeug.exceptions import BadRequest, Forbidden, NotFound
 
 import services
 from configs import dify_config
+from constants.languages import get_valid_language, languages
 from controllers.common.fields import BinaryFileResponse
 from controllers.common.rbac import AgentId, DatasetId, PlainApp, RBACCheck, Workspace, enforce_rbac_checks
 from controllers.common.schema import (
@@ -24,6 +25,12 @@ from controllers.common.schema import (
 )
 from controllers.common.session import with_session
 from controllers.console import console_ns
+from controllers.console.error import (
+    EvaluationConfigInvalidHTTPError,
+    EvaluationDatasetInvalidHTTPError,
+    EvaluationFrameworkNotConfiguredHTTPError,
+    EvaluationMaxConcurrentRunsHTTPError,
+)
 from controllers.console.wraps import (
     RBACPermission,
     account_initialization_required,
@@ -44,10 +51,12 @@ from core.evaluation.entities.evaluation_entity import (
     NodeInfo,
 )
 from core.evaluation.entities.judgment_entity import JudgmentConfig
+from core.evaluation.exceptions import safe_evaluation_error_text
 from extensions.ext_storage import storage
 from fields.base import ResponseModel
 from fields.member_fields import SimpleAccount
 from graphon.file import helpers as file_helpers
+from libs.external_api import error_responses
 from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
 from libs.helper import dump_response, to_timestamp
 from libs.login import current_account_with_tenant, login_required
@@ -131,6 +140,8 @@ class EvaluationTemplateColumnsResponse(ResponseModel):
 
 
 class EvaluationRunResponse(ResponseModel):
+    """Expose the model pinned in the run snapshot, independent of later config edits."""
+
     id: str
     tenant_id: str
     target_type: str
@@ -138,6 +149,16 @@ class EvaluationRunResponse(ResponseModel):
     target_workflow_version_id: str | None = None
     target_agent_config_snapshot_id: str | None = None
     evaluation_config_id: str
+    evaluation_model: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("evaluation_model", AliasPath("config_snapshot_dict", "evaluation_model")),
+    )
+    evaluation_model_provider: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "evaluation_model_provider", AliasPath("config_snapshot_dict", "evaluation_model_provider")
+        ),
+    )
     status: str
     dataset_file_id: str | None = None
     result_file_id: str | None = None
@@ -154,6 +175,16 @@ class EvaluationRunResponse(ResponseModel):
     started_at: int | None = None
     completed_at: int | None = None
     created_at: int | None = None
+
+    @field_validator("error", mode="before")
+    @classmethod
+    def _safe_error(cls, value: str | None) -> str | None:
+        """Keep only approved diagnostics in run API responses.
+
+        Precondition: value comes from a persisted run and may contain legacy text.
+        Postcondition: the response never returns an unapproved raw exception.
+        """
+        return safe_evaluation_error_text(value)
 
     @field_validator("started_at", "completed_at", "created_at", mode="before")
     @classmethod
@@ -182,6 +213,38 @@ class EvaluationRunItemResponse(ResponseModel):
     )
     error: str | None = None
     overall_score: float | None = None
+
+    @field_validator("error", mode="before")
+    @classmethod
+    def _safe_error(cls, value: str | None) -> str | None:
+        """Keep only approved diagnostics in item API responses.
+
+        Precondition: value comes from a persisted row and may contain legacy text.
+        Postcondition: the response never returns an unapproved raw exception.
+        """
+        return safe_evaluation_error_text(value)
+
+    @field_validator("judgment", mode="before")
+    @classmethod
+    def _safe_judgment_errors(cls, value: dict[str, Any]) -> dict[str, Any]:
+        """Mask legacy exception text in nested condition diagnostics.
+
+        Precondition: ``value`` is a decoded judgment object from a run item.
+        Postcondition: condition errors contain only approved public text and
+        all other judgment fields retain their original values.
+        """
+        conditions = value.get("condition_results")
+        if not isinstance(conditions, list):
+            return value
+        return {
+            **value,
+            "condition_results": [
+                {**condition, "error": safe_evaluation_error_text(condition.get("error"))}
+                if isinstance(condition, Mapping)
+                else condition
+                for condition in conditions
+            ],
+        }
 
 
 class EvaluationRunPaginationResponse(ResponseModel):
@@ -444,17 +507,18 @@ def _start_run(
             run_request=payload,
         )
     except EvaluationFrameworkNotConfiguredError as exc:
-        raise BadRequest(exc.description) from exc
+        raise EvaluationFrameworkNotConfiguredHTTPError(exc.description) from exc
     except EvaluationDatasetInvalidError as exc:
-        raise BadRequest(exc.description) from exc
+        raise EvaluationDatasetInvalidHTTPError(exc.description) from exc
     except EvaluationNotFoundError as exc:
         raise NotFound(exc.description) from exc
     except EvaluationMaxConcurrentRunsError as exc:
-        raise TooManyRequests(exc.description) from exc
+        raise EvaluationMaxConcurrentRunsHTTPError(exc.description, limit=exc.limit) from exc
     except NoPermissionError as exc:
         raise Forbidden(str(exc)) from exc
     except ValueError as exc:
-        raise BadRequest(str(exc)) from exc
+        # Starting a run saves its configuration, whose validation names the field or model.
+        raise EvaluationConfigInvalidHTTPError(str(exc)) from exc
 
 
 def _run_detail(
@@ -559,17 +623,18 @@ def _retry_run(
             dataset_filename=dataset_filename,
         )
     except EvaluationFrameworkNotConfiguredError as exc:
-        raise BadRequest(exc.description) from exc
+        raise EvaluationFrameworkNotConfiguredHTTPError(exc.description) from exc
     except EvaluationDatasetInvalidError as exc:
-        raise BadRequest(exc.description) from exc
+        raise EvaluationDatasetInvalidHTTPError(exc.description) from exc
     except EvaluationNotFoundError as exc:
         raise NotFound(exc.description) from exc
     except EvaluationMaxConcurrentRunsError as exc:
-        raise TooManyRequests(exc.description) from exc
+        raise EvaluationMaxConcurrentRunsHTTPError(exc.description, limit=exc.limit) from exc
     except NoPermissionError as exc:
         raise Forbidden(str(exc)) from exc
     except ValueError as exc:
-        raise BadRequest(str(exc)) from exc
+        # Starting a run saves its configuration, whose validation names the field or model.
+        raise EvaluationConfigInvalidHTTPError(str(exc)) from exc
     return dump_response(EvaluationRunResponse, run)
 
 
@@ -615,6 +680,12 @@ def _xlsx_response(content: bytes, filename: str) -> Response:
     return response
 
 
+def _evaluation_template_language(account: Account) -> str:
+    """Use the current UI locale when valid, then the saved account language."""
+    cookie_locale = request.cookies.get("locale")
+    return cookie_locale if cookie_locale in languages else get_valid_language(account.interface_language)
+
+
 @console_ns.route("/<string:evaluate_target_type>/<uuid:evaluate_target_id>/dataset-template/download")
 class EvaluationDatasetTemplateDownloadApi(EvaluationEditionResource):
     @console_ns.expect(console_ns.models[EvaluationConfigPayload.__name__])
@@ -627,6 +698,7 @@ class EvaluationDatasetTemplateDownloadApi(EvaluationEditionResource):
         "Evaluation dataset template",
         console_ns.models[BinaryFileResponse.__name__],
     )
+    @error_responses(EvaluationDatasetInvalidHTTPError)
     @setup_required
     @login_required
     @account_initialization_required
@@ -638,11 +710,14 @@ class EvaluationDatasetTemplateDownloadApi(EvaluationEditionResource):
         snippet_permission=RBACPermission.SNIPPETS_CREATE_AND_MODIFY,
     )
     def post(self, session: Session, target: EvaluationTarget, target_type: str) -> Response:
+        current_user, _ = current_account_with_tenant()
         payload = EvaluationConfigPayload.model_validate(console_ns.payload or {})
         try:
-            content, filename = EvaluationService.generate_dataset_template(target, target_type, payload, session)
+            content, filename = EvaluationService.generate_dataset_template(
+                target, target_type, payload, session, language=_evaluation_template_language(current_user)
+            )
         except ValueError as exc:
-            raise BadRequest(str(exc)) from exc
+            raise EvaluationDatasetInvalidHTTPError(str(exc)) from exc
         return _xlsx_response(content, filename)
 
 
@@ -662,6 +737,7 @@ class EvaluationDetailApi(EvaluationEditionResource):
 
     @console_ns.expect(console_ns.models[EvaluationConfigPayload.__name__])
     @console_ns.response(200, "Evaluation configuration saved", console_ns.models[EvaluationConfigResponse.__name__])
+    @error_responses(EvaluationConfigInvalidHTTPError)
     @setup_required
     @login_required
     @account_initialization_required
@@ -685,7 +761,7 @@ class EvaluationDetailApi(EvaluationEditionResource):
                 payload,
             )
         except ValueError as exc:
-            raise BadRequest(str(exc)) from exc
+            raise EvaluationConfigInvalidHTTPError(str(exc)) from exc
         return _config_response(config, target_type=target_type)
 
 
@@ -697,6 +773,7 @@ class EvaluationTemplateColumnsApi(EvaluationEditionResource):
         "Evaluation template columns",
         console_ns.models[EvaluationTemplateColumnsResponse.__name__],
     )
+    @error_responses(EvaluationDatasetInvalidHTTPError)
     @setup_required
     @login_required
     @account_initialization_required
@@ -708,7 +785,7 @@ class EvaluationTemplateColumnsApi(EvaluationEditionResource):
         try:
             columns = EvaluationService.get_dataset_column_names(target, target_type, payload, session)
         except ValueError as exc:
-            raise BadRequest(str(exc)) from exc
+            raise EvaluationDatasetInvalidHTTPError(str(exc)) from exc
         return dump_response(EvaluationTemplateColumnsResponse, {"columns": columns})
 
 
@@ -743,6 +820,12 @@ class EvaluationLogsApi(EvaluationEditionResource):
 class EvaluationRunApi(EvaluationEditionResource):
     @console_ns.expect(console_ns.models[EvaluationRunPayload.__name__])
     @console_ns.response(200, "Evaluation run started", console_ns.models[EvaluationRunResponse.__name__])
+    @error_responses(
+        EvaluationConfigInvalidHTTPError,
+        EvaluationDatasetInvalidHTTPError,
+        EvaluationFrameworkNotConfiguredHTTPError,
+        EvaluationMaxConcurrentRunsHTTPError,
+    )
     @setup_required
     @login_required
     @account_initialization_required
@@ -829,6 +912,12 @@ class EvaluationRunCancelApi(EvaluationEditionResource):
 @console_ns.route("/<string:evaluate_target_type>/<uuid:evaluate_target_id>/evaluation/runs/<uuid:run_id>/retry")
 class EvaluationRunRetryApi(EvaluationEditionResource):
     @console_ns.response(200, "Evaluation run retry scheduled", console_ns.models[EvaluationRunResponse.__name__])
+    @error_responses(
+        EvaluationConfigInvalidHTTPError,
+        EvaluationDatasetInvalidHTTPError,
+        EvaluationFrameworkNotConfiguredHTTPError,
+        EvaluationMaxConcurrentRunsHTTPError,
+    )
     @setup_required
     @login_required
     @account_initialization_required
@@ -1083,7 +1172,9 @@ class DatasetEvaluationTemplateDownloadApi(EvaluationEditionResource):
     def post(self, session: Session, dataset_id: UUID) -> Response:
         current_user, tenant_id = current_account_with_tenant()
         _get_accessible_dataset(session, dataset_id, current_user, tenant_id)
-        content, filename = EvaluationService.generate_retrieval_dataset_template()
+        content, filename = EvaluationService.generate_retrieval_dataset_template(
+            language=_evaluation_template_language(current_user)
+        )
         return _xlsx_response(content, filename)
 
 
@@ -1109,6 +1200,7 @@ class DatasetEvaluationDetailApi(EvaluationEditionResource):
 
     @console_ns.expect(console_ns.models[EvaluationConfigPayload.__name__])
     @console_ns.response(200, "Evaluation configuration saved", console_ns.models[EvaluationConfigResponse.__name__])
+    @error_responses(EvaluationConfigInvalidHTTPError)
     @setup_required
     @login_required
     @account_initialization_required
@@ -1130,7 +1222,7 @@ class DatasetEvaluationDetailApi(EvaluationEditionResource):
                 payload,
             )
         except ValueError as exc:
-            raise BadRequest(str(exc)) from exc
+            raise EvaluationConfigInvalidHTTPError(str(exc)) from exc
         return _config_response(config, target_type=EvaluationTargetType.KNOWLEDGE_BASE.value)
 
 
@@ -1138,6 +1230,12 @@ class DatasetEvaluationDetailApi(EvaluationEditionResource):
 class DatasetEvaluationRunApi(EvaluationEditionResource):
     @console_ns.expect(console_ns.models[EvaluationRunPayload.__name__])
     @console_ns.response(200, "Evaluation run started", console_ns.models[EvaluationRunResponse.__name__])
+    @error_responses(
+        EvaluationConfigInvalidHTTPError,
+        EvaluationDatasetInvalidHTTPError,
+        EvaluationFrameworkNotConfiguredHTTPError,
+        EvaluationMaxConcurrentRunsHTTPError,
+    )
     @setup_required
     @login_required
     @account_initialization_required
@@ -1237,6 +1335,12 @@ class DatasetEvaluationRunCancelApi(EvaluationEditionResource):
 @console_ns.route("/datasets/<uuid:dataset_id>/evaluation/runs/<uuid:run_id>/retry")
 class DatasetEvaluationRunRetryApi(EvaluationEditionResource):
     @console_ns.response(200, "Evaluation run retry scheduled", console_ns.models[EvaluationRunResponse.__name__])
+    @error_responses(
+        EvaluationConfigInvalidHTTPError,
+        EvaluationDatasetInvalidHTTPError,
+        EvaluationFrameworkNotConfiguredHTTPError,
+        EvaluationMaxConcurrentRunsHTTPError,
+    )
     @setup_required
     @login_required
     @account_initialization_required

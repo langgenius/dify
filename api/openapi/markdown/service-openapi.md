@@ -4116,8 +4116,28 @@ Agent has not been published. Please publish the Agent before using the API.
 | position | integer |  | Yes |
 | thought | string |  | No |
 | tool | string |  | No |
+| tool_activity | [AgentToolActivity](#agenttoolactivity) |  | No |
 | tool_input | string |  | No |
 | tool_labels | [AnyJSONValue](#anyjsonvalue) | Labels for tools used. | Yes |
+
+#### AgentToolActivity
+
+One native tool call's application-owned, persistable display metadata.
+
+Native call identity is independent of its display name and the SQL thought
+row. Tool inputs, credentials and successful observations remain outside
+this sidecar; ``error`` is a bounded failure description for display.
+Missing metadata on older thoughts conveys no execution or quota claim.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| call_limit | [ToolCallLimitMetadata](#toolcalllimitmetadata) |  | No |
+| error | string |  | No |
+| id | string |  | Yes |
+| run_id | string |  | Yes |
+| status | string, <br>**Available values:** "cancelled", "failed", "not_executed", "running", "started", "succeeded" | *Enum:* `"cancelled"`, `"failed"`, `"not_executed"`, `"running"`, `"started"`, `"succeeded"` | Yes |
+| tool_call_id | string |  | Yes |
+| tool_name | string |  | Yes |
 
 #### AgentVersionNotFoundError
 
@@ -5493,6 +5513,14 @@ You don't have the permission to access the requested resource.
 | tokens | integer |  | Yes |
 | word_count | integer |  | Yes |
 
+#### HumanInputActionResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| button_style | [ButtonStyle](#buttonstyle) |  | Yes |
+| id | string |  | Yes |
+| title | string |  | Yes |
+
 #### HumanInputContent
 
 | Name | Type | Description | Required |
@@ -5502,6 +5530,27 @@ You don't have the permission to access the requested resource.
 | submitted | boolean |  | Yes |
 | type | [ExecutionContentType](#executioncontenttype) |  | No |
 | workflow_run_id | string |  | Yes |
+
+#### HumanInputFileListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| allowed_file_extensions | [ string ] |  | Yes |
+| allowed_file_types | [ [FileType](#filetype) ] |  | Yes |
+| allowed_file_upload_methods | [ [FileTransferMethod](#filetransfermethod) ] |  | Yes |
+| number_limits | integer |  | Yes |
+| output_variable_name | string |  | Yes |
+| type | string |  | Yes |
+
+#### HumanInputFileResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| allowed_file_extensions | [ string ] |  | Yes |
+| allowed_file_types | [ [FileType](#filetype) ] |  | Yes |
+| allowed_file_upload_methods | [ [FileTransferMethod](#filetransfermethod) ] |  | Yes |
+| output_variable_name | string |  | Yes |
+| type | string |  | Yes |
 
 #### HumanInputFormDefinition
 
@@ -5525,9 +5574,9 @@ You don't have the permission to access the requested resource.
 | ---- | ---- | ----------- | -------- |
 | expiration_time | integer |  | No |
 | form_content | string |  | Yes |
-| inputs | [ [FormInputConfig](#forminputconfig) ] |  | Yes |
+| inputs | [ [HumanInputResponse](#humaninputresponse) ] |  | Yes |
 | resolved_default_values | object |  | Yes |
-| user_actions | [ [UserActionConfig](#useractionconfig) ] |  | Yes |
+| user_actions | [ [HumanInputActionResponse](#humaninputactionresponse) ] |  | Yes |
 
 #### HumanInputFormExpiredError
 
@@ -5577,6 +5626,44 @@ This form has already been submitted by another user, form_id={form_id}
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | HumanInputFormSubmittedError |  | This form has already been submitted by another user, form_id={form_id} |  |
+
+#### HumanInputParagraphResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | [HumanInputStringSourceResponse](#humaninputstringsourceresponse) |  | Yes |
+| output_variable_name | string |  | Yes |
+| type | string |  | Yes |
+
+#### HumanInputResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| HumanInputResponse | [HumanInputParagraphResponse](#humaninputparagraphresponse)<br>[HumanInputSelectResponse](#humaninputselectresponse)<br>[HumanInputFileResponse](#humaninputfileresponse)<br>[HumanInputFileListResponse](#humaninputfilelistresponse) |  |  |
+
+#### HumanInputSelectResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| option_source | [HumanInputStringListSourceResponse](#humaninputstringlistsourceresponse) |  | Yes |
+| output_variable_name | string |  | Yes |
+| type | string |  | Yes |
+
+#### HumanInputStringListSourceResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| selector | [ string ] | Deprecated. Retained for compatibility; use the resolved options in value instead. | Yes |
+| type | [ValueSourceType](#valuesourcetype) |  | Yes |
+| value | [ string ] |  | Yes |
+
+#### HumanInputStringSourceResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| selector | [ string ] | Deprecated. Retained for compatibility; use the server-resolved default value instead. | Yes |
+| type | [ValueSourceType](#valuesourcetype) |  | Yes |
+| value | string |  | Yes |
 
 #### IndexInfoResponse
 
@@ -7937,6 +8024,18 @@ Only one file is allowed.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | TooManyFilesError |  | Only one file is allowed. |  |
+
+#### ToolCallLimitMetadata
+
+Usage at this call's dispatch boundary and its authoritative disposition.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| execution_status | string, <br>**Available values:** "executed", "not_executed", "unconfirmed" | *Enum:* `"executed"`, `"not_executed"`, `"unconfirmed"` | Yes |
+| limit | integer |  | Yes |
+| reason | string, <br>**Available values:** "call_limit_reached", "duplicate_tool_call" |  | No |
+| tool_identity | string |  | Yes |
+| used | integer |  | Yes |
 
 #### ToolIcon
 

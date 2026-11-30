@@ -2,6 +2,8 @@
 
 import io
 import json
+import threading
+import time
 from collections.abc import Callable
 from functools import partial
 
@@ -45,6 +47,7 @@ from models.evaluation import (
     EvaluationTargetType,
 )
 from models.model import App, AppMode
+from models.snippet import CustomizedSnippet
 from models.workflow import (
     Workflow,
     WorkflowKind,
@@ -232,23 +235,95 @@ def test_generated_template_uses_provided_column_names() -> None:
         [
             {"name": "index", "type": "number"},
             {"name": "customer_question", "type": "string"},
+            {"name": "Answer : expected_output", "type": "string"},
+            {"name": "Knowledge : expected_output", "type": "string"},
+            {"name": "Agent : success_criteria", "type": "string"},
+            {"name": "Agent : expected_tool_calls", "type": "string"},
         ],
         "App",
+        frozenset({"Knowledge : expected_output"}),
+        language="zh-Hans",
     )
     worksheet = load_workbook(io.BytesIO(content)).active
 
     assert worksheet is not None
-    assert [cell.value for cell in worksheet[1]] == ["index", "customer_question"]
+    assert [cell.value for cell in worksheet[1]] == [
+        "index",
+        "customer_question",
+        "Answer : expected_output",
+        "Knowledge : expected_output",
+        "Agent : success_criteria",
+        "Agent : expected_tool_calls",
+        None,
+    ]
+    assert [cell.value for cell in worksheet[2]] == [
+        "填写不重复的整数作为本条测试的序号，方便定位评测结果。",
+        "填写本条测试的输入内容，例如用户问题、指令或该字段要求的值。",
+        "填写该节点对本条输入应给出的参考答案，用于对照实际输出。",
+        "填写本条问题的参考答案或关键事实，用于评估检索内容的相关性和覆盖程度。",
+        "填写 Agent 完成任务必须满足的条件，每行一条；评测会逐条判断。没有额外条件可留空。",
+        "以 JSON 数组填写 Agent 预期调用的工具和参数。",
+        "该行为示例说明请删除本行后进行上传评估。",
+    ]
+    assert worksheet["A2"].alignment.wrap_text
+
+
+@pytest.mark.parametrize(
+    ("language", "expected_help", "expected_notice"),
+    [
+        (
+            "en-US",
+            "Enter the input for this test row, such as a question, instruction, or value required by this field.",
+            "This row contains example explanations. Delete this row before uploading the dataset for evaluation.",
+        ),
+        (
+            "fr-FR",
+            "Saisissez l’entrée de cette ligne, par exemple une question, "
+            "une instruction ou la valeur attendue par ce champ.",
+            "Cette ligne contient des explications à titre d’exemple. "
+            "Supprimez-la avant de téléverser le jeu de données pour l’évaluation.",
+        ),
+        (
+            "unsupported",
+            "Enter the input for this test row, such as a question, instruction, or value required by this field.",
+            "This row contains example explanations. Delete this row before uploading the dataset for evaluation.",
+        ),
+    ],
+)
+def test_generated_template_uses_requested_language(language: str, expected_help: str, expected_notice: str) -> None:
+    content = EvaluationService._generate_xlsx_template(
+        [{"name": "index", "type": "number"}, {"name": "input", "type": "string"}],
+        "App",
+        language=language,
+    )
+    worksheet = load_workbook(io.BytesIO(content)).active
+
+    assert worksheet is not None
+    assert worksheet["B2"].value == expected_help
+    assert worksheet["C2"].value == expected_notice
 
 
 def test_retrieval_dataset_template_has_query_and_reference_columns() -> None:
-    content, filename = EvaluationService.generate_retrieval_dataset_template()
-    worksheet = load_workbook(io.BytesIO(content)).active
+    content, filename = EvaluationService.generate_retrieval_dataset_template("zh-Hans")
+    workbook = load_workbook(io.BytesIO(content))
+    worksheet = workbook.active
 
     assert filename == "retrieval-evaluation-dataset.xlsx"
     assert worksheet is not None
-    assert [cell.value for cell in worksheet[1]] == ["index", "query", "expected_output"]
-    assert [cell.value for cell in worksheet[2]] == [1, None, None]
+    assert [cell.value for cell in worksheet[1]] == ["index", "query", "expected_output", None]
+    assert worksheet["C2"].value == "填写本条问题的参考答案或关键事实，用于评估检索内容的相关性和覆盖程度。"
+    assert worksheet["D2"].value == "该行为示例说明请删除本行后进行上传评估。"
+    with pytest.raises(EvaluationDatasetInvalidError, match="headers must not be empty"):
+        EvaluationService._parse_dataset(content, "dataset.xlsx")
+
+    worksheet.delete_rows(2)
+    worksheet.append([1, "What is the price?", "59 USD"])
+    uploaded = io.BytesIO()
+    workbook.save(uploaded)
+    items = EvaluationService._parse_dataset(uploaded.getvalue(), "dataset.xlsx")
+    assert len(items) == 1
+    assert items[0].inputs == {"query": "What is the price?"}
+    assert items[0].expected_output == "59 USD"
 
 
 def test_generated_template_includes_reference_columns_for_selected_metrics(
@@ -271,15 +346,28 @@ def test_generated_template_includes_reference_columns_for_selected_metrics(
                 DefaultMetric(
                     metric="answer_correctness",
                     node_info_list=[NodeInfo(node_id="llm-1", type="llm", title="Answer")],
-                )
+                ),
+                DefaultMetric(
+                    metric="context_precision",
+                    node_info_list=[NodeInfo(node_id="retrieval-1", type="knowledge-retrieval", title="Knowledge")],
+                ),
             ],
         ),
         sqlite_session,
+        language="zh-Hans",
     )
     worksheet = load_workbook(io.BytesIO(content)).active
 
     assert worksheet is not None
-    assert [cell.value for cell in worksheet[1]] == ["index", "input", "Answer : expected_output"]
+    assert [cell.value for cell in worksheet[1]] == [
+        "index",
+        "input",
+        "Answer : expected_output",
+        "Knowledge : expected_output",
+        None,
+    ]
+    assert worksheet["C2"].value == "填写该节点对本条输入应给出的参考答案，用于对照实际输出。"
+    assert worksheet["D2"].value == "填写本条问题的参考答案或关键事实，用于评估检索内容的相关性和覆盖程度。"
 
 
 def test_evaluation_framework_request_defaults_to_ragas_and_rejects_none() -> None:
@@ -363,6 +451,11 @@ def test_parse_dataset_preserves_node_title_scoped_expected_tool_calls() -> None
             '[{"arguments": {"city": "Paris"}, "name": "weather"}]',
         )
     ]
+
+
+def test_parse_dataset_rejects_empty_header_between_data_columns() -> None:
+    with pytest.raises(EvaluationDatasetInvalidError, match="headers must not be empty"):
+        EvaluationService._rows_to_dataset_items([["index", "", "query", None], [1, "unused", "question", None]])
 
 
 def test_parse_dataset_preserves_optional_agent_success_criteria() -> None:
@@ -609,15 +702,19 @@ def test_standalone_agent_template_uses_plain_success_criteria_column(sqlite_ses
             ],
         ),
         sqlite_session,
+        language="zh-Hans",
     )
     workbook = load_workbook(io.BytesIO(content))
     worksheet = workbook.active
 
     assert worksheet is not None
-    assert [cell.value for cell in worksheet[1]] == ["index", "query", "success_criteria"]
+    assert [cell.value for cell in worksheet[1]] == ["index", "query", "success_criteria", None]
+    assert worksheet["C2"].value == (
+        "填写 Agent 完成任务必须满足的条件，每行一条；评测会逐条判断。没有额外条件可留空。"
+    )
 
-    worksheet.cell(row=2, column=2, value="Find the weather")
-    worksheet.cell(row=2, column=3, value="Use real weather data")
+    worksheet.delete_rows(2)
+    worksheet.append([1, "Find the weather", "Use real weather data"])
     uploaded = io.BytesIO()
     workbook.save(uploaded)
     items = EvaluationService._parse_dataset(uploaded.getvalue(), "dataset.xlsx")
@@ -775,6 +872,99 @@ def test_validate_config_rejects_node_type_spoofing(monkeypatch: pytest.MonkeyPa
             target_id="app-1",
             data=config,
         )
+
+
+def test_trigger_target_config_is_rejected_before_saving(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    _persist_app(sqlite_session)
+    trigger_workflow = _workflow_with_nodes(
+        [
+            ("webhook-1", {"type": "trigger-webhook"}),
+            ("llm-1", {"type": "llm", "title": "Answer"}),
+        ]
+    )
+    monkeypatch.setattr(EvaluationService, "_resolve_published_workflow", lambda *_args: trigger_workflow)
+    monkeypatch.setattr(EvaluationService, "_validate_default_embedding_model", lambda **_kwargs: None)
+    config = EvaluationConfigData(
+        evaluation_model_provider="provider",
+        evaluation_model="model",
+        default_metrics=[
+            DefaultMetric(
+                metric="answer_correctness",
+                node_info_list=[NodeInfo(node_id="llm-1", type="llm", title="Answer")],
+            )
+        ],
+    )
+
+    with pytest.raises(ValueError, match="Trigger-started workflows cannot be evaluated"):
+        EvaluationService.save_evaluation_config(
+            session=sqlite_session,
+            tenant_id="tenant-1",
+            target_type="apps",
+            target_id="app-1",
+            account_id="account-1",
+            data=config,
+        )
+
+    assert sqlite_session.scalars(select(EvaluationConfiguration)).all() == []
+
+
+def test_trigger_target_template_is_rejected_even_with_snippet_input_fields(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    trigger_workflow = _workflow_with_nodes([("schedule-1", {"type": "trigger-schedule"})])
+    monkeypatch.setattr(WorkflowService, "__init__", lambda _self: None)
+    monkeypatch.setattr(WorkflowService, "get_published_workflow", lambda *_args, **_kwargs: trigger_workflow)
+    app = make_app(mode=AppMode.WORKFLOW)
+    snippet = CustomizedSnippet(
+        tenant_id="tenant-1",
+        name="Trigger Snippet",
+        input_fields=json.dumps([{"variable": "query", "type": "text-input"}]),
+    )
+    monkeypatch.setattr(
+        "services.evaluation_service.SnippetService.get_published_workflow",
+        lambda *_args, **_kwargs: trigger_workflow,
+    )
+
+    for target, target_type in [(app, "apps"), (snippet, "snippets")]:
+        with pytest.raises(ValueError, match="Trigger-started workflows cannot be evaluated"):
+            EvaluationService.get_dataset_column_names(target, target_type, EvaluationConfigData(), sqlite_session)
+
+
+def test_snippet_template_uses_saved_input_fields_without_a_workflow(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    input_fields = [{"variable": "query", "type": "text-input"}]
+    snippet = CustomizedSnippet(
+        tenant_id="tenant-1",
+        name="Saved Inputs Snippet",
+        input_fields=json.dumps(input_fields),
+    )
+    monkeypatch.setattr(
+        "services.evaluation_service.SnippetService.get_published_workflow",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        "services.evaluation_service.SnippetService.get_draft_workflow",
+        lambda *_args, **_kwargs: None,
+    )
+
+    assert EvaluationService._get_snippet_input_fields(snippet, sqlite_session) == input_fields
+
+
+def test_start_workflow_without_input_variables_still_has_a_template(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    start_workflow = _workflow_with_nodes([("start-1", {"type": "start", "variables": []})])
+    monkeypatch.setattr(WorkflowService, "__init__", lambda _self: None)
+    monkeypatch.setattr(WorkflowService, "get_published_workflow", lambda *_args, **_kwargs: start_workflow)
+
+    columns = EvaluationService.get_dataset_column_names(
+        make_app(mode=AppMode.WORKFLOW), "apps", EvaluationConfigData(), sqlite_session
+    )
+
+    assert columns == [{"name": "index", "type": "number"}]
 
 
 def test_validate_config_accepts_native_metric_for_agent_v2_node(
@@ -1367,6 +1557,55 @@ def test_pin_target_workflow_returns_published_snapshot_id(
     assert input_fields == []
 
 
+def test_trigger_target_run_is_rejected_before_creating_or_dispatching(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    _persist_app(sqlite_session)
+    published_trigger_workflow = make_workflow(
+        workflow_id="published-trigger-version",
+        graph={
+            "nodes": [
+                {"id": "webhook-1", "data": {"type": "trigger-webhook"}},
+                {"id": "llm-1", "data": {"type": "llm", "title": "Answer"}},
+            ],
+            "edges": [],
+        },
+    )
+    monkeypatch.setattr(EvaluationService, "_resolve_published_workflow", lambda *_args: published_trigger_workflow)
+    dispatched_tasks: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        "tasks.evaluation_task.run_evaluation.apply_async",
+        lambda **kwargs: dispatched_tasks.append(kwargs),
+    )
+
+    with pytest.raises(ValueError, match="Trigger-started workflows cannot be evaluated"):
+        EvaluationService.start_evaluation_run(
+            session=sqlite_session,
+            tenant_id="tenant-1",
+            target_type="apps",
+            target_id="app-1",
+            account_id="account-1",
+            dataset_file_content=b"index\n1\n",
+            dataset_filename="dataset.csv",
+            run_request=EvaluationRunRequest(
+                file_id="file-1",
+                evaluation_framework=EvaluationFrameworkEnum.DEEPEVAL,
+                evaluation_model_provider="provider",
+                evaluation_model="model",
+                default_metrics=[
+                    DefaultMetric(
+                        metric="answer_correctness",
+                        node_info_list=[NodeInfo(node_id="llm-1", type="llm", title="Answer")],
+                    )
+                ],
+            ),
+        )
+
+    assert sqlite_session.scalars(select(EvaluationRun)).all() == []
+    assert sqlite_session.scalars(select(EvaluationConfiguration)).all() == []
+    assert dispatched_tasks == []
+
+
 def test_extract_llm_context_node_mapping_uses_published_graph_selectors() -> None:
     workflow = _workflow_with_nodes(
         [
@@ -1375,10 +1614,35 @@ def test_extract_llm_context_node_mapping_uses_published_graph_selectors() -> No
                 "llm-1",
                 {"type": "llm", "context": {"enabled": True, "variable_selector": ["retrieval-1", "result"]}},
             ),
+            (
+                "llm-2",
+                {"type": "llm", "context": {"enabled": True, "variable_selector": ["llm-1", "text"]}},
+            ),
         ]
     )
 
-    assert EvaluationService._extract_llm_context_node_mapping(workflow) == {"llm-1": ["retrieval-1"]}
+    assert EvaluationService._extract_llm_context_node_mapping(workflow) == {
+        "llm-1": ["retrieval-1"],
+        "llm-2": ["llm-1"],
+    }
+    assert EvaluationService._extract_llm_context_selector_mapping(workflow) == {
+        "llm-1": ["retrieval-1", "result"],
+        "llm-2": ["llm-1", "text"],
+    }
+
+
+def test_extract_llm_context_selector_mapping_skips_unusable_context_configs() -> None:
+    """Disabled and malformed context selectors never become metric evidence sources."""
+    workflow = _workflow_with_nodes(
+        [
+            ("llm-disabled", {"type": "llm", "context": {"enabled": False, "variable_selector": ["llm-1", "text"]}}),
+            ("llm-unconfigured", {"type": "llm"}),
+            ("llm-short", {"type": "llm", "context": {"enabled": True, "variable_selector": ["llm-1"]}}),
+            ("llm-invalid", {"type": "llm", "context": {"enabled": True, "variable_selector": ["llm-1", 42]}}),
+        ]
+    )
+
+    assert EvaluationService._extract_llm_context_selector_mapping(workflow) == {}
 
 
 def test_validate_knowledge_base_config_rejects_external_provider(sqlite_session: Session) -> None:
@@ -2383,6 +2647,97 @@ def test_run_single_app_target_loads_pinned_workflow_version(
     assert identity.user_id == account.id
 
 
+def test_run_app_for_evaluation_waits_reserves_quota_and_releases_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = make_app(app_id="app-1")
+    app.tenant_id = "tenant-1"
+    events: list[str] = []
+
+    class RecordingQuotaCharge:
+        def commit(self) -> None:
+            events.append("commit")
+
+        def refund(self) -> None:
+            events.append("refund")
+
+    def enter_with_wait(_self: object, **kwargs: object) -> str:
+        assert kwargs["timeout_seconds"] == 300
+        assert callable(kwargs["cancellation_check"])
+        events.append("enter")
+        return "evaluation-request"
+
+    monkeypatch.setattr("services.evaluation_service.AppGenerateService.get_max_active_requests", lambda _app: 2)
+    monkeypatch.setattr("services.evaluation_service.RateLimit.enter_with_wait", enter_with_wait)
+    monkeypatch.setattr(
+        "services.evaluation_service.RateLimit.exit",
+        lambda _self, request_id: events.append(f"exit:{request_id}"),
+    )
+    monkeypatch.setattr(
+        "services.evaluation_service.QuotaService.reserve",
+        lambda quota_type, tenant_id: (
+            events.append(f"reserve:{quota_type.value}:{tenant_id}") or RecordingQuotaCharge()
+        ),
+    )
+
+    result = EvaluationService.run_app_for_evaluation(
+        app=app,
+        action=lambda: events.append("action") or {"workflow_run_id": "run-1"},
+        cancellation_check=lambda: events.append("cancel-check"),
+    )
+
+    assert result == {"workflow_run_id": "run-1"}
+    assert events == [
+        "enter",
+        "cancel-check",
+        "reserve:workflow:tenant-1",
+        "cancel-check",
+        "commit",
+        "action",
+        "exit:evaluation-request",
+    ]
+
+
+def test_run_app_for_evaluation_refunds_quota_and_releases_slot_after_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = make_app(app_id="app-1")
+    app.tenant_id = "tenant-1"
+    events: list[str] = []
+
+    class RecordingQuotaCharge:
+        def commit(self) -> None:
+            events.append("commit")
+
+        def refund(self) -> None:
+            events.append("refund")
+
+    monkeypatch.setattr("services.evaluation_service.AppGenerateService.get_max_active_requests", lambda _app: 2)
+    monkeypatch.setattr(
+        "services.evaluation_service.RateLimit.enter_with_wait",
+        lambda _self, **_kwargs: events.append("enter") or "evaluation-request",
+    )
+    monkeypatch.setattr(
+        "services.evaluation_service.RateLimit.exit",
+        lambda _self, request_id: events.append(f"exit:{request_id}"),
+    )
+    monkeypatch.setattr(
+        "services.evaluation_service.QuotaService.reserve",
+        lambda *_args: events.append("reserve") or RecordingQuotaCharge(),
+    )
+
+    def fail_action() -> dict[str, object]:
+        events.append("action")
+        raise RuntimeError("target failed")
+
+    with pytest.raises(RuntimeError, match="target failed"):
+        EvaluationService.run_app_for_evaluation(
+            app=app,
+            action=fail_action,
+            cancellation_check=None,
+        )
+
+    assert events == ["enter", "reserve", "commit", "action", "refund", "exit:evaluation-request"]
+
+
 def test_run_single_app_target_fails_when_pinned_workflow_was_deleted(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
@@ -2461,7 +2816,9 @@ def test_execute_targets_preserves_row_order_and_reports_target_failures(monkeyp
     assert errors[0] is None
     assert "no workflow run ID" in (errors[1] or "")
     assert "no successful node results" in (errors[2] or "")
-    assert errors[3] == "provider unavailable"
+    assert errors[3] is not None
+    assert errors[3].startswith("EVAL_TARGET_FAILED:")
+    assert "provider unavailable" not in errors[3]
     assert task_ids == {
         index: EvaluationService.workflow_task_id("run-1", "target", position)
         for index, position in zip((10, 20, 30, 40), (3, 4, 5, 6), strict=True)
@@ -2498,6 +2855,77 @@ def test_execute_targets_propagates_missing_pinned_workflow_and_stops_tasks(monk
     assert stopped == [("run-1", [7])]
 
 
+@pytest.mark.usefixtures("sqlite_session")
+def test_execute_targets_checks_cancellation_before_starting_workers() -> None:
+    cancellation_checks: list[bool] = []
+
+    results = EvaluationService.execute_targets(
+        evaluation_run_id="run-1",
+        tenant_id="tenant-1",
+        target_type="apps",
+        target_id="app-1",
+        target_workflow_version_id="workflow-version-1",
+        input_list=[],
+        max_workers=1,
+        cancellation_check=lambda: cancellation_checks.append(True),
+    )
+
+    assert results == ([], [], [])
+    assert cancellation_checks == [True]
+
+
+@pytest.mark.usefixtures("sqlite_session")
+def test_execute_targets_notifies_started_workers_after_fatal_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    sibling_started = threading.Event()
+    observed_abort_errors: list[Exception] = []
+
+    def run_target(**kwargs: object) -> dict[str, str]:
+        item = kwargs["item"]
+        assert isinstance(item, EvaluationDatasetInput)
+        cancellation_check = kwargs["cancellation_check"]
+        assert callable(cancellation_check)
+        if item.index == 1:
+            assert sibling_started.wait(timeout=1)
+            raise EvaluationWorkflowVersionNotFoundError("workflow-version-1")
+
+        sibling_started.set()
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            try:
+                cancellation_check()
+            except Exception as error:
+                observed_abort_errors.append(error)
+                raise
+            time.sleep(0.001)
+        raise AssertionError("worker did not observe the batch abort signal")
+
+    stopped: list[tuple[str, list[int]]] = []
+    monkeypatch.setattr(EvaluationService, "_run_single_target", staticmethod(run_target))
+    monkeypatch.setattr(
+        EvaluationService,
+        "_stop_workflow_task_positions",
+        lambda run_id, positions: stopped.append((run_id, list(positions))),
+    )
+
+    with pytest.raises(EvaluationWorkflowVersionNotFoundError):
+        EvaluationService.execute_targets(
+            evaluation_run_id="run-1",
+            tenant_id="tenant-1",
+            target_type="apps",
+            target_id="app-1",
+            target_workflow_version_id="workflow-version-1",
+            input_list=[
+                EvaluationDatasetInput(index=1, inputs={"prompt": "first"}),
+                EvaluationDatasetInput(index=2, inputs={"prompt": "second"}),
+            ],
+            max_workers=2,
+            task_positions=[4, 5],
+        )
+
+    assert [type(error).__name__ for error in observed_abort_errors] == ["_EvaluationTargetBatchAbortedError"]
+    assert stopped == [("run-1", [4, 5])]
+
+
 def test_execute_retrieval_targets_sets_account_tenant_with_worker_session(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
@@ -2515,6 +2943,7 @@ def test_execute_retrieval_targets_sets_account_tenant_with_worker_session(
     sqlite_session.add_all([account, tenant, membership, dataset])
     sqlite_session.commit()
     retrievals: list[tuple[Session, Account]] = []
+    rate_limit_checks: list[str] = []
 
     def retrieve(**kwargs: object) -> dict[str, list[dict[str, object]]]:
         thread_session = kwargs["session"]
@@ -2526,6 +2955,10 @@ def test_execute_retrieval_targets_sets_account_tenant_with_worker_session(
         return {"records": [{"segment": {"content": "matched content"}, "score": 0.9}]}
 
     monkeypatch.setattr(HitTestingService, "retrieve", retrieve)
+    monkeypatch.setattr(
+        "services.evaluation_service.enforce_knowledge_rate_limit",
+        rate_limit_checks.append,
+    )
 
     results, errors = EvaluationService.execute_retrieval_test_targets(
         tenant_id="tenant-1",
@@ -2539,5 +2972,6 @@ def test_execute_retrieval_targets_sets_account_tenant_with_worker_session(
     assert results[0] is not None
     assert results[0].outputs == {"result": [{"content": "matched content", "score": 0.9}]}
     assert len(retrievals) == 1
+    assert rate_limit_checks == [tenant.id]
     assert retrievals[0][0] is not sqlite_session
     assert retrievals[0][1].id == account.id

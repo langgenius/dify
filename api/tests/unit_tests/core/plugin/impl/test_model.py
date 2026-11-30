@@ -8,6 +8,7 @@ from typing import Never
 
 import httpx
 import pytest
+from pydantic import ValidationError
 from pytest_mock import MockerFixture
 
 from core.plugin.entities.plugin import PluginInstallationSource
@@ -17,7 +18,11 @@ from core.plugin.entities.plugin_daemon import (
     PluginStringResultResponse,
 )
 from core.plugin.impl import base as client_module
-from core.plugin.impl.exc import PluginInvokeError, PluginLLMPollingUnsupportedError
+from core.plugin.impl.exc import (
+    PluginDaemonInternalServerError,
+    PluginInvokeError,
+    PluginLLMPollingUnsupportedError,
+)
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime_factory import create_model_type_instance, create_plugin_model_runtime
 from core.plugin.plugin_service import PluginService
@@ -735,7 +740,9 @@ class TestModelClientCases:
             )
             mocker.patch.object(client, "_stream_request", return_value=iter([response_line]))
 
-            with pytest.raises(ValueError, match='"value": null'):
+            with pytest.raises(
+                PluginDaemonInternalServerError, match="Invalid response from plugin daemon"
+            ) as exc_info:
                 client.get_tts_model_voices(
                     tenant_id="tenant-1",
                     user_id="user-1",
@@ -746,6 +753,8 @@ class TestModelClientCases:
                     language="en",
                     plugin_unique_identifier=PLUGIN_IDENTIFIER,
                 )
+
+            assert isinstance(exc_info.value.__cause__, ValidationError)
 
         def test_get_tts_model_voices_empty_returns_list(self, mocker: MockerFixture) -> None:
             client = PluginModelClient()

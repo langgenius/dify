@@ -636,7 +636,7 @@ class FileUploadConfig(BaseSettings):
         default=2,
     )
 
-    inner_UPLOAD_FILE_EXTENSION_BLACKLIST: str = Field(
+    inner_upload_file_extension_blacklist: str = Field(
         description=(
             "Comma-separated list of file extensions that are blocked from upload. "
             "Extensions should be lowercase without dots (e.g., 'exe,bat,sh,dll'). "
@@ -653,11 +653,11 @@ class FileUploadConfig(BaseSettings):
         Parse and return the blacklist as a set of lowercase extensions.
         Returns an empty set if no blacklist is configured.
         """
-        if not self.inner_UPLOAD_FILE_EXTENSION_BLACKLIST:
+        if not self.inner_upload_file_extension_blacklist:
             return set()
         return {
             ext.strip().lower().strip(".")
-            for ext in self.inner_UPLOAD_FILE_EXTENSION_BLACKLIST.split(",")
+            for ext in self.inner_upload_file_extension_blacklist.split(",")
             if ext.strip()
         }
 
@@ -677,7 +677,7 @@ class HttpConfig(BaseSettings):
         default=False,
     )
 
-    inner_CONSOLE_CORS_ALLOW_ORIGINS: str = Field(
+    inner_console_cors_allow_origins: str = Field(
         description="Comma-separated list of allowed origins for CORS in the console",
         validation_alias=AliasChoices("CONSOLE_CORS_ALLOW_ORIGINS", "CONSOLE_WEB_URL"),
         default="",
@@ -685,7 +685,7 @@ class HttpConfig(BaseSettings):
 
     @computed_field
     def CONSOLE_CORS_ALLOW_ORIGINS(self) -> list[str]:
-        return self.inner_CONSOLE_CORS_ALLOW_ORIGINS.split(",")
+        return self.inner_console_cors_allow_origins.split(",")
 
     WEBSOCKET_MAX_HTTP_BUFFER_SIZE: PositiveInt = Field(
         description=(
@@ -697,7 +697,7 @@ class HttpConfig(BaseSettings):
         default=10 * 1024 * 1024,
     )
 
-    inner_WEB_API_CORS_ALLOW_ORIGINS: str = Field(
+    inner_web_api_cors_allow_origins: str = Field(
         description="",
         validation_alias=AliasChoices("WEB_API_CORS_ALLOW_ORIGINS"),
         default="*",
@@ -705,18 +705,28 @@ class HttpConfig(BaseSettings):
 
     @computed_field
     def WEB_API_CORS_ALLOW_ORIGINS(self) -> list[str]:
-        return self.inner_WEB_API_CORS_ALLOW_ORIGINS.split(",")
+        return self.inner_web_api_cors_allow_origins.split(",")
 
     OPENAPI_ENABLED: bool = Field(
         description=(
             "Enable the /openapi/v1/* endpoint group used by difyctl and other "
-            "programmatic clients. Set to true to activate; disabled by default."
+            "programmatic clients. Enabled by default; set to false to disable."
         ),
         validation_alias=AliasChoices("OPENAPI_ENABLED"),
-        default=False,
+        default=True,
     )
 
-    inner_OPENAPI_CORS_ALLOW_ORIGINS: str = Field(
+    KNOWLEDGE_AGENT_ACCESS_ENABLED: bool = Field(
+        description=(
+            "Let members connect personal agents (Claude Code, Codex, any MCP client) to Agent Knowledge "
+            "Bases over MCP at /mcp/knowledge, with OAuth sign-in or personal tokens. Independent of "
+            "OPENAPI_ENABLED; workspace admins can still turn it off per workspace."
+        ),
+        validation_alias=AliasChoices("KNOWLEDGE_AGENT_ACCESS_ENABLED"),
+        default=True,
+    )
+
+    inner_openapi_cors_allow_origins: str = Field(
         description=(
             "Comma-separated allowlist for /openapi/v1/* CORS. "
             "Default empty = same-origin only. Browser-cookie routes within "
@@ -728,9 +738,9 @@ class HttpConfig(BaseSettings):
 
     @computed_field
     def OPENAPI_CORS_ALLOW_ORIGINS(self) -> list[str]:
-        return [o for o in self.inner_OPENAPI_CORS_ALLOW_ORIGINS.split(",") if o]
+        return [o for o in self.inner_openapi_cors_allow_origins.split(",") if o]
 
-    inner_OPENAPI_KNOWN_CLIENT_IDS: str = Field(
+    inner_openapi_known_client_ids: str = Field(
         description=(
             "Comma-separated client_id values accepted at "
             "POST /openapi/v1/oauth/device/code. New CLIs / SDKs added here "
@@ -743,7 +753,7 @@ class HttpConfig(BaseSettings):
     @computed_field  # type: ignore[misc]
     @property
     def OPENAPI_KNOWN_CLIENT_IDS(self) -> frozenset[str]:
-        return frozenset(c for c in self.inner_OPENAPI_KNOWN_CLIENT_IDS.split(",") if c)
+        return frozenset(c for c in self.inner_openapi_known_client_ids.split(",") if c)
 
     HTTP_REQUEST_MAX_CONNECT_TIMEOUT: int = Field(
         ge=1, description="Maximum connection timeout in seconds for HTTP requests", default=10
@@ -1097,6 +1107,28 @@ class AuthConfig(BaseSettings):
     Configuration for authentication and OAuth
     """
 
+    CONSOLE_END_USER_AUTH_ENABLED: bool = Field(
+        default=False,
+        description="Expose EndUser authentication configuration for workflow tool nodes in Console. "
+        "Controls frontend feature entry points only; does not control WebApp login, "
+        "Guest personal Connections, or runtime authorization.",
+    )
+
+    END_USER_AUTH_ALLOW_ANONYMOUS: bool = Field(
+        default=False,
+        description="Allow Guest identities to manage and use personal Connections. Does not control Web App entry. "
+        "Defaults to true in Community and false in "
+        "Cloud/Enterprise when unset; explicit deployment settings take precedence.",
+    )
+
+    WEBAPP_ACCOUNT_PASSPORT_ENABLED: bool = Field(
+        default=False,
+        description="Enable End User login mode and explicit Account Passport exchange for Web Apps. "
+        "When unset, defaults to true in Cloud and false "
+        "in other editions; an explicit value overrides the edition default. Enable only after every API instance "
+        "supports it. Disabling issuance does not revoke existing Passports.",
+    )
+
     OAUTH_REDIRECT_PATH: str = Field(
         description="Redirect path for OAuth authentication callbacks",
         default="/console/api/oauth/authorize",
@@ -1210,8 +1242,13 @@ class ModerationConfig(BaseSettings):
     """
 
     MODERATION_BUFFER_SIZE: PositiveInt = Field(
-        description="Size of the buffer for content moderation processing",
+        description="Characters buffered before streaming moderation checks",
         default=300,
+    )
+
+    MODERATION_NON_STREAM_SEGMENT_SIZE: PositiveInt = Field(
+        description="Maximum characters per input or non-streaming output moderation segment",
+        default=2000,
     )
 
 
@@ -1391,6 +1428,11 @@ class DataSetConfig(BaseSettings):
     Configuration for dataset management
     """
 
+    DATASET_DESCRIPTION_MAX_LENGTH: PositiveInt = Field(
+        description="Maximum number of characters in a knowledge base description",
+        default=400,
+    )
+
     PLAN_SANDBOX_CLEAN_DAY_SETTING: PositiveInt = Field(
         description="Interval in days for dataset cleanup operations - plan: sandbox",
         default=30,
@@ -1531,16 +1573,29 @@ class CeleryScheduleTasksConfig(BaseSettings):
         default=True,
     )
     ENABLE_CONVERSATION_CLEANUP_TASK: bool = Field(
-        description="Enable periodic recovery of soft-deleted conversation cleanup",
+        description="Enable periodic recovery of conversation cleanup and detached retired Workspaces",
         default=True,
     )
     CONVERSATION_CLEANUP_TASK_INTERVAL: PositiveInt = Field(
-        description="Soft-deleted conversation cleanup recovery interval in minutes",
+        description="Conversation cleanup recovery interval in minutes",
         default=5,
     )
     CONVERSATION_CLEANUP_BATCH_SIZE: PositiveInt = Field(
-        description="Maximum soft-deleted conversations dispatched per cleanup sweep",
+        description="Maximum IDs dispatched per cleanup sweep for each of conversations and detached Workspaces",
         default=100,
+    )
+    ENABLE_GUEST_CONNECTION_CLEANUP_TASK: bool = Field(
+        default=False,
+        description="Enable periodic expiration of inactive Guest Connections and delivery of their OAuth revocations.",
+    )
+    GUEST_CONNECTION_INACTIVITY_DAYS: PositiveInt = Field(
+        default=30, le=36500, description="Days of inactivity before a Guest Connection is eligible for cleanup."
+    )
+    GUEST_CONNECTION_CLEANUP_INTERVAL_MINUTES: PositiveInt = Field(
+        default=60, le=1440, description="Minutes between Guest Connection cleanup sweeps."
+    )
+    GUEST_CONNECTION_CLEANUP_BATCH_SIZE: PositiveInt = Field(
+        default=100, le=1000, description="Maximum candidates read per page by a Guest Connection cleanup sweep."
     )
     ENABLE_CLEAN_EMBEDDING_CACHE_TASK: bool = Field(
         description="Enable clean embedding cache task",
@@ -1809,8 +1864,12 @@ class SandboxExpiredRecordsCleanConfig(BaseSettings):
 
 
 class EvaluationConfig(BaseSettings):
-    """Configuration for the evaluation runtime."""
+    """Deployment availability and runtime settings for Evaluation."""
 
+    ENABLE_EVALUATION: bool = Field(
+        description="Enable Evaluation on deployments and workspaces that support it.",
+        default=False,
+    )
     EVALUATION_MAX_CONCURRENT_RUNS: PositiveInt = Field(
         description="Maximum active evaluation runs per tenant.",
         default=3,
@@ -1838,6 +1897,10 @@ class EvaluationConfig(BaseSettings):
     EVALUATION_MAX_PARALLEL_TARGETS: PositiveInt = Field(
         description="Maximum target executions performed in parallel by one evaluation task.",
         default=5,
+    )
+    EVALUATION_APP_CONCURRENCY_WAIT_TIMEOUT: PositiveInt = Field(
+        description="Maximum seconds an evaluation row waits for an app concurrency slot.",
+        default=300,
     )
 
     @model_validator(mode="after")

@@ -37,8 +37,10 @@ from controllers.console.app.error import (
     ConversationCompletedError,
     DraftWorkflowNotExist,
     DraftWorkflowNotSync,
+    TriggerNodeLimitExceededError,
 )
 from controllers.console.app.permission_keys import get_app_permission_keys
+from controllers.console.app.test_credentials import test_credential_errors
 from controllers.console.app.wraps import get_app_model, with_session
 from controllers.console.error import PaidPlanRequiredError
 from controllers.console.wraps import (
@@ -78,7 +80,6 @@ from fields.workflow_run_fields import (
 )
 from graphon.enums import NodeType
 from graphon.file import File
-from graphon.file import helpers as file_helpers
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from graphon.variables import SecretVariable, SegmentType, VariableBase
 from graphon.variables.exc import VariableError
@@ -96,9 +97,16 @@ from services.app.access import resolve_app_access_filter
 from services.app_generate_service import AppGenerateService
 from services.app_task_service import AppTaskService
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
-from services.errors.evaluation import EvaluationEntitlementUnavailableError, EvaluationPlanRequiredError
+from services.errors.app import TriggerNodeLimitExceededError as TriggerNodeLimitExceededServiceError
+from services.errors.evaluation import (
+    EvaluationDisabledError,
+    EvaluationEntitlementUnavailableError,
+    EvaluationPlanRequiredError,
+)
 from services.errors.llm import InvokeRateLimitError
+from services.errors.workflow_service import WorkflowDraftInitializationBusyError
 from services.trigger.debug_service import TriggerDebugEvent
+from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
 from services.workflow_ref_service import WorkflowRefService
 from services.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError, WorkflowService
 from services.workflow_variable_reference_validator import advisory_variable_reference_warning
@@ -222,7 +230,7 @@ class WorkflowSuggestedQuestionsAfterAnswerPayload(WorkflowFeatureTogglePayload)
 class WorkflowTextToSpeechPayload(WorkflowFeatureTogglePayload):
     language: str | None = None
     voice: str | None = None
-    autoPlay: Literal["enabled", "disabled"] | None = None
+    autoPlay: Literal["enabled", "disabled"] | None = None  # noqa: N815  # Public field name.
 
 
 class WorkflowSensitiveWordAvoidancePayload(WorkflowFeatureTogglePayload):
@@ -255,7 +263,7 @@ class WorkflowFileUploadPayload(WorkflowFeatureTogglePayload):
     video: WorkflowFileUploadTransferPayload | None = None
     custom: WorkflowFileUploadTransferPayload | None = None
     preview_config: WorkflowFileUploadPreviewConfigPayload | None = None
-    fileUploadConfig: dict[str, Any] | None = None
+    fileUploadConfig: dict[str, Any] | None = None  # noqa: N815  # Public field name.
 
 
 class WorkflowFeaturesConfigPayload(BaseModel):
@@ -719,9 +727,12 @@ class DraftWorkflowApi(Resource):
                 deleted_environment_variable_ids=deleted_environment_variable_ids,
                 preserve_environment_variables=True,
                 graph_only=args_model.is_collaborative,
+                serialize_creation=True,
             )
         except WorkflowHashNotEqualError as caught_error:
             raise DraftWorkflowNotSync() from caught_error
+        except WorkflowDraftInitializationBusyError as exc:
+            raise ServiceUnavailable(str(exc)) from exc
         except VariableError as e:
             raise InvalidArgumentError(description=str(e)) from e
 
@@ -754,6 +765,7 @@ class AdvancedChatDraftWorkflowRunApi(Resource):
     @with_session
     @get_app_model(mode=[AppMode.ADVANCED_CHAT])
     @model_validate(AdvancedChatWorkflowRunPayload)
+    @test_credential_errors
     def post(self, payload: AdvancedChatWorkflowRunPayload, session: Session, current_user: Account, app_model: App):
         """
         Run draft workflow
@@ -809,6 +821,7 @@ class AdvancedChatDraftRunIterationNodeApi(Resource):
     @with_current_user
     @edit_permission_required
     @model_validate(IterationNodeRunPayload)
+    @test_credential_errors
     def post(self, payload: IterationNodeRunPayload, current_user: Account, app_model: App, node_id: str):
         """
         Run draft workflow iteration node
@@ -858,6 +871,7 @@ class WorkflowDraftRunIterationNodeApi(Resource):
     @with_current_user
     @edit_permission_required
     @model_validate(IterationNodeRunPayload)
+    @test_credential_errors
     def post(self, payload: IterationNodeRunPayload, current_user: Account, app_model: App, node_id: str):
         """
         Run draft workflow iteration node
@@ -903,6 +917,7 @@ class AdvancedChatDraftRunLoopNodeApi(Resource):
     @with_current_user
     @edit_permission_required
     @model_validate(LoopNodeRunPayload)
+    @test_credential_errors
     def post(self, args: LoopNodeRunPayload, current_user: Account, app_model: App, node_id: str):
         """
         Run draft workflow loop node
@@ -951,6 +966,7 @@ class WorkflowDraftRunLoopNodeApi(Resource):
     @with_current_user
     @edit_permission_required
     @model_validate(LoopNodeRunPayload)
+    @test_credential_errors
     def post(self, args: LoopNodeRunPayload, current_user: Account, app_model: App, node_id: str):
         """
         Run draft workflow loop node
@@ -1202,6 +1218,7 @@ class DraftWorkflowRunApi(Resource):
     @with_session
     @get_app_model(mode=[AppMode.WORKFLOW])
     @model_validate(DraftWorkflowRunPayload)
+    @test_credential_errors
     def post(self, payload: DraftWorkflowRunPayload, session: Session, current_user: Account, app_model: App):
         """
         Run draft workflow
@@ -1277,6 +1294,7 @@ class DraftWorkflowNodeRunApi(Resource):
     @with_current_user
     @edit_permission_required
     @model_validate(DraftWorkflowNodeRunPayload)
+    @test_credential_errors
     def post(self, payload: DraftWorkflowNodeRunPayload, current_user: Account, app_model: App, node_id: str):
         """
         Run draft workflow node
@@ -1341,7 +1359,7 @@ class PublishedWorkflowApi(Resource):
 
         return dump_response(WorkflowResponse, WorkflowResponseSource(workflow, session=session))
 
-    @error_responses(PaidPlanRequiredError)
+    @error_responses(PaidPlanRequiredError, TriggerNodeLimitExceededError)
     @console_ns.expect(console_ns.models[PublishWorkflowPayload.__name__])
     @console_ns.response(200, "Workflow published successfully", console_ns.models[WorkflowPublishResponse.__name__])
     @setup_required
@@ -1367,10 +1385,16 @@ class PublishedWorkflowApi(Resource):
                     marked_name=args.marked_name or "",
                     marked_comment=args.marked_comment or "",
                 )
+            except WorkflowToolEndUserAuthError as exc:
+                raise BadRequest(str(exc)) from exc
+            except EvaluationDisabledError as exc:
+                raise NotFound() from exc
             except EvaluationPlanRequiredError as exc:
                 raise PaidPlanRequiredError() from exc
             except EvaluationEntitlementUnavailableError as exc:
                 raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
+            except TriggerNodeLimitExceededServiceError as exc:
+                raise TriggerNodeLimitExceededError(count=exc.count, limit=exc.limit) from exc
 
             # Update app_model within the same session to ensure atomicity
             app_model_in_session = session.get(App, app_model.id)
@@ -1424,6 +1448,8 @@ class EvaluationPublishedWorkflowApi(Resource):
             )
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
+        except EvaluationDisabledError as exc:
+            raise NotFound() from exc
         except EvaluationPlanRequiredError as exc:
             raise PaidPlanRequiredError() from exc
         except EvaluationEntitlementUnavailableError as exc:
@@ -1464,6 +1490,8 @@ class WorkflowKindConvertApi(Resource):
             raise NotFound(str(exc)) from exc
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
+        except EvaluationDisabledError as exc:
+            raise NotFound() from exc
         except EvaluationPlanRequiredError as exc:
             raise PaidPlanRequiredError() from exc
         except EvaluationEntitlementUnavailableError as exc:
@@ -2112,11 +2140,12 @@ class WorkflowOnlineUsersApi(Resource):
             for app_id, users_json in zip(app_id_batch, users_json_batch, strict=False):
                 users_json_by_app_id[app_id] = users_json
 
-        results = []
+        users_by_app_id: dict[str, list[dict[str, str]]] = {}
+        account_ids: list[str] = []
         for app_id in ordered_accessible_app_ids:
             users_json = users_json_by_app_id.get(app_id, {})
 
-            users = []
+            users: list[dict[str, str]] = []
             for _, user_info_json in users_json.items():
                 try:
                     user_info = json.loads(user_info_json)
@@ -2131,23 +2160,24 @@ class WorkflowOnlineUsersApi(Resource):
                 if not isinstance(user_id, str) or not isinstance(username, str):
                     continue
 
-                avatar = user_info.get("avatar")
-                if avatar is not None and not isinstance(avatar, str):
-                    avatar = None
+                users.append({"user_id": user_id, "username": username})
+                account_ids.append(user_id)
+            users_by_app_id[app_id] = users
 
-                if isinstance(avatar, str) and avatar and not avatar.startswith(("http://", "https://")):
-                    try:
-                        avatar = file_helpers.get_signed_file_url(avatar)
-                    except Exception as exc:
-                        logger.warning(
-                            "Failed to sign workflow online user avatar; using original value. "
-                            "app_id=%s avatar=%s error=%s",
-                            app_id,
-                            avatar,
-                            exc,
-                        )
-
-                users.append({"user_id": user_id, "username": username, "avatar": avatar})
-            results.append({"app_id": app_id, "users": users})
+        avatar_urls: dict[str, str] = {}
+        if account_ids:
+            try:
+                avatar_urls = application_services().accounts.avatar.resolve_current_for_accounts(
+                    account_ids=tuple(dict.fromkeys(account_ids))
+                )
+            except Exception:
+                logger.warning("Failed to resolve workflow online user avatars", exc_info=True)
+        results = [
+            {
+                "app_id": app_id,
+                "users": [{**user, "avatar": avatar_urls.get(user["user_id"])} for user in users_by_app_id[app_id]],
+            }
+            for app_id in ordered_accessible_app_ids
+        ]
 
         return WorkflowOnlineUsersResponse.model_validate({"data": results}).model_dump(mode="json")

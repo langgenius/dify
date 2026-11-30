@@ -44,7 +44,7 @@ const VarReferencePicker: FC<Props> = ({ readonly, className, value, onChange })
         }}
       >
         <SelectTrigger
-          className="h-8 w-30 cursor-pointer rounded-lg px-2.5 text-[13px] text-text-primary"
+          className="h-8 w-30 rounded-lg px-2.5 text-[13px] text-text-primary"
           title={value}
         >
           <SelectValue className="capitalize" />
