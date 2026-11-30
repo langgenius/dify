@@ -16584,17 +16584,22 @@ performs no writes or provider I/O. Storage failures propagate normally.
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/members
+**Return the legacy roster or, when pagination/search is requested, a bounded page with its total**
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
+| keyword | query |  | No | string |
 | language | query | Localized policy label language | No | string, <br>**Available values:** "en", "ja", "zh" |
+| limit | query |  | No | integer |
+| page | query |  | No | integer |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [AccountWithRoleListResponse](#accountwithrolelistresponse)<br> |
+| 200 | Success | **application/json**: [WorkspaceMemberListResponse](#workspacememberlistresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/members/invite-email
@@ -41494,6 +41499,14 @@ The workspace has reached its member limit, so this invitation cannot be accepte
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | WorkspaceMemberLimitReachedError |  | The workspace has reached its member limit, so this invitation cannot be accepted right now. |  |
+
+#### WorkspaceMemberListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| accounts | [ [AccountWithRoleResponse](#accountwithroleresponse) ] |  | Yes |
+| pending_total | integer |  | No |
+| total | integer |  | No |
 
 #### WorkspacePaginationResponse
 

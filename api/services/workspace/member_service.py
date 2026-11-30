@@ -49,6 +49,8 @@ class WorkspaceMemberQuery(Protocol):
         self, workspace_id: str, *, role: TenantAccountRole | None = None
     ) -> Sequence[WorkspaceMemberRecord]: ...
 
+    def member_page(self, workspace_id: str, *, page: int, limit: int, keyword: str) -> WorkspaceMemberPage: ...
+
 
 class WorkspaceMemberRoleResolver(Protocol):
     def resolve_many(
@@ -85,9 +87,21 @@ class WorkspaceMemberQueryService:
     def list_current(
         self, context: RequestContext, *, language: str | None = None
     ) -> tuple[WorkspaceMemberSummary, ...]:
-        workspace_id = context.active_workspace_id
+        """Read the full roster for existing callers and attach each member's roles."""
+        return self._with_roles(context, self._members.list_for_workspace(context.active_workspace_id), language)
 
-        records = tuple(self._members.list_for_workspace(workspace_id))
+    def list_current_page(
+        self, context: RequestContext, *, page: int, limit: int, keyword: str, language: str | None
+    ) -> tuple[tuple[WorkspaceMemberSummary, ...], int, int]:
+        """For a positive page and limit, resolve only matching page members' roles and return the full match count."""
+        result = self._members.member_page(context.active_workspace_id, page=page, limit=limit, keyword=keyword)
+        return self._with_roles(context, result.members, language), result.total, result.pending_total
+
+    def _with_roles(
+        self, context: RequestContext, records: Sequence[WorkspaceMemberRecord], language: str | None
+    ) -> tuple[WorkspaceMemberSummary, ...]:
+        """Attach localized roles for the supplied workspace records after the repository session closes."""
+        workspace_id = context.active_workspace_id
         role_subjects = tuple(
             WorkspaceMemberRoleSubject(account_id=record.id, legacy_role=record.legacy_role) for record in records
         )
