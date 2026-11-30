@@ -2,7 +2,7 @@ import type { HotkeyRegistrationHandle } from '@tanstack/react-hotkeys'
 import { Dialog, DialogBackdrop, DialogPopup, DialogPortal } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd } from '@langgenius/dify-ui/kbd'
-import { formatForDisplay, getHotkeyManager } from '@tanstack/react-hotkeys'
+import { getHotkeyManager, useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -30,6 +30,7 @@ type ImagePreviewerProps = {
 }
 
 function ImagePreviewerContent({ images, initialIndex = 0, onClose }: ImagePreviewerProps) {
+  const formatForDisplay = useFormatForDisplay()
   const previewRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(['common', 'workflow'])
   const [currentIndex, setCurrentIndex] = useState(initialIndex)

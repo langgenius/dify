@@ -125,7 +125,7 @@ const InstructionEditor: FC<Props> = ({
         <span>{t(($) => $['generate.to'], { ns: 'appGeneration' })}</span>
         <button
           type="button"
-          className="ms-1! cursor-pointer border-none bg-transparent p-0 text-start hover:border-b hover:border-dotted hover:border-text-tertiary hover:text-text-tertiary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+          className="ms-1! border-none bg-transparent p-0 text-start hover:border-b hover:border-dotted hover:border-text-tertiary hover:text-text-tertiary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
           onClick={handleInsertVariable}
         >
           {t(($) => $['generate.insertContext'], { ns: 'appGeneration' })}

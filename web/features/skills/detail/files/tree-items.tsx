@@ -17,7 +17,7 @@ import {
 } from '@langgenius/dify-ui/context-menu'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { formatForDisplay, matchesKeyboardEvent } from '@tanstack/react-hotkeys'
+import { matchesKeyboardEvent, useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getSkillFileIconClass } from './file-format'
@@ -141,6 +141,7 @@ function FileActionMenuItems({
   onRename: () => void
   onUploadFiles: () => void
 }) {
+  const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])
   const ActionItem = kind === 'context' ? ContextMenuItem : MenuItem
@@ -276,7 +277,7 @@ function FileActions({
         <MenuTrigger
           aria-label={tCommon(($) => $['operation.more'])}
           className={cn(
-            'relative z-10 size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary data-popup-open:flex data-popup-open:bg-state-base-hover',
+            'relative z-10 size-5 shrink-0 items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary data-popup-open:flex data-popup-open:bg-state-base-hover',
             visible ? 'flex' : 'hidden group-hover:flex',
           )}
           onClick={(event) => event.stopPropagation()}
@@ -605,7 +606,7 @@ export function FileTreeItem({
             >
               <button
                 type="button"
-                className="flex h-full w-0 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 text-start system-xs-regular outline-hidden transition-colors group-hover:text-text-primary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                className="flex h-full w-0 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-start system-xs-regular outline-hidden transition-colors group-hover:text-text-primary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
                 title={node.path}
                 onClick={(event) => onItemSelect(node, event)}
                 onDoubleClick={() => onToggleFolder(node.path)}
@@ -721,7 +722,7 @@ export function FileTreeItem({
         >
           <button
             type="button"
-            className="flex h-full w-0 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 text-start system-xs-regular outline-hidden transition-colors group-hover:text-text-primary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex h-full w-0 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-start system-xs-regular outline-hidden transition-colors group-hover:text-text-primary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
             title={node.path}
             onClick={(event) => {
               onItemSelect(node, event)

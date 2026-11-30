@@ -27,10 +27,14 @@ type TagItemEditorProps = {
 export const TagItemEditor = ({ tag, tags, onTagsChange }: TagItemEditorProps) => {
   const { t } = useTranslation(['common'])
   const updateTagMutation = useMutation(
-    consoleQuery.tags.byTagId.patch.mutationOptions({ context: { silent: true } }),
+    consoleQuery.tags.byTagId.patch.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const deleteTagMutation = useMutation(
-    consoleQuery.tags.byTagId.delete.mutationOptions({ context: { silent: true } }),
+    consoleQuery.tags.byTagId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const [isEditing, setIsEditing] = useState(false)
   const [showRemoveModal, setShowRemoveModal] = useState(false)
@@ -79,7 +83,7 @@ export const TagItemEditor = ({ tag, tags, onTagsChange }: TagItemEditorProps) =
             <button
               type="button"
               aria-label={`${t(($) => $['operation.edit'], { ns: 'common' })} ${tag.name}`}
-              className="group/edit shrink-0 cursor-pointer rounded-md border-none bg-transparent p-1 hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="group/edit shrink-0 rounded-md border-none bg-transparent p-1 hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
               onClick={() => setIsEditing(true)}
             >
               <span
@@ -90,7 +94,7 @@ export const TagItemEditor = ({ tag, tags, onTagsChange }: TagItemEditorProps) =
             <button
               type="button"
               aria-label={`${t(($) => $['operation.remove'], { ns: 'common' })} ${tag.name}`}
-              className="group/remove shrink-0 cursor-pointer rounded-md border-none bg-transparent p-1 hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="group/remove shrink-0 rounded-md border-none bg-transparent p-1 hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
               onClick={() => {
                 if (Number(tag.binding_count ?? 0) > 0) setShowRemoveModal(true)
                 else handleRemove()

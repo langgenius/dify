@@ -43,7 +43,7 @@ export const TipCard = ({ title, description, dismissLabel, onDismiss }: TipCard
         </div>
         <button
           type="button"
-          className="-mt-1.5 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md p-0.5 text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-components-input-border-active"
+          className="-mt-1.5 flex size-6 shrink-0 items-center justify-center rounded-md p-0.5 text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-components-input-border-active"
           aria-label={dismissLabel}
           onClick={onDismiss}
         >

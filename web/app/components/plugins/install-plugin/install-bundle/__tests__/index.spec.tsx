@@ -236,6 +236,46 @@ it('installs only selected plugins and refreshes the catalog after immediate suc
   expect(checkTask).not.toHaveBeenCalled()
 })
 
+it('keeps rows locked until the installed check settles, then selects every plugin', async () => {
+  const installed = createDeferred<{ plugins: [] }>()
+  installedPlugins.mockReturnValue(installed.promise)
+  renderInstall()
+  const finished = await screen.findByRole('checkbox', { name: 'finished' })
+  expect(finished).toHaveAttribute('aria-disabled', 'true')
+  installed.resolve({ plugins: [] })
+  await waitFor(() => expect(finished).toBeChecked())
+  for (const name of ['failed', 'running'])
+    expect(screen.getByRole('checkbox', { name })).toBeChecked()
+})
+
+it('reports selected plugins in bundle order whatever order they were ticked in', async () => {
+  const user = userEvent.setup()
+  const install = installRequest.mockResolvedValue({ all_installed: true, task_id: '' })
+  const { onInstalled } = renderInstall()
+  const button = await screen.findByRole('button', { name: 'plugin.installModal.install' })
+  await waitFor(() => expect(button).toBeEnabled())
+  await user.click(screen.getByRole('checkbox', { name: 'common.operation.deSelectAll' }))
+  await user.click(screen.getByRole('checkbox', { name: 'running' }))
+  await user.click(screen.getByRole('checkbox', { name: 'finished' }))
+  expect(screen.getByRole('checkbox', { name: 'common.operation.selectAll' })).toHaveAttribute(
+    'data-indeterminate',
+  )
+  await user.click(button)
+  await waitFor(() => expect(onInstalled).toHaveBeenCalledOnce())
+  expect(install.mock.calls.map(([input]) => input.body.plugin_unique_identifiers)).toEqual([
+    [plugins[0]!.latest_package_identifier],
+    [plugins[2]!.latest_package_identifier],
+  ])
+  expect(onInstalled).toHaveBeenCalledWith(
+    [expect.objectContaining({ name: 'finished' }), expect.objectContaining({ name: 'running' })],
+    [
+      { success: true, isFromMarketPlace: true },
+      { success: true, isFromMarketPlace: true },
+    ],
+    expect.any(Array),
+  )
+})
+
 it.each(['common.operation.cancel', 'common.operation.close'])(
   'allows %s before plugin metadata is ready without starting installation',
   async (name) => {
