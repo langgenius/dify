@@ -31,11 +31,7 @@ import { BlockEnum } from '@/app/components/workflow/types'
 import { normalizeWorkflowNodes } from '@/app/components/workflow/utils/normalize-workflow-nodes'
 import { reportRequestError } from '@/app/query-error-toast'
 import { API_PREFIX } from '@/config'
-import { asRecord } from '@/features/agent-v2/external-agent/model'
-import {
-  isExternalAgentWorkflowBinding,
-  isExternalAgentWorkflowPreviewData,
-} from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { hydratePendingExternalAgentBindings } from '@/features/agent-v2/external-agent/workflow-preview/hydrate-bindings'
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
 import { isAppDeletingOrDeleted } from '@/service/app-deletion'
 import { consoleClient, consoleQuery } from '@/service/console'
@@ -309,43 +305,11 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
 
         setSyncWorkflowDraftHash(res.hash, baseParams.params.graph)
         setDraftUpdatedAt(res.updated_at)
-        const hasPendingExternalBinding = baseParams.params.graph.nodes.some(
-          (node) =>
-            isExternalAgentWorkflowPreviewData(node.data) &&
-            node.data.agent_binding?.agent_id &&
-            !node.data.agent_binding.binding_epoch,
+        await hydratePendingExternalAgentBindings(
+          baseParams.appId,
+          baseParams.params.graph.nodes,
+          () => (isMountedRef.current ? collaborativeWorkflow.getState() : undefined),
         )
-        if (hasPendingExternalBinding) {
-          const [readError, draft] = await safe(
-            consoleClient.apps.byAppId.workflows.draft.get({
-              params: { app_id: baseParams.appId },
-            }),
-          )
-          if (!readError && Array.isArray(draft.graph.nodes) && isMountedRef.current) {
-            const serverBindings = new Map(
-              draft.graph.nodes.map((value) => {
-                const node = asRecord(value)
-                return [node.id, asRecord(asRecord(node.data).agent_binding)]
-              }),
-            )
-            const current = collaborativeWorkflow.getState()
-            // Only hydrate server-owned bindings, so edits made while saving stay intact.
-            current.setNodes(
-              current.nodes.map((node) => {
-                if (!isExternalAgentWorkflowPreviewData(node.data)) return node
-                const binding = serverBindings.get(node.id)
-                if (
-                  !isExternalAgentWorkflowBinding(binding) ||
-                  !binding.binding_epoch ||
-                  binding.agent_id !== node.data.agent_binding?.agent_id ||
-                  node.data.agent_binding?.binding_epoch
-                )
-                  return node
-                return { ...node, data: { ...node.data, agent_binding: binding } }
-              }),
-            )
-          }
-        }
         callback?.onSuccess?.()
         return { hash: res.hash, updatedAt: res.updated_at }
       } finally {

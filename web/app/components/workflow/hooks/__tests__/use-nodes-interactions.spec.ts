@@ -390,6 +390,29 @@ it('copies selected nodes with their internal connections and pastes an independ
   expect(result.current.edges).toHaveLength(3)
 })
 
+it('keeps the selected agent while requesting a fresh binding for a pasted external node', async () => {
+  const asset = createExternalAgentAsset()
+  const source = createNode({
+    id: 'source',
+    data: {
+      type: BlockEnum.AgentV2,
+      ...createExternalAgentWorkflowPreviewData(asset),
+      agent_binding: {
+        binding_type: 'roster_agent',
+        agent_id: asset.id,
+        binding_epoch: 'source-epoch',
+      },
+    },
+  })
+  const { result } = await paste([source], [], { nodes: [source] })
+  const original = result.current.nodes.find((node) => node.id === source.id)
+  const pasted = result.current.nodes.find((node) => node.id !== source.id)
+  expect(original?.data).toMatchObject({ agent_binding: { binding_epoch: 'source-epoch' } })
+  expect(pasted?.data).toMatchObject({
+    agent_binding: { agent_id: asset.id, binding_epoch: undefined },
+  })
+})
+
 it.each([
   { titles: ['Existing'], expected: 'Clipboard' },
   { titles: ['Clipboard', 'Clipboard (1)'], expected: 'Clipboard (2)' },

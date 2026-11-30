@@ -21,6 +21,7 @@ import { useTranslation } from 'react-i18next'
 import { getConnectedEdges, getOutgoers, useReactFlow } from 'reactflow'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { toast } from '@/app/notifications'
+import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { consoleQuery } from '@/service/console'
 import { collaborationManager } from '../collaboration/core/collaboration-manager'
 import {
@@ -2120,6 +2121,10 @@ export const useNodesInteractions = () => {
     })
 
     nodesToPaste.forEach((node, index) => {
+      if (isExternalAgentWorkflowPreviewData(node.data) && node.data.agent_binding) {
+        // The new node receives its own binding epoch when its draft is saved.
+        node.data.agent_binding = { ...node.data.agent_binding, binding_epoch: undefined }
+      }
       const remappedNode = getNodeUsedVars(node).reduce((currentNode, selector) => {
         if (!Array.isArray(selector) || !selector.length) return currentNode
         const mappedNodeId = idMapping[selector[0]!]
