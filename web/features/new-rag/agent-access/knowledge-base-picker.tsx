@@ -34,8 +34,10 @@ export function KnowledgeBasePicker({
   const selectableIds = options
     .filter((option) => !blocked.has(option.id))
     .map((option) => option.id)
-  const groupValue = value.filter((id) => selectableIds.includes(id))
-  const unloadedValue = value.filter((id) => !options.some((option) => option.id === id))
+  const selectableIdSet = new Set(selectableIds)
+  const loadedIdSet = new Set(options.map((option) => option.id))
+  const groupValue = value.filter((id) => selectableIdSet.has(id))
+  const unloadedValue = value.filter((id) => !loadedIdSet.has(id))
 
   if (options.length === 0) {
     return (

@@ -223,7 +223,8 @@ export function GoldenQuestionsPanel({ actionSlot }: GoldenQuestionsPanelProps) 
   )
   const items = query.data?.pages.flatMap((page) => page.data) ?? []
   const itemIds = items.map((item) => item.id)
-  const selected = selection.filter((id) => itemIds.includes(id))
+  const itemIdSet = new Set(itemIds)
+  const selected = selection.filter((id) => itemIdSet.has(id))
 
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: goldenQuestionQueriesKey(knowledgeSpaceId) })
