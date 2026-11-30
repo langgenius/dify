@@ -3,6 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { RiDeleteBinLine, RiErrorWarningFill } from '@remixicon/react'
 import dynamic from 'next/dynamic'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import DocumentFileIcon from '@/app/components/datasets/common/document-file-icon'
 import { getFileType } from '@/app/components/datasets/common/image-uploader/utils'
 import { useResolvedTheme } from '@/features/theme/hooks'
@@ -20,6 +21,7 @@ type FileListItemProps = {
 }
 
 const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
+  const { t } = useTranslation(['common'])
   const theme = useResolvedTheme()
   const chartColor = useMemo(() => (theme === 'dark' ? '#5289ff' : '#296dff'), [theme])
 
@@ -71,12 +73,14 @@ const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
           />
         )}
         {isError && <RiErrorWarningFill className="size-4 text-text-destructive" />}
-        <span
-          className="flex size-6 cursor-pointer items-center justify-center"
+        <button
+          type="button"
+          aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+          className="flex size-6 items-center justify-center focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
           onClick={handleRemove}
         >
           <RiDeleteBinLine className="size-4 text-text-tertiary" />
-        </span>
+        </button>
       </div>
     </div>
   )

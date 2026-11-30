@@ -33,10 +33,11 @@ const ConditionValueMethod = ({
       >
         <div className="w-28 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-1 shadow-lg">
           {options.map((option) => (
-            <div
+            <button
+              type="button"
               key={option}
               className={cn(
-                'flex h-7 cursor-pointer items-center rounded-md px-3 hover:bg-state-base-hover',
+                'flex h-7 w-full items-center rounded-md px-3 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
                 'text-[13px] font-medium text-text-secondary',
                 valueMethod === option && 'bg-state-base-hover',
               )}
@@ -47,7 +48,7 @@ const ConditionValueMethod = ({
               }}
             >
               {capitalize(option)}
-            </div>
+            </button>
           ))}
         </div>
       </PopoverContent>

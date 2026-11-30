@@ -4,9 +4,10 @@ import logging
 import secrets
 import uuid
 from collections.abc import Generator, Sequence
-from contextlib import contextmanager
-from datetime import timedelta
+from contextlib import AbstractContextManager, contextmanager
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from time import time
 from typing import assert_never, override
 
 from pydantic import TypeAdapter, ValidationError
@@ -16,6 +17,7 @@ from werkzeug.exceptions import Unauthorized
 
 from configs import dify_config
 from enums import DeploymentEdition
+from enums.account import TenantAccountRole
 from extensions.ext_redis import RedisClientWrapper
 from libs.datetime_utils import naive_utc_now
 from libs.helper import RateLimiter, TokenManager
@@ -59,7 +61,7 @@ from services.billing_client import billing
 from services.billing_service import BillingService
 from services.enterprise.account_deletion_sync import sync_account_deletion_memberships
 from services.enterprise.enterprise_service import try_join_default_workspace
-from services.entities.account_activation_entities import InvitationLookup, InvitationToken
+from services.entities.account_activation_entities import InvitationLookup, InvitationToken, PendingWorkspaceInvitation
 from services.entities.account_entities import (
     AccountChangeEmailNewEmailToken,
     AccountChangeEmailNewEmailVerifiedToken,
@@ -83,6 +85,7 @@ from services.entities.auth_entities import (
     ChangeEmailTokenData,
 )
 from services.errors.billing import UnknownErrorReason
+from services.system_feature_service import SystemFeatureService
 from services.telemetry_service import CommunityTelemetryService
 from tasks.delete_account_task import delete_account_task
 from tasks.mail_account_deletion_task import send_account_deletion_verification_code
@@ -98,6 +101,31 @@ _CHANGE_EMAIL_RATE_LIMIT_SECONDS = 60
 _ACCOUNT_DELETION_RATE_LIMIT_ATTEMPTS = 1
 _ACCOUNT_DELETION_RATE_LIMIT_SECONDS = 60
 _ACCOUNT_LAST_ACTIVE_REFRESH_INTERVAL = timedelta(minutes=10)
+
+_RELEASE_INVITATION_ACCEPTANCE_LUA = """
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+return redis.call('DEL', KEYS[1])
+"""
+
+_REVOKE_INVITATION_SUBJECT_LUA = """
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl <= 0 then ttl = tonumber(ARGV[1]) end
+redis.call('SET', KEYS[1], 'revoked', 'PX', ttl)
+return ttl
+"""
+
+# Every invitation script touches exactly one key. The acceptance-claim, source,
+# membership-marker and subject-state keys share no hash tag (the source key
+# formats predate hash tags and cannot be renamed while invitations are
+# pending), so a multi-key script is rejected by Redis Cluster as cross-slot.
+_REVOKE_ACCEPTED_INVITATION_SUBJECT_LUA = """
+local state = redis.call('GET', KEYS[1])
+if state and state ~= ARGV[1] and state ~= 'revoked' then return 0 end
+local ttl = redis.call('PTTL', KEYS[1])
+if ttl <= 0 then ttl = tonumber(ARGV[2]) end
+redis.call('SET', KEYS[1], 'revoked', 'PX', ttl)
+return 1
+"""
 
 
 class AccountIdentityGateway:
@@ -115,14 +143,32 @@ class AccountIdentityGateway:
     def get_account_by_id(self, account_id: str) -> Account | None:
         return self._accounts.get_model(account_id)
 
+    def get_account_for_workspace(self, account_id: str, workspace_id: str) -> Account | None:
+        return self._accounts.get_workspace_identity(account_id, workspace_id)
+
     def get_account_by_email(self, email: str, *, case_fallback: bool = False) -> Account | None:
         return self._accounts.find_identity(email, case_fallback=case_fallback)
 
     def load_user(self, account_id: str) -> Account | None:
+        """Load a session identity that has an active workspace; ``None`` when it has none."""
         now = naive_utc_now()
-        account = self._accounts.load_identity(account_id, now=now)
+        return self._admit(self._accounts.load_identity(account_id, now=now), now)
+
+    def load_account(self, account_id: str) -> Account | None:
+        """Load a session identity for account-scoped resources without resolving a workspace.
+
+        Workspace memberships are neither read nor changed. Banned accounts are refused and
+        activity is recorded as for ``load_user``.
+
+        Raises:
+            Unauthorized: The account is banned.
+        """
+        return self._admit(self._accounts.get_model(account_id), naive_utc_now())
+
+    def _admit(self, account: Account | None, now: datetime) -> Account | None:
         if account is None:
             return None
+        account_id = account.id
         if account.status == AccountStatus.BANNED:
             raise Unauthorized("Account is banned.")
         before = now - _ACCOUNT_LAST_ACTIVE_REFRESH_INTERVAL
@@ -170,50 +216,279 @@ class RedisInvitationTokenStore(InvitationTokenStore):
     def __init__(self, *, redis: RedisClientWrapper) -> None:
         self._redis = redis
 
-    def create(self, invitation: InvitationToken) -> str:
+    def create(self, invitation: InvitationToken, *, pending_delivery: bool = False) -> str:
+        """Issue a link and index it under its workspace; no link stays live without its index entry.
+
+        Raises:
+            RedisError: The link or its index entry could not be written; nothing stays live.
+        """
         token = str(uuid.uuid4())
-        self._redis.setex(
-            self._invitation_token_key(token),
-            dify_config.INVITE_EXPIRY_HOURS * 60 * 60,
-            _invitation_token_adapter.dump_json(invitation),
-        )
+        expiry_seconds = dify_config.INVITE_EXPIRY_HOURS * 60 * 60
+        token_key = self._invitation_token_key(token)
+        self._redis.setex(token_key, expiry_seconds, _invitation_token_adapter.dump_json(invitation))
+        try:
+            now = time()
+            key = self._pending_workspace_key(invitation.workspace_id)
+            self._redis.zremrangebyscore(key, "-inf", now)
+            self._redis.zadd(key, {token: now + expiry_seconds})
+            self._redis.expire(key, expiry_seconds)
+            if not pending_delivery:
+                self._redis.setex(
+                    self._subject_state_key(invitation.workspace_id, invitation.account_id), expiry_seconds, token
+                )
+        except RedisError:
+            try:
+                self._redis.delete(token_key)
+            except RedisError:
+                logger.warning("Could not remove an unindexed invitation link", exc_info=True)
+            raise
         return token
+
+    def list_pending(self, workspace_id: str) -> tuple[PendingWorkspaceInvitation, ...]:
+        """Return live invitations for this workspace with the latest outstanding link per email."""
+        entries = self._redis.zrangebyscore_withscores(self._pending_workspace_key(workspace_id), f"({time()}", "+inf")
+        pending: dict[str, PendingWorkspaceInvitation] = {}
+        for token_bytes, expiry in reversed(entries):
+            lookup = InvitationLookup(workspace_id=None, email=None, token=token_bytes.decode())
+            invitation = self.find(lookup)
+            if (
+                invitation is not None
+                and invitation.workspace_id == workspace_id
+                and invitation.role is not None
+                and invitation.role != TenantAccountRole.OWNER
+                and TenantAccountRole.is_valid_role(invitation.role)
+                and invitation.email.lower() not in pending
+                and not self.is_membership_consumed(lookup)
+            ):
+                pending[invitation.email.lower()] = PendingWorkspaceInvitation(
+                    account_id=invitation.account_id,
+                    email=invitation.email,
+                    role=TenantAccountRole(invitation.role),
+                    expires_at=datetime.fromtimestamp(expiry, UTC),
+                )
+        return tuple(pending.values())
+
+    def revoke_pending(self, workspace_id: str, email: str, *, account_id: str | None, keep_token: str | None) -> None:
+        """Invalidate every invitation link for this email or account in the workspace except ``keep_token``.
+
+        Indexed links are deleted. Links issued before every link was indexed cannot be found by
+        email, so the account is also marked: from now on only indexed links are accepted for it.
+        """
+        if account_id is not None:
+            if keep_token is not None:
+                self._redis.setex(
+                    self._subject_state_key(workspace_id, account_id),
+                    dify_config.INVITE_EXPIRY_HOURS * 3600,
+                    keep_token,
+                )
+            else:
+                self.revoke_subject(workspace_id, account_id)
+            self._redis.setex(
+                self._unindexed_revoked_key(workspace_id, account_id), dify_config.INVITE_EXPIRY_HOURS * 60 * 60, "1"
+            )
+        key = self._pending_workspace_key(workspace_id)
+        normalized_email = email.lower()
+        tokens = [token_bytes.decode() for token_bytes, _ in self._redis.zrangebyscore_withscores(key, "-inf", "+inf")]
+        for token in tokens:
+            invitation = self._read_token(token)
+            if token != keep_token and (
+                invitation is None
+                or (
+                    invitation.workspace_id == workspace_id
+                    and (invitation.email.lower() == normalized_email or invitation.account_id == account_id)
+                )
+            ):
+                self._discard(key, token)
+
+    def discard(self, workspace_id: str, token: str) -> None:
+        """Delete one issued link and its index entry."""
+        self._discard(self._pending_workspace_key(workspace_id), token)
+
+    def _discard(self, key: str, token: str) -> None:
+        self._redis.delete(self._invitation_token_key(token))
+        self._redis.zrem(key, token)
+
+    def _read_token(self, token: str) -> InvitationToken | None:
+        data = self._redis.get(self._invitation_token_key(token))
+        return _invitation_token_adapter.validate_json(data) if data is not None else None
+
+    @staticmethod
+    def _pending_workspace_key(workspace_id: str) -> str:
+        return f"member_invite:pending:{workspace_id}"
+
+    def acquire_workspace_admission(self, workspace_id: str) -> AbstractContextManager[object]:
+        return self._redis.lock(f"workspace_member_invite:{workspace_id}", timeout=60)
 
     @override
     def find(self, invitation: InvitationLookup) -> InvitationToken | None:
-        if invitation.workspace_id is not None and invitation.email is not None:
-            account_id = self._redis.get(self._workspace_invitation_key(invitation))
-            if account_id is None:
-                return None
-            return InvitationToken(
-                account_id=account_id.decode("utf-8"),
-                email=invitation.email,
-                workspace_id=invitation.workspace_id,
-            )
-
-        data = self._redis.get(self._invitation_token_key(invitation.token))
-        if data is None:
+        token = self._find_source(invitation)
+        if token is None:
             return None
-        return _invitation_token_adapter.validate_json(data)
+        if not self._is_subject_token_valid(token.workspace_id, token.account_id, invitation.token):
+            return None
+        if self._is_unindexed_revoked(token) and not self._is_indexed(token.workspace_id, invitation.token):
+            return None
+        return token
 
     @override
-    def consume_membership(self, invitation: InvitationLookup) -> bool:
-        key = self._invitation_token_key(invitation.token)
-        ttl = self._redis.pttl(key)
+    def revoke_subject(self, workspace_id: str, account_id: str) -> None:
+        self._redis.register_script(_REVOKE_INVITATION_SUBJECT_LUA)(
+            keys=[self._subject_state_key(workspace_id, account_id)],
+            args=[self._maximum_ttl_ms()],
+        )
+
+    def is_subject_revoked(self, workspace_id: str, account_id: str) -> bool:
+        state = self._redis.get(self._subject_state_key(workspace_id, account_id))
+        if isinstance(state, bytes):
+            state = state.decode("utf-8")
+        return state == "revoked"
+
+    def _is_subject_token_valid(self, workspace_id: str, account_id: str, token: str) -> bool:
+        state = self._redis.get(self._subject_state_key(workspace_id, account_id))
+        if state is None:
+            # Invitations issued before subject-scoped state was introduced
+            # remain usable until the first successful acceptance or removal.
+            return True
+        if isinstance(state, bytes):
+            state = state.decode("utf-8")
+        return state == token
+
+    @override
+    def claim(self, invitation: InvitationLookup, *, require_unused_membership: bool) -> str | None:
+        if require_unused_membership and self.is_membership_consumed(invitation):
+            return None
+        ttl = self._redis.pttl(self._source_key(invitation))
         if ttl <= 0:
-            return False
-        return bool(self._redis.set(self._membership_used_key(invitation.token), "1", nx=True, px=ttl))
+            return None
+        claim_id = f"claim:{uuid.uuid4()}"
+        claimed = self._redis.set(
+            self._acceptance_claim_key(invitation.token),
+            claim_id,
+            nx=True,
+            px=ttl,
+        )
+        if not claimed:
+            return None
+        if require_unused_membership:
+            try:
+                membership_consumed = self.is_membership_consumed(invitation)
+            except BaseException:
+                self.release(invitation, claim_id)
+                raise
+            if membership_consumed:
+                self.release(invitation, claim_id)
+                return None
+        return claim_id
+
+    @override
+    def release(self, invitation: InvitationLookup, claim_id: str) -> None:
+        self._redis.register_script(_RELEASE_INVITATION_ACCEPTANCE_LUA)(
+            keys=[self._acceptance_claim_key(invitation.token)],
+            args=[claim_id],
+        )
+
+    @override
+    def complete_activation(self, invitation: InvitationLookup, claim_id: str) -> None:
+        self._complete(invitation, claim_id, membership=False)
+
+    @override
+    def complete_membership(self, invitation: InvitationLookup, claim_id: str) -> None:
+        self._complete(invitation, claim_id, membership=True)
+
+    def _is_unindexed_revoked(self, token: InvitationToken) -> bool:
+        return self._redis.get(self._unindexed_revoked_key(token.workspace_id, token.account_id)) == b"1"
+
+    def _is_indexed(self, workspace_id: str, token: str) -> bool:
+        entries = self._redis.zrangebyscore_withscores(self._pending_workspace_key(workspace_id), "-inf", "+inf")
+        return any(entry.decode() == token for entry, _ in entries)
+
+    @staticmethod
+    def _unindexed_revoked_key(workspace_id: str, account_id: str) -> str:
+        return f"member_invite:unindexed_revoked:{workspace_id}:{account_id}"
 
     @override
     def is_membership_consumed(self, invitation: InvitationLookup) -> bool:
-        return self._redis.get(self._membership_used_key(invitation.token)) == b"1"
+        return self._redis.get(self._membership_used_key(invitation.token)) in {b"1", "1"}
 
-    @override
-    def revoke(self, invitation: InvitationLookup) -> None:
-        if invitation.workspace_id is not None and invitation.email is not None:
-            self._redis.delete(self._workspace_invitation_key(invitation))
+    def _complete(self, invitation: InvitationLookup, claim_id: str, *, membership: bool) -> None:
+        """Record a committed acceptance using single-key Redis operations only.
+
+        The keys involved live in different Redis Cluster hash slots, so the
+        steps are not atomic as a group. The acceptance claim is the ownership
+        fence instead: it is created for the source token's remaining lifetime
+        and only its owner deletes it, so while this call runs no other
+        acceptance of the same token can interleave. Each step is individually
+        atomic and they are ordered so that an interruption fails closed:
+
+        - Membership: the ``membership_used`` marker is written first, then the
+          claim is released. The source and the subject state are left intact so
+          the same token still passes ``find`` and can complete activation once;
+          the marker stops that activation, and later sign-ins, from granting
+          membership again. If the marker write fails, nothing has changed.
+        - Activation: the subject state is revoked first (a compare-and-set that
+          never overwrites a newer invitation's token), which alone makes the
+          token unusable. Deleting the source and releasing the claim are
+          cleanup; their failures are logged and not raised because the
+          invitation is already consumed, and the keys expire with the source.
+
+        A process crash between steps leaves the claim in place until the
+        source expires, which keeps the token unusable rather than reusable.
+        Ownership is read before, not atomically with, the decisive write; the
+        claim can only disappear in between by expiring together with the source.
+
+        Raises:
+            RuntimeError: The source is gone or the claim is not owned. Nothing
+                was written.
+            RedisError: The decisive write failed. Nothing was written.
+        """
+        source = self._find_source(invitation)
+        if source is None:
+            raise RuntimeError("Invitation source is no longer available")
+        stored_claim = self._redis.get(self._acceptance_claim_key(invitation.token))
+        if isinstance(stored_claim, bytes):
+            stored_claim = stored_claim.decode("utf-8")
+        if stored_claim != claim_id:
+            raise RuntimeError("Invitation acceptance claim is no longer owned")
+
+        source_ttl = self._redis.pttl(self._source_key(invitation))
+        fallback_ttl = source_ttl if source_ttl > 0 else self._maximum_ttl_ms()
+        if membership:
+            self._redis.set(self._membership_used_key(invitation.token), "1", px=fallback_ttl)
         else:
-            self._redis.delete(self._invitation_token_key(invitation.token))
+            self._redis.register_script(_REVOKE_ACCEPTED_INVITATION_SUBJECT_LUA)(
+                keys=[self._subject_state_key(source.workspace_id, source.account_id)],
+                args=[invitation.token, fallback_ttl],
+            )
+            try:
+                self._redis.delete(self._source_key(invitation))
+            except RedisError:
+                logger.warning("Failed to delete a consumed invitation source", exc_info=True)
+        try:
+            self.release(invitation, claim_id)
+        except RedisError:
+            logger.warning("Failed to release a completed invitation acceptance claim", exc_info=True)
+
+    def _find_source(self, invitation: InvitationLookup) -> InvitationToken | None:
+        data = self._redis.get(self._source_key(invitation))
+        if data is None:
+            return None
+        if invitation.workspace_id is not None and invitation.email is not None:
+            account_id = data.decode("utf-8") if isinstance(data, bytes) else str(data)
+            return InvitationToken(
+                account_id=account_id,
+                email=invitation.email,
+                workspace_id=invitation.workspace_id,
+            )
+        return _invitation_token_adapter.validate_json(data)
+
+    @staticmethod
+    def _maximum_ttl_ms() -> int:
+        return int(dify_config.INVITE_EXPIRY_HOURS * 60 * 60 * 1000)
+
+    def _source_key(self, invitation: InvitationLookup) -> str:
+        if invitation.workspace_id is not None and invitation.email is not None:
+            return self._workspace_invitation_key(invitation)
+        return self._invitation_token_key(invitation.token)
 
     @staticmethod
     def _invitation_token_key(token: str) -> str:
@@ -223,12 +498,20 @@ class RedisInvitationTokenStore(InvitationTokenStore):
     def _membership_used_key(cls, token: str) -> str:
         return f"{cls._invitation_token_key(token)}:membership_used"
 
+    @classmethod
+    def _acceptance_claim_key(cls, token: str) -> str:
+        return f"{cls._invitation_token_key(token)}:acceptance_claim"
+
     @staticmethod
     def _workspace_invitation_key(invitation: InvitationLookup) -> str:
         assert invitation.workspace_id is not None
         assert invitation.email is not None
         email_hash = sha256(invitation.email.encode()).hexdigest()
         return f"member_invite_token:{invitation.workspace_id}, {email_hash}:{invitation.token}"
+
+    @staticmethod
+    def _subject_state_key(workspace_id: str, account_id: str) -> str:
+        return f"member_invite:subject:{workspace_id}:{account_id}:state"
 
 
 class DeploymentWorkspaceInvitePolicy(WorkspaceInvitePolicy):
@@ -246,6 +529,10 @@ class BillingAccountActivationEligibility(AccountActivationEligibility):
         if not self._enabled:
             return None
         return BillingService.get_email_freeze_type(email)
+
+    @override
+    def has_account_capacity(self) -> bool:
+        return SystemFeatureService.get_license().seats.is_available()
 
 
 class BillingWorkspaceMembershipCache(WorkspaceMembershipCache):
