@@ -3,7 +3,7 @@ import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vite-plus/test'
-import { consoleClient, consoleQuery } from '@/service/console'
+import { consoleClient } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { render } from '@/test/console/render'
 import { TransferOwnershipContent } from '../index'
@@ -25,6 +25,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   const { withConsoleClientResponses } = await import('@/test/console/service-responses')
   const { createConsoleQuery } = await import('@/service/console/query-policies')
   const responses = {
+    'workspaces.current.members.paginated.get': vi.fn(),
     'workspaces.current.members.byMemberId.ownerTransfer.post': vi.fn(),
     'workspaces.current.members.ownerTransferCheck.post': vi.fn(),
     'workspaces.current.members.sendOwnerTransferConfirmEmail.post': vi.fn(),
@@ -79,18 +80,23 @@ describe('TransferOwnershipContent', () => {
   })
 
   const renderModal = () => {
-    const { queryClient, wrapper } = createConsoleQueryWrapper({
+    const { wrapper } = createConsoleQueryWrapper({
       accountProfile: mockConsoleState.current.userProfile,
     })
-    queryClient.setQueryData(consoleQuery.workspaces.current.members.get.queryKey({ input: {} }), {
-      accounts: [
+    vi.mocked(consoleClient.workspaces.current.members.paginated.get).mockResolvedValue({
+      data: [
         {
           id: 'owner-id',
           name: 'Current Owner',
           email: 'owner@example.com',
           role: 'owner',
           status: 'active',
+          avatar: '',
           avatar_url: null,
+          last_login_at: null,
+          last_active_at: null,
+          created_at: null,
+          roles: [],
         },
         {
           id: 'new-owner-id',
@@ -98,9 +104,20 @@ describe('TransferOwnershipContent', () => {
           email: 'new@example.com',
           role: 'admin',
           status: 'active',
+          avatar: '',
           avatar_url: null,
+          last_login_at: null,
+          last_active_at: null,
+          created_at: null,
+          roles: [],
         },
       ],
+      total: 2,
+      workspace_total: 2,
+      workspace_pending: 0,
+      page: 1,
+      limit: 20,
+      has_more: false,
     })
     return render(
       <Dialog
@@ -153,8 +170,9 @@ describe('TransferOwnershipContent', () => {
     await user.click(
       screen.getByRole('button', { name: /members\.transferModal\.transferPlaceholder/i }),
     )
+    const newOwnerOption = await screen.findByRole('button', { name: /New Owner/ })
     expect(screen.queryByRole('button', { name: /Current Owner/ })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /New Owner/ }))
+    await user.click(newOwnerOption)
     await user.click(screen.getByRole('button', { name: /members\.transferModal\.transfer$/i }))
   }
 

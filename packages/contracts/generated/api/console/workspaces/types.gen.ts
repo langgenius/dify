@@ -506,6 +506,16 @@ export type OwnerTransferLimitError = ErrorResponse & {
   status: 429
 }
 
+export type AccountWithRolePaginatedResponse = {
+  data: Array<AccountWithRoleResponse>
+  has_more: boolean
+  limit: number
+  page: number
+  total: number
+  workspace_pending: number
+  workspace_total: number
+}
+
 export type OwnerTransferEmailPayload = {
   language?: string | null
 }
@@ -4228,6 +4238,16 @@ export type DeleteImBindingResponseWritable = {
   [key: string]: unknown
 }
 
+export type AccountWithRolePaginatedResponseWritable = {
+  data: Array<AccountWithRoleResponseWritable>
+  has_more: boolean
+  limit: number
+  page: number
+  total: number
+  workspace_pending: number
+  workspace_total: number
+}
+
 export type AccountWithRoleResponseWritable = {
   avatar?: string | null
   created_at?: number | null
@@ -6017,6 +6037,33 @@ export type PostWorkspacesCurrentMembersOwnerTransferCheckResponses = {
 
 export type PostWorkspacesCurrentMembersOwnerTransferCheckResponse =
   PostWorkspacesCurrentMembersOwnerTransferCheckResponses[keyof PostWorkspacesCurrentMembersOwnerTransferCheckResponses]
+
+export type GetWorkspacesCurrentMembersPaginatedData = {
+  body?: never
+  path?: never
+  query?: {
+    include_roles?: boolean
+    keyword?: string
+    language?: 'en' | 'ja' | 'zh'
+    limit?: number
+    page?: number
+  }
+  url: '/workspaces/current/members/paginated'
+}
+
+export type GetWorkspacesCurrentMembersPaginatedErrors = {
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentMembersPaginatedError =
+  GetWorkspacesCurrentMembersPaginatedErrors[keyof GetWorkspacesCurrentMembersPaginatedErrors]
+
+export type GetWorkspacesCurrentMembersPaginatedResponses = {
+  200: AccountWithRolePaginatedResponse
+}
+
+export type GetWorkspacesCurrentMembersPaginatedResponse =
+  GetWorkspacesCurrentMembersPaginatedResponses[keyof GetWorkspacesCurrentMembersPaginatedResponses]
 
 export type PostWorkspacesCurrentMembersSendOwnerTransferConfirmEmailData = {
   body: OwnerTransferEmailPayload

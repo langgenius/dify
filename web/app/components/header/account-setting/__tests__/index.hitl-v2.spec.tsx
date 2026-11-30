@@ -94,6 +94,15 @@ vi.mock('@/service/console', async (importOriginal) => {
   const query = withConsoleResponses(actual.consoleQuery, {
     'workspaces.byWorkspaceId.members.pendingInvitations.get': async () => ({ invitations: [] }),
     'workspaces.current.members.get': async () => ({ accounts: [] }),
+    'workspaces.current.members.paginated.get': async () => ({
+      data: [],
+      total: 0,
+      workspace_total: 0,
+      workspace_pending: 0,
+      page: 1,
+      limit: 20,
+      has_more: false,
+    }),
   })
   return {
     ...actual,

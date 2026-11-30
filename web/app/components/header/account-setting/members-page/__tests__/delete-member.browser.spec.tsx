@@ -51,7 +51,17 @@ async function setup(ids: string[]) {
         },
         current: {
           members: {
-            get: async () => ({ accounts }),
+            paginated: {
+              get: async () => ({
+                data: accounts,
+                total: accounts.length,
+                workspace_total: accounts.length,
+                workspace_pending: 0,
+                page: 1,
+                limit: 20,
+                has_more: false,
+              }),
+            },
             byMemberId: {
               delete: async ({ params }) => {
                 accounts = accounts.filter((item) => item.id !== params.member_id)
@@ -96,7 +106,7 @@ it('returns focus after deleting a member with Contacts enabled, using the suppo
 it('removes the member before a slow list refresh completes', async () => {
   const { screen, open, fake } = await setup(['Alpha', 'Beta'])
   await open('Alpha')
-  const refresh = hold(fake.console.workspaces.current.members.get)
+  const refresh = hold(fake.console.workspaces.current.members.paginated.get)
   await screen.getByRole('button', { name: /operation\.confirm$/ }).click()
   await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
   await expect

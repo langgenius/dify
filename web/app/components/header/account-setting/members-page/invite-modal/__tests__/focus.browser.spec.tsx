@@ -19,7 +19,17 @@ const fake = setupFakeApi({
       current: {
         members: {
           // A successful invitation refreshes seats and members in the background.
-          get: () => ({ accounts: [] }),
+          paginated: {
+            get: () => ({
+              data: [],
+              total: 0,
+              workspace_total: 0,
+              workspace_pending: 0,
+              page: 1,
+              limit: 20,
+              has_more: false,
+            }),
+          },
           inviteEmail: {
             post: ({ body: { emails } }) => ({
               result: 'success',
@@ -69,10 +79,18 @@ beforeEach(() => {
   }).queryClient
   features = queryClient.getQueryData(consoleQuery.features.get.queryKey())!
   queryClient.setQueryData(
-    consoleQuery.workspaces.current.members.get.queryOptions({
-      input: { query: { language: 'en' } },
+    consoleQuery.workspaces.current.members.paginated.get.queryOptions({
+      input: { query: { page: 1, limit: 20, include_roles: true, language: 'en' } },
     }).queryKey,
-    { accounts: [] },
+    {
+      data: [],
+      total: 0,
+      workspace_total: 0,
+      workspace_pending: 0,
+      page: 1,
+      limit: 20,
+      has_more: false,
+    },
   )
 })
 

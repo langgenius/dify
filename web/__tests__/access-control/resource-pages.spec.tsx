@@ -54,7 +54,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       ...queries,
-      'workspaces.current.members.get': service.candidates,
+      'workspaces.current.members.paginated.get': service.candidates,
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, mutations),
   }
@@ -156,18 +156,41 @@ describe.each(['app', 'dataset'] as const)('%s resource access page', (resource)
     service.config.mockImplementation(async () => ({
       automatic_include_workspace_members: automaticInclusion,
     }))
-    service.candidates.mockResolvedValue({
-      accounts: Array.from({ length: 22 }, (_, index) => ({
-        id: `account-${index + 1}`,
-        name: `Member ${index + 1}`,
-        email: `member${index + 1}@example.com`,
-        avatar: '',
-        avatar_url: '',
-        status: 'active',
-        role: 'normal',
-        roles: [],
-      })),
-    })
+    const allCandidates = Array.from({ length: 22 }, (_, index) => ({
+      id: `account-${index + 1}`,
+      name: `Member ${index + 1}`,
+      email: `member${index + 1}@example.com`,
+      avatar: '',
+      avatar_url: '',
+      status: 'active',
+      role: 'normal',
+      roles: [],
+    }))
+    service.candidates.mockImplementation(
+      async (input?: { query?: { page?: number; limit?: number; keyword?: string } }) => {
+        const page = input?.query?.page ?? 1
+        const limit = input?.query?.limit ?? 20
+        const keyword = input?.query?.keyword
+        const filtered = keyword
+          ? allCandidates.filter(
+              (candidate) =>
+                candidate.name.toLowerCase().includes(keyword.toLowerCase()) ||
+                candidate.email.toLowerCase().includes(keyword.toLowerCase()),
+            )
+          : allCandidates
+        const start = (page - 1) * limit
+        const data = filtered.slice(start, start + limit)
+        return {
+          data,
+          total: filtered.length,
+          workspace_total: allCandidates.length,
+          workspace_pending: 0,
+          page,
+          limit,
+          has_more: start + data.length < filtered.length,
+        }
+      },
+    )
     service.updateConfig.mockImplementation(async ({ body }) => {
       automaticInclusion = body.automatic_include_workspace_members
       return {}

@@ -84,7 +84,32 @@ describe('AccessRulesEditor', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockMembers.accounts = []
-    mockMembersQuery.mockImplementation(() => Promise.resolve({ accounts: mockMembers.accounts }))
+    mockMembersQuery.mockImplementation(
+      (input?: { query?: { page?: number; limit?: number; keyword?: string } }) => {
+        const page = input?.query?.page ?? 1
+        const limit = input?.query?.limit ?? 20
+        const keyword = input?.query?.keyword?.trim().toLowerCase()
+        const source = mockMembers.accounts ?? []
+        const filtered = keyword
+          ? source.filter(
+              (account) =>
+                account.name.toLowerCase().includes(keyword) ||
+                account.email.toLowerCase().includes(keyword),
+            )
+          : source
+        const start = (page - 1) * limit
+        const data = filtered.slice(start, start + limit)
+        return Promise.resolve({
+          data,
+          total: filtered.length,
+          workspace_total: source.length,
+          workspace_pending: 0,
+          page,
+          limit,
+          has_more: start + data.length < filtered.length,
+        })
+      },
+    )
   })
 
   it('should render loading state before empty or row content', () => {
@@ -540,16 +565,28 @@ describe('AccessRulesEditor', () => {
     const search = within(dialog).getByRole('searchbox', { name: 'common.operation.search' })
 
     await user.type(search, 'mia@')
-    expect(within(dialog).getByRole('menuitem', { name: /Mia/ })).toBeInTheDocument()
-    expect(within(dialog).queryByRole('menuitem', { name: /Evan/ })).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(mockMembersQuery).toHaveBeenCalledWith({
+        query: {
+          page: 1,
+          limit: 20,
+          include_roles: false,
+          keyword: 'mia@',
+        },
+      }),
+    )
+    expect(await within(dialog).findByRole('menuitem', { name: /Mia/ })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(within(dialog).queryByRole('menuitem', { name: /Evan/ })).not.toBeInTheDocument(),
+    )
 
     // Every row shows the add action, so a query for its text must not match them all.
     await user.clear(search)
     await user.type(search, 'operation.add')
-    expect(within(dialog).queryByRole('menuitem')).not.toBeInTheDocument()
     expect(
       await within(dialog).findByText('permission.accessRule.noAvailableMembers'),
     ).toHaveAttribute('role', 'status')
+    expect(within(dialog).queryByRole('menuitem')).not.toBeInTheDocument()
   })
 
   it('should announce a failed member load without offering candidates', async () => {
@@ -575,7 +612,7 @@ describe('AccessRulesEditor', () => {
       name: 'permission.accessRule.addMembersTitle',
     })
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('common.dynamicSelect.error')
     expect(within(dialog).queryByRole('menuitem')).not.toBeInTheDocument()
     expect(
       within(dialog).queryByText('permission.accessRule.noAvailableMembers'),
@@ -698,7 +735,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.members.get': (input) => mockMembersQuery(input),
+      'workspaces.current.members.paginated.get': (input) => mockMembersQuery(input),
     }),
   }
 })

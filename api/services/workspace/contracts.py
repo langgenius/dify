@@ -182,6 +182,8 @@ class WorkspaceMemberRecord(NamedTuple):
 class WorkspaceMemberPage:
     members: tuple[WorkspaceMemberRecord, ...]
     total: int
+    workspace_total: int
+    workspace_pending: int
 
 
 class WorkspaceMemberRoleSubject(NamedTuple):
@@ -200,6 +202,17 @@ class WorkspaceMemberSummary(NamedTuple):
     role: str
     roles: tuple[WorkspaceMemberRole, ...]
     status: str
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceMemberSummaryPage:
+    members: tuple[WorkspaceMemberSummary, ...]
+    total: int
+    workspace_total: int
+    workspace_pending: int
+    page: int
+    limit: int
+    has_more: bool
 
 
 @dataclass(frozen=True, slots=True)

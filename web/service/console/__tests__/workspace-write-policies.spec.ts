@@ -137,12 +137,129 @@ describe('member invitation policies', () => {
       context,
     )
 
-    expect(invalidatedKeys()).toHaveLength(3)
+    expect(invalidatedKeys()).toHaveLength(4)
+    expect(invalidatedKeys()).toContainEqual(
+      consoleQuery.workspaces.current.members.paginated.get.key(),
+    )
     expect(invalidatedKeys()).toContainEqual(
       consoleQuery.workspaces.byWorkspaceId.members.pendingInvitations.get.key({
         input: { params: { workspace_id: 'workspace-1' } },
       }),
     )
+  })
+
+  it('optimistically removes deleted active and pending members from paginated query and multi-page infinite caches', async () => {
+    const { client, context, invalidatedKeys } = setup()
+    const paginated = consoleQuery.workspaces.current.members.paginated.get
+    const queryKey = paginated.queryKey({
+      input: { query: { page: 1, limit: 20, include_roles: true, language: 'en' } },
+    })
+    const infiniteKey = paginated.infiniteKey({
+      input: (pageParam: number) => ({
+        query: { page: pageParam, limit: 20, include_roles: false },
+      }),
+      initialPageParam: 1,
+    })
+    client.setQueryData(queryKey, {
+      data: [
+        { id: 'member-1', email: 'a@example.com', status: 'pending' },
+        { id: 'member-2', email: 'b@example.com', status: 'active' },
+      ],
+      total: 3,
+      workspace_total: 21,
+      workspace_pending: 1,
+      page: 1,
+      limit: 20,
+      has_more: true,
+    } as never)
+    client.setQueryData(infiniteKey, {
+      pages: [
+        {
+          data: [
+            { id: 'member-1', email: 'a@example.com', status: 'pending' },
+            { id: 'member-2', email: 'b@example.com', status: 'active' },
+          ],
+          total: 3,
+          workspace_total: 21,
+          workspace_pending: 1,
+          page: 1,
+          limit: 20,
+          has_more: true,
+        },
+        {
+          data: [{ id: 'member-3', email: 'c@example.com', status: 'active' }],
+          total: 3,
+          workspace_total: 21,
+          workspace_pending: 1,
+          page: 2,
+          limit: 20,
+          has_more: false,
+        },
+      ],
+      pageParams: [1, 2],
+    } as never)
+
+    await consoleQuery.workspaces.current.members.byMemberId.delete.mutationOptions().onSuccess!(
+      { result: 'success', tenant_id: 'workspace-1' } as never,
+      { params: { member_id: 'member-2' } },
+      undefined,
+      context,
+    )
+
+    expect(client.getQueryData(queryKey)).toMatchObject({
+      data: [{ id: 'member-1', email: 'a@example.com', status: 'pending' }],
+      total: 2,
+      workspace_total: 20,
+      workspace_pending: 1,
+    })
+    expect(client.getQueryData(infiniteKey)).toMatchObject({
+      pages: [
+        {
+          data: [{ id: 'member-1', email: 'a@example.com', status: 'pending' }],
+          total: 2,
+          workspace_total: 20,
+          workspace_pending: 1,
+        },
+        {
+          data: [{ id: 'member-3', email: 'c@example.com', status: 'active' }],
+          total: 2,
+          workspace_total: 20,
+          workspace_pending: 1,
+        },
+      ],
+    })
+
+    await consoleQuery.workspaces.current.members.byMemberId.delete.mutationOptions().onSuccess!(
+      { result: 'success', tenant_id: 'workspace-1' } as never,
+      { params: { member_id: 'member-1' } },
+      undefined,
+      context,
+    )
+
+    expect(client.getQueryData(queryKey)).toMatchObject({
+      data: [],
+      total: 1,
+      workspace_total: 19,
+      workspace_pending: 0,
+    })
+    expect(client.getQueryData(infiniteKey)).toMatchObject({
+      pages: [
+        {
+          data: [],
+          total: 1,
+          workspace_total: 19,
+          workspace_pending: 0,
+        },
+        {
+          data: [{ id: 'member-3', email: 'c@example.com', status: 'active' }],
+          total: 1,
+          workspace_total: 19,
+          workspace_pending: 0,
+        },
+      ],
+    })
+    expect(invalidatedKeys()).toContainEqual(consoleQuery.workspaces.current.members.get.key())
+    expect(invalidatedKeys()).toContainEqual(paginated.key())
   })
 })
 
@@ -424,6 +541,12 @@ describe('saves whose editor reopens from the refreshed data', () => {
       'member role assignment (member list)',
       () => rbac().members.byMemberId.rbacRoles.put.mutationOptions,
       workspace().members.get.key(),
+      { params: memberParams, body: {} },
+    ],
+    [
+      'member role assignment (paginated member list)',
+      () => rbac().members.byMemberId.rbacRoles.put.mutationOptions,
+      workspace().members.paginated.get.key(),
       { params: memberParams, body: {} },
     ],
     [

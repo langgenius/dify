@@ -1,5 +1,6 @@
 import type {
   AccountWithRoleListResponse,
+  AccountWithRolePaginatedResponse,
   RbacRoleList,
   WorkspaceAccessMatrix,
 } from '@dify/contracts/api/console/workspaces/types.gen'
@@ -45,6 +46,7 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
                   if (error)
                     void invalidateQueryKeys(client, [
                       consoleQuery.workspaces.current.members.get.key(),
+                      consoleQuery.workspaces.current.members.paginated.get.key(),
                       consoleQuery.features.get.queryKey(),
                     ])
                   return invalidateQueryKeys(client, [
@@ -153,27 +155,61 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
               meta: { alsoInvalidate: humanInputContactPaths },
               // The row leaves at once; the refetch confirms it.
               onSuccess: async (_data, variables, _result, context) => {
-                if (
-                  context.client.isFetching({
-                    queryKey: consoleQuery.workspaces.current.members.get.key(),
-                  })
+                const legacyKey = consoleQuery.workspaces.current.members.get.key()
+                const paginated = consoleQuery.workspaces.current.members.paginated.get
+                const paginatedQueryKey = paginated.key({ type: 'query' })
+                const paginatedInfiniteKey = paginated.key({ type: 'infinite' })
+                const cancelKeys = [legacyKey, paginatedQueryKey, paginatedInfiniteKey].filter(
+                  (queryKey) => context.client.isFetching({ queryKey }),
                 )
-                  await context.client.cancelQueries({
-                    queryKey: consoleQuery.workspaces.current.members.get.key(),
-                  })
-                context.client.setQueriesData(
-                  { queryKey: consoleQuery.workspaces.current.members.get.key() },
-                  (members: AccountWithRoleListResponse | undefined) =>
+                if (cancelKeys.length)
+                  await Promise.all(
+                    cancelKeys.map((queryKey) => context.client.cancelQueries({ queryKey })),
+                  )
+                const memberId = variables.params.member_id
+                const removeMemberFromPage = (
+                  page: AccountWithRolePaginatedResponse,
+                  removed: AccountWithRolePaginatedResponse['data'][number],
+                ): AccountWithRolePaginatedResponse => ({
+                  ...page,
+                  data: page.data.filter((member) => member.id !== removed.id),
+                  total: Math.max(0, page.total - 1),
+                  workspace_total: Math.max(0, page.workspace_total - 1),
+                  workspace_pending: Math.max(
+                    0,
+                    page.workspace_pending - Number(removed.status === 'pending'),
+                  ),
+                })
+                context.client.setQueriesData<AccountWithRoleListResponse>(
+                  { queryKey: legacyKey },
+                  (members) =>
                     members && {
                       ...members,
-                      accounts: members.accounts.filter(
-                        (member) => member.id !== variables.params.member_id,
-                      ),
+                      accounts: members.accounts.filter((member) => member.id !== memberId),
                     },
                 )
-                void context.client.invalidateQueries({
-                  queryKey: consoleQuery.workspaces.current.members.get.key(),
-                })
+                context.client.setQueriesData<AccountWithRolePaginatedResponse>(
+                  { queryKey: paginatedQueryKey },
+                  (members) => {
+                    const removed = members?.data.find((member) => member.id === memberId)
+                    if (!members || !removed) return members
+                    return removeMemberFromPage(members, removed)
+                  },
+                )
+                context.client.setQueriesData<InfiniteData<AccountWithRolePaginatedResponse>>(
+                  { queryKey: paginatedInfiniteKey },
+                  (members) => {
+                    const removed = members?.pages
+                      .flatMap((page) => page.data)
+                      .find((member) => member.id === memberId)
+                    if (!members || !removed) return members
+                    return {
+                      ...members,
+                      pages: members.pages.map((page) => removeMemberFromPage(page, removed)),
+                    }
+                  },
+                )
+                void invalidateQueryKeys(context.client, [legacyKey, paginated.key()])
               },
             },
           },
@@ -298,6 +334,7 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
                     if (variables.body?.copy_member)
                       void invalidateQueryKeys(client, [
                         consoleQuery.workspaces.current.members.get.key(),
+                        consoleQuery.workspaces.current.members.paginated.get.key(),
                       ])
                     return invalidateQueryKeys(client, [
                       consoleQuery.workspaces.current.rbac.roles.get.key(),
@@ -322,6 +359,7 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
                         input: { params: variables.params },
                       }),
                       consoleQuery.workspaces.current.members.get.key(),
+                      consoleQuery.workspaces.current.members.paginated.get.key(),
                     ])
                   },
                 },

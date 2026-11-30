@@ -320,6 +320,127 @@ class TestWorkspaceMembersCases:
         assert "tenant_account_joins.role =" in queries[0].partition("WHERE")[2]
 
     @staticmethod
+    def test_list_page_for_workspace_paginates_filters_and_escapes_wildcards_in_sql(
+        sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine
+    ) -> None:
+        base_time = datetime(2026, 1, 1)
+        workspace = make_tenant("workspace-1")
+        other = make_tenant("workspace-2")
+
+        alice = make_account("a-alice", status=AccountStatus.ACTIVE, created_at=base_time)
+        alice.name = "Alice 100%_Admin"
+        alice.email = "alice@acme.com"
+
+        bob = make_account("b-bob", status=AccountStatus.ACTIVE, created_at=base_time)
+        bob.name = "Bob Builder"
+        bob.email = "bob+100@example.com"
+
+        carol = make_account("c-carol", status=AccountStatus.PENDING, created_at=base_time)
+        carol.name = "Carol"
+        carol.email = "carol@acme.com"
+
+        foreign = make_account("d-foreign", status=AccountStatus.ACTIVE, created_at=base_time)
+        foreign.name = "Alice Foreign"
+        foreign.email = "alice.foreign@acme.com"
+
+        with sqlite_session_factory.begin() as session:
+            session.add_all([workspace, other, alice, bob, carol, foreign])
+            for account_id, tenant_id, role, offset_seconds in [
+                (alice.id, workspace.id, TenantAccountRole.OWNER, 0),
+                (bob.id, workspace.id, TenantAccountRole.NORMAL, 10),
+                (carol.id, workspace.id, TenantAccountRole.ADMIN, 10),
+                (foreign.id, other.id, TenantAccountRole.OWNER, 0),
+            ]:
+                join = TenantAccountJoin(tenant_id=tenant_id, account_id=account_id, role=role)
+                join.created_at = base_time + timedelta(seconds=offset_seconds)
+                session.add(join)
+
+        repository = WorkspaceRepository(sqlite_session_factory)
+
+        queries: list[str] = []
+
+        def capture_sql(_connection, _cursor, statement: str, _parameters, _context, _executemany) -> None:
+            queries.append(statement)
+
+        event.listen(sqlite_engine, "before_cursor_execute", capture_sql)
+        try:
+            page_1 = repository.list_page_for_workspace(workspace.id, page=1, limit=2)
+            page_2 = repository.list_page_for_workspace(workspace.id, page=2, limit=2)
+            beyond = repository.list_page_for_workspace(workspace.id, page=3, limit=2)
+            by_email = repository.list_page_for_workspace(workspace.id, page=1, limit=10, keyword="  ACME.COM ")
+            by_wildcard = repository.list_page_for_workspace(workspace.id, page=1, limit=10, keyword="100%_")
+        finally:
+            event.remove(sqlite_engine, "before_cursor_execute", capture_sql)
+
+        assert page_1.total == 3
+        assert [member.id for member in page_1.members] == [alice.id, bob.id]
+        assert page_2.total == 3
+        assert [member.id for member in page_2.members] == [carol.id]
+        assert beyond.total == 3
+        assert beyond.members == ()
+        assert by_email.total == 2
+        assert [member.id for member in by_email.members] == [alice.id, carol.id]
+        assert by_wildcard.total == 1
+        assert [member.id for member in by_wildcard.members] == [alice.id]
+        for result in (page_1, page_2, beyond, by_email, by_wildcard):
+            assert (result.workspace_total, result.workspace_pending) == (3, 1)
+        assert any("LIMIT" in statement and "OFFSET" in statement for statement in queries)
+
+    @staticmethod
+    def test_list_current_page_releases_session_before_role_resolution_and_skips_when_disabled(
+        sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine
+    ) -> None:
+        with sqlite_session_factory.begin() as session:
+            session.add(make_tenant("workspace"))
+            session.add(make_account("member", status=AccountStatus.ACTIVE, created_at=datetime(2026, 1, 1)))
+            session.add(TenantAccountJoin(tenant_id="workspace", account_id="member", role=TenantAccountRole.EDITOR))
+
+        checked_out: set[int] = set()
+
+        def checkout(connection: object, _record: object, _proxy: object) -> None:
+            checked_out.add(id(connection))
+
+        def checkin(connection: object, _record: object) -> None:
+            checked_out.discard(id(connection))
+
+        calls: list[tuple[str, str, tuple[WorkspaceMemberRoleSubject, ...], str | None]] = []
+
+        class RoleResolver:
+            def resolve_many(
+                self,
+                workspace_id: str,
+                actor_account_id: str,
+                subjects: Sequence[WorkspaceMemberRoleSubject],
+                *,
+                language: str | None = None,
+            ) -> Mapping[str, Sequence[WorkspaceMemberRole]]:
+                assert not checked_out
+                calls.append((workspace_id, actor_account_id, tuple(subjects), language))
+                return {"member": (WorkspaceMemberRole("editor", "Editor"),)}
+
+        event.listen(sqlite_engine, "checkout", checkout)
+        event.listen(sqlite_engine, "checkin", checkin)
+        try:
+            repository = WorkspaceRepository(sqlite_session_factory)
+            service = WorkspaceMemberQueryService(members=repository, roles=RoleResolver())
+            context = RequestContext("request", None, "actor", "workspace")
+
+            without_roles = service.list_current_page(context, page=1, limit=20, include_roles=False)
+            assert without_roles.total == 1
+            assert without_roles.has_more is False
+            assert without_roles.members[0].roles == ()
+            assert calls == []
+
+            with_roles = service.list_current_page(context, page=1, limit=20, include_roles=True, language="zh")
+            assert with_roles.total == 1
+            assert with_roles.members[0].roles == (WorkspaceMemberRole("editor", "Editor"),)
+            assert calls == [("workspace", "actor", (WorkspaceMemberRoleSubject("member", "editor"),), "zh")]
+            assert not checked_out
+        finally:
+            event.remove(sqlite_engine, "checkout", checkout)
+            event.remove(sqlite_engine, "checkin", checkin)
+
+    @staticmethod
     def test_member_queries_observe_committed_roles_and_release_session_before_role_resolution(
         sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine
     ) -> None:

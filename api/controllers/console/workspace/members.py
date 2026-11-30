@@ -6,15 +6,16 @@ from uuid import UUID
 
 from flask import request
 from flask_restx import Resource
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from werkzeug.exceptions import Forbidden, NotFound
 
 from configs import dify_config
 from controllers.common.errors import ForbiddenError
 from controllers.common.fields import SimpleResultDataResponse, SimpleResultResponse, VerificationTokenResponse
-from controllers.common.rbac import rbac_language
+from controllers.common.rbac import normalize_rbac_language, rbac_language
 from controllers.common.schema import (
     query_params_from_model,
+    query_params_from_request,
     register_enum_models,
     register_response_schema_models,
     register_schema_models,
@@ -43,7 +44,12 @@ from controllers.console.workspace.rbac.schemas import _AccessControlLanguageQue
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
-from fields.member_fields import AccountWithRoleListResponse, AccountWithRoleResponse
+from fields.member_fields import (
+    AccountWithRoleListResponse,
+    AccountWithRolePaginatedResponse,
+    AccountWithRoleResponse,
+)
+from fields.pagination import PaginationParamsMixin
 from libs.external_api import error_responses
 from libs.helper import EmailStr, dump_response, extract_remote_ip
 from machinery.context import RequestContext
@@ -55,6 +61,26 @@ from services.errors.workspace import (
     WorkspaceApplicationError,
     WorkspaceInvitationQuotaError,
 )
+from services.workspace.contracts import WorkspaceMemberSummary
+
+
+class WorkspaceMemberPageQuery(PaginationParamsMixin, _AccessControlLanguageQuery):
+    model_config = ConfigDict(extra="ignore")
+
+    keyword: str | None = Field(
+        default=None,
+        description="Optional case-insensitive filter matching member name or email.",
+    )
+    include_roles: bool = Field(
+        default=True,
+        description="Whether to resolve RBAC role summaries for returned members.",
+    )
+
+    @field_validator("language", mode="before")
+    @classmethod
+    def _normalize_language(cls, value: object) -> str | None:
+        """Normalize raw query language input using the shared RBAC language contract."""
+        return normalize_rbac_language(value)
 
 
 class MemberInvitePayload(BaseModel):
@@ -154,6 +180,7 @@ register_response_schema_models(
     console_ns,
     AccountWithRoleResponse,
     AccountWithRoleListResponse,
+    AccountWithRolePaginatedResponse,
     MemberActionResponse,
     PendingWorkspaceInvitationListResponse,
     PendingWorkspaceInvitationResponse,
@@ -168,6 +195,21 @@ register_response_schema_models(
 )
 
 
+def _serialize_member_summary(member: WorkspaceMemberSummary) -> dict[str, object]:
+    return {
+        "id": member.id,
+        "name": member.name,
+        "email": member.email,
+        "avatar": member.avatar,
+        "last_login_at": member.last_login_at,
+        "last_active_at": member.last_active_at,
+        "created_at": member.created_at,
+        "role": member.role,
+        "roles": [{"id": role.id, "name": role.name} for role in member.roles],
+        "status": member.status,
+    }
+
+
 @console_ns.route("/workspaces/current/members")
 class MemberListApi(Resource):
     """List all members of current tenant."""
@@ -179,22 +221,56 @@ class MemberListApi(Resource):
         members = application_services().workspaces.member_queries.list_current(
             request_context, language=rbac_language()
         )
-        serialized_members = [
-            {
-                "id": member.id,
-                "name": member.name,
-                "email": member.email,
-                "avatar": member.avatar,
-                "last_login_at": member.last_login_at,
-                "last_active_at": member.last_active_at,
-                "created_at": member.created_at,
-                "role": member.role,
-                "roles": [{"id": role.id, "name": role.name} for role in member.roles],
-                "status": member.status,
-            }
-            for member in members
-        ]
+        serialized_members = [_serialize_member_summary(member) for member in members]
         return dump_response(AccountWithRoleListResponse, {"accounts": serialized_members}), HTTPStatus.OK
+
+
+@console_ns.route("/workspaces/current/members/paginated")
+class MemberPaginatedListApi(Resource):
+    """List members of current tenant with pagination and keyword search."""
+
+    @console_ns.doc(params=query_params_from_model(WorkspaceMemberPageQuery))
+    @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AccountWithRolePaginatedResponse.__name__])
+    @console_account_admission()
+    def get(self, request_context: RequestContext):
+        """Return one paginated page of workspace members serialized as ``AccountWithRolePaginatedResponse``.
+
+        Preconditions:
+            ``request_context`` is admitted for the active workspace and query parameters
+            validate against ``WorkspaceMemberPageQuery``.
+
+        Postconditions:
+            Returns ``(payload, HTTPStatus.OK)`` with serialized members, filtered ``total``,
+            unfiltered ``workspace_total`` / ``workspace_pending``, and ``has_more``.
+
+        Invariants:
+            Language normalization follows ``normalize_rbac_language``; role resolution is
+            bounded to the returned page and skipped when ``include_roles`` is ``False``.
+        """
+        args = query_params_from_request(WorkspaceMemberPageQuery)
+        result = application_services().workspaces.member_queries.list_current_page(
+            request_context,
+            page=args.page,
+            limit=args.limit,
+            keyword=args.keyword,
+            include_roles=args.include_roles,
+            language=args.language,
+        )
+        return (
+            dump_response(
+                AccountWithRolePaginatedResponse,
+                {
+                    "data": [_serialize_member_summary(member) for member in result.members],
+                    "page": result.page,
+                    "limit": result.limit,
+                    "total": result.total,
+                    "workspace_total": result.workspace_total,
+                    "workspace_pending": result.workspace_pending,
+                    "has_more": result.has_more,
+                },
+            ),
+            HTTPStatus.OK,
+        )
 
 
 @console_ns.route("/workspaces/<uuid:workspace_id>/members/pending-invitations")

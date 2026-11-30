@@ -15,20 +15,28 @@ import {
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Pagination } from '@langgenius/dify-ui/pagination'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { isDefinedError } from '@orpc/client'
 import {
+  keepPreviousData,
   useMutation,
   usePrefetchQuery,
+  useQuery,
   useSuspenseQueries,
   useSuspenseQuery,
 } from '@tanstack/react-query'
+import { useDebounce } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import { Suspense, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
+import { SearchInput } from '@/app/components/base/search-input'
+import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
@@ -55,13 +63,27 @@ import { MemberRow } from './member-row'
 import { MembersHeaderCard } from './members-header-card'
 import { MembersPageSkeleton } from './members-page-skeleton'
 
+const MEMBERS_PAGE_SIZE = 20
+const LOADING_ROW_KEYS = ['first', 'second', 'third']
+
 const revealRow = (row: HTMLTableRowElement | null) => row?.scrollIntoView({ block: 'nearest' })
 
 type MembersLanguage = ReturnType<typeof getAccessControlTemplateLanguage>
 
-const membersQueryOptions = (language: MembersLanguage) =>
-  consoleQuery.workspaces.current.members.get.queryOptions({
-    input: { query: { language } },
+const membersQueryOptions = (
+  language: MembersLanguage,
+  { page = 1, keyword }: { page?: number; keyword?: string } = {},
+) =>
+  consoleQuery.workspaces.current.members.paginated.get.queryOptions({
+    input: {
+      query: {
+        page,
+        limit: MEMBERS_PAGE_SIZE,
+        include_roles: true,
+        language,
+        ...(keyword ? { keyword } : {}),
+      },
+    },
     staleTime: 0,
   })
 
@@ -100,15 +122,12 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
   })
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
-  const { accounts, features } = useSuspenseQueries({
-    queries: [membersQueryOptions(language), consoleQuery.features.get.queryOptions()],
-    combine: ([members, featureResult]) => ({
-      accounts: members.data.accounts,
-      features: {
-        plan: featureResult.data.billing.subscription.plan,
-        members: getCountQuota(featureResult.data.members),
-        is_allow_transfer_workspace: featureResult.data.is_allow_transfer_workspace,
-      },
+  const { data: features } = useSuspenseQuery({
+    ...consoleQuery.features.get.queryOptions(),
+    select: (data) => ({
+      plan: data.billing.subscription.plan,
+      members: getCountQuota(data.members),
+      is_allow_transfer_workspace: data.is_allow_transfer_workspace,
     }),
   })
   const invitationQueries: Array<ReturnType<typeof pendingInvitationsQueryOptions>> =
@@ -120,6 +139,22 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
     combine: (results) => results.flatMap(({ data }) => data.invitations),
   })
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
+  const [page, setPage] = useState(1)
+  const [searchText, setSearchText] = useState('')
+  const debouncedSearchText = useDebounce(searchText.trim(), { wait: 300 })
+  const membersQuery = useQuery({
+    ...membersQueryOptions(language, {
+      page,
+      keyword: debouncedSearchText || undefined,
+    }),
+    placeholderData: keepPreviousData,
+  })
+  const accounts = membersQuery.data?.data ?? []
+  const total = membersQuery.data?.total ?? 0
+  const totalPages = Math.ceil(total / MEMBERS_PAGE_SIZE)
+  const lastPage = Math.max(1, totalPages)
+  if (membersQuery.isSuccess && !membersQuery.isPlaceholderData && page > lastPage)
+    setPage(lastPage)
   const [invitedEmails, setInvitedEmails] = useState<ReadonlySet<string>>(() => new Set())
   const workspaceNameInputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -136,6 +171,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
     }),
   )
   const joinedAccounts = accounts.filter((account) => account.status !== 'pending')
+  const pendingAccounts = accounts.filter((account) => account.status === 'pending')
 
   const memberLimit =
     features.plan !== 'team' && features.members.limit !== 'unlimited'
@@ -143,22 +179,39 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
       : null
   const detailsActionsRef = useRef<DialogActions>(null)
 
+  const normalizedSearch = debouncedSearchText.toLowerCase()
+  const visibleInvitations =
+    page === 1
+      ? normalizedSearch
+        ? invitations.filter((invitation) =>
+            invitation.email.toLowerCase().includes(normalizedSearch),
+          )
+        : invitations
+      : []
+
   const invitees: Invitee[] = [
-    ...accounts
-      .filter((account) => account.status === 'pending')
-      .map((account) => ({
-        email: account.email,
-        role: account.roles?.[0]?.id ?? account.role,
-        roleName: account.roles?.[0]?.name ?? account.role,
-      })),
-    ...invitations.map((invitation) => ({
+    ...pendingAccounts.map((account) => ({
+      email: account.email,
+      role: account.roles?.[0]?.id ?? account.role,
+      roleName: account.roles?.[0]?.name ?? account.role,
+    })),
+    ...visibleInvitations.map((invitation) => ({
       email: invitation.email,
       role: invitation.role,
       roleName: invitation.role,
       expiresAt: invitation.expires_at,
     })),
   ]
-  const usedSeats = joinedAccounts.length + invitees.length
+  const workspaceTotal = membersQuery.data?.workspace_total ?? 0
+  const workspacePendingAccounts = membersQuery.data?.workspace_pending ?? 0
+  const joinedCount = Math.max(0, workspaceTotal - workspacePendingAccounts)
+  const invitedCount = workspacePendingAccounts + invitations.length
+  const usedSeats = workspaceTotal + invitations.length
+  const hasLoadError =
+    membersQuery.isError && (!membersQuery.data || membersQuery.isPlaceholderData)
+  const isSwitchingMemberList =
+    searchText.trim() !== debouncedSearchText || membersQuery.isPlaceholderData
+  const columnCount = canManageMembers ? 4 : 3
   const isMemberFull =
     features.plan !== 'team' && isQuotaReached({ usage: usedSeats, limit: features.members.limit })
   const [revokeDialog] = useState(() => createAlertDialogHandle<Invitee>())
@@ -254,29 +307,29 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                           <span>/</span>
                           <span>{memberLimit}</span>
                         </div>
-                        {invitees.length > 0 && (
+                        {invitedCount > 0 && (
                           <div>
                             ·{' '}
                             {t(($) => $['members.seatsIncludingInvited'], {
                               ns: 'workspaceMembers',
-                              count: invitees.length,
+                              count: invitedCount,
                             })}
                           </div>
                         )}
                       </div>
                     ) : (
                       <div className="flex gap-x-1">
-                        <div className="shrink-0">{joinedAccounts.length}</div>
+                        <div className="shrink-0">{joinedCount}</div>
                         <div>
                           {t(($) => $['plansCommon.memberAfter'], { ns: 'billing' })}
-                          {locale !== LanguagesSupported[1] && joinedAccounts.length > 1 && 's'}
+                          {locale !== LanguagesSupported[1] && joinedCount > 1 && 's'}
                         </div>
-                        {invitees.length > 0 && (
+                        {invitedCount > 0 && (
                           <div>
                             ·{' '}
                             {t(($) => $['members.invitedCount'], {
                               ns: 'workspaceMembers',
-                              count: invitees.length,
+                              count: invitedCount,
                             })}
                           </div>
                         )}
@@ -294,6 +347,17 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                 )}
               </div>
             </MembersHeaderCard>
+            <div className="mb-3 flex items-center justify-end">
+              <SearchInput
+                className="w-60 max-w-full"
+                placeholder={t(($) => $['placeholder.search'], { ns: 'common' })}
+                value={searchText}
+                onValueChange={(value) => {
+                  setSearchText(value)
+                  setPage(1)
+                }}
+              />
+            </div>
             <div
               ref={listRef}
               tabIndex={-1}
@@ -322,47 +386,133 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                     {canManageMembers && <td />}
                   </tr>
                 </thead>
-                <tbody>
-                  {joinedAccounts.map((account) => (
-                    <MemberRow
-                      key={account.id}
-                      ref={invitedEmails.has(account.email.toLowerCase()) ? revealRow : undefined}
-                      member={account}
-                      onRemove={(row) => {
-                        const adjacentFocusTargets = getAdjacentFocusTargets(row, (sibling) =>
-                          sibling.querySelector<HTMLButtonElement>(
-                            'button[aria-haspopup="dialog"]',
-                          ),
-                        )
-                        removeDialog.openWithPayload({
-                          member: account,
-                          adjacentFocusTargets,
-                          fallbackFocus: { current: null },
-                        })
-                      }}
-                      isCurrentUser={userProfileEmail === account.email}
-                      canManage={canManageMembers}
-                      canTransferOwnership={
-                        isCurrentWorkspaceOwner && features.is_allow_transfer_workspace
-                      }
-                      allowMultipleRoles={systemFeatures.rbac_enabled}
-                    />
-                  ))}
-                  {invitees.map((invitee) => (
-                    <InvitedRow
-                      key={invitee.email}
-                      ref={invitedEmails.has(invitee.email.toLowerCase()) ? revealRow : undefined}
-                      invitee={invitee}
-                      canManage={canManageMembers}
-                      onRevoke={() => {
-                        revocation.reset()
-                        revokeDialog.openWithPayload(invitee)
-                      }}
-                    />
-                  ))}
+                <tbody
+                  aria-busy={(!hasLoadError && isSwitchingMemberList) || undefined}
+                  className={cn(
+                    !hasLoadError &&
+                      isSwitchingMemberList &&
+                      'pointer-events-none opacity-60 transition-opacity',
+                  )}
+                >
+                  {membersQuery.isPending ? (
+                    LOADING_ROW_KEYS.map((key) => (
+                      <tr key={key} aria-hidden className="border-b border-divider-subtle">
+                        <td className="px-3 py-2">
+                          <div className="flex items-center gap-2">
+                            <SkeletonRectangle className="my-0 size-6 shrink-0 rounded-full" />
+                            <div className="flex grow flex-col gap-1.5 py-1">
+                              <SkeletonRectangle className="my-0 w-32" />
+                              <SkeletonRectangle className="my-0 w-40" />
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-2">
+                          <SkeletonRectangle className="my-0 w-14" />
+                        </td>
+                        <td className="px-3 py-2">
+                          <SkeletonRectangle className="my-0 h-5 w-14 rounded-md" />
+                        </td>
+                        {canManageMembers && <td />}
+                      </tr>
+                    ))
+                  ) : hasLoadError ? (
+                    <tr>
+                      <td colSpan={columnCount} className="px-3 py-8 text-center">
+                        <div className="flex flex-col items-center gap-2">
+                          <p role="alert" className="system-sm-regular text-text-tertiary">
+                            {describeRequestError(
+                              membersQuery.error,
+                              t(($) => $['api.actionFailed'], { ns: 'common' }),
+                            )}
+                          </p>
+                          <Button
+                            variant="secondary"
+                            size="small"
+                            onClick={() => void membersQuery.refetch()}
+                          >
+                            {t(($) => $['operation.retry'], { ns: 'common' })}
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : joinedAccounts.length === 0 && invitees.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={columnCount}
+                        className="px-3 py-8 text-center system-sm-regular text-text-tertiary"
+                      >
+                        {t(($) => $.noData, { ns: 'common' })}
+                      </td>
+                    </tr>
+                  ) : (
+                    <>
+                      {joinedAccounts.map((account) => (
+                        <MemberRow
+                          key={account.id}
+                          ref={
+                            invitedEmails.has(account.email.toLowerCase()) ? revealRow : undefined
+                          }
+                          member={account}
+                          onRemove={(row) => {
+                            if (isSwitchingMemberList) return
+                            const adjacentFocusTargets = getAdjacentFocusTargets(row, (sibling) =>
+                              sibling.querySelector<HTMLButtonElement>(
+                                'button[aria-haspopup="dialog"]',
+                              ),
+                            )
+                            removeDialog.openWithPayload({
+                              member: account,
+                              adjacentFocusTargets,
+                              fallbackFocus: { current: null },
+                            })
+                          }}
+                          isCurrentUser={userProfileEmail === account.email}
+                          canManage={canManageMembers}
+                          canTransferOwnership={
+                            isCurrentWorkspaceOwner && features.is_allow_transfer_workspace
+                          }
+                          allowMultipleRoles={systemFeatures.rbac_enabled}
+                        />
+                      ))}
+                      {invitees.map((invitee) => (
+                        <InvitedRow
+                          key={invitee.email}
+                          ref={
+                            invitedEmails.has(invitee.email.toLowerCase()) ? revealRow : undefined
+                          }
+                          invitee={invitee}
+                          canManage={canManageMembers}
+                          onRevoke={() => {
+                            if (isSwitchingMemberList) return
+                            revocation.reset()
+                            revokeDialog.openWithPayload(invitee)
+                          }}
+                        />
+                      ))}
+                    </>
+                  )}
                 </tbody>
               </table>
             </div>
+            {totalPages > 1 && (
+              <Pagination
+                page={page}
+                totalPages={totalPages}
+                onPageChange={setPage}
+                className="px-0 pt-3 pb-0"
+                labels={{
+                  previous: t(($) => $['pagination.previous'], { ns: 'common' }),
+                  next: t(($) => $['pagination.next'], { ns: 'common' }),
+                  editPageNumber: (currentPage, pageCount) =>
+                    t(($) => $['pagination.editPageNumber'], {
+                      ns: 'common',
+                      page: currentPage,
+                      totalPages: pageCount,
+                    }),
+                  pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
+                }}
+              />
+            )}
           </div>
           <AlertDialog
             handle={revokeDialog}

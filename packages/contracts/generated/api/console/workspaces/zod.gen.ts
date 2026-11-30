@@ -3050,6 +3050,19 @@ export const zAccountWithRoleListResponse = z.object({
 })
 
 /**
+ * AccountWithRolePaginatedResponse
+ */
+export const zAccountWithRolePaginatedResponse = z.object({
+  data: z.array(zAccountWithRoleResponse),
+  has_more: z.boolean(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
+  workspace_pending: z.int(),
+  workspace_total: z.int(),
+})
+
+/**
  * EmailProviderType
  *
  * Email provider supported by organization-level Human Input delivery.
@@ -6320,6 +6333,19 @@ export const zAccountWithRoleListResponseWritable = z.object({
 })
 
 /**
+ * AccountWithRolePaginatedResponse
+ */
+export const zAccountWithRolePaginatedResponseWritable = z.object({
+  data: z.array(zAccountWithRoleResponseWritable),
+  has_more: z.boolean(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
+  workspace_pending: z.int(),
+  workspace_total: z.int(),
+})
+
+/**
  * ResendCredentials
  */
 export const zResendCredentialsWritable = z.object({
@@ -7190,6 +7216,19 @@ export const zPostWorkspacesCurrentMembersOwnerTransferCheckBody = zOwnerTransfe
  * Success
  */
 export const zPostWorkspacesCurrentMembersOwnerTransferCheckResponse = zVerificationTokenResponse
+
+export const zGetWorkspacesCurrentMembersPaginatedQuery = z.object({
+  include_roles: z.boolean().optional().default(true),
+  keyword: z.string().optional(),
+  language: z.enum(['en', 'ja', 'zh']).optional(),
+  limit: z.int().gt(0).lte(100).optional().default(20),
+  page: z.int().gt(0).optional().default(1),
+})
+
+/**
+ * Success
+ */
+export const zGetWorkspacesCurrentMembersPaginatedResponse = zAccountWithRolePaginatedResponse
 
 export const zPostWorkspacesCurrentMembersSendOwnerTransferConfirmEmailBody =
   zOwnerTransferEmailPayload

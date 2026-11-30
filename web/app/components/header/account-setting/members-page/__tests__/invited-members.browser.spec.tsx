@@ -19,6 +19,7 @@ const setup = (
   inviteResults: MemberInviteResponse['invitation_results'],
   acceptedMeanwhile?: string,
   isEmailSetup = true,
+  joinedCount = 0,
 ) => {
   let invitations: PendingWorkspaceInvitationResponse[] = []
   const { queryClient } = createConsoleQueryWrapper({
@@ -32,20 +33,28 @@ const setup = (
     },
     workspacePermissionKeys: ['workspace.member.manage'],
   })
+  const pending = {
+    id: 'new-member',
+    name: 'New Member',
+    email: 'new@example.com',
+    created_at: 1770000000,
+    last_login_at: null,
+    last_active_at: null,
+    avatar: null,
+    avatar_url: null,
+    status: 'pending',
+    role: 'editor',
+    roles: [{ id: 'editor', name: 'editor' }],
+  }
   let accounts = [
-    {
-      id: 'new-member',
-      name: 'New Member',
-      email: 'new@example.com',
-      created_at: 1770000000,
-      last_login_at: null,
-      last_active_at: null,
-      avatar: null,
-      avatar_url: null,
-      status: 'pending',
-      role: 'editor',
-      roles: [{ id: 'editor', name: 'editor' }],
-    },
+    ...Array.from({ length: joinedCount }, (_, index) => ({
+      ...pending,
+      id: `joined-${index}`,
+      name: `Joined Member ${index + 1}`,
+      email: `joined${index + 1}@example.com`,
+      status: 'active',
+    })),
+    pending,
   ]
 
   const features = queryClient.getQueryData(consoleQuery.features.get.queryKey())!
@@ -56,7 +65,24 @@ const setup = (
       workspaces: {
         current: {
           members: {
-            get: () => ({ accounts }),
+            paginated: {
+              get: (input) => {
+                const { page = 1, limit = 20, keyword } = input?.query ?? {}
+                const matches = keyword
+                  ? accounts.filter((account) => account.email.includes(keyword))
+                  : accounts
+                return {
+                  data: matches.slice((page - 1) * limit, page * limit),
+                  total: matches.length,
+                  workspace_total: accounts.length,
+                  workspace_pending: accounts.filter((account) => account.status === 'pending')
+                    .length,
+                  page,
+                  limit,
+                  has_more: page * limit < matches.length,
+                }
+              },
+            },
             inviteEmail: {
               post: () => {
                 invitations = inviteResults
@@ -136,6 +162,34 @@ const sendInvite = async (screen: Awaited<ReturnType<typeof render>>, emails: st
   await screen.getByRole('option', { name: /Editor/ }).click()
   await screen.getByRole('button', { name: /members\.sendInvite/ }).click()
 }
+
+it('counts pending accounts on later pages even when search excludes them', async () => {
+  const queryClient = setup([], undefined, true, 20)
+  const screen = await render(
+    <QueryClientTestProvider queryClient={queryClient}>
+      <MembersPage />
+    </QueryClientTestProvider>,
+  )
+  const pendingRow = screen.getByRole('row', { name: /new@example\.com/ })
+  const expectCounts = async () => {
+    await expect.element(screen.getByText('20', { exact: true })).toBeVisible()
+    await expect.element(screen.getByText(/members\.invitedCount/)).toBeVisible()
+  }
+  await expect.element(screen.getByRole('row', { name: /joined20@example\.com/ })).toBeVisible()
+  await expect.element(pendingRow).not.toBeInTheDocument()
+  await expectCounts()
+
+  await screen.getByRole('button', { name: 'common.pagination.next' }).click()
+  await expect.element(pendingRow.getByText(/members\.invited$/)).toBeVisible()
+  await expectCounts()
+
+  await screen.getByRole('searchbox').fill('joined20@example.com')
+  await expect.element(screen.getByRole('row', { name: /joined20@example\.com/ })).toBeVisible()
+  await expect
+    .element(screen.getByRole('button', { name: 'common.pagination.next' }))
+    .not.toBeInTheDocument()
+  await expectCounts()
+})
 
 it('lists everyone who has not joined yet as invited in the members table', async () => {
   const email = 'invited@example.com'

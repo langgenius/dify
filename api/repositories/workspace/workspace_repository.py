@@ -2,14 +2,16 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from datetime import datetime
 from typing import override
 
-from sqlalchemy import func, select, update
+from sqlalchemy import Row, Select, and_, case, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.human_input_v2.shared import AccountId
 from libs.datetime_utils import naive_utc_now
-from libs.pagination import paginate_query
+from libs.helper import escape_like_pattern
+from libs.pagination import clamp_pagination, paginate_query
 from models.account import (
     Account,
     AccountStatus,
@@ -44,6 +46,7 @@ from services.workspace.contracts import (
     WorkspaceActivation,
     WorkspaceCreation,
     WorkspaceCustomConfig,
+    WorkspaceMemberPage,
     WorkspaceMemberRecord,
     WorkspaceMemberRemoval,
     WorkspaceMemberWrite,
@@ -431,12 +434,35 @@ class WorkspaceRepository(
         role = self.member_role(workspace_id, account_id)
         return role.value if role is not None else None
 
-    @override
-    def list_for_workspace(
-        self, workspace_id: str, *, role: TenantAccountRole | None = None, account_ids: Sequence[str] | None = None
-    ) -> tuple[WorkspaceMemberRecord, ...]:
-        """Read membership snapshots without retaining a Session during role resolution."""
-        stmt = (
+    @staticmethod
+    def _member_record_stmt(
+        workspace_id: str,
+    ) -> Select[
+        tuple[
+            str,
+            str,
+            str,
+            str | None,
+            datetime | None,
+            datetime,
+            datetime,
+            AccountStatus,
+            TenantAccountRole,
+        ]
+    ]:
+        """Build the base 9-column membership projection query for a workspace.
+
+        Preconditions:
+            ``workspace_id`` identifies the target tenant.
+
+        Postconditions:
+            Returns an unexecuted SQLAlchemy ``Select`` joining ``Account`` and
+            ``TenantAccountJoin`` filtered to ``workspace_id``.
+
+        Invariants:
+            Column order matches ``_to_member_records`` unpacking order.
+        """
+        return (
             select(
                 Account.id,
                 Account.name,
@@ -452,37 +478,160 @@ class WorkspaceRepository(
             .join(TenantAccountJoin, TenantAccountJoin.account_id == Account.id)
             .where(TenantAccountJoin.tenant_id == workspace_id)
         )
+
+    @staticmethod
+    def _to_member_records(
+        rows: Sequence[
+            Row[
+                tuple[
+                    str,
+                    str,
+                    str,
+                    str | None,
+                    datetime | None,
+                    datetime,
+                    datetime,
+                    AccountStatus,
+                    TenantAccountRole,
+                ]
+            ]
+        ],
+    ) -> tuple[WorkspaceMemberRecord, ...]:
+        """Convert projected SQLAlchemy membership rows into immutable ``WorkspaceMemberRecord`` tuples.
+
+        Preconditions:
+            ``rows`` were produced by executing a query built from ``_member_record_stmt``.
+
+        Postconditions:
+            Returns a tuple of ``WorkspaceMemberRecord`` in the same order as ``rows`` with
+            enum values converted to their string representations.
+
+        Invariants:
+            Returned records hold plain values only and retain no ORM session references.
+        """
+        return tuple(
+            WorkspaceMemberRecord(
+                id=account_id,
+                name=name,
+                email=email,
+                avatar=avatar,
+                last_login_at=last_login_at,
+                last_active_at=last_active_at,
+                created_at=created_at,
+                status=status.value,
+                legacy_role=member_role.value,
+            )
+            for (
+                account_id,
+                name,
+                email,
+                avatar,
+                last_login_at,
+                last_active_at,
+                created_at,
+                status,
+                member_role,
+            ) in rows
+        )
+
+    @override
+    def list_for_workspace(
+        self, workspace_id: str, *, role: TenantAccountRole | None = None, account_ids: Sequence[str] | None = None
+    ) -> tuple[WorkspaceMemberRecord, ...]:
+        """Read membership snapshots without retaining a Session during role resolution.
+
+        Preconditions:
+            ``workspace_id`` identifies the target tenant; optional ``role`` and
+            ``account_ids`` restrict matching memberships.
+
+        Postconditions:
+            Returns all matching ``WorkspaceMemberRecord`` snapshots; returns an empty
+            tuple immediately when ``account_ids`` is an empty sequence.
+
+        Invariants:
+            The SQLAlchemy session is closed before returning.
+        """
+        if account_ids is not None and not account_ids:
+            return ()
+
+        stmt = self._member_record_stmt(workspace_id)
         if role is not None:
             stmt = stmt.where(TenantAccountJoin.role == role)
         if account_ids is not None:
-            if not account_ids:
-                return ()
             stmt = stmt.where(Account.id.in_(account_ids))
 
         with self._session_factory() as session:
-            return tuple(
-                WorkspaceMemberRecord(
-                    id=account_id,
-                    name=name,
-                    email=email,
-                    avatar=avatar,
-                    last_login_at=last_login_at,
-                    last_active_at=last_active_at,
-                    created_at=created_at,
-                    status=status.value,
-                    legacy_role=member_role.value,
+            return self._to_member_records(session.execute(stmt).all())
+
+    @override
+    def list_page_for_workspace(
+        self,
+        workspace_id: str,
+        *,
+        page: int,
+        limit: int,
+        keyword: str | None = None,
+        role: TenantAccountRole | None = None,
+    ) -> WorkspaceMemberPage:
+        """Read one deterministic page of workspace members using SQL pagination.
+
+        Preconditions:
+            ``workspace_id`` identifies the target tenant; ``page`` and ``limit`` are
+            clamped via ``clamp_pagination``; optional ``keyword`` and ``role`` filter
+            the result set.
+
+        Postconditions:
+            Returns a ``WorkspaceMemberPage`` with up to ``limit`` members ordered by
+            ``(TenantAccountJoin.created_at ASC, Account.id ASC)``, filtered ``total``,
+            and unfiltered ``workspace_total`` / ``workspace_pending`` counts. Skips the
+            page query when ``(page - 1) * limit >= total``.
+
+        Invariants:
+            The SQLAlchemy session is closed before returning; LIKE metacharacters in
+            ``keyword`` are escaped before querying.
+        """
+        page, limit = clamp_pagination(page, limit)
+        workspace_filter = TenantAccountJoin.tenant_id == workspace_id
+        filters = []
+        if role is not None:
+            filters.append(TenantAccountJoin.role == role)
+        normalized_keyword = keyword.strip() if keyword else ""
+        if normalized_keyword:
+            pattern = f"%{escape_like_pattern(normalized_keyword)}%"
+            filters.append(
+                or_(
+                    Account.name.ilike(pattern, escape="\\"),
+                    Account.email.ilike(pattern, escape="\\"),
                 )
-                for (
-                    account_id,
-                    name,
-                    email,
-                    avatar,
-                    last_login_at,
-                    last_active_at,
-                    created_at,
-                    status,
-                    member_role,
-                ) in session.execute(stmt).all()
+            )
+
+        matching_count = func.count(case((and_(*filters), 1))) if filters else func.count()
+        count_stmt = (
+            select(
+                matching_count,
+                func.count(),
+                func.count(case((Account.status == AccountStatus.PENDING, 1))),
+            )
+            .select_from(Account)
+            .join(TenantAccountJoin, TenantAccountJoin.account_id == Account.id)
+            .where(workspace_filter)
+        )
+        page_stmt = (
+            self._member_record_stmt(workspace_id)
+            .where(*filters)
+            .order_by(TenantAccountJoin.created_at.asc(), Account.id.asc())
+            .limit(limit)
+            .offset((page - 1) * limit)
+        )
+
+        with self._session_factory() as session:
+            total, workspace_total, workspace_pending = session.execute(count_stmt).one()
+            rows = session.execute(page_stmt).all() if (page - 1) * limit < total else []
+            return WorkspaceMemberPage(
+                members=self._to_member_records(rows),
+                total=total,
+                workspace_total=workspace_total,
+                workspace_pending=workspace_pending,
             )
 
     def nonmember_emails(self, workspace_id: str, account_ids: Sequence[str]) -> dict[str, str]:

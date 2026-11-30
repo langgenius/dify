@@ -5,6 +5,7 @@ from datetime import datetime
 from pydantic import Field, computed_field, field_validator
 
 from fields.base import ResponseModel
+from fields.pagination import PaginationResultMixin
 from libs.helper import to_timestamp
 from services.account.avatar_url import build_account_avatar_url
 
@@ -82,6 +83,13 @@ class AccountWithRoleResponse(_AccountAvatarResponseMixin):
 
 class AccountWithRoleListResponse(ResponseModel):
     accounts: list[AccountWithRoleResponse]
+
+
+class AccountWithRolePaginatedResponse(PaginationResultMixin, ResponseModel):
+    data: list[AccountWithRoleResponse]
+    has_more: bool
+    workspace_total: int = Field(description="Workspace member count before search, including pending accounts.")
+    workspace_pending: int = Field(description="Workspace-wide count of pending member accounts.")
 
 
 SimpleAccount = SimpleAccountResponse

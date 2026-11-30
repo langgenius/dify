@@ -1,11 +1,12 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { vi } from 'vite-plus/test'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import { MemberSelector } from '../member-selector'
 
-const { mockMembersHook } = vi.hoisted(() => ({
-  mockMembersHook: vi.fn(),
+const { mockPaginatedMembers } = vi.hoisted(() => ({
+  mockPaginatedMembers: vi.fn(),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -14,16 +15,50 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.members.get': () => mockMembersHook(),
+      'workspaces.current.members.paginated.get': (input: unknown) => mockPaginatedMembers(input),
     }),
   }
 })
 
-const mockAccounts = [
-  { id: '1', name: 'John Doe', email: 'john@example.com', avatar_url: '' },
-  { id: '2', name: 'Jane Smith', email: 'jane@example.com', avatar_url: '' },
-  { id: '3', name: 'Bob Wilson', email: 'bob@example.com', avatar_url: '' },
+type MockMember = {
+  id: string
+  name: string
+  email: string
+  avatar: string
+  avatar_url: string
+}
+
+const mockAccounts: MockMember[] = [
+  { id: '1', name: 'John Doe', email: 'john@example.com', avatar: '', avatar_url: '' },
+  { id: '2', name: 'Jane Smith', email: 'jane@example.com', avatar: '', avatar_url: '' },
+  { id: '3', name: 'Bob Wilson', email: 'bob@example.com', avatar: '', avatar_url: '' },
 ]
+
+const createPaginatedHandler =
+  (source: MockMember[]) =>
+  async (input?: { query?: { page?: number; limit?: number; keyword?: string } }) => {
+    const page = input?.query?.page ?? 1
+    const limit = input?.query?.limit ?? 20
+    const keyword = input?.query?.keyword?.trim().toLowerCase()
+    const filtered = keyword
+      ? source.filter(
+          (account) =>
+            account.name.toLowerCase().includes(keyword) ||
+            account.email.toLowerCase().includes(keyword),
+        )
+      : source
+    const start = (page - 1) * limit
+    const data = filtered.slice(start, start + limit)
+    return {
+      data,
+      total: filtered.length,
+      workspace_total: source.length,
+      workspace_pending: 0,
+      page,
+      limit,
+      has_more: start + data.length < filtered.length,
+    }
+  }
 
 const getTrigger = () =>
   screen.getByRole('button', {
@@ -40,7 +75,7 @@ describe('MemberSelector', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    mockMembersHook.mockResolvedValue({ accounts: mockAccounts })
+    mockPaginatedMembers.mockImplementation(createPaginatedHandler(mockAccounts))
   })
 
   it('should render selected member info', async () => {
@@ -50,6 +85,11 @@ describe('MemberSelector', () => {
         name: /John Doe.*john@example\.com/,
       }),
     ).toBeInTheDocument()
+    expect(mockPaginatedMembers).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: expect.objectContaining({ page: 1, limit: 20, include_roles: false }),
+      }),
+    )
   })
 
   it('should open dropdown and show filtered list on click', async () => {
@@ -65,7 +105,7 @@ describe('MemberSelector', () => {
     expect(screen.getByText('Jane Smith')).toBeInTheDocument()
   })
 
-  it('should filter list by search value', async () => {
+  it('should filter list by server search value', async () => {
     const user = userEvent.setup()
     render(<MemberSelector onSelect={mockOnSelect} />)
 
@@ -73,8 +113,19 @@ describe('MemberSelector', () => {
     await screen.findByRole('button', { name: /Jane Smith.*jane@example\.com/ })
     await user.type(screen.getByRole('searchbox', { name: 'common.operation.search' }), 'Jane')
 
-    const items = getMemberButtons()
-    expect(items).toHaveLength(1)
+    await waitFor(() => {
+      expect(mockPaginatedMembers).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: expect.objectContaining({
+            page: 1,
+            limit: 20,
+            include_roles: false,
+            keyword: 'Jane',
+          }),
+        }),
+      )
+      expect(getMemberButtons()).toHaveLength(1)
+    })
     expect(screen.getByText('Jane Smith')).toBeInTheDocument()
     expect(screen.queryByText('Bob Wilson')).not.toBeInTheDocument()
   })
@@ -95,6 +146,58 @@ describe('MemberSelector', () => {
     })
   })
 
+  it('should keep displaying a member selected from search results after closing', async () => {
+    const user = userEvent.setup()
+    const extraMember: MockMember = {
+      id: '25',
+      name: 'Zoe Page',
+      email: 'zoe@example.com',
+      avatar: '',
+      avatar_url: '',
+    }
+    const largeRoster: MockMember[] = [
+      ...Array.from({ length: 24 }, (_, index) => ({
+        id: String(index + 1),
+        name: `Member ${index + 1}`,
+        email: `member${index + 1}@example.com`,
+        avatar: '',
+        avatar_url: '',
+      })),
+      extraMember,
+    ]
+    mockPaginatedMembers.mockImplementation(createPaginatedHandler(largeRoster))
+
+    function ControlledSelector() {
+      const [value, setValue] = useState('')
+      return (
+        <MemberSelector
+          value={value}
+          onSelect={(nextValue) => {
+            mockOnSelect(nextValue)
+            setValue(nextValue)
+          }}
+        />
+      )
+    }
+
+    render(<ControlledSelector />)
+
+    await user.click(getTrigger())
+    await screen.findByRole('button', { name: /Member 1.*member1@example\.com/ })
+    await user.type(screen.getByRole('searchbox', { name: 'common.operation.search' }), 'Zoe')
+
+    const zoeOption = await screen.findByRole('button', { name: /Zoe Page.*zoe@example\.com/ })
+    await user.click(zoeOption)
+
+    expect(mockOnSelect).toHaveBeenCalledWith('25')
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('searchbox', { name: 'common.operation.search' }),
+      ).not.toBeInTheDocument()
+    })
+    expect(screen.getByRole('button', { name: /Zoe Page.*zoe@example\.com/ })).toBeInTheDocument()
+  })
+
   it('should filter list by email when name does not match', async () => {
     const user = userEvent.setup()
     render(<MemberSelector onSelect={mockOnSelect} />)
@@ -103,37 +206,43 @@ describe('MemberSelector', () => {
     await screen.findByRole('button', { name: /Jane Smith.*jane@example\.com/ })
     await user.type(screen.getByRole('searchbox', { name: 'common.operation.search' }), 'john@')
 
-    const items = getMemberButtons()
-    expect(items).toHaveLength(1)
+    await waitFor(() => {
+      expect(getMemberButtons()).toHaveLength(1)
+    })
     expect(screen.getByText('John Doe')).toBeInTheDocument()
     expect(screen.queryByText('Jane Smith')).not.toBeInTheDocument()
   })
 
-  it('should show placeholder when value does not match any account', () => {
+  it('should show placeholder when value does not match any account', async () => {
     render(<MemberSelector value="nonexistent-id" onSelect={mockOnSelect} />)
 
+    await waitFor(() => {
+      expect(mockPaginatedMembers).toHaveBeenCalled()
+    })
     expect(getTrigger()).toBeInTheDocument()
   })
 
   it('should filter by email when account name is empty', async () => {
     const user = userEvent.setup()
-    mockMembersHook.mockResolvedValue({
-      accounts: [
+    mockPaginatedMembers.mockImplementation(
+      createPaginatedHandler([
         ...mockAccounts,
-        { id: '4', name: '', email: 'noname@example.com', avatar_url: '' },
-      ],
-    })
+        { id: '4', name: '', email: 'noname@example.com', avatar: '', avatar_url: '' },
+      ]),
+    )
     render(<MemberSelector onSelect={mockOnSelect} />)
 
     await user.click(getTrigger())
     await screen.findByRole('button', { name: /Jane Smith.*jane@example\.com/ })
     await user.type(screen.getByRole('searchbox', { name: 'common.operation.search' }), 'noname@')
 
-    const items = getMemberButtons()
-    expect(items).toHaveLength(1)
+    await waitFor(() => {
+      expect(getMemberButtons()).toHaveLength(1)
+    })
+    expect(screen.getByText('noname@example.com')).toBeInTheDocument()
   })
 
-  it('should not match account when neither name nor email contains search value', async () => {
+  it('should show empty state when neither name nor email contains search value', async () => {
     const user = userEvent.setup()
     render(<MemberSelector onSelect={mockOnSelect} />)
 
@@ -144,7 +253,18 @@ describe('MemberSelector', () => {
       'xyz-no-match-xyz',
     )
 
+    expect(await screen.findByRole('status')).toHaveTextContent('common.dynamicSelect.noData')
     expect(screen.queryAllByRole('button', { name: /@example\.com/ })).toHaveLength(0)
+  })
+
+  it('should show an error alert when the initial member page fails to load', async () => {
+    const user = userEvent.setup()
+    mockPaginatedMembers.mockRejectedValueOnce(new Error('network error'))
+    render(<MemberSelector onSelect={mockOnSelect} />)
+
+    await user.click(getTrigger())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.dynamicSelect.error')
   })
 
   it.each([

@@ -58,6 +58,7 @@ from services.rbac.contracts import MemberRolesResponse, Paginated, RBACRole
 from services.system_feature_service import SystemFeatureService
 from services.workspace.contracts import (
     OwnerTransferToken,
+    WorkspaceMemberPage,
     WorkspaceMemberRecord,
     WorkspaceMemberRole,
     WorkspaceMemberRoleSubject,
@@ -1395,6 +1396,9 @@ class RecordingMemberQuery:
         self.records = tuple(records)
         self.workspace_ids: list[str] = []
         self.requested_roles: list[_workspace_member_query_service_TenantAccountRole | None] = []
+        self.page_calls: list[
+            tuple[str, int, int, str | None, _workspace_member_query_service_TenantAccountRole | None]
+        ] = []
 
     def list_for_workspace(
         self, workspace_id: str, *, role: _workspace_member_query_service_TenantAccountRole | None = None
@@ -1402,6 +1406,32 @@ class RecordingMemberQuery:
         self.workspace_ids.append(workspace_id)
         self.requested_roles.append(role)
         return self.records
+
+    def list_page_for_workspace(
+        self,
+        workspace_id: str,
+        *,
+        page: int,
+        limit: int,
+        keyword: str | None = None,
+        role: _workspace_member_query_service_TenantAccountRole | None = None,
+    ) -> WorkspaceMemberPage:
+        self.workspace_ids.append(workspace_id)
+        self.requested_roles.append(role)
+        self.page_calls.append((workspace_id, page, limit, keyword, role))
+        filtered = self.records
+        if keyword and keyword.strip():
+            needle = keyword.strip().lower()
+            filtered = tuple(
+                record for record in filtered if needle in record.name.lower() or needle in record.email.lower()
+            )
+        start = (page - 1) * limit
+        return WorkspaceMemberPage(
+            members=filtered[start : start + limit],
+            total=len(filtered),
+            workspace_total=len(self.records),
+            workspace_pending=sum(record.status == "pending" for record in self.records),
+        )
 
 
 class RecordingRoleResolver:
@@ -1529,6 +1559,70 @@ class TestWorkspaceMemberQueryServiceCases:
         assert result.total == count
         assert [member.id for member in result.members] == expected_ids
         assert members.workspace_ids == ["workspace-1"]
+        assert members.page_calls == [("workspace-1", page, limit, None, None)]
+        assert roles.calls == []
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("count", "page", "limit", "expected_ids", "expected_has_more"),
+        [
+            (5, 1, 2, ["0", "1"], True),
+            (5, 2, 2, ["2", "3"], True),
+            (5, 3, 2, ["4"], False),
+            (5, 4, 2, [], False),
+            (0, 1, 20, [], False),
+        ],
+    )
+    def test_list_current_page_resolves_roles_only_for_returned_page(
+        count: int,
+        page: int,
+        limit: int,
+        expected_ids: list[str],
+        expected_has_more: bool,
+    ) -> None:
+        records = [make_member(str(index)) for index in range(count)]
+        members = RecordingMemberQuery(records)
+        roles = RecordingRoleResolver({"1": [WorkspaceMemberRole(id="role-1", name="Admin")]})
+        service = WorkspaceMemberQueryService(members=members, roles=roles)
+
+        result = service.list_current_page(make_context(), page=page, limit=limit, language="ja")
+
+        assert result.total == count
+        assert result.page == page
+        assert result.limit == limit
+        assert result.has_more is expected_has_more
+        assert [member.id for member in result.members] == expected_ids
+        assert members.page_calls == [("workspace-1", page, limit, None, None)]
+        if expected_ids:
+            assert roles.languages == ["ja"]
+            assert roles.calls == [
+                (
+                    "workspace-1",
+                    "actor-1",
+                    tuple(
+                        WorkspaceMemberRoleSubject(account_id=member_id, legacy_role="normal")
+                        for member_id in expected_ids
+                    ),
+                )
+            ]
+        else:
+            assert roles.calls == []
+
+    @staticmethod
+    def test_list_current_page_skips_role_resolution_when_include_roles_false() -> None:
+        members = RecordingMemberQuery([make_member("alice"), make_member("bob")])
+        roles = RecordingRoleResolver({"alice": [WorkspaceMemberRole(id="role-1", name="Admin")]})
+        service = WorkspaceMemberQueryService(members=members, roles=roles)
+
+        result = service.list_current_page(
+            make_context(), page=1, limit=20, keyword="alice", include_roles=False, language="en"
+        )
+
+        assert result.total == 1
+        assert result.has_more is False
+        assert [member.id for member in result.members] == ["alice"]
+        assert result.members[0].roles == ()
+        assert members.page_calls == [("workspace-1", 1, 20, "alice", None)]
         assert roles.calls == []
 
 

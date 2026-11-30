@@ -16643,6 +16643,38 @@ performs no writes or provider I/O. Storage failures propagate normally.
 | 429 | Too Many Requests | **application/json**: [OwnerTransferLimitError](#ownertransferlimiterror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /workspaces/current/members/paginated
+**Return one paginated page of workspace members serialized as ``AccountWithRolePaginatedResponse``**
+
+Preconditions:
+    ``request_context`` is admitted for the active workspace and query parameters
+    validate against ``WorkspaceMemberPageQuery``.
+
+Postconditions:
+    Returns ``(payload, HTTPStatus.OK)`` with serialized members, filtered ``total``,
+    unfiltered ``workspace_total`` / ``workspace_pending``, and ``has_more``.
+
+Invariants:
+    Language normalization follows ``normalize_rbac_language``; role resolution is
+    bounded to the returned page and skipped when ``include_roles`` is ``False``.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| include_roles | query | Whether to resolve RBAC role summaries for returned members. | No | boolean, <br>**Default:** true |
+| keyword | query | Optional case-insensitive filter matching member name or email. | No | string |
+| language | query | Localized policy label language | No | string, <br>**Available values:** "en", "ja", "zh" |
+| limit | query | Maximum number of records returned per page. | No | integer, <br>**Default:** 20 |
+| page | query | 1-based page number. | No | integer, <br>**Default:** 1 |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Success | **application/json**: [AccountWithRolePaginatedResponse](#accountwithrolepaginatedresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /workspaces/current/members/send-owner-transfer-confirm-email
 #### Request Body
 
@@ -20734,6 +20766,18 @@ Account not link tenant.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | accounts | [ [AccountWithRoleResponse](#accountwithroleresponse) ] |  | Yes |
+
+#### AccountWithRolePaginatedResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [AccountWithRoleResponse](#accountwithroleresponse) ] |  | Yes |
+| has_more | boolean |  | Yes |
+| limit | integer | Page size used for the current query. | Yes |
+| page | integer | Current 1-based page number. | Yes |
+| total | integer | Total number of candidates matching the current query. | Yes |
+| workspace_pending | integer | Workspace-wide count of pending member accounts. | Yes |
+| workspace_total | integer | Workspace member count before search, including pending accounts. | Yes |
 
 #### AccountWithRoleResponse
 

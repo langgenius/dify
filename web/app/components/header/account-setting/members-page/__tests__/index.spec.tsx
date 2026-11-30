@@ -8,6 +8,7 @@ import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { MembersPage } from '../index'
 
 const {
@@ -41,7 +42,7 @@ vi.mock('@/service/console', async (importOriginal) => {
           is_allow_transfer_workspace: true,
         }),
       'workspaces.byWorkspaceId.members.pendingInvitations.get': async () => ({ invitations: [] }),
-      'workspaces.current.members.get': membersRequest,
+      'workspaces.current.members.paginated.get': membersRequest,
       'workspaces.current.rbac.roles.get': rolesRequest,
       'workspaces.current.rbac.members.byMemberId.rbacRoles.get': memberRolesRequest,
       'workspaces.current.rbac.members.byMemberId.rbacRoles.put': updateRoles,
@@ -138,7 +139,31 @@ beforeEach(() => {
   vi.clearAllMocks()
   contactsEnabled.mockReturnValue(false)
   accounts = structuredClone(defaultAccounts)
-  membersRequest.mockImplementation(async () => ({ accounts }))
+  membersRequest.mockImplementation(
+    async (input?: { query?: { page?: number; limit?: number; keyword?: string } }) => {
+      const page = input?.query?.page ?? 1
+      const limit = input?.query?.limit ?? 20
+      const keyword = input?.query?.keyword?.trim().toLowerCase()
+      const filtered = keyword
+        ? accounts.filter(
+            (account) =>
+              account.name.toLowerCase().includes(keyword) ||
+              account.email.toLowerCase().includes(keyword),
+          )
+        : accounts
+      const start = (page - 1) * limit
+      const data = filtered.slice(start, start + limit)
+      return {
+        data,
+        total: filtered.length,
+        workspace_total: accounts.length,
+        workspace_pending: accounts.filter((account) => account.status === 'pending').length,
+        page,
+        limit,
+        has_more: start + data.length < filtered.length,
+      }
+    },
+  )
   removeMember.mockImplementation(async ({ params }: { params: { member_id: string } }) => {
     accounts = accounts.filter((account) => account.id !== params.member_id)
     return { result: 'success', tenant_id: 'tenant-1' }
@@ -490,5 +515,178 @@ describe('MembersPage', () => {
     })
     await user.click(screen.getByRole('button', { name: /members\.invite$/ }))
     expect(screen.getByRole('dialog', { name: /members\.inviteTeamMember$/ })).toBeInTheDocument()
+  })
+
+  it('searches members on the server and shows empty state without losing header counts', async () => {
+    const user = userEvent.setup()
+    await renderMembersPage()
+
+    const search = screen.getByPlaceholderText('common.placeholder.search')
+    await user.type(search, 'admin@')
+
+    await waitFor(() =>
+      expect(membersRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: expect.objectContaining({
+            page: 1,
+            limit: 20,
+            include_roles: true,
+            keyword: 'admin@',
+          }),
+        }),
+      ),
+    )
+    expect(screen.getByRole('row', { name: /admin@example\.com/ })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole('row', { name: /owner@example\.com/ })).not.toBeInTheDocument(),
+    )
+    // Header count still reflects total unfiltered workspace members (2).
+    expect(screen.getByText('2')).toBeInTheDocument()
+
+    await user.clear(search)
+    await user.type(search, 'nobody@example.com')
+    expect(await screen.findByText('common.noData')).toBeInTheDocument()
+  })
+
+  it('paginates workspace members and resets to page 1 when searching', async () => {
+    const user = userEvent.setup()
+    accounts = [
+      ...structuredClone(defaultAccounts),
+      ...Array.from({ length: 19 }, (_, index) => ({
+        id: String(index + 3),
+        name: `Member ${index + 3}`,
+        email: `member${index + 3}@example.com`,
+        avatar: '',
+        avatar_url: '',
+        role: 'normal',
+        last_active_at: 1731000000,
+        last_login_at: 1731000000,
+        created_at: 1731000000,
+        status: 'active',
+        roles: [],
+      })),
+    ]
+
+    await renderMembersPage()
+
+    expect(screen.getByRole('button', { name: 'Member 20' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Member 21' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+    expect(await screen.findByRole('button', { name: 'Member 21' })).toBeInTheDocument()
+    expect(membersRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: expect.objectContaining({
+          page: 2,
+          limit: 20,
+          include_roles: true,
+        }),
+      }),
+    )
+
+    const search = screen.getByPlaceholderText('common.placeholder.search')
+    await user.type(search, 'Member 21')
+    await waitFor(() =>
+      expect(membersRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: expect.objectContaining({
+            page: 1,
+            limit: 20,
+            include_roles: true,
+            keyword: 'Member 21',
+          }),
+        }),
+      ),
+    )
+    expect(screen.getByRole('button', { name: 'Member 21' })).toBeInTheDocument()
+  })
+
+  it('shows an error alert and recovers on retry when loading another page fails', async () => {
+    const user = userEvent.setup()
+    accounts = [
+      ...structuredClone(defaultAccounts),
+      ...Array.from({ length: 19 }, (_, index) => ({
+        id: String(index + 3),
+        name: `Member ${index + 3}`,
+        email: `member${index + 3}@example.com`,
+        avatar: '',
+        avatar_url: '',
+        role: 'normal',
+        last_active_at: 1731000000,
+        last_login_at: 1731000000,
+        created_at: 1731000000,
+        status: 'active',
+        roles: [],
+      })),
+    ]
+
+    await renderMembersPage()
+    expect(screen.getByRole('button', { name: 'Member 20' })).toBeInTheDocument()
+
+    membersRequest.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 500 }), {
+        code: 'internal_server_error',
+        message: 'Page load failed',
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.api.actionFailed')
+
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+    expect(await screen.findByRole('button', { name: 'Member 21' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('marks the member list busy while switching pages and clears it once loaded', async () => {
+    const user = userEvent.setup()
+    accounts = [
+      ...structuredClone(defaultAccounts),
+      ...Array.from({ length: 19 }, (_, index) => ({
+        id: String(index + 3),
+        name: `Member ${index + 3}`,
+        email: `member${index + 3}@example.com`,
+        avatar: '',
+        avatar_url: '',
+        role: 'normal',
+        last_active_at: 1731000000,
+        last_login_at: 1731000000,
+        created_at: 1731000000,
+        status: 'active',
+        roles: [],
+      })),
+    ]
+
+    await renderMembersPage()
+    const deferredPage = createDeferred<{
+      data: AccountWithRoleResponse[]
+      total: number
+      workspace_total: number
+      workspace_pending: number
+      page: number
+      limit: number
+      has_more: boolean
+    }>()
+    membersRequest.mockImplementationOnce(() => deferredPage.promise)
+
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+
+    const tbody = screen.getAllByRole('rowgroup')[1]
+    await waitFor(() => {
+      expect(tbody).toHaveAttribute('aria-busy', 'true')
+    })
+
+    deferredPage.resolve({
+      data: accounts.slice(20),
+      total: accounts.length,
+      workspace_total: accounts.length,
+      workspace_pending: 0,
+      page: 2,
+      limit: 20,
+      has_more: false,
+    })
+
+    expect(await screen.findByRole('button', { name: 'Member 21' })).toBeInTheDocument()
+    expect(tbody).not.toHaveAttribute('aria-busy')
   })
 })

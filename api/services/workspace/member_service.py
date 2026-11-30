@@ -38,6 +38,7 @@ from services.workspace.contracts import (
     WorkspaceMemberRoleSubject,
     WorkspaceMembership,
     WorkspaceMemberSummary,
+    WorkspaceMemberSummaryPage,
     WorkspaceMemberWrite,
     WorkspaceSnapshot,
 )
@@ -47,6 +48,16 @@ class WorkspaceMemberQuery(Protocol):
     def list_for_workspace(
         self, workspace_id: str, *, role: TenantAccountRole | None = None
     ) -> Sequence[WorkspaceMemberRecord]: ...
+
+    def list_page_for_workspace(
+        self,
+        workspace_id: str,
+        *,
+        page: int,
+        limit: int,
+        keyword: str | None = None,
+        role: TenantAccountRole | None = None,
+    ) -> WorkspaceMemberPage: ...
 
 
 class WorkspaceMemberRoleResolver(Protocol):
@@ -77,23 +88,44 @@ class WorkspaceMemberQueryService:
         return tuple(self._members.list_for_workspace(workspace_id, role=role))
 
     def list_page(self, context: RequestContext, *, page: int, limit: int) -> WorkspaceMemberPage:
-        records = self.list_members(context.active_workspace_id)
-        start = (page - 1) * limit
-        return WorkspaceMemberPage(members=records[start : start + limit], total=len(records))
+        page, limit = max(1, page), max(1, limit)
+        return self._members.list_page_for_workspace(context.active_workspace_id, page=page, limit=limit)
 
-    def list_current(
-        self, context: RequestContext, *, language: str | None = None
+    def _resolve_summaries(
+        self,
+        context: RequestContext,
+        records: Sequence[WorkspaceMemberRecord],
+        *,
+        include_roles: bool,
+        language: str | None,
     ) -> tuple[WorkspaceMemberSummary, ...]:
-        workspace_id = context.active_workspace_id
+        """Project member snapshots into response summaries, optionally resolving RBAC roles.
 
-        records = tuple(self._members.list_for_workspace(workspace_id))
-        role_subjects = tuple(
-            WorkspaceMemberRoleSubject(account_id=record.id, legacy_role=record.legacy_role) for record in records
-        )
+        Preconditions:
+            ``records`` are materialized after the repository closed its read DB session;
+            ``context.active_workspace_id`` and ``context.account_id`` identify the
+            active workspace and requesting actor.
 
-        # The repository closes its read Session before role resolution
-        # performs enterprise I/O.
-        roles_by_member = self._roles.resolve_many(workspace_id, context.account_id, role_subjects, language=language)
+        Postconditions:
+            Returns an immutable tuple preserving the order of ``records``. When
+            ``include_roles`` is ``True`` and ``records`` is non-empty, resolves RBAC
+            roles in a single batch for ``records`` only; otherwise skips RBAC I/O and
+            populates ``roles=()`` for every member.
+
+        Invariants:
+            No database session is held during ``self._roles.resolve_many``; empty
+            ``records`` never triggers RBAC I/O.
+        """
+        roles_by_member: Mapping[str, Sequence[WorkspaceMemberRole]] = {}
+        if include_roles and records:
+            role_subjects = tuple(
+                WorkspaceMemberRoleSubject(account_id=record.id, legacy_role=record.legacy_role) for record in records
+            )
+            # The repository closes its read Session before role resolution
+            # performs enterprise I/O.
+            roles_by_member = self._roles.resolve_many(
+                context.active_workspace_id, context.account_id, role_subjects, language=language
+            )
 
         return tuple(
             WorkspaceMemberSummary(
@@ -110,6 +142,70 @@ class WorkspaceMemberQueryService:
             )
             for record in records
         )
+
+    def list_current_page(
+        self,
+        context: RequestContext,
+        *,
+        page: int = 1,
+        limit: int = 20,
+        keyword: str | None = None,
+        include_roles: bool = True,
+        language: str | None = None,
+    ) -> WorkspaceMemberSummaryPage:
+        """Return one paginated slice of current workspace members with optional RBAC roles.
+
+        Preconditions:
+            ``context.active_workspace_id`` identifies the active workspace; ``page``
+            and ``limit`` are positive integers clamped to repository bounds; ``keyword``
+            is optional search text; ``language`` is an optional normalized RBAC locale.
+
+        Postconditions:
+            Returns a ``WorkspaceMemberSummaryPage`` whose ``members`` contain at most
+            ``limit`` entries in deterministic order, ``total`` matches the filtered
+            count, ``workspace_total``/``workspace_pending`` reflect unfiltered workspace
+            counts, and ``has_more`` is ``page * limit < total``.
+
+        Invariants:
+            RBAC role resolution runs only after the DB session closes and only for the
+            returned page (at most ``limit`` subjects), preventing oversized batch queries.
+        """
+        page, limit = max(1, page), max(1, limit)
+        result = self._members.list_page_for_workspace(
+            context.active_workspace_id,
+            page=page,
+            limit=limit,
+            keyword=keyword,
+        )
+        members = self._resolve_summaries(context, result.members, include_roles=include_roles, language=language)
+        return WorkspaceMemberSummaryPage(
+            members=members,
+            total=result.total,
+            workspace_total=result.workspace_total,
+            workspace_pending=result.workspace_pending,
+            page=page,
+            limit=limit,
+            has_more=page * limit < result.total,
+        )
+
+    def list_current(
+        self, context: RequestContext, *, language: str | None = None
+    ) -> tuple[WorkspaceMemberSummary, ...]:
+        """Return all members of the current workspace with resolved RBAC roles.
+
+        Preconditions:
+            ``context.active_workspace_id`` identifies the active workspace and
+            ``language`` is an optional normalized RBAC locale.
+
+        Postconditions:
+            Returns all workspace members projected as ``WorkspaceMemberSummary`` with
+            resolved RBAC roles.
+
+        Invariants:
+            No database session is held while resolving RBAC roles.
+        """
+        records = tuple(self._members.list_for_workspace(context.active_workspace_id))
+        return self._resolve_summaries(context, records, include_roles=True, language=language)
 
 
 class WorkspaceMemberStore(Protocol):

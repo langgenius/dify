@@ -33,6 +33,7 @@ from controllers.console.workspace.members import (
     MemberCancelInviteApi,
     MemberInviteEmailApi,
     MemberListApi,
+    MemberPaginatedListApi,
     MemberUpdateRoleApi,
     OwnerTransfer,
     OwnerTransferCheckApi,
@@ -61,7 +62,12 @@ from services.errors.workspace import (
     WorkspaceNotFoundError,
     WorkspaceNotLinkedError,
 )
-from services.workspace.contracts import WorkspaceMemberRecord, WorkspaceMemberRole, WorkspaceMemberSummary
+from services.workspace.contracts import (
+    WorkspaceMemberRecord,
+    WorkspaceMemberRole,
+    WorkspaceMemberSummary,
+    WorkspaceMemberSummaryPage,
+)
 from services.workspace.member_service import WorkspaceMemberQueryService, WorkspaceMemberService
 from tests.helpers.unit.controllers.error_body import raised_error
 
@@ -155,6 +161,125 @@ class TestMemberListApi:
         }
         assert workspace_member_queries.contexts == [request_context]
         assert workspace_member_queries.languages == [expected]
+
+
+class TestMemberPaginatedListApi:
+    @pytest.mark.parametrize(
+        ("query_string", "expected_call"),
+        [
+            (
+                {},
+                {"page": 1, "limit": 20, "keyword": None, "include_roles": True, "language": None},
+            ),
+            (
+                {"page": "2", "limit": "50", "keyword": "alice", "include_roles": "false", "language": " JA "},
+                {"page": 2, "limit": 50, "keyword": "alice", "include_roles": False, "language": "ja"},
+            ),
+            (
+                {"language": "unknown"},
+                {"page": 1, "limit": 20, "keyword": None, "include_roles": True, "language": None},
+            ),
+            (
+                {"language": "   "},
+                {"page": 1, "limit": 20, "keyword": None, "include_roles": True, "language": None},
+            ),
+        ],
+    )
+    def test_get_parses_query_and_serializes_paginated_result(
+        self,
+        app: Flask,
+        services: Mock,
+        query_string: dict[str, str],
+        expected_call: dict[str, object],
+    ) -> None:
+        api = MemberPaginatedListApi()
+        method = unwrap(api.get)
+        request_context = RequestContext(
+            request_id="request-1",
+            trace_id="trace-1",
+            account_id="actor-1",
+            active_workspace_id="workspace-1",
+        )
+        timestamp = datetime(2026, 1, 1)
+        services.workspaces.member_queries.list_current_page.return_value = WorkspaceMemberSummaryPage(
+            members=(
+                WorkspaceMemberSummary(
+                    id="member-1",
+                    name="Alice",
+                    email="alice@example.com",
+                    avatar=None,
+                    last_login_at=None,
+                    last_active_at=timestamp,
+                    created_at=timestamp,
+                    role="owner",
+                    roles=(WorkspaceMemberRole(id="workspace.owner", name="Owner"),),
+                    status="active",
+                ),
+            ),
+            total=42,
+            workspace_total=100,
+            workspace_pending=9,
+            page=int(expected_call["page"]),  # type: ignore[arg-type]
+            limit=int(expected_call["limit"]),  # type: ignore[arg-type]
+            has_more=True,
+        )
+
+        with app.test_request_context("/workspaces/current/members/paginated", query_string=query_string):
+            result, status = method(api, request_context=request_context)
+
+        assert status == HTTPStatus.OK
+        assert result == {
+            "data": [
+                {
+                    "id": "member-1",
+                    "name": "Alice",
+                    "email": "alice@example.com",
+                    "avatar": None,
+                    "avatar_url": None,
+                    "last_login_at": None,
+                    "last_active_at": int(timestamp.timestamp()),
+                    "created_at": int(timestamp.timestamp()),
+                    "role": "owner",
+                    "roles": [{"id": "workspace.owner", "name": "Owner"}],
+                    "status": "active",
+                }
+            ],
+            "page": expected_call["page"],
+            "limit": expected_call["limit"],
+            "total": 42,
+            "workspace_total": 100,
+            "workspace_pending": 9,
+            "has_more": True,
+        }
+        services.workspaces.member_queries.list_current_page.assert_called_once_with(
+            request_context,
+            page=expected_call["page"],
+            limit=expected_call["limit"],
+            keyword=expected_call["keyword"],
+            include_roles=expected_call["include_roles"],
+            language=expected_call["language"],
+        )
+
+    @pytest.mark.parametrize("query_string", [{"page": "0"}, {"limit": "101"}, {"limit": "0"}])
+    def test_get_rejects_invalid_pagination_bounds(
+        self,
+        app: Flask,
+        services: Mock,
+        query_string: dict[str, str],
+    ) -> None:
+        api = MemberPaginatedListApi()
+        method = unwrap(api.get)
+        request_context = RequestContext(
+            request_id="request-1",
+            trace_id="trace-1",
+            account_id="actor-1",
+            active_workspace_id="workspace-1",
+        )
+
+        with app.test_request_context("/workspaces/current/members/paginated", query_string=query_string):
+            with pytest.raises(ValidationError):
+                method(api, request_context=request_context)
+        services.workspaces.member_queries.list_current_page.assert_not_called()
 
 
 @pytest.fixture
