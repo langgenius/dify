@@ -1,4 +1,3 @@
-import contextlib
 import json
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -8,6 +7,7 @@ import httpx
 import pytest
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import TraceCorrelation, TraceEvent
+from flask import Flask
 from pydantic import ValidationError
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session
@@ -75,8 +75,7 @@ def generator(mocker: MockerFixture) -> CompletionAppGenerator:
 
     mocker.patch.object(module, "copy_current_request_context", side_effect=lambda fn: fn)
 
-    flask_app = MagicMock()
-    flask_app.app_context.return_value = contextlib.nullcontext()
+    flask_app = Flask(__name__)
     mocker.patch.object(module, "current_app", MagicMock(_get_current_object=MagicMock(return_value=flask_app)))
 
     thread = MagicMock()
@@ -603,8 +602,7 @@ class TestCompletionAppGenerator:
         error: Exception,
         should_publish: bool,
     ) -> None:
-        flask_app = MagicMock()
-        flask_app.app_context.return_value = contextlib.nullcontext()
+        flask_app = Flask(__name__)
 
         message = _persist_message(sqlite_session)
         mocker.patch.object(generator, "_get_message", return_value=message)
@@ -613,10 +611,21 @@ class TestCompletionAppGenerator:
         runner_instance.run.side_effect = error
         mocker.patch.object(module, "CompletionAppRunner", return_value=runner_instance)
 
+        application_generate_entity = CompletionAppGenerateEntity(
+            task_id="task-1",
+            app_config=_build_app_config(),
+            model_conf=make_model_config(provider="openai", model="model", mode="completion"),
+            inputs={},
+            query="q",
+            files=[],
+            user_id="user",
+            stream=False,
+            invoke_from=InvokeFrom.WEB_APP,
+        )
         queue_manager = MagicMock()
         generator._generate_worker(
             flask_app=flask_app,
-            application_generate_entity=MagicMock(),
+            application_generate_entity=application_generate_entity,
             queue_manager=queue_manager,
             message_id="msg",
         )
