@@ -13,7 +13,6 @@ import math
 import socket
 import ssl
 import threading
-import time
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, asynccontextmanager, contextmanager, nullcontext
 from contextvars import ContextVar
@@ -55,15 +54,14 @@ def _normalize_phase_timeout(timeout: float | None, error_type: type[Exception])
 
 
 def _limit(timeout: float | None, error_type: type[Exception]) -> float | None:
+    """Cap the phase timeout by an active request's finite positive budget."""
     timeout = _normalize_phase_timeout(timeout, error_type)
     budget = _remaining_time.get()
     if budget is None:
         return timeout
     remaining = budget()
-    if math.isnan(remaining) or remaining <= 0:
+    if not math.isfinite(remaining) or remaining <= 0:
         raise error_type(_EXPIRED)
-    if math.isinf(remaining):
-        return timeout
     return remaining if timeout is None else min(timeout, remaining)
 
 
@@ -181,8 +179,14 @@ class _SyncBackend(httpcore.NetworkBackend):
         self._backend.sleep(_limit(seconds, httpcore.ConnectTimeout) or 0.0)
 
 
-def _resolve_tcp_addresses(host: str, port: int, timeout: float | None) -> list[_AddressInfo]:
-    """Build numeric addresses directly or share one connect budget across slot wait and DNS."""
+def _resolve_tcp_addresses(
+    host: str, port: int, resolve_timeout: float, *, initial_budget: float
+) -> list[_AddressInfo]:
+    """Build numeric addresses directly or share a connect cap across slot wait and DNS.
+
+    The request budget is active. The resolve timeout is capped at the initial
+    budget sampled for this connect. DNS raises ConnectTimeout when that cap is spent.
+    """
     raw_ip, separator, scope = host.partition("%")
     try:
         address = ip_address(raw_ip if ":" in host else host)
@@ -194,23 +198,13 @@ def _resolve_tcp_addresses(host: str, port: int, timeout: float | None) -> list[
         scope_id = int(scope) if separator else 0
         return [(socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (str(address), port, 0, scope_id))]
 
-    timeout = _normalize_phase_timeout(timeout, httpcore.ConnectTimeout)
-    initial_budget = _limit(None, httpcore.ConnectTimeout)
-    started_at = time.monotonic()
-
-    def remaining_resolve_timeout() -> float | None:
+    def remaining_resolve_timeout() -> float:
         current_budget = _limit(None, httpcore.ConnectTimeout)
-        if timeout is None:
-            return current_budget
-        elapsed = (
-            initial_budget - current_budget
-            if initial_budget is not None and current_budget is not None
-            else time.monotonic() - started_at
-        )
-        remaining = timeout - elapsed
+        assert current_budget is not None
+        remaining = resolve_timeout - (initial_budget - current_budget)
         if remaining <= 0:
             raise httpcore.ConnectTimeout(_EXPIRED)
-        return remaining if current_budget is None else min(remaining, current_budget)
+        return min(remaining, current_budget)
 
     getaddrinfo = socket.getaddrinfo
     semaphore = _dns_resolution_semaphore
@@ -254,16 +248,17 @@ def _connect_tcp_with_deadline(
     local_address: str | None,
     socket_options: Iterable[SocketOption] | None,
 ) -> httpcore.NetworkStream:
-    """Use the request deadline and connect to socket addresses without resolving them again."""
-    resolve_timeout = _limit(timeout, httpcore.ConnectTimeout)
+    """Connect through resolved addresses while the active request deadline allows it."""
+    timeout = _normalize_phase_timeout(timeout, httpcore.ConnectTimeout)
+    initial_budget = _limit(None, httpcore.ConnectTimeout)
+    assert initial_budget is not None
+    resolve_timeout = initial_budget if timeout is None else min(timeout, initial_budget)
     try:
-        addresses = _resolve_tcp_addresses(host, port, resolve_timeout)
+        addresses = _resolve_tcp_addresses(host, port, resolve_timeout, initial_budget=initial_budget)
     except TimeoutError as exc:
         raise httpcore.ConnectTimeout(str(exc)) from exc
     except OSError as exc:
-        _limit(None, httpcore.ConnectTimeout)
         raise httpcore.ConnectError(str(exc)) from exc
-    _limit(None, httpcore.ConnectTimeout)
 
     options = tuple(socket_options) if socket_options is not None else ()
     last_error: httpcore.ConnectError | httpcore.ConnectTimeout | None = None
@@ -301,7 +296,6 @@ def _connect_tcp_with_deadline(
             return stream
     if last_error is not None:
         raise last_error
-    _limit(None, httpcore.ConnectTimeout)
     raise httpcore.ConnectError("getaddrinfo returned no TCP addresses")
 
 

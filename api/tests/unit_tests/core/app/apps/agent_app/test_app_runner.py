@@ -2288,20 +2288,25 @@ def test_finalization_skips_event_stream_after_run_creation_exhausts_budget(
 
 
 @pytest.mark.parametrize(
-    ("error_type", "finished_at"),
-    [(AgentBackendTimeoutError, 100.5), (AgentBackendTransportError, 101.0)],
+    ("error_type", "finished_at", "maps_to_timeout"),
+    [
+        pytest.param(AgentBackendTimeoutError, 100.5, True, id="backend-timeout"),
+        pytest.param(AgentBackendTransportError, 101.0, True, id="deadline-reached"),
+        pytest.param(AgentBackendTransportError, 100.5, False, id="transport-error-before-deadline"),
+    ],
 )
-def test_finalization_maps_create_run_timeout_without_streaming_or_cancelling(
+def test_finalization_reports_create_run_failure_without_streaming_or_cancelling(
     error_type: type[AgentBackendError],
     finished_at: float,
+    maps_to_timeout: bool,
     config_overrides: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Creation failure before a run ID is known returns the public timeout error."""
+    """With no run ID, map timeout failures and preserve other errors raised before the deadline."""
     config_overrides(APP_MAX_EXECUTION_TIME=1)
     client = _RecordingFakeAgentBackendRunClient()
     now = 100.0
-    error = error_type("create_run_sync timed out")
+    error = error_type("create run request failed")
 
     def create_run(_request: CreateRunRequest, *, timeout_seconds: float | None = None) -> CreateRunResponse:
         nonlocal now
@@ -2316,10 +2321,14 @@ def test_finalization_maps_create_run_timeout_without_streaming_or_cancelling(
     monkeypatch.setattr(client, "create_run", create_run)
     monkeypatch.setattr(client, "stream_events", unexpected_stream)
 
-    with pytest.raises(AgentBackendError, match=r"^Build chat finalization timed out\.$") as caught:
+    with pytest.raises(AgentBackendError) as caught:
         _run_finalization(_runner(client, _FakeSessionStore()))
 
-    assert caught.value.__cause__ is error
+    if maps_to_timeout:
+        assert str(caught.value) == "Build chat finalization timed out."
+        assert caught.value.__cause__ is error
+    else:
+        assert caught.value is error
     assert client.cancelled_run_ids == []
     assert client.cancel_timeouts == []
 

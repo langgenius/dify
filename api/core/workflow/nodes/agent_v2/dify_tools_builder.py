@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Final, Literal, Protocol
 
 from dify_agent.layers.dify_core_tools import DifyCoreToolConfig, DifyCoreToolProviderType, DifyCoreToolsLayerConfig
@@ -15,6 +16,7 @@ from dify_agent.layers.dify_plugin import (
     DifyPluginToolsLayerConfig,
 )
 from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.entities import AgentToolEntity
 from core.app.entities.app_invoke_entities import InvokeFrom
@@ -113,14 +115,20 @@ class WorkflowAgentDifyToolLayersBuilder(Protocol):
 
 def _list_provider_tool_names(
     *,
+    session_maker: sessionmaker[Session],
     tenant_id: str,
     provider_type: ToolProviderType,
     provider_id: str,
 ) -> list[str]:
-    """List names for a tenant's provider-level Agent tool entry.
+    """Tool names a provider currently declares for provider-level Agent entries.
 
-    Workflow lookup releases its session before the controller loads the pinned
-    workflow. A missing workflow provider raises ToolProviderNotFoundError.
+    Preconditions: ``session_maker`` is bound to the application database. Only the
+    workflow branch uses it, to read the ``WorkflowToolProvider`` row in a short-lived
+    read-only session that is closed before the provider controller is built.
+
+    Postconditions: returns the declared tool names and writes nothing. Raises
+    ``ToolProviderNotFoundError`` when the provider type is unsupported or the
+    workflow provider row does not exist for ``tenant_id``.
     """
     match provider_type:
         case ToolProviderType.PLUGIN:
@@ -133,7 +141,7 @@ def _list_provider_tool_names(
             api_provider, _ = ToolManager.get_api_provider_controller(tenant_id, provider_id)
             return [tool.entity.identity.name for tool in api_provider.get_tools(tenant_id) or []]
         case ToolProviderType.WORKFLOW:
-            with session_factory.create_session() as session:
+            with session_maker() as session:
                 db_provider = session.scalar(
                     select(WorkflowToolProvider)
                     .where(
@@ -142,6 +150,8 @@ def _list_provider_tool_names(
                     )
                     .limit(1)
                 )
+            # The controller reads only loaded column attributes and opens its own
+            # sessions, so the detached row is safe to hand over.
             if db_provider is None:
                 raise ToolProviderNotFoundError(f"workflow provider {provider_id} not found")
             workflow_provider = WorkflowToolProviderController.from_db(db_provider)
@@ -153,19 +163,24 @@ def _list_provider_tool_names(
             raise ToolProviderNotFoundError(f"provider type {provider_type.value} not found")
 
 
-def _resolve_mcp_provider_id(*, tenant_id: str, provider_id: str) -> str:
-    """Resolve a tenant's persisted MCP reference in a short-lived read session.
+def _resolve_mcp_provider_id(*, session_maker: sessionmaker[Session], tenant_id: str, provider_id: str) -> str:
+    """Normalize a persisted MCP provider reference to the runtime-facing server identifier.
 
-    Return the server identifier or raise ToolProviderNotFoundError when missing.
+    Preconditions: ``session_maker`` is bound to the application database;
+    ``provider_id`` is either the provider row id or its server identifier.
+
+    Postconditions: returns the server identifier of the tenant's matching provider.
+    The lookup runs in a short-lived read-only session that is closed on return, and
+    nothing is written. Raises ``ToolProviderNotFoundError`` when no provider matches.
     """
-    try:
-        with session_factory.create_session() as session:
-            service = MCPToolManageService(session=session)
+    with session_maker() as session:
+        service = MCPToolManageService(session=session)
+        try:
             return service.get_provider_entity_by_persisted_reference(
                 id_or_server_identifier=provider_id, tenant_id=tenant_id
             ).server_identifier
-    except ValueError as exc:
-        raise ToolProviderNotFoundError(f"mcp provider {provider_id} not found") from exc
+        except ValueError as exc:
+            raise ToolProviderNotFoundError(f"mcp provider {provider_id} not found") from exc
 
 
 class WorkflowAgentDifyToolsBuilder:
@@ -181,10 +196,22 @@ class WorkflowAgentDifyToolsBuilder:
         tool_runtime_provider: AgentToolRuntimeProvider | None = None,
         provider_tools_lister: ProviderToolsLister | None = None,
         mcp_provider_id_resolver: MCPProviderIDResolver | None = None,
+        session_maker: sessionmaker[Session] | None = None,
     ) -> None:
+        """Wire the tool runtime and the provider lookups.
+
+        ``session_maker`` opens the read-only sessions of the default provider-tools
+        lister and MCP provider-id resolver. ``None`` means the process-wide session
+        factory, which must already be configured; the builder is only constructed
+        while serving a request. Custom ``provider_tools_lister`` and
+        ``mcp_provider_id_resolver`` callables are used as given.
+        """
+        maker = session_maker or session_factory.get_session_maker()
         self._tool_runtime_provider = tool_runtime_provider or ToolManager
-        self._provider_tools_lister = provider_tools_lister or _list_provider_tool_names
-        self._mcp_provider_id_resolver = mcp_provider_id_resolver or _resolve_mcp_provider_id
+        self._provider_tools_lister = provider_tools_lister or partial(_list_provider_tool_names, session_maker=maker)
+        self._mcp_provider_id_resolver = mcp_provider_id_resolver or partial(
+            _resolve_mcp_provider_id, session_maker=maker
+        )
 
     def build_layers(
         self,

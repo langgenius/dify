@@ -31,10 +31,10 @@ from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, Invoke
 from libs.external_api import ExternalApi
 from machinery.context import RequestContext
 from models.model import AppMode, AppModelConfig
+from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.agent.console_runtime import AgentConsoleConversationMissingError, AgentConsolePreviewDisabledError
 from services.agent.errors import AgentNotFoundError
 from services.agent.workspace_service import AgentWorkspaceError
-from services.app.agent_app_contracts import AgentAppNotFoundError
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationCompletedError, ConversationNotExistsError
 from services.errors.llm import InvokeRateLimitError

@@ -5,12 +5,12 @@ import inspect
 import json
 import math
 import socket
+import ssl
 from collections import deque
 from collections.abc import AsyncIterator, Buffer, Callable, Iterable, Iterator
-from contextlib import aclosing, closing
+from contextlib import aclosing, closing, nullcontext
 from datetime import UTC, datetime
 from threading import BoundedSemaphore, Event, Thread
-from time import monotonic, sleep
 from typing import cast, override
 
 import httpcore
@@ -290,14 +290,17 @@ class ScriptedNetwork:
         reads: list[tuple[float | None, bytes]],
         *,
         connect_seconds: float = 0.0,
+        tls_seconds: float = 0.0,
         write_seconds: float = 0.0,
     ) -> None:
         self.clock = clock
         self.reads = deque(reads)
         self.connect_seconds = connect_seconds
+        self.tls_seconds = tls_seconds
         self.write_seconds = write_seconds
         self.calls: list[tuple[str, float | None]] = []
         self.requests: list[bytes] = []
+        self.tls_hosts: list[str | None] = []
 
     def _spend(self, phase: str, elapsed: float | None, timeout: float | None, timeout_error: type[Exception]) -> None:
         self.calls.append((phase, timeout))
@@ -311,8 +314,12 @@ class ScriptedNetwork:
     def connect(self, timeout: float | None) -> None:
         self._spend("connect", self.connect_seconds, timeout, httpcore.ConnectTimeout)
 
+    def start_tls(self, server_hostname: str | None, timeout: float | None) -> None:
+        self.tls_hosts.append(server_hostname)
+        self._spend("tls", self.tls_seconds, timeout, httpcore.ConnectTimeout)
+
     def write(self, buffer: bytes, timeout: float | None) -> None:
-        if buffer.startswith((b"GET ", b"POST ")):
+        if buffer.startswith((b"GET ", b"POST ", b"CONNECT ")):
             self.requests.append(buffer.split(b"\r\n", 1)[0])
             self._spend("request headers", self.write_seconds, timeout, httpcore.WriteTimeout)
 
@@ -323,9 +330,20 @@ class ScriptedNetwork:
         return data
 
 
+class _OuterProxySocket(socket.socket):
+    """Detect writes that bypass the inner TLS stream."""
+
+    @override
+    def send(self, data: Buffer, flags: int = 0, /) -> int:
+        pytest.fail("Writing to the exposed proxy socket bypasses the inner TLS stream")
+
+
 class ScriptedSyncSocket(httpcore.NetworkStream):
-    def __init__(self, script: ScriptedNetwork) -> None:
+    def __init__(self, script: ScriptedNetwork, *, tls: bool = False, ssl_object: ssl.SSLObject | None = None) -> None:
         self.script = script
+        self._tls = tls
+        self._ssl_object = ssl_object
+        self._socket = _OuterProxySocket() if ssl_object is not None else None
 
     @override
     def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
@@ -336,13 +354,35 @@ class ScriptedSyncSocket(httpcore.NetworkStream):
         self.script.write(buffer, timeout)
 
     @override
+    def start_tls(
+        self, ssl_context: ssl.SSLContext, server_hostname: str | None = None, timeout: float | None = None
+    ) -> httpcore.NetworkStream:
+        self.script.start_tls(server_hostname, timeout)
+        ssl_object = (
+            ssl_context.wrap_bio(ssl.MemoryBIO(), ssl.MemoryBIO(), server_hostname=server_hostname)
+            if self._tls
+            else None
+        )
+        return ScriptedSyncSocket(self.script, tls=True, ssl_object=ssl_object)
+
+    @override
+    def get_extra_info(self, info: str) -> socket.socket | ssl.SSLObject | None:
+        if info == "socket":
+            return self._socket
+        if info == "ssl_object":
+            return self._ssl_object
+        return None
+
+    @override
     def close(self) -> None:
-        pass
+        if self._socket is not None:
+            self._socket.close()
 
 
 class ScriptedAsyncSocket(httpcore.AsyncNetworkStream):
-    def __init__(self, script: ScriptedNetwork) -> None:
+    def __init__(self, script: ScriptedNetwork, *, ssl_object: ssl.SSLObject | None = None) -> None:
         self.script = script
+        self._ssl_object = ssl_object
 
     @override
     async def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
@@ -351,6 +391,18 @@ class ScriptedAsyncSocket(httpcore.AsyncNetworkStream):
     @override
     async def write(self, buffer: bytes, timeout: float | None = None) -> None:
         self.script.write(buffer, timeout)
+
+    @override
+    async def start_tls(
+        self, ssl_context: ssl.SSLContext, server_hostname: str | None = None, timeout: float | None = None
+    ) -> httpcore.AsyncNetworkStream:
+        self.script.start_tls(server_hostname, timeout)
+        ssl_object = ssl_context.wrap_bio(ssl.MemoryBIO(), ssl.MemoryBIO(), server_hostname=server_hostname)
+        return ScriptedAsyncSocket(self.script, ssl_object=ssl_object)
+
+    @override
+    def get_extra_info(self, info: str) -> ssl.SSLObject | None:
+        return self._ssl_object if info == "ssl_object" else None
 
     @override
     async def aclose(self) -> None:
@@ -391,15 +443,25 @@ class ScriptedAsyncBackend(httpcore.AsyncNetworkBackend):
         return ScriptedAsyncSocket(self.script)
 
 
-def _core_sync_transport(script: ScriptedNetwork) -> httpx.HTTPTransport:
+def _core_sync_transport(script: ScriptedNetwork, *, proxy: str | None = None) -> httpx.HTTPTransport:
     transport = httpx.HTTPTransport()
-    transport._pool = httpcore.ConnectionPool(network_backend=ScriptedSyncBackend(script))
+    backend = ScriptedSyncBackend(script)
+    transport._pool = (
+        httpcore.ConnectionPool(network_backend=backend)
+        if proxy is None
+        else httpcore.HTTPProxy(proxy, network_backend=backend)
+    )
     return transport
 
 
-def _core_async_transport(script: ScriptedNetwork) -> httpx.AsyncHTTPTransport:
+def _core_async_transport(script: ScriptedNetwork, *, proxy: str | None = None) -> httpx.AsyncHTTPTransport:
     transport = httpx.AsyncHTTPTransport()
-    transport._pool = httpcore.AsyncConnectionPool(network_backend=ScriptedAsyncBackend(script))
+    backend = ScriptedAsyncBackend(script)
+    transport._pool = (
+        httpcore.AsyncConnectionPool(network_backend=backend)
+        if proxy is None
+        else httpcore.AsyncHTTPProxy(proxy, network_backend=backend)
+    )
     return transport
 
 
@@ -1625,6 +1687,97 @@ def test_httpcore_stream_socket_reads_share_the_deadline(
 
 
 @pytest.mark.parametrize("sync", [False, True], ids=["async", "sync"])
+@pytest.mark.parametrize(
+    ("route", "timeout", "setup_calls"),
+    [
+        ("direct", 8.0, [("connect", 8.0), ("tls", 7.0)]),
+        (
+            "proxy",
+            11.0,
+            [("connect", 11.0), ("tls", 10.0), ("request headers", 9.0), ("read", 8.0), ("tls", 7.0)],
+        ),
+        (
+            "preopened-proxy",
+            6.0,
+            [
+                ("connect", 5.0),
+                ("tls", 5.0),
+                ("request headers", 5.0),
+                ("read", 5.0),
+                ("tls", 5.0),
+                ("request headers", 5.0),
+                ("read", 5.0),
+            ],
+        ),
+    ],
+    ids=["direct", "mounted-proxy", "preopened-proxy"],
+)
+def test_https_stream_uses_remaining_budget_on_tls_and_http_io(
+    deadline_clock: DeadlineClock, sync: bool, route: str, timeout: float, setup_calls: list[tuple[str, float]]
+) -> None:
+    """Read multiple frames before timeout on direct HTTPS or a mounted HTTPS proxy tunnel."""
+    base_url = "https://testserver"
+    proxy = "https://proxy.test:8443" if route != "direct" else None
+    preopened = route == "preopened-proxy"
+    received: list[RunEvent] = []
+    frames = [_event_frame(RunStartedEvent(id=event_id, run_id="run-1")).encode() for event_id in ("1-0", "2-0")]
+    reads: list[tuple[float | None, bytes]] = []
+    expected_requests: list[bytes] = []
+    if proxy is not None:
+        reads.append((1.0, b"HTTP/1.1 200 Connection Established\r\n\r\n"))
+        expected_requests.append(b"CONNECT testserver:443 HTTP/1.1")
+    if preopened:
+        reads.append((1.0, _response_headers(0)))
+        expected_requests.append(b"GET /runs/run-1 HTTP/1.1")
+    reads.extend(
+        [(1.0, _response_headers(sum(map(len, frames)) + 1)), *((1.0, frame) for frame in frames), (None, b"")]
+    )
+    expected_requests.append(b"GET /runs/run-1/events/sse?after=0-0 HTTP/1.1")
+    script = ScriptedNetwork(deadline_clock, reads, connect_seconds=1.0, tls_seconds=1.0, write_seconds=1.0)
+
+    async def scenario() -> None:
+        transport = _core_async_transport(script, proxy=proxy)
+        async with httpx.AsyncClient(
+            transport=transport if proxy is None else None,
+            mounts={"https://": transport} if proxy is not None else None,
+            trust_env=False,
+        ) as http_client:
+            if preopened:
+                assert (await http_client.get(f"{base_url}/runs/run-1")).status_code == 200
+            client = Client(base_url=base_url, async_http_client=http_client)
+            async for event in client.stream_events("run-1", timeout_seconds=timeout, max_reconnects=0):
+                received.append(event)
+
+    with pytest.raises(DifyAgentTimeoutError, match="exceeded its timeout"):
+        if sync:
+            transport = _core_sync_transport(script, proxy=proxy)
+            with httpx.Client(
+                transport=transport if proxy is None else None,
+                mounts={"https://": transport} if proxy is not None else None,
+                trust_env=False,
+            ) as http_client:
+                if preopened:
+                    assert http_client.get(f"{base_url}/runs/run-1").status_code == 200
+                client = Client(base_url=base_url, sync_http_client=http_client)
+                received.extend(client.stream_events_sync("run-1", timeout_seconds=timeout, max_reconnects=0))
+        else:
+            asyncio.run(scenario())
+
+    assert [event.id for event in received] == ["1-0", "2-0"]
+    assert script.tls_hosts == (["testserver"] if proxy is None else ["proxy.test", "testserver"])
+    assert script.requests == expected_requests
+    assert script.calls == [
+        *setup_calls,
+        ("request headers", 6.0),
+        ("read", 5.0),
+        ("read", 4.0),
+        ("read", 3.0),
+        ("read", 2.0),
+    ]
+    assert deadline_clock.now == timeout + (7.0 if preopened else 0.0)
+
+
+@pytest.mark.parametrize("sync", [False, True], ids=["async", "sync"])
 def test_httpcore_stream_keeps_preopened_connection_for_multiple_frames(
     deadline_clock: DeadlineClock, sync: bool
 ) -> None:
@@ -1670,6 +1823,49 @@ def test_httpcore_stream_keeps_preopened_connection_for_multiple_frames(
     assert deadline_clock.now == pytest.approx(0.36)
 
 
+@pytest.mark.parametrize("sync", [False, True], ids=["async", "sync"])
+@pytest.mark.parametrize("times_out", [False, True], ids=["bounded-success", "bounded-timeout"])
+def test_external_httpx_client_recovers_its_phase_timeouts_after_a_bounded_request(
+    deadline_clock: DeadlineClock, sync: bool, times_out: bool
+) -> None:
+    """An injected client uses its own phase timeouts after a bounded success or failure."""
+    base_url = "http://testserver"
+    body = json.dumps(_run_status_json("succeeded")).encode()
+    response_bytes = _response_headers(len(body)) + body
+    script = ScriptedNetwork(deadline_clock, [(None if times_out else 1.0, response_bytes), (4.0, response_bytes)])
+    http_timeout = httpx.Timeout(7.0, connect=5.0, write=6.0)
+    outcome = pytest.raises(DifyAgentTimeoutError, match="timed out") if times_out else nullcontext()
+
+    async def scenario() -> httpx.Response:
+        async with httpx.AsyncClient(transport=_core_async_transport(script), timeout=http_timeout) as http_client:
+            client = Client(base_url=base_url, async_http_client=http_client)
+            with outcome:
+                assert (await client.get_run("run-1", timeout_seconds=2.0)).status == "succeeded"
+            return await http_client.get(f"{base_url}/runs/run-1")
+
+    if sync:
+        with httpx.Client(transport=_core_sync_transport(script), timeout=http_timeout) as http_client:
+            client = Client(base_url=base_url, sync_http_client=http_client)
+            with outcome:
+                assert client.get_run_sync("run-1", timeout_seconds=2.0).status == "succeeded"
+            response = http_client.get(f"{base_url}/runs/run-1")
+    else:
+        response = asyncio.run(scenario())
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "succeeded"
+    assert script.requests == [b"GET /runs/run-1 HTTP/1.1"] * 2
+    assert script.calls == [
+        ("connect", 2.0),
+        ("request headers", 2.0),
+        ("read", 2.0),
+        *([("connect", 5.0)] if times_out else []),
+        ("request headers", 6.0),
+        ("read", 7.0),
+    ]
+    assert deadline_clock.now == (6.0 if times_out else 5.0)
+
+
 def test_owned_httpx_client_bounds_a_read_after_response_headers(deadline_clock: DeadlineClock) -> None:
     script = ScriptedNetwork(deadline_clock, [(4.0, _response_headers(1)), (None, b"")])
     base_url = "http://127.0.0.1"
@@ -1693,22 +1889,6 @@ def _patch_sync_socket(monkeypatch: pytest.MonkeyPatch, name: str, replacement: 
     # With gevent, the connector resolves its socket and resolver in gevent.socket.
     for module in {socket, connector_module}:
         monkeypatch.setattr(module, name, replacement)
-
-
-def _observe_resolver_wait(monkeypatch: pytest.MonkeyPatch, observe: Callable[[float | None], None]) -> None:
-    """Record the resolver's Event.wait budget while using normal thread synchronization."""
-
-    class ResolverEvent(Event):
-        @override
-        def wait(self, timeout: float | None = None) -> bool:
-            observe(timeout)
-            return super().wait(timeout)
-
-    class ResolverThreading:
-        Event = ResolverEvent
-        Thread = Thread
-
-    monkeypatch.setattr(http_deadline, "threading", ResolverThreading)
 
 
 def _script_sync_status_socket(monkeypatch: pytest.MonkeyPatch, clock: DeadlineClock) -> ScriptedNetwork:
@@ -1771,33 +1951,6 @@ def test_sync_infinite_total_timeout_keeps_http_phase_timeouts(
         ("connect", expected_connect),
         ("read", expected_read),
     ]
-
-
-def test_infinite_injected_budget_preserves_the_finite_dns_connect_budget(monkeypatch: pytest.MonkeyPatch) -> None:
-    clock = DeadlineClock()
-    monkeypatch.setattr(http_deadline, "time", clock)
-    script = _script_sync_status_socket(monkeypatch, clock)
-    semaphore = BoundedSemaphore(1)
-    acquire = semaphore.acquire
-    waits: list[float | None] = []
-
-    def acquire_after_slot_wait(*, timeout: float | None = None) -> bool:
-        assert timeout == 3.0
-        clock.now += 2.0
-        return acquire(timeout=timeout)
-
-    monkeypatch.setattr(semaphore, "acquire", acquire_after_slot_wait)
-    monkeypatch.setattr(http_deadline, "_dns_resolution_semaphore", semaphore)
-    _observe_resolver_wait(monkeypatch, waits.append)
-    timeout = httpx.Timeout(5.0, connect=3.0)
-    with httpx.Client(trust_env=False) as http_client:
-        request = http_client.build_request("GET", "http://testserver/runs/run-1", timeout=timeout)
-        with http_deadline.stream_sync(http_client, request, timeout, lambda: math.inf) as response:
-            response.read()
-            assert response.json()["status"] == "succeeded"
-
-    assert waits == [1.0]
-    assert [call for call in script.calls if call[0] in {"connect", "read"}] == [("connect", 3.0), ("read", 5.0)]
 
 
 def test_sync_tcp_address_attempts_share_request_deadline(
@@ -1984,47 +2137,59 @@ def test_sync_dns_caps_abandoned_lookups_and_recovers_capacity(monkeypatch: pyte
 
 
 @pytest.mark.parametrize(
-    ("request_timeout", "connect_timeout", "resolution_fails"),
-    [(5.0, 10.0, False), (10.0, 3.0, False), (10.0, 3.0, True)],
-    ids=["request-budget", "connect-budget", "connect-budget-resolver-error"],
+    ("request_timeout", "connect_timeout", "resolution"),
+    [(5.0, 10.0, "address"), (10.0, 3.0, "address"), (10.0, 3.0, "error"), (10.0, 3.0, "blocked")],
+    ids=["request-budget", "connect-budget", "connect-budget-resolver-error", "connect-budget-blocked-resolver"],
 )
 def test_sync_dns_capacity_wait_and_lookup_share_the_connect_budget(
     deadline_clock: DeadlineClock,
     monkeypatch: pytest.MonkeyPatch,
     request_timeout: float,
     connect_timeout: float,
-    resolution_fails: bool,
+    resolution: str,
 ) -> None:
+    """Apply the slot wait to the lookup cap and retain the slot until a blocked lookup exits."""
     connect_budget = min(request_timeout, connect_timeout)
-    waiting = Event()
+    lookup_started = Event()
     allow_resolution = Event()
     semaphore = BoundedSemaphore(1)
-    assert semaphore.acquire()
+    assert semaphore.acquire(blocking=False)
     acquire = semaphore.acquire
 
-    def acquire_with_observation(*, timeout: float | None = None) -> bool:
+    def acquire_after_slot_wait(*, timeout: float | None = None) -> bool:
         assert timeout == connect_budget
-        waiting.set()
-        return acquire(timeout=timeout)
-
-    def observe_resolver_wait(timeout: float | None) -> None:
-        assert timeout == connect_budget - 2.0
-        allow_resolution.set()
-
-    def release_waiter() -> None:
-        if waiting.wait(2.0):
-            deadline_clock.now += 2.0
+        deadline_clock.now += 2.0
         semaphore.release()
+        return acquire(blocking=False)
+
+    class ResolverEvent(Event):
+        @override
+        def wait(self, timeout: float | None = None) -> bool:
+            lookup_budget = connect_budget - 2.0
+            assert timeout == lookup_budget
+            if resolution == "blocked":
+                assert lookup_started.wait(5.0)
+                deadline_clock.now += lookup_budget
+                return False
+            allow_resolution.set()
+            assert super().wait(5.0)
+            return True
+
+    class ResolverThreading:
+        Event = ResolverEvent
+        Thread = Thread
 
     def resolve(
         host: str, port: int, family: int, kind: int
     ) -> list[tuple[socket.AddressFamily, socket.SocketKind, int, str, tuple[str, int]]]:
         assert host == "testserver"
         assert family == 0 and kind == socket.SOCK_STREAM
-        assert allow_resolution.wait(2.0)
-        assert deadline_clock.now == 2.0
-        deadline_clock.now += 1.0
-        if resolution_fails:
+        lookup_started.set()
+        assert allow_resolution.wait(5.0)
+        if resolution != "blocked":
+            assert deadline_clock.now == 2.0
+            deadline_clock.now += 1.0
+        if resolution == "error":
             raise OSError("Lookup failed at the connect deadline")
         return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("192.0.2.1", port))]
 
@@ -2038,13 +2203,11 @@ def test_sync_dns_capacity_wait_and_lookup_share_the_connect_budget(
             deadline_clock.now += timeout
             raise TimeoutError("connect timed out")
 
-    monkeypatch.setattr(semaphore, "acquire", acquire_with_observation)
+    monkeypatch.setattr(semaphore, "acquire", acquire_after_slot_wait)
     monkeypatch.setattr(http_deadline, "_dns_resolution_semaphore", semaphore)
-    _observe_resolver_wait(monkeypatch, observe_resolver_wait)
+    monkeypatch.setattr(http_deadline, "threading", ResolverThreading)
     _patch_sync_socket(monkeypatch, "getaddrinfo", resolve)
     _patch_sync_socket(monkeypatch, "socket", SlowConnectSocket)
-    releaser = Thread(target=release_waiter, daemon=True)
-    releaser.start()
     try:
         with httpx.Client(trust_env=False) as http_client:
             client = Client(
@@ -2054,80 +2217,19 @@ def test_sync_dns_capacity_wait_and_lookup_share_the_connect_budget(
             )
             with pytest.raises(DifyAgentTimeoutError, match="cancel_run_sync timed out"):
                 client.cancel_run_and_wait_sync("run-1", timeout_seconds=request_timeout)
+        assert lookup_started.is_set()
+        if resolution == "blocked":
+            slot_available = acquire(blocking=False)
+            if slot_available:
+                semaphore.release()
+            assert not slot_available
     finally:
         allow_resolution.set()
-        waiting.set()
-        releaser.join(timeout=2.0)
+        if lookup_started.is_set():
+            assert acquire(timeout=5.0)
+            semaphore.release()
 
     assert deadline_clock.now == connect_budget
-
-
-def test_sync_blocked_dns_uses_connect_time_left_after_waiting_for_capacity(monkeypatch: pytest.MonkeyPatch) -> None:
-    connect_timeout = 0.5
-    slot_delay = 0.15
-    waiting_for_slot = Event()
-    lookup_started = Event()
-    finish_lookup = Event()
-    lookup_finished = Event()
-    semaphore = BoundedSemaphore(1)
-    assert semaphore.acquire()
-    acquire = semaphore.acquire
-
-    def acquire_with_observation(*, timeout: float | None = None) -> bool:
-        waiting_for_slot.set()
-        return acquire(timeout=timeout)
-
-    def release_slot() -> None:
-        if waiting_for_slot.wait(2.0):
-            sleep(slot_delay)
-        semaphore.release()
-
-    def observe_resolver_wait(timeout: float | None) -> None:
-        assert timeout is not None
-        # A tolerance for thread scheduling still distinguishes a reused connect timeout.
-        assert 0.0 < timeout <= connect_timeout - slot_delay / 2
-
-    def resolve(
-        host: str, _port: int, family: int, kind: int
-    ) -> list[tuple[socket.AddressFamily, socket.SocketKind, int, str, tuple[str, int]]]:
-        assert host == "testserver"
-        assert family == 0 and kind == socket.SOCK_STREAM
-        lookup_started.set()
-        try:
-            assert finish_lookup.wait(5.0)
-            return []
-        finally:
-            lookup_finished.set()
-
-    def unexpected_connect(_sock: socket.socket, address: object) -> None:
-        pytest.fail(f"Attempted TCP connect to {address} while DNS was blocked")
-
-    monkeypatch.setattr(semaphore, "acquire", acquire_with_observation)
-    monkeypatch.setattr(http_deadline, "_dns_resolution_semaphore", semaphore)
-    _observe_resolver_wait(monkeypatch, observe_resolver_wait)
-    _patch_sync_socket(monkeypatch, "getaddrinfo", resolve)
-    monkeypatch.setattr(socket.socket, "connect", unexpected_connect)
-    with httpx.Client(trust_env=False) as http_client:
-        client = Client(
-            base_url="http://testserver",
-            timeout=httpx.Timeout(2.0, connect=connect_timeout),
-            sync_http_client=http_client,
-        )
-        releaser = Thread(target=release_slot, daemon=True)
-        releaser.start()
-        try:
-            started_at = monotonic()
-            with pytest.raises(DifyAgentTimeoutError, match="cancel_run_sync timed out"):
-                client.cancel_run_and_wait_sync("run-1", timeout_seconds=2.0)
-            assert monotonic() - started_at < 1.5
-            assert lookup_started.is_set()
-            assert not lookup_finished.is_set()
-        finally:
-            finish_lookup.set()
-            waiting_for_slot.set()
-            releaser.join(timeout=2.0)
-            if lookup_started.is_set():
-                assert lookup_finished.wait(2.0)
 
 
 def test_sync_partial_writes_share_request_deadline(
