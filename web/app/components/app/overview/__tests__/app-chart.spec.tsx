@@ -5,7 +5,7 @@ import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import Chart, { AppCharts } from '../app-chart'
 
 const reactEChartsMock = vi.fn()
-vi.mock('echarts-for-react/esm/core', () => ({
+vi.mock('echarts-for-react/lib/core', () => ({
   default: (props: { option: unknown; opts?: unknown }) => {
     reactEChartsMock(props)
     return <div role="img" aria-label="Chart" />
