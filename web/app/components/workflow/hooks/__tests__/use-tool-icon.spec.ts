@@ -9,7 +9,7 @@ import {
 } from '@/test/console/trigger-plugins'
 import { renderWorkflowHook as renderWorkflowHookBase } from '../../__tests__/workflow-test-env'
 import { BlockEnum } from '../../types'
-import { useGetToolIcon, useToolIcon, useToolIconSources } from '../use-tool-icon'
+import { useGetToolIconSources, useToolIcon, useToolIconSources } from '../use-tool-icon'
 
 const renderWorkflowHook = <T>(
   hook: () => T,
@@ -223,13 +223,9 @@ describe('useToolIcon', () => {
   })
 })
 
-describe('useGetToolIcon', () => {
-  beforeEach(() => {
-    mockTheme = 'light'
-  })
-
+describe('useGetToolIconSources', () => {
   it('should find icon for TriggerPlugin node via returned function', () => {
-    const { result } = renderWorkflowHook(() => useGetToolIcon())
+    const { result } = renderWorkflowHook(useGetToolIconSources)
 
     const data = {
       ...baseNodeData,
@@ -239,12 +235,14 @@ describe('useGetToolIcon', () => {
       provider_name: 'trigger-1',
     }
 
-    const icon = result.current(data)
-    expect(icon).toBe('/trigger.svg')
+    expect(result.current(data)).toMatchObject({
+      toolIcon: '/trigger.svg',
+      toolIconDark: '/trigger-dark.svg',
+    })
   })
 
   it('should find icon for Tool node via returned function', () => {
-    const { result } = renderWorkflowHook(() => useGetToolIcon())
+    const { result } = renderWorkflowHook(useGetToolIconSources)
 
     const data = {
       ...baseNodeData,
@@ -255,12 +253,14 @@ describe('useGetToolIcon', () => {
       provider_name: 'builtin',
     }
 
-    const icon = result.current(data)
-    expect(icon).toBe('/builtin.svg')
+    expect(result.current(data)).toMatchObject({
+      toolIcon: '/builtin.svg',
+      toolIconDark: '/builtin-dark.svg',
+    })
   })
 
   it('should prefer workflow store collections over query collections', () => {
-    const { result, store } = renderWorkflowHook(() => useGetToolIcon(), {
+    const { result, store } = renderWorkflowHook(useGetToolIconSources, {
       initialStoreState: {
         buildInTools: [
           { id: 'override-1', name: 'override', icon: '/override.svg', plugin_id: 'p1' },
@@ -277,26 +277,25 @@ describe('useGetToolIcon', () => {
         provider_id: 'override-1',
         provider_name: 'override',
       }),
-    ).toBe('/override.svg')
+    ).toMatchObject({ toolIcon: '/override.svg' })
     expect(
       result.current({
         ...baseNodeData,
         type: BlockEnum.DataSource,
         plugin_id: 'datasource-1',
       }),
-    ).toBe('/dify/datasource.svg')
+    ).toMatchObject({ toolIcon: '/dify/datasource.svg' })
     expect(store.getState().buildInTools).toHaveLength(1)
   })
 
-  it('should return undefined for unmatched node type', () => {
-    const { result } = renderWorkflowHook(() => useGetToolIcon())
+  it('should leave the icon unset for an unmatched node type', () => {
+    const { result } = renderWorkflowHook(useGetToolIconSources)
 
     const data = {
       ...baseNodeData,
       type: BlockEnum.LLM,
     }
 
-    const icon = result.current(data)
-    expect(icon).toBeUndefined()
+    expect(result.current(data).toolIcon).toBeUndefined()
   })
 })

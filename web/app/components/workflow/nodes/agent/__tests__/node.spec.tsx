@@ -138,7 +138,8 @@ describe('agent/node', () => {
     expect(screen.getByText('workflow.nodes.agent.modelNotSelected')).toBeInTheDocument()
     expect(screen.getByText('gpt-4o')).toBeInTheDocument()
     expect(screen.getByText('workflowAgent.nodes.agent.toolbox')).toBeInTheDocument()
-    expect(screen.getAllByRole('img', { name: 'tool icon' })).toHaveLength(2)
+    expect(screen.getByRole('img', { name: 'tool-b' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'tool-c' })).toBeInTheDocument()
   })
 
   it('omits unconfigured optional models and tools', () => {

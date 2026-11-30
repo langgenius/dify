@@ -235,12 +235,3 @@ export const useGetToolIconSources = () => {
 
   return getToolIconSources
 }
-
-export const useGetToolIcon = () => {
-  const sources = useGetToolIconSources()
-  const theme = useResolvedTheme()
-  return useCallback(
-    (data: Node['data']) => resolveIconByTheme(theme, sources(data)),
-    [sources, theme],
-  )
-}
