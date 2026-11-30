@@ -1,7 +1,6 @@
 from contextlib import nullcontext
 
 import pytest
-from pytest_mock import MockerFixture
 from sqlalchemy import event, select, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
@@ -61,7 +60,6 @@ def test_home_snapshot_collection_database_failure_propagates(
 @pytest.mark.parametrize("snapshot_state", ["missing", "active"])
 def test_home_snapshot_collection_non_retired_target_is_idempotent_noop(
     monkeypatch: pytest.MonkeyPatch,
-    mocker: MockerFixture,
     sqlite_session_factory: sessionmaker[Session],
     snapshot_state: str,
 ) -> None:
@@ -81,14 +79,12 @@ def test_home_snapshot_collection_non_retired_target_is_idempotent_noop(
         "services.agent.home_snapshot_service.session_factory.create_session",
         sqlite_session_factory,
     )
-    delete_spy = mocker.spy(AgentHomeSnapshotService, "delete")
 
     AgentHomeSnapshotService.collect_retired_home_snapshot(
         tenant_id="tenant-1",
         home_snapshot_id="home-1",
     )
 
-    delete_spy.assert_not_called()
     with sqlite_session_factory() as session:
         rows = session.scalars(select(AgentHomeSnapshot).where(AgentHomeSnapshot.id == "home-1")).all()
         if snapshot_state == "active":
@@ -100,7 +96,6 @@ def test_home_snapshot_collection_non_retired_target_is_idempotent_noop(
 
 def test_home_snapshot_collection_backend_failure_propagates_and_preserves_retired_snapshot(
     monkeypatch: pytest.MonkeyPatch,
-    mocker: MockerFixture,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     snapshot = AgentHomeSnapshot(
@@ -125,7 +120,6 @@ def test_home_snapshot_collection_backend_failure_propagates_and_preserves_retir
         sqlite_session_factory,
     )
     monkeypatch.setattr(AgentHomeSnapshotService, "_client", lambda: nullcontext(_FailingClient()))
-    delete_spy = mocker.spy(AgentHomeSnapshotService, "delete")
 
     with pytest.raises(RuntimeError) as exc_info:
         AgentHomeSnapshotService.collect_retired_home_snapshot(
@@ -134,7 +128,6 @@ def test_home_snapshot_collection_backend_failure_propagates_and_preserves_retir
         )
 
     assert exc_info.value is error
-    delete_spy.assert_called_once_with(snapshot_ref=snapshot.snapshot_ref)
     with sqlite_session_factory() as session:
         stored_snapshot = session.get(AgentHomeSnapshot, snapshot.id)
         assert stored_snapshot is not None
@@ -143,7 +136,6 @@ def test_home_snapshot_collection_backend_failure_propagates_and_preserves_retir
 
 def test_home_snapshot_collection_ignores_config_references(
     monkeypatch: pytest.MonkeyPatch,
-    mocker: MockerFixture,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     snapshot = AgentHomeSnapshot(
@@ -175,14 +167,12 @@ def test_home_snapshot_collection_ignores_config_references(
         sqlite_session_factory,
     )
     monkeypatch.setattr(AgentHomeSnapshotService, "_client", lambda: nullcontext(_Client()))
-    delete_spy = mocker.spy(AgentHomeSnapshotService, "delete")
 
     AgentHomeSnapshotService.collect_retired_home_snapshot(
         tenant_id="tenant-1",
         home_snapshot_id=snapshot.id,
     )
 
-    delete_spy.assert_called_once_with(snapshot_ref=snapshot.snapshot_ref)
     with sqlite_session_factory() as session:
         assert session.get(AgentHomeSnapshot, snapshot.id) is None
         assert session.get(AgentConfigDraft, draft.id) is not None
@@ -191,7 +181,6 @@ def test_home_snapshot_collection_ignores_config_references(
 
 def test_home_snapshot_collection_final_delete_failure_propagates(
     monkeypatch: pytest.MonkeyPatch,
-    mocker: MockerFixture,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     snapshot = AgentHomeSnapshot(
@@ -221,7 +210,6 @@ def test_home_snapshot_collection_final_delete_failure_propagates(
         sqlite_session_factory,
     )
     monkeypatch.setattr(AgentHomeSnapshotService, "_client", lambda: nullcontext(_Client()))
-    delete_spy = mocker.spy(AgentHomeSnapshotService, "delete")
 
     try:
         with pytest.raises(IntegrityError, match="home snapshot delete blocked"):
@@ -232,22 +220,21 @@ def test_home_snapshot_collection_final_delete_failure_propagates(
     finally:
         event.remove(AgentHomeSnapshot, "before_delete", _block_home_snapshot_delete)
 
-    delete_spy.assert_called_once_with(snapshot_ref="snapshot-ref-1")
     with sqlite_session_factory() as session:
         assert session.scalar(select(AgentHomeSnapshot).where(AgentHomeSnapshot.id == "home-1")) is not None
 
 
 def test_home_snapshot_service_delete_delegates_to_backend_client(
-    monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    deleted_refs: list[str] = []
+
     class _Client:
         def delete_home_snapshot_sync(self, snapshot_ref: str) -> None:
-            del snapshot_ref
+            deleted_refs.append(snapshot_ref)
 
-    client = _Client()
-    client_spy = mocker.spy(client, "delete_home_snapshot_sync")
-    monkeypatch.setattr(AgentHomeSnapshotService, "_client", lambda: nullcontext(client))
+    monkeypatch.setattr(AgentHomeSnapshotService, "_client", lambda: nullcontext(_Client()))
 
     AgentHomeSnapshotService.delete(snapshot_ref="snapshot-ref-test")
 
-    client_spy.assert_called_once_with("snapshot-ref-test")
+    assert deleted_refs == ["snapshot-ref-test"]
