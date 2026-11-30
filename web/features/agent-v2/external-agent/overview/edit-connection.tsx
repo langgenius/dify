@@ -25,7 +25,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Form } from '@langgenius/dify-ui/form'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useEffect, useId, useImperativeHandle, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -42,6 +42,7 @@ import {
   useExternalConnectionVerification,
 } from '../../roster/components/external-connection-verification'
 import { toExternalAgentOverview } from '../model'
+import { ExternalAgentRequestState } from '../request-state'
 import { EditConnectionConflict } from './edit-connection-conflict'
 import { EditConnectionReview } from './edit-connection-review'
 import {
@@ -210,12 +211,7 @@ function EditConnectionSession({
   scopeRef.current = verification.scope
 
   const { refetch } = detail
-  const initialRecoveryRef = useRef(recovery)
-  useEffect(() => {
-    if (initialRecoveryRef.current)
-      return () => {
-        loadEpochRef.current += 1
-      }
+  const loadInitialSettings = useCallback(() => {
     const scope = scopeRef.current
     const epoch = ++loadEpochRef.current
     void refetch().then((result) => {
@@ -230,10 +226,15 @@ function EditConnectionSession({
       setBaseDetail(result.data)
       setSettings({ endpoint: loaded.endpoint, authentication: loaded.authentication, token: '' })
     })
+  }, [refetch])
+
+  const initialRecoveryRef = useRef(recovery)
+  useEffect(() => {
+    if (!initialRecoveryRef.current) loadInitialSettings()
     return () => {
       loadEpochRef.current += 1
     }
-  }, [refetch])
+  }, [loadInitialSettings])
 
   function savedAudit(connection: ExternalAgentOverview) {
     const name =
@@ -380,10 +381,12 @@ function EditConnectionSession({
       </DialogHeader>
       {!base || !settings ? (
         <DialogBody>
-          {(detail.isPending || detail.isFetching) && (
+          {detail.isFetching || !detail.isError ? (
             <LoadingPlaceholder
               className={overview.authentication === 'bearer' ? 'h-80' : 'h-54'}
             />
+          ) : (
+            <ExternalAgentRequestState error={detail.error} retry={loadInitialSettings} />
           )}
         </DialogBody>
       ) : conflictDraft ? (

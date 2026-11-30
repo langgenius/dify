@@ -102,3 +102,29 @@ it('can retry a first-load detail failure', async () => {
     expect(api.console.externalAgentTests.leavePage.post).toHaveBeenCalledOnce(),
   )
 })
+
+it('can retry loading the current settings from the Edit connection dialog', async () => {
+  const backend = api.console.externalAgents.byAgentId.get
+  const { unmount } = await renderOverview()
+  onTestFinished(unmount)
+  const edit = page.getByRole('button', { name: 'Edit connection' })
+  await expect.element(edit).toBeVisible()
+  backend.mockImplementationOnce(() => {
+    throw apiError({ status: 503, message: 'Service unavailable' })
+  })
+
+  await edit.click()
+  const dialog = page.getByRole('dialog', { name: 'Edit connection' })
+  const retry = dialog.getByRole('button', { name: 'Retry' })
+  await expect.element(retry).toBeVisible()
+  await retry.click()
+
+  await expect
+    .element(dialog.getByRole('textbox', { name: 'A2A endpoint' }))
+    .toHaveValue(detail.connection.endpoint)
+  expect(backend).toHaveBeenCalledTimes(3)
+  await unmount()
+  await vi.waitFor(() =>
+    expect(api.console.externalAgentTests.leavePage.post).toHaveBeenCalledOnce(),
+  )
+})
