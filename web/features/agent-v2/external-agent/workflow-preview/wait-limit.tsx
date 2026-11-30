@@ -76,7 +76,6 @@ export function ExternalAgentWaitLimit({
             <InfotipContent aria-labelledby={titleId}>{hint}</InfotipContent>
           </Infotip>
           <Switch
-            aria-labelledby={titleId}
             disabled={disabled}
             checked={value.enabled}
             onCheckedChange={(enabled) => onChange({ enabled })}
@@ -91,7 +90,7 @@ export function ExternalAgentWaitLimit({
             disabled={disabled}
             label={t(($) => $['external.workflow.waitLimit.label'])}
             unit={t(($) => $['external.workflow.waitLimit.unit'])}
-            value={value.wait_seconds / 60}
+            value={Math.min(60, Math.max(1, Math.round(value.wait_seconds / 60)))}
             sliderMax={60}
             min={1}
             hint={isRetry ? hint : undefined}
@@ -214,7 +213,6 @@ function WaitLimitNumberField({
           </SliderControl>
         </Slider>
         <Field name={name} className="w-20 gap-0">
-          <FieldLabel className="sr-only">{label}</FieldLabel>
           <NumberField
             disabled={disabled}
             value={value}
