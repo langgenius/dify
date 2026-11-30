@@ -1,12 +1,18 @@
 from collections.abc import Iterator, Sequence
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Protocol, runtime_checkable
 
 import pandas as pd
 import pytest
 from openpyxl import Workbook, load_workbook
+from openpyxl.cell import Cell, MergedCell
+from openpyxl.cell.rich_text import CellRichText
 from openpyxl.drawing.image import Image as WorksheetImage
+from openpyxl.drawing.spreadsheet_drawing import OneCellAnchor
+from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 from openpyxl.worksheet.worksheet import Worksheet
 from PIL import Image
 
@@ -49,6 +55,9 @@ class _RecordingImageWriter:
         return ImageReference(preview_url=f"http://files.local/files/image-{len(self.calls)}/file-preview")
 
 
+type _WorkbookSheet = Worksheet | _FailingRowSheet
+
+
 class _WorkbookShim:
     """Stand in for the loaded workbook so tests can substitute sheets and assert closing.
 
@@ -56,12 +65,12 @@ class _WorkbookShim:
     so forwarding those to the substituted state preserves the real load behavior.
     """
 
-    def __init__(self, sheets: dict[str, Any]) -> None:
+    def __init__(self, sheets: dict[str, _WorkbookSheet]) -> None:
         self._sheets = sheets
         self.sheetnames: list[str] = list(sheets.keys())
         self.closed = False
 
-    def __getitem__(self, key: str) -> Any:
+    def __getitem__(self, key: str) -> _WorkbookSheet:
         return self._sheets[key]
 
     def close(self) -> None:
@@ -70,27 +79,54 @@ class _WorkbookShim:
 
 def _shim_for_workbook(workbook: Workbook) -> _WorkbookShim:
     """Wrap a real workbook so tests keep real sheets while asserting ``close``."""
-    return _WorkbookShim({name: workbook[name] for name in workbook.sheetnames})
-
-
+    return _WorkbookShim({sheet.title: sheet for sheet in workbook.worksheets})
 
 
 class _ReplayableImage:
     """Wrap a worksheet image so its bytes stay re-readable across extractions.
 
-    Invariant: anchor and format delegate to the real image; ``_data`` replays the
+    Invariant: anchor and format come from the loaded image; ``_data`` replays the
     original payload because openpyxl closes the underlying stream after first read.
     """
 
     def __init__(self, image: WorksheetImage, data: bytes) -> None:
-        self._image = image
+        anchor = image.anchor
+        assert isinstance(anchor, OneCellAnchor)
+        self.anchor = anchor
+        self.format = image.format
         self._data_bytes = data
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._image, name)
 
     def _data(self) -> bytes:
         return self._data_bytes
+
+
+type _RowEntry = (
+    Cell
+    | MergedCell
+    | str
+    | int
+    | float
+    | bool
+    | Decimal
+    | date
+    | datetime
+    | time
+    | timedelta
+    | CellRichText
+    | ArrayFormula
+    | DataTableFormula
+    | None
+)
+
+
+@runtime_checkable
+class _WorksheetImages(Protocol):
+    """Image collection provided by a non-read-only openpyxl worksheet."""
+
+    @property
+    def _images(self) -> Sequence[WorksheetImage]: ...
+
+
 class _FailingRowSheet:
     """Wrap a real worksheet whose data rows raise on the second extraction attempt.
 
@@ -100,9 +136,8 @@ class _FailingRowSheet:
 
     def __init__(self, sheet: Worksheet, image_data: bytes) -> None:
         self._sheet = sheet
-        self._images: list[_ReplayableImage] = [
-            _ReplayableImage(image, image_data) for image in (getattr(sheet, "_images", None) or [])
-        ]
+        assert isinstance(sheet, _WorksheetImages)
+        self._images = [_ReplayableImage(image, image_data) for image in sheet._images]
         self._data_row_calls = 0
 
     def iter_rows(
@@ -111,7 +146,7 @@ class _FailingRowSheet:
         max_row: int | None = None,
         max_col: int | None = None,
         values_only: bool = False,
-    ) -> Iterator[tuple[Any, ...]]:
+    ) -> Iterator[tuple[_RowEntry, ...]]:
         if values_only:
             yield from self._sheet.iter_rows(min_row=min_row, max_row=max_row, max_col=max_col, values_only=True)
             return
@@ -228,7 +263,7 @@ class TestExcelExtractor:
         workbook.save(path)
 
         class FailingWriter:
-            def write(self, _image: ExtractedImage) -> ImageReference:
+            def write(self, image: ExtractedImage) -> ImageReference:
                 raise RuntimeError("storage response lost")
 
         extractor = ExcelExtractor(str(path), image_writer=FailingWriter())
