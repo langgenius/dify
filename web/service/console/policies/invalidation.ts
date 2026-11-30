@@ -135,6 +135,7 @@ const namedPolicies: ConsolePolicies = {
   emailRegister: { post: skip, sendEmail: { post: skip }, validity: { post: skip } },
   forgotPassword: { post: skip, resets: { post: skip }, validity: { post: skip } },
   resetPassword: { post: skip },
+  decisionGenerate: { post: skip },
   instructionGenerate: { post: skip, template: { post: skip } },
   ruleGenerate: { post: skip },
   ruleCodeGenerate: { post: skip },
