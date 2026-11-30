@@ -153,7 +153,13 @@ function ExternalAgentSection({ agentId, expand }: { agentId: string; expand: bo
         (detail.isPending ? (
           <LoadingPlaceholder className="h-15 shrink-0" />
         ) : (
-          expand && <ExternalAgentRequestState error={detail.error} />
+          expand && (
+            <ExternalAgentRequestState
+              error={detail.error}
+              retry={() => void detail.refetch()}
+              retrying={detail.isFetching}
+            />
+          )
         ))}
       <div className={cn('py-0.5', expand ? 'px-5' : 'px-3')}>
         <Separator

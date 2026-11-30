@@ -37,7 +37,14 @@ export function ExternalAgentOverviewPage({ agentId }: { agentId: string }) {
   if (!canRead || !detail.data) {
     if (workspaceLoading || (canRead && detail.isPending))
       return <LoadingPlaceholder className="flex-1" />
-    return <ExternalAgentRequestState forbidden={!canRead} error={detail.error} />
+    return (
+      <ExternalAgentRequestState
+        forbidden={!canRead}
+        error={detail.error}
+        retry={() => void detail.refetch()}
+        retrying={detail.isFetching}
+      />
+    )
   }
   const overview = toExternalAgentOverview(detail.data)
 

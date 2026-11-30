@@ -21,6 +21,7 @@ vi.unmock('react-i18next')
 const detail = createExternalAgentDetail()
 const api = setupFakeApi({
   console: {
+    workspaces: { current: { members: { get: () => ({ accounts: [] }) } } },
     externalAgents: {
       capabilities: { get: () => createExternalAgentCapabilities() },
       byAgentId: { get: () => detail, references: { get: () => createExternalAgentReferences() } },
@@ -29,9 +30,7 @@ const api = setupFakeApi({
   },
 })
 
-it('keeps the loaded overview and its page session after a background detail read fails', async ({
-  onTestFinished,
-}) => {
+async function renderOverview() {
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
@@ -52,10 +51,18 @@ it('keeps the loaded overview and its page session after a background detail rea
       </NavigationProvider>
     </QueryProvider>,
   )
-  onTestFinished(async () => {
-    await rendered.unmount()
-    queryClient.clear()
-  })
+  return {
+    queryClient,
+    async unmount() {
+      await rendered.unmount()
+      queryClient.clear()
+    },
+  }
+}
+
+it('keeps the loaded overview and its page session after a background detail read fails', async () => {
+  const { queryClient, unmount } = await renderOverview()
+  onTestFinished(unmount)
   const heading = page.getByRole('heading', { name: detail.asset.name })
   await expect.element(heading).toBeVisible()
 
@@ -72,7 +79,25 @@ it('keeps the loaded overview and its page session after a background detail rea
   expect(backend).toHaveBeenCalledTimes(2)
   await expect.element(heading).toBeVisible()
   expect(api.console.externalAgentTests.leavePage.post).not.toHaveBeenCalled()
-  await rendered.unmount()
+  await unmount()
+  await vi.waitFor(() =>
+    expect(api.console.externalAgentTests.leavePage.post).toHaveBeenCalledOnce(),
+  )
+})
+
+it('can retry a first-load detail failure', async () => {
+  const backend = api.console.externalAgents.byAgentId.get
+  backend.mockImplementationOnce(() => {
+    throw apiError({ status: 503, message: 'Service unavailable' })
+  })
+  const { unmount } = await renderOverview()
+  onTestFinished(unmount)
+
+  await expect.element(page.getByRole('alert').getByText('Something went wrong')).toBeVisible()
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect.element(page.getByRole('heading', { name: detail.asset.name })).toBeVisible()
+  expect(backend).toHaveBeenCalledTimes(2)
+  await unmount()
   await vi.waitFor(() =>
     expect(api.console.externalAgentTests.leavePage.post).toHaveBeenCalledOnce(),
   )

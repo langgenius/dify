@@ -150,11 +150,13 @@ export function ExternalAgentMonitoringPage({ agentId }: { agentId: string }) {
   const workspace = useAtomValue(currentWorkspaceAtom)
   const workspaceLoading = useAtomValue(currentWorkspaceLoadingAtom)
   useDocumentTitle(t(($) => $['external.overview.monitoring']))
-  if (profile.isPending || profile.isError || workspaceLoading)
+  if (!profile.data || workspaceLoading)
     return (
       <ExternalAgentRequestState
         pending={profile.isPending || workspaceLoading}
         error={profile.error}
+        retry={() => void profile.refetch()}
+        retrying={profile.isFetching}
       />
     )
   const timezone = profile.data.profile.timezone ?? 'UTC'
