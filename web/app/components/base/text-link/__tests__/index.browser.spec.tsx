@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react'
 import { createRef } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { TextLink } from '..'
+import { FieldHelpLink, TextLink } from '..'
 
 it('marks a new-tab link for assistive technology and keeps its arrow on the last line of text', async () => {
   await page.viewport(400, 400)
@@ -65,4 +65,15 @@ it('renders a router link with the shared styling and forwards its ref', async (
   await expect.element(link).toHaveAttribute('data-router')
   await expect.element(link).toHaveClass('text-text-accent', 'system-xs-medium')
   expect(ref.current).toBe(link.element())
+})
+
+it('gives a field help link the same new-tab affordance', async () => {
+  const screen = await render(
+    <FieldHelpLink href="https://docs.dify.ai" target="_blank">
+      How to get
+    </FieldHelpLink>,
+  )
+  const link = screen.getByRole('link', { name: 'How to get common.operation.opensInNewTab' })
+  await expect.element(link).toHaveAttribute('rel', 'noopener noreferrer')
+  await expect.element(link).toHaveAttribute('data-external')
 })

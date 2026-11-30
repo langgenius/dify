@@ -83,3 +83,16 @@ it('keeps TextLink render to bare router link elements', () => {
     ),
   ).toEqual([1, 2, 3, 4, 5, 6, 7])
 })
+
+it('keeps form field help links on FieldHelpLink', () => {
+  expect(
+    lintFixture(
+      [
+        '<FieldDescription>Hint <TextLink href="/a" target="_blank">A</TextLink></FieldDescription>;',
+        '<Form fieldMoreInfo={(item) => <TextLink href={item.url} target="_blank">B</TextLink>} />;',
+        '<FieldDescription>Hint <FieldHelpLink href="/c" target="_blank">C</FieldHelpLink></FieldDescription>;',
+        '<FieldHelpLink render={<button type="button" />}>D</FieldHelpLink>;',
+      ].join('\n'),
+    ),
+  ).toEqual([1, 2, 4])
+})

@@ -25,7 +25,7 @@ import { useTranslation } from 'react-i18next'
 import { CheckboxList } from '@/app/components/base/checkbox-list'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { FormItemValidateStatusEnum, FormTypeEnum } from '@/app/components/base/form/types'
-import { TextLink } from '@/app/components/base/text-link'
+import { FieldHelpLink } from '@/app/components/base/text-link'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { triggerPluginDynamicOptionsQueryOptions } from '@/service/trigger-queries'
 
@@ -546,9 +546,9 @@ const BaseField = ({
         </div>
       )}
       {url && (
-        <TextLink className="mt-4 block system-xs-regular break-all" href={url} target="_blank">
+        <FieldHelpLink className="mt-4 block break-all" href={url} target="_blank">
           {translatedHelp}
-        </TextLink>
+        </FieldHelpLink>
       )}
     </>
   )

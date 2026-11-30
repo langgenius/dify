@@ -24,7 +24,7 @@ import {
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import { TextLink } from '@/app/components/base/text-link'
+import { FieldHelpLink } from '@/app/components/base/text-link'
 import Form from '@/app/components/header/account-setting/model-provider-page/model-modal/Form'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { FormTypeEnum } from '../../header/account-setting/model-provider-page/declarations'
@@ -217,9 +217,9 @@ const EndpointModal = ({
                     inputClassName="bg-components-input-bg-normal hover:bg-components-input-bg-hover"
                     fieldMoreInfo={(item) =>
                       item.url ? (
-                        <TextLink href={item.url} target="_blank" className="body-xs-regular">
+                        <FieldHelpLink href={item.url} target="_blank">
                           {t(($) => $.howToGet, { ns: 'tools' })}
-                        </TextLink>
+                        </FieldHelpLink>
                       ) : null
                     }
                   />
