@@ -103,7 +103,7 @@ const FormItem: FC<Props> = ({
               >
                 {nodeName}
               </div>
-              <span aria-hidden className="mr-0.5 i-custom-public-common-line-3 h-3 w-1.25" />
+              <span aria-hidden className="me-0.5 i-custom-public-common-line-3 h-3 w-1.25" />
             </div>
           )}
           <div className="flex items-center text-primary-600">
@@ -121,7 +121,7 @@ const FormItem: FC<Props> = ({
             )}
             <div
               className={cn(
-                'ml-0.5 max-w-37.5 truncate text-xs font-medium',
+                'ms-0.5 max-w-37.5 truncate text-xs font-medium',
                 isChatVar && 'text-text-secondary',
               )}
               title={variable}
@@ -364,10 +364,14 @@ const FormItem: FC<Props> = ({
                 title={<span>JSON</span>}
                 headerRight={
                   (value as any).length > 1 ? (
-                    <RiDeleteBinLine
+                    <button
+                      type="button"
+                      aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+                      className="me-1 flex text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
                       onClick={handleArrayItemRemove(index)}
-                      className="mr-1 size-3.5 cursor-pointer text-text-tertiary"
-                    />
+                    >
+                      <RiDeleteBinLine className="size-3.5" aria-hidden />
+                    </button>
                   ) : undefined
                 }
                 language={CodeLanguage.json}
@@ -392,10 +396,14 @@ const FormItem: FC<Props> = ({
                 onChange={handleArrayItemChange(index)}
                 headerRight={
                   (value as any).length > 1 ? (
-                    <RiDeleteBinLine
+                    <button
+                      type="button"
+                      aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+                      className="me-1 flex text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
                       onClick={handleArrayItemRemove(index)}
-                      className="mr-1 size-3.5 cursor-pointer text-text-tertiary"
-                    />
+                    >
+                      <RiDeleteBinLine className="size-3.5" aria-hidden />
+                    </button>
                   ) : undefined
                 }
               />

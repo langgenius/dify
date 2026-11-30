@@ -13,8 +13,7 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { hasPermission } from '@/utils/permission'
+import { canConfigureModelsAtom } from '../atoms'
 import { ConfigurationMethodEnum } from '../declarations'
 import { useLazyModelProviderDetail } from '../hooks'
 import LazyCustomModelActions from './lazy-custom-model-actions'
@@ -79,8 +78,7 @@ const ModelList: FC<ModelListProps> = ({ provider, models, onCollapse, onChange 
   const configurativeMethods = provider.configurate_methods.filter(
     (method) => method !== ConfigurationMethodEnum.fetchFromRemote,
   )
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const canConfigureModels = hasPermission(workspacePermissionKeys, 'plugin.model_config')
+  const canConfigureModels = useAtomValue(canConfigureModelsAtom)
   const isConfigurable = configurativeMethods.includes(ConfigurationMethodEnum.customizableModel)
   const [modelLoadBalancingModalProps, setModelLoadBalancingModalProps] =
     useState<ModelLoadBalancingModalProps | null>(null)
@@ -103,10 +101,8 @@ const ModelList: FC<ModelListProps> = ({ provider, models, onCollapse, onChange 
         providerDetail = provider
       }
 
-      if (!providerDetail) {
-        toast.error(t(($) => $['api.actionFailed'], { ns: 'common' }))
-        return
-      }
+      // The loader has already reported why the details are missing.
+      if (!providerDetail) return
 
       setModelLoadBalancingModalProps({
         provider: providerDetail,
@@ -140,7 +136,7 @@ const ModelList: FC<ModelListProps> = ({ provider, models, onCollapse, onChange 
             <span className="me-2 flex shrink-0 items-center">
               <button
                 type="button"
-                className="inline-flex h-6 cursor-pointer items-center rounded-lg border-none bg-transparent ps-1 pe-1.5 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                className="inline-flex h-6 items-center rounded-lg border-none bg-transparent ps-1 pe-1.5 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
                 aria-expanded="true"
                 onClick={() => onCollapse()}
               >
