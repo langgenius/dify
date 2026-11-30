@@ -3,7 +3,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
-import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
@@ -16,12 +16,13 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import { consoleClient } from '@/service/console'
+import { consoleQuery } from '@/service/console'
 import { encryptVerificationCode } from '@/utils/encryption'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { getBrowserTimezone } from '@/utils/timezone'
 import { basePath } from '@/utils/var'
 import Turnstile from '../components/turnstile'
+import { isEndUserSignIn } from '../utils/end-user-login'
 import { resolvePostLoginRedirect } from '../utils/post-login-redirect'
 
 type CheckCodeFormValues = {
@@ -36,10 +37,17 @@ export default function CheckCode() {
   const searchParams = useSearchParams()
   const email = decodeURIComponent(searchParams.get('email') as string)
   const token = decodeURIComponent(searchParams.get('token') as string)
-  const invite_token = decodeURIComponent(searchParams.get('invite_token') || '')
+  const invite_token = isEndUserSignIn(searchParams)
+    ? ''
+    : decodeURIComponent(searchParams.get('invite_token') || '')
   const language = i18n.language
   const [loading, setLoading] = useState(false)
-  const [isResending, setIsResending] = useState(false)
+  const { mutateAsync: verifyLoginCode } = useMutation(
+    consoleQuery.emailCodeLogin.validity.post.mutationOptions(),
+  )
+  const { isPending: isResending, mutateAsync: resendLoginCode } = useMutation(
+    consoleQuery.emailCodeLogin.post.mutationOptions(),
+  )
   const [verifyTurnstileToken, setVerifyTurnstileToken] = useState('')
   const [verifyTurnstileGeneration, setVerifyTurnstileGeneration] = useState(0)
   const [showResendTurnstile, setShowResendTurnstile] = useState(false)
@@ -61,13 +69,14 @@ export default function CheckCode() {
 
       setLoading(true)
       shouldResetTurnstile = isTurnstileRequired
-      const ret = await consoleClient.emailCodeLogin.validity.post({
+      const ret = await verifyLoginCode({
         body: {
           email,
           code: encryptVerificationCode(code),
           token,
           language,
           timezone: getBrowserTimezone(),
+          ...(isEndUserSignIn(searchParams) ? { mode: 'end_user' } : {}),
           ...(invite_token ? { invite_token } : {}),
           ...(isTurnstileRequired ? { turnstile_token: verifyTurnstileToken } : {}),
         },
@@ -80,11 +89,10 @@ export default function CheckCode() {
         })
 
         if (invite_token) {
+          queryClient.removeQueries({ queryKey: consoleQuery.activate.check.get.key() })
           router.replace(`/signin/invite-settings?${searchParams.toString()}`)
         } else {
-          const profileQueryOptions = userProfileQueryOptions()
-          await queryClient.resetQueries({ queryKey: profileQueryOptions.queryKey })
-          await queryClient.query(profileQueryOptions)
+          if (!isEndUserSignIn(searchParams)) await queryClient.query(userProfileQueryOptions())
           replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
         }
       }
@@ -100,12 +108,12 @@ export default function CheckCode() {
   }
 
   const resendCode = async (turnstileToken?: string) => {
-    setIsResending(true)
     try {
-      const ret = await consoleClient.emailCodeLogin.post({
+      const ret = await resendLoginCode({
         body: {
           email,
           language: locale,
+          ...(isEndUserSignIn(searchParams) ? { mode: 'end_user' } : {}),
           ...(isTurnstileRequired ? { turnstile_token: turnstileToken } : {}),
         },
       })
@@ -119,7 +127,6 @@ export default function CheckCode() {
     } catch (error) {
       console.error(error)
     } finally {
-      setIsResending(false)
       setShowResendTurnstile(false)
     }
   }

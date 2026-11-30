@@ -1,6 +1,7 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useLocale } from '#i18n'
+import { toast } from '@/app/notifications'
 import { setLocaleOnClient } from '@/i18n/client'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
@@ -12,7 +13,6 @@ const mocks = vi.hoisted(() => ({
   activate: vi.fn(),
   check: vi.fn(),
   replace: vi.fn(),
-  profile: vi.fn(),
 }))
 let searchParams = new URLSearchParams()
 vi.mock('react-i18next', async (importOriginal) => {
@@ -31,10 +31,6 @@ vi.mock('@/i18n/client', () => ({ setLocaleOnClient: vi.fn().mockResolvedValue(u
 vi.mock('@/next/navigation', () => ({
   useRouter: () => ({ replace: mocks.replace }),
   useSearchParams: () => searchParams,
-}))
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  request: mocks.profile,
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -62,17 +58,24 @@ vi.mock('@/utils/timezone', async (importOriginal) => ({
   getBrowserTimezone: () => 'Asia/Shanghai',
 }))
 
-const invitation = (overrides: { account_status?: string; requires_setup?: boolean } = {}) => ({
+const invitation = (
+  overrides: {
+    account_status?: string
+    requires_setup?: boolean
+    is_current_account?: boolean
+  } = {},
+) => ({
   is_valid: true,
   data: {
     workspace_name: 'Acme',
     workspace_id: 'workspace-id',
     email: 'invitee@example.com',
     requires_setup: true,
+    is_current_account: true,
     ...overrides,
   },
 })
-function setup({ data = invitation(), email = 'invitee@example.com' } = {}) {
+function setup({ data = invitation() } = {}) {
   const queryClient = createConsoleQueryClient()
   queryClient.setQueryData(
     consoleQuery.activate.check.get.queryKey({ input: { query: { token: 'invite-token' } } }),
@@ -80,7 +83,6 @@ function setup({ data = invitation(), email = 'invitee@example.com' } = {}) {
   )
   return renderWithConsoleQuery(<InviteSettingsPage />, {
     queryClient,
-    accountProfile: { id: 'account-id', email },
     systemFeatures: { branding: { enabled: true, application_title: 'Acme AI' } },
   })
 }
@@ -91,17 +93,6 @@ beforeEach(() => {
   searchParams = new URLSearchParams('invite_token=invite-token')
   mocks.check.mockResolvedValue(invitation())
   mocks.activate.mockResolvedValue({ result: 'success' })
-  mocks.profile.mockImplementation(async () =>
-    Response.json({
-      id: 'account-id',
-      name: 'Invitee',
-      email: 'invitee@example.com',
-      avatar: '',
-      avatar_url: null,
-      is_password_set: false,
-      timezone: 'Asia/Shanghai',
-    }),
-  )
 })
 
 describe('Invitation activation', () => {
@@ -125,7 +116,7 @@ describe('Invitation activation', () => {
     { locale: 'zh-Hans', expected: 'zh-Hans' },
     { locale: 'unsupported-locale', expected: 'en-US' },
   ])(
-    'submits setup fields with $locale and refreshes the signed-in account',
+    'submits setup fields with $locale without requiring a Console profile',
     async ({ locale, expected }) => {
       vi.mocked(useLocale).mockReturnValue(locale as ReturnType<typeof useLocale>)
       const user = userEvent.setup()
@@ -141,9 +132,8 @@ describe('Invitation activation', () => {
             timezone: 'Asia/Shanghai',
           },
         },
-        { context: { silent: true } },
+        { context: { handleUnauthorizedLocally: true } },
       )
-      expect(mocks.profile).toHaveBeenCalled()
       expect(setLocaleOnClient).toHaveBeenCalledExactlyOnceWith(expected)
     },
   )
@@ -159,7 +149,7 @@ describe('Invitation activation', () => {
       await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/'))
       expect(mocks.activate).toHaveBeenCalledExactlyOnceWith(
         { body: { token: 'invite-token' } },
-        { context: { silent: true } },
+        { context: { handleUnauthorizedLocally: true } },
       )
       expect(setLocaleOnClient).not.toHaveBeenCalled()
     },
@@ -206,6 +196,39 @@ describe('Invitation activation', () => {
     expect(screen.queryByText('login.invitationWorkspaceFull')).not.toBeInTheDocument()
   })
 
+  it.each([
+    {
+      name: 'its translated code',
+      error: createHttpError(new Response(null, { status: 403 }), {
+        code: 'already_activate',
+        message: 'Server says why',
+        status: 403,
+      }),
+      expected: 'requestErrors.code.already_activate',
+    },
+    {
+      name: 'the action failure for an unknown code',
+      error: createHttpError(new Response(null, { status: 400 }), {
+        code: 'invalid_token',
+        message: 'Server says why',
+      }),
+      expected: 'common.api.actionFailed',
+    },
+    {
+      name: 'a generic message',
+      error: new TypeError('Failed to fetch'),
+      expected: 'common.api.actionFailed',
+    },
+  ])('reports an activation failure with $name', async ({ error, expected }) => {
+    const toastError = vi.spyOn(toast, 'error')
+    const user = userEvent.setup()
+    mocks.activate.mockRejectedValueOnce(error)
+    setup()
+    await user.type(screen.getByLabelText('login.name'), 'Invitee{Enter}')
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expected))
+    expect(mocks.replace).not.toHaveBeenCalled()
+  })
+
   it('falls back to console home for an external redirect', async () => {
     const user = userEvent.setup()
     searchParams.set('redirect_url', 'https://google.com')
@@ -214,8 +237,8 @@ describe('Invitation activation', () => {
     await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/'))
   })
 
-  it('returns a different signed-in account to the invitation sign-in form', async () => {
-    setup({ email: 'current@example.com' })
+  it('returns an unmatched or unauthenticated invitation visitor to sign-in', async () => {
+    setup({ data: invitation({ is_current_account: false }) })
     await waitFor(() =>
       expect(mocks.replace).toHaveBeenCalledWith('/signin?invite_token=invite-token'),
     )
@@ -223,10 +246,19 @@ describe('Invitation activation', () => {
     expect(mocks.activate).not.toHaveBeenCalled()
   })
 
-  it('accepts a case-insensitive email match', async () => {
+  it('returns an expired invitation session to sign-in without losing the invitation', async () => {
     const user = userEvent.setup()
-    setup({ email: 'Invitee@Example.com' })
-    await user.type(screen.getByLabelText('login.name'), 'Invitee{Enter}')
-    await waitFor(() => expect(mocks.activate).toHaveBeenCalledOnce())
+    mocks.activate.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 401 }), {
+        code: 'unauthorized',
+        message: 'Unauthorized',
+        status: 401,
+      }),
+    )
+    setup({ data: invitation({ requires_setup: false }) })
+    await user.click(screen.getByRole('button', { name: 'Rejoindre Acme' }))
+    await waitFor(() =>
+      expect(mocks.replace).toHaveBeenCalledWith('/signin?invite_token=invite-token'),
+    )
   })
 })

@@ -8,7 +8,7 @@ from http import HTTPStatus
 from typing import Any, Final
 
 from flask_restx import Resource
-from werkzeug.exceptions import BadRequest, ServiceUnavailable
+from werkzeug.exceptions import BadRequest, NotFound, ServiceUnavailable
 
 from constants import HIDDEN_VALUE
 from constants.oauth_bearer import Scope
@@ -20,6 +20,8 @@ from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
 from controllers.openapi._errors import (
     DraftNotFound,
+    EndUserAuthInTriggerWorkflow,
+    EndUserAuthInWorkflowTool,
     EnvVariableNotFound,
     NodeNotFound,
     RunNotFound,
@@ -71,10 +73,18 @@ from libs.helper import to_timestamp
 from models import App, AppMode
 from models.workflow import Workflow, WorkflowDataError, WorkflowRun
 from services.errors.app import IsDraftWorkflowError, WorkflowNotFoundError
-from services.errors.evaluation import EvaluationEntitlementUnavailableError, EvaluationPlanRequiredError
+from services.errors.evaluation import (
+    EvaluationDisabledError,
+    EvaluationEntitlementUnavailableError,
+    EvaluationPlanRequiredError,
+)
 from services.workflow.dsl_import import stored_secret_ids
 from services.workflow.graph_check import CONTAINER_NODE_TYPES, GRAPH_MODES
 from services.workflow.graph_diff import draft_token
+from services.workflow.tool_credentials import (
+    WorkflowToolEndUserAuthError,
+    WorkflowTriggerEndUserAuthError,
+)
 from services.workflow_run_service import WorkflowRunListArgs
 from services.workflow_service import WorkflowService
 from services.workflow_variable_reference_validator import advisory_variable_reference_warning
@@ -205,8 +215,14 @@ class AppPublishApi(Resource):
                 marked_name=body.marked_name,
                 marked_comment=body.marked_comment,
             )
+        except WorkflowToolEndUserAuthError as exc:
+            raise EndUserAuthInWorkflowTool(str(exc)) from exc
+        except WorkflowTriggerEndUserAuthError as exc:
+            raise EndUserAuthInTriggerWorkflow(str(exc)) from exc
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
+        except EvaluationDisabledError as exc:
+            raise NotFound() from exc
         except EvaluationPlanRequiredError as exc:
             raise PaidPlanRequiredError() from exc
         except EvaluationEntitlementUnavailableError as exc:

@@ -1,5 +1,6 @@
-import type { Parameters as AppParameters } from '@dify/contracts/api/console/installed-apps/types.gen'
+import type { Parameters as AppParameters } from '@dify/contracts/api/console/trial-apps/types.gen'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { selectAppParameters } from '@/service/console/app-parameters-select'
 import { userInputsFormToPromptVariables } from '@/utils/model-config'
 import { createHttpError } from './http-error'
 
@@ -45,8 +46,14 @@ const {
   fetchConversations,
   generationConversationName,
   fetchAppMeta,
-  fetchAppParams,
   fetchChatList,
+  textToAudioStream,
+  fetchWebSAMLSSOUrl,
+  fetchWebOIDCSSOUrl,
+  fetchWebOAuth2SSOUrl,
+  fetchMembersSAMLSSOUrl,
+  fetchMembersOIDCSSOUrl,
+  fetchMembersOAuth2SSOUrl,
 } = await import('./share')
 
 const publicRequestCalls = () =>
@@ -264,7 +271,7 @@ describe('console message queries and feedback', () => {
     expect(getMock).not.toHaveBeenCalled()
   })
 
-  it('keeps saved-message errors silent and requests more-like-this in blocking mode', async () => {
+  it('reads saved messages and requests more-like-this in blocking mode', async () => {
     request.mockResolvedValueOnce(Response.json({ data: [] }))
     await expect(fetchSavedMessage(AppSourceType.installedApp, 'installed-1')).resolves.toEqual({
       data: [],
@@ -272,7 +279,6 @@ describe('console message queries and feedback', () => {
     expect(new URL(request.mock.calls[0]![0]).pathname).toBe(
       '/console/api/installed-apps/installed-1/saved-messages',
     )
-    expect(request.mock.calls[0]?.[2]?.silent).toBe(true)
     request.mockResolvedValueOnce(Response.json({ answer: 'Another answer' }))
     await expect(
       fetchMoreLikeThis('message-1', AppSourceType.installedApp, 'installed-1'),
@@ -370,10 +376,7 @@ it('loads installed-app metadata and initial chat history without sending the ol
   })
 })
 
-it.each([
-  { source: AppSourceType.installedApp, prefix: 'installed-apps' },
-  { source: AppSourceType.tryApp, prefix: 'trial-apps' },
-])('loads $source parameters through the shared typed UI adapter', async ({ source, prefix }) => {
+it('preserves input defaults when adapting app parameters to UI config', () => {
   const numberDefaults = [0, 42, -7.123456, '12.5']
   const fileDefault = {
     id: 'default-file',
@@ -454,11 +457,7 @@ it.each([
       },
     ],
   }
-  request.mockReset().mockResolvedValueOnce(Response.json(parameters))
-  const result = await fetchAppParams(source, 'selected-app')
-  expect(new URL(request.mock.calls[0]![0]).pathname).toBe(
-    `/console/api/${prefix}/selected-app/parameters`,
-  )
+  const result = selectAppParameters(parameters)
   expect(result).toMatchObject({
     opening_statement: '',
     suggested_questions: ['Next question'],
@@ -532,27 +531,112 @@ describe('public app requests through the generated WebApp client', () => {
     expect(getMock).not.toHaveBeenCalled()
   })
 
-  it('keeps saved-message reads silent and resolves empty deletes as success', async () => {
+  it('reads saved messages and resolves empty deletes as success', async () => {
     await fetchSavedMessage(AppSourceType.webApp)
     expect(publicRequestCalls()).toEqual([['/saved-messages', 'GET']])
-    expect(request.mock.calls[0]?.[2]?.silent).toBe(true)
   })
 
   it('reads app metadata from the current Web App address', async () => {
     window.history.replaceState({}, '', '/environment/chat/environment-app')
-    request.mockImplementation(async () => Response.json({ tool_icons: {} }))
+    request.mockResolvedValueOnce(Response.json({ tool_icons: {} }))
     await fetchAppMeta(AppSourceType.webApp)
-    await fetchAppParams(AppSourceType.webApp)
-    expect(publicRequestCalls()).toEqual([
-      ['/meta', 'GET'],
-      ['/parameters', 'GET'],
-    ])
+    expect(publicRequestCalls()).toEqual([['/meta', 'GET']])
     expect(
       request.mock.calls.map(([, , options]) => new URL(options!.request!.url).pathname),
-    ).toEqual([
-      '/api/environment/environment-app/meta',
-      '/api/environment/environment-app/parameters',
-    ])
+    ).toEqual(['/api/environment/environment-app/meta'])
     window.history.replaceState({}, '', '/')
+  })
+})
+
+describe('web app saved messages and trial app limits', () => {
+  beforeEach(() => {
+    request.mockReset().mockImplementation(async () => Response.json({ result: 'success' }))
+  })
+
+  it('saves a web app message through the public contract', async () => {
+    await saveMessage('message-1', AppSourceType.webApp)
+
+    expect(publicRequestCalls()).toEqual([['/saved-messages', 'POST']])
+    expect(await request.mock.calls[0]?.[2]?.request?.json()).toEqual({ message_id: 'message-1' })
+    expect(publicPost).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['fetchConversations', () => fetchConversations(AppSourceType.tryApp, 'trial-1')],
+    ['pinConversation', () => pinConversation(AppSourceType.tryApp, 'trial-1', 'c-1')],
+    ['unpinConversation', () => unpinConversation(AppSourceType.tryApp, 'trial-1', 'c-1')],
+    ['delConversation', () => delConversation(AppSourceType.tryApp, 'trial-1', 'c-1')],
+    ['renameConversation', () => renameConversation(AppSourceType.tryApp, 'trial-1', 'c-1', 'n')],
+    [
+      'generationConversationName',
+      () => generationConversationName(AppSourceType.tryApp, 'trial-1', 'c-1'),
+    ],
+    ['fetchChatList', () => fetchChatList('c-1', AppSourceType.tryApp, 'trial-1')],
+    ['fetchAppMeta', () => fetchAppMeta(AppSourceType.tryApp, 'trial-1')],
+    [
+      'updateFeedback',
+      () =>
+        updateFeedback(
+          { messageId: 'm-1', body: { rating: 'like' } },
+          AppSourceType.tryApp,
+          'trial-1',
+        ),
+    ],
+    ['fetchMoreLikeThis', () => fetchMoreLikeThis('m-1', AppSourceType.tryApp, 'trial-1')],
+    ['saveMessage', () => saveMessage('m-1', AppSourceType.tryApp, 'trial-1')],
+    ['fetchSavedMessage', () => fetchSavedMessage(AppSourceType.tryApp, 'trial-1')],
+    ['removeMessage', () => removeMessage('m-1', AppSourceType.tryApp, 'trial-1')],
+  ])('rejects %s for trial apps without a request', async (_name, call) => {
+    await expect(call()).rejects.toThrow('not available for trial apps')
+    expect(request).not.toHaveBeenCalled()
+  })
+})
+
+describe('textToAudioStream', () => {
+  beforeEach(() => request.mockReset())
+
+  it.each([
+    { source: AppSourceType.webApp, url: '/text-to-audio', isPublicAPI: true },
+    {
+      source: AppSourceType.installedApp,
+      url: '/installed-apps/installed-1/text-to-audio',
+      isPublicAPI: false,
+    },
+  ])('returns the streamed $source audio response as is', async ({ source, url, isPublicAPI }) => {
+    const audio = new Response(new Blob(['audio']), { headers: { 'content-type': 'audio/mpeg' } })
+    request.mockResolvedValueOnce(audio)
+    const body = { streaming: true, message_id: 'message-1' }
+
+    await expect(textToAudioStream(url, source, body)).resolves.toBe(audio)
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      url,
+      { body, method: 'POST' },
+      { isPublicAPI, needAllResponseContent: true },
+    )
+  })
+})
+
+describe('web app SSO login URLs', () => {
+  beforeEach(() => {
+    request.mockReset().mockImplementation(async () => Response.json({ url: 'https://idp' }))
+  })
+
+  it.each([
+    ['SAML', fetchWebSAMLSSOUrl, '/enterprise/sso/saml/login'],
+    ['OIDC', fetchWebOIDCSSOUrl, '/enterprise/sso/oidc/login'],
+    ['OAuth2', fetchWebOAuth2SSOUrl, '/enterprise/sso/oauth2/login'],
+    ['member SAML', fetchMembersSAMLSSOUrl, '/enterprise/sso/members/saml/login'],
+    ['member OIDC', fetchMembersOIDCSSOUrl, '/enterprise/sso/members/oidc/login'],
+    ['member OAuth2', fetchMembersOAuth2SSOUrl, '/enterprise/sso/members/oauth2/login'],
+  ])('requests the %s login URL on the public API', async (_name, fetchUrl, path) => {
+    await expect(fetchUrl('app-code', 'https://dify.test/chat/app?x=1')).resolves.toEqual({
+      url: 'https://idp',
+    })
+
+    const query = new URLSearchParams({
+      app_code: 'app-code',
+      redirect_url: 'https://dify.test/chat/app?x=1',
+    })
+    expect(publicRequestCalls()).toEqual([[`${path}?${query}`, 'GET']])
   })
 })

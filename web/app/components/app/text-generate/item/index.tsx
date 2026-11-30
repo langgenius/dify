@@ -13,7 +13,9 @@ import { useTranslation } from 'react-i18next'
 import { useChatContext } from '@/app/components/base/chat/chat/context'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { Markdown } from '@/app/components/base/markdown'
+import { useOptionalWebAppConnections } from '@/app/components/share/connections/use-connections'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { useParams } from '@/next/navigation'
 import { fetchTextGenerationMessage } from '@/service/debug'
 import { prepareHumanInputFormSubmission } from '@/service/human-input-submission'
@@ -96,6 +98,8 @@ const GenerationItem: FC<IGenerationItemProps> = ({
 }) => {
   const { t } = useTranslation(['appDebug', 'common', 'share'])
   const params = useParams()
+  const connections = useOptionalWebAppConnections()
+  const connectionsReady = appSourceType !== AppSourceType.webApp || (connections?.canRun ?? true)
   const isTop = depth === 1
   const [completionRes, setCompletionRes] = useState('')
   const [childMessageId, setChildMessageId] = useState<string | null>(null)
@@ -106,11 +110,16 @@ const GenerationItem: FC<IGenerationItemProps> = ({
 
   const handleFeedback = async (childFeedback: FeedbackType) => {
     if (!childMessageId) return
-    await updateFeedback(
-      { messageId: childMessageId, body: { rating: childFeedback.rating } },
-      appSourceType,
-      installedAppId,
-    )
+    try {
+      await updateFeedback(
+        { messageId: childMessageId, body: { rating: childFeedback.rating } },
+        appSourceType,
+        installedAppId,
+      )
+    } catch (error) {
+      reportRequestError(error)
+      return
+    }
     setChildFeedback(childFeedback)
   }
 
@@ -143,13 +152,18 @@ const GenerationItem: FC<IGenerationItemProps> = ({
       return
     }
     startQuerying()
-    const res: any = await fetchMoreLikeThis(messageId, appSourceType, installedAppId)
-    setCompletionRes(res.answer)
-    setChildFeedback({
-      rating: null,
-    })
-    setChildMessageId(res.id)
-    stopQuerying()
+    try {
+      const res: any = await fetchMoreLikeThis(messageId, appSourceType, installedAppId)
+      setCompletionRes(res.answer)
+      setChildFeedback({
+        rating: null,
+      })
+      setChildMessageId(res.id)
+    } catch (error) {
+      reportRequestError(error)
+    } finally {
+      stopQuerying()
+    }
   }
 
   useEffect(() => {
@@ -170,10 +184,16 @@ const GenerationItem: FC<IGenerationItemProps> = ({
 
   const handleOpenLog = async () => {
     if (!onOpenLog) return
-    const data = await fetchTextGenerationMessage({
-      appId: params.appId as string,
-      messageId: messageId!,
-    })
+    let data: Awaited<ReturnType<typeof fetchTextGenerationMessage>>
+    try {
+      data = await fetchTextGenerationMessage({
+        appId: params.appId as string,
+        messageId: messageId!,
+      })
+    } catch (error) {
+      reportRequestError(error)
+      return
+    }
     const promptLog = buildPromptLogItem(data)
     onOpenLog({
       id: promptLog.id,
@@ -195,16 +215,27 @@ const GenerationItem: FC<IGenerationItemProps> = ({
   }, [workflowProcessData])
   const handleSubmitHumanInputForm = useCallback(
     async (formToken: string, formData: HumanInputFormSubmitData) => {
+      if (!connectionsReady) return
       const { form_version: formVersion, ...submission } = formData
       if (appSourceType === AppSourceType.installedApp) {
-        await submitHumanInputFormService(formToken, submission, formVersion)
+        try {
+          await submitHumanInputFormService(formToken, submission, formVersion)
+        } catch (error) {
+          reportRequestError(error)
+          throw error
+        }
       } else {
-        if (appSourceType === AppSourceType.webApp && prepareHumanInputSubmission)
-          await prepareHumanInputFormSubmission(prepareHumanInputSubmission)
-        await submitHumanInputForm(formToken, submission, formVersion)
+        try {
+          if (appSourceType === AppSourceType.webApp && prepareHumanInputSubmission)
+            await prepareHumanInputFormSubmission(prepareHumanInputSubmission)
+          await submitHumanInputForm(formToken, submission, formVersion)
+        } catch (error) {
+          reportRequestError(error)
+          throw error
+        }
       }
     },
-    [appSourceType, prepareHumanInputSubmission],
+    [appSourceType, connectionsReady, prepareHumanInputSubmission],
   )
 
   return (
@@ -235,6 +266,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
                 depth={depth}
                 hideProcessDetail={hideProcessDetail}
                 isError={isError}
+                humanInputFormDisabled={!connectionsReady}
                 onSubmitHumanInputForm={handleSubmitHumanInputForm}
                 onSwitchTab={switchTab}
                 showResultTabs={showResultTabs}

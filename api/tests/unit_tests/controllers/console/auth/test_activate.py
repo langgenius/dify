@@ -12,7 +12,7 @@ from flask.testing import FlaskClient
 from pytest_mock import MockerFixture
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import UnprocessableEntity
+from werkzeug.exceptions import Unauthorized, UnprocessableEntity
 
 from controllers.console import bp as console_blueprint
 from controllers.console.auth.activate import ActivateApi, ActivateCheckApi
@@ -46,7 +46,7 @@ from services.account_errors import (
     InvitationAccountMismatchError,
     InvitationWorkspaceFullError,
 )
-from services.entities.account_activation_entities import ActivationCheckResult, InvitationLookup
+from services.entities.account_activation_entities import ActivationCheckData, ActivationCheckResult, InvitationLookup
 from tests.helpers.unit.config_override import config_overrides_context
 
 
@@ -200,18 +200,23 @@ def _assert_activated(sqlite_session_factory: sessionmaker[Session]) -> TenantAc
 class TestActivateCheckApi:
     def test_serializes_a_resolvable_invitation(
         self,
-        app: Flask,
+        console_client: FlaskClient,
         bind_application_services: Callable[[AccountActivationService], None],
         resolvable_activation_service: AccountActivationService,
     ) -> None:
         """Resolution runs for real, so the response fields come from the stored workspace and account."""
         bind_application_services(resolvable_activation_service)
-        with app.test_request_context(
-            "/activate/check?workspace_id=workspace-123&email=invitee@example.com&token=valid-token"
-        ):
-            response = ActivateCheckApi().get()
+        headers = {
+            "Authorization": f"Bearer {PassportService().issue({'user_id': 'account-123'})}",
+        }
+        response = console_client.get(
+            "/console/api/activate/check?workspace_id=workspace-123&email=invitee@example.com&token=valid-token",
+            headers=headers,
+        )
 
-        assert response == {
+        assert response.status_code == HTTPStatus.OK
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.get_json() == {
             "is_valid": True,
             "data": {
                 "workspace_name": "Test Workspace",
@@ -219,8 +224,55 @@ class TestActivateCheckApi:
                 "email": "invitee@example.com",
                 "account_status": "pending",
                 "requires_setup": True,
+                "is_current_account": True,
             },
         }
+
+    def test_treats_unauthorized_session_as_unauthenticated_during_check(
+        self,
+        app: Flask,
+        bind_application_services: Callable[[AccountActivationService], None],
+        activation_service: AccountActivationService,
+        mocker: MockerFixture,
+    ) -> None:
+        check_mock = activation_service.check
+        assert isinstance(check_mock, MagicMock)
+        check_mock.return_value = ActivationCheckResult(
+            is_valid=True,
+            data=ActivationCheckData(
+                workspace_name="Test Workspace",
+                workspace_id="workspace-123",
+                email="invitee@example.com",
+                account_status="active",
+                requires_setup=False,
+                is_current_account=False,
+            ),
+        )
+        bind_application_services(activation_service)
+        mocker.patch("controllers.console.auth.activate.extract_access_token", return_value="banned-token")
+        mocker.patch(
+            "controllers.console.auth.activate.current_account_with_tenant_optional",
+            side_effect=Unauthorized("Account is banned."),
+        )
+        with app.test_request_context("/activate/check?token=valid-token"):
+            response = ActivateCheckApi().get()
+
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.get_json() == {
+            "is_valid": True,
+            "data": {
+                "workspace_name": "Test Workspace",
+                "workspace_id": "workspace-123",
+                "email": "invitee@example.com",
+                "account_status": "active",
+                "requires_setup": False,
+                "is_current_account": False,
+            },
+        }
+        check_mock.assert_called_once_with(
+            InvitationLookup(workspace_id=None, email=None, token="valid-token"),
+            authenticated_account_id=None,
+        )
 
     def test_looks_the_invitation_up_by_workspace_and_email(
         self,
@@ -258,7 +310,8 @@ class TestActivateCheckApi:
         with app.test_request_context("/activate/check?token=invalid-token"):
             response = ActivateCheckApi().get()
 
-        assert response == {"is_valid": False}
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.get_json() == {"is_valid": False}
 
     def test_rejects_request_without_token(
         self,
