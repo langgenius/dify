@@ -34,7 +34,7 @@ export function ExternalAgentOverviewPage({ agentId }: { agentId: string }) {
   }, [missing, router])
   useDocumentTitle(detail.data?.asset.name ?? t(($) => $['external.overview.title']))
   if (missing) return null
-  if (!canRead || detail.isPending || detail.isError) {
+  if (!canRead || !detail.data) {
     if (workspaceLoading || (canRead && detail.isPending))
       return <LoadingPlaceholder className="flex-1" />
     return <ExternalAgentRequestState forbidden={!canRead} error={detail.error} />
