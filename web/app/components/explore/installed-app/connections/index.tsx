@@ -1,6 +1,7 @@
 'use client'
 
 import type { WebAppConnectionRequirement } from '@dify/contracts/api/console/installed-apps/types.gen'
+import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -169,30 +170,44 @@ export function InstalledConnectionSetup({
   )
 }
 
+export function InstalledConnectionDialogContent({
+  isResponding = false,
+  finalFocus,
+}: {
+  isResponding?: boolean
+  finalFocus?: DialogContentProps['finalFocus']
+}) {
+  const state = useInstalledAppConnections()
+  const { t } = useTranslation(['share', 'common'])
+
+  return (
+    <DialogContent className="w-160" finalFocus={finalFocus}>
+      <DialogHeader>
+        <DialogTitle>
+          <span className="flex items-center gap-2">
+            {(state.status === 'loading' || state.checking || state.isMutating) && (
+              <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
+            )}
+            {t(($) => $['connections.configure.title'], { ns: 'share' })}
+          </span>
+        </DialogTitle>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
+      <DialogBody className="space-y-3">
+        <InstalledConnectionList isResponding={isResponding} showMissingConnectionWarning />
+      </DialogBody>
+    </DialogContent>
+  )
+}
+
 export function InstalledConnectionControls({ isResponding = false }: { isResponding?: boolean }) {
   const state = useOptionalInstalledAppConnections()
-  const { t } = useTranslation(['share', 'common'])
   if (!state || state.status === 'inactive') return null
 
   return (
     <Dialog>
       <DialogTrigger render={<ConfigureConnectionsButton warningCount={state.warningCount} />} />
-      <DialogContent className="w-160">
-        <DialogHeader>
-          <DialogTitle>
-            <span className="flex items-center gap-2">
-              {(state.status === 'loading' || state.checking || state.isMutating) && (
-                <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
-              )}
-              {t(($) => $['connections.configure.title'], { ns: 'share' })}
-            </span>
-          </DialogTitle>
-          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-        </DialogHeader>
-        <DialogBody className="space-y-3">
-          <InstalledConnectionList isResponding={isResponding} showMissingConnectionWarning />
-        </DialogBody>
-      </DialogContent>
+      <InstalledConnectionDialogContent isResponding={isResponding} />
     </Dialog>
   )
 }

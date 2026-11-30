@@ -10,6 +10,7 @@ from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.installed_app_connection_repository import SQLAlchemyInstalledConnectionRepository
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
 from services.app_definition_query_service import AppDefinitionQueryService
+from services.app_generate_service import AppGenerateService
 from services.conversation_command_service import ConversationCommandService
 from services.conversation_name_service import ConversationNameService
 from services.conversation_query_service import ConversationQueryService
@@ -41,6 +42,7 @@ def build_installed_app_services(
     webapp_access: WebAppAccessQueryService,
     get_workspace_role: WorkspaceRoleLookup,
     webapp_auth_enabled: bool,
+    app_generation: AppGenerateService,
     app_definitions: AppDefinitionQueryService,
 ) -> InstalledAppServices:
     installed_apps = SQLAlchemyInstalledAppRepository(session_factory=database_client)
@@ -69,7 +71,10 @@ def build_installed_app_services(
         ),
         generation=InstalledAppGenerationService(
             usage=installed_apps,
-            runtime=AppGenerateServiceRuntime(session_factory=database_client),
+            runtime=AppGenerateServiceRuntime(
+                session_factory=database_client,
+                app_generation=app_generation,
+            ),
         ),
         conversations=InstalledAppConversationService(
             queries=conversation_queries,

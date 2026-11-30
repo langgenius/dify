@@ -40,6 +40,7 @@
   "code.conversation_not_found": "संवाद नहीं मिला।",
   "code.current_password_incorrect": "मौजूदा पासवर्ड गलत है।",
   "code.current_workspace_archived": "मौजूदा वर्कस्पेस संग्रहित कर दिया गया है।",
+  "code.dataset_concurrent_update": "अपडेट के दौरान ज्ञान आधार बदल गया। पेज रीफ़्रेश करें और फिर से कोशिश करें।",
   "code.dataset_name_duplicate": "इस नाम का ज्ञान आधार पहले से मौजूद है। कोई दूसरा नाम चुनें।",
   "code.dataset_not_initialized": "ज्ञान आधार अभी भी आरंभ या इंडेक्स किया जा रहा है। थोड़ी देर प्रतीक्षा करें और फिर से प्रयास करें।",
   "code.document_already_finished": "दस्तावेज़ पहले ही प्रोसेस हो चुका है। पेज रीफ़्रेश करें या दस्तावेज़ का विवरण खोलें।",

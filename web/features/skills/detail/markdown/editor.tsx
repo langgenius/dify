@@ -284,7 +284,7 @@ function useSkillMarkdownComponents(onOpenReference?: (path: string) => void) {
               href={href}
               target={href?.startsWith('#') ? undefined : '_blank'}
               rel={href?.startsWith('#') ? undefined : 'noopener noreferrer'}
-              className="cursor-pointer underline decoration-primary-700! decoration-dashed"
+              className="underline decoration-primary-700! decoration-dashed"
             >
               {children}
             </a>
@@ -301,7 +301,7 @@ function useSkillMarkdownComponents(onOpenReference?: (path: string) => void) {
             type="button"
             data-reference-path={referencePath}
             title={referencePath}
-            className="inline-flex cursor-pointer flex-col items-start px-0.5 py-px align-baseline outline-hidden focus-visible:rounded-[5px] focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="inline-flex flex-col items-start px-0.5 py-px align-baseline outline-hidden focus-visible:rounded-[5px] focus-visible:ring-2 focus-visible:ring-state-accent-solid"
             onClick={() => onOpenReference?.(referencePath)}
           >
             <span className="inline-flex min-w-4.5 items-center overflow-hidden rounded-[5px] border border-state-accent-hover-alt bg-state-accent-hover py-px ps-px pe-1 text-text-accent shadow-xs">
@@ -393,7 +393,7 @@ export function MarkdownModeSwitch({
             value={value}
             aria-label={label}
             title={label}
-            className="size-7 cursor-pointer rounded-md p-0 text-text-tertiary not-data-checked:hover:bg-transparent data-checked:text-text-primary"
+            className="size-7 rounded-md p-0 text-text-tertiary not-data-checked:hover:bg-transparent data-checked:text-text-primary"
           >
             <span
               aria-hidden
@@ -463,7 +463,7 @@ export function ReferenceFilesPicker({
         {currentDirectory && (
           <button
             type="button"
-            className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-start outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-start outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
             onClick={onBack}
           >
             <span
@@ -484,7 +484,7 @@ export function ReferenceFilesPicker({
                 key={referenceFile.path}
                 type="button"
                 className={cn(
-                  'flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-start outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+                  'flex h-8 w-full items-center gap-2 rounded-lg px-2 text-start outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
                   selected && 'bg-state-base-hover',
                 )}
                 onMouseEnter={() => onSelectIndex(index)}
@@ -568,7 +568,7 @@ export function EditableMetadataField({
           <button
             type="button"
             aria-label={`Remove ${label}`}
-            className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex size-6 shrink-0 items-center justify-center rounded-md text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
             onClick={onRemove}
           >
             <span aria-hidden className="i-ri-delete-bin-line size-3.5" />

@@ -45,9 +45,10 @@ The transport owner validates prepared arguments and atomically reserves a
 slot immediately before dispatch. Rejected arguments and denied reservations
 do not consume quota. Once dispatched, failures, timeouts and a model-initiated
 retry consume allowance. Internal HTTP retries and nested Workflow operations
-are not counted separately. Exhausted operations disappear from subsequent
-model requests, but every call already generated in a batch still reserves
-individually. Other tools and the final response remain available.
+are not counted separately. Reaching the limit does not change the tool list
+sent to the model. Further valid requests, whether in the same batch or on
+later turns, return `not_executed` without another dispatch or charge. The Agent
+can still use other tools or finish with the results it already has.
 
 Here dispatch means invoking the configured tool transport: the plugin daemon
 or the core-tools inner API. Parameter errors caught by prepared-schema/default

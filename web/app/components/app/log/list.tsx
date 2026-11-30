@@ -350,7 +350,7 @@ const ConversationList: FC<IConversationList> = ({ logs, appDetail, onRefresh })
                       <td className="w-40 p-3 pe-2">
                         <DialogTrigger
                           data-log-detail-trigger
-                          className="w-full cursor-pointer rounded-sm text-start"
+                          className="w-full rounded-sm text-start"
                           onClick={(event) => {
                             event.stopPropagation()
                             handleRowClick(log)

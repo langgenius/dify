@@ -32,8 +32,9 @@ const WorkflowToolAction = ({
 }: WorkflowToolActionProps) => {
   const { t } = useTranslation(['appApi', 'workflow', 'navigation'])
   const disabledReasonId = useId()
-  const disabledReason = disabled ? message : undefined
-  const tooltipReason = disabled ? (tooltipMessage ?? message) : undefined
+  const tooltipReason = disabled ? tooltipMessage : undefined
+  const disabledReason = disabled && !tooltipReason ? message : undefined
+  const hasDisabledReason = Boolean(disabledReason || tooltipReason)
   const workflowToolLabel = t(($) => $['common.workflowAsTool'], { ns: 'navigation' })
 
   if (!published || isLoading)
@@ -43,8 +44,9 @@ const WorkflowToolAction = ({
           <SuggestedAction
             className="flex-1"
             disabled={disabled}
-            focusableWhenDisabled={Boolean(tooltipReason)}
-            aria-description={tooltipMessage ? tooltipReason : undefined}
+            focusableWhenDisabled={hasDisabledReason}
+            aria-describedby={disabledReason ? disabledReasonId : undefined}
+            aria-description={tooltipReason}
             description={t(($) => $['common.workflowAsToolDescription'], { ns: 'workflow' })}
             endIcon={
               isLoading ? (
@@ -60,7 +62,9 @@ const WorkflowToolAction = ({
           >
             {workflowToolLabel}
           </SuggestedAction>
-          {disabledReason && <WorkflowToolDisabledReason message={disabledReason} />}
+          {disabledReason && (
+            <WorkflowToolDisabledReason id={disabledReasonId} message={disabledReason} />
+          )}
         </TooltipTrigger>
         <TooltipContent role="tooltip">{tooltipReason}</TooltipContent>
       </Tooltip>
@@ -76,10 +80,8 @@ const WorkflowToolAction = ({
 
   return (
     <Tooltip disabled={!tooltipReason}>
-      <TooltipTrigger
-        render={<div className={cn('flex w-full flex-col rounded-lg', disabled && 'opacity-30')} />}
-      >
-        <div className="flex items-start gap-2 p-1">
+      <TooltipTrigger render={<div className="flex w-full flex-col rounded-lg" />}>
+        <div className={cn('flex items-start gap-2 p-1', disabled && 'opacity-30')}>
           <span
             aria-hidden
             className="flex size-8 shrink-0 items-center justify-center rounded-lg border-[0.5px] border-divider-regular bg-components-panel-on-panel-item-bg text-text-secondary shadow-xs"
@@ -106,9 +108,9 @@ const WorkflowToolAction = ({
                 variant="secondary"
                 size="small"
                 disabled={disabled}
-                focusableWhenDisabled={Boolean(tooltipReason)}
+                focusableWhenDisabled={hasDisabledReason}
                 aria-describedby={disabledReason ? disabledReasonId : undefined}
-                aria-description={tooltipMessage ? tooltipReason : undefined}
+                aria-description={tooltipReason}
                 className="gap-1 px-1.5"
                 onClick={onConfigure}
               >

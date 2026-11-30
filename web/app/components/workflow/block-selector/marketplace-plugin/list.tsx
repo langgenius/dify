@@ -105,7 +105,7 @@ function List({
           {scrollPosition === ScrollPosition.belowTheWrap ? (
             <button
               type="button"
-              className="flex min-w-0 flex-1 cursor-pointer items-center rounded-md border-0 bg-transparent p-0 text-start focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden"
+              className="flex min-w-0 flex-1 items-center rounded-md border-0 bg-transparent p-0 text-start focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden"
               onClick={handleScrollToResults}
             >
               {t(($) => $.fromMarketplace, { ns: 'plugin' })}

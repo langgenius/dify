@@ -44,7 +44,7 @@ const CustomPage = () => {
           </div>
           <button
             type="button"
-            className="flex h-10 w-30 cursor-pointer items-center justify-center rounded-3xl border-none bg-white p-0 system-md-semibold text-text-accent shadow-xs hover:opacity-95"
+            className="flex h-10 w-30 items-center justify-center rounded-3xl border-none bg-white p-0 system-md-semibold text-text-accent shadow-xs hover:opacity-95"
             onClick={() => setPricing('open')}
           >
             {t(($) => $['upgradeBtn.encourageShort'], { ns: 'billing' })}

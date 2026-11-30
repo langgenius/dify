@@ -42,7 +42,7 @@ const ResultCellValue = ({
         delay={200}
         closeDelay={200}
         aria-label={`${viewDetailsLabel}: ${label}`}
-        className="block w-full min-w-0 cursor-pointer rounded-sm text-start"
+        className="block w-full min-w-0 rounded-sm text-start"
       >
         <span className="line-clamp-2 wrap-anywhere">
           {isMarkdown ? toPlainTextPreview(value) : value}

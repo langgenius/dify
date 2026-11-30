@@ -176,7 +176,7 @@ const NewSegmentModal: FC<NewSegmentModalProps> = ({
           <button
             type="button"
             aria-label={t(($) => $['operation.zoomIn'], { ns: 'common' })}
-            className="me-1 flex size-8 cursor-pointer items-center justify-center border-none bg-transparent p-1.5"
+            className="me-1 flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={toggleFullScreen}
           >
             <RiExpandDiagonalLine className="size-4 text-text-tertiary" aria-hidden="true" />
@@ -184,7 +184,7 @@ const NewSegmentModal: FC<NewSegmentModalProps> = ({
           <button
             type="button"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="flex size-8 cursor-pointer items-center justify-center border-none bg-transparent p-1.5"
+            className="flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={handleCancel.bind(null, 'esc')}
           >
             <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />

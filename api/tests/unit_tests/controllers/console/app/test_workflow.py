@@ -1288,10 +1288,14 @@ class TestWorkflowCases:
         app: Flask, monkeypatch: pytest.MonkeyPatch, unbound_session: Session
     ) -> None:
         monkeypatch.setattr(
-            workflow_module.AppGenerateService,
-            "generate",
-            lambda *_args, **_kwargs: (_ for _ in ()).throw(
-                workflow_module.services.errors.conversation.ConversationNotExistsError()
+            workflow_module,
+            "application_services",
+            lambda: SimpleNamespace(
+                app_generation=SimpleNamespace(
+                    generate=lambda **_kwargs: (_ for _ in ()).throw(
+                        workflow_module.services.errors.conversation.ConversationNotExistsError()
+                    )
+                )
             ),
         )
 

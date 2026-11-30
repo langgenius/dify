@@ -1,6 +1,6 @@
 """Session-scoped queries shared by Agent App persistence and legacy callers."""
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from models.agent import (
@@ -18,6 +18,30 @@ from models.enums import AppStatus
 from models.model import App, AppMode
 from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_roster_queries import find_agent_draft
+
+
+def find_roster_package_source(session: Session, *, tenant_id: str, agent_id: str) -> tuple[Agent, App] | None:
+    """Load the tenant's active app-backed roster Agent and matching normal App for export.
+
+    A distinct backing App identifies an incompatible package source. Return
+    None for an unavailable source. The caller owns the loaded rows and session.
+    """
+    row = session.execute(
+        select(Agent, App)
+        .join(App, (App.id == Agent.app_id) & (App.tenant_id == Agent.tenant_id))
+        .where(
+            Agent.id == agent_id,
+            Agent.tenant_id == tenant_id,
+            Agent.scope == AgentScope.ROSTER,
+            Agent.source.in_(APP_BACKED_AGENT_SOURCES),
+            Agent.status == AgentStatus.ACTIVE,
+            or_(Agent.backing_app_id == Agent.app_id, Agent.backing_app_id.is_(None)),
+            App.mode == AppMode.AGENT,
+            App.status == AppStatus.NORMAL,
+        )
+        .limit(1)
+    ).one_or_none()
+    return (row[0], row[1]) if row is not None else None
 
 
 def get_app_backing_agent(session: Session, *, tenant_id: str, app_id: str) -> Agent | None:

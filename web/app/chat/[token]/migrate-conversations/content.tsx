@@ -1,6 +1,7 @@
 'use client'
 
 import type { MigrationDataChoice } from '@/app/components/share/signin-confirmation'
+import { Button } from '@langgenius/dify-ui/button'
 import { queryOptions, useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,7 +10,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import SignInConfirmation from '@/app/components/share/signin-confirmation'
 import { PASSPORT_LOCAL_STORAGE_NAME } from '@/config'
 import { useParams, useSearchParams } from '@/next/navigation'
-import { getHttpErrorStatus } from '@/service/http-error'
+import { getHttpErrorStatus, isUnauthorizedError } from '@/service/http-error'
 import { webAppInfoQueryOptions } from '@/service/share-queries'
 import { webAppClient, webAppQuery } from '@/service/webapp'
 import {
@@ -31,7 +32,7 @@ const migrationCandidatesQueryOptions = (authSession: number) =>
   })
 
 export default function MigrateConversationsContent() {
-  const { t } = useTranslation(['common'])
+  const { t } = useTranslation(['common', 'login', 'share'])
   const { token } = useParams<{ token: string }>()
   const searchParams = useSearchParams()
   const fallbackParams = new URLSearchParams(searchParams.toString())
@@ -79,30 +80,58 @@ export default function MigrateConversationsContent() {
     },
     onSuccess: () => window.location.replace(continueHref),
   })
-  const switchAccount = useMutation({
-    mutationFn: async () => {
+  const accountSignIn = useMutation({
+    meta: { errorToast: false },
+    mutationFn: async (switchAccount: boolean) => {
       const address = { kind: 'default', code: token } as const
       const parameters = await webAppClient.parameters.get(undefined, {
         context: { address },
       })
       if (!parameters.account_login_enabled)
         throw new Error(t(($) => $['api.actionFailed'], { ns: 'common' }))
-      await webAppLogout(null)
+      if (switchAccount) await webAppLogout(null)
       const target = await beginWebAppAccountLogin(
         `${parameters.console_web_url}/signin`,
         continueHref,
       )
       const signInUrl = new URL(target)
-      signInUrl.searchParams.set('switch_account', '1')
+      if (switchAccount) signInUrl.searchParams.set('switch_account', '1')
       window.location.assign(signInUrl.href)
     },
   })
   useEffect(() => {
-    if (supportsMigration && candidates.isSuccess && candidates.data.length === 0)
+    if (
+      profile.isSuccess &&
+      supportsMigration &&
+      candidates.isSuccess &&
+      candidates.data.length === 0
+    )
       window.location.replace(continueHref)
-  }, [supportsMigration, candidates.data, candidates.isSuccess, continueHref])
+  }, [profile.isSuccess, supportsMigration, candidates.data, candidates.isSuccess, continueHref])
 
-  if (switchAccount.isPending) {
+  if (
+    isUnauthorizedError(profile.error) ||
+    isUnauthorizedError(candidates.error) ||
+    isUnauthorizedError(migration.error)
+  ) {
+    return (
+      <div className="flex flex-col items-center gap-4">
+        <h1 className="title-xl-semi-bold text-text-primary">
+          {t(($) => $['history.title'], { ns: 'login' })}
+        </h1>
+        <Button loading={accountSignIn.isPending} onClick={() => accountSignIn.mutate(false)}>
+          {t(($) => $['auth.signIn'], { ns: 'share' })}
+        </Button>
+        {accountSignIn.error && (
+          <p role="alert" className="system-sm-regular text-text-destructive">
+            {accountSignIn.error.message || t(($) => $['api.actionFailed'], { ns: 'common' })}
+          </p>
+        )}
+      </div>
+    )
+  }
+
+  if (accountSignIn.isPending) {
     return <LoadingPlaceholder className="min-h-48" label={t(($) => $.loading, { ns: 'common' })} />
   }
 
@@ -129,8 +158,8 @@ export default function MigrateConversationsContent() {
       app={appInfo.site}
       continueHref={continueHref}
       isSubmitting={migration.isPending}
-      actionError={migration.error?.message || switchAccount.error?.message}
-      onSwitchAccount={() => switchAccount.mutate()}
+      actionError={migration.error?.message || accountSignIn.error?.message}
+      onSwitchAccount={() => accountSignIn.mutate(true)}
       onConfirm={(choice) => migration.mutate(choice)}
     />
   )

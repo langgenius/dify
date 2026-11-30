@@ -162,7 +162,7 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
                     queryKey: consoleQuery.workspaces.current.members.get.key(),
                   })
                 context.client.setQueriesData(
-                  { queryKey: consoleQuery.workspaces.current.members.get.key() },
+                  { queryKey: consoleQuery.workspaces.current.members.get.key({ type: 'query' }) },
                   (members: AccountWithRoleListResponse | undefined) =>
                     members && {
                       ...members,

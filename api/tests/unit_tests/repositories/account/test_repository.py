@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy.exc import MultipleResultsFound
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.creator import CreatorUserRole
 from models.account import (
     Account,
     AccountIntegrate,
@@ -15,7 +16,6 @@ from models.account import (
     TenantAccountRole,
     TenantStatus,
 )
-from models.enums import CreatorUserRole
 from models.model import UploadFile
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
@@ -42,6 +42,41 @@ def _persist_account(session: Session) -> Account:
     session.add(account)
     session.commit()
     return account
+
+
+@pytest.mark.parametrize(
+    ("workspace_status", "role", "identity_exists"),
+    [
+        (TenantStatus.NORMAL, TenantAccountRole.OWNER, True),
+        (TenantStatus.ARCHIVE, TenantAccountRole.OWNER, False),
+        (TenantStatus.NORMAL, TenantAccountRole.ADMIN, False),
+    ],
+)
+def test_workspace_identity_requires_an_active_owner_membership(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    workspace_status: TenantStatus,
+    role: TenantAccountRole,
+    identity_exists: bool,
+) -> None:
+    account = _persist_account(sqlite_session)
+    workspace = Tenant(name="Workspace", status=workspace_status)
+    workspace.id = "workspace-1"
+    sqlite_session.add_all(
+        [
+            workspace,
+            TenantAccountJoin(tenant_id=workspace.id, account_id=account.id, role=role),
+        ]
+    )
+    sqlite_session.commit()
+    repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+
+    identity = repository.get_workspace_identity(account.id, workspace.id)
+
+    assert (identity is not None) is identity_exists
+    if identity is not None:
+        assert identity.current_tenant_id == workspace.id
+        assert identity.role == TenantAccountRole.OWNER
 
 
 @pytest.mark.parametrize("role", [None, TenantAccountRole.NORMAL, TenantAccountRole.OWNER])
