@@ -14,12 +14,14 @@ export function ExternalAgentOptions({
   showInitialLoading,
   tagIds = [],
   showEmpty,
+  showError,
   onSelect,
 }: {
   keyword: string
   showInitialLoading: boolean
   tagIds?: string[]
   showEmpty: boolean
+  showError: boolean
   onSelect: (agent: ExternalAgentAssetResponse) => void
 }) {
   const { t } = useTranslation(['agentRoster'])
@@ -43,12 +45,12 @@ export function ExternalAgentOptions({
   )
   if (agents.isPending || workspaceLoading)
     return showInitialLoading ? <WorkflowAgentSelectorSkeleton /> : null
-  if (agents.isError)
-    return (
+  if (!agents.data)
+    return showError ? (
       <p role="status" className="p-3 system-xs-regular text-text-tertiary">
         {t(($) => $['roster.loadingError'])}
       </p>
-    )
+    ) : null
 
   const items = agents.data.pages.flatMap((page) => page.items)
   return (
@@ -97,7 +99,7 @@ export function ExternalAgentOptions({
           {t(($) => $['external.workflow.loadMore'])}
         </Button>
       )}
-      {agents.isFetchNextPageError && (
+      {showError && agents.isFetchNextPageError && (
         <p role="status" className="p-3 system-xs-regular text-text-tertiary">
           {t(($) => $['roster.loadingError'])}
         </p>

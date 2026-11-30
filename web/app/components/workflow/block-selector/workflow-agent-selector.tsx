@@ -170,6 +170,7 @@ export function WorkflowAgentSelectorContent({
           showInitialLoading={!hasSearched}
           tagIds={tagIds}
           showEmpty={isKeywordCurrent && (source === 'external' || isDifyEmpty)}
+          showError={source === 'external'}
           onSelect={async (agent) => {
             const selected = await onSelectExternal(agent)
             if (selected !== false) onRequestClose()
