@@ -5,7 +5,7 @@ import type {
   ExternalAgentConfirmationRequest,
   ExternalAgentEditRequest,
 } from './components/external-agent-actions'
-import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
+import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
@@ -59,7 +59,7 @@ export function ExternalRoster() {
 }
 
 function ExternalRosterSession() {
-  const { t } = useTranslation(['agentRoster'])
+  const { t } = useTranslation(['agentRoster', 'common'])
   const queryClient = useQueryClient()
   const workspace = useAtomValue(currentWorkspaceAtom)
   const workspaceLoading = useAtomValue(currentWorkspaceLoadingAtom)
@@ -155,6 +155,7 @@ function ExternalRosterSession() {
     enabled: capabilities.isSuccess && !workspaceLoading,
   })
   const list = useInfiniteQuery({ ...listOptions, placeholderData: keepPreviousData })
+  const requestError = capabilities.isError ? capabilities : list.isError ? list : undefined
   function restoreRemovedOpener(request: ExternalAgentEditRequest) {
     // The updated query cache is authoritative before React commits the removed card.
     const currentList = queryClient.getQueryData(listOptions.queryKey)
@@ -288,7 +289,28 @@ function ExternalRosterSession() {
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col max-md:min-h-64">
-        {capabilities.isError || list.isLoadingError ? null : capabilities.isPending ||
+        {requestError && (
+          <div className="px-2 py-2 sm:px-8">
+            <Alert type="error">
+              <AlertTitle>{t(($) => $['roster.loadingError'])}</AlertTitle>
+              <AlertActions>
+                <Button
+                  variant="secondary"
+                  size="small"
+                  loading={requestError.isFetching}
+                  onClick={() =>
+                    void (requestError === list && list.isFetchNextPageError
+                      ? list.fetchNextPage()
+                      : requestError.refetch())
+                  }
+                >
+                  {t(($) => $['operation.retry'], { ns: 'common' })}
+                </Button>
+              </AlertActions>
+            </Alert>
+          </div>
+        )}
+        {capabilities.isLoadingError || list.isLoadingError ? null : capabilities.isPending ||
           list.isPending ? (
           <AgentRosterSkeleton className="px-2 pt-2 sm:px-8" />
         ) : (
@@ -319,7 +341,7 @@ function ExternalRosterSession() {
             />
           </div>
         )}
-        {list.hasNextPage && (
+        {list.hasNextPage && !list.isFetchNextPageError && (
           <div className="flex shrink-0 justify-center py-2">
             <Button
               variant="secondary"

@@ -208,9 +208,9 @@ it('clears external filters while preserving sorting and Dify parameters and res
   expect(cleared?.has('external_connected_by_me')).toBe(false)
 })
 
-it('keeps a failed initial list distinct from empty results without a query error or Retry block', async () => {
+it('offers list retry without presenting a failed request as empty results', async () => {
   const pending = createDeferred<never>()
-  requests.list.mockImplementation(() => pending.promise)
+  requests.list.mockImplementationOnce(() => pending.promise)
   await setup()
   await expect.element(page.getByRole('status')).toBeVisible()
   await expect.element(page.getByRole('radio', { name: 'Enabled 0', exact: true })).toBeVisible()
@@ -220,10 +220,11 @@ it('keeps a failed initial list distinct from empty results without a query erro
   await expect.element(page.getByRole('radio', { name: 'Enabled 0', exact: true })).toBeVisible()
   await expect.element(page.getByRole('radio', { name: 'Disabled 0', exact: true })).toBeVisible()
   await expect.element(page.getByText('No agent yet', { exact: true })).not.toBeInTheDocument()
-  await expect.element(page.getByRole('alert')).not.toBeInTheDocument()
-  await expect
-    .element(page.getByRole('button', { name: 'Retry', exact: true }))
-    .not.toBeInTheDocument()
+  const alert = page.getByRole('alert')
+  await expect.element(alert).toBeVisible()
+  await alert.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect.element(card('Contract Review Agent')).toBeVisible()
+  await expect.element(alert).not.toBeInTheDocument()
 })
 
 it('keeps unavailable references distinct from zero apps without a query error or Retry block', async () => {
