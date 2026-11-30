@@ -117,6 +117,10 @@ function ConnectExternalAgentDialog() {
           saving={create.isPending}
           recovery={recovery}
           onSave={save}
+          onDiscard={() => {
+            create.reset()
+            setRecovery(undefined)
+          }}
         />
       </DialogContent>
     </Dialog>
@@ -130,6 +134,7 @@ function ConnectExternalAgentSession({
   saving,
   recovery,
   onSave,
+  onDiscard,
 }: {
   endpointRef: RefObject<HTMLInputElement | null>
   sessionRef: RefObject<{ pending: boolean } | null>
@@ -137,6 +142,7 @@ function ConnectExternalAgentSession({
   saving: boolean
   recovery: CreateRecovery | undefined
   onSave: (attempt: CreateRecovery, onRejected: (failure: unknown) => void) => void
+  onDiscard: () => void
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
   const [step, setStep] = useState<'connection' | 'details'>(recovery ? 'details' : 'connection')
@@ -208,6 +214,17 @@ function ConnectExternalAgentSession({
             setDetails(fields)
             setStep('connection')
           }}
+          onDiscard={
+            saveUnknown
+              ? () => {
+                  verification.invalidate()
+                  setReview(undefined)
+                  setError(undefined)
+                  setStep('connection')
+                  onDiscard()
+                }
+              : undefined
+          }
           onSave={save}
         />
       ) : (

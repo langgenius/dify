@@ -294,6 +294,25 @@ it('starts a fresh connection session after closing an ordinary draft', async ()
   expect(requests.create).not.toHaveBeenCalled()
 })
 
+it('discards an unknown Create result without retrying the request or reusing its proof', async () => {
+  requests.create.mockRejectedValueOnce(
+    apiError({ code: 'INTERNAL_SERVER_ERROR', status: 500, message: '' }),
+  )
+  await setup()
+  await reachDetails()
+  await dialog().getByRole('button', { name: 'Save', exact: true }).click()
+  await dialog().getByRole('button', { name: 'Discard and start over', exact: true }).click()
+  await expect.element(verify()).toBeEnabled()
+  expect(requests.create).toHaveBeenCalledTimes(1)
+  await verify().click()
+  await dialog().getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => requests.create.mock.calls).toHaveLength(2)
+  expect(requests.verify).toHaveBeenCalledTimes(2)
+  expect(requests.create.mock.calls[0]![0].body.idempotency_key).not.toBe(
+    requests.create.mock.calls[1]![0].body.idempotency_key,
+  )
+})
+
 it('restores the submitted details and connection settings after a recovered Create is definitively rejected', async () => {
   requests.create
     .mockRejectedValueOnce(apiError({ code: 'INTERNAL_SERVER_ERROR', status: 500, message: '' }))

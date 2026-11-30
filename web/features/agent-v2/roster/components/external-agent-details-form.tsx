@@ -2,7 +2,7 @@ import type {
   ExternalAgentAssetResponse,
   ExternalAgentVerificationResponse,
 } from '@dify/contracts/api/console/external-agents/types.gen'
-import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
+import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogBody, DialogFooter } from '@langgenius/dify-ui/dialog'
@@ -27,6 +27,7 @@ type ExternalAgentDetailsFormProps = {
   verification: ExternalAgentVerificationResponse
   initialDetails: ExternalAgentConnectionDetails
   onBack: (details: ExternalAgentConnectionDetails) => void
+  onDiscard?: () => void
   onSave: (details: ExternalAgentConnectionDetails) => void
   pending: boolean
   locked: boolean
@@ -42,6 +43,7 @@ export function ExternalAgentDetailsForm({
   verification,
   initialDetails,
   onBack,
+  onDiscard,
   onSave,
   pending,
   locked,
@@ -166,6 +168,19 @@ export function ExternalAgentDetailsForm({
         {error && (
           <Alert type="error">
             <AlertTitle>{error}</AlertTitle>
+            {onDiscard && (
+              <AlertActions>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="small"
+                  disabled={pending}
+                  onClick={onDiscard}
+                >
+                  {t(($) => $['external.api.discardAndStartOver'])}
+                </Button>
+              </AlertActions>
+            )}
           </Alert>
         )}
       </DialogBody>
