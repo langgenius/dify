@@ -2,11 +2,14 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+from core.tools.entities.tool_entities import EmojiIconDict
+from core.tools.tool_manager import ApiProviderUserPayload
 from models.tools import MCPToolProvider
 from services.data_migration.dependency_discovery_service import DiscoveredDependency
 from services.data_migration.entities import (
     ConflictStrategy,
     DependencyKind,
+    ExportedApiTool,
     IdStrategy,
     MigrationDataError,
     ResourceType,
@@ -105,9 +108,19 @@ def test_secret_free_api_tool_export_uses_masking_and_omits_credentials(
 
     def fake_get_api_provider(
         provider: str, tenant_id: str, mask: bool = True, *, session: Session
-    ) -> dict[str, object]:
+    ) -> ApiProviderUserPayload:
         calls.append((provider, tenant_id, mask, session))
-        return {"credentials": {"api_key": "masked"}, "schema": {"openapi": "3.0.0"}, "tools": ["unused"]}
+        return ApiProviderUserPayload(
+            schema_type="openapi",
+            schema='{"openapi":"3.0.0"}',
+            tools=[{"operation_id": "forecast"}],
+            icon=EmojiIconDict(background="#000000", content="A"),
+            description="desc",
+            credentials={"api_key": "masked"},
+            privacy_policy=None,
+            custom_disclaimer="",
+            labels=["search"],
+        )
 
     monkeypatch.setattr(
         "services.data_migration.export_service.ToolManager.user_get_api_provider",
@@ -127,7 +140,19 @@ def test_secret_free_api_tool_export_uses_masking_and_omits_credentials(
     )
 
     assert calls == [("weather", "tenant-1", True, sqlite_session)]
-    assert tools == [{"schema": {"openapi": "3.0.0"}, "provider_name": "weather", "source_tenant_id": "tenant-1"}]
+    assert tools == [
+        ExportedApiTool(
+            provider_name="weather",
+            source_tenant_id="tenant-1",
+            schema_type="openapi",
+            schema='{"openapi":"3.0.0"}',
+            icon=EmojiIconDict(background="#000000", content="A"),
+            description="desc",
+            privacy_policy=None,
+            custom_disclaimer="",
+            labels=["search"],
+        )
+    ]
     assert report_items[0].resource_type == ResourceType.API_TOOL
 
 

@@ -1,6 +1,6 @@
 import logging
 import mimetypes
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from os import listdir, path
 from threading import Lock
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, cast
@@ -19,6 +19,7 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.db.session_factory import session_factory
 from core.helper.module_import_helper import load_single_subclass_from_source
 from core.helper.position_helper import is_filtered
+from core.helper.provider_encryption import ProviderConfigCache, ProviderConfigEncrypter
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl.exc import PluginDaemonNotFoundError, PluginNotFoundError
 from core.plugin.impl.tool import PluginToolManager
@@ -88,6 +89,22 @@ class ApiProviderUserPayload(TypedDict):
     privacy_policy: str | None
     custom_disclaimer: str
     labels: list[str]
+
+
+class ToolProviderEncrypterFactory(Protocol):
+    """Builds the credential encrypter bound to a tool provider controller.
+
+    The second tuple element is the backing cache; callers that only encrypt
+    or decrypt may ignore it.
+    """
+
+    def __call__(
+        self, tenant_id: str, controller: ToolProviderController
+    ) -> tuple[ProviderConfigEncrypter, ProviderConfigCache]: ...
+
+
+ToolLabelResolver = Callable[[ToolProviderController], list[str]]
+"""Resolves the label names of a tool provider controller."""
 
 
 _credentials_adapter: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
@@ -901,7 +918,14 @@ class ToolManager:
 
     @classmethod
     def user_get_api_provider(
-        cls, provider: str, tenant_id: str, mask: bool = True, *, session: Session
+        cls,
+        provider: str,
+        tenant_id: str,
+        mask: bool = True,
+        *,
+        session: Session,
+        encrypter_factory: ToolProviderEncrypterFactory = create_tool_provider_encrypter,
+        label_resolver: ToolLabelResolver = ToolLabelManager.get_tool_labels,
     ) -> ApiProviderUserPayload:
         """
         get api provider
@@ -911,6 +935,10 @@ class ToolManager:
         :param mask: whether to mask secret credential values
         :param session: caller-owned session for the tenant-scoped read; it is
             neither committed nor closed here
+        :param encrypter_factory: builds the credential encrypter bound to the
+            loaded provider controller; defaults to the production factory
+        :param label_resolver: resolves the provider's label names; defaults to
+            the label manager's persisted lookup
 
         :return: the user-facing provider payload
         """
@@ -946,7 +974,7 @@ class ToolManager:
             session=session,
         )
         # init tool configuration
-        encrypter, _ = create_tool_provider_encrypter(
+        encrypter, _ = encrypter_factory(
             tenant_id=tenant_id,
             controller=controller,
         )
@@ -961,7 +989,7 @@ class ToolManager:
             icon = EmojiIconDict(background="#252525", content="\ud83d\ude01")
 
         # add tool labels
-        labels = ToolLabelManager.get_tool_labels(controller)
+        labels = label_resolver(controller)
         schema_type = provider_obj.schema_type
         schema_type_value = schema_type.value if isinstance(schema_type, ApiProviderSchemaType) else schema_type
 

@@ -17,6 +17,7 @@ from services.app_dsl_service import AppDslService
 from services.data_migration.dependency_discovery_service import DependencyDiscoveryService, DiscoveredDependency
 from services.data_migration.entities import (
     DependencyKind,
+    ExportedApiTool,
     ExportResult,
     ExportSelection,
     ImportOptions,
@@ -252,20 +253,26 @@ class MigrationExportService:
     ) -> None:
         for provider_id in self._dedupe(provider_ids):
             try:
-                tool_data: dict[str, Any] = dict(
-                    ToolManager.user_get_api_provider(
-                        provider=provider_id,
-                        tenant_id=tenant_id,
-                        mask=not include_secrets,
-                        session=session,
-                    )
+                payload = ToolManager.user_get_api_provider(
+                    provider=provider_id,
+                    tenant_id=tenant_id,
+                    mask=not include_secrets,
+                    session=session,
                 )
-                if not include_secrets:
-                    tool_data.pop("credentials", None)
-                tool_data.pop("tools", None)
-                tool_data["provider_name"] = provider_id
-                tool_data["source_tenant_id"] = tenant_id
-                exported_tools.append(tool_data)
+                tool_data = ExportedApiTool(
+                    provider_name=provider_id,
+                    source_tenant_id=tenant_id,
+                    schema_type=payload["schema_type"],
+                    schema=payload["schema"],
+                    icon=payload["icon"],
+                    description=payload["description"],
+                    privacy_policy=payload["privacy_policy"],
+                    custom_disclaimer=payload["custom_disclaimer"],
+                    labels=payload["labels"],
+                )
+                if include_secrets:
+                    tool_data["credentials"] = payload["credentials"]
+                exported_tools.append(dict(tool_data))
                 report_items.append(ResourceReportItem(ResourceType.API_TOOL, provider_id, provider_id, "exported"))
             except Exception as exc:
                 report_items.append(

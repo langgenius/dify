@@ -1189,13 +1189,13 @@ def test_user_get_api_provider_masks_credentials_and_adds_labels(sqlite_session:
         config=[BasicProviderConfig(name="api_key_value", type=ProviderConfigType.SECRET_INPUT)],
         provider_config_cache=cache,
     )
-    with (
-        patch("core.tools.tool_manager.create_tool_provider_encrypter", return_value=(encrypter, cache)),
-        patch("core.tools.tool_manager.ToolLabelManager.get_tool_labels", return_value=["search"]),
-    ):
-        user_payload: ApiProviderUserPayload = ToolManager.user_get_api_provider(
-            provider.name, tenant_id, session=sqlite_session
-        )
+    user_payload: ApiProviderUserPayload = ToolManager.user_get_api_provider(
+        provider.name,
+        tenant_id,
+        session=sqlite_session,
+        encrypter_factory=lambda **_kwargs: (encrypter, cache),
+        label_resolver=lambda _controller: ["search"],
+    )
 
     assert user_payload["credentials"]["api_key_value"] == "******"
     assert user_payload["labels"] == ["search"]
@@ -1251,13 +1251,14 @@ def test_user_get_api_provider_tolerates_invalid_credentials_json_unmasked(sqlit
         config=[BasicProviderConfig(name="api_key_value", type=ProviderConfigType.SECRET_INPUT)],
         provider_config_cache=cache,
     )
-    with (
-        patch("core.tools.tool_manager.create_tool_provider_encrypter", return_value=(encrypter, cache)),
-        patch("core.tools.tool_manager.ToolLabelManager.get_tool_labels", return_value=[]),
-    ):
-        user_payload: ApiProviderUserPayload = ToolManager.user_get_api_provider(
-            provider.name, tenant_id, mask=False, session=sqlite_session
-        )
+    user_payload: ApiProviderUserPayload = ToolManager.user_get_api_provider(
+        provider.name,
+        tenant_id,
+        mask=False,
+        session=sqlite_session,
+        encrypter_factory=lambda **_kwargs: (encrypter, cache),
+        label_resolver=lambda _controller: [],
+    )
 
     assert user_payload["credentials"] == {}
 
@@ -1275,13 +1276,13 @@ def test_user_get_api_provider_tolerates_invalid_icon_json_and_header_auth(sqlit
         config=[BasicProviderConfig(name="api_key_value", type=ProviderConfigType.SECRET_INPUT)],
         provider_config_cache=cache,
     )
-    with (
-        patch("core.tools.tool_manager.create_tool_provider_encrypter", return_value=(encrypter, cache)),
-        patch("core.tools.tool_manager.ToolLabelManager.get_tool_labels", return_value=[]),
-    ):
-        user_payload: ApiProviderUserPayload = ToolManager.user_get_api_provider(
-            provider.name, tenant_id, session=sqlite_session
-        )
+    user_payload: ApiProviderUserPayload = ToolManager.user_get_api_provider(
+        provider.name,
+        tenant_id,
+        session=sqlite_session,
+        encrypter_factory=lambda **_kwargs: (encrypter, cache),
+        label_resolver=lambda _controller: [],
+    )
 
     assert user_payload["icon"] == {"background": "#252525", "content": "\ud83d\ude01"}
     assert user_payload["credentials"]["api_key_value"] == "******"
