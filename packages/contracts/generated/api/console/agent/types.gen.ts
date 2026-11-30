@@ -4225,7 +4225,9 @@ export type GetAgentByAgentIdLogExportsByTaskIdFileData = {
     agent_id: string
     task_id: string
   }
-  query?: never
+  query?: {
+    workspace_id?: string
+  }
   url: '/agent/{agent_id}/log-exports/{task_id}/file'
 }
 

@@ -8108,6 +8108,10 @@ export const zGetAppsByAppIdConversationLogExportsByTaskIdFilePath = z.object({
   task_id: z.uuid(),
 })
 
+export const zGetAppsByAppIdConversationLogExportsByTaskIdFileQuery = z.object({
+  workspace_id: z.uuid().optional(),
+})
+
 /**
  * CSV attachment
  */
@@ -8733,6 +8737,10 @@ export const zPostAppsByAppIdWorkflowLogExportsByTaskIdCancelResponse =
 export const zGetAppsByAppIdWorkflowLogExportsByTaskIdFilePath = z.object({
   app_id: z.uuid(),
   task_id: z.uuid(),
+})
+
+export const zGetAppsByAppIdWorkflowLogExportsByTaskIdFileQuery = z.object({
+  workspace_id: z.uuid().optional(),
 })
 
 /**

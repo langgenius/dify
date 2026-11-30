@@ -100,7 +100,7 @@ from libs.external_api import ExternalApi
 from libs.passport import PassportService
 from libs.token import _real_cookie_name, generate_csrf_token
 from models import Account, DifySetup, Tenant, TenantAccountJoin
-from models.account import AccountStatus, TenantAccountRole
+from models.account import AccountStatus, TenantAccountRole, TenantStatus
 from models.agent import (
     Agent,
     AgentConfigDraft,
@@ -801,6 +801,119 @@ def test_agent_log_export_file_downloads_from_a_browser_session(
                 HTTPStatus.NOT_FOUND,
                 "agent_log_export_file_not_found",
             )
+
+
+@pytest.mark.parametrize(
+    ("role", "archived", "paid", "status", "error_code"),
+    [
+        (TenantAccountRole.ADMIN, False, True, HTTPStatus.FOUND, None),
+        (None, False, True, HTTPStatus.FORBIDDEN, "forbidden"),
+        (TenantAccountRole.EDITOR, False, True, HTTPStatus.FORBIDDEN, "forbidden"),
+        (TenantAccountRole.ADMIN, True, True, HTTPStatus.FORBIDDEN, "forbidden"),
+        (TenantAccountRole.ADMIN, False, False, HTTPStatus.FORBIDDEN, "paid_plan_required"),
+    ],
+    ids=["other-workspace-admin", "nonmember", "editor", "archived-workspace", "unpaid-workspace"],
+)
+def test_agent_log_export_file_checks_the_requested_workspace_without_switching(
+    harness: Harness,
+    monkeypatch: pytest.MonkeyPatch,
+    log_export_storage: LogExportStorageIo,
+    role: TenantAccountRole | None,
+    archived: bool,
+    paid: bool,
+    status: HTTPStatus,
+    error_code: str | None,
+) -> None:
+    target = Tenant(name="Export workspace", status=TenantStatus.ARCHIVE if archived else TenantStatus.NORMAL)
+    with harness.sessions.begin() as session:
+        session.add(target)
+        if role is not None:
+            session.add(TenantAccountJoin(tenant_id=target.id, account_id=harness.account_id, role=role))
+        if status is HTTPStatus.FOUND:
+            current = session.scalar(
+                select(TenantAccountJoin).where(
+                    TenantAccountJoin.account_id == harness.account_id, TenantAccountJoin.tenant_id == harness.tenant_id
+                )
+            )
+            assert current is not None
+            current.role = TenantAccountRole.EDITOR
+
+    agent_id, _ = harness.create_agent(tenant_id=target.id)
+    task = AgentLogExportTask.pending(
+        tenant_id=target.id,
+        app_id=agent_id,
+        requested_by=harness.account_id,
+        filters=AgentLogExportFilters(sources=(), end_user_ids=(), start=None, end=None),
+    )
+    storage_key = f"agent-log-exports/{target.id}/{agent_id}/{task.task_id}.csv"
+    harness.redis.cache[f"agent_log_export:{{{target.id}}}:{agent_id}:{task.task_id}"] = task.model_copy(
+        update={
+            "status": LogExportStatus.READY,
+            "storage_key": storage_key,
+            "expires_at": utc_now() + timedelta(minutes=2),
+        }
+    ).model_dump_json()
+    monkeypatch.setattr(
+        log_export_controller, "is_cloud_edition_billing_paid_plan", lambda tenant_id: tenant_id == target.id and paid
+    )
+    url = "https://storage.example.test/agent-logs.csv?signature=signed"
+    log_export_storage.generate_presigned_url.return_value = url
+    browser = harness.client.application.test_client()
+    browser.set_cookie(
+        _real_cookie_name(COOKIE_NAME_ACCESS_TOKEN), harness.headers["Authorization"].removeprefix("Bearer ")
+    )
+    path = f"/console/api/agent/{agent_id}/log-exports/{task.task_id}/file"
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, STORAGE_TYPE=StorageType.S3):
+        response = browser.get(f"{path}?workspace_id={target.id}")
+        assert response.status_code == status
+        if error_code is None:
+            assert response.headers["Location"] == url
+            assert browser.get(path).status_code == HTTPStatus.FORBIDDEN
+        else:
+            assert response.get_json()["code"] == error_code
+            log_export_storage.generate_presigned_url.assert_not_called()
+        invalid = browser.get(f"{path}?workspace_id=invalid")
+        assert (invalid.status_code, invalid.get_json()["code"]) == (HTTPStatus.BAD_REQUEST, "invalid_param")
+
+    with harness.sessions() as session:
+        assert (
+            session.scalar(
+                select(TenantAccountJoin.tenant_id).where(
+                    TenantAccountJoin.account_id == harness.account_id, TenantAccountJoin.current.is_(True)
+                )
+            )
+            == harness.tenant_id
+        )
+
+
+def test_agent_log_export_file_checks_rbac_in_the_requested_workspace(
+    harness: Harness, rbac_domain: RBACDomain
+) -> None:
+    target = Tenant(name="Export workspace")
+    with harness.sessions.begin() as session:
+        session.add_all(
+            [
+                target,
+                TenantAccountJoin(tenant_id=target.id, account_id=harness.account_id, role=TenantAccountRole.ADMIN),
+            ]
+        )
+    agent_id, _ = harness.create_agent(tenant_id=target.id)
+    with harness.sessions.begin() as session:
+        agent = session.get_one(Agent, agent_id)
+        agent.created_by = str(uuid4())
+    rbac_domain.transport.response = {"allowed": False}
+    with config_overrides_context(RBAC_ENABLED=True):
+        response = harness.client.get(
+            f"/console/api/agent/{agent_id}/log-exports/{uuid4()}/file?workspace_id={target.id}",
+            headers=harness.headers,
+        )
+
+    assert response.status_code == HTTPStatus.FORBIDDEN
+    check = rbac_domain.transport.only_request
+    assert check.tenant_id == target.id
+    assert check.account_id == harness.account_id
+    assert check.json is not None
+    assert check.json["scene"] == "agent_log_manage"
 
 
 def test_unpublished_stored_enabled_state_is_hidden_and_can_be_disabled(harness: Harness) -> None:

@@ -1,0 +1,75 @@
+import { validate as isUuid } from 'uuid'
+import { resolveServerConsoleApiUrl } from '@/service/console/server'
+import { basePath } from '@/utils/var'
+
+const noStore = { 'Cache-Control': 'no-store' }
+const authRetryParam = 'auth_retry'
+
+export async function GET(
+  request: Request,
+  {
+    params,
+  }: { params: Promise<{ workspaceId: string; kind: string; appId: string; taskId: string }> },
+) {
+  const { workspaceId, kind, appId, taskId } = await params
+  if (
+    !isUuid(workspaceId) ||
+    !isUuid(appId) ||
+    !isUuid(taskId) ||
+    (kind !== 'conversation' && kind !== 'workflow' && kind !== 'agent')
+  ) {
+    return new Response(null, { status: 404, headers: noStore })
+  }
+
+  const app = appId.toLowerCase()
+  const task = taskId.toLowerCase()
+  const filePath =
+    kind === 'agent'
+      ? `/agent/${app}/log-exports/${task}/file`
+      : `/apps/${app}/${kind}-log-exports/${task}/file`
+  const upstreamUrl = resolveServerConsoleApiUrl(
+    `${filePath}?workspace_id=${workspaceId.toLowerCase()}`,
+  )
+  if (!upstreamUrl) return new Response(null, { status: 502, headers: noStore })
+  const cookie = request.headers.get('cookie')
+
+  let upstream: Response
+  try {
+    // oxlint-disable-next-line no-restricted-globals -- Preserve the native redirect or CSV response stream.
+    upstream = await fetch(upstreamUrl, {
+      headers: cookie ? { cookie } : undefined,
+      cache: 'no-store',
+      redirect: 'manual',
+      signal: request.signal,
+    })
+  } catch {
+    return new Response(null, { status: 502, headers: noStore })
+  }
+
+  if (upstream.status === 401 && new URL(request.url).searchParams.get(authRetryParam) !== '1') {
+    void upstream.body?.cancel().catch(() => {})
+    const returnPath = `${basePath}/log-exports/${workspaceId}/${kind}/${app}/${task}?${authRetryParam}=1`
+    return new Response(null, {
+      status: 303,
+      headers: {
+        ...noStore,
+        Location: `${basePath}/auth/refresh?redirect_url=${encodeURIComponent(returnPath)}`,
+      },
+    })
+  }
+
+  if (upstream.status === 302) {
+    // The browser follows the signed storage URL directly.
+    void upstream.body?.cancel().catch(() => {})
+    const location = upstream.headers.get('Location')
+    if (!location) return new Response(null, { status: 502, headers: noStore })
+    return new Response(null, { status: 302, headers: { ...noStore, Location: location } })
+  }
+
+  const headers = new Headers(noStore)
+  for (const name of ['Content-Type', 'Content-Disposition']) {
+    const value = upstream.headers.get(name)
+    if (value) headers.set(name, value)
+  }
+  return new Response(upstream.body, { status: upstream.status, headers })
+}

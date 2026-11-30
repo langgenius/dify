@@ -1495,6 +1495,7 @@ Download a completed Agent log CSV from object storage or the Console API
 | ---- | ---------- | ----------- | -------- | ------ |
 | agent_id | path | Agent ID | Yes | string (uuid) |
 | task_id | path | Export task ID | Yes | string (uuid) |
+| workspace_id | query | Workspace of the export. Defaults to the active workspace. | No | string (uuid) |
 
 #### Responses
 
@@ -3760,6 +3761,7 @@ Download a completed CSV directly from object storage or from the Console API
 | ---- | ---------- | ----------- | -------- | ------ |
 | app_id | path | Application ID | Yes | string (uuid) |
 | task_id | path | Export task ID | Yes | string (uuid) |
+| workspace_id | query | Workspace of the export. Defaults to the active workspace. | No | string (uuid) |
 
 #### Responses
 
@@ -4888,6 +4890,7 @@ Download a completed Workflow CSV from object storage or the Console API
 | ---- | ---------- | ----------- | -------- | ------ |
 | app_id | path | Application ID | Yes | string (uuid) |
 | task_id | path | Export task ID | Yes | string (uuid) |
+| workspace_id | query | Workspace of the export. Defaults to the active workspace. | No | string (uuid) |
 
 #### Responses
 

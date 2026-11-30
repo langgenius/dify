@@ -4882,6 +4882,10 @@ export const zGetAgentByAgentIdLogExportsByTaskIdFilePath = z.object({
   task_id: z.uuid(),
 })
 
+export const zGetAgentByAgentIdLogExportsByTaskIdFileQuery = z.object({
+  workspace_id: z.uuid().optional(),
+})
+
 /**
  * CSV attachment
  */

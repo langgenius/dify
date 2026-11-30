@@ -28,6 +28,8 @@ from controllers.console.app.error import (
     WorkflowLogExportTaskNotReadyHTTPError,
 )
 from controllers.console.app.log_export_response import (
+    LogExportFileQuery,
+    log_export_file_admission,
     log_export_file_response,
     log_export_status_email_preference,
     update_log_export_email_preference,
@@ -142,9 +144,13 @@ class WorkflowLogExportLatestResponse(ResponseModel):
     )
 
 
-def _resolve_log_export_scope(request_context: RequestContext, app_id: UUID) -> WorkflowLogScope:
+def _resolve_log_export_scope(
+    request_context: RequestContext, app_id: UUID, *, role: TenantAccountRole | None = None
+) -> WorkflowLogScope:
     """Require an admitted workspace Owner or Admin, a Workflow app, and any Cloud export entitlement."""
-    if not TenantAccountRole.is_privileged_role(current_account_with_tenant().account.role):
+    if not TenantAccountRole.is_privileged_role(
+        role if role is not None else current_account_with_tenant().account.role
+    ):
         raise ForbiddenError()
     scope = _get_workflow_log_scope(request_context, app_id)
     if FeatureService.requires_paid_plan_for_log_export() and not is_cloud_edition_billing_paid_plan(scope.tenant_id):
@@ -359,7 +365,9 @@ class WorkflowLogExportFileApi(Resource):
     )
     @console_ns.doc("download_workflow_log_export")
     @console_ns.doc(description="Download a completed Workflow CSV from object storage or the Console API")
-    @console_ns.doc(params={"app_id": "Application ID", "task_id": "Export task ID"})
+    @console_ns.doc(
+        params={"app_id": "Application ID", "task_id": "Export task ID", **query_params_from_model(LogExportFileQuery)}
+    )
     @console_ns.produces(["text/csv"])
     @console_ns.response(HTTPStatus.OK, "CSV attachment", console_ns.models[BinaryFileResponse.__name__])
     @console_ns.response(
@@ -367,10 +375,12 @@ class WorkflowLogExportFileApi(Resource):
         "Redirect to a pre-signed CSV download URL",
         headers={"Location": {"description": "Pre-signed object storage URL", "type": "string"}},
     )
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),))
-    def get(self, request_context: RequestContext, app_id: UUID, task_id: UUID) -> Response:
+    @log_export_file_admission(rbac_checks=(RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),))
+    def get(
+        self, request_context: RequestContext, role: TenantAccountRole | None, app_id: UUID, task_id: UUID
+    ) -> Response:
         """Authorize the Workflow app and ready export before opening its CSV."""
-        scope = _resolve_log_export_scope(request_context, app_id)
+        scope = _resolve_log_export_scope(request_context, app_id, role=role)
         filename = f"workflow-logs-{task_id}.csv"
         try:
             download = application_services().workflow_log_exports.download_csv(

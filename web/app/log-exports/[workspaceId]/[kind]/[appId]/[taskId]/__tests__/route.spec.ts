@@ -1,0 +1,167 @@
+// @vitest-environment node
+
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { GET as refreshSession } from '@/app/auth/refresh/route'
+import { GET } from '../route'
+
+vi.mock('server-only', () => ({}))
+
+vi.mock('@/config', () => ({
+  API_PREFIX: 'https://dify.example/console/api',
+  CSRF_COOKIE_NAME: () => 'csrf_token',
+  CSRF_HEADER_NAME: 'X-CSRF-Token',
+}))
+
+vi.mock('@/config/server', () => ({
+  SERVER_CONSOLE_API_PREFIX: 'http://api.internal:5001/console/api',
+}))
+
+vi.mock('@/utils/var', () => ({ basePath: '/dify' }))
+
+const ids = {
+  workspaceId: 'cc92669f-d4ce-4799-8cc3-6ec9eed35c35',
+  appId: '7e1a04c1-db70-4b2c-8339-a0059a999bc1',
+  taskId: '01929139-f338-7ee9-9a54-0f37d0271ab4',
+}
+const params = { ...ids, kind: 'workflow' }
+const origin = 'https://dify.example'
+const downloadPath = `/dify/log-exports/${ids.workspaceId}/${params.kind}/${ids.appId}/${ids.taskId}`
+const cookie = 'access_token=access; refresh_token=refresh'
+
+const createRequest = (path = downloadPath, session = cookie) =>
+  new Request(new URL(path, origin), { headers: { cookie: session } })
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('log export download route', () => {
+  it.each([
+    ['conversation', `/apps/${ids.appId}/conversation-log-exports`],
+    ['workflow', `/apps/${ids.appId}/workflow-log-exports`],
+    ['agent', `/agent/${ids.appId}/log-exports`],
+  ])('redirects %s exports to signed storage without fetching the file', async (kind, filePath) => {
+    const location = 'https://storage.example/logs.csv?signature=signed'
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(null, {
+        status: 302,
+        headers: { Location: location },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const request = createRequest(downloadPath.replace('/workflow/', `/${kind}/`))
+
+    const response = await GET(request, { params: Promise.resolve({ ...params, kind }) })
+
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      `http://api.internal:5001/console/api${filePath}/${ids.taskId}/file?workspace_id=${ids.workspaceId}`,
+      expect.objectContaining({ cache: 'no-store', redirect: 'manual', signal: request.signal }),
+    )
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('cookie')).toBe(cookie)
+    expect(response.status).toBe(302)
+    expect(response.headers.get('location')).toBe(location)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(response.body).toBeNull()
+  })
+
+  it('streams a CSV attachment through the download response', async () => {
+    const csv = 'query,answer\nhello,world\n'
+    const upstream = new Response(csv, {
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="logs.csv"',
+      },
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(upstream))
+
+    const response = await GET(createRequest(), { params: Promise.resolve(params) })
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('text/csv; charset=utf-8')
+    expect(response.headers.get('content-disposition')).toBe('attachment; filename="logs.csv"')
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(response.body).toBe(upstream.body)
+    expect(await response.text()).toBe(csv)
+  })
+
+  it('resumes the same download after refreshing an expired session', async () => {
+    const location = 'https://storage.example/logs.csv?signature=signed'
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(
+        new Response(null, {
+          headers: { 'Set-Cookie': 'access_token=fresh; Path=/; HttpOnly' },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { Location: location } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const refreshRedirect = await GET(createRequest(), { params: Promise.resolve(params) })
+    expect(refreshRedirect.status).toBe(303)
+    expect(refreshRedirect.headers.get('cache-control')).toBe('no-store')
+    const refreshUrl = new URL(refreshRedirect.headers.get('location') ?? '', origin)
+    expect(refreshUrl.pathname).toBe('/dify/auth/refresh')
+    expect(refreshUrl.searchParams.get('redirect_url')).toBe(`${downloadPath}?auth_retry=1`)
+
+    const resumed = await refreshSession(createRequest(refreshUrl.href))
+    expect(resumed.status).toBe(303)
+    expect(resumed.headers.get('location')).toBe(`${downloadPath}?auth_retry=1`)
+    expect(resumed.headers.get('set-cookie')).toBe('access_token=fresh; Path=/; HttpOnly')
+
+    const response = await GET(
+      createRequest(resumed.headers.get('location') ?? '', 'access_token=fresh'),
+      {
+        params: Promise.resolve(params),
+      },
+    )
+    expect(response.status).toBe(302)
+    expect(response.headers.get('location')).toBe(location)
+  })
+
+  it('keeps the download callback when the visitor needs to sign in', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({}, { status: 401 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const response = await GET(new Request(new URL(downloadPath, origin)), {
+      params: Promise.resolve(params),
+    })
+    const refreshUrl = new URL(response.headers.get('location') ?? '', origin)
+    const signin = await refreshSession(new Request(refreshUrl))
+    const signinUrl = new URL(signin.headers.get('location') ?? '', origin)
+
+    expect(signin.status).toBe(303)
+    expect(signinUrl.pathname).toBe('/dify/signin')
+    expect(signinUrl.searchParams.get('redirect_url')).toBe(`${downloadPath}?auth_retry=1`)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [401, `${downloadPath}?auth_retry=1`],
+    [403, downloadPath],
+    [404, downloadPath],
+  ])('returns a %i download failure without redirecting', async (status, url) => {
+    const error = { message: 'Download unavailable' }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(error, { status })))
+
+    const response = await GET(createRequest(url), { params: Promise.resolve(params) })
+
+    expect(response.status).toBe(status)
+    expect(response.headers.get('location')).toBeNull()
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(await response.json()).toEqual(error)
+  })
+
+  it.each(['workspaceId', 'kind', 'appId', 'taskId'] as const)(
+    'rejects an invalid %s before contacting the API',
+    async (key) => {
+      const fetchMock = vi.fn()
+      vi.stubGlobal('fetch', fetchMock)
+
+      const response = await GET(createRequest(), {
+        params: Promise.resolve({ ...params, [key]: 'invalid' }),
+      })
+
+      expect(response.status).toBe(404)
+      expect(fetchMock).not.toHaveBeenCalled()
+    },
+  )
+})

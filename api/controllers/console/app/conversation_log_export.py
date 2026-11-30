@@ -29,6 +29,8 @@ from controllers.console.app.error import (
     LogExportTaskNotCancelableHTTPError,
 )
 from controllers.console.app.log_export_response import (
+    LogExportFileQuery,
+    log_export_file_admission,
     log_export_file_response,
     log_export_status_email_preference,
     update_log_export_email_preference,
@@ -140,10 +142,14 @@ def _log_export_filters(query: ChatConversationFilterQuery, timezone: str) -> Co
     )
 
 
-def _resolve_log_export_scope(request_context: RequestContext, app_id: UUID) -> ConsoleConversationScope:
+def _resolve_log_export_scope(
+    request_context: RequestContext, app_id: UUID, *, role: TenantAccountRole | None = None
+) -> ConsoleConversationScope:
     """Require Logs admission, privileged workspace role, an owned app and its export entitlement."""
     # Export requires a privileged workspace role even when RBAC is enabled.
-    if not TenantAccountRole.is_privileged_role(current_account_with_tenant().account.role):
+    if not TenantAccountRole.is_privileged_role(
+        role if role is not None else current_account_with_tenant().account.role
+    ):
         raise ForbiddenError()
 
     try:
@@ -374,7 +380,9 @@ class ConversationLogExportFileApi(Resource):
     )
     @console_ns.doc("download_conversation_log_export")
     @console_ns.doc(description="Download a completed CSV directly from object storage or from the Console API")
-    @console_ns.doc(params={"app_id": "Application ID", "task_id": "Export task ID"})
+    @console_ns.doc(
+        params={"app_id": "Application ID", "task_id": "Export task ID", **query_params_from_model(LogExportFileQuery)}
+    )
     @console_ns.produces(["text/csv"])
     @console_ns.response(HTTPStatus.OK, "CSV attachment", console_ns.models[BinaryFileResponse.__name__])
     @console_ns.response(
@@ -382,10 +390,12 @@ class ConversationLogExportFileApi(Resource):
         "Redirect to a pre-signed CSV download URL",
         headers={"Location": {"description": "Pre-signed object storage URL", "type": "string"}},
     )
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),))
-    def get(self, request_context: RequestContext, app_id: UUID, task_id: UUID) -> Response:
+    @log_export_file_admission(rbac_checks=(RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),))
+    def get(
+        self, request_context: RequestContext, role: TenantAccountRole | None, app_id: UUID, task_id: UUID
+    ) -> Response:
         """Admit the app and ready task before redirecting or streaming the CSV."""
-        scope = _resolve_log_export_scope(request_context, app_id)
+        scope = _resolve_log_export_scope(request_context, app_id, role=role)
         filename = f"conversation-logs-{task_id}.csv"
         try:
             download = application_services().conversation_log_exports.download_csv(

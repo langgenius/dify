@@ -17,12 +17,15 @@ from controllers.console import console_ns
 from controllers.console.agent.roster import agent_log_query_values
 from controllers.console.app.error import LogExportLimitReachedHTTPError, LogExportTaskNotCancelableHTTPError
 from controllers.console.app.log_export_response import (
+    LogExportFileQuery,
+    log_export_file_admission,
     log_export_file_response,
     log_export_status_email_preference,
     update_log_export_email_preference,
 )
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, is_cloud_edition_billing_paid_plan, model_validate
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.log_export_fields import (
@@ -37,7 +40,6 @@ from libs.external_api import error_responses
 from libs.helper import dump_response
 from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
-from models.account import TenantAccountRole
 from services.agent.errors import AgentNotFoundError
 from services.agent.observability_contracts import (
     AgentLogExportFilters,
@@ -156,9 +158,11 @@ register_response_schema_models(
 )
 
 
-def _require_agent_log_export_access(context: RequestContext) -> None:
+def _require_agent_log_export_access(context: RequestContext, *, role: TenantAccountRole | None = None) -> None:
     """Require a workspace Owner or Admin with the Cloud log export entitlement when applicable."""
-    if not TenantAccountRole.is_privileged_role(current_account_with_tenant().account.role):
+    if not TenantAccountRole.is_privileged_role(
+        role if role is not None else current_account_with_tenant().account.role
+    ):
         raise ForbiddenError()
     if FeatureService.requires_paid_plan_for_log_export() and not is_cloud_edition_billing_paid_plan(
         context.active_workspace_id
@@ -166,9 +170,11 @@ def _require_agent_log_export_access(context: RequestContext) -> None:
         raise PaidPlanRequiredError()
 
 
-def _require_agent_log_export_scope(context: RequestContext, agent_id: UUID) -> None:
+def _require_agent_log_export_scope(
+    context: RequestContext, agent_id: UUID, *, role: TenantAccountRole | None = None
+) -> None:
     """Require export access and an existing runtime App within the caller's workspace."""
-    _require_agent_log_export_access(context)
+    _require_agent_log_export_access(context, role=role)
     try:
         application_services().agent_observability.require_log_export_scope(context, str(agent_id))
     except AgentObservabilityNotFoundError as exc:
@@ -362,7 +368,9 @@ class AgentLogExportFileApi(Resource):
     )
     @console_ns.doc("download_agent_log_export")
     @console_ns.doc(description="Download a completed Agent log CSV from object storage or the Console API")
-    @console_ns.doc(params={"agent_id": "Agent ID", "task_id": "Export task ID"})
+    @console_ns.doc(
+        params={"agent_id": "Agent ID", "task_id": "Export task ID", **query_params_from_model(LogExportFileQuery)}
+    )
     @console_ns.produces(["text/csv"])
     @console_ns.response(HTTPStatus.OK, "CSV attachment", console_ns.models[BinaryFileResponse.__name__])
     @console_ns.response(
@@ -370,10 +378,10 @@ class AgentLogExportFileApi(Resource):
         "Redirect to a pre-signed CSV download URL",
         headers={"Location": {"description": "Pre-signed object storage URL", "type": "string"}},
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())])
-    def get(self, context: RequestContext, agent_id: UUID, task_id: UUID) -> Response:
+    @log_export_file_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId()),))
+    def get(self, context: RequestContext, role: TenantAccountRole | None, agent_id: UUID, task_id: UUID) -> Response:
         """Authorize the Agent and its ready export before redirecting or streaming the CSV."""
-        _require_agent_log_export_scope(context, agent_id)
+        _require_agent_log_export_scope(context, agent_id, role=role)
         filename = f"agent-logs-{task_id}.csv"
         try:
             download = application_services().agent_log_exports.download_csv(

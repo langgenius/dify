@@ -210,7 +210,7 @@ def _log_export_timestamp(value: datetime, timezone: tzinfo) -> str:
 def log_export_download_url(
     console_url: str, *, tenant_id: str, app_id: str, task_id: str, export_kind: LogExportKind
 ) -> str:
-    """Link a saved export to the Console landing page, using a relative path when no URL is configured."""
+    """Link directly to a saved export, using a relative path when no Console URL is configured."""
     scope = "/".join(quote(value, safe="") for value in (tenant_id, export_kind.value, app_id, task_id))
     return f"{console_url.rstrip('/')}/log-exports/{scope}"
 

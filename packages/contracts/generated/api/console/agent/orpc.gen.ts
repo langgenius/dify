@@ -118,6 +118,7 @@ import {
   zGetAgentByAgentIdConfigSkillsQuery,
   zGetAgentByAgentIdConfigSkillsResponse,
   zGetAgentByAgentIdLogExportsByTaskIdFilePath,
+  zGetAgentByAgentIdLogExportsByTaskIdFileQuery,
   zGetAgentByAgentIdLogExportsByTaskIdFileResponse,
   zGetAgentByAgentIdLogExportsByTaskIdPath,
   zGetAgentByAgentIdLogExportsByTaskIdResponse,
@@ -1376,7 +1377,12 @@ export const get21 = oc
     summary: 'Authorize the Agent and its ready export before redirecting or streaming the CSV',
     tags: ['console'],
   })
-  .input(z.object({ params: zGetAgentByAgentIdLogExportsByTaskIdFilePath }))
+  .input(
+    z.object({
+      params: zGetAgentByAgentIdLogExportsByTaskIdFilePath,
+      query: zGetAgentByAgentIdLogExportsByTaskIdFileQuery.optional(),
+    }),
+  )
   .output(zGetAgentByAgentIdLogExportsByTaskIdFileResponse)
   .errors({
     agent_log_export_file_not_found: { status: 404, data: zAgentLogExportFileNotFoundError },

@@ -196,6 +196,7 @@ import {
   zGetAppsByAppIdCompletionConversationsQuery,
   zGetAppsByAppIdCompletionConversationsResponse,
   zGetAppsByAppIdConversationLogExportsByTaskIdFilePath,
+  zGetAppsByAppIdConversationLogExportsByTaskIdFileQuery,
   zGetAppsByAppIdConversationLogExportsByTaskIdFileResponse,
   zGetAppsByAppIdConversationLogExportsByTaskIdPath,
   zGetAppsByAppIdConversationLogExportsByTaskIdResponse,
@@ -273,6 +274,7 @@ import {
   zGetAppsByAppIdWorkflowCommentsPath,
   zGetAppsByAppIdWorkflowCommentsResponse,
   zGetAppsByAppIdWorkflowLogExportsByTaskIdFilePath,
+  zGetAppsByAppIdWorkflowLogExportsByTaskIdFileQuery,
   zGetAppsByAppIdWorkflowLogExportsByTaskIdFileResponse,
   zGetAppsByAppIdWorkflowLogExportsByTaskIdPath,
   zGetAppsByAppIdWorkflowLogExportsByTaskIdResponse,
@@ -2351,7 +2353,12 @@ export const get33 = oc
     summary: 'Admit the app and ready task before redirecting or streaming the CSV',
     tags: ['console'],
   })
-  .input(z.object({ params: zGetAppsByAppIdConversationLogExportsByTaskIdFilePath }))
+  .input(
+    z.object({
+      params: zGetAppsByAppIdConversationLogExportsByTaskIdFilePath,
+      query: zGetAppsByAppIdConversationLogExportsByTaskIdFileQuery.optional(),
+    }),
+  )
   .output(zGetAppsByAppIdConversationLogExportsByTaskIdFileResponse)
   .errors({
     app_not_found: { status: 404, data: zAppNotFoundError },
@@ -3721,7 +3728,12 @@ export const get59 = oc
     summary: 'Authorize the Workflow app and ready export before opening its CSV',
     tags: ['console'],
   })
-  .input(z.object({ params: zGetAppsByAppIdWorkflowLogExportsByTaskIdFilePath }))
+  .input(
+    z.object({
+      params: zGetAppsByAppIdWorkflowLogExportsByTaskIdFilePath,
+      query: zGetAppsByAppIdWorkflowLogExportsByTaskIdFileQuery.optional(),
+    }),
+  )
   .output(zGetAppsByAppIdWorkflowLogExportsByTaskIdFileResponse)
   .errors({
     app_not_found: { status: 404, data: zAppNotFoundError },
