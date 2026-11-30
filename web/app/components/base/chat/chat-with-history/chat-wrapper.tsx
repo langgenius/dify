@@ -3,7 +3,7 @@ import type { SpeechToTextTarget } from '../../voice-input/types'
 import type { ChatConfig, ChatItem, ChatItemInTree, OnSend } from '../types'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
-import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { RiArrowDownSLine, RiArrowUpSLine } from '@remixicon/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,7 +14,10 @@ import InputsForm from '@/app/components/base/chat/chat-with-history/inputs-form
 import SuggestedQuestions from '@/app/components/base/chat/chat/answer/suggested-questions'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { Markdown } from '@/app/components/base/markdown'
-import { InstalledConnectionSetup } from '@/app/components/explore/installed-app/connections'
+import {
+  InstalledConnectionDialogContent,
+  InstalledConnectionSetup,
+} from '@/app/components/explore/installed-app/connections'
 import { useOptionalInstalledAppConnections } from '@/app/components/explore/installed-app/connections/use-installed-app-connections'
 import ConnectionLoadState from '@/app/components/share/connections/connection-load-state'
 import { useOptionalWebAppConnections } from '@/app/components/share/connections/use-connections'
@@ -328,6 +331,10 @@ const ChatWrapper = () => {
     webAppConnections?.services.length ?? installedConnections?.requirements.length,
   )
   const signInRequired = connections?.status === 'sign-in-required'
+  const showConnectionRepair =
+    connections && !connections.canRun && connections.status !== 'inactive' && !signInRequired
+  const focusAfterConnectionDialog = () =>
+    inputRef.current?.disabled === false ? inputRef.current : true
   const showConnectionSetup =
     isStartingConversation &&
     hasRequiredConnections &&
@@ -565,10 +572,7 @@ const ChatWrapper = () => {
         inputDisabled={inputDisabled || Boolean(connections && !connections.canRun)}
         inputRef={inputRef}
         disabledInputAction={
-          webAppConnections &&
-          !webAppConnections.canRun &&
-          webAppConnections.status !== 'inactive' &&
-          webAppConnections.status !== 'sign-in-required' ? (
+          showConnectionRepair ? (
             <DialogTrigger
               handle={connectionDialogHandle}
               className="size-full cursor-pointer rounded-xl focus-visible:ring-0 focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
@@ -595,11 +599,20 @@ const ChatWrapper = () => {
           ) : undefined
         }
       />
-      <WebAppConnectionDialog
-        handle={connectionDialogHandle}
-        isResponding={respondingState}
-        finalFocus={() => (inputRef.current?.disabled === false ? inputRef.current : true)}
-      />
+      {installedConnections ? (
+        <Dialog handle={connectionDialogHandle}>
+          <InstalledConnectionDialogContent
+            isResponding={respondingState}
+            finalFocus={focusAfterConnectionDialog}
+          />
+        </Dialog>
+      ) : (
+        <WebAppConnectionDialog
+          handle={connectionDialogHandle}
+          isResponding={respondingState}
+          finalFocus={focusAfterConnectionDialog}
+        />
+      )}
     </div>
   )
 }

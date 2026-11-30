@@ -45,6 +45,8 @@ const installedParameters: InstalledAppParametersResponse = {
   user_input_form: [],
 }
 
+const savedConversationId = '00000000-0000-4000-8000-000000000031'
+
 const createHistoryContext = (): ChatWithHistoryContextValue => ({
   appData: {
     app_id: 'test-app',
@@ -54,9 +56,9 @@ const createHistoryContext = (): ChatWithHistoryContextValue => ({
   },
   appMeta: { tool_icons: {} },
   appParams: createChatConfigFixture(),
-  currentConversationId: 'saved-conversation',
+  currentConversationId: savedConversationId,
   currentConversationItem: {
-    id: 'saved-conversation',
+    id: savedConversationId,
     name: 'Repository research',
     inputs: {},
     introduction: '',
@@ -203,7 +205,7 @@ it('lets an installed Chatflow retry loading its settings without opening connec
   await expect.element(title).not.toBeInTheDocument()
 })
 
-it('rechecks and confirms installed app connections when starting another unsent chat', async () => {
+function setupInstalledConnectionApi({ hasSelection = true } = {}) {
   const revision = '00000000-0000-4000-8000-000000000011'
   const credential = {
     id: '00000000-0000-4000-8000-000000000021',
@@ -217,10 +219,11 @@ it('rechecks and confirms installed app connections when starting another unsent
     expires_at: null,
     last_active_at: null,
   }
-  const configuration = {
-    connections: { 'tool-node': credential },
-    reauthorization_required: false,
-  }
+  let selectedCredential = hasSelection ? credential : null
+  const configuration = () => ({
+    connections: { 'tool-node': selectedCredential },
+    reauthorization_required: !selectedCredential,
+  })
   const fake = installFakeApi({
     console: {
       installedApps: {
@@ -250,20 +253,30 @@ it('rechecks and confirms installed app connections when starting another unsent
           conversations: { get: () => ({ data: [], has_more: false, limit: 100 }) },
           connections: {
             get: () => ({ data: [credential], has_more: false, next_cursor: null }),
-            configuration: { get: () => configuration, put: () => configuration },
+            configuration: {
+              get: configuration,
+              put: ({ body }) => {
+                selectedCredential =
+                  body.connections['tool-node'] === credential.id ? credential : null
+                return configuration()
+              },
+            },
             preflight: {
-              post: () => ({
-                connection_revision: revision,
-                ready: true,
-                connections: [
-                  {
-                    node_id: 'tool-node',
-                    connection_id: credential.id,
-                    status: 'connected',
-                    check: null,
-                  },
-                ],
-              }),
+              post: ({ body }) => {
+                const ready = body.connections['tool-node'] === credential.id
+                return {
+                  connection_revision: revision,
+                  ready,
+                  connections: [
+                    {
+                      node_id: 'tool-node',
+                      connection_id: ready ? credential.id : null,
+                      status: ready ? 'connected' : 'disconnected',
+                      check: null,
+                    },
+                  ],
+                }
+              },
             },
           },
         },
@@ -300,6 +313,11 @@ it('rechecks and confirms installed app connections when starting another unsent
     },
   })
   onTestFinished(fake)
+  return { fake, credential }
+}
+
+it('rechecks and confirms installed app connections when starting another unsent chat', async () => {
+  const { fake } = setupInstalledConnectionApi()
   const client = createTestQueryClient()
   seedAccountProfileQuery(client)
   seedSystemFeatures(client, { branding: { enabled: false } })
@@ -356,6 +374,53 @@ it('rechecks and confirms installed app connections when starting another unsent
 
   await start.click()
   await expect.element(input).toBeEnabled()
+})
+
+it('repairs an installed app connection from the disabled composer', async () => {
+  const { fake, credential } = setupInstalledConnectionApi({ hasSelection: false })
+  const { NavigationProvider } = createTestNavigation({
+    url: `/explore/installed/${TEST_APP_ID}`,
+    params: { appId: TEST_APP_ID },
+  })
+  const context = { ...createHistoryContext(), isInstalledApp: true, appId: TEST_APP_ID }
+  const client = createTestQueryClient()
+  seedAccountProfileQuery(client)
+  const screen = await render(
+    <QueryClientProvider client={client}>
+      <NavigationProvider>
+        <InstalledAppConnectionsProvider
+          installedAppId={TEST_APP_ID}
+          conversationId={context.currentConversationId}
+        >
+          {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector exposes its own Provider contract. */}
+          <ChatWithHistoryContext.Provider value={context}>
+            <div className="isolate h-150">
+              <ChatWrapper />
+            </div>
+          </ChatWithHistoryContext.Provider>
+        </InstalledAppConnectionsProvider>
+      </NavigationProvider>
+    </QueryClientProvider>,
+  )
+  const input = screen.getByPlaceholder(/common.chat.inputPlaceholder/)
+  const configure = screen.getByRole('button', { name: 'share.connections.configure.title' })
+  await expect.element(input).toBeDisabled()
+  await expect.element(configure).toBeVisible()
+  await configure.click()
+  const dialog = page.getByRole('dialog', { name: 'share.connections.configure.title' })
+  await expect.element(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: /share.connections.setup.selectConnection/ }).click()
+  await page.getByRole('button', { name: 'Workspace key' }).click()
+
+  await expect.element(input).toBeEnabled()
+  const preflight = fake.console.installedApps.byInstalledAppId.connections.preflight.post
+  expect(preflight.mock.lastCall?.[0].body).toMatchObject({
+    conversation_id: context.currentConversationId,
+    connections: { 'tool-node': credential.id },
+  })
+  await userEvent.keyboard('{Escape}')
+  await expect.element(dialog).not.toBeInTheDocument()
+  await expect.element(input).toHaveFocus()
 })
 
 it('opens connection configuration from the disabled composer and restores normal input after connections become ready', async () => {
