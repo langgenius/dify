@@ -27,7 +27,7 @@ const isDataSourceNode = (data: Node['data']): data is DataSourceNodeType =>
   data.type === BlockEnum.DataSource
 
 type IconValue = ToolWithProvider['icon']
-export type ToolIconCollections = {
+type ToolIconCollections = {
   buildInTools?: ToolWithProvider[]
   customTools?: ToolWithProvider[]
   workflowTools?: ToolWithProvider[]
