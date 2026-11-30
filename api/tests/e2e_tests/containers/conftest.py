@@ -159,9 +159,9 @@ def dify_sandbox_container(testcontainers_network: Network) -> Generator[DockerC
     sandbox.waiting_for(HttpWaitStrategy(8194, "/health").with_startup_timeout(180))
     sandbox.env = {
         "API_KEY": "test_api_key",
-        # Match Docker Compose: the image's 5-second limit can expire during
-        # Python/Jinja2 startup under parallel CI load.
-        "WORKER_TIMEOUT": "15",
+        # Python startup under parallel CI load has exhausted the 15-second worker
+        # budget. Allow more time in this fixture while keeping the worker bounded.
+        "WORKER_TIMEOUT": "30",
     }
 
     with ExitStack() as stack:

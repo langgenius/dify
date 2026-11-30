@@ -21,6 +21,7 @@ from controllers.service_api.wraps import (
 )
 from core.db.session_factory import get_session_maker
 from extensions.application_services.resource_access_token import build_resource_access_token_service
+from extensions.ext_application_services import ApplicationServices
 from models import Account, Tenant, TenantAccountJoin
 from models.account import TenantAccountRole
 from models.enums import ApiTokenType, EndUserType
@@ -31,6 +32,7 @@ from models.resource_access_token import (
     ResourceAccessTokenResourceType,
 )
 from services.api_token_service import ApiTokenInvalidError
+from services.app_definition_query_service import AppDefinitionQueryService
 from services.resource_access_token_service import ResourceAccessTokenService
 
 
@@ -73,9 +75,10 @@ class _AppScopedEndUserServices:
     commands: _RecordingEndUserCommands
 
 
-@dataclass(frozen=True, slots=True)
-class _EndUserApplicationServices:
-    app_scoped_end_users: _AppScopedEndUserServices
+class _ApplicationServicesStub:
+    def __init__(self, commands: _RecordingEndUserCommands, definitions: AppDefinitionQueryService) -> None:
+        self.app_scoped_end_users = _AppScopedEndUserServices(commands)
+        self.app_definitions = definitions
 
 
 @dataclass(eq=False, repr=False)
@@ -303,6 +306,7 @@ class TestValidateAppToken:
         app: Flask,
         sqlite_session: Session,
         monkeypatch: pytest.MonkeyPatch,
+        account_application_services: ApplicationServices,
         fetch_from: WhereisUserArg,
         method: str,
         path: str,
@@ -324,9 +328,12 @@ class TestValidateAppToken:
             session_id=expected_user_id,
         )
         commands = _RecordingEndUserCommands(end_user)
-        services = _EndUserApplicationServices(_AppScopedEndUserServices(commands))
         signal = _RecordingSignal()
-        monkeypatch.setattr(wraps_module, "application_services", lambda: services)
+        monkeypatch.setattr(
+            wraps_module,
+            "application_services",
+            lambda: _ApplicationServicesStub(commands, account_application_services.app_definitions),
+        )
         monkeypatch.setattr(wraps_module, "user_logged_in", signal)
 
         @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=fetch_from, required=True))
@@ -479,6 +486,7 @@ class TestValidateAppToken:
         app: Flask,
         sqlite_session: Session,
         monkeypatch: pytest.MonkeyPatch,
+        account_application_services: ApplicationServices,
     ) -> None:
         """Admission must not hold a pooled connection while end-user provisioning opens its own session."""
         tenant = Tenant(name="Workspace")
@@ -505,7 +513,7 @@ class TestValidateAppToken:
         monkeypatch.setattr(
             wraps_module,
             "application_services",
-            lambda: _EndUserApplicationServices(_AppScopedEndUserServices(commands)),
+            lambda: _ApplicationServicesStub(commands, account_application_services.app_definitions),
         )
         monkeypatch.setattr(wraps_module, "user_logged_in", _RecordingSignal())
         expire_on_commit = sqlite_session.expire_on_commit

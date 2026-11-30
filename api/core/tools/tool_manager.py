@@ -99,7 +99,7 @@ class ToolCredentialResolver(Protocol):
         provider_id: str,
         workspace_id: str,
         credential_id: str | None,
-    ) -> tuple[Mapping[str, object], CredentialType]: ...
+    ) -> tuple[Mapping[str, object], CredentialType, str]: ...
 
 
 class ToolManager:
@@ -252,7 +252,7 @@ class ToolManager:
                 )
                 if cls._credential_resolver is None:
                     raise RuntimeError("Tool credential resolver is not configured")
-                credentials, credential_type = cls._credential_resolver(
+                credentials, credential_type, resolved_credential_id = cls._credential_resolver(
                     controller=provider_controller,
                     provider_id=provider_id,
                     workspace_id=tenant_id,
@@ -265,6 +265,7 @@ class ToolManager:
                         user_id=user_id,
                         credentials=dict(credentials),
                         credential_type=credential_type,
+                        credential_id=resolved_credential_id,
                         runtime_parameters={},
                         invoke_from=invoke_from,
                         tool_invoke_from=tool_invoke_from,
@@ -409,38 +410,40 @@ class ToolManager:
         workflow_tool_definition: WorkflowTool | None = None,
         *,
         knowledge_retrieval: "KnowledgeRetriever",
+        tool_runtime: Tool | None = None,
     ) -> Tool:
         """
         get the workflow tool runtime
         """
 
-        if workflow_tool_definition is None:
-            tool_runtime = cls.get_tool_runtime(
-                provider_type=workflow_tool.provider_type,
-                provider_id=workflow_tool.provider_id,
-                tool_name=workflow_tool.tool_name,
-                tenant_id=tenant_id,
-                user_id=user_id,
-                invoke_from=invoke_from,
-                tool_invoke_from=ToolInvokeFrom.WORKFLOW,
-                credential_id=workflow_tool.credential_id,
-                execution_driver=execution_driver,
-                knowledge_retrieval=knowledge_retrieval,
-            )
-        else:
-            tool_runtime = workflow_tool_definition.fork_tool_runtime(
-                runtime=ToolRuntime(
+        if tool_runtime is None:
+            if workflow_tool_definition is None:
+                tool_runtime = cls.get_tool_runtime(
+                    provider_type=workflow_tool.provider_type,
+                    provider_id=workflow_tool.provider_id,
+                    tool_name=workflow_tool.tool_name,
                     tenant_id=tenant_id,
                     user_id=user_id,
-                    credentials={},
                     invoke_from=invoke_from,
                     tool_invoke_from=ToolInvokeFrom.WORKFLOW,
+                    credential_id=workflow_tool.credential_id,
+                    execution_driver=execution_driver,
+                    knowledge_retrieval=knowledge_retrieval,
                 )
-            )
-            tool_runtime.bind_execution_dependencies(
-                execution_driver=execution_driver,
-                knowledge_retrieval=knowledge_retrieval,
-            )
+            else:
+                tool_runtime = workflow_tool_definition.fork_tool_runtime(
+                    runtime=ToolRuntime(
+                        tenant_id=tenant_id,
+                        user_id=user_id,
+                        credentials={},
+                        invoke_from=invoke_from,
+                        tool_invoke_from=ToolInvokeFrom.WORKFLOW,
+                    )
+                )
+                tool_runtime.bind_execution_dependencies(
+                    execution_driver=execution_driver,
+                    knowledge_retrieval=knowledge_retrieval,
+                )
 
         parameters = tool_runtime.get_merged_runtime_parameters()
         runtime_parameters = cls._convert_tool_parameters_type(

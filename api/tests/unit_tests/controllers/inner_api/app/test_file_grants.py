@@ -31,6 +31,7 @@ from models.enums import EndUserType
 from models.model import App, AppMode, EndUser, UploadFile
 from models.tools import ToolFile
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
+from repositories.file.file_grant_repository import FileGrantRepository
 from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.file_adapters import build_file_service
 from services.file_grant_gateways import FILE_GRANT_AUDIENCE
@@ -139,8 +140,8 @@ def sqlite_db(sqlite_engine: Engine, granted_config: None) -> Iterator[None]:
     del granted_config
     factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
     service = _build_file_grant_service(
-        database_client=factory,
         files=build_file_service(session_factory=factory),
+        repository=FileGrantRepository(session_factory=factory),
     )
     services = SimpleNamespace(file_grants=service)
     with patch(f"{CONTROLLER_MODULE}.application_services", return_value=services):

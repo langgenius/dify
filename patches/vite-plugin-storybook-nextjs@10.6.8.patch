@@ -1,5 +1,5 @@
 diff --git a/dist/index.js b/dist/index.js
-index dd6c754675e09c974b93c01441ea122bf60af29b..1678ec21442f449cfe2427c86c8eb8ebe068f16d 100644
+index 5c46b36fc986338836a558d36721c7456f1ca93f..43ab3a4473c7e9e41bfb49bd3bf963dc2a43c7cd 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -14,7 +14,6 @@ import {
@@ -9,7 +9,7 @@ index dd6c754675e09c974b93c01441ea122bf60af29b..1678ec21442f449cfe2427c86c8eb8eb
 -  getViteMajorVersion,
    isVitestEnv,
    vitePluginNextMocks
- } from "./_node-chunks/chunk-MRCH7V5N.js";
+ } from "./_node-chunks/chunk-P7CNK4Q3.js";
 @@ -22,7 +21,6 @@ import {
  // src/index.ts
  import { dirname, resolve as resolve3 } from "pathe";

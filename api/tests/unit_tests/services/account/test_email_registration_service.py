@@ -36,13 +36,15 @@ from tests.helpers.unit.model_factories import make_account
 
 @pytest.fixture
 def service(
-    sqlite_session_factory: sessionmaker[Session], redis_transport: tuple[RedisClientWrapper, MagicMock]
+    sqlite_session_factory: sessionmaker[Session],
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
+    request: pytest.FixtureRequest,
 ) -> AccountEmailRegistrationService:
     redis, commands = redis_transport
     commands.return_value = 0
     return build_application_services(
         database_client=sqlite_session_factory,
-        deployment_edition=DeploymentEdition.CLOUD,
+        deployment_edition=getattr(request, "param", DeploymentEdition.CLOUD),
         initialization_password="",
         redis=redis,
     ).accounts.email_registration
@@ -223,17 +225,19 @@ def test_register_creates_account_and_logs_it_in(
         timezone: str,
         ip_address: str,
         check_normalized_email: bool,
+        status: str,
     ) -> Account:
         assert password == "ValidPass123!"
         assert ip_address == "127.0.0.1"
         assert check_normalized_email is True
+        assert status == "uninitialized"
         account = make_account(email=email, name=name, interface_language=interface_language, timezone=timezone)
         with sqlite_session_factory.begin() as session:
             session.add(account)
         return account
 
     mocker.patch(
-        "services.account.email_registration_adapters.AccountService.create_account_and_tenant",
+        "services.account.email_registration_adapters.AccountService.create_account",
         side_effect=provision_account,
     )
     login = mocker.patch(
@@ -273,6 +277,7 @@ def test_register_creates_account_and_logs_it_in(
     boundaries["reset_login_failures"].assert_called_once_with("new@example.com")
 
 
+@pytest.mark.parametrize("service", [DeploymentEdition.COMMUNITY], indirect=True)
 def test_register_uses_committed_account_when_workspace_notification_fails(
     service: AccountEmailRegistrationService,
     boundaries: dict[str, MagicMock],

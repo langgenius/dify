@@ -9,18 +9,15 @@ from pydantic import AfterValidator, WithJsonSchema
 
 
 def uuid_value(value: str | uuid.UUID) -> str:
+    """Normalize a UUID object or string; preserve empty strings and reject invalid UUIDs."""
     if isinstance(value, uuid.UUID):
         return str(value)
-
     if value == "":
         return str(value)
-
     try:
-        uuid_obj = uuid.UUID(value)
-        return str(uuid_obj)
+        return str(uuid.UUID(value))
     except ValueError as caught_error:
-        error = f"{value} is not a valid uuid."
-        raise ValueError(error) from caught_error
+        raise ValueError(f"{value} is not a valid uuid.") from caught_error
 
 
 def normalize_uuid(value: str | uuid.UUID) -> str:
@@ -34,6 +31,7 @@ def normalize_uuid(value: str | uuid.UUID) -> str:
 
 
 def _strict_uuid(value: str | uuid.UUID) -> str:
+    """Normalize a non-empty UUID; reject empty or malformed input without side effects."""
     if not value:
         raise ValueError("must be a non-empty valid UUID")
     try:

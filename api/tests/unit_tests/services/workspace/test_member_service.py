@@ -339,6 +339,7 @@ class TestMemberServiceCases:
     def test_new_email_invitation_does_not_join_until_activation(
         account_domain: AccountDomain, members: tuple[str, str, str]
     ) -> None:
+        """Inviting a new email creates a pending account, not a membership or personal workspace."""
         workspace_id, owner_id, _ = members
         result = account_domain.invitations.invite(
             RequestContext("request", None, owner_id, workspace_id), "New@Example.com", "en-US", "editor"
@@ -351,6 +352,8 @@ class TestMemberServiceCases:
         assert invitee is not None
         assert result.account_id == invitee.id
         assert invitee.status == "pending"
+        assert invitee.first_workspace_created_at is None
+        assert account_domain.workspaces.list_ids_for_account(invitee.id) == ()
         assert account_domain.members.get_role(workspace_id, invitee.id) is None
         assert account_domain.workspaces.find_membership(invitee.id, workspace_id) is None
         invitation = account_domain.delivery.create.call_args.args[0]

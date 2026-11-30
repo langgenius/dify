@@ -43,13 +43,13 @@ Attach the ref to the Popup. Import the hook and type from `@tanstack/react-hotk
 
 ## Bindings and display
 
-| Boundary                     | Contract                                                                                                          |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| One command / a group        | `useHotkey` / `useHotkeys`; preserve feature command IDs.                                                         |
-| Chord-only strings / objects | `HotkeyChord` / `RawHotkeyChord`; use `satisfies` for constants.                                                  |
-| Both chord forms             | `RegisterableHotkeyChord`; `Hotkey` / `RegisterableHotkey` also admit sequences.                                  |
-| Existing React handler       | `matchesKeyboardEvent(event.nativeEvent, chord)` matches one chord only.                                          |
-| Keycaps                      | Share the binding with registration; use `formatForDisplay(..., { parts: true })` and Dify UI `Kbd` / `KbdGroup`. |
+| Boundary                     | Contract                                                                                                                                            |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One command / a group        | `useHotkey` / `useHotkeys`; preserve feature command IDs.                                                                                           |
+| Chord-only strings / objects | `HotkeyChord` / `RawHotkeyChord`; use `satisfies` for constants.                                                                                    |
+| Both chord forms             | `RegisterableHotkeyChord`; `Hotkey` / `RegisterableHotkey` also admit sequences.                                                                    |
+| Existing React handler       | `matchesKeyboardEvent(event.nativeEvent, chord)` matches one chord only.                                                                            |
+| Keycaps                      | Share the binding with registration; Call `useFormatForDisplay()` in the owning component and render its key parts with Dify UI `Kbd` / `KbdGroup`. |
 
 Use `DisplayHotkeyChord` for chord-only display boundaries. Sequence formatting returns groups
 of keycaps; do not widen a chord renderer without implementing that UI. Follow [formatting] for

@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from pytest_mock import MockerFixture
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import HTTPException, NotFound, ServiceUnavailable
+from werkzeug.exceptions import BadRequest, HTTPException, NotFound, ServiceUnavailable
 
 from controllers.common.errors import InvalidArgumentError
 from controllers.console.app import workflow as workflow_module
@@ -262,6 +262,47 @@ def test_publish_workflow_rolls_back_on_service_failure(
     assert persisted_app is not None
     assert persisted_app.name == "Workflow App"
     assert persisted_app.workflow_id is None
+
+    @staticmethod
+    @pytest.mark.parametrize("error_type", [RuntimeError, workflow_module.WorkflowToolEndUserAuthError])
+    def test_publish_workflow_rolls_back_on_service_failure(
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+        sqlite_engine: Engine,
+        error_type: type[Exception],
+    ) -> None:
+        app_model = _app(app_id="app-1", tenant_id="tenant-1")
+        sqlite_session.add(app_model)
+        sqlite_session.commit()
+
+        def fail_after_update(*, session: Session, **_kwargs: object) -> None:
+            persisted_app = session.get(App, app_model.id)
+            assert persisted_app is not None
+            persisted_app.name = "changed"
+            session.flush()
+            raise error_type("publish failed")
+
+        service = workflow_module.WorkflowService(session_maker=sessionmaker(bind=sqlite_engine))
+        monkeypatch.setattr(service, "publish_workflow", fail_after_update)
+        monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
+        current_user = Account(name="Test", email="test@example.com")
+        current_user.id = "account-1"
+        with app.test_request_context("/apps/app-1/workflows/publish", method="POST", json={}):
+            expected_error = BadRequest if error_type is workflow_module.WorkflowToolEndUserAuthError else RuntimeError
+            with pytest.raises(expected_error, match="publish failed"):
+                inspect.unwrap(workflow_module.PublishedWorkflowApi.post)(
+                    workflow_module.PublishedWorkflowApi(),
+                    workflow_module.PublishWorkflowPayload.model_validate({}),
+                    current_user,
+                    app_model,
+                )
+
+        sqlite_session.expire_all()
+        persisted_app = sqlite_session.get(App, app_model.id)
+        assert persisted_app is not None
+        assert persisted_app.name == "Workflow App"
+        assert persisted_app.workflow_id is None
 
 
 @pytest.mark.parametrize("transaction_fails", [False, True], ids=["commit-succeeds", "commit-fails"])

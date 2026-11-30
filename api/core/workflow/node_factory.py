@@ -426,6 +426,8 @@ class DifyNodeFactory(NodeFactory):
             knowledge_retrieval=knowledge_retrieval,
             execution_driver=execution_driver,
             workflow_tools=self.workflow_tools,
+            graph=init_params.graph_config,
+            workflow_id=init_params.workflow_id,
         )
         self._http_request_file_manager = file_manager
         self._document_extractor_unstructured_api_config = UnstructuredApiConfig(

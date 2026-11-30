@@ -40,6 +40,7 @@ from libs.datetime_utils import naive_utc_now
 from models.enums import EndUserType
 from models.model import EndUser, UploadFile
 from models.tools import ToolFile
+from repositories.file.file_grant_repository import FileGrantRepository
 from services.entities.file_grant_entities import FileGrantContext, FileGrantScope, FileKind, RemoteFile
 from services.errors.file import FileTooLargeError as FileTooLargeServiceError
 from services.file_adapters import build_file_service
@@ -112,8 +113,8 @@ def granted_config(config_overrides: Callable[..., None]) -> None:
 def sqlite_db(sqlite_engine: Engine) -> Iterator[FileGrantService]:
     factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
     service = _build_file_grant_service(
-        database_client=factory,
         files=build_file_service(session_factory=factory),
+        repository=FileGrantRepository(session_factory=factory),
     )
     services = SimpleNamespace(file_grants=service)
     with (

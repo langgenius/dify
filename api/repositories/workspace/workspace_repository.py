@@ -13,6 +13,7 @@ from libs.datetime_utils import naive_utc_now
 from libs.pagination import paginate_query
 from models.account import (
     Account,
+    AccountStatus,
     Tenant,
     TenantAccountJoin,
     TenantAccountRole,
@@ -44,6 +45,7 @@ from services.oauth_device_application_service import DeviceWorkspaceQuery
 from services.oauth_device_contracts import DeviceWorkspace
 from services.workspace.contracts import (
     CreatedWorkspace,
+    WorkspaceActivation,
     WorkspaceCreation,
     WorkspaceCustomConfig,
     WorkspaceMemberRecord,
@@ -90,6 +92,7 @@ class WorkspaceRepository(
         account: AccountCreation | None = None,
         only_if_no_active_workspace: bool = False,
         before_commit: Callable[[], None],
+        first_workspace_after_joining: str | None = None,
     ) -> CreatedWorkspace | None:
         """Commit the account, workspace, membership and defaults as one aggregate.
 
@@ -111,6 +114,7 @@ class WorkspaceRepository(
                     account=account,
                     only_if_no_active_workspace=only_if_no_active_workspace,
                     before_commit=before_commit,
+                    first_workspace_after_joining=first_workspace_after_joining,
                 )
             except BaseException:
                 session.rollback()
@@ -141,25 +145,31 @@ class WorkspaceRepository(
         owner_id: str | None,
         account: AccountCreation | None,
         only_if_no_active_workspace: bool,
+        first_workspace_after_joining: str | None,
         before_commit: Callable[[], None],
     ) -> CreatedWorkspace | None:
+        owner = None
         if account is not None:
             owner_id = SQLAlchemyAccountRepository.add(account, session=session).id
         elif owner_id is not None:
-            owner = session.get(Account, owner_id, with_for_update=only_if_no_active_workspace)
+            owner = session.get(Account, owner_id, with_for_update=True)
             if owner is None:
                 raise WorkspaceOwnerNotFoundError()
-        if (
-            only_if_no_active_workspace
-            and session.scalar(
+        if first_workspace_after_joining is not None and (
+            owner is None or owner.status != AccountStatus.ACTIVE or owner.first_workspace_created_at is not None
+        ):
+            return None
+        if only_if_no_active_workspace or first_workspace_after_joining is not None:
+            active_workspace_ids = session.scalars(
                 select(Tenant.id)
                 .join(TenantAccountJoin, TenantAccountJoin.tenant_id == Tenant.id)
                 .where(TenantAccountJoin.account_id == owner_id, Tenant.status == TenantStatus.NORMAL)
-                .limit(1)
-            )
-            is not None
-        ):
-            return None
+                .limit(2)
+            ).all()
+            if only_if_no_active_workspace and active_workspace_ids:
+                return None
+            if first_workspace_after_joining is not None and active_workspace_ids != [first_workspace_after_joining]:
+                return None
         creation = prepare()
         tenant = Tenant(name=creation.name, encrypt_public_key=creation.encrypt_public_key)
         tenant.id = creation.id
@@ -181,6 +191,21 @@ class WorkspaceRepository(
                 )
             )
         session.flush()
+        if owner_id is not None:
+            session.execute(
+                update(Account)
+                .where(Account.id == owner_id, Account.first_workspace_created_at.is_(None))
+                .values(first_workspace_created_at=tenant.created_at)
+            )
+            # The first workspace completes onboarding: a Cloud Account that
+            # registration left uninitialized becomes usable in this same commit.
+            # Other statuses keep their existing lifecycle owners, and retries
+            # (which skip creation) never rewrite an initialized Account.
+            session.execute(
+                update(Account)
+                .where(Account.id == owner_id, Account.status == AccountStatus.UNINITIALIZED)
+                .values(status=AccountStatus.ACTIVE, initialized_at=tenant.created_at)
+            )
         before_commit()
         return CreatedWorkspace(
             tenant.id,
@@ -192,6 +217,21 @@ class WorkspaceRepository(
             tenant.encrypt_public_key,
             dict(tenant.custom_config_dict),
         )
+
+    def get_activation(self, account_id: str) -> WorkspaceActivation:
+        """Read only this Account's durable origin and first usable membership."""
+        with self._session_factory() as session:
+            account = session.get(Account, account_id)
+            if account is None:
+                raise WorkspaceOwnerNotFoundError()
+            workspace_id = session.scalar(
+                select(Tenant.id)
+                .join(TenantAccountJoin, TenantAccountJoin.tenant_id == Tenant.id)
+                .where(TenantAccountJoin.account_id == account_id, Tenant.status == TenantStatus.NORMAL)
+                .order_by(TenantAccountJoin.current.desc(), TenantAccountJoin.id.asc())
+                .limit(1)
+            )
+            return WorkspaceActivation(workspace_id, account.first_workspace_created_at)
 
     @override
     def list_for_account(self, account_id: str) -> tuple[WorkspaceRecord, ...]:

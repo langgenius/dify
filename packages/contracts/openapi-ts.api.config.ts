@@ -38,7 +38,9 @@ type ApiJob = {
 const strictZodSchemaNames = new Set([
   'AccountProfilePatchPayload',
   'ExternalHitTestingRecordResponse',
+  'WebAccountPasswordPayload',
   'Parameters',
+  'InstalledAppParametersResponse',
   'AppTextInputPayload',
   'AppSelectInputPayload',
   'AppParagraphInputPayload',

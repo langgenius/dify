@@ -365,8 +365,8 @@ class InvitedAccountRegistration(Protocol):
         language: str | None,
         status: str,
         is_setup: bool,
-        check_normalized_email: bool,
         create_workspace_required: bool,
+        check_normalized_email: bool,
     ) -> AccountSnapshot: ...
 
 

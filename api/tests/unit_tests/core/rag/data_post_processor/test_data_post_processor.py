@@ -1,3 +1,4 @@
+from typing import override
 from unittest.mock import patch
 
 from sqlalchemy.orm import sessionmaker
@@ -21,13 +22,14 @@ class RecordingRerankRunner(BaseRerankRunner):
         self.result = result
         self.calls: list[tuple[str, list[Document], float | None, int | None, QueryType]] = []
 
+    @override
     def run(
         self,
         query: str,
         documents: list[Document],
-        score_threshold: float | None,
-        top_n: int | None,
-        query_type: QueryType,
+        score_threshold: float | None = None,
+        top_n: int | None = None,
+        query_type: QueryType = QueryType.TEXT_QUERY,
     ) -> list[Document]:
         self.calls.append((query, documents, score_threshold, top_n, query_type))
         return self.result
@@ -38,13 +40,14 @@ class RecordingReorderRunner(ReorderRunner):
         self.result = result
         self.calls: list[list[Document]] = []
 
+    @override
     def run(self, documents: list[Document]) -> list[Document]:
         self.calls.append(documents)
         return self.result
 
 
 class TestDataPostProcessor:
-    def test_init_sets_rerank_and_reorder_runners(self):
+    def test_init_sets_rerank_and_reorder_runners(self) -> None:
         rerank_runner = object()
         reorder_runner = object()
         session_factory = sessionmaker()
@@ -54,8 +57,15 @@ class TestDataPostProcessor:
                 processor = DataPostProcessor(
                     tenant_id="tenant-1",
                     reranking_mode=RerankMode.WEIGHTED_SCORE,
-                    reranking_model={"config": "value"},
-                    weights={"weight": "value"},
+                    reranking_model={"reranking_provider_name": "provider-x", "reranking_model_name": "model-y"},
+                    weights={
+                        "vector_setting": {
+                            "vector_weight": 0.5,
+                            "embedding_provider_name": "",
+                            "embedding_model_name": "",
+                        },
+                        "keyword_setting": {"keyword_weight": 0.5},
+                    },
                     reorder_enabled=True,
                     session_factory=session_factory,
                     dataset_document_filters={"dataset-1": None},
@@ -66,14 +76,17 @@ class TestDataPostProcessor:
         rerank_mock.assert_called_once_with(
             RerankMode.WEIGHTED_SCORE,
             "tenant-1",
-            {"config": "value"},
-            {"weight": "value"},
+            {"reranking_provider_name": "provider-x", "reranking_model_name": "model-y"},
+            {
+                "vector_setting": {"vector_weight": 0.5, "embedding_provider_name": "", "embedding_model_name": ""},
+                "keyword_setting": {"keyword_weight": 0.5},
+            },
             session_factory=session_factory,
             dataset_document_filters={"dataset-1": None},
         )
         reorder_mock.assert_called_once_with(True)
 
-    def test_invoke_applies_rerank_then_reorder(self):
+    def test_invoke_applies_rerank_then_reorder(self) -> None:
         original_documents = [_doc("doc-a")]
         reranked_documents = [_doc("doc-b")]
         reordered_documents = [_doc("doc-c")]
@@ -96,7 +109,7 @@ class TestDataPostProcessor:
         assert reorder_runner.calls == [reranked_documents]
         assert result == reordered_documents
 
-    def test_invoke_returns_original_documents_when_no_runner_is_configured(self):
+    def test_invoke_returns_original_documents_when_no_runner_is_configured(self) -> None:
         documents = [_doc("doc-a"), _doc("doc-b")]
 
         processor = DataPostProcessor.__new__(DataPostProcessor)
@@ -105,7 +118,7 @@ class TestDataPostProcessor:
 
         assert processor.invoke(query="query", documents=documents) == documents
 
-    def test_get_rerank_runner_for_weighted_score(self):
+    def test_get_rerank_runner_for_weighted_score(self) -> None:
         weights_config = {
             "vector_setting": {
                 "vector_weight": 0.7,
@@ -140,7 +153,7 @@ class TestDataPostProcessor:
         assert kwargs["weights"].vector_setting.embedding_model_name == "embedding-y"
         assert kwargs["weights"].keyword_setting.keyword_weight == 0.3
 
-    def test_get_rerank_runner_for_reranking_model_returns_none_without_model_instance(self):
+    def test_get_rerank_runner_for_reranking_model_returns_none_without_model_instance(self) -> None:
         processor = DataPostProcessor.__new__(DataPostProcessor)
         session_factory = sessionmaker()
         reranking_model = {
@@ -165,7 +178,7 @@ class TestDataPostProcessor:
         model_mock.assert_called_once_with("tenant-1", reranking_model)
         factory_mock.assert_not_called()
 
-    def test_get_rerank_runner_for_reranking_model_creates_runner_with_model_instance(self):
+    def test_get_rerank_runner_for_reranking_model_creates_runner_with_model_instance(self) -> None:
         processor = DataPostProcessor.__new__(DataPostProcessor)
         model_instance = object()
         expected_runner = object()
@@ -197,7 +210,7 @@ class TestDataPostProcessor:
             dataset_document_filters={"dataset-1": ("document-1",)},
         )
 
-    def test_get_rerank_runner_returns_none_for_unsupported_mode(self):
+    def test_get_rerank_runner_returns_none_for_unsupported_mode(self) -> None:
         processor = DataPostProcessor.__new__(DataPostProcessor)
         session_factory = sessionmaker()
 
@@ -224,29 +237,29 @@ class TestDataPostProcessor:
             is None
         )
 
-    def test_get_reorder_runner_by_flag(self):
+    def test_get_reorder_runner_by_flag(self) -> None:
         processor = DataPostProcessor.__new__(DataPostProcessor)
 
         assert isinstance(processor._get_reorder_runner(True), ReorderRunner)
         assert processor._get_reorder_runner(False) is None
 
-    def test_get_rerank_model_instance_returns_none_when_config_is_missing(self):
+    def test_get_rerank_model_instance_returns_none_when_config_is_missing(self) -> None:
         processor = DataPostProcessor.__new__(DataPostProcessor)
         assert processor._get_rerank_model_instance("tenant-1", None) is None
 
-    def test_get_rerank_model_instance_returns_none_for_incomplete_config(self):
+    def test_get_rerank_model_instance_returns_none_for_incomplete_config(self) -> None:
         processor = DataPostProcessor.__new__(DataPostProcessor)
 
         with patch("core.rag.data_post_processor.data_post_processor.ModelManager.for_tenant") as for_tenant_mock:
             result = processor._get_rerank_model_instance(
                 tenant_id="tenant-1",
-                reranking_model={"reranking_provider_name": "provider-x"},
+                reranking_model={"reranking_provider_name": "provider-x", "reranking_model_name": ""},
             )
 
         assert result is None
         for_tenant_mock.assert_called_once_with(tenant_id="tenant-1")
 
-    def test_get_rerank_model_instance_success(self):
+    def test_get_rerank_model_instance_success(self) -> None:
         processor = DataPostProcessor.__new__(DataPostProcessor)
         model_instance = object()
 
@@ -271,7 +284,7 @@ class TestDataPostProcessor:
             model="reranker-1",
         )
 
-    def test_get_rerank_model_instance_handles_authorization_error(self):
+    def test_get_rerank_model_instance_handles_authorization_error(self) -> None:
         processor = DataPostProcessor.__new__(DataPostProcessor)
 
         with patch("core.rag.data_post_processor.data_post_processor.ModelManager.for_tenant") as for_tenant_mock:
@@ -291,14 +304,14 @@ class TestDataPostProcessor:
 
 
 class TestReorderRunner:
-    def test_run_reorders_even_sized_document_list(self):
+    def test_run_reorders_even_sized_document_list(self) -> None:
         documents = [_doc("0"), _doc("1"), _doc("2"), _doc("3"), _doc("4"), _doc("5")]
 
         reordered = ReorderRunner().run(documents)
 
         assert [document.page_content for document in reordered] == ["0", "2", "4", "5", "3", "1"]
 
-    def test_run_handles_odd_sized_and_empty_document_lists(self):
+    def test_run_handles_odd_sized_and_empty_document_lists(self) -> None:
         odd_documents = [_doc("0"), _doc("1"), _doc("2"), _doc("3"), _doc("4")]
         runner = ReorderRunner()
 
