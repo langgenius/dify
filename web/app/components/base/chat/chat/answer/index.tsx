@@ -45,6 +45,7 @@ type AnswerProps = {
     content?: string
     showThoughts?: boolean
   }) => ReactNode
+  humanInputFormDisabled?: boolean
   onHumanInputFormSubmit?: (formToken: string, formData: HumanInputFormSubmitData) => Promise<void>
 }
 const Answer: FC<AnswerProps> = ({
@@ -63,6 +64,7 @@ const Answer: FC<AnswerProps> = ({
   switchSibling,
   hideAvatar,
   renderAgentContent,
+  humanInputFormDisabled,
   onHumanInputFormSubmit,
 }) => {
   const { t } = useTranslation(['appAnnotation', 'common'])
@@ -220,6 +222,7 @@ const Answer: FC<AnswerProps> = ({
               {humanInputFormDataList && humanInputFormDataList.length > 0 && (
                 <HumanInputFormList
                   humanInputFormDataList={humanInputFormDataList}
+                  disabled={humanInputFormDisabled}
                   onHumanInputFormSubmit={onHumanInputFormSubmit}
                   getHumanInputNodeData={getHumanInputNodeData}
                 />
@@ -342,7 +345,7 @@ const Answer: FC<AnswerProps> = ({
               ref={contentRef}
               className={cn(
                 'relative inline-block max-w-full rounded-2xl bg-chat-bubble-bg px-4 py-3 body-lg-regular text-text-primary',
-                workflowProcess && 'w-full',
+                (workflowProcess || hasWorkflowActivities || hasAgentContent) && 'w-full',
               )}
             >
               {!responding && (

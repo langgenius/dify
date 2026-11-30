@@ -26,6 +26,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
+from itertools import starmap
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -95,7 +96,7 @@ from models.skill import (
     SkillVersionManifestFile,
 )
 from models.tools import ToolFile
-from repositories.agent_skill_bindings import copy_agent_bindings, publish_agent_bindings
+from repositories.agent.agent_skill_bindings import copy_agent_bindings, publish_agent_bindings
 from services.agent.roster_service import AgentRosterService
 from services.file_service import FileService
 
@@ -565,6 +566,26 @@ class RuntimeAgentSkillArchive:
     priority: int
     size: int
     hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class _PublishedSkillSource:
+    """Published manifest metadata and fallback values for archive reads outside a session."""
+
+    tenant_id: str
+    archive_tool_file_id: str
+    manifest: SkillVersionManifest
+    current_identity: tuple[str, str, str]
+
+    @classmethod
+    def from_rows(cls, skill: Skill, version: SkillVersion) -> _PublishedSkillSource:
+        """Copy the identity inputs from loaded rows before closing their session."""
+        return cls(
+            tenant_id=skill.tenant_id,
+            archive_tool_file_id=version.archive_tool_file_id,
+            manifest=version.manifest,
+            current_identity=(skill.name, skill.display_name, skill.description),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -2460,37 +2481,47 @@ class SkillManagementService:
                     conditions.append(AgentSkillBindingSnapshot.config_snapshot_id == Agent.active_config_snapshot_id)
                 else:
                     conditions.append(AgentSkillBindingSnapshot.config_snapshot_id == config_snapshot_id)
-            rows = list(
-                session.execute(
-                    select(binding_model, Skill, SkillVersion, ToolFile)
-                    .join(Skill, Skill.id == binding_model.skill_id)
-                    .join(SkillVersion, SkillVersion.id == Skill.latest_published_version_id)
-                    .join(Agent, Agent.id == binding_model.agent_id)
-                    .join(
-                        ToolFile,
-                        (ToolFile.id == SkillVersion.archive_tool_file_id) & (ToolFile.tenant_id == tenant_id),
-                    )
-                    .where(*conditions)
-                    .order_by(Skill.name)
+            rows = session.execute(
+                select(binding_model, Skill, SkillVersion, ToolFile)
+                .join(Skill, Skill.id == binding_model.skill_id)
+                .join(SkillVersion, SkillVersion.id == Skill.latest_published_version_id)
+                .join(Agent, Agent.id == binding_model.agent_id)
+                .join(
+                    ToolFile,
+                    (ToolFile.id == SkillVersion.archive_tool_file_id) & (ToolFile.tenant_id == tenant_id),
                 )
+                .where(*conditions)
+                .order_by(Skill.name)
             )
+            archives = [
+                (
+                    _PublishedSkillSource.from_rows(skill, version),
+                    skill.id,
+                    version.id,
+                    tool_file.file_key,
+                    binding.priority,
+                    version.archive_size,
+                    version.hash_code,
+                )
+                for binding, skill, version, tool_file in rows
+            ]
 
         return [
             RuntimeAgentSkillArchive(
-                skill_id=skill.id,
-                version_id=version.id,
-                tool_file_id=version.archive_tool_file_id,
-                storage_key=tool_file.file_key,
+                skill_id=skill_id,
+                version_id=version_id,
+                tool_file_id=source.archive_tool_file_id,
+                storage_key=storage_key,
                 name=published_name,
                 display_name=published_display_name,
                 description=published_description,
-                priority=binding.priority,
-                size=version.archive_size,
-                hash=version.hash_code,
+                priority=priority,
+                size=size,
+                hash=hash_code,
             )
-            for binding, skill, version, tool_file in rows
+            for source, skill_id, version_id, storage_key, priority, size, hash_code in archives
             for published_name, published_display_name, published_description in [
-                self._published_skill_identity(skill, version)
+                self._published_skill_identity(source)
             ]
         ]
 
@@ -2502,7 +2533,12 @@ class SkillManagementService:
         name: str,
         include_draft: bool = False,
     ) -> PublishedSkillArchive:
-        """Pull one bound published workspace Skill by Skill name."""
+        """Pull a published workspace Skill by name from the Agent's selected bindings.
+
+        Scope the lookup to the given tenant and Agent. Release the service-owned
+        session before inspecting legacy metadata or loading the archive. Raise
+        skill_not_found when no bound Skill has the requested published name.
+        """
         normalized_name = validate_skill_name(name)
         with self._session_scope() as session:
             binding_model = AgentSkillBinding if include_draft else AgentSkillBindingSnapshot
@@ -2521,59 +2557,57 @@ class SkillManagementService:
                 .join(Agent, Agent.id == binding_model.agent_id)
                 .where(*conditions)
             )
-            row = next(
-                (
-                    (skill, version)
-                    for skill, version in rows
-                    if self._published_skill_identity(skill, version)[0] == normalized_name
-                ),
-                None,
-            )
-            if row is None:
-                raise SkillManagementServiceError("skill_not_found", "skill not found", status_code=404)
-            skill, version = row
-            tool_file_id = version.archive_tool_file_id
-            published_name, published_display_name, published_description = self._published_skill_identity(
-                skill, version
-            )
-            archive_bytes = self._load_tool_file_bytes(tenant_id=tenant_id, file_id=tool_file_id)
-            archive_bytes = self._normalize_published_archive_identity(
-                archive_bytes,
-                name=published_name,
-                display_name=published_display_name,
-                description=published_description,
-            )
-            filename = f"{published_name}.zip"
+            sources = list(starmap(_PublishedSkillSource.from_rows, rows))
+
+        selection = next(
+            (
+                (source.archive_tool_file_id, identity)
+                for source in sources
+                if (identity := self._published_skill_identity(source))[0] == normalized_name
+            ),
+            None,
+        )
+        if selection is None:
+            raise SkillManagementServiceError("skill_not_found", "skill not found", status_code=404)
+
+        tool_file_id, (published_name, published_display_name, published_description) = selection
+        archive_bytes = self._load_tool_file_bytes(tenant_id=tenant_id, file_id=tool_file_id)
+        archive_bytes = self._normalize_published_archive_identity(
+            archive_bytes,
+            name=published_name,
+            display_name=published_display_name,
+            description=published_description,
+        )
         return PublishedSkillArchive(
-            filename=filename,
+            filename=f"{published_name}.zip",
             mime_type=_ZIP_MIME_TYPE,
             payload=archive_bytes,
         )
 
     @classmethod
-    def _published_skill_identity(cls, skill: Skill, version: SkillVersion) -> tuple[str, str, str]:
-        """Return metadata from the published snapshot, falling back for old versions."""
-        manifest = version.manifest
+    def _published_skill_identity(cls, source: _PublishedSkillSource) -> tuple[str, str, str]:
+        """Return the published identity, consulting legacy archive metadata when needed."""
+        manifest = source.manifest
         if manifest.name is not None:
             display_name = manifest.display_name or " ".join(part.capitalize() for part in manifest.name.split("-"))
             return manifest.name, display_name, manifest.description or ""
 
         try:
             archive_bytes = cls._load_tool_file_bytes(
-                tenant_id=skill.tenant_id,
-                file_id=version.archive_tool_file_id,
+                tenant_id=source.tenant_id,
+                file_id=source.archive_tool_file_id,
             )
             with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
                 cls._validate_archive_limits(archive)
                 content = archive.read(_SKILL_MD).decode("utf-8")
             frontmatter = cls._parse_frontmatter(content)
         except (OSError, UnicodeDecodeError, ValueError, KeyError, zipfile.BadZipFile, SkillManagementServiceError):
-            return skill.name, skill.display_name, skill.description
+            return source.current_identity
 
         name = frontmatter.get("name")
         description = frontmatter.get("description")
         if not isinstance(name, str) or not name:
-            return skill.name, skill.display_name, skill.description
+            return source.current_identity
         return (
             name,
             cls._display_name_from_frontmatter(metadata=frontmatter, name=name),
@@ -3511,7 +3545,9 @@ class SkillManagementService:
             display_name = skill.display_name
             description = skill.description
         else:
-            name, display_name, description = cls._published_skill_identity(skill, version)
+            name, display_name, description = cls._published_skill_identity(
+                _PublishedSkillSource.from_rows(skill, version)
+            )
         return {
             "id": skill.id,
             "priority": binding.priority,
