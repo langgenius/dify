@@ -549,6 +549,8 @@ class WorkflowService:
         rechecks the draft under the Redis lease before inserting and committing.
         Other callers retain the existing save behavior. Collaborative saves
         preserve independently persisted fields and merge a per-ID patch.
+        External Agent permission RPCs run before either the creation lease or
+        the draft row lock; binding synchronization stays in the save transaction.
 
         :raises WorkflowHashNotEqualError: The draft state differs from the request.
         :raises WorkflowDraftInitializationBusyError: Initialization could not acquire its lease.
@@ -556,7 +558,7 @@ class WorkflowService:
         if environment_variable_upserts is None and deleted_environment_variable_ids:
             raise ValueError("Deleted environment variable ids require an environment variable patch.")
 
-        # Permission RPCs must precede the draft row lock and its atomic save.
+        # Permission RPCs must precede the creation lease and the draft row lock.
         if sync_agent_bindings:
             from core.rbac import RBACPermission, RBACResourceScope
             from services.enterprise.rbac_service import RBACService
@@ -2249,7 +2251,13 @@ class WorkflowService:
             return node, node_run_result, run_succeeded, error
 
     def _apply_error_strategy(self, node: Node, node_run_result: NodeRunResult) -> NodeRunResult:
-        """Apply error strategy when node execution fails."""
+        """Apply configured failure outputs, retaining External execution facts.
+
+        Preconditions: node_run_result is the failed result of this node.
+        Postconditions: explicit External nodes retain their frozen inputs and
+        reported-usage metadata while selecting error handling. Other node
+        profiles keep their existing metadata behavior; no execution is retried.
+        """
         # TODO(Novice): Maybe we should apply error strategy to node level?
         error_outputs = {
             "error_message": node_run_result.error,
@@ -2260,11 +2268,14 @@ class WorkflowService:
         if node.error_strategy is ErrorStrategy.DEFAULT_VALUE:
             error_outputs.update(node.default_value_dict)
 
+        metadata = {WorkflowNodeExecutionMetadataKey.ERROR_STRATEGY: node.error_strategy}
+        if is_external_node(node.node_data.model_dump()):
+            metadata = {**node_run_result.metadata, **metadata}
         return NodeRunResult(
             status=WorkflowNodeExecutionStatus.EXCEPTION,
             error=node_run_result.error,
             inputs=node_run_result.inputs,
-            metadata={WorkflowNodeExecutionMetadataKey.ERROR_STRATEGY: node.error_strategy},
+            metadata=metadata,
             outputs=error_outputs,
         )
 

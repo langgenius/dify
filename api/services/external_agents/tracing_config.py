@@ -8,10 +8,12 @@ the injected provider gateway/sender performs I/O, outside repository writes.
 from __future__ import annotations
 
 import hashlib
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal, Protocol
+from enum import StrEnum
+from typing import Any, Protocol
 
 from dify_trace_sdk.errors import ExportOutcomeUnknownError, ExportRejectedError, ExportRetryableError
 from dify_trace_sdk.ids import span_id_for, trace_id_for
@@ -26,9 +28,37 @@ from services.external_agents.observability import (
     ObservationConflictError,
     ObservationExpiredError,
     ObservationNotFoundError,
+    TraceSecretReader,
     TraceSnapshot,
     aware_utc,
 )
+
+from .contracts import ExternalAuthType
+from .trace_capture import (
+    ExternalTraceCaptureDecision,
+    ExternalTraceCapturePolicy,
+    ExternalTraceCaptureReason,
+    ExternalTraceCaptureResult,
+    ExternalTraceCaptureSnapshot,
+    ExternalTraceCaptureStatus,
+    capture_decision_attributes,
+    projected_capture_decision,
+)
+from .trace_content import (
+    ExternalTraceContentProjection,
+    ExternalTraceContentSource,
+    operation_trace_input,
+    project_trace_content,
+    root_trace_inputs,
+)
+from .traceability import TraceLimits
+
+logger = logging.getLogger(__name__)
+
+
+class ExternalTraceTargetKind(StrEnum):
+    ASSET = "asset"
+    APP = "app"
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,12 +100,14 @@ class ExternalTracingProviderOverview:
 class FrozenExternalTraceTarget:
     tenant_id: str
     invocation_id: str
-    kind: Literal["asset", "app"]
+    kind: ExternalTraceTargetKind
     owner_id: str
     provider: str
     config_revision: str
     encrypted_config: Mapping[str, Any]
     capture_content: bool
+    capture_policy: ExternalTraceCapturePolicy | None = None
+    """None identifies legacy targets without per-gate dispatch evidence."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,7 +135,25 @@ class ExternalTraceDeliveryStatus:
     trace_url: str | None
 
 
+@dataclass(frozen=True, slots=True)
+class ExternalTraceExportBundle:
+    """One fenced source revision; raw content is never a delivery by itself."""
+
+    owner: InvocationObservationOwner
+    snapshot: TraceSnapshot
+    targets: Sequence[FrozenExternalTraceTarget]
+    content: ExternalTraceContentSource
+
+
 class ExternalTracingStore(Protocol):
+    def capture_snapshot(self, *, tenant_id: str, invocation_id: str, now: datetime) -> ExternalTraceCaptureSnapshot:
+        """Read fenced owner, frozen policies and bounded payload markers only.
+
+        Recheck retention/tombstones. Never load retained content, credentials or
+        entire delivery payloads, and never infer old gates from current config.
+        """
+        ...
+
     def configured_provider_states(
         self, context: RequestContext, *, agent_id: str
     ) -> Sequence[ExternalTracingProviderState]:
@@ -145,9 +195,9 @@ class ExternalTracingStore(Protocol):
         """
         ...
 
-    def export_source(
-        self, *, tenant_id: str, invocation_id: str, now: datetime
-    ) -> tuple[InvocationObservationOwner, TraceSnapshot, Sequence[FrozenExternalTraceTarget]]: ...
+    def export_source(self, *, tenant_id: str, invocation_id: str, now: datetime) -> ExternalTraceExportBundle:
+        """Read retained owner, revision and frozen content under the same source fence."""
+        ...
 
     def enqueue_delivery(
         self, *, target: FrozenExternalTraceTarget, payload_revision: int, trace: Trace, now: datetime
@@ -302,13 +352,42 @@ class ExternalTracingConfigService:
 
 
 def build_external_trace(
-    owner: InvocationObservationOwner, snapshot: TraceSnapshot, target: FrozenExternalTraceTarget
+    owner: InvocationObservationOwner,
+    snapshot: TraceSnapshot,
+    target: FrozenExternalTraceTarget,
+    *,
+    content: ExternalTraceContentSource,
+    secrets: Sequence[str] | None,
+    limits: TraceLimits,
 ) -> Trace | None:
     """Build only truthful canonical spans under the known local Invocation.
 
     Missing remote time/status stays in Console rather than being fabricated for
     a provider's mandatory fields. Total-only tokens remain metadata, not invented
-    input/output token splits. Source content can only be further reduced here.
+    input/output token splits. Content requires both frozen permission and known
+    pinned credential-redaction facts; None secrets means metadata-only. Empty
+    secrets is valid only for a positively identified no-auth connection.
+    """
+    return _build_external_trace(
+        owner, snapshot, target, content=content, secrets=secrets, limits=limits, budget_restricted=False
+    )
+
+
+def _build_external_trace(
+    owner: InvocationObservationOwner,
+    snapshot: TraceSnapshot,
+    target: FrozenExternalTraceTarget,
+    *,
+    content: ExternalTraceContentSource,
+    secrets: Sequence[str] | None,
+    limits: TraceLimits,
+    budget_restricted: bool,
+) -> Trace | None:
+    """Project a bounded trace, making at most one metadata-only budget retry.
+
+    Preconditions: inputs are a retained fenced source and frozen target.
+    Postconditions: markers describe the actual projected body, including budget
+    suppression; no valid bounded canonical trace means no delivery is created.
     """
     if owner.started_at is None or owner.ended_at is None or owner.ended_at < owner.started_at:
         return None
@@ -326,6 +405,19 @@ def build_external_trace(
         "a2a.reported_call_total_tokens": snapshot.call_total_tokens,
         "dify.external.usage_revision": snapshot.usage_revision,
     }
+    capture = target.capture_content and secrets is not None and not budget_restricted
+    redaction_values = () if secrets is None else secrets
+    root_inputs = (
+        project_trace_content(root_trace_inputs(content), limits=limits, secrets=redaction_values)
+        if capture
+        else ExternalTraceContentProjection(None, False)
+    )
+    root_outputs = (
+        project_trace_content(content.outputs, limits=limits, secrets=redaction_values)
+        if capture
+        else ExternalTraceContentProjection(None, False)
+    )
+    projections = [root_inputs, root_outputs]
     spans = [
         Span(
             span_id=root_id,
@@ -336,6 +428,8 @@ def build_external_trace(
             end_time=aware_utc(owner.ended_at),
             status=status,
             attributes=attributes,
+            inputs=root_inputs.value,
+            outputs=root_outputs.value,
         )
     ]
     admitted: set[str] = {root_id}
@@ -373,6 +467,21 @@ def build_external_trace(
                         "a2a.parent_step_id": step.parent_step_id,
                         "a2a.reported_total_tokens": step.total_tokens,
                     }
+                    step_error = (
+                        project_trace_content(step.error, limits=limits, secrets=redaction_values)
+                        if capture
+                        else ExternalTraceContentProjection(None, False)
+                    )
+                    step_inputs = (
+                        project_trace_content(
+                            operation_trace_input(step.raw_data, kind=step.kind),
+                            limits=limits,
+                            secrets=redaction_values,
+                        )
+                        if capture
+                        else ExternalTraceContentProjection(None, False)
+                    )
+                    projections.extend((step_error, step_inputs))
                     spans.append(
                         Span(
                             span_id=identifier,
@@ -384,16 +493,46 @@ def build_external_trace(
                             status=SpanStatus.ERROR
                             if step.error or step.status in {"error", "failed"}
                             else SpanStatus.OK,
-                            error=step.error if target.capture_content else None,
+                            error=step_error.value if isinstance(step_error.value, str) else None,
                             attributes=step_attributes,
-                            inputs=dict(step.raw_data) if target.capture_content else None,
+                            inputs=step_inputs.value,
                         )
                     )
                     admitted.add(identifier)
             consumed = {step.key for step in ready}
             pending = [step for step in pending if step.key not in consumed]
     digest = hashlib.sha256(f"external:{owner.id}:{target.kind}:{target.owner_id}".encode()).hexdigest()
-    return Trace(
+    decision = (
+        ExternalTraceCaptureDecision(
+            ExternalTraceCaptureStatus.METADATA_ONLY, (ExternalTraceCaptureReason.PAYLOAD_BUDGET_EXCEEDED,)
+        )
+        if budget_restricted
+        else projected_capture_decision(
+            capture_content=target.capture_content,
+            policy=target.capture_policy,
+            redaction_available=secrets is not None,
+            body_included=any(
+                span.inputs is not None or span.outputs is not None or span.error is not None for span in spans
+            ),
+            budget_exceeded=any(projection.budget_exceeded for projection in projections),
+        )
+    )
+    # These bounded markers are part of the frozen canonical payload, not a
+    # promise inferred later from mutable permission settings.
+    root = spans[0]
+    spans[0] = Span(
+        span_id=root.span_id,
+        parent_span_id=root.parent_span_id,
+        name=root.name,
+        kind=root.kind,
+        start_time=root.start_time,
+        end_time=root.end_time,
+        status=root.status,
+        attributes={**attributes, **capture_decision_attributes(decision)},
+        inputs=root.inputs,
+        outputs=root.outputs,
+    )
+    trace = Trace(
         trace_id=trace_id_for(digest),
         external_trace_id=None,
         session_id=owner.id,
@@ -401,6 +540,17 @@ def build_external_trace(
         parent=None,
         spans=tuple(spans),
     )
+    if len(trace.model_dump_json().encode()) > limits.max_bytes:
+        # The full canonical payload, not just each field, owns this budget.
+        # At most one metadata-only reconstruction is attempted.
+        return (
+            _build_external_trace(
+                owner, snapshot, target, content=content, secrets=secrets, limits=limits, budget_restricted=True
+            )
+            if capture
+            else None
+        )
+    return trace
 
 
 class ExternalTraceDeliveryService:
@@ -411,10 +561,33 @@ class ExternalTraceDeliveryService:
         sender: ExternalTraceSender,
         access: ExternalObservationAccess,
         clock: Callable[[], datetime],
+        secrets: TraceSecretReader,
+        limits: TraceLimits,
     ) -> None:
         self._store, self._sender = store, sender
         self._access = access
         self._clock = clock
+        self._secrets, self._limits = secrets, limits
+
+    def _content_secrets(self, bundle: ExternalTraceExportBundle) -> Sequence[str] | None:
+        """Admit known no-auth or readable pinned Bearer facts, failing closed.
+
+        Preconditions: the bundle passed the retained source fence. Postconditions:
+        missing revisions, reclaimed credentials or decryption failure suppress
+        content without changing delivery/business outcome or logging secrets.
+        """
+        if bundle.content.auth_type == ExternalAuthType.NONE:
+            return ()
+        if bundle.content.auth_type != ExternalAuthType.BEARER:
+            return None
+        try:
+            values = self._secrets.values(
+                tenant_id=bundle.owner.tenant_id, connection_revision_id=bundle.owner.connection_revision_id
+            )
+            return tuple(values) if values and all(isinstance(value, str) and value for value in values) else None
+        except Exception:
+            logger.warning("External trace content redaction unavailable: invocation_id=%s", bundle.owner.id)
+            return None
 
     def freeze(self, *, tenant_id: str, invocation_id: str, now: datetime) -> None:
         """Freeze destinations before dispatch; repeated reservations reuse original snapshots."""
@@ -422,14 +595,22 @@ class ExternalTraceDeliveryService:
 
     def enqueue(self, *, tenant_id: str, invocation_id: str, now: datetime) -> tuple[str, ...]:
         """Freeze a separate payload per target/revision, without sending in the request."""
-        owner, snapshot, targets = self._store.export_source(tenant_id=tenant_id, invocation_id=invocation_id, now=now)
+        bundle = self._store.export_source(tenant_id=tenant_id, invocation_id=invocation_id, now=now)
+        owner, snapshot, targets = bundle.owner, bundle.snapshot, bundle.targets
         deliveries: list[str] = []
         for target in targets:
             existing = self._store.existing_delivery_id(target=target, payload_revision=snapshot.revision)
             if existing is not None:
                 deliveries.append(existing)
             else:
-                trace = build_external_trace(owner, snapshot, target)
+                trace = build_external_trace(
+                    owner,
+                    snapshot,
+                    target,
+                    content=bundle.content,
+                    secrets=self._content_secrets(bundle) if target.capture_content else None,
+                    limits=self._limits,
+                )
                 if trace is not None:
                     deliveries.append(
                         self._store.enqueue_delivery(
@@ -516,11 +697,28 @@ class ExternalTraceDeliveryService:
         self, context: RequestContext, invocation_id: str, *, now: datetime
     ) -> tuple[ExternalTraceDeliveryStatus, ...]:
         """Read target-independent acknowledgements under the source record permission."""
-        owner, _, _ = self._store.export_source(
+        owner = self._store.export_source(
             tenant_id=context.active_workspace_id, invocation_id=invocation_id, now=now
-        )
+        ).owner
         self._access.trace_read(context, owner)
         return tuple(self._store.delivery_statuses(tenant_id=context.active_workspace_id, invocation_id=invocation_id))
+
+    def capture_status(
+        self, context: RequestContext, app_id: str, invocation_id: str, *, now: datetime
+    ) -> ExternalTraceCaptureResult:
+        """Read App-bound frozen capture evidence under the source run permission.
+
+        Preconditions: Console has admitted context; path IDs are untrusted.
+        Postconditions: another App/tenant, expired/deleted source or denied run
+        cannot reveal status. This read never decrypts or exports content.
+        """
+        snapshot = self._store.capture_snapshot(
+            tenant_id=context.active_workspace_id, invocation_id=invocation_id, now=now
+        )
+        if snapshot.owner.app_id != app_id:
+            raise ObservationNotFoundError("external_invocation_not_found")
+        self._access.trace_read(context, snapshot.owner)
+        return ExternalTraceCaptureResult(invocation_id, snapshot.targets_frozen, snapshot.targets)
 
     def retry(
         self,
@@ -532,9 +730,9 @@ class ExternalTraceDeliveryService:
         now: datetime,
     ) -> None:
         """Explicitly retry one delivery; no business-dispatch port is reachable here."""
-        owner, _, _ = self._store.export_source(
+        owner = self._store.export_source(
             tenant_id=context.active_workspace_id, invocation_id=invocation_id, now=now
-        )
+        ).owner
         self._access.trace_read(context, owner)
         self._access.manage(context, owner.agent_id)
         self._store.retry_delivery(

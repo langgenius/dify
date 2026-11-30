@@ -19,11 +19,11 @@ import sqlalchemy as sa
 from dify_trace_sdk.egress import Egress
 from dify_trace_sdk.model import Trace
 from dify_trace_sdk.provider import SendResult
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, defer, sessionmaker
 
 from libs.uuid_utils import uuidv7
 from machinery.context import RequestContext
@@ -60,8 +60,10 @@ from services.external_agents.contracts import (
     ExternalAgentForbiddenError,
     ExternalAgentNotFoundError,
     ExternalAssetAccess,
+    ExternalAuthType,
     ExternalSecretCodec,
 )
+from services.external_agents.io_contracts import JsonObject
 from services.external_agents.observability import (
     InvocationMetric,
     InvocationObservationOwner,
@@ -76,8 +78,17 @@ from services.external_agents.observability import (
     aware_utc,
 )
 from services.external_agents.retention import ExternalDeletionScope, TestFileCleanup
+from services.external_agents.runtime_contracts import Invocation, RuntimeScope
 from services.external_agents.runtime_contracts import RuntimeError as ExternalRuntimeError
 from services.external_agents.test_service import ExternalTestStatistics
+from services.external_agents.trace_capture import (
+    ExternalTraceCapturePolicy,
+    ExternalTraceCaptureSnapshot,
+    ExternalTraceTargetCapture,
+    read_capture_policy,
+    stored_capture_decision,
+)
+from services.external_agents.trace_content import ExternalTraceContentSource, admitted_trace_parts
 from services.external_agents.traceability import (
     ExternalTraceStep,
     NormalizedExternalTrace,
@@ -90,6 +101,8 @@ from services.external_agents.traceability import (
 from services.external_agents.tracing_config import (
     ExternalTraceDelivery,
     ExternalTraceDeliveryStatus,
+    ExternalTraceExportBundle,
+    ExternalTraceTargetKind,
     ExternalTracingProviderState,
     FrozenExternalTraceTarget,
     StoredExternalTracingConfig,
@@ -295,10 +308,31 @@ class ExternalObservabilityRepository:
         now: datetime,
         lock: bool = False,
         ingest: bool = False,
+        metadata_only: bool = False,
     ) -> ExternalAgentInvocation:
+        """Load a scoped source and enforce lifecycle fences in the caller session.
+
+        Preconditions: session has the caller's bounded transaction scope.
+        Postconditions: expired/deleted/unowned sources raise without revealing
+        content; metadata_only defers raw JSON with lazy reads forbidden.
+        """
         stmt = select(ExternalAgentInvocation).where(
             ExternalAgentInvocation.tenant_id == tenant_id, ExternalAgentInvocation.id == invocation_id
         )
+        if metadata_only:
+            stmt = stmt.options(
+                *(
+                    defer(column, raiseload=True)
+                    for column in (
+                        ExternalAgentInvocation.request_payload,
+                        ExternalAgentInvocation.runtime_snapshot,
+                        ExternalAgentInvocation.job_config,
+                        ExternalAgentInvocation.response_payload,
+                        ExternalAgentInvocation.outputs,
+                        ExternalAgentInvocation.asset_snapshot,
+                    )
+                )
+            )
         row = session.scalar(stmt.with_for_update() if lock else stmt)
         if row is None or row.deleted_at is not None or self._tombstoned(session, row):
             raise ObservationNotFoundError("external_invocation_not_found")
@@ -327,6 +361,113 @@ class ExternalObservabilityRepository:
     def owner(self, *, tenant_id: str, invocation_id: str, now: datetime) -> InvocationObservationOwner:
         with self._sessions() as session:
             return self._owner_value(self._owned(session, tenant_id=tenant_id, invocation_id=invocation_id, now=now))
+
+    @staticmethod
+    def _execution_usage_invocation(row: ExternalAgentInvocation) -> Invocation | None:
+        """Reconstruct consistent persisted owner facts without assuming legacy fields.
+
+        Preconditions: row came from the scoped query. Postconditions: return
+        its validated snapshot only when its owner and identity agree with the
+        indexed columns; missing or conflicting evidence remains unknown.
+        Invalid snapshot schemas raise ValidationError for the caller to handle.
+        """
+        value = TypeAdapter(Invocation).validate_python(row.runtime_snapshot)
+        identity = value.identity
+        execution_key = hashlib.sha256(
+            json.dumps((identity.execution_id, identity.frame_id), separators=(",", ":")).encode()
+        ).hexdigest()
+        if (
+            row.id,
+            row.tenant_id,
+            row.app_id,
+            row.initiator_id,
+            row.origin,
+            row.agent_id,
+            row.workflow_run_id,
+            row.node_id,
+            row.frame_id,
+            row.binding_epoch or "",
+            row.execution_key,
+            row.sequence,
+            row.retry_of,
+            row.test_generation,
+        ) != (
+            value.id,
+            value.scope.tenant_id,
+            value.scope.app_id,
+            value.scope.initiator_id,
+            value.scope.origin,
+            value.agent_id,
+            identity.workflow_run_id,
+            identity.node_id,
+            identity.frame_id,
+            identity.binding_epoch,
+            execution_key,
+            value.sequence,
+            value.retry_of,
+            value.test_generation,
+        ):
+            return None
+        if value.caller_execution_id is not None and value.caller_execution_id != row.node_execution_id:
+            return None
+        return value
+
+    def total_tokens(self, scope: RuntimeScope, invocation_id: str, *, now: datetime) -> int | None:
+        """Read a complete owned retry prefix, preserving unknown and reported zero.
+
+        Preconditions: scope is the admitted owner and invocation_id pins the
+        last included attempt. Postconditions: only retained, identity-matching,
+        linked attempts contribute; every actual dispatch needs one tenant-owned
+        call-total summary. Missing, expired, malformed or conflicting evidence
+        returns None without modifying execution or observation state. Storage
+        errors propagate so the consumer can keep usage observational.
+        """
+        try:
+            with self._sessions() as session:
+                anchor = self._owned(session, tenant_id=scope.tenant_id, invocation_id=invocation_id, now=now)
+                selected = self._execution_usage_invocation(anchor)
+                if selected is None or selected.scope != scope:
+                    return None
+                invocation, usage = ExternalAgentInvocation, ExternalAgentTraceUsageSummary
+                attempts = session.execute(
+                    select(invocation, usage.total_tokens)
+                    .outerjoin(
+                        usage, sa.and_(usage.tenant_id == invocation.tenant_id, usage.invocation_id == invocation.id)
+                    )
+                    .where(
+                        invocation.tenant_id == scope.tenant_id,
+                        invocation.execution_key == anchor.execution_key,
+                        invocation.sequence <= anchor.sequence,
+                    )
+                    .order_by(invocation.sequence)
+                ).all()
+                # Enumerate before retention checks: filtering revoked or
+                # missing attempts could turn a partial total into a false sum.
+                if len(attempts) != anchor.sequence + 1:
+                    return None
+                previous_id: str | None = None
+                for sequence, (attempt, _) in enumerate(attempts):
+                    self._owned(session, tenant_id=scope.tenant_id, invocation_id=attempt.id, now=now)
+                    value = self._execution_usage_invocation(attempt)
+                    if (
+                        value is None
+                        or value.scope != scope
+                        or value.agent_id != selected.agent_id
+                        or value.identity != selected.identity
+                        or value.test_generation != selected.test_generation
+                        or attempt.node_execution_id != anchor.node_execution_id
+                        or attempt.sequence != sequence
+                        or attempt.retry_of != previous_id
+                    ):
+                        return None
+                    previous_id = attempt.id
+                if previous_id != invocation_id:
+                    return None
+                dispatched = [tokens for attempt, tokens in attempts if attempt.dispatched_at is not None]
+                reported = [tokens for tokens in dispatched if type(tokens) is int and 0 <= tokens <= 2**63 - 1]
+                return sum(reported) if dispatched and len(reported) == len(dispatched) else None
+        except (ObservationNotFoundError, ObservationExpiredError, ValidationError):
+            return None
 
     def test_statistics(
         self, context: RequestContext, *, agent_id: str, invocation_id: str, now: datetime
@@ -944,12 +1085,13 @@ class ExternalObservabilityRepository:
         return FrozenExternalTraceTarget(
             row.tenant_id,
             row.invocation_id,
-            "asset" if row.target_kind == "asset" else "app",
+            ExternalTraceTargetKind(row.target_kind),
             row.target_id,
             row.provider,
             row.config_revision,
             dict(row.encrypted_config),
             row.capture_content,
+            read_capture_policy(row.capture_policy),
         )
 
     @staticmethod
@@ -967,6 +1109,12 @@ class ExternalObservabilityRepository:
     def freeze_targets(
         self, *, tenant_id: str, invocation_id: str, now: datetime
     ) -> Sequence[FrozenExternalTraceTarget]:
+        """Freeze destination and per-gate consent evidence atomically before dispatch.
+
+        Preconditions: the Invocation is live and has not been dispatched unless
+        already frozen. Postconditions: retries reuse the original snapshots,
+        later config changes cannot broaden consent, and failures roll back.
+        """
         with self._sessions.begin() as session:
             invocation = self._owned(session, tenant_id=tenant_id, invocation_id=invocation_id, now=now, lock=True)
             record = session.scalar(
@@ -1011,6 +1159,11 @@ class ExternalObservabilityRepository:
                         config_revision=str(asset_config.revision),
                         encrypted_config=dict(asset_config.encrypted_config),
                         capture_content=source_content and asset_config.capture_content,
+                        capture_policy=ExternalTraceCapturePolicy(
+                            version=1,
+                            source_app_capture_content=source_content if invocation.app_id is not None else None,
+                            target_capture_content=asset_config.capture_content,
+                        ).model_dump(mode="json"),
                     )
                 )
             if (
@@ -1043,25 +1196,55 @@ class ExternalObservabilityRepository:
                             config_revision=revision,
                             encrypted_config=dict(app_config.tracing_config),
                             capture_content=source_content,
+                            capture_policy=ExternalTraceCapturePolicy(
+                                version=1,
+                                source_app_capture_content=source_content,
+                                target_capture_content=True,
+                            ).model_dump(mode="json"),
                         )
                     )
             session.flush()
             return self._targets(session, tenant_id, invocation_id)
 
-    def export_source(
-        self, *, tenant_id: str, invocation_id: str, now: datetime
-    ) -> tuple[InvocationObservationOwner, TraceSnapshot, Sequence[FrozenExternalTraceTarget]]:
+    def export_source(self, *, tenant_id: str, invocation_id: str, now: datetime) -> ExternalTraceExportBundle:
         with self._sessions.begin() as session:
             # Trace/usage writers take this same lock. Revision, steps, usage
             # and local terminal facts therefore form one coherent snapshot.
-            owner = self._owner_value(
-                self._owned(session, tenant_id=tenant_id, invocation_id=invocation_id, now=now, lock=True)
-            )
+            row = self._owned(session, tenant_id=tenant_id, invocation_id=invocation_id, now=now, lock=True)
+            owner = self._owner_value(row)
             snapshot = self._snapshot(session, tenant_id=tenant_id, invocation_id=invocation_id)
-            return (
+            targets = self._targets(session, tenant_id, invocation_id)
+            parts, outputs, auth_type = None, None, None
+            if any(target.capture_content for target in targets):
+                parts = (
+                    admitted_trace_parts(row.runtime_snapshot.get("parts"))
+                    if isinstance(row.runtime_snapshot, dict)
+                    else None
+                )
+                if row.local_state == "succeeded" and row.outputs is not None:
+                    try:
+                        outputs = TypeAdapter(JsonObject).validate_python(row.outputs)
+                    except ValidationError:
+                        outputs = None
+                revision = session.execute(
+                    select(
+                        ExternalAgentConnectionRevision.auth_type, ExternalAgentConnectionRevision.credential_ciphertext
+                    ).where(
+                        ExternalAgentConnectionRevision.tenant_id == tenant_id,
+                        ExternalAgentConnectionRevision.agent_id == row.agent_id,
+                        ExternalAgentConnectionRevision.id == row.connection_revision_id,
+                    )
+                ).one_or_none()
+                if revision is not None:
+                    if revision.auth_type == "none" and revision.credential_ciphertext is None:
+                        auth_type = ExternalAuthType.NONE
+                    elif revision.auth_type == "bearer" and revision.credential_ciphertext:
+                        auth_type = ExternalAuthType.BEARER
+            return ExternalTraceExportBundle(
                 owner,
                 snapshot or TraceSnapshot(TraceState.NOT_RETURNED, 0, (), ()),
-                self._targets(session, tenant_id, invocation_id),
+                targets,
+                ExternalTraceContentSource(parts, outputs, auth_type),
             )
 
     def existing_delivery_id(self, *, target: FrozenExternalTraceTarget, payload_revision: int) -> str | None:
@@ -1297,6 +1480,80 @@ class ExternalObservabilityRepository:
                     row.lease_until = current + timedelta(seconds=120)
                     result.append((row.tenant_id, row.id))
             return tuple(result)
+
+    def capture_snapshot(self, *, tenant_id: str, invocation_id: str, now: datetime) -> ExternalTraceCaptureSnapshot:
+        """Read frozen gate evidence and newest immutable payload markers only.
+
+        Preconditions: IDs are tenant-scoped but still require service RBAC.
+        Postconditions: source lifecycle fences are honored; neither Invocation
+        bodies, target credentials nor complete delivery payloads are selected.
+        No mutable App/asset policy is used to explain historical execution.
+        """
+        with self._sessions() as session:
+            owner = self._owner_value(
+                self._owned(session, tenant_id=tenant_id, invocation_id=invocation_id, now=now, metadata_only=True)
+            )
+            frozen = session.scalar(
+                select(ExternalAgentTraceRecord.targets_frozen).where(
+                    ExternalAgentTraceRecord.tenant_id == tenant_id,
+                    ExternalAgentTraceRecord.invocation_id == invocation_id,
+                )
+            )
+            target = ExternalAgentTraceTarget
+            newest_delivery = (
+                select(DeliveryRow.id)
+                .where(
+                    DeliveryRow.tenant_id == tenant_id,
+                    DeliveryRow.invocation_id == invocation_id,
+                    DeliveryRow.target_kind == target.target_kind,
+                    DeliveryRow.target_id == target.target_id,
+                    DeliveryRow.config_revision == target.config_revision,
+                )
+                .order_by(DeliveryRow.payload_revision.desc(), DeliveryRow.created_at.desc(), DeliveryRow.id.desc())
+                .limit(1)
+                .correlate(target)
+                .scalar_subquery()
+            )
+            rows = session.execute(
+                select(
+                    target.target_kind,
+                    target.target_id,
+                    target.provider,
+                    target.config_revision,
+                    target.capture_content,
+                    target.capture_policy,
+                    DeliveryRow.id,
+                    DeliveryRow.state,
+                    DeliveryRow.payload_revision,
+                    DeliveryRow.trace_payload["spans"][0]["attributes"],
+                )
+                .outerjoin(DeliveryRow, DeliveryRow.id == newest_delivery)
+                .where(target.tenant_id == tenant_id, target.invocation_id == invocation_id)
+                .order_by(target.target_kind, target.target_id, target.id)
+            )
+            targets: list[ExternalTraceTargetCapture] = []
+            for row in rows:
+                kind, identifier, provider, revision, allowed, policy, delivery_id, state, payload_revision, markers = (
+                    row
+                )
+                decision = stored_capture_decision(
+                    capture_content=allowed, has_delivery=delivery_id is not None, attributes=markers
+                )
+                targets.append(
+                    ExternalTraceTargetCapture(
+                        kind,
+                        identifier,
+                        provider,
+                        revision,
+                        allowed,
+                        read_capture_policy(policy),
+                        decision.status,
+                        decision.reasons,
+                        state,
+                        payload_revision,
+                    )
+                )
+            return ExternalTraceCaptureSnapshot(owner, frozen is True, tuple(targets))
 
     def delivery_statuses(self, *, tenant_id: str, invocation_id: str) -> Sequence[ExternalTraceDeliveryStatus]:
         with self._sessions() as session:

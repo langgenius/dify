@@ -4,19 +4,19 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from itertools import starmap
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from libs.helper import escape_like_pattern
 from libs.uuid_utils import uuidv7
 from machinery.context import RequestContext
-from models.account import Tenant, TenantAccountJoin
+from models.account import Account, Tenant, TenantAccountJoin
 from models.agent import Agent, AgentIconType, AgentKind, AgentScope, AgentSource, AgentStatus, WorkflowAgentNodeBinding
-from models.enums import AppStatus
+from models.enums import AppStatus, TagType
 from models.external_agent import (
     ExternalAgentConnectionRevision,
     ExternalAgentContextSlot,
@@ -27,11 +27,13 @@ from models.external_agent import (
     ExternalAgentVerification,
 )
 from models.external_agent_trace import ExternalAgentDataTombstone
-from models.model import App, UploadFile
+from models.model import App, Tag, TagBinding, UploadFile
 from models.workflow import Workflow
+from repositories.tag_repository import TagRepository
 from services.external_agents.contracts import (
     AssetPage,
     ConnectionRevision,
+    ConnectionSaver,
     ExternalAgentConflictError,
     ExternalAgentForbiddenError,
     ExternalAgentIdempotencyConflictError,
@@ -40,6 +42,9 @@ from services.external_agents.contracts import (
     ExternalAsset,
     ExternalAssetAppReference,
     ExternalAssetReferences,
+    ExternalAssetSortBy,
+    ExternalAssetSortOrder,
+    ExternalAssetTag,
     OperationResult,
     VerificationEvidence,
 )
@@ -154,12 +159,14 @@ class ExternalAssetRepository:
         created_by: str | None,
         visible_ids: frozenset[str] | None,
         reference_app_ids: frozenset[str] | None,
-        sort_by: Literal["created_at", "updated_at"],
-        sort_order: Literal["asc", "desc"],
+        sort_by: ExternalAssetSortBy,
+        sort_order: ExternalAssetSortOrder,
+        tag_ids: tuple[str, ...] = (),
     ) -> AssetPage:
         """Read one authorized cohort; tabs do not alter availability counts.
 
-        Search, creator and asset visibility constrain both counters. A single
+        Search, creator, every requested Agent tag and asset visibility constrain
+        both counters before status selection and pagination. A single
         grouped query counts readable current App references for all page rows;
         None withholds this detail, while an empty readable set yields zero.
         """
@@ -173,6 +180,11 @@ class ExternalAssetRepository:
         if visible_ids is not None:
             stmt = stmt.where(Agent.id.in_(visible_ids))
         with self._sessions() as session:
+            if tag_ids:
+                tagged_ids = TagRepository.get_target_ids_by_tag_ids(
+                    "agent", tenant_id, list(tag_ids), session, match_all=True
+                )
+                stmt = stmt.where(Agent.id.in_(tagged_ids))
             cohort = stmt.with_only_columns(ExternalAgentHead.enabled).subquery()
             enabled_count, disabled_count = session.execute(
                 select(
@@ -215,6 +227,25 @@ class ExternalAssetRepository:
                 enabled_count=enabled_count,
                 disabled_count=disabled_count,
             )
+
+    def tags_for_assets(
+        self, *, tenant_id: str, agent_ids: Sequence[str]
+    ) -> Mapping[str, tuple[ExternalAssetTag, ...]]:
+        """Read shared Agent labels once for an already admitted tenant cohort.
+
+        Both binding and tag ownership are scoped by the canonical helper. The
+        session is closed on return and no metadata or runtime state is written.
+        """
+        if not agent_ids:
+            return {}
+        with self._sessions() as session:
+            tags = TagRepository.load_tags_for_targets(
+                session, tenant_id=tenant_id, tag_type="agent", target_ids=list(agent_ids)
+            )
+            return {
+                identifier: tuple(ExternalAssetTag(id=tag["id"], name=tag["name"], type=tag["type"]) for tag in labels)
+                for identifier, labels in tags.items()
+            }
 
     @staticmethod
     def _reference_statement(tenant_id: str, agent_ids: Sequence[str]):
@@ -308,16 +339,26 @@ class ExternalAssetRepository:
             return self._asset(*self._rows(session, tenant_id, agent_id))
 
     def get_connection(self, *, tenant_id: str, agent_id: str, revision_id: str) -> ConnectionRevision:
+        """Read one owner-scoped immutable revision and its stored author's display name.
+
+        Preconditions: the caller supplies its admitted tenant and Agent scope.
+        Postconditions: save identity/time come only from this revision, including
+        when its author left the workspace or no longer has an Account row.
+        Account lookup is anchored to the scoped revision, never a client user ID.
+        """
         with self._sessions() as session:
-            row = session.scalar(
-                select(ExternalAgentConnectionRevision).where(
+            result = session.execute(
+                select(ExternalAgentConnectionRevision, Account.name)
+                .outerjoin(Account, Account.id == ExternalAgentConnectionRevision.created_by)
+                .where(
                     ExternalAgentConnectionRevision.tenant_id == tenant_id,
                     ExternalAgentConnectionRevision.agent_id == agent_id,
                     ExternalAgentConnectionRevision.id == revision_id,
                 )
-            )
-            if row is None:
+            ).one_or_none()
+            if result is None:
                 raise ExternalAgentNotFoundError("Saved connection not found.")
+            row, saver_name = result
             return ConnectionRevision(
                 id=row.id,
                 tenant_id=row.tenant_id,
@@ -330,6 +371,10 @@ class ExternalAssetRepository:
                 capabilities=dict(row.capabilities),
                 auth_check=row.auth_check,
                 verified_at=utc_time(row.verified_at),
+                saved_by=ConnectionSaver(
+                    id=row.created_by, name=saver_name if saver_name and saver_name.strip() else None
+                ),
+                saved_at=utc_time(row.created_at),
                 profile=row.profile,
                 secret_cleared_at=utc_time(row.secret_cleared_at) if row.secret_cleared_at else None,
             )
@@ -685,9 +730,24 @@ class ExternalAssetRepository:
             return self._asset(agent, head)
 
     def archive(self, *, context: RequestContext, agent_id: str) -> None:
+        """Archive an owned asset and remove only its shared Agent tag bindings.
+
+        Tenant/Agent locks serialize against binding writes. Cleanup and archive
+        commit together, preserving shared labels, other Agents and runtime data.
+        Repeated deletion can clean any legacy bindings without reviving an asset.
+        """
         with self._sessions.begin() as session:
             self._manager(session, context)
             agent, head = self._rows(session, context.active_workspace_id, agent_id, lock=True, allow_deleted=True)
+            session.execute(
+                delete(TagBinding).where(
+                    TagBinding.tenant_id == context.active_workspace_id,
+                    TagBinding.target_id == agent_id,
+                    TagBinding.tag_id.in_(
+                        select(Tag.id).where(Tag.tenant_id == context.active_workspace_id, Tag.type == TagType.AGENT)
+                    ),
+                )
+            )
             if head.deleted_at is not None:
                 return
             head.deleted_at = now()
@@ -723,13 +783,30 @@ class ExternalAssetRepository:
         with self._sessions() as session:
             self._rows(session, tenant_id, agent_id)
             stmt = self._reference_statement(tenant_id, (agent_id,)).with_only_columns(
-                App.id, App.name, App.mode, WorkflowAgentNodeBinding.node_id
+                App.id,
+                App.name,
+                App.mode,
+                WorkflowAgentNodeBinding.node_id,
+                App.icon_type,
+                App.icon,
+                App.icon_background,
             )
             if app_ids is not None:
                 stmt = stmt.where(App.id.in_(app_ids))
             grouped: dict[str, dict[str, Any]] = {}
-            for id, name, mode, node in session.execute(stmt):
-                item = grouped.setdefault(id, {"app_id": id, "name": name, "mode": str(mode), "node_ids": []})
+            for id, name, mode, node, icon_type, icon, icon_background in session.execute(stmt):
+                item = grouped.setdefault(
+                    id,
+                    {
+                        "app_id": id,
+                        "name": name,
+                        "mode": str(mode),
+                        "node_ids": [],
+                        "icon_type": str(icon_type) if icon_type is not None else None,
+                        "icon": icon,
+                        "icon_background": icon_background,
+                    },
+                )
                 if node not in item["node_ids"]:
                     item["node_ids"].append(node)
             active = session.scalar(
@@ -772,6 +849,9 @@ class ExternalAssetRepository:
                         name=item["name"],
                         mode=item["mode"],
                         node_ids=tuple(sorted(item["node_ids"])),
+                        icon_type=item["icon_type"],
+                        icon=item["icon"],
+                        icon_background=item["icon_background"],
                     )
                     for key in sorted(grouped)
                     for item in (grouped[key],)

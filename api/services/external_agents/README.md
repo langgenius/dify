@@ -89,8 +89,8 @@ Configuration lives in `configs/feature/external_agents.py`; deployment may tigh
 | Worker batch / maintenance | 100 rows / 60 seconds. |
 | Files per direction / raw total | 5 / 30 MiB. Document 15 MiB, image 10 MiB; PDF, TXT, MD, PNG and JPEG input profile. |
 
-Build the API image from this PR's repository root. The Dockerfile copies the managed Graphon package as well as
-`api`; a historical released API image does not contain this implementation. Use a Compose override to point `api`,
+Build the API image from the repository root. The image installs Graphon from the Git revision in `api/uv.lock`.
+Use a Compose override to point `api`,
 `worker`, `worker_beat` and `worker_external_agents` at the same built image. With the existing database, Redis,
 storage and SSRF proxy configured:
 
@@ -133,6 +133,69 @@ Editors can use Overview/Test. Normal members receive only the permitted aggrega
 | `GET /external-agent-invocations/{id}/trace`, `/trace/steps/{key}` | Owned internal Trace and sanitized Raw Data, with revision-pinned pagination. |
 | `/external-agents/{id}/tracing-config/{provider}` | Asset-owned existing-provider configuration, without a hidden App. |
 | `/external-agent-invocations/{id}/trace-deliveries`, `/{delivery}/retry` | Separate export acknowledgement and explicit retry. |
+
+Detail exposes `connection.saved_by: {id, name}` and `connection.saved_at` from the active immutable connection
+revision. The stored author ID always remains; the current Account name is null if unavailable, and removing
+workspace membership does not erase the historical saver. `saved_at` is the revision's actual save time,
+independent of `verified_at` and asset creation/profile/availability/Tracing edit times. A no-op connection save
+keeps the same revision and save metadata.
+
+Editing clients must handle HTTP 409 from both `POST /external-agents/verify` and
+`PUT /external-agents/{id}/connection`. The conflict response is an error envelope,
+not a latest-configuration snapshot. Reload `GET /external-agents/{id}` and show its
+current connection, saver and save time beside the caller's non-credential edits.
+Treat the transport status as authoritative; a typed client may expose `CONFLICT`
+instead of the wire error code `conflict`.
+
+- **Use latest configuration** adopts that detail revision and its endpoint/authentication settings.
+- **Keep my edits** retains the edited endpoint/authentication settings and explicitly rebases them on that revision.
+
+Both choices invalidate the old Verify result and clear any replacement credential.
+Credentials are write-only: `has_credential` is only a compatibility hint, never a
+replacement token. Require a new credential if the chosen authentication cannot
+keep the latest saved one. A subsequent save requires Verify against the selected
+current revision and an explicit save action; conflict recovery never auto-saves.
+If the latest detail cannot be loaded, keep edits and offer a read retry without
+enabling either recovery action. Another concurrent save repeats the same conflict
+flow rather than bypassing the revision fence.
+
+Terminal Workflow node and standalone Last Run results expose `inputs.agent_task` from the persisted Invocation's
+resolved text parts. When files are present, `inputs.file_refs` retains their order and includes only `file_id` and
+`kind`; file contents, remote URLs and credentials are excluded. Resumption does not rerender the current variable
+pool. `execution_metadata.total_tokens` uses the complete owned retry chain through the selected attempt: only
+actual dispatched calls count, and every such attempt must have a trustworthy retained usage summary. A known zero
+is included; missing, expired, deleted or incomplete usage stays unknown and clears a stale projected total.
+Terminal replay replaces this metadata without another business Send and preserves recognized node metadata.
+Unsupported legacy metadata keys keep their previous omission behavior with a value-free diagnostic; they cannot
+block a terminal result or widen the graph runtime's closed metadata contract.
+Usage is committed before the runtime publishes the terminal wake; a usage-query failure affects statistics only.
+
+Trace exports include root inputs/outputs only when the dispatch-frozen destination permits content and pinned
+credential-redaction facts remain available. App and asset content permissions retain their intersection. No-auth
+is a known empty secret set; an unavailable Bearer secret produces metadata-only export. Inputs use this
+Invocation's frozen admitted parts, and outputs use its validated successful result. Files are summaries without
+bytes, storage or download authority. Content, including keys, is redacted before string truncation; the complete
+canonical Trace must fit its byte budget or falls back to metadata-only. Missing values stay null; zero, false and
+empty JSON values remain present. Child input uses only specified tool parameters or agent requests (including the
+supported Python-sample fields); Traceability v1 does not define child output, so none is invented. Existing frozen
+deliveries and retry payloads are never backfilled or re-exported just to add content.
+
+An App can authorize content capture independently of its own tracing destination:
+`POST /apps/{id}/trace` accepts `enabled=false`, `tracing_provider=null` and
+`capture_content=true`. App-origin External Agent calls still require the asset
+destination's content permission. Granting App consent neither activates an App
+provider nor changes already dispatched calls.
+
+`GET /apps/{app_id}/external-agent-invocations/{invocation_id}/trace-capture`
+reports the invocation's frozen target policy and actual prepared-payload status
+under the same App/run read permission and retention fences. Payload content and
+provider delivery state are separate facts. Source/target denial, unreadable
+redaction facts and budget suppression have bounded reason codes. Historical
+targets have nullable gate snapshots; missing evidence is never reconstructed
+from current settings. These reads select metadata rather than credentials or
+retained request/response bodies.
+Known credentials in raw observation keys are masked before the ingestion key bound. Already-retained keys exactly
+at that old bound are ambiguous and exported with a de-identified key rather than exposing a possible token prefix.
 
 Traceability recognizes the exact declared A2A Traceability carrier. The v1 specification and Python sample dialect
 are normalized explicitly, including their different timestamp representations; neither is accepted as the private
@@ -195,9 +258,20 @@ lease after cleanup; unfinished planned intents remain auditable. `cleanup_after
 
 ## Migration, validation and rollback
 
-Alembic revision `c3025a2a1109` merges the two base heads and creates the static schema. Upgrade applies explicit DDL,
-not imports of mutable application models. Existing bindings are backfilled with an empty external job configuration.
-SQLite tests exercise upgrade/backfill/downgrade and column parity; PostgreSQL/MySQL DDL compilation is also covered.
+The first public BYOA revision is `c3025byoa1124`, a single child of the upstream main head `f8b6e2c4a901`.
+It creates the complete 17-table schema, including nullable `external_agent_trace_targets.capture_policy`, and adds
+the three external binding columns. Upgrade uses explicit DDL rather than mutable application model imports.
+Existing Native bindings keep their original values and receive an empty external job configuration; the portable
+`('{}')` server default is retained from the initial ADD through NOT NULL so rolling and rolled-back Native writers
+can omit the new fields. Unknown capture evidence remains SQL NULL and has no synthesized default or backfill.
+
+The unreleased development chain was consolidated before this PR merged: the historical base, default repair,
+capture-policy addition and four no-op branch merges do not enter the public migration graph. Existing upstream
+migrations are unchanged. SQLite exercises upgrade, legacy raw INSERTs, downgrade and re-upgrade with Native row,
+index and constraint preservation. PostgreSQL/MySQL DDL compilation covers the complete final schema and defaults.
+
+Private dev databases that already applied the old chain require a separately reviewed adoption plan; do not copy
+this cleaned versions directory over their deployed history. See [development revision adoption](#development-revision-adoption).
 
 Run targeted checks from the repository root with the installed API environment:
 
@@ -222,11 +296,37 @@ Prefer a forward fix while nonterminal tasks exist; never downgrade and infer th
 the database according to the deployment's normal procedure, then run the reviewed downgrade only when destructive
 loss is acceptable. The three added native binding columns are also removed by downgrade.
 
-## Managed Graphon source in the single PR
+### Development revision adoption
 
-`packages/graphon` is managed source from [langgenius/graphon at
-4fa22141774dff80e90e4dfa98ea3e6fbf0421bb](https://github.com/langgenius/graphon/tree/4fa22141774dff80e90e4dfa98ea3e6fbf0421bb)
-(0.8.0), preserving its license and provenance. `UPSTREAM.md` lists the identity-only `ExternalWaitReason` and generic
-Boolean/ArrayBoolean default-value patches and their tests. API dependencies resolve this package through the uv
-workspace path; the API image includes it. This delivers the coordinated change in one PR without requiring an
-unpublished Graphon release or runtime monkey-patching.
+The removed development revision IDs are `c3025a2a1109`, `c3025dflt1112`, `c3025merge1112`, `c3046merge1115`,
+`c3051merge1117`, `c3056cap1120` and `c3056merge1120`. They are historical identities, not aliases of
+`c3025byoa1124`; none is reused with new parents or DDL. Historical acceptance reports retain the IDs actually tested.
+Private descendants such as `c3056dev1120`, `b3025merge1119` and `c1120oauthfix` are not public main parents.
+
+Keep the existing private revision graph and database version unchanged until all of these conditions hold:
+
+1. Inventory and back up the exact applied private heads, their ancestry and the existing schema/data under the
+   deployment's normal maintenance procedure. Unknown revisions stop adoption.
+2. In an isolated clone, account for every private/upstream migration and compare the full desired schema. BYOA
+   parity includes all 17 tables, columns and nullability, 18 indexes, 17 primary keys, 10 unique constraints, the
+   three binding columns, the NOT NULL JSON expression default and nullable/default-free capture evidence.
+3. Verify that every public predecessor migration is represented, and that the final schema and existing Native
+   and BYOA row values are equivalent. A missing column/default requires an explicit data-preserving repair first;
+   version stamping must not conceal unapplied DDL.
+4. Review an explicit mapping from only those verified private heads to the consolidated public revision, with a
+   bounded maintenance lock and recorded before/after version state. Execute that deployment-specific operation
+   separately; the application and this public migration do not auto-stamp, skip existing tables or rewrite history.
+
+This consolidation does not itself deploy to, stamp or alter an existing dev database.
+
+## Graphon dependency
+
+Graphon owns the identity-only `ExternalWaitReason` used by paused Workflow executions. Dify owns external task
+submission, persistence, deadlines and resume policy. The API pins a 0.8-compatible commit in
+[langgenius/graphon](https://github.com/langgenius/graphon) that provides the wait reason and Boolean defaults.
+Local installs, CI and API images use the same commit from `api/uv.lock`.
+
+Replace the compatibility pin with a Graphon release that includes the [upstream wait reason](https://github.com/langgenius/graphon/pull/446)
+when Dify adopts Graphon 0.9 through [#45356](https://github.com/langgenius/dify/pull/45356). Verify pause and resume
+after streamed Loop and Iteration replies as part of that upgrade. The [nested reply checkpoint work](https://github.com/langgenius/graphon/issues/356)
+is tracked upstream.

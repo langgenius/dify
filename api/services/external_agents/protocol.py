@@ -5,12 +5,44 @@ calling send; an unknown acceptance must never be converted to a fresh send.
 """
 
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Literal, Protocol
 
+from .contracts import AgentCardFieldError, VerificationFailureSubreason
 from .io_contracts import JsonObject, JsonValue
 
 PROFILE_VERSION = "a2a-1.0-http-json.v1"
 TRACEABILITY_URI = "https://github.com/a2aproject/a2a-samples/extensions/traceability/v1"
+
+
+class VerificationAuthCheck(StrEnum):
+    PASSED_FOR_READ_ENDPOINT = "passed_for_read_endpoint"
+    NOT_EXERCISED = "not_exercised"
+
+
+class GatewayUsageSource(StrEnum):
+    TASK = "task"
+    MESSAGE = "message"
+    STATUS_UPDATE = "statusUpdate"
+
+
+class GatewayReceiptKind(StrEnum):
+    TASK = "task"
+    MESSAGE = "message"
+
+
+class ResponseIssue(StrEnum):
+    """Fixed facts about a received invalid initial direct Message.
+
+    These values contain no peer field names, values or text. Absence of a
+    diagnostic never implies a valid reply or a rejected business submission.
+    """
+
+    MESSAGE_CONTEXT_ID_MISSING = "message_context_id_missing"
+    MESSAGE_CONTEXT_ID_INVALID = "message_context_id_invalid"
+    MESSAGE_ROLE_MISSING = "message_role_missing"
+    MESSAGE_ROLE_INVALID = "message_role_invalid"
+    MESSAGE_CONTEXT_ID_AND_ROLE_INVALID = "message_context_id_and_role_invalid"
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,7 +99,7 @@ class VerificationResult:
     card: JsonObject
     interface_url: str
     remote_tenant: str | None
-    auth_check: Literal["passed_for_read_endpoint", "not_exercised"]
+    auth_check: VerificationAuthCheck
     card_fingerprint: str
     streaming: bool
     required_extensions: tuple[str, ...]
@@ -93,7 +125,7 @@ class GatewayUsageCarrier:
     usage profile validates it; it is not part of durable response payloads.
     """
 
-    source: Literal["task", "message", "statusUpdate"]
+    source: GatewayUsageSource
     value: JsonValue = field(repr=False)
 
 
@@ -106,7 +138,7 @@ class GatewayReceipt:
     owner, not invented transport state.
     """
 
-    kind: Literal["task", "message"]
+    kind: GatewayReceiptKind
     payload: JsonObject
     task_id: str | None = None
     context_id: str | None = None
@@ -127,13 +159,27 @@ class GatewayError(ValueError):
         known_receipt: GatewayReceipt | None = None,
         retryable: bool = False,
         retry_after_seconds: float | None = None,
+        verification_subreason: VerificationFailureSubreason | None = None,
+        card_errors: tuple[AgentCardFieldError, ...] = (),
+        response_issue: ResponseIssue | None = None,
     ) -> None:
+        """Retain safe gateway facts without changing runtime dispatch semantics.
+
+        Pre: diagnostics contain only validated fixed identifiers; response_issue
+        describes a received invalid initial direct Message, never a transport
+        failure or an observation after a known receipt.
+        Post: omitted diagnostics mean no reliable refinement; runtime codes,
+        acceptance uncertainty and retry policy remain independent of them.
+        """
         super().__init__(message)
         self.code = code
         self.submission_unknown = submission_unknown
         self.known_receipt = known_receipt
         self.retryable = retryable
         self.retry_after_seconds = retry_after_seconds
+        self.verification_subreason = verification_subreason
+        self.card_errors = card_errors
+        self.response_issue = response_issue
 
 
 class GatewayPort(Protocol):

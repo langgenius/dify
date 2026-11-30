@@ -1,5 +1,6 @@
 'use client'
 import type { FC } from 'react'
+import type { ExternalAgentCaptureSource } from './external-agent-capture-row'
 import type { ExternalTraceSource } from './external-trace-row'
 import type { AgentLogItemWithChildren, NodeTracing } from '@/types/workflow'
 import { useTranslation } from 'react-i18next'
@@ -14,6 +15,7 @@ import { BlockEnum } from '@/app/components/workflow/types'
 import { hasRetryNode } from '@/app/components/workflow/utils'
 import { ExternalAgentInvocationTraceDetails } from '@/features/agent-v2/external-agent/invocation-trace'
 import LargeDataAlert from '../variable-inspect/large-data-alert'
+import { ExternalAgentCaptureRow } from './external-agent-capture-row'
 import { ExternalTraceRow } from './external-trace-row'
 import MetaData from './meta'
 import StatusPanel from './status'
@@ -48,6 +50,7 @@ export type ResultPanelProps = {
   external_wait?: boolean
   human_input_wait?: boolean
   liveExternalWait?: boolean
+  externalAgentCaptureSource?: ExternalAgentCaptureSource
   onOpenTracingTab?: () => void
   handleShowIterationResultList?: (detail: NodeTracing[][], iterDurationMap: any) => void
   handleShowLoopResultList?: (detail: NodeTracing[][], loopDurationMap: any) => void
@@ -81,6 +84,7 @@ const ResultPanel: FC<ResultPanelProps> = ({
   external_wait,
   human_input_wait,
   liveExternalWait = true,
+  externalAgentCaptureSource,
   onOpenTracingTab,
   handleShowIterationResultList,
   handleShowLoopResultList,
@@ -207,6 +211,12 @@ const ResultPanel: FC<ResultPanelProps> = ({
           preserveUnknownTokens={Boolean(externalInvocationId)}
         >
           {externalTrace && <ExternalTraceRow source={externalTrace} />}
+          {externalAgentCaptureSource && (
+            <ExternalAgentCaptureRow
+              key={`${externalAgentCaptureSource.appId}:${externalAgentCaptureSource.invocationId}`}
+              source={externalAgentCaptureSource}
+            />
+          )}
         </MetaData>
       </div>
     </div>

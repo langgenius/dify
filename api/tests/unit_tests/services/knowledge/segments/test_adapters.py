@@ -1,3 +1,4 @@
+import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, field
@@ -1365,6 +1366,12 @@ def test_summary_commit_retries_use_fresh_sessions_and_persist_outcome(
     monkeypatch: pytest.MonkeyPatch,
     failed_commits: int,
 ) -> None:
+    """Require fresh retry sessions while leaving unrelated background sleeps intact.
+
+    Pre: failed commits are controlled by this test's session listener. Post:
+    only the summary adapter uses the captured retry clock; global time.sleep
+    stays unchanged and all transaction/backoff/outcome assertions still apply.
+    """
     from models.dataset import DocumentSegmentSummary
     from services.knowledge.summaries import adapters as summary_module
 
@@ -1389,8 +1396,10 @@ def test_summary_commit_retries_use_fresh_sessions_and_persist_outcome(
         assert not probe.active_transactions
         delays.append(seconds)
 
+    global_sleep = time.sleep
     # Replace only the adapter's backoff so other threads keep their own sleep.
     monkeypatch.setattr(summary_module, "sleep", wait)
+    assert time.sleep is global_sleep
     event.listen(sqlite_session_factory.class_, "before_commit", fail_summary_commit)
     try:
         updated = app.update_segment(
