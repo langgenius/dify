@@ -26,7 +26,7 @@ import { stringValue } from '@/features/agent-v2/external-agent/model'
 import { getExternalAgentOverviewPath } from '@/features/agent-v2/external-agent/routes'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { getHttpErrorStatus } from '@/service/http-error'
+import { getHttpErrorStatus, getRequestErrorMessage } from '@/service/http-error'
 import { ExternalAgentDetailsForm } from './external-agent-details-form'
 import { ExternalConnectionForm } from './external-connection-form'
 import {
@@ -183,7 +183,13 @@ function ConnectExternalAgentSession({
           t(($) => $['external.api.saveFailed']),
         ),
       )
-      if (getHttpErrorStatus(failure) === 400) verification.invalidate()
+      // This endpoint uses the same 400 code for expired evidence and invalid metadata.
+      if (
+        getHttpErrorStatus(failure) === 400 &&
+        getRequestErrorMessage(failure) ===
+          'Connection verification is absent, expired or already used.'
+      )
+        verification.invalidate()
     })
   }
 
