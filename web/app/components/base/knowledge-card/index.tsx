@@ -37,22 +37,35 @@ export function KnowledgeCard({
   )
 }
 
-type KnowledgeCardEntryProps = useRender.ComponentProps<'a'>
+const entryClassName =
+  "block rounded-t-xl text-start outline-hidden before:absolute before:inset-0 before:rounded-xl before:content-['']"
 
-/** The card's primary link or button. Its hit area stretches over the whole card. */
-export function KnowledgeCardEntry({ render, className, ...props }: KnowledgeCardEntryProps) {
+/** The card's destination. Its hit area stretches over the whole card. */
+export function KnowledgeCardLink({ render, className, ...props }: useRender.ComponentProps<'a'>) {
   return useRender({
     render,
     defaultTagName: 'a',
     props: {
       ...props,
       'data-knowledge-card-entry': '',
-      className: cn(
-        "block rounded-t-xl text-start outline-hidden before:absolute before:inset-0 before:rounded-xl before:content-['']",
-        className,
-      ),
+      className: cn(entryClassName, className),
     },
   })
+}
+
+/** The card's action when it has no destination. Its hit area stretches over the whole card. */
+export function KnowledgeCardButton({
+  className,
+  ...props
+}: Omit<ComponentProps<'button'>, 'type'>) {
+  return (
+    <button
+      type="button"
+      data-knowledge-card-entry=""
+      className={cn(entryClassName, 'w-full', className)}
+      {...props}
+    />
+  )
 }
 
 const dimmedContentClassName = 'group-data-dimmed/knowledge-card:opacity-30'

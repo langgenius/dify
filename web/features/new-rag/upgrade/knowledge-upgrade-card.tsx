@@ -8,10 +8,10 @@ import { useTranslation } from 'react-i18next'
 import {
   KnowledgeCard,
   KnowledgeCardDescription,
-  KnowledgeCardEntry,
   KnowledgeCardFooter,
   KnowledgeCardFooterSeparator,
   KnowledgeCardFooterText,
+  KnowledgeCardLink,
   KnowledgeCardStat,
   KnowledgeCardStatus,
   KnowledgeCardTags,
@@ -146,12 +146,12 @@ export function KnowledgeUpgradeCard({
         </KnowledgeCardStatus>
       )}
       {succeeded && job.new_control_space_id ? (
-        <KnowledgeCardEntry
+        <KnowledgeCardLink
           render={<Link href={newKnowledgeOverviewPath(job.new_control_space_id)} />}
           aria-label={dataset.name}
         >
           {headline}
-        </KnowledgeCardEntry>
+        </KnowledgeCardLink>
       ) : (
         headline
       )}

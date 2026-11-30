@@ -4,12 +4,12 @@ import { useTranslation } from 'react-i18next'
 import {
   KnowledgeCard,
   KnowledgeCardDescription,
-  KnowledgeCardEntry,
   KnowledgeCardFooter,
   KnowledgeCardFooterSeparator,
   KnowledgeCardFooterText,
   KnowledgeCardHeader,
   KnowledgeCardHeading,
+  KnowledgeCardLink,
   KnowledgeCardStat,
   KnowledgeCardTags,
   KnowledgeCardTitle,
@@ -54,7 +54,7 @@ export function KnowledgeSpaceCard({
 
   return (
     <KnowledgeCard ref={itemRef} highlighted={highlighted}>
-      <KnowledgeCardEntry
+      <KnowledgeCardLink
         render={<Link href={newKnowledgeOverviewPath(knowledgeSpace.control_space_id)} />}
         aria-labelledby={nameId}
         aria-describedby={`${descriptionId} ${linkedAppsDescriptionId}`}
@@ -75,7 +75,7 @@ export function KnowledgeSpaceCard({
         <KnowledgeCardDescription id={descriptionId}>
           {summary?.description || t(($) => $.noDescription)}
         </KnowledgeCardDescription>
-      </KnowledgeCardEntry>
+      </KnowledgeCardLink>
       <KnowledgeCardTags>
         <KnowledgeSpaceCardTags
           knowledgeSpace={knowledgeSpace}

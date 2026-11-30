@@ -7,8 +7,9 @@ import { useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   KnowledgeCard,
+  KnowledgeCardButton,
   KnowledgeCardDescription,
-  KnowledgeCardEntry,
+  KnowledgeCardLink,
   KnowledgeCardStatus,
   KnowledgeCardTags,
 } from '@/app/components/base/knowledge-card'
@@ -115,23 +116,22 @@ const DatasetCard = ({
         </KnowledgeCardStatus>
       )}
       {isPreviewOnly ? (
-        <KnowledgeCardEntry
-          render={<button type="button" />}
+        <KnowledgeCardButton
           aria-labelledby={nameId}
           aria-describedby={describedBy}
-          className="w-full cursor-not-allowed"
+          className="cursor-not-allowed"
           onClick={showPreviewOnlyAccessWarning}
         >
           {content}
-        </KnowledgeCardEntry>
+        </KnowledgeCardButton>
       ) : (
-        <KnowledgeCardEntry
+        <KnowledgeCardLink
           render={<Link href={href} />}
           aria-labelledby={nameId}
           aria-describedby={describedBy}
         >
           {content}
-        </KnowledgeCardEntry>
+        </KnowledgeCardLink>
       )}
       <KnowledgeCardTags>
         <TagSelector
