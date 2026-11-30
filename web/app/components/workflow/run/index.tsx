@@ -251,6 +251,7 @@ function RunSession({
               workflowRunId={runDetail.id}
               external_wait={externalWait}
               human_input_wait={humanInputWait}
+              liveExternalWait={false}
               externalTrace={
                 appId ? { appId, kind: 'workflow', workflowRunId: runDetail.id } : undefined
               }

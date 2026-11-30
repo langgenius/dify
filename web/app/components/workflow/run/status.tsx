@@ -11,7 +11,7 @@ import { useDocLink } from '@/context/i18n'
 import { resolveConsoleHumanInputFormURL } from '@/features/human-input/console/links'
 import { consoleQuery } from '@/service/console'
 import { basePath } from '@/utils/var'
-import { getDisplayStatus } from './status-presentation'
+import { getRunStatusPresentation } from './status-presentation'
 import { RunTokenCount } from './token-count'
 
 type ResultProps = {
@@ -25,6 +25,7 @@ type ResultProps = {
   onOpenTracingTab?: () => void
   externalWait?: boolean
   humanInputWait?: boolean
+  liveExternalWait?: boolean
   preserveUnknownTokens?: boolean
 }
 
@@ -39,6 +40,7 @@ const StatusPanel: FC<ResultProps> = ({
   onOpenTracingTab,
   externalWait = false,
   humanInputWait = false,
+  liveExternalWait = true,
   preserveUnknownTokens = false,
 }) => {
   const { t } = useTranslation([
@@ -49,7 +51,12 @@ const StatusPanel: FC<ResultProps> = ({
     'share',
     'agentRoster',
   ])
-  const displayStatus = getDisplayStatus(status, externalWait, humanInputWait)
+  const { displayStatus, staticExternalWait, showPendingMetrics } = getRunStatusPresentation({
+    status,
+    externalWait,
+    humanInputWait,
+    liveExternalWait,
+  })
   const docLink = useDocLink()
   const { data: pausedDetails } = useQuery(
     consoleQuery.workflow.byWorkflowRunId.pauseDetails.get.queryOptions({
@@ -198,11 +205,10 @@ const StatusPanel: FC<ResultProps> = ({
             {t(($) => $['resultPanel.time'], { ns: 'runLog' })}
           </div>
           <div className="flex items-center gap-1 system-sm-medium text-text-secondary">
-            {(status === 'running' || status === 'paused') && (
+            {showPendingMetrics ? (
               <div className="h-2 w-16 animate-pulse rounded-xs bg-text-quaternary" />
-            )}
-            {status !== 'running' && status !== 'paused' && (
-              <span>{time ? `${time?.toFixed(3)}s` : '-'}</span>
+            ) : (
+              <span>{time ? `${time.toFixed(3)}s` : '-'}</span>
             )}
           </div>
         </div>
@@ -211,10 +217,11 @@ const StatusPanel: FC<ResultProps> = ({
             {t(($) => $['resultPanel.tokens'], { ns: 'runLog' })}
           </div>
           <div className="flex items-center gap-1 system-sm-medium text-text-secondary">
-            {(status === 'running' || status === 'paused') && (
+            {showPendingMetrics ? (
               <div className="h-2 w-20 animate-pulse rounded-xs bg-text-quaternary" />
-            )}
-            {status !== 'running' && status !== 'paused' && (
+            ) : staticExternalWait ? (
+              <span>-</span>
+            ) : (
               <RunTokenCount tokens={tokens} preserveUnknownTokens={preserveUnknownTokens} />
             )}
           </div>

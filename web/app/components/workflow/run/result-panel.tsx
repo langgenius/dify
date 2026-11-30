@@ -17,7 +17,7 @@ import LargeDataAlert from '../variable-inspect/large-data-alert'
 import { ExternalTraceRow } from './external-trace-row'
 import MetaData from './meta'
 import StatusPanel from './status'
-import { getDisplayStatus } from './status-presentation'
+import { getRunStatusPresentation } from './status-presentation'
 
 export type ResultPanelProps = {
   nodeInfo?: NodeTracing
@@ -47,6 +47,7 @@ export type ResultPanelProps = {
   externalInvocationId?: string
   external_wait?: boolean
   human_input_wait?: boolean
+  liveExternalWait?: boolean
   onOpenTracingTab?: () => void
   handleShowIterationResultList?: (detail: NodeTracing[][], iterDurationMap: any) => void
   handleShowLoopResultList?: (detail: NodeTracing[][], loopDurationMap: any) => void
@@ -79,6 +80,7 @@ const ResultPanel: FC<ResultPanelProps> = ({
   externalInvocationId,
   external_wait,
   human_input_wait,
+  liveExternalWait = true,
   onOpenTracingTab,
   handleShowIterationResultList,
   handleShowLoopResultList,
@@ -92,7 +94,12 @@ const ResultPanel: FC<ResultPanelProps> = ({
   const isAgentNode = nodeInfo?.node_type === BlockEnum.Agent && !!nodeInfo?.agentLog?.length
   const isToolNode = nodeInfo?.node_type === BlockEnum.Tool && !!nodeInfo?.agentLog?.length
   const isExternalWait = external_wait || (Boolean(externalInvocationId) && status === 'paused')
-  const displayStatus = getDisplayStatus(status, isExternalWait, human_input_wait)
+  const { displayStatus, staticExternalWait } = getRunStatusPresentation({
+    status,
+    externalWait: isExternalWait,
+    humanInputWait: human_input_wait,
+    liveExternalWait,
+  })
 
   return (
     <div className="bg-components-panel-bg py-2">
@@ -108,6 +115,7 @@ const ResultPanel: FC<ResultPanelProps> = ({
           onOpenTracingTab={onOpenTracingTab}
           externalWait={isExternalWait}
           humanInputWait={human_input_wait}
+          liveExternalWait={liveExternalWait}
           preserveUnknownTokens={Boolean(externalInvocationId)}
         />
       </div>
@@ -195,6 +203,7 @@ const ResultPanel: FC<ResultPanelProps> = ({
           tokens={total_tokens}
           steps={steps}
           showSteps={showSteps}
+          staticExternalWait={staticExternalWait}
           preserveUnknownTokens={Boolean(externalInvocationId)}
         >
           {externalTrace && <ExternalTraceRow source={externalTrace} />}
