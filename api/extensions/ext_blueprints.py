@@ -1,6 +1,7 @@
 """Register API blueprints with their browser-facing CORS policies."""
 
 from configs import dify_config
+from configs.deploy import IMEventTransportMode
 from constants import (
     HEADER_NAME_APP_CODE,
     HEADER_NAME_CATALOG,
@@ -42,6 +43,14 @@ def _apply_cors_once(bp, /, **cors_kwargs):
 def init_app(app: DifyApp):
     # register blueprint routers
 
+    from services.human_input_v2.im_webhook_runtime import configure_im_webhook_runtime
+
+    configure_im_webhook_runtime(app)
+    if dify_config.HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE is IMEventTransportMode.WEBHOOK:
+        from controllers.web.human_input_v2_im_webhook import bp as im_provider_webhook_bp
+
+        app.register_blueprint(im_provider_webhook_bp)
+
     from controllers.console import bp as console_app_bp
     from controllers.files import bp as files_bp
     from controllers.inner_api import bp as inner_api_bp
@@ -50,6 +59,7 @@ def init_app(app: DifyApp):
     from controllers.service_api import bp as service_api_bp
     from controllers.trigger import bp as trigger_bp
     from controllers.web import bp as web_bp
+    from controllers.well_known import bp as well_known_bp
 
     _apply_cors_once(
         service_api_bp,
@@ -124,6 +134,8 @@ def init_app(app: DifyApp):
 
     app.register_blueprint(inner_api_bp)
     app.register_blueprint(mcp_bp)
+    # OAuth discovery for the knowledge MCP endpoint lives at the API root (`/.well-known/...`).
+    app.register_blueprint(well_known_bp)
 
     # Register trigger blueprint with CORS for webhook calls
     _apply_cors_once(

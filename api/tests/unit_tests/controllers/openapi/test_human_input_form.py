@@ -39,8 +39,9 @@ from controllers.openapi.human_input_form import (
 from controllers.openapi.workflow_events import OpenApiWorkflowEventsApi
 from core.app.entities.task_entities import HumanInputRequiredResponse
 from core.workflow.nodes.human_input import ParagraphInputConfig, UserActionConfig
-from models.account import Account
-from models.enums import CreatorUserRole, EndUserType
+from enums.creator import CreatorUserRole
+from models.account import Account, Tenant
+from models.enums import EndUserType
 from models.human_input import RecipientType
 from models.model import App, AppMode, EndUser
 
@@ -63,16 +64,18 @@ def _context(caller: Account | EndUser, caller_role: CreatorUserRole) -> Context
         enable_api=True,
     )
     ctx._caller = caller
+    workspace = Tenant(name="Human input workspace")
+    workspace.id = "tenant-1"
+    ctx._workspace = workspace
     return ctx
 
 
 def _mock_service(monkeypatch: pytest.MonkeyPatch, form) -> Mock:
-    """Bind a mocked `HumanInputService` (and the engine it is built from) into the module."""
+    """Bind a mocked `HumanInputService` into the module."""
     service_mock = Mock()
     service_mock.get_form_by_token.return_value = form
     module = sys.modules[_MODULE]
     monkeypatch.setattr(module, "HumanInputService", lambda _engine: service_mock)
-    monkeypatch.setattr(module, "db", SimpleNamespace(engine=object()))
     return service_mock
 
 
@@ -241,7 +244,7 @@ class TestSubmitFollowRunHint:
         assert hint.op == op_of(OpenApiWorkflowEventsApi.get) == "get.run.event"
         assert hint.input == {
             "app_id": "app-1",
-            "task_id": "run-9",
+            "run_id": "run-9",
             "include_state_snapshot": True,
             "continue_on_pause": False,
         }

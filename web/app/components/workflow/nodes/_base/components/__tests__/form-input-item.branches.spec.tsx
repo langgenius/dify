@@ -9,8 +9,11 @@ import { FormTypeEnum } from '@/app/components/header/account-setting/model-prov
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { CollectionType } from '@/app/components/tools/types'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { toast } from '@/app/notifications'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createHttpError } from '@/service/http-error'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { VarKindType } from '../../types'
 import FormInputItem from '../form-input-item'
@@ -19,22 +22,21 @@ const { mockDynamicOptions } = vi.hoisted(() => ({ mockDynamicOptions: vi.fn() }
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    // Tool options load through the client, trigger options through the query contract.
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.plugin.parameters.dynamicOptions.get': (input) =>
+        mockDynamicOptions(input),
+    }),
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.parameters.dynamicOptions.get': (input) =>
         mockDynamicOptions(input),
     }),
   }
 })
-
-// The editor runtime is a browser boundary; keep form state and value serialization real.
-vi.mock('@/app/components/workflow/nodes/_base/components/editor/code-editor', () => ({
-  default: ({ onChange, value }: { onChange: (value: string) => void; value: string }) => (
-    <textarea aria-label="JSON" value={value} onChange={(event) => onChange(event.target.value)} />
-  ),
-}))
 
 type Props = ComponentProps<typeof FormInputItem>
 const createSchema = (overrides: Partial<Props['schema']> = {}): Props['schema'] => ({
@@ -76,8 +78,12 @@ const provider: ToolWithProvider = {
   tools: [tool],
 }
 
-const renderForm = (props: Partial<Props> = {}) => {
-  const { queryClient } = createConsoleQueryWrapper()
+const renderForm = (props: Partial<Props> = {}, { reportErrors = false } = {}) => {
+  const { queryClient } = createConsoleQueryWrapper(
+    reportErrors
+      ? { queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }) }
+      : undefined,
+  )
   seedToolProviders(queryClient, {
     builtInTools: [],
     customTools: [],
@@ -237,16 +243,37 @@ describe('FormInputItem selections', () => {
     })
   })
 
+  it('reports trigger options that fail to load', async () => {
+    const errorToast = vi.spyOn(toast, 'error')
+    mockDynamicOptions.mockRejectedValue(
+      createHttpError(
+        { status: 400, statusText: '', headers: new Headers() },
+        { message: 'Credential expired' },
+      ),
+    )
+    renderForm(
+      {
+        schema: createSchema({ type: FormTypeEnum.dynamicSelect }),
+        currentProvider: { ...provider, credential_id: 'credential-1' },
+        currentTool: tool,
+        providerType: PluginCategoryEnum.trigger,
+      },
+      { reportErrors: true },
+    )
+
+    await waitFor(() => expect(errorToast).toHaveBeenCalledExactlyOnceWith('Credential expired'))
+  })
+
   it('saves JSON edits as constant strings', async () => {
     const user = userEvent.setup()
     const { onChange } = renderForm({
       schema: createSchema({ type: FormTypeEnum.object }),
       value: { field: { type: VarKindType.constant, value: '{"enabled":false}' } },
     })
-    await user.clear(screen.getByRole('textbox', { name: 'JSON' }))
+    await user.clear(screen.getByTestId('monaco-editor'))
     await user.paste('{"enabled":true}')
 
-    expect(screen.getByRole('textbox', { name: 'JSON' })).toHaveValue('{"enabled":true}')
+    expect(screen.getByTestId('monaco-editor')).toHaveValue('{"enabled":true}')
     expect(onChange).toHaveBeenLastCalledWith({
       field: { type: VarKindType.constant, value: '{"enabled":true}' },
     })

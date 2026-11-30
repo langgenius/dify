@@ -28,7 +28,7 @@ const More = ({ count, onClick }: MoreProps) => {
   return (
     <button
       type="button"
-      className="relative block size-8 cursor-pointer border-none bg-transparent p-[0.5px] text-center"
+      className="relative block size-8 border-none bg-transparent p-[0.5px] text-center"
       onClick={handleClick}
     >
       <div className="relative z-10 size-full rounded-md border-[1.5px] border-components-panel-bg bg-divider-regular">
@@ -36,7 +36,7 @@ const More = ({ count, onClick }: MoreProps) => {
           <span className="system-xs-regular text-text-tertiary">{label}</span>
         </div>
       </div>
-      <div className="absolute top-1 -right-0.5 z-0 h-6 w-1 rounded-r-md bg-divider-regular" />
+      <div className="absolute -inset-e-0.5 top-1 z-0 h-6 w-1 rounded-e-md bg-divider-regular" />
     </button>
   )
 }

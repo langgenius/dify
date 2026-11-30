@@ -35,10 +35,13 @@ from models.agent_config_entities import AgentSoulConfig
 from models.enums import ConversationFromSource, CustomizeTokenStrategy
 from models.model import App, AppMode, AppModelConfig, Conversation, EndUser, Message, Site
 from models.workflow import WorkflowType
+from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.conversation_repository import ConversationRepository
-from services.conversation_name_generator import generate_conversation_name
+from services.conversation_name_generator import DefaultModelConversationNameGenerator
 from services.conversation_name_service import ConversationNameService
+from services.web_identity_service import WebIdentityService
 from tests.helpers.unit.model_factories import make_app, make_conversation, make_end_user, make_message, make_workflow
+from tests.helpers.unit.services.tracing_ports import untraced_scopes
 
 _CREATED_AT = datetime(2026, 1, 2, 3, 4, 5)
 _UPDATED_AT = datetime(2026, 1, 3, 3, 4, 5)
@@ -48,6 +51,7 @@ _INPUTS: dict[str, JsonValue] = {"text": "", "list": [], "zero": 0, "flag": Fals
 @dataclass
 class _Services:
     conversation_names: ConversationNameService
+    web_identity: WebIdentityService
 
 
 @dataclass(frozen=True)
@@ -57,6 +61,9 @@ class _Harness:
     end_user: EndUser
     conversation: Conversation
     factory: sessionmaker[Session]
+    repository_factory: sessionmaker[Session]
+    api: ExternalApi
+    web_identity: WebIdentityService
     passport: str
     admission_sessions: list[Session]
     repository_sessions: list[Session]
@@ -147,16 +154,24 @@ def harness(
 
     event.listen(sqlite_session_factory, "after_begin", track_admission)
     event.listen(repository_factory, "after_begin", track_repository)
-    passport = PassportService().issue({"app_code": site.code, "app_id": target.id, "end_user_id": end_user.id})
+    passport = PassportService().issue(
+        {"sub": "Web API Passport", "app_code": site.code, "app_id": target.id, "end_user_id": end_user.id}
+    )
     app = Flask(__name__)
     app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
     db.init_app(app)
     event.listen(db.session.session_factory, "after_begin", track_provider)
+    web_identity = WebIdentityService(
+        accounts=SQLAlchemyAccountRepository(session_factory=sqlite_session_factory),
+        allow_console_login=False,
+        allow_webapp_login=False,
+    )
     app.extensions["application_services"] = _Services(
-        ConversationNameService(
+        conversation_names=ConversationNameService(
             conversations=ConversationRepository(session_factory=repository_factory),
-            generate_name=generate_conversation_name,
-        )
+            generate_name=DefaultModelConversationNameGenerator(trace_scopes=untraced_scopes()),
+        ),
+        web_identity=web_identity,
     )
     api = ExternalApi(app)
     api.add_resource(ConversationRenameApi, "/conversations/<uuid:c_id>/name")
@@ -166,6 +181,9 @@ def harness(
         end_user,
         conversation,
         sqlite_session_factory,
+        repository_factory,
+        api,
+        web_identity,
         passport,
         admission_sessions,
         repository_sessions,
@@ -302,6 +320,7 @@ def test_end_user_outside_app_owner_scope_is_rejected(harness: _Harness, field: 
 def test_auto_rename_preserves_existing_name_when_real_provider_lookup_fails(
     harness: _Harness, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Given a provider lookup failure, keep the existing conversation name and log the cause."""
     response = harness.post({"auto_generate": True, "name": "Ignored manual title"})
     assert response.status_code == HTTPStatus.OK
     assert response.get_json()["name"] == "Original title"
@@ -309,7 +328,7 @@ def test_auto_rename_preserves_existing_name_when_real_provider_lookup_fails(
     failures = [
         record.exc_info[1]
         for record in caplog.records
-        if record.name == "services.conversation_name_service" and record.exc_info is not None
+        if record.name == "services.conversation_name_service" and isinstance(record.exc_info, tuple)
     ]
     assert len(failures) == 1
     assert isinstance(failures[0], ProviderTokenNotInitError)

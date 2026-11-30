@@ -119,16 +119,15 @@ export type InferSchema<
         ? Root extends { readonly [schemaTypeMap]: unknown }
           ? ReferencedSchema<Root, `#/${P}`, Json>
           : InferSchema<Pointer<Root, P>, Root, Next<D>, Json>
-        :
-            | (BaseSchema<S, Root, D, Json> &
-                (S extends { readonly oneOf: readonly (infer O)[] }
-                  ? InferSchema<O, Root, Next<D>, Json>
-                  : unknown) &
-                (S extends { readonly anyOf: readonly (infer O)[] }
-                  ? InferSchema<O, Root, Next<D>, Json>
-                  : unknown) &
-                (S extends { readonly allOf: infer A } ? AllOf<A, Root, D, Json> : unknown))
-            | (S extends { readonly nullable: true } ? null : never)
+        : | (BaseSchema<S, Root, D, Json> &
+              (S extends { readonly oneOf: readonly (infer O)[] }
+                ? InferSchema<O, Root, Next<D>, Json>
+                : unknown) &
+              (S extends { readonly anyOf: readonly (infer O)[] }
+                ? InferSchema<O, Root, Next<D>, Json>
+                : unknown) &
+              (S extends { readonly allOf: infer A } ? AllOf<A, Root, D, Json> : unknown))
+          | (S extends { readonly nullable: true } ? null : never)
 
 export type Method = 'get' | 'post' | 'put' | 'patch' | 'delete' | 'head' | 'options' | 'trace'
 export type OpenApiDocument = { readonly openapi: string; readonly paths: object }
@@ -257,6 +256,18 @@ type RpcInput<O> = O extends unknown
           : unknown)
   : never
 type RpcResponse<T> = T extends undefined ? void : T
+/** The first call argument, including undefined when the operation accepts no input. */
+export type RpcInputs<Router> = {
+  [K in keyof Router]: Router[K] extends (...args: infer Args) => unknown
+    ? Args[0]
+    : RpcInputs<Router[K]>
+}
+/** Decoded successful results, matching awaited API calls (including void). */
+export type RpcOutputs<Router> = {
+  [K in keyof Router]: Router[K] extends (...args: never[]) => infer Result
+    ? Awaited<Result>
+    : RpcOutputs<Router[K]>
+}
 /** Resolve operation signatures only when a consumer accesses their route. */
 export type RpcRouter<S, Routes, Context extends object = object, Errors = object> = {
   [K in keyof Routes]: Routes[K] extends readonly [

@@ -113,6 +113,11 @@ class EnterpriseService:
     @classmethod
     @ttl_cache(ttl=5)
     def get_info(cls):
+        return cls.get_uncached_info()
+
+    @classmethod
+    def get_uncached_info(cls):
+        """Read current enterprise state for write admission decisions."""
         return EnterpriseRequest.send_request("GET", "/info")
 
     @classmethod
@@ -307,6 +312,16 @@ class EnterpriseService:
                 ret[key] = curr
 
             return ret
+
+        @classmethod
+        def inherit_app_access_mode(cls, source_app_id: str, target_app_id: str) -> None:
+            """Inherit a source app's mode, preserving the copy path's legacy public fallback."""
+            try:
+                access_mode = cls.get_app_access_mode_by_id(source_app_id).access_mode
+            except Exception:
+                # Preserve the existing copy behavior, including read failures for old apps without settings.
+                access_mode = "public"
+            cls.update_app_access_mode(target_app_id, access_mode)
 
         @classmethod
         def update_app_access_mode(cls, app_id: str, access_mode: str):

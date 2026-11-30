@@ -31,6 +31,7 @@ import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
 import { formatCredits } from '../utils'
@@ -209,7 +210,7 @@ function WorkspaceMenuHeader({
         <button
           type="button"
           title={settingsLabel}
-          className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-1 text-start outline-hidden hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+          className="flex h-8 w-full items-center gap-2 rounded-lg px-3 py-1 text-start outline-hidden hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
           onClick={onOpenSettings}
         >
           <WorkspaceMenuItemContent
@@ -223,7 +224,7 @@ function WorkspaceMenuHeader({
           <button
             type="button"
             title={inviteMembersLabel}
-            className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-1 text-start outline-hidden hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+            className="flex h-8 w-full items-center gap-2 rounded-lg px-3 py-1 text-start outline-hidden hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
             onClick={onInviteMembers}
           >
             <WorkspaceMenuItemContent
@@ -267,7 +268,11 @@ export function WorkspaceCard() {
     ...workspacesQueryOptions,
     enabled: open,
   })
-  const switchWorkspaceMutation = useMutation(consoleQuery.workspaces.switch.post.mutationOptions())
+  const switchWorkspaceMutation = useMutation(
+    consoleQuery.workspaces.switch.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
   const currentWorkspace = currentWorkspaceQuery.data
   const workspaces = workspacesQuery.data?.workspaces
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
@@ -307,8 +312,10 @@ export function WorkspaceCard() {
 
       await switchWorkspaceMutation.mutateAsync({ body: { tenant_id } })
       location.assign(`${location.origin}${basePath}`)
-    } catch {
-      toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+    } catch (error) {
+      toast.error(
+        getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+      )
     }
   }
 

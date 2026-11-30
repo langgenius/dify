@@ -37,13 +37,13 @@ const CopyFeedbackNew = ({ content }: Props) => {
             <button
               type="button"
               aria-label={tooltip}
-              className="group/copy flex w-full items-center gap-0.5 text-left"
+              className="group/copy flex w-full items-center gap-0.5 text-start"
               onClick={(event) => {
                 event.stopPropagation()
                 onClickCopy()
               }}
             >
-              <span className="w-0 grow cursor-pointer truncate system-2xs-regular text-text-quaternary group-hover:text-text-tertiary">
+              <span className="w-0 grow truncate system-2xs-regular text-text-quaternary group-hover:text-text-tertiary">
                 {content}
               </span>
               <span

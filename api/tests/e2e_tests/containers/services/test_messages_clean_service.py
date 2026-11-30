@@ -8,10 +8,16 @@ from unittest.mock import patch
 
 import pytest
 from faker import Faker
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from enums import CloudPlan, DeploymentEdition
+from enums import (
+    CloudPlan,
+    DeploymentEdition,
+)
+from enums.creator import CreatorUserRole
 from extensions.ext_redis import redis_client
+from extensions.storage.storage_type import StorageType
 from graphon.file import FileType
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import (
@@ -33,6 +39,7 @@ from models.model import (
     MessageChain,
     MessageFeedback,
     MessageFile,
+    UploadFile,
 )
 from models.web import SavedMessage
 from services.billing_service import BillingService
@@ -42,6 +49,7 @@ from services.retention.conversation.messages_clean_policy import (
     create_message_clean_policy,
 )
 from services.retention.conversation.messages_clean_service import MessagesCleanService
+from tests.helpers import billing_builders as builders
 
 
 class TestMessagesCleanServiceIntegration:
@@ -65,6 +73,7 @@ class TestMessagesCleanServiceIntegration:
         db_session_with_containers.query(MessageFeedback).delete()
         db_session_with_containers.query(Message).delete()
         db_session_with_containers.query(Conversation).delete()
+        db_session_with_containers.query(UploadFile).delete()
         db_session_with_containers.query(App).delete()
         db_session_with_containers.query(TenantAccountJoin).delete()
         db_session_with_containers.query(Tenant).delete()
@@ -260,14 +269,33 @@ class TestMessagesCleanServiceIntegration:
         db_session_with_containers.flush()
 
         # MessageFile
+        tenant_id = db_session_with_containers.scalar(select(App.tenant_id).where(App.id == message.app_id))
+        assert tenant_id is not None
+        created_by = str(uuid.uuid4())
+        upload_file = UploadFile(
+            tenant_id=tenant_id,
+            storage_type=StorageType.LOCAL,
+            key=f"messages/{uuid.uuid4()}.jpg",
+            name="test.jpg",
+            size=128,
+            extension="jpg",
+            mime_type="image/jpeg",
+            created_by_role=CreatorUserRole.END_USER,
+            created_by=created_by,
+            created_at=datetime.datetime.now(datetime.UTC),
+            used=True,
+        )
+        db_session_with_containers.add(upload_file)
+        db_session_with_containers.flush()
         file = MessageFile(
             message_id=message.id,
             type=FileType.IMAGE,
             transfer_method="local_file",
             url="http://example.com/test.jpg",
             belongs_to=MessageFileBelongsTo.USER,
-            created_by_role="end_user",
-            created_by=str(uuid.uuid4()),
+            created_by_role=CreatorUserRole.END_USER,
+            created_by=created_by,
+            upload_file_id=upload_file.id,
         )
         db_session_with_containers.add(file)
 
@@ -451,15 +479,9 @@ class TestMessagesCleanServiceIntegration:
 
         plan_map = {}
         for tenant in sandbox_tenants:
-            plan_map[tenant.id] = {
-                "plan": CloudPlan.SANDBOX,
-                "expiration_date": expired_15_days_ago,
-            }
+            plan_map[tenant.id] = builders.plan_item("sandbox", expired_15_days_ago)
         for tenant in paid_tenants:
-            plan_map[tenant.id] = {
-                "plan": CloudPlan.PROFESSIONAL,
-                "expiration_date": now_timestamp + (365 * 24 * 60 * 60),  # Active for 1 year
-            }
+            plan_map[tenant.id] = builders.plan_item("professional", now_timestamp + (365 * 24 * 60 * 60))
 
         with patch("services.billing_service.BillingService.get_plan_bulk") as mock_billing:
             mock_billing.return_value = plan_map
@@ -525,12 +547,7 @@ class TestMessagesCleanServiceIntegration:
             message_ids.append(msg.id)
 
         with patch("services.billing_service.BillingService.get_plan_bulk") as mock_billing:
-            mock_billing.return_value = {
-                tenant.id: {
-                    "plan": CloudPlan.SANDBOX,
-                    "expiration_date": -1,  # No previous subscription
-                }
-            }
+            mock_billing.return_value = {tenant.id: builders.plan_item("sandbox", -1)}
 
             # Act - Use small batch size to trigger multiple batches
             end_before = datetime.datetime.now() - datetime.timedelta(days=30)
@@ -569,12 +586,7 @@ class TestMessagesCleanServiceIntegration:
             message_ids.append(msg.id)
 
         with patch("services.billing_service.BillingService.get_plan_bulk") as mock_billing:
-            mock_billing.return_value = {
-                tenant.id: {
-                    "plan": CloudPlan.SANDBOX,
-                    "expiration_date": -1,  # No previous subscription
-                }
-            }
+            mock_billing.return_value = {tenant.id: builders.plan_item("sandbox", -1)}
 
             # Act
             end_before = datetime.datetime.now() - datetime.timedelta(days=30)
@@ -625,14 +637,8 @@ class TestMessagesCleanServiceIntegration:
 
         # Only tenant[0] is confirmed as sandbox, tenant[1] is professional, tenant[2] is missing
         partial_plan_map = {
-            tenants_data[0]["tenant"].id: {
-                "plan": CloudPlan.SANDBOX,
-                "expiration_date": -1,  # No previous subscription
-            },
-            tenants_data[1]["tenant"].id: {
-                "plan": CloudPlan.PROFESSIONAL,
-                "expiration_date": now_timestamp + (365 * 24 * 60 * 60),  # Active for 1 year
-            },
+            tenants_data[0]["tenant"].id: builders.plan_item("sandbox", -1),
+            tenants_data[1]["tenant"].id: builders.plan_item("professional", now_timestamp + (365 * 24 * 60 * 60)),
             # tenants_data[2] is missing from response
         }
 
@@ -760,12 +766,7 @@ class TestMessagesCleanServiceIntegration:
 
         # Mock billing service
         with patch("services.billing_service.BillingService.get_plan_bulk") as mock_billing:
-            mock_billing.return_value = {
-                tenant.id: {
-                    "plan": CloudPlan.SANDBOX,
-                    "expiration_date": -1,  # No previous subscription
-                }
-            }
+            mock_billing.return_value = {tenant.id: builders.plan_item("sandbox", -1)}
 
             # Act - Clean with specific time range [2024-01-10, 2024-01-20)
             policy = create_message_clean_policy(graceful_period_days=21)
@@ -859,26 +860,11 @@ class TestMessagesCleanServiceIntegration:
 
         # Mock billing service with all scenarios
         plan_map = {
-            tenant1.id: {
-                "plan": CloudPlan.SANDBOX,
-                "expiration_date": expired_5_days_ago,
-            },
-            tenant2.id: {
-                "plan": CloudPlan.SANDBOX,
-                "expiration_date": expired_10_days_ago,
-            },
-            tenant3.id: {
-                "plan": CloudPlan.SANDBOX,
-                "expiration_date": -1,
-            },
-            tenant4.id: {
-                "plan": CloudPlan.PROFESSIONAL,
-                "expiration_date": future_expiration,
-            },
-            tenant5.id: {
-                "plan": CloudPlan.SANDBOX,
-                "expiration_date": expired_exactly_8_days_ago,
-            },
+            tenant1.id: builders.plan_item("sandbox", expired_5_days_ago),
+            tenant2.id: builders.plan_item("sandbox", expired_10_days_ago),
+            tenant3.id: builders.plan_item("sandbox", -1),
+            tenant4.id: builders.plan_item("professional", future_expiration),
+            tenant5.id: builders.plan_item("sandbox", expired_exactly_8_days_ago),
         }
 
         with patch("services.billing_service.BillingService.get_plan_bulk") as mock_billing:
@@ -939,18 +925,9 @@ class TestMessagesCleanServiceIntegration:
 
         # Mock billing service - all tenants are sandbox with no subscription
         plan_map = {
-            tenants_data[0]["tenant"].id: {
-                "plan": CloudPlan.SANDBOX,
-                "expiration_date": -1,
-            },
-            tenants_data[1]["tenant"].id: {
-                "plan": CloudPlan.SANDBOX,
-                "expiration_date": -1,
-            },
-            tenants_data[2]["tenant"].id: {
-                "plan": CloudPlan.SANDBOX,
-                "expiration_date": -1,
-            },
+            tenants_data[0]["tenant"].id: builders.plan_item("sandbox", -1),
+            tenants_data[1]["tenant"].id: builders.plan_item("sandbox", -1),
+            tenants_data[2]["tenant"].id: builders.plan_item("sandbox", -1),
         }
 
         # Setup whitelist - tenant0 and tenant1 are whitelisted, tenant2 is not
@@ -1021,12 +998,7 @@ class TestMessagesCleanServiceIntegration:
         db_session_with_containers.commit()
 
         with patch("services.billing_service.BillingService.get_plan_bulk") as mock_billing:
-            mock_billing.return_value = {
-                tenant.id: {
-                    "plan": CloudPlan.SANDBOX,
-                    "expiration_date": -1,
-                }
-            }
+            mock_billing.return_value = {tenant.id: builders.plan_item("sandbox", -1)}
 
             # Act - Use from_days to clean messages older than 30 days
             policy = create_message_clean_policy(graceful_period_days=21)
@@ -1075,14 +1047,8 @@ class TestMessagesCleanServiceIntegration:
 
         # Mock billing service
         plan_map = {
-            tenant1.id: {
-                "plan": CloudPlan.SANDBOX,
-                "expiration_date": expired_30_days_ago,  # Beyond grace period
-            },
-            tenant2.id: {
-                "plan": CloudPlan.SANDBOX,
-                "expiration_date": expired_10_days_ago,  # Within grace period
-            },
+            tenant1.id: builders.plan_item("sandbox", expired_30_days_ago),
+            tenant2.id: builders.plan_item("sandbox", expired_10_days_ago),
         }
 
         # Setup whitelist - only tenant1 is whitelisted
@@ -1134,12 +1100,7 @@ class TestMessagesCleanServiceIntegration:
             msg_ids.append(msg.id)
 
         # Mock billing service
-        plan_map = {
-            tenant.id: {
-                "plan": CloudPlan.SANDBOX,
-                "expiration_date": -1,
-            }
-        }
+        plan_map = {tenant.id: builders.plan_item("sandbox", -1)}
 
         # Setup empty whitelist (default behavior from fixture)
         mock_whitelist.return_value = []

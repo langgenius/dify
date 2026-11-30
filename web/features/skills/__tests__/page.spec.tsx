@@ -14,7 +14,7 @@ import { createHttpError, httpErrorFromResponse } from '@/service/http-error'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { captureDownloads } from '@/test/download'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
-import SkillsPage from '../page'
+import SkillsPage from '../list/page'
 
 type SkillResponse = ReturnType<typeof zSkillResponse.parse>
 
@@ -618,6 +618,23 @@ describe('SkillsPage', () => {
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/skills/created-skill'))
   })
 
+  it('shows the translated reason when draft creation fails', async () => {
+    const user = userEvent.setup()
+    mocks.createSkillMutationFn.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 403 }), {
+        code: 'access_denied',
+        message: 'Server says why',
+      }),
+    )
+    renderSkillsPage()
+
+    await user.click(await screen.findByRole('button', { name: 'skill.skillManagement.create' }))
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('requestErrors.code.access_denied')
+    })
+  })
+
   it('explains when the workspace skill limit blocks draft creation', async () => {
     const user = userEvent.setup()
     mocks.createSkillMutationFn.mockRejectedValueOnce(
@@ -933,6 +950,27 @@ describe('SkillsPage', () => {
       error: new Error('Skill name "refund-approval" already exists'),
       message: 'skill.skillManagement.errors.nameConflict:{"name":"refund-approval"}',
     },
+    {
+      error: createHttpError(new Response(null, { status: 400 }), {
+        code: 'invalid_package',
+        message: 'Server says why',
+      }),
+      message: 'skill.skillManagement.importFailed',
+    },
+    ...[
+      ['too_many_files', 'skill has more than 200 files'],
+      ['missing_skill_description', 'SKILL.md frontmatter needs a description'],
+      ['invalid_skill_md', 'SKILL.md frontmatter is not valid YAML'],
+      ['archive_too_large', 'archive exceeds 50 MB'],
+      ['skill_too_large', 'skill exceeds 20 MB'],
+    ].map(([code, message]) => ({
+      error: createHttpError(new Response(null, { status: 400 }), { code, message }),
+      message,
+    })),
+    {
+      error: new TypeError('Failed to fetch'),
+      message: 'skill.skillManagement.importFailed',
+    },
   ])('explains import errors for $error.code', async ({ error, message }) => {
     const user = userEvent.setup()
     mocks.importSkillMutationFn.mockRejectedValueOnce(error)
@@ -1003,23 +1041,30 @@ describe('SkillsPage', () => {
     expect(mocks.push).toHaveBeenCalledWith('/skills/duplicated-skill?rename=true')
   })
 
-  it('stays on the skill list when duplication fails', async () => {
-    const user = userEvent.setup()
-    mocks.duplicateSkillMutationFn.mockRejectedValue(new Error('Duplicate failed'))
-    renderSkillsPage()
+  it.each([
+    ['Duplicate failed', 'Duplicate failed'],
+    ['workspace skill limit exceeded', 'skill.skillManagement.errors.workspaceLimit'],
+    ['', 'skill.skillManagement.duplicateFailed'],
+  ])(
+    'stays on the skill list and reports the duplication failure: %s',
+    async (message, expected) => {
+      const user = userEvent.setup()
+      mocks.duplicateSkillMutationFn.mockRejectedValue(new Error(message))
+      renderSkillsPage()
 
-    await user.click(
-      await screen.findByRole('button', {
-        name: 'skill.skillManagement.moreActions:{"name":"Refund approval"}',
-      }),
-    )
-    await user.click(await screen.findByText('common.operation.duplicate'))
+      await user.click(
+        await screen.findByRole('button', {
+          name: 'skill.skillManagement.moreActions:{"name":"Refund approval"}',
+        }),
+      )
+      await user.click(await screen.findByText('common.operation.duplicate'))
 
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith('skill.skillManagement.duplicateFailed')
-    })
-    expect(mocks.push).not.toHaveBeenCalled()
-  })
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledExactlyOnceWith(expected)
+      })
+      expect(mocks.push).not.toHaveBeenCalled()
+    },
+  )
 
   it.each(['version-1', null])(
     'downloads the skill archive whether published or draft: %s',

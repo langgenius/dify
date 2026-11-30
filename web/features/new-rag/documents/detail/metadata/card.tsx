@@ -13,6 +13,7 @@ import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { knowledgeFsMetadataFieldsQueryOptions } from '@/service/knowledge-fs/metadata'
+import { getErrorMessage } from '@/utils/error-message'
 import { newKnowledgeDocumentsPath } from '../../../routes'
 import {
   documentMetadataDefaultValue,
@@ -97,6 +98,8 @@ function DocumentMetadataCardContent() {
   )
   const metadataFieldsQuery = useQuery({
     ...knowledgeFsMetadataFieldsQueryOptions(controlSpaceId),
+    // The editor renders a failed field list inline.
+    meta: { errorToast: false },
     enabled: editing,
   })
   const fields = useMemo(() => metadataFieldsQuery.data ?? [], [metadataFieldsQuery.data])
@@ -141,6 +144,7 @@ function DocumentMetadataCardContent() {
   }
 
   const createFieldMutation = useMutation({
+    meta: { errorToast: false },
     mutationFn: async ({ name, type }: { name: string; type: DocumentMetadataType }) => {
       if (!editBaseline) throw new Error('Missing metadata edit baseline')
       const defaultValue = documentMetadataDefaultValue(type)
@@ -162,13 +166,15 @@ function DocumentMetadataCardContent() {
         })
       return { document: logicalDocumentFromApi(response), name, type, value: defaultValue }
     },
-    onError: () => {
+    onError: (error) => {
       // A failed creation may still have reached the server. Refresh the catalog so a retry
       // reports the existing field instead of skipping creation for a field that may not exist.
       void queryClient.invalidateQueries({
         queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.metadata.get.key(),
       })
-      toast.error(t(($) => $['settings.saveFailed'], { ns: 'knowledgeSpace' }))
+      toast.error(
+        getErrorMessage(error) ?? t(($) => $['settings.saveFailed'], { ns: 'knowledgeSpace' }),
+      )
     },
     onSuccess: async (createdField) => {
       recordCreatedField(createdField)
@@ -177,30 +183,16 @@ function DocumentMetadataCardContent() {
     },
   })
 
-  const saveMutation = useMutation({
-    mutationFn: async ({
-      patch,
-      rowVersion,
-    }: {
-      patch: Record<string, unknown>
-      rowVersion: number
-    }) =>
-      consoleClient.knowledgeFs.spaces.byControlSpaceId.documents.byDocumentId.patch({
-        body: { expectedRowVersion: rowVersion, patch },
-        params: {
-          control_space_id: controlSpaceId,
-          document_id: document.id,
-        },
-      }),
-    onError: () => {
-      toast.error(t(($) => $['settings.saveFailed'], { ns: 'knowledgeSpace' }))
-    },
-    onSuccess: async () => {
-      await invalidateMetadataQueries()
-      cancelEditing()
-      toast.success(tCommon(($) => $['api.actionSuccess']))
-    },
-  })
+  const saveMutation = useMutation(
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.documents.byDocumentId.patch.mutationOptions({
+      meta: { errorToast: false },
+      onError: (error) => {
+        toast.error(
+          getErrorMessage(error) ?? t(($) => $['settings.saveFailed'], { ns: 'knowledgeSpace' }),
+        )
+      },
+    }),
+  )
 
   const startEditing = () => {
     if (canEdit) beginEditing({ document, fields })
@@ -237,7 +229,19 @@ function DocumentMetadataCardContent() {
       cancelEditing()
       return
     }
-    saveMutation.mutate({ patch, rowVersion: editBaseline.rowVersion })
+    // Runs after the policy's refresh, so edit mode closes on the saved values.
+    saveMutation.mutate(
+      {
+        body: { expectedRowVersion: editBaseline.rowVersion, patch },
+        params: { control_space_id: controlSpaceId, document_id: document.id },
+      },
+      {
+        onSuccess: () => {
+          cancelEditing()
+          toast.success(tCommon(($) => $['api.actionSuccess']))
+        },
+      },
+    )
   }
 
   const creating = createFieldMutation.isPending
@@ -254,7 +258,7 @@ function DocumentMetadataCardContent() {
         </p>
         <Button className="mt-2" disabled={!canEdit} onClick={startEditing} variant="primary">
           {t(($) => $['metadata.documentMetadata.startLabeling'], { ns: 'dataset' })}
-          <span aria-hidden className="ml-1 i-ri-arrow-right-line size-4" />
+          <span aria-hidden className="ms-1 i-ri-arrow-right-line size-4" />
         </Button>
       </section>
     )
@@ -289,7 +293,7 @@ function DocumentMetadataCardContent() {
                   <button
                     type="button"
                     aria-label={`${tCommon(($) => $['operation.remove'])} ${item.name}`}
-                    className="shrink-0 cursor-pointer rounded-md border-0 bg-transparent p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden disabled:cursor-not-allowed disabled:text-text-disabled disabled:hover:bg-transparent"
+                    className="shrink-0 rounded-md border-0 bg-transparent p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden disabled:cursor-not-allowed disabled:text-text-disabled disabled:hover:bg-transparent"
                     disabled={saving}
                     onClick={() => removeDraft(item.id)}
                   >
@@ -316,7 +320,7 @@ function DocumentMetadataCardContent() {
         </h2>
         {!editing && canEdit && (
           <Button onClick={startEditing} size="small" variant="ghost">
-            <span aria-hidden className="mr-1 i-ri-edit-line size-3.5" />
+            <span aria-hidden className="me-1 i-ri-edit-line size-3.5" />
             {tCommon(($) => $['operation.edit'])}
           </Button>
         )}
@@ -329,7 +333,7 @@ function DocumentMetadataCardContent() {
               allowedExistingName={retryableCreateName}
               creating={creating}
               disabled={saving}
-              error={Boolean(metadataFieldsQuery.error)}
+              error={metadataFieldsQuery.error}
               fields={fields}
               loading={metadataFieldsQuery.isPending || metadataFieldsQuery.isFetching}
               onCreate={createField}

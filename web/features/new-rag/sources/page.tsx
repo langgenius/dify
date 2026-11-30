@@ -302,7 +302,7 @@ function SourcesTable({
 
   return (
     <div className="mt-3 min-w-0">
-      <table className="relative block w-full text-left">
+      <table className="relative block w-full">
         <thead className="absolute size-px overflow-hidden text-[11px] leading-4 font-medium tracking-[0.3px] whitespace-nowrap text-text-tertiary uppercase [clip:rect(0,0,0,0)] @min-[768px]/knowledge-content:static @min-[768px]/knowledge-content:block @min-[768px]/knowledge-content:size-auto @min-[768px]/knowledge-content:overflow-visible @min-[768px]/knowledge-content:whitespace-normal @min-[768px]/knowledge-content:[clip:auto]">
           <tr className={cn(sourceTableGridClass, 'py-2.5')}>
             <th className="flex items-center">

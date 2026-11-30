@@ -12,19 +12,19 @@ import {
   PreviewCard,
   PreviewCardContent,
 } from '@langgenius/dify-ui/preview-card'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useTheme } from 'next-themes'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import checkTaskStatus from '@/app/components/plugins/install-plugin/base/check-task-status'
 import useRefreshPluginList from '@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list'
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import { PluginCategoryEnum, TaskStatus } from '@/app/components/plugins/types'
+import { reportRequestError } from '@/app/query-error-toast'
+import { useMarketplace } from '@/features/marketplace/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { renderI18nObject } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
 import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
-import { useInstallPackageFromMarketPlace } from '@/service/use-plugins'
 import { CustomConfigurationStatusEnum, ModelFeatureEnum, ModelTypeEnum } from '../declarations'
 import { useLanguage } from '../hooks'
 import ModelBadge from '../model-badge'
@@ -62,10 +62,9 @@ export type PopupProps = {
   onOpenProviderSettings?: () => void
   modelPredicate?: ModelSelectorModelPredicate
   modelSuggestionPredicate?: ModelSelectorModelPredicate
-  onConfigureEmptyState?: () => void
+  onConfigureEmptyState: () => void
   onInputValueChange: (value: string) => void
   onSelect: (provider: string, model: ModelSelectorModel) => void
-  onOpenMarketplace?: () => void
   onHide: () => void
 }
 function Popup({
@@ -79,11 +78,9 @@ function Popup({
   onConfigureEmptyState,
   onInputValueChange,
   onSelect,
-  onOpenMarketplace,
   onHide,
 }: PopupProps) {
   const { t } = useTranslation(['common', 'modelProvider'])
-  const { theme } = useTheme()
   const language = useLanguage()
   const [previewCardHandle] = useState(() => createPreviewCardHandle<ModelSelectorPreviewPayload>())
   const [marketplaceCollapsed, setMarketplaceCollapsed] = useState(false)
@@ -93,15 +90,14 @@ function Popup({
   )
   const modelProviders = providerSummary?.data ?? EMPTY_MODEL_PROVIDERS
   const modelProviderPlugins = providerSummary?.plugins ?? EMPTY_MODEL_PROVIDER_PLUGINS
-  const { data: enableMarketplace } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (systemFeatures) => systemFeatures.enable_marketplace,
-  })
+  const marketplace = useMarketplace()
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,
   })
-  const { mutateAsync: installPackageFromMarketPlace } = useInstallPackageFromMarketPlace()
+  const { mutateAsync: installPackageFromMarketPlace } = useMutation(
+    consoleQuery.workspaces.current.plugin.install.marketplace.post.mutationOptions(),
+  )
   const { refreshPluginList } = useRefreshPluginList()
   const { canInstallPlugin } = useWorkspacePluginInstallPermission()
   const [installingProvider, setInstallingProvider] = useState<ModelProviderQuotaGetPaid | null>(
@@ -119,16 +115,16 @@ function Popup({
     [modelProviders],
   )
   const aiCreditVisibleProviders = useMemo(() => {
-    if (!enableMarketplace || isCreditsExhausted) return new Set<string>()
+    if (!marketplace || isCreditsExhausted) return new Set<string>()
 
     return new Set(
       modelProviders
         .filter((provider) => providerSupportsCredits(provider, trialModels, deploymentEdition))
         .map((provider) => provider.provider),
     )
-  }, [deploymentEdition, enableMarketplace, isCreditsExhausted, modelProviders, trialModels])
+  }, [deploymentEdition, marketplace, isCreditsExhausted, modelProviders, trialModels])
   const showCreditsExhaustedAlert =
-    enableMarketplace &&
+    marketplace !== null &&
     isCreditsExhausted &&
     modelProviders.some((provider) =>
       providerSupportsCredits(provider, trialModels, deploymentEdition),
@@ -145,7 +141,7 @@ function Popup({
 
   const handleInstallPlugin = useCallback(
     async (key: ModelProviderQuotaGetPaid) => {
-      if (!enableMarketplace || !canInstallPlugin || installingProvider) return
+      if (!marketplace || !canInstallPlugin || installingProvider) return
       const pluginId = providerKeyToPluginId[key]
       const [org, name] = pluginId.split('/')
       if (!org || !name) return
@@ -154,23 +150,34 @@ function Popup({
         const pluginInfo = await fetchPluginInfoFromMarketPlace({ org, name })
         const uniqueIdentifier = pluginInfo.data.plugin.latest_package_identifier
         if (!uniqueIdentifier) return
-        const { all_installed, task_id } = await installPackageFromMarketPlace(uniqueIdentifier)
+        const { all_installed, task_id } = await installPackageFromMarketPlace({
+          body: { plugin_unique_identifiers: [uniqueIdentifier] },
+        })
         if (!all_installed) {
           const { check } = checkTaskStatus()
-          const { status } = await check({
-            taskId: task_id,
-            pluginUniqueIdentifier: uniqueIdentifier,
-          })
+          let status: TaskStatus
+          try {
+            ;({ status } = await check({
+              taskId: task_id,
+              pluginUniqueIdentifier: uniqueIdentifier,
+            }))
+          } catch (error) {
+            // The install request is a mutation and reports its own failure; the status poll is not.
+            reportRequestError(error)
+            return
+          }
           if (status !== TaskStatus.success) return
         }
         refreshPluginList({ category: PluginCategoryEnum.model })
-      } catch {
+      } catch (error) {
+        // The marketplace lookup is a plain request; the install mutation already reported itself.
+        reportRequestError(error)
       } finally {
         setInstallingProvider(null)
       }
     },
     [
-      enableMarketplace,
+      marketplace,
       canInstallPlugin,
       installPackageFromMarketPlace,
       installingProvider,
@@ -239,7 +246,7 @@ function Popup({
   const shouldShowModelPredicateReveal = !!modelPredicate
 
   const marketplaceProviders = useMemo(() => {
-    if (!enableMarketplace) return []
+    if (!marketplace) return []
 
     const installedPluginIds = new Set(
       Object.values(modelProviderPlugins).map((plugin) => plugin.plugin_id),
@@ -247,7 +254,7 @@ function Popup({
     return MODEL_PROVIDER_QUOTA_GET_PAID.filter(
       (key) => !installedPluginIds.has(providerKeyToPluginId[key]),
     )
-  }, [enableMarketplace, modelProviderPlugins])
+  }, [marketplace, modelProviderPlugins])
 
   const searchStatus =
     !filteredModelList.length && installedModelList.length > 0
@@ -287,7 +294,7 @@ function Popup({
           </div>
           <div className="pb-1">
             {!filteredModelList.length && !installedModelList.length && (
-              <ModelSelectorEmptyState onConfigure={onConfigureEmptyState ?? onHide} />
+              <ModelSelectorEmptyState onConfigure={onConfigureEmptyState} />
             )}
             <div
               role="status"
@@ -308,16 +315,15 @@ function Popup({
                 onClick={() => setShowIncompatibleModels((value) => !value)}
               />
             )}
-            {enableMarketplace && (
+            {marketplace && (
               <MarketplaceSection
+                marketplace={marketplace}
                 marketplaceProviders={marketplaceProviders}
                 marketplaceCollapsed={marketplaceCollapsed}
                 installingProvider={installingProvider}
                 canInstallPlugin={canInstallPlugin}
-                theme={theme}
                 onMarketplaceCollapsedChange={setMarketplaceCollapsed}
                 onInstallPlugin={handleInstallPlugin}
-                onOpenMarketplace={onOpenMarketplace}
               />
             )}
           </div>

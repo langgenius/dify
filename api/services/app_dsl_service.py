@@ -18,6 +18,11 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
+from constants.trigger import (
+    TRIGGER_PLUGIN_NODE_TYPE,
+    TRIGGER_SCHEDULE_NODE_TYPE,
+    TRIGGER_WEBHOOK_NODE_TYPE,
+)
 from core.app.app_config.features.suggested_questions_after_answer.manager import (
     SuggestedQuestionsAfterAnswerConfigManager,
 )
@@ -25,11 +30,6 @@ from core.app.app_config.features.text_to_speech.manager import TextToSpeechConf
 from core.file import remote_fetcher
 from core.plugin.entities.plugin import PluginDependency
 from core.rbac import RBACPermission, RBACResourceScope
-from core.trigger.constants import (
-    TRIGGER_PLUGIN_NODE_TYPE,
-    TRIGGER_SCHEDULE_NODE_TYPE,
-    TRIGGER_WEBHOOK_NODE_TYPE,
-)
 from core.workflow.llm_environment_variable import (
     LLMEnvironmentVariable,
     parse_llm_model_selector,
@@ -48,17 +48,23 @@ from graphon.model_runtime.utils.encoders import jsonable_encoder
 from graphon.nodes.llm.entities import LLMNodeData, ModelConfig
 from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData
 from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
-from graphon.nodes.tool.entities import ToolNodeData
+from graphon.nodes.tool.entities import ToolNodeData, ToolProviderType
 from libs.datetime_utils import naive_utc_now
+from libs.url_utils import github_blob_to_raw_url
 from models import Account, App, AppMode
 from models.agent import AgentScope, WorkflowAgentBindingType, WorkflowAgentNodeBinding
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.model import AppModelConfig, AppModelConfigDict, IconType, load_annotation_reply_config
 from models.workflow import Workflow
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AgentPackage, make_agent_app_dsl
 from services.agent.dsl_service import AgentDslService, is_agent_v2_graph
 from services.agent.package_resource_exporter import AgentPackageResourceExporter
 from services.agent.retirement_service import WorkflowAgentRetirementService
+from services.agent.session_policy import (
+    apply_workflow_agent_session_policy_to_node_data,
+    merge_workflow_agent_session_policy,
+)
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
@@ -96,6 +102,8 @@ IMPORT_INFO_REDIS_KEY_PREFIX = "app_import_info:"
 CHECK_DEPENDENCIES_REDIS_KEY_PREFIX = "app_check_dependencies:"
 IMPORT_INFO_REDIS_EXPIRY = 10 * 60  # 10 minutes
 CURRENT_DSL_VERSION = CURRENT_APP_DSL_VERSION
+# Other provider types reference workspace records by id, so they never map to a plugin.
+PLUGIN_TOOL_PROVIDER_TYPES = frozenset({ToolProviderType.BUILT_IN, ToolProviderType.PLUGIN})
 
 
 def initialize_imported_app_creator_access(result: Import, *, tenant_id: str, account_id: str) -> None:
@@ -167,12 +175,19 @@ class AppDslService:
         tenant_id = account.current_tenant_id
         if tenant_id is None:
             raise ValueError("Current tenant is not set")
+        AppDslService.check_app_quota(tenant_id=tenant_id, new_apps=1)
+
+    @staticmethod
+    def check_app_quota(*, tenant_id: str, new_apps: int) -> None:
+        """Reject an import on Cloud when creating ``new_apps`` more Apps would exceed the plan's limit."""
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return
         try:
             apps = FeatureService.get_features(tenant_id, exclude_vector_space=True).apps
         except Exception as error:
             # A failed lookup is a server failure, not an invalid DSL or exhausted quota.
             raise AppQuotaCheckError("Unable to check the app quota.") from error
-        if 0 < apps.limit <= apps.size:
+        if 0 < apps.limit < apps.size + new_apps:
             raise NoPermissionError("The number of apps has reached the limit of your subscription.")
 
     def import_app(
@@ -218,14 +233,8 @@ class AppDslService:
                 )
             try:
                 parsed_url = urlparse(yaml_url)
-                if (
-                    parsed_url.scheme == "https"
-                    and parsed_url.netloc == "github.com"
-                    and parsed_url.path.endswith((".yml", ".yaml"))
-                    and "/blob/" in parsed_url.path
-                ):
-                    yaml_url = yaml_url.replace("https://github.com", "https://raw.githubusercontent.com")
-                    yaml_url = yaml_url.replace("/blob/", "/")
+                if parsed_url.path.endswith((".yml", ".yaml")):
+                    yaml_url = github_blob_to_raw_url(yaml_url)
                 response = remote_fetcher.make_request("GET", yaml_url.strip(), follow_redirects=True, timeout=(10, 10))
                 response.raise_for_status()
                 raw_content = response.content
@@ -691,6 +700,10 @@ class AppDslService:
         if target_tenant_id is None:
             raise ValueError("Current tenant is not set")
 
+        previous_image_icon_id: str | None = None
+        if app is not None:
+            previous_image_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
+
         # Set icon type
         icon_type_value = icon_type or app_data.get("icon_type")
         resolved_icon_type: IconType
@@ -707,6 +720,28 @@ class AppDslService:
         ):
             resolved_icon_type = DEFAULT_ICON_TYPE
             icon = DEFAULT_ICON
+
+        current_image_icon_id = icon if resolved_icon_type == IconType.IMAGE else None
+        if current_image_icon_id is not None and current_image_icon_id != previous_image_icon_id:
+            if app is not None:
+                locked_app = self._session.scalar(
+                    select(App)
+                    .where(App.id == app.id, App.tenant_id == target_tenant_id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+                if locked_app is None:
+                    raise ValueError("App not found")
+                app = locked_app
+                previous_image_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
+            if current_image_icon_id == previous_image_icon_id:
+                current_image_icon_id = None
+        if current_image_icon_id is not None:
+            lock_and_validate_owned_upload_files_in_session(
+                self._session,
+                tenant_id=target_tenant_id,
+                upload_file_ids=(current_image_icon_id,),
+            )
 
         if app:
             # Update existing app
@@ -916,7 +951,13 @@ class AppDslService:
         )
 
     def _sync_copied_workflow_bindings(self, *, workflow: Workflow, account_id: str) -> set[str]:
-        """Reuse roster Agents while retaining node-owned inline materialization and complete node jobs."""
+        """Retain copied jobs while assigning destination-owned session generations.
+
+        Preconditions: workflow is the admitted destination draft in the caller's
+        transaction. Postconditions: copied modes and complete jobs are preserved,
+        source generation values are discarded, and graph session fields match
+        the destination bindings. No source session resource is reused or changed.
+        """
         retirement_candidates = WorkflowAgentPublishService.sync_agent_bindings_for_draft(
             session=self._session, draft_workflow=workflow, account_id=account_id
         )
@@ -928,7 +969,16 @@ class AppDslService:
                 continue
             node_job = node_data.pop(AGENT_NODE_JOB_DSL_KEY, None)
             if node_job is not None:
-                binding.node_job_config = WorkflowNodeJobConfig.model_validate(node_job)
+                imported_job = WorkflowNodeJobConfig.model_validate(node_job)
+                binding.node_job_config = merge_workflow_agent_session_policy(
+                    previous=None,
+                    node_job=imported_job,
+                    requested_enabled=imported_job.continue_agent_session,
+                )
+            apply_workflow_agent_session_policy_to_node_data(
+                node_data=node_data,
+                node_job=WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict),
+            )
         workflow.graph = json.dumps(graph)
         return retirement_candidates
 
@@ -1107,6 +1157,7 @@ class AppDslService:
             # filter credential id from tool node
             if not include_secret and data_type == BuiltinNodeTypes.TOOL:
                 node_data.pop("credential_id", None)
+                node_data.pop("test_credential_id", None)
             # filter credential id from agent node
             if not include_secret and data_type == BuiltinNodeTypes.AGENT:
                 for tool in node_data.get("agent_parameters", {}).get("tools", {}).get("value", []):
@@ -1220,6 +1271,8 @@ class AppDslService:
                 match typ:
                     case BuiltinNodeTypes.TOOL:
                         tool_entity = ToolNodeData.model_validate(node["data"])
+                        if tool_entity.provider_type not in PLUGIN_TOOL_PROVIDER_TYPES:
+                            continue
                         dependencies.append(
                             node_data.get("plugin_id")
                             or DependenciesAnalysisService.analyze_tool_provider_reference(tool_entity.provider_id),
@@ -1320,6 +1373,8 @@ class AppDslService:
             agent_configs = model_config.get("agent_mode", {})
             if agent_configs:
                 for agent_config in agent_configs.get("tools", []):
+                    if agent_config.get("provider_type") not in PLUGIN_TOOL_PROVIDER_TYPES:
+                        continue
                     dependencies.append(
                         DependenciesAnalysisService.analyze_tool_dependency(agent_config.get("provider_id"))
                     )

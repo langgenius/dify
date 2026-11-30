@@ -8,16 +8,17 @@ import { useChat } from '../../hooks'
 const mockHandleRun = vi.fn()
 const mockNotify = vi.fn()
 const mockFetchInspectVars = vi.fn()
-const mockInvalidAllLastRun = vi.fn()
 const mockSubmitHumanInputForm = vi.fn()
-const mockSseGet = vi.fn()
+const mockStreamEvents = vi.hoisted(() => vi.fn())
 
-vi.mock('@/service/base', () => ({
-  sseGet: (...args: unknown[]) => mockSseGet(...args),
+vi.mock('@/service/event-stream', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/event-stream')>()),
+  streamEvents: mockStreamEvents,
 }))
 
-vi.mock('@/service/use-workflow', () => ({
-  useInvalidateAllLastRun: () => mockInvalidAllLastRun,
+// Tags each resume request with its run id; workflow-events.spec covers the request itself.
+vi.mock('@/service/workflow-events', () => ({
+  workflowRunEventsRequest: (workflowRunId: string) => ({ workflowRunId }),
 }))
 
 vi.mock('@/service/workflow', () => ({
@@ -49,7 +50,7 @@ describe('useChat – handleSwitchSibling', () => {
   beforeEach(() => {
     resetMocksAndWorkflowState()
     mockHandleRun.mockReset()
-    mockSseGet.mockReset()
+    mockStreamEvents.mockReset()
   })
 
   it('should call handleResume when target has workflow_run_id and pending humanInputFormData', async () => {
@@ -57,7 +58,7 @@ describe('useChat – handleSwitchSibling', () => {
     mockHandleRun.mockImplementation((_params: unknown, callbacks: any) => {
       sendCallbacks = callbacks
     })
-    mockSseGet.mockImplementation(() => {})
+    mockStreamEvents.mockImplementation(() => {})
 
     const { result } = renderHook(() => useChat({}), {
       resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
@@ -90,9 +91,8 @@ describe('useChat – handleSwitchSibling', () => {
       result.current.handleSwitchSibling('msg-switch', {})
     })
 
-    expect(mockSseGet).toHaveBeenCalledWith(
-      '/workflow/wfr-switch/events?include_state_snapshot=true&continue_on_pause=true',
-      {},
+    expect(mockStreamEvents).toHaveBeenCalledWith(
+      { workflowRunId: 'wfr-switch' },
       expect.objectContaining({ onData: expect.any(Function), onCompleted: expect.any(Function) }),
     )
   })
@@ -128,7 +128,7 @@ describe('useChat – handleSwitchSibling', () => {
       result.current.handleSwitchSibling('msg-switch', {})
     })
 
-    expect(mockSseGet).not.toHaveBeenCalled()
+    expect(mockStreamEvents).not.toHaveBeenCalled()
   })
 
   it('should search children recursively in findMessageInTree', async () => {
@@ -136,7 +136,7 @@ describe('useChat – handleSwitchSibling', () => {
     mockHandleRun.mockImplementation((_params: unknown, callbacks: any) => {
       sendCallbacks = callbacks
     })
-    mockSseGet.mockImplementation(() => {})
+    mockStreamEvents.mockImplementation(() => {})
 
     const { result } = renderHook(() => useChat({}), {
       resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
@@ -192,9 +192,8 @@ describe('useChat – handleSwitchSibling', () => {
       result.current.handleSwitchSibling('msg-child', {})
     })
 
-    expect(mockSseGet).toHaveBeenCalledWith(
-      '/workflow/wfr-2/events?include_state_snapshot=true&continue_on_pause=true',
-      {},
+    expect(mockStreamEvents).toHaveBeenCalledWith(
+      { workflowRunId: 'wfr-2' },
       expect.objectContaining({ onData: expect.any(Function), onCompleted: expect.any(Function) }),
     )
   })
@@ -205,6 +204,70 @@ describe('useChat – handleSubmitHumanInputForm', () => {
     resetMocksAndWorkflowState()
     mockSubmitHumanInputForm.mockResolvedValue({})
   })
+
+  it.each(['1', '2'] as const)(
+    'submits a nested answer form through event version %s',
+    async (version) => {
+      const previousTree: ChatItemInTree[] = [
+        {
+          id: 'question',
+          content: 'Review this request',
+          isAnswer: false,
+          children: [
+            {
+              id: 'answer',
+              content: '',
+              isAnswer: true,
+              children: [],
+              humanInputFormDataList: [
+                {
+                  form_version: version,
+                  form_id: 'form',
+                  form_token: 'nested-token',
+                  node_id: 'approval-node',
+                  node_title: 'Approval',
+                  form_content: 'Approve this request',
+                  inputs: [],
+                  actions: [{ id: 'approve', title: 'Approve', button_style: 'primary' }],
+                  resolved_default_values: {},
+                  display_in_ui: true,
+                  expiration_time: 2_000_000_000,
+                },
+              ],
+            },
+          ],
+        },
+      ]
+      const { result } = renderHook(() => useChat({}, undefined, previousTree), {
+        nodes: [
+          createNode({
+            id: 'approval-node',
+            data: {
+              type: BlockEnum.HumanInput,
+              title: 'Approval',
+              desc: '',
+              version: version === '2' ? '1' : '2',
+            },
+          }),
+        ],
+      })
+      expect(result.current.chatList.some((item) => item.humanInputFormDataList?.length)).toBe(true)
+
+      await act(async () => {
+        await result.current.handleSubmitHumanInputForm('nested-token', {
+          action: 'approve',
+          inputs: {},
+          form_version: version,
+        })
+      })
+
+      expect(mockSubmitHumanInputForm).toHaveBeenCalledWith(
+        'nested-token',
+        { action: 'approve', inputs: {}, form_version: version },
+        version,
+      )
+    },
+  )
 
   it('should call submitHumanInputForm with token and data', async () => {
     const { result } = renderHook(() => useChat({}), {
@@ -218,10 +281,14 @@ describe('useChat – handleSubmitHumanInputForm', () => {
       })
     })
 
-    expect(mockSubmitHumanInputForm).toHaveBeenCalledWith('token-123', {
-      inputs: { field: 'value' },
-      action: 'approve',
-    })
+    expect(mockSubmitHumanInputForm).toHaveBeenCalledWith(
+      'token-123',
+      {
+        inputs: { field: 'value' },
+        action: 'approve',
+      },
+      undefined,
+    )
   })
 })
 

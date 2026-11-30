@@ -3,6 +3,7 @@
 import type { AppDetailWithSite, Import } from '@dify/contracts/api/console/apps/types.gen'
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
+import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -14,18 +15,18 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { RiAlertFill, RiFileDownloadLine } from '@remixicon/react'
+import { RiFileDownloadLine } from '@remixicon/react'
 import { useMutation } from '@tanstack/react-query'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import DSLImportWarningDescription from '@/app/components/app/create-from-dsl-modal/dsl-import-warning-description'
-import { Uploader } from '@/app/components/app/create-from-dsl-modal/uploader'
 import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
 import { toast } from '@/app/notifications'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { Uploader } from '@/features/dsl-import/uploader'
+import DSLImportWarningDescription from '@/features/dsl-import/warning-description'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
 import { consoleQuery } from '@/service/console'
-import { fetchWorkflowDraft } from '@/service/workflow'
+import { fetchAppWorkflowDraft } from '@/service/workflow'
 import { getErrorMessage } from '@/utils/error-message'
 import { collaborationManager } from './collaboration/core/collaboration-manager'
 import { WORKFLOW_DATA_UPDATE } from './constants'
@@ -37,7 +38,7 @@ import {
 } from './update-dsl-modal.helpers'
 import { initialEdges, initialNodes } from './utils'
 
-type UpdateDSLModalProps = Pick<DialogProps, 'open' | 'onOpenChange'> & {
+type UpdateDSLModalProps = Pick<DialogProps, 'handle' | 'open' | 'onOpenChange'> & {
   children?: ReactNode
   appId: string
   appMode: AppDetailWithSite['mode']
@@ -46,6 +47,7 @@ type UpdateDSLModalProps = Pick<DialogProps, 'open' | 'onOpenChange'> & {
 }
 
 function UpdateDSLModal({
+  handle,
   open,
   onOpenChange,
   children,
@@ -63,7 +65,7 @@ function UpdateDSLModal({
   const handleWorkflowUpdate = useCallback(
     async (app_id: string) => {
       const { graph, features, hash, conversation_variables, environment_variables } =
-        await fetchWorkflowDraft(`/apps/${app_id}/workflows/draft`)
+        await fetchAppWorkflowDraft(app_id)
 
       const { nodes, edges, viewport } = graph
       const importedNodes = initialNodes(nodes, edges)
@@ -154,9 +156,12 @@ function UpdateDSLModal({
   }
 
   const { mutateAsync: requestImport } = useMutation(
-    consoleQuery.apps.imports.post.mutationOptions({ context: { silent: true } }),
+    consoleQuery.apps.imports.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const importMutation = useMutation({
+    meta: { errorToast: false },
     mutationFn: async (file: File) => {
       if (file.name.toLowerCase().endsWith('.ifpkg'))
         return requestImport({ body: { file, app_id: appId } })
@@ -181,7 +186,7 @@ function UpdateDSLModal({
   })
   const confirmImportMutation = useMutation(
     consoleQuery.apps.imports.byImportId.confirm.post.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
       onError: (error) => notifyImportError(error),
       onSettled: async (response) => {
         if (response) await handleImportResponse(response)
@@ -202,6 +207,7 @@ function UpdateDSLModal({
   return (
     <Dialog
       actionsRef={actionsRef}
+      handle={handle}
       open={open}
       onOpenChange={(nextOpen, details) => {
         if (!nextOpen && isImporting && details.reason !== 'imperative-action') details.cancel()
@@ -316,32 +322,17 @@ function ImportForm({
         />
       </DialogHeader>
       <DialogBody>
-        <div className="relative mb-2 flex grow gap-0.5 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-2 shadow-xs">
-          <div className="pointer-events-none absolute top-0 left-0 size-full bg-toast-warning-bg opacity-40" />
-          <div className="flex items-start justify-center p-1">
-            <RiAlertFill className="size-4 shrink-0 text-text-warning-secondary" />
-          </div>
-          <div className="flex grow flex-col items-start gap-0.5 py-1">
-            <div className="system-xs-medium whitespace-pre-line text-text-primary">
-              {t(($) => $['common.importDSLTip'], { ns: 'workflow' })}
-            </div>
-            <div className="flex items-start gap-1 self-stretch pt-1 pb-0.5">
-              <Button
-                type="button"
-                size="small"
-                variant="secondary"
-                className="relative"
-                disabled={isImporting}
-                onClick={onBackup}
-              >
-                <RiFileDownloadLine className="size-3.5 text-components-button-secondary-text" />
-                <div className="flex items-center justify-center gap-1">
-                  {t(($) => $['common.backupCurrentDraft'], { ns: 'workflow' })}
-                </div>
-              </Button>
-            </div>
-          </div>
-        </div>
+        <Alert type="warning" className="mb-2">
+          <AlertTitle className="whitespace-pre-line">
+            {t(($) => $['common.importDSLTip'], { ns: 'workflow' })}
+          </AlertTitle>
+          <AlertActions>
+            <Button type="button" size="small" disabled={isImporting} onClick={onBackup}>
+              <RiFileDownloadLine className="size-3.5" />
+              {t(($) => $['common.backupCurrentDraft'], { ns: 'workflow' })}
+            </Button>
+          </AlertActions>
+        </Alert>
         <div>
           <div className="pt-2 system-md-semibold text-text-primary">
             {t(($) => $.chooseAppFile, { ns: 'app' })}

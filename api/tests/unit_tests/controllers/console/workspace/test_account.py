@@ -2,16 +2,17 @@ import inspect
 from collections.abc import Iterator
 from datetime import datetime
 from types import SimpleNamespace
-from unittest.mock import MagicMock, PropertyMock, patch
+from unittest.mock import MagicMock, PropertyMock, create_autospec, patch
 from uuid import NAMESPACE_URL, uuid5
 
 import pytest
-from flask import Flask, Response, request
+from flask import Flask, Response, g, request
 from jsonschema import Draft202012Validator
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
-from werkzeug.exceptions import NotFound, UnprocessableEntity
+from werkzeug.exceptions import Forbidden, NotFound, UnprocessableEntity
 
+from controllers.common.errors import InvalidArgumentError
 from controllers.console import console_ns
 from controllers.console.auth.error import (
     EmailAlreadyInUseError,
@@ -21,14 +22,15 @@ from controllers.console.auth.error import (
 )
 from controllers.console.error import (
     AccountInFreezeError,
+    EducationActivateFailedError,
     EducationActivateLimitError,
     EducationVerifyLimitError,
     EmailDomainSuspendedError,
     InvalidAccountPasswordRequestError,
 )
+from controllers.console.workspace import account as account_controller
 from controllers.console.workspace.account import (
     AccountAvatarApi,
-    AccountAvatarPayload,
     AccountAvatarQuery,
     AccountDeleteApi,
     AccountDeletePayload,
@@ -38,18 +40,10 @@ from controllers.console.workspace.account import (
     AccountInitApi,
     AccountInitPayload,
     AccountIntegrateApi,
-    AccountInterfaceLanguageApi,
-    AccountInterfaceLanguagePayload,
-    AccountInterfaceThemeApi,
-    AccountInterfaceThemePayload,
-    AccountNameApi,
-    AccountNamePayload,
     AccountPasswordApi,
     AccountPasswordPayload,
     AccountProfileApi,
     AccountProfilePatchPayload,
-    AccountTimezoneApi,
-    AccountTimezonePayload,
     ChangeEmailCheckApi,
     ChangeEmailResetApi,
     ChangeEmailResetPayload,
@@ -68,15 +62,19 @@ from controllers.console.workspace.error import (
     InvalidAccountDeletionCodeError,
     MissingInvitationCodeRequestError,
 )
+from enums import DeploymentEdition
 from extensions.application_services.account import AccountServices
 from extensions.ext_application_services import ApplicationServices
+from libs.exception import BaseHTTPException
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models import Account, Tenant, TenantAccountJoin
 from models import AccountStatus as _workspace_account_AccountStatus
 from models.account import AccountStatus as _accounts_AccountStatus
 from models.account import TenantAccountRole
+from repositories.account.repository import SQLAlchemyAccountRepository
 from services import account_errors
+from services.account_education_service import AccountEducationService
 from services.account_email import normalize_email
 from services.account_errors import (
     AccountAlreadyInitializedError,
@@ -91,9 +89,15 @@ from services.account_errors import (
     InvalidChangeEmailCodeError,
     MissingInvitationCodeError,
 )
+from services.account_password_hasher import DefaultAccountPasswordHasher
+from services.billing_client import billing
 from services.entities.account_entities import (
     AccountEducationActivation,
+    AccountEducationEligible,
+    AccountEducationNotEligible,
+    AccountEducationVerification,
     AccountIntegrationStatus,
+    AccountProfile,
     AccountProfileChanges,
     ChangeEmailVerification,
 )
@@ -105,7 +109,11 @@ from services.entities.auth_entities import (
     ChangeEmailPhase,
     ChangeEmailTokenBase,
 )
-from tests.helpers.unit.config_override import config_overrides_context
+from services.errors.billing import (
+    UnknownErrorReason,
+)
+from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
+from tests.helpers.unit.model_factories import make_account_snapshot
 
 
 def _build_account(email: str, account_id: str = "acc", tenant: Tenant | None = None) -> Account:
@@ -201,6 +209,34 @@ class TestWorkspaceAccountCases:
         return app
 
     class TestEducationApi:
+        @pytest.mark.parametrize("can_redeem", [True, False])
+        def test_get_exposes_redemption_separately_from_student_status(
+            self, app: Flask, account_application_services: ApplicationServices, can_redeem: bool
+        ) -> None:
+            context = RequestContext(
+                request_id="request-1", trace_id=None, account_id="account-1", active_workspace_id="workspace-1"
+            )
+            upstream = billing.GetEducationIdentityStatusReply(
+                result=True,
+                is_student=True,
+                allow_refresh=False,
+                expire_at="2027-01-01T00:00:00Z",
+                can_redeem_discount=can_redeem,
+            )
+            with (
+                app.test_request_context("/account/education", method="GET"),
+                patch(
+                    "controllers.console.workspace.account.application_services",
+                    return_value=account_application_services,
+                ),
+                patch("services.account.adapters.BillingService.EducationIdentity.status", return_value=upstream),
+            ):
+                api = EducationApi()
+                result = inspect.unwrap(api.get)(api, context)
+
+            assert result["is_student"] is True
+            assert result["can_redeem_discount"] is can_redeem
+
         def test_post_activates_education_discount(self, app: Flask) -> None:
             education = MagicMock()
             education.activate.return_value = AccountEducationActivation(message="success")
@@ -233,6 +269,43 @@ class TestWorkspaceAccountCases:
                 institution="Dify University",
                 role="Student",
             )
+
+        @pytest.mark.parametrize(
+            ("verification", "expected"),
+            [
+                (
+                    AccountEducationEligible(token="education-token"),
+                    {"status": "eligible", "token": "education-token"},
+                ),
+                (AccountEducationNotEligible(), {"status": "not_eligible"}),
+            ],
+        )
+        def test_verify_returns_status_discriminated_result(
+            self,
+            app: Flask,
+            account_application_services: ApplicationServices,
+            verification: AccountEducationVerification,
+            expected: dict[str, str],
+        ) -> None:
+            request_context = RequestContext(
+                request_id="request-1",
+                trace_id=None,
+                account_id="account-1",
+                active_workspace_id="workspace-1",
+            )
+
+            with (
+                app.test_request_context("/account/education/verify", method="GET"),
+                patch(
+                    "controllers.console.workspace.account.application_services",
+                    return_value=account_application_services,
+                ),
+                patch.object(account_application_services.accounts.education, "verify", lambda _context: verification),
+            ):
+                api = EducationVerifyApi()
+                result = inspect.unwrap(api.get)(api, request_context)
+
+            assert result == expected
 
         def test_verify_maps_rate_limit_error(self, app: Flask) -> None:
             education = MagicMock()
@@ -278,6 +351,79 @@ class TestWorkspaceAccountCases:
             ):
                 api = EducationApi()
                 with pytest.raises(EducationActivateLimitError):
+                    inspect.unwrap(api.post)(
+                        api, EducationActivatePayload.model_validate(request.get_json() or {}), request_context
+                    )
+
+        @pytest.mark.parametrize(
+            ("error", "expected_code", "expected_status"),
+            [
+                (account_errors.EducationVerificationFailedError(), "education_verify_failed", 400),
+                (account_errors.EducationRequestInProgressError(), "billing_request_in_progress", 429),
+                (
+                    billing.BillingEducationUpstreamUnavailableError(status_code=500, reason=""),
+                    "billing_unavailable",
+                    503,
+                ),
+                (
+                    billing.BillingEducationUpstreamInvalidResponseError(
+                        status_code=400, reason=UnknownErrorReason("SHIPPED_LATER")
+                    ),
+                    "billing_operation_failed",
+                    502,
+                ),
+            ],
+        )
+        def test_verify_maps_billing_errors(
+            self, app: Flask, error: Exception, expected_code: str, expected_status: int
+        ) -> None:
+            education = create_autospec(AccountEducationService, instance=True)
+            education.verify.side_effect = error
+            request_context = RequestContext(
+                request_id="request-1",
+                trace_id=None,
+                account_id="account-1",
+                active_workspace_id="workspace-1",
+            )
+
+            api = EducationVerifyApi()
+            with (
+                app.test_request_context("/account/education/verify", method="GET"),
+                patch(
+                    "controllers.console.workspace.account.application_services",
+                    **{"return_value.accounts.education": education},
+                ),
+                pytest.raises(BaseHTTPException) as exc_info,
+            ):
+                inspect.unwrap(api.get)(api, request_context)
+
+            assert exc_info.value.error_code == expected_code
+            assert exc_info.value.code == expected_status
+            assert exc_info.value.__cause__ is error
+
+        def test_post_maps_activation_failure(self, app: Flask) -> None:
+            education = create_autospec(AccountEducationService, instance=True)
+            education.activate.side_effect = account_errors.EducationActivationFailedError
+            request_context = RequestContext(
+                request_id="request-1",
+                trace_id=None,
+                account_id="account-1",
+                active_workspace_id="workspace-1",
+            )
+
+            with (
+                app.test_request_context(
+                    "/account/education",
+                    method="POST",
+                    json={"token": "education-token", "institution": "Dify University", "role": "Student"},
+                ),
+                patch(
+                    "controllers.console.workspace.account.application_services",
+                    **{"return_value.accounts.education": education},
+                ),
+            ):
+                api = EducationApi()
+                with pytest.raises(EducationActivateFailedError):
                     inspect.unwrap(api.post)(
                         api, EducationActivatePayload.model_validate(request.get_json() or {}), request_context
                     )
@@ -601,6 +747,57 @@ def persist_account_with_tenant(
     return account, tenant
 
 
+@pytest.mark.parametrize("password_login_enabled", [False, True])
+@pytest.mark.parametrize("password_set", [False, True])
+def test_console_password_changes_respect_password_login_policy(
+    app: Flask,
+    account_application_services: ApplicationServices,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    password_login_enabled: bool,
+    password_set: bool,
+) -> None:
+    account, _ = persist_account_with_tenant(sqlite_session)
+    accounts = SQLAlchemyAccountRepository(sqlite_session_factory)
+    passwords = DefaultAccountPasswordHasher()
+    if password_set:
+        accounts.update_password(account.id, passwords.hash("old-password1"))
+    previous = accounts.get_credentials(account.id)
+    apply_config_overrides(
+        monkeypatch,
+        DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
+        LOGIN_DISABLED=True,
+        ENABLE_EMAIL_PASSWORD_LOGIN=password_login_enabled,
+    )
+    monkeypatch.setattr(account_controller, "application_services", lambda: account_application_services)
+    with app.test_request_context(
+        "/console/api/account/password",
+        method="POST",
+        json={"password": "old-password1", "new_password": "new-password2", "repeat_new_password": "new-password2"},
+    ):
+        g._login_user = account
+        if password_login_enabled:
+            result = AccountPasswordApi().post()
+            assert isinstance(result, dict)
+            assert result["is_password_set"] is True
+        else:
+            with pytest.raises(Forbidden) as error:
+                AccountPasswordApi().post()
+            assert error.value.code == 403
+
+    credentials = accounts.get_credentials(account.id)
+    if password_login_enabled:
+        assert credentials is not None
+        assert credentials.password_hash is not None
+        assert credentials.password_salt is not None
+        assert passwords.verify(
+            "new-password2", password_hash=credentials.password_hash, password_salt=credentials.password_salt
+        )
+    else:
+        assert credentials == previous
+
+
 class TestAccountsCases:
     @staticmethod
     @pytest.fixture
@@ -615,7 +812,7 @@ class TestAccountsCases:
             yield account_application_services.accounts
 
     class TestAccountInitApi:
-        def test_init_success(self, app: Flask, account_services: AccountServices):
+        def test_init_success(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountInitApi()
             method = inspect.unwrap(api.post)
             request_context = RequestContext(
@@ -650,7 +847,7 @@ class TestAccountsCases:
             assert resp["result"] == "success"
             assert initialize_calls == [(request_context, "en-US", "UTC", "code123")]
 
-        def test_init_already_initialized(self, app: Flask, account_services: AccountServices):
+        def test_init_already_initialized(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountInitApi()
             method = inspect.unwrap(api.post)
 
@@ -673,7 +870,7 @@ class TestAccountsCases:
                 with pytest.raises(AccountAlreadyInitedError):
                     method(api, AccountInitPayload.model_validate(payload), request_context)
 
-        def test_init_missing_invitation_code_is_mapped(self, app: Flask, account_services: AccountServices):
+        def test_init_missing_invitation_code_is_mapped(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountInitApi()
             method = inspect.unwrap(api.post)
             request_context = RequestContext(
@@ -702,10 +899,10 @@ class TestAccountsCases:
             }
 
     class TestAccountProfileApi:
-        def test_get_profile_success(self, app: Flask, account_services: AccountServices):
+        def test_get_profile_success(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountProfileApi()
             method = inspect.unwrap(api.get)
-            user = make_account()
+            user = AccountProfile.from_account(make_account_snapshot(), has_owned_tenant=False, has_tenant=False)
             request_context = RequestContext(
                 request_id="request-1",
                 trace_id=None,
@@ -721,80 +918,12 @@ class TestAccountsCases:
                 result = method(api, request_context)
 
             assert result["id"] == user.id
+            assert result["has_owned_tenant"] is False
+            assert result["has_tenant"] is False
             get_profile.assert_called_once_with(request_context)
 
-    class TestAccountUpdateApis:
-        @pytest.mark.parametrize(
-            ("api_cls", "payload_model", "payload", "expected_changes"),
-            [
-                (AccountNameApi, AccountNamePayload, {"name": "test"}, AccountProfileChanges(name="test")),
-                (
-                    AccountAvatarApi,
-                    AccountAvatarPayload,
-                    {"avatar": "img.png"},
-                    AccountProfileChanges(avatar="img.png"),
-                ),
-                (
-                    AccountInterfaceLanguageApi,
-                    AccountInterfaceLanguagePayload,
-                    {"interface_language": "en-US"},
-                    AccountProfileChanges(interface_language="en-US"),
-                ),
-                (
-                    AccountInterfaceThemeApi,
-                    AccountInterfaceThemePayload,
-                    {"interface_theme": "dark"},
-                    AccountProfileChanges(interface_theme="dark"),
-                ),
-                (
-                    AccountTimezoneApi,
-                    AccountTimezonePayload,
-                    {"timezone": "UTC"},
-                    AccountProfileChanges(timezone="UTC"),
-                ),
-            ],
-        )
-        def test_deprecated_update_routes_delegate_to_profile_service(
-            self,
-            app: Flask,
-            account_services: AccountServices,
-            api_cls,
-            payload_model,
-            payload,
-            expected_changes: AccountProfileChanges,
-        ):
-            api = api_cls()
-            method = inspect.unwrap(api.post)
-            user = make_account()
-            request_context = RequestContext(
-                request_id="request-1",
-                trace_id=None,
-                account_id=user.id,
-                active_workspace_id="workspace-1",
-            )
-            update_profile = MagicMock(return_value=user)
-
-            with (
-                app.test_request_context("/", json=payload),
-                patch.object(account_services.profile, "update", update_profile),
-            ):
-                result = method(api, payload_model.model_validate(payload), request_context)
-
-            assert result["id"] == user.id
-            update_profile.assert_called_once_with(request_context, expected_changes)
-
-        def test_deprecated_update_routes_are_marked_deprecated(self):
-            for api_cls in (
-                AccountNameApi,
-                AccountAvatarApi,
-                AccountInterfaceLanguageApi,
-                AccountInterfaceThemeApi,
-                AccountTimezoneApi,
-            ):
-                assert api_cls.post.__apidoc__["deprecated"] is True
-
     class TestAccountProfilePatchApi:
-        def test_json_schema_matches_runtime_patch_rules(self):
+        def test_json_schema_matches_runtime_patch_rules(self) -> None:
             schema = AccountProfilePatchPayload.model_json_schema()
             validator = Draft202012Validator(schema)
 
@@ -811,14 +940,15 @@ class TestAccountsCases:
             validator.validate({})
             validator.validate({"name": "Jane"})
             validator.validate({"name": "Jane", "interface_language": "en-US", "timezone": "UTC"})
-            for payload in (
+            payloads: tuple[dict[str, object], ...] = (
                 {"name": None},
                 {"unexpected": "value"},
                 {"name": "Jane", "unexpected": "value"},
-            ):
+            )
+            for payload in payloads:
                 assert list(validator.iter_errors(payload))
 
-        def test_updates_multiple_profile_fields(self, app: Flask, account_services: AccountServices):
+        def test_updates_multiple_profile_fields(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountProfileApi()
             method = inspect.unwrap(api.patch)
             user = make_account()
@@ -844,7 +974,7 @@ class TestAccountsCases:
                 AccountProfileChanges(name="Jane", interface_language="en-US", timezone="UTC"),
             )
 
-        def test_empty_patch_is_a_noop(self, app: Flask, account_services: AccountServices):
+        def test_empty_patch_is_a_noop(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountProfileApi()
             method = inspect.unwrap(api.patch)
             user = make_account()
@@ -866,8 +996,31 @@ class TestAccountsCases:
             assert result["id"] == user.id
             update_profile.assert_called_once_with(request_context, AccountProfileChanges())
 
+        def test_invalid_avatar_is_an_invalid_argument(self, app: Flask, account_services: AccountServices) -> None:
+            api = AccountProfileApi()
+            method = inspect.unwrap(api.patch)
+            request_context = RequestContext(
+                request_id="request-1",
+                trace_id="trace-1",
+                account_id="account-1",
+                active_workspace_id="workspace-1",
+            )
+            payload = {"avatar": "550e8400-e29b-41d4-a716-446655440000"}
+            args = AccountProfilePatchPayload.model_validate(payload)
+
+            with (
+                app.test_request_context("/account/profile", method="PATCH", json=payload),
+                patch.object(
+                    account_services.profile,
+                    "update",
+                    side_effect=AvatarFileNotFoundError,
+                ),
+                pytest.raises(InvalidArgumentError, match="Avatar file is invalid"),
+            ):
+                method(api, args, request_context)
+
         @pytest.mark.parametrize("payload", [{"name": None}, {"unexpected": "value"}])
-        def test_rejects_null_or_unknown_changes(self, payload: dict[str, object]):
+        def test_rejects_null_or_unknown_changes(self, payload: dict[str, object]) -> None:
             with pytest.raises(
                 ValueError,
                 match=(
@@ -878,7 +1031,7 @@ class TestAccountsCases:
                 AccountProfilePatchPayload.model_validate(payload)
 
     class TestAccountAvatarApiGet:
-        def test_get_avatar_delegates_to_service(self, app: Flask, account_services: AccountServices):
+        def test_get_avatar_delegates_to_service(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountAvatarApi()
             method = inspect.unwrap(api.get)
             file_id = "550e8400-e29b-41d4-a716-446655440000"
@@ -899,7 +1052,7 @@ class TestAccountsCases:
             assert result == {"avatar_url": "https://signed/example"}
             resolve_avatar.assert_called_once_with(request_context, file_id)
 
-        def test_get_avatar_maps_not_found(self, app: Flask, account_services: AccountServices):
+        def test_get_avatar_maps_not_found(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountAvatarApi()
             method = inspect.unwrap(api.get)
             file_id = "550e8400-e29b-41d4-a716-446655440001"
@@ -918,7 +1071,7 @@ class TestAccountsCases:
                 with pytest.raises(NotFound):
                     method(api, AccountAvatarQuery(avatar=file_id), request_context)
 
-        def test_get_avatar_missing_query_returns_unprocessable_entity(self, app: Flask):
+        def test_get_avatar_missing_query_returns_unprocessable_entity(self, app: Flask) -> None:
             account = make_account()
 
             with (
@@ -939,13 +1092,13 @@ class TestAccountsCases:
 
             assert exc_info.value.code == 422
 
-    class TestConvertedPostDecorator:
-        def test_rejects_an_invalid_body_through_the_decorator(self, app: Flask):
-            """The decorator validates the JSON body before the view runs, for the POST handlers too."""
+    class TestConvertedPatchDecorator:
+        def test_rejects_an_invalid_body_through_the_decorator(self, app: Flask) -> None:
+            """The decorator validates the JSON body before the PATCH handler runs."""
             account = make_account()
 
             with (
-                app.test_request_context("/account/name", method="POST", json={}),
+                app.test_request_context("/account/profile", method="PATCH", json={"name": None}),
                 patch("controllers.console.wraps._is_setup_completed", return_value=True),
                 config_overrides_context(LOGIN_DISABLED=True),
                 patch(
@@ -958,12 +1111,12 @@ class TestAccountsCases:
                 ),
             ):
                 with pytest.raises(UnprocessableEntity) as exc_info:
-                    AccountNameApi().post()
+                    AccountProfileApi().patch()
 
             assert exc_info.value.code == 422
 
     class TestAccountPasswordApi:
-        def test_password_success(self, app: Flask, account_services: AccountServices):
+        def test_password_success(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountPasswordApi()
             method = inspect.unwrap(api.post)
 
@@ -995,7 +1148,7 @@ class TestAccountsCases:
                 new_password="new123",
             )
 
-        def test_password_wrong_current(self, app: Flask, account_services: AccountServices):
+        def test_password_wrong_current(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountPasswordApi()
             method = inspect.unwrap(api.post)
 
@@ -1020,7 +1173,7 @@ class TestAccountsCases:
                 with pytest.raises(CurrentPasswordIncorrectError):
                     method(api, AccountPasswordPayload.model_validate(payload), request_context)
 
-        def test_password_policy_error_is_mapped(self, app: Flask, account_services: AccountServices):
+        def test_password_policy_error_is_mapped(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountPasswordApi()
             method = inspect.unwrap(api.post)
             payload = {
@@ -1054,7 +1207,7 @@ class TestAccountsCases:
             }
 
     class TestAccountIntegrateApi:
-        def test_get_integrates(self, app: Flask, account_services: AccountServices):
+        def test_get_integrates(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountIntegrateApi()
             method = inspect.unwrap(api.get)
             request_context = RequestContext(
@@ -1085,7 +1238,7 @@ class TestAccountsCases:
             assert result["data"][1]["link"].endswith("/console/api/oauth/login/google")
 
     class TestAccountDeleteApi:
-        def test_delete_verify_success(self, app: Flask, account_services: AccountServices):
+        def test_delete_verify_success(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountDeleteVerifyApi()
             method = inspect.unwrap(api.get)
             request_context = RequestContext(
@@ -1106,7 +1259,7 @@ class TestAccountsCases:
             assert result["data"] == "token"
             issue_verification.assert_called_once_with(request_context)
 
-        def test_delete_invalid_code(self, app: Flask, account_services: AccountServices):
+        def test_delete_invalid_code(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountDeleteApi()
             method = inspect.unwrap(api.post)
 
@@ -1126,7 +1279,7 @@ class TestAccountsCases:
                 with pytest.raises(InvalidAccountDeletionCodeError):
                     method(api, AccountDeletePayload.model_validate(payload), request_context)
 
-        def test_delete_verify_maps_rate_limit(self, app: Flask, account_services: AccountServices):
+        def test_delete_verify_maps_rate_limit(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountDeleteVerifyApi()
             method = inspect.unwrap(api.get)
             request_context = RequestContext(
@@ -1144,7 +1297,7 @@ class TestAccountsCases:
             ):
                 method(api, request_context)
 
-        def test_delete_success(self, app: Flask, account_services: AccountServices):
+        def test_delete_success(self, app: Flask, account_services: AccountServices) -> None:
             api = AccountDeleteApi()
             method = inspect.unwrap(api.post)
             request_context = RequestContext(
@@ -1166,7 +1319,7 @@ class TestAccountsCases:
             request_deletion.assert_called_once_with(request_context, token="token", code="123456")
 
     class TestChangeEmailApis:
-        def test_check_email_code_invalid(self, app: Flask, account_services: AccountServices):
+        def test_check_email_code_invalid(self, app: Flask, account_services: AccountServices) -> None:
             api = ChangeEmailCheckApi()
             method = inspect.unwrap(api.post)
 
@@ -1193,7 +1346,7 @@ class TestAccountsCases:
                 with pytest.raises(EmailCodeError):
                     method(api, ChangeEmailValidityPayload.model_validate(payload), request_context)
 
-        def test_reset_email_already_used(self, app: Flask, account_services: AccountServices):
+        def test_reset_email_already_used(self, app: Flask, account_services: AccountServices) -> None:
             api = ChangeEmailResetApi()
             method = inspect.unwrap(api.post)
 
@@ -1221,7 +1374,7 @@ class TestAccountsCases:
                     method(api, ChangeEmailResetPayload.model_validate(payload), request_context)
 
     class TestCheckEmailUniqueApi:
-        def test_email_unique_success(self, app: Flask, account_services: AccountServices):
+        def test_email_unique_success(self, app: Flask, account_services: AccountServices) -> None:
             api = CheckEmailUnique()
             method = inspect.unwrap(api.post)
 
@@ -1242,7 +1395,7 @@ class TestAccountsCases:
 
             assert result["result"] == "success"
 
-        def test_email_in_freeze(self, app: Flask, account_services: AccountServices):
+        def test_email_in_freeze(self, app: Flask, account_services: AccountServices) -> None:
             api = CheckEmailUnique()
             method = inspect.unwrap(api.post)
 
@@ -1262,7 +1415,7 @@ class TestAccountsCases:
                 with pytest.raises(AccountInFreezeError):
                     method(api, CheckEmailUniquePayload.model_validate(payload), _change_email_context())
 
-        def test_email_domain_is_suspended(self, app: Flask, account_services: AccountServices):
+        def test_email_domain_is_suspended(self, app: Flask, account_services: AccountServices) -> None:
             api = CheckEmailUnique()
             method = inspect.unwrap(api.post)
 

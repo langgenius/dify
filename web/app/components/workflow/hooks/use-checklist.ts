@@ -18,7 +18,7 @@ import type {
 import type { ModelItem } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Emoji } from '@/app/components/tools/types'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
-import type { AgentToolPublishIssue } from '@/features/agent-v2/agent-detail/configure/tool-provider-catalog'
+import type { AgentToolPublishIssue } from '@/features/agent-v2/agent-editor/tool-provider-catalog'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import isDeepEqual from 'fast-deep-equal'
 import { useAtomValue } from 'jotai'
@@ -34,22 +34,26 @@ import {
 } from '@/app/components/workflow/editor-resource/state'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { toast } from '@/app/notifications'
-import { MAX_TREE_DEPTH } from '@/config'
+import { reportRequestError } from '@/app/query-error-toast'
+import { ENABLE_HITL_IM, MAX_TREE_DEPTH } from '@/config'
 import { useGetLanguage } from '@/context/i18n'
+import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { agentSoulConfigToFormState } from '@/features/agent-v2/agent-composer/conversions'
 import {
   createAgentToolProviderCatalog,
   getAgentToolPublishIssues,
   useAgentToolPresentation,
-} from '@/features/agent-v2/agent-detail/configure/tool-provider-catalog'
+} from '@/features/agent-v2/agent-editor/tool-provider-catalog'
 import { consoleQuery } from '@/service/console'
 import { fetchDatasets } from '@/service/datasets'
-import { useAllTriggerPlugins } from '@/service/use-triggers'
+import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { CUSTOM_NODE } from '../constants'
 import { useDatasetsDetailStore } from '../datasets-detail-store/store'
 import { getNodeUsedVars, isSpecialVar } from '../nodes/_base/components/variable/utils'
 import { hasValidInlineAgentBinding, isAgentV2NodeData } from '../nodes/agent-v2/types'
 import AgentDefault from '../nodes/agent/default'
+import { getContactRecipientQueryOptions } from '../nodes/human-input-v2/contact-queries'
+import { isHumanInputV2NodeData } from '../nodes/human-input-v2/types'
 import { IndexMethodEnum } from '../nodes/knowledge-base/types'
 import {
   getLLMModelIssue,
@@ -57,8 +61,10 @@ import {
   LLMModelIssueCode,
   resolveLLMNodeModel,
 } from '../nodes/llm/utils'
+import { resolveToolAuthorization } from '../nodes/tool/authorization'
+import { getToolAuthorizationTab } from '../nodes/tool/authorization-config'
 import { useStore, useWorkflowStore } from '../store'
-import { BlockEnum } from '../types'
+import { BlockEnum, isTriggerNode } from '../types'
 import {
   getDataSourceCheckParams,
   getNodeCatalogType,
@@ -98,6 +104,24 @@ type NodeValidator = NonNullable<
 
 const EMPTY_ENVIRONMENT_VARIABLES: EnvironmentVariable[] = []
 
+const getHumanInputContactIds = (nodes: Node[]) => {
+  if (!ENABLE_HITL_IM) return []
+
+  return [
+    ...new Set(
+      nodes.flatMap((node) =>
+        node.type === CUSTOM_NODE && isHumanInputV2NodeData(node.data)
+          ? node.data.recipients_spec.flatMap((recipient) =>
+              recipient.type === 'contact' && recipient.contact_id.trim()
+                ? [recipient.contact_id]
+                : [],
+            )
+          : [],
+      ),
+    ),
+  ].sort()
+}
+
 const withResourceKind = (
   moreDataForCheckValid: CheckValidExtraData,
   resourceKind: EditorResource['kind'],
@@ -124,6 +148,21 @@ const START_NODE_TYPES: BlockEnum[] = [
   BlockEnum.TriggerWebhook,
   BlockEnum.TriggerPlugin,
 ]
+
+const getEndUserAuthTriggerConflictNodeIds = (nodes: Node[]) => {
+  const executionNodes = nodes.filter((node) => node.type === CUSTOM_NODE)
+  if (!executionNodes.some((node) => isTriggerNode(node.data.type))) return new Set<string>()
+
+  return new Set(
+    executionNodes
+      .filter(
+        (node) =>
+          node.data.type === BlockEnum.Tool &&
+          getToolAuthorizationTab(node.data as ToolNodeType) === 'app-user-auth',
+      )
+      .map((node) => node.id),
+  )
+}
 
 const getDuplicateEndOutputMessages = (
   nodes: Node[],
@@ -160,8 +199,20 @@ const getDuplicateEndOutputMessages = (
 }
 
 export const useChecklist = (nodes: Node[], edges: Edge[]) => {
-  const { t } = useTranslation(['agentV2', 'common', 'workflow', 'modelProvider'])
+  const { t } = useTranslation(['agentV2', 'common', 'workflow', 'modelProvider', 'plugin'])
   const language = useGetLanguage()
+  const workspaceId = useAtomValue(currentWorkspaceIdAtom)
+  const contactIds = useMemo(() => getHumanInputContactIds(nodes), [nodes])
+  const contactQuery = useQuery(getContactRecipientQueryOptions(workspaceId, contactIds))
+  const contactLookup = useMemo(
+    () => ({
+      resolvedContactIds: contactQuery.isSuccess
+        ? new Set(contactQuery.data.data.map((contact) => contact.id))
+        : undefined,
+      contactLookupFailed: contactQuery.isError,
+    }),
+    [contactQuery.data, contactQuery.isError, contactQuery.isSuccess],
+  )
   const { nodesMap: nodesExtraData } = useNodesMetaData()
   const { data: buildInTools } = useQuery(
     consoleQuery.workspaces.current.tools.builtin.get.queryOptions({
@@ -189,7 +240,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
   const { data: strategyProviders } = useQuery(
     consoleQuery.workspaces.current.agentProviders.get.queryOptions(),
   )
-  const { data: triggerPlugins } = useAllTriggerPlugins()
+  const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions())
   const datasetsDetail = useDatasetsDetailStore((s) => s.datasetsDetail)
   const getToolIcon = useGetToolIcon()
   const resourceKind = useAtomValue(editorResourceKindAtom)
@@ -372,15 +423,23 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     const list: ChecklistItem[] = []
     const filteredNodes = nodes.filter((node) => node.type === CUSTOM_NODE)
     const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
+    const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
     const { validNodes } = getValidTreeNodes(filteredNodes, edges)
     const installedPluginIds = new Set(modelProviders.map((p) => extractPluginId(p.provider)))
 
     for (let i = 0; i < filteredNodes.length; i++) {
       const node = filteredNodes[i]
+      const authorization = resolveToolAuthorization({ node: node!, nodes })
+      const appUserAuthDraft =
+        authorization?.status === 'resolved' &&
+        authorization.sourceNodeId === node!.id &&
+        authorization.authorizationTab === 'app-user-auth'
+          ? authorization.appUserDraft
+          : undefined
       let moreDataForCheckValid: CheckValidExtraData
       let usedVars: ValueSelector[] = []
 
-      if (node!.data.type === BlockEnum.Tool)
+      if (node!.data.type === BlockEnum.Tool) {
         moreDataForCheckValid = getToolCheckParams(
           node!.data as ToolNodeType,
           buildInTools || [],
@@ -388,6 +447,9 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
           workflowTools || [],
           language,
         )
+        if (getToolAuthorizationTab(node!.data as ToolNodeType) !== 'workspace-auth')
+          moreDataForCheckValid = { ...moreDataForCheckValid, notAuthed: false }
+      }
 
       if (node!.data.type === BlockEnum.DataSource)
         moreDataForCheckValid = getDataSourceCheckParams(
@@ -430,6 +492,8 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
         }
       }
 
+      if (isHumanInputV2NodeData(node!.data)) moreDataForCheckValid = contactLookup
+
       if (node!.type === CUSTOM_NODE) {
         const checkData = getCheckData(node!.data)
         const validator = resolveNodeValidator(node!.data, nodesExtraData)
@@ -443,7 +507,19 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
         })
 
         const errorMessages: string[] = []
+        if (endUserAuthTriggerConflictNodeIds.has(node!.id))
+          errorMessages.push(t(($) => $['errorMsg.endUserAuthWithTrigger'], { ns: 'workflow' }))
+        if (authorization?.status === 'invalid')
+          errorMessages.push(t(($) => $['panel.selectReuseNode'], { ns: 'workflow' }))
         const inlineAgentIssues = inlineAgentConfigurationIssues[node!.id]
+        if (appUserAuthDraft) {
+          if (appUserAuthDraft.errors?.methods)
+            errorMessages.push(t(($) => $['auth.appUser.selectMethod'], { ns: 'plugin' }))
+          if (appUserAuthDraft.errors?.oauthClient)
+            errorMessages.push(t(($) => $['auth.appUser.clientRequired'], { ns: 'plugin' }))
+          if (appUserAuthDraft.errors?.description)
+            errorMessages.push(t(($) => $['auth.appUser.descriptionRequired'], { ns: 'plugin' }))
+        }
 
         if (isPluginMissing) {
           errorMessages.push(t(($) => $['nodes.common.pluginNotInstalled'], { ns: 'workflow' }))
@@ -613,6 +689,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     inlineAgentConfigurationIssues,
     inlineAgentToolPresentation.toolDisplayNameById,
     resourceKind,
+    contactLookup,
   ])
 
   useEffect(() => {
@@ -629,6 +706,7 @@ export const useChecklistBeforePublish = () => {
   const { t } = useTranslation(['common', 'workflow', 'modelProvider'])
   const language = useGetLanguage()
   const queryClient = useQueryClient()
+  const workspaceId = useAtomValue(currentWorkspaceIdAtom)
   const store = useStoreApi()
   const { nodesMap: nodesExtraData } = useNodesMetaData()
   const { data: strategyProviders } = useQuery(
@@ -720,6 +798,7 @@ export const useChecklistBeforePublish = () => {
     const nodes = getNodes()
     const filteredNodes = nodes.filter((node) => node.type === CUSTOM_NODE)
     const duplicateEndOutputMessages = getDuplicateEndOutputMessages(filteredNodes, t)
+    const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
     const { validNodes, maxDepth } = getValidTreeNodes(filteredNodes, edges)
 
     if (maxDepth > MAX_TREE_DEPTH) {
@@ -771,17 +850,40 @@ export const useChecklistBeforePublish = () => {
 
       updateTimeRef.current = updateTimeRef.current + 1
       const currUpdateTime = updateTimeRef.current
-      const { data: datasetsDetail } = await fetchDatasets({
-        params: { page: 1, ids: [...allDatasetIds] },
-      })
+      let datasetsDetail: DatasetDetailWithPartialMembersResponse[] | undefined
+      try {
+        ;({ data: datasetsDetail } = await fetchDatasets({
+          params: { page: 1, ids: [...allDatasetIds] },
+        }))
+      } catch (error) {
+        // A failed lookup blocks the publish; the callers treat `null` as not publishable.
+        reportRequestError(error)
+        return null
+      }
       if (currUpdateTime < updateTimeRef.current) return null
       if (datasetsDetail?.length) updateDatasetsDetail(datasetsDetail)
       return datasetsDetail || []
     }
 
-    const [embeddingProviderModelMap, datasets] = await Promise.all([
+    const fetchLatestContactLookup = async () => {
+      const contactIds = getHumanInputContactIds(filteredNodes)
+      if (!contactIds.length) return { resolvedContactIds: new Set<string>() }
+      if (!workspaceId) return { contactLookupFailed: true }
+
+      try {
+        const response = await queryClient.query(
+          getContactRecipientQueryOptions(workspaceId, contactIds),
+        )
+        return { resolvedContactIds: new Set(response.data.map((contact) => contact.id)) }
+      } catch {
+        return { contactLookupFailed: true }
+      }
+    }
+
+    const [embeddingProviderModelMap, datasets, contactLookup] = await Promise.all([
       fetchKnowledgeBaseProviderModelMap(),
       fetchLatestDatasets(),
+      fetchLatestContactLookup(),
     ])
 
     if (datasets === null) return false
@@ -792,7 +894,13 @@ export const useChecklistBeforePublish = () => {
       const node = filteredNodes[i]
       let moreDataForCheckValid: CheckValidExtraData
       let usedVars: ValueSelector[] = []
-      if (node!.data.type === BlockEnum.Tool)
+      if (node!.data.type === BlockEnum.Tool) {
+        if (endUserAuthTriggerConflictNodeIds.has(node!.id)) {
+          toast.error(
+            `[${node!.data.title}] ${t(($) => $['errorMsg.endUserAuthWithTrigger'], { ns: 'workflow' })}`,
+          )
+          return false
+        }
         moreDataForCheckValid = getToolCheckParams(
           node!.data as ToolNodeType,
           buildInTools || [],
@@ -800,6 +908,16 @@ export const useChecklistBeforePublish = () => {
           workflowTools || [],
           language,
         )
+        const authorization = resolveToolAuthorization({ node: node!, nodes })
+        if (authorization?.status === 'invalid') {
+          toast.error(
+            `[${node!.data.title}] ${t(($) => $['panel.selectReuseNode'], { ns: 'workflow' })}`,
+          )
+          return false
+        }
+        if (getToolAuthorizationTab(node!.data as ToolNodeType) !== 'workspace-auth')
+          moreDataForCheckValid = { ...moreDataForCheckValid, notAuthed: false }
+      }
 
       if (node!.data.type === BlockEnum.DataSource)
         moreDataForCheckValid = getDataSourceCheckParams(
@@ -852,6 +970,8 @@ export const useChecklistBeforePublish = () => {
           return false
         }
       }
+
+      if (isHumanInputV2NodeData(node!.data)) moreDataForCheckValid = contactLookup
 
       const checkData = getCheckData(node!.data, datasets, embeddingProviderModelMap)
       const validator = resolveNodeValidator(node!.data, nodesExtraData)
@@ -956,6 +1076,7 @@ export const useChecklistBeforePublish = () => {
     strategyProviders,
     modelProviders,
     resourceKind,
+    workspaceId,
   ])
 
   return {

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, cast, final, override
 from sqlalchemy import select
 
 from configs import dify_config
+from constants.trigger import TRIGGER_NODE_TYPES
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.app.llm.model_access import build_dify_model_access, fetch_model_config
 from core.credit_usage import created_by_from_app_type
@@ -22,7 +23,6 @@ from core.helper.ssrf_proxy import graphon_ssrf_proxy
 from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance
 from core.prompt.entities.advanced_prompt_entities import MemoryConfig
-from core.trigger.constants import TRIGGER_NODE_TYPES
 from core.workflow.human_input_adapter import adapt_node_config_for_graph, parse_human_input_delivery_methods
 from core.workflow.llm_environment_variable import (
     parse_llm_model_selector,
@@ -50,14 +50,16 @@ from core.workflow.nodes.agent.plugin_strategy_adapter import (
 from core.workflow.nodes.agent.runtime_support import AgentRuntimeSupport
 from core.workflow.nodes.agent_v2 import DifyAgentNode
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingResolver
-from core.workflow.nodes.agent_v2.discriminator import is_dify_agent_node_data
 from core.workflow.nodes.agent_v2.output_adapter import WorkflowAgentOutputAdapter
 from core.workflow.nodes.agent_v2.runtime_request_builder import WorkflowAgentRuntimeRequestBuilder
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import HumanInputNodeData as DifyHumanInputNodeData
+from core.workflow.nodes.human_input_v2.node import HumanInputNode as HumanInputV2Node
+from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from core.workflow.system_variables import SystemVariableKey, get_system_text, system_variable_selector
 from core.workflow.template_rendering import CodeExecutorJinja2TemplateRenderer
 from core.workflow.workflow_tool_node import DifyWorkflowToolNode
+from domain.workflow.agent_node import is_dify_agent_node_data
 from extensions.application_services.data_sources import build_data_source_credentials
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
@@ -78,6 +80,8 @@ from graphon.nodes.question_classifier.entities import QuestionClassifierNodeDat
 from graphon.nodes.tool.entities import ToolProviderType
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment
 from models.model import Conversation
+from services.file_service import UploadFileCreator
+from services.human_input_v2.composition import WorkflowHumanInputRuntime
 from services.knowledge_fs.knowledge_retrieval_v2.automatic_metadata_filter import (
     KnowledgeFSAutomaticMetadataFilterExtractor,
 )
@@ -87,6 +91,7 @@ if TYPE_CHECKING:
     from core.app.apps.workflow_app_runner import WorkflowRunDriver
     from core.tools.workflow_as_tool.tool import WorkflowTool
     from graphon.runtime import InitParams, RuntimeState
+    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 LATEST_VERSION = "latest"
 _START_NODE_TYPES: frozenset[NodeType] = frozenset(
@@ -107,6 +112,8 @@ class DifyGraphInitContext:
     graph_config: Mapping[str, Any]
     run_context: Mapping[str, Any]
     call_depth: int
+    knowledge_retrieval: "KnowledgeRetriever"
+    knowledge_index_files: UploadFileCreator
     execution_driver: "WorkflowRunDriver | None" = None
 
     def to_graph_init_params(self) -> "InitParams":
@@ -326,12 +333,14 @@ class DifyNodeFactory(NodeFactory):
         use_workflow_tool_containers: bool = True,
         workflow_tools: dict[str, "WorkflowTool"] | None = None,
     ) -> "DifyNodeFactory":
-        """Bridge Dify's explicit init context into the current `graphon` API."""
+        """Construct the node factory from the graph's explicit runtime dependencies."""
         return cls(
             init_params=graph_init_context.to_graph_init_params(),
             runtime_state=runtime_state,
             human_input_run_context=human_input_run_context,
             use_workflow_tool_containers=use_workflow_tool_containers,
+            knowledge_retrieval=graph_init_context.knowledge_retrieval,
+            knowledge_index_files=graph_init_context.knowledge_index_files,
             execution_driver=graph_init_context.execution_driver,
             workflow_tools=workflow_tools,
         )
@@ -340,13 +349,28 @@ class DifyNodeFactory(NodeFactory):
         self,
         init_params: "InitParams",
         runtime_state: "RuntimeState",
+        knowledge_retrieval: "KnowledgeRetriever",
+        knowledge_index_files: UploadFileCreator,
         human_input_run_context: Mapping[str, Any] | DifyRunContext | None = None,
         use_workflow_tool_containers: bool = True,
         workflow_tools: dict[str, "WorkflowTool"] | None = None,
         execution_driver: "WorkflowRunDriver | None" = None,
+        root_runtime_state: "RuntimeState | None" = None,
+        root_graph_config: Mapping[str, Any] | None = None,
     ) -> None:
+        """Compose nodes for one frame while retaining graph-wide lineage.
+
+        Pre: init params and runtime state belong to the same workflow run.
+        None denotes the root frame. Post: child factories retain the root's
+        public container ledger so Agent parallel scopes can be reconstructed
+        after scheduling and pause/resume without sharing branch resources.
+        """
         self.init_params = init_params
         self.runtime_state = runtime_state
+        self._knowledge_retrieval = knowledge_retrieval
+        self._knowledge_index_files = knowledge_index_files
+        self._root_runtime_state = root_runtime_state if root_runtime_state is not None else runtime_state
+        self._root_graph_config = root_graph_config if root_graph_config is not None else init_params.graph_config
         self._dify_context = self._resolve_dify_context(init_params.run_context)
         self._use_workflow_tool_containers = use_workflow_tool_containers
         self._execution_driver = execution_driver
@@ -398,7 +422,12 @@ class DifyNodeFactory(NodeFactory):
         )
         self.workflow_tools = workflow_tools if workflow_tools is not None else {}
         self._tool_runtime = DifyToolNodeRuntime(
-            self._dify_context, execution_driver=execution_driver, workflow_tools=self.workflow_tools
+            self._dify_context,
+            knowledge_retrieval=knowledge_retrieval,
+            execution_driver=execution_driver,
+            workflow_tools=self.workflow_tools,
+            graph=init_params.graph_config,
+            workflow_id=init_params.workflow_id,
         )
         self._http_request_file_manager = file_manager
         self._document_extractor_unstructured_api_config = UnstructuredApiConfig(
@@ -419,17 +448,26 @@ class DifyNodeFactory(NodeFactory):
         self._agent_strategy_resolver = PluginAgentStrategyResolver()
         self._agent_strategy_presentation_provider = PluginAgentStrategyPresentationProvider()
         self._agent_runtime_support = AgentRuntimeSupport()
-        self._agent_message_transformer = AgentMessageTransformer()
+        self._agent_message_transformer = AgentMessageTransformer(session_factory.create_session)
 
     @override
     def with_runtime_state(self, runtime_state: "RuntimeState") -> "DifyNodeFactory":
+        """Rebind one child frame, preserving the owning run's lineage ledger.
+
+        Pre: the supplied child belongs to this factory's run. Post: only frame
+        runtime services are rebound; the root container ledger is retained.
+        """
         return DifyNodeFactory(
             init_params=self.init_params,
             runtime_state=runtime_state,
+            knowledge_retrieval=self._knowledge_retrieval,
+            knowledge_index_files=self._knowledge_index_files,
             human_input_run_context=self._human_input_run_context,
             use_workflow_tool_containers=self._use_workflow_tool_containers,
             workflow_tools=self.workflow_tools,
             execution_driver=self._execution_driver,
+            root_runtime_state=self._root_runtime_state,
+            root_graph_config=self._root_graph_config,
         )
 
     @override
@@ -441,6 +479,14 @@ class DifyNodeFactory(NodeFactory):
     @property
     def execution_driver(self) -> "WorkflowRunDriver | None":
         return self._execution_driver
+
+    @property
+    def knowledge_retrieval(self) -> "KnowledgeRetriever":
+        return self._knowledge_retrieval
+
+    @property
+    def knowledge_index_files(self) -> UploadFileCreator:
+        return self._knowledge_index_files
 
     @property
     def human_input_run_context(self) -> DifyRunContext:
@@ -497,12 +543,18 @@ class DifyNodeFactory(NodeFactory):
                 "file_manager": self._http_request_file_manager,
                 "file_reference_factory": self._file_reference_factory,
             },
-            BuiltinNodeTypes.HUMAN_INPUT: lambda: {
-                "hitl_callback": self._build_human_input_callback(
-                    node_data=DifyHumanInputNodeData.model_validate(adapted_node_config["data"]),
-                    execution_id_getter=lambda: node.execution_id if node is not None else None,
-                ),
-            },
+            BuiltinNodeTypes.HUMAN_INPUT: lambda: (
+                {
+                    "human_input_runtime": WorkflowHumanInputRuntime(self._dify_context),
+                }
+                if node_class is HumanInputV2Node
+                else {
+                    "hitl_callback": self._build_human_input_callback(
+                        node_data=DifyHumanInputNodeData.model_validate(adapted_node_config["data"]),
+                        execution_id_getter=lambda: node.execution_id if node is not None else None,
+                    ),
+                }
+            ),
             BuiltinNodeTypes.LLM: lambda: self._build_llm_compatible_node_init_kwargs(
                 node_class=node_class,
                 node_data=resolved_node_data,
@@ -516,6 +568,12 @@ class DifyNodeFactory(NodeFactory):
             BuiltinNodeTypes.DOCUMENT_EXTRACTOR: lambda: {
                 "unstructured_api_config": self._document_extractor_unstructured_api_config,
                 "http_client": self._remote_file_http_client,
+            },
+            BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL: lambda: {
+                "retrieval": self._knowledge_retrieval,
+            },
+            KNOWLEDGE_INDEX_NODE_TYPE: lambda: {
+                "files": self._knowledge_index_files,
             },
             BuiltinNodeTypes.QUESTION_CLASSIFIER: lambda: self._build_llm_compatible_node_init_kwargs(
                 node_class=node_class,
@@ -658,6 +716,8 @@ class DifyNodeFactory(NodeFactory):
             from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceStore
 
             return {
+                "root_runtime_state": self._root_runtime_state,
+                "root_graph_config": self._root_graph_config,
                 "binding_resolver": WorkflowAgentBindingResolver(),
                 "runtime_request_builder": WorkflowAgentRuntimeRequestBuilder(
                     request_builder=AgentBackendRunRequestBuilder(),

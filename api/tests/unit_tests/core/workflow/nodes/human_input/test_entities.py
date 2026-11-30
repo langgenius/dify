@@ -122,13 +122,14 @@ from models.enums import ConversationFromSource, MessageStatus
 from models.human_input import HumanInputForm
 from models.model import AppMode
 from tests.helpers.unit.model_factories import make_account, make_message, make_tenant
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 def test_session_binding_identity_mapping() -> None:
     binding = SessionBinding()
 
-    assert binding.issue_session_id_for_form(form_id="form-1") == "form-1"
-    assert binding.resolve_form_id_from_session_id(session_id="form-1") == "form-1"
+    assert binding.issue_session_id_for_form(node_version="1", form_id="form-1") == "form-1"
+    assert binding.resolve_form_id_from_session_id(session_id="form-1") == ("1", "form-1")
 
 
 def test_human_input_node_contracts_accept_legacy_json_payload() -> None:
@@ -1490,7 +1491,11 @@ def _publish_graph_events(
     events: Iterable[EngineEvent], *, graph: Graph, runtime_state: RuntimeState
 ) -> list[AppQueueEvent]:
     queue_manager = _EventQueue(InvokeFrom.WEB_APP, runtime_state)
-    runner = WorkflowBasedAppRunner(queue_manager=queue_manager, app_id="app")
+    runner = WorkflowBasedAppRunner(
+        queue_manager=queue_manager,
+        app_id="app",
+        knowledge_retrieval=make_knowledge_retriever(),
+    )
     workflow_entry = WorkflowEntry(
         graph_config={},
         graph=graph,

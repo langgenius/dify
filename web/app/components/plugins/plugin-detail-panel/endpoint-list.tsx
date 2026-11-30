@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import EndpointCard from './endpoint-card'
 import EndpointModal from './endpoint-modal'
 
@@ -34,11 +35,14 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
   )
   const [isShowEndpointModal, { setTrue: showEndpointModal, setFalse: hideEndpointModal }] =
     useBoolean(false)
-  const showSaveError = () => {
-    toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+  const showSaveError = (error: unknown) => {
+    toast.error(
+      getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+    )
   }
   const { mutate: createEndpoint, isPending } = useMutation(
     consoleQuery.workspaces.current.endpoints.post.mutationOptions({
+      meta: { errorToast: false },
       onSuccess: hideEndpointModal,
       onError: showSaveError,
     }),
@@ -82,7 +86,7 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
                   href={docLink('/develop-plugin/getting-started/getting-started-dify-plugin')}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex cursor-pointer items-center gap-1 system-xs-regular text-text-accent"
+                  className="inline-flex items-center gap-1 system-xs-regular text-text-accent"
                 >
                   <span aria-hidden className="i-ri-book-open-line size-3" />
                   {t(($) => $['detailPanel.endpointsDocLink'], { ns: 'plugin' })}
@@ -94,8 +98,17 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
         <IconButton
           aria-label={t(($) => $['detailPanel.endpointModalTitle'], { ns: 'plugin' })}
           onClick={showEndpointModal}
+          disabled={isPending}
+          focusableWhenDisabled
         >
-          <span aria-hidden className="i-ri-add-line size-4" />
+          <span
+            aria-hidden
+            className={
+              isPending
+                ? 'i-ri-loader-2-line size-4 animate-spin motion-reduce:animate-none'
+                : 'i-ri-add-line size-4'
+            }
+          />
         </IconButton>
       </div>
       {data.endpoints.length === 0 && (

@@ -5,13 +5,13 @@ from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import cast
-from unittest.mock import patch
+from unittest.mock import create_autospec, patch
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.entities.model_entities import ModelStatus
 from extensions.storage.storage_type import StorageType
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
@@ -19,7 +19,6 @@ from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.dataset import Dataset, DatasetMetadata, DatasetPermissionEnum, Document
 from models.enums import CreatorUserRole, DataSourceType, DocumentCreatedFrom, IndexingStatus
 from models.knowledge_fs import (
-    KnowledgeFSAppSpaceJoinType,
     KnowledgeFSControlSpace,
     KnowledgeFSControlSpacePermissionRole,
     KnowledgeFSControlSpaceState,
@@ -42,18 +41,22 @@ from services.dataset_knowledge_fs_upgrade_service import (
     KnowledgeFSUpgradeConflictError,
     KnowledgeFSUpgradeDocumentReconciler,
     KnowledgeFSUpgradeError,
+    KnowledgeFSUpgradeModelPreferences,
+    KnowledgeFSUpgradeModelResolver,
+    KnowledgeFSUpgradeModelsUnavailableError,
     KnowledgeFSUpgradeNotFoundError,
     KnowledgeFSUpgradeNotReadyError,
+    KnowledgeFSUpgradeResolvedModels,
     KnowledgeFSUpgradeRunner,
     KnowledgeFSUpgradeSnapshotService,
 )
+from services.file_service import FileService
 from services.knowledge.datasets.upgrades import enqueue_upgrade_job
 from services.knowledge_fs.initial_source_import import (
     KnowledgeFSInitialSourceNotReadyError,
     KnowledgeFSInitialSourceSubmission,
 )
 from services.knowledge_fs.product_dto import (
-    KnowledgeFSAppBindingPayload,
     KnowledgeFSBackgroundTaskListResponse,
     KnowledgeFSBackgroundTaskResponse,
     KnowledgeFSDocumentAvailabilityPayload,
@@ -66,16 +69,26 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSLogicalDocumentResponse,
     KnowledgeFSMetadataFieldCreatePayload,
     KnowledgeFSMetadataFieldListResponse,
+    KnowledgeFSModelIntent,
     KnowledgeFSResolvedDocumentReferenceResponse,
     KnowledgeFSSpaceCreatePayload,
     KnowledgeFSSpaceCreateResponse,
     KnowledgeFSStagedUploadResponse,
+    KnowledgeFSUpgradeModelChoice,
+    KnowledgeFSUpgradeModelsPayload,
 )
 from services.knowledge_fs.product_remote import KnowledgeFSProductResourceNotFoundError
-from tests.helpers.unit.services.knowledge_fs_services_a_fakes import CallRecorder, RecordedCall, UnusedSessionFactory
+from tests.helpers.unit.services.knowledge_fs_services_a_fakes import CallRecorder, RecordedCall
 
 _TENANT_ID = "00000000-0000-0000-0000-000000000001"
 _ACCOUNT_ID = "00000000-0000-0000-0000-000000000002"
+
+
+@dataclass(frozen=True, slots=True)
+class _ApplicationServicesStub:
+    files: FileService
+
+
 _DATASET_ID = "00000000-0000-0000-0000-000000000003"
 _CONTROL_SPACE_ID = "00000000-0000-0000-0000-000000000004"
 _UPLOAD_FILE_ID = "00000000-0000-0000-0000-000000000005"
@@ -180,6 +193,8 @@ class FakeModelProvider:
 class FakeActiveModel:
     provider: FakeModelProvider
     model: str
+    status: ModelStatus = ModelStatus.ACTIVE
+    deprecated: bool = False
 
 
 @dataclass
@@ -187,8 +202,8 @@ class FakeProviderConfigurations:
     models_by_type: Mapping[ModelType, list[FakeActiveModel]]
 
     def get_models(self, *, model_type: ModelType, only_active: bool) -> list[FakeActiveModel]:
-        assert only_active is True
-        return self.models_by_type[model_type]
+        models = self.models_by_type[model_type]
+        return [model for model in models if model.status is ModelStatus.ACTIVE] if only_active else models
 
 
 @dataclass
@@ -227,8 +242,15 @@ def _claimed_response(asset_id: str, compilation_job_id: str) -> KnowledgeFSDocu
     )
 
 
+def _runner(session_factory: sessionmaker[Session]) -> KnowledgeFSUpgradeRunner:
+    return KnowledgeFSUpgradeRunner(
+        session_factory,
+        files=create_autospec(FileService, instance=True, spec_set=True),
+    )
+
+
 def _unused_runner() -> KnowledgeFSUpgradeRunner:
-    return KnowledgeFSUpgradeRunner(cast("sessionmaker[Session]", UnusedSessionFactory()))
+    return _runner(sessionmaker())
 
 
 def _document_asset() -> KnowledgeFSDocumentResponse:
@@ -340,7 +362,7 @@ def test_failed_next_checkpoint_dispatch_leaves_a_recoverable_job(
     job = _job(status=KnowledgeFSUpgradeJobStatus.RUNNING, celery_task_id="task-1")
     with sqlite_session_factory.begin() as session:
         session.add(job)
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     snapshots = KnowledgeFSUpgradeSnapshotService(sqlite_session_factory)
 
     assert runner.release_for_dispatch(job_id=job.id, celery_task_id="stale-task") is None
@@ -655,19 +677,40 @@ def test_snapshot_is_immutable_after_the_legacy_dataset_changes(
         owner_id = owner.id
         dataset_id = dataset.id
 
+    models = KnowledgeFSUpgradeResolvedModels(
+        embedding=KnowledgeFSModelIntent(plugin_id="langgenius/openai", provider="openai", model="selected-embedding"),
+        rerank=KnowledgeFSModelIntent(plugin_id="langgenius/cohere", provider="cohere", model="selected-rerank"),
+        reasoning=KnowledgeFSModelIntent(plugin_id="langgenius/anthropic", provider="anthropic", model="selected-llm"),
+    )
     job = KnowledgeFSUpgradeSnapshotService(sqlite_session_factory).create(
         tenant_id=tenant_id,
         dataset_id=dataset_id,
         requested_by_account_id=owner_id,
         idempotency_key="immutable-snapshot",
+        models=models,
     )
     replayed = KnowledgeFSUpgradeSnapshotService(sqlite_session_factory).create(
         tenant_id=tenant_id,
         dataset_id=dataset_id,
         requested_by_account_id=owner_id,
         idempotency_key="immutable-snapshot",
+        models=models,
     )
     assert replayed.id == job.id
+    with pytest.raises(KnowledgeFSUpgradeConflictError, match="model selection"):
+        KnowledgeFSUpgradeSnapshotService(sqlite_session_factory).create(
+            tenant_id=tenant_id,
+            dataset_id=dataset_id,
+            requested_by_account_id=owner_id,
+            idempotency_key="immutable-snapshot",
+            models=KnowledgeFSUpgradeResolvedModels(
+                embedding=models.embedding,
+                rerank=models.rerank,
+                reasoning=KnowledgeFSModelIntent(
+                    plugin_id="langgenius/anthropic", provider="anthropic", model="different-llm"
+                ),
+            ),
+        )
     with sqlite_session_factory.begin() as session:
         persisted_dataset = session.get(Dataset, dataset_id)
         persisted_document = session.get(Document, document.id)
@@ -688,6 +731,16 @@ def test_snapshot_is_immutable_after_the_legacy_dataset_changes(
         assert persisted_job.config_snapshot["embedding_model"] == "text-embedding-3-large"
         assert persisted_job.config_snapshot["embedding_model_provider"] == "openai"
         assert persisted_job.config_snapshot["retrieval_model"] == {"top_k": 8, "reranking_enable": True}
+        assert persisted_job.resolved_configuration is not None
+        embedding_config = persisted_job.resolved_configuration["embedding"]
+        retrieval_config = persisted_job.resolved_configuration["retrieval"]
+        assert isinstance(embedding_config, dict)
+        assert isinstance(retrieval_config, dict)
+        reasoning_model = retrieval_config["reasoningModel"]
+        assert isinstance(reasoning_model, dict)
+        assert embedding_config["model"] == "selected-embedding"
+        assert reasoning_model["model"] == "selected-llm"
+        assert retrieval_config["topK"] == 8
         assert persisted_job.config_snapshot["enable_api"] is True
         assert persisted_job.config_snapshot["metadata_fields"] == [{"name": "department", "type": "string"}]
         assert snapshot_document.desired_enabled is False
@@ -706,7 +759,7 @@ def test_finalize_requires_every_document_and_source_handoff(sqlite_session_fact
         session.add(job)
 
     with pytest.raises(KnowledgeFSUpgradeError, match="Not all Dataset documents"):
-        KnowledgeFSUpgradeRunner(sqlite_session_factory)._finalize(job)
+        _runner(sqlite_session_factory)._finalize(job)
 
 
 def test_shared_source_file_lease_is_released_after_every_document_handoff(
@@ -789,7 +842,7 @@ def test_shared_source_file_lease_is_released_after_every_document_handoff(
         lambda _tenant_id: 15,
     )
 
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     assert runner._submit_next_document(job) is True
     with sqlite_session_factory() as session:
         persisted = session.get(KnowledgeFSUpgradeFileLease, lease.id)
@@ -950,6 +1003,190 @@ def _active_model(provider: str, model: str) -> FakeActiveModel:
     return FakeActiveModel(provider=FakeModelProvider(provider=provider), model=model)
 
 
+def test_upgrade_model_recommendations_preserve_legacy_priority_and_show_unavailable_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    embedding = _active_model("langgenius/openai/openai", "legacy-embedding")
+    rerank = _active_model("langgenius/cohere/cohere", "default-rerank")
+    reasoning = FakeActiveModel(
+        provider=FakeModelProvider(provider="langgenius/anthropic/anthropic"),
+        model="default-llm",
+        status=ModelStatus.CREDENTIAL_REMOVED,
+    )
+    manager = FakeProviderManager(
+        configurations=FakeProviderConfigurations(
+            {
+                ModelType.TEXT_EMBEDDING: [embedding],
+                ModelType.RERANK: [rerank],
+                ModelType.LLM: [reasoning],
+            }
+        ),
+        defaults={},
+    )
+    monkeypatch.setattr(upgrade_module, "create_plugin_provider_manager", lambda **_kwargs: manager)
+    resolver = KnowledgeFSUpgradeModelResolver(tenant_id=_TENANT_ID)
+    preferences = KnowledgeFSUpgradeModelPreferences(
+        embedding=KnowledgeFSUpgradeModelChoice(provider="openai", model="legacy-embedding"),
+        rerank=KnowledgeFSUpgradeModelChoice(provider="cohere", model="old-rerank"),
+        defaults={
+            ModelType.TEXT_EMBEDDING: KnowledgeFSUpgradeModelChoice(provider="openai", model="default-embedding"),
+            ModelType.RERANK: KnowledgeFSUpgradeModelChoice(provider="cohere", model="default-rerank"),
+            ModelType.LLM: KnowledgeFSUpgradeModelChoice(provider="anthropic", model="default-llm"),
+        },
+    )
+
+    recommendations = resolver.recommend(preferences)
+
+    assert recommendations.embedding.value == preferences.embedding
+    assert recommendations.embedding.source == "legacy"
+    assert recommendations.rerank.value == preferences.defaults[ModelType.RERANK]
+    assert recommendations.rerank.source == "workspace_default"
+    assert recommendations.reasoning.available is False
+    assert recommendations.reasoning.unavailable_reason == "credential-removed"
+    with pytest.raises(KnowledgeFSUpgradeModelsUnavailableError) as error:
+        resolver.resolve_recommendations(preferences)
+    assert [(issue.field, issue.reason) for issue in error.value.issues] == [("reasoning", "credential-removed")]
+
+
+def test_upgrade_model_recommendations_resolve_active_workspace_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    models = {
+        ModelType.TEXT_EMBEDDING: _active_model("langgenius/openai/openai", "default-embedding"),
+        ModelType.RERANK: _active_model("langgenius/cohere/cohere", "default-rerank"),
+        ModelType.LLM: _active_model("langgenius/anthropic/anthropic", "default-reasoning"),
+    }
+    manager = FakeProviderManager(
+        configurations=FakeProviderConfigurations({model_type: [model] for model_type, model in models.items()}),
+        defaults=models,
+    )
+    monkeypatch.setattr(upgrade_module, "create_plugin_provider_manager", lambda **_kwargs: manager)
+    preferences = KnowledgeFSUpgradeModelPreferences(
+        embedding=None,
+        rerank=None,
+        defaults={
+            model_type: KnowledgeFSUpgradeModelChoice(provider=model.provider.provider, model=model.model)
+            for model_type, model in models.items()
+        },
+    )
+
+    resolved = KnowledgeFSUpgradeModelResolver(tenant_id=_TENANT_ID).resolve_recommendations(preferences)
+
+    assert resolved.embedding.model == "default-embedding"
+    assert resolved.rerank.model == "default-rerank"
+    assert resolved.reasoning.model == "default-reasoning"
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_reason"),
+    [
+        (ModelStatus.NO_CONFIGURE, "no-configure"),
+        (ModelStatus.NO_PERMISSION, "no-permission"),
+        (ModelStatus.DISABLED, "disabled"),
+    ],
+)
+def test_upgrade_model_validation_reports_unavailable_provider_status(
+    monkeypatch: pytest.MonkeyPatch, status: ModelStatus, expected_reason: str
+) -> None:
+    embedding = FakeActiveModel(
+        provider=FakeModelProvider(provider="langgenius/openai/openai"), model="embedding", status=status
+    )
+    manager = FakeProviderManager(
+        configurations=FakeProviderConfigurations(
+            {
+                ModelType.TEXT_EMBEDDING: [embedding],
+                ModelType.RERANK: [_active_model("langgenius/cohere/cohere", "rerank")],
+                ModelType.LLM: [_active_model("langgenius/anthropic/anthropic", "reasoning")],
+            }
+        ),
+        defaults={},
+    )
+    monkeypatch.setattr(upgrade_module, "create_plugin_provider_manager", lambda **_kwargs: manager)
+    choices = KnowledgeFSUpgradeModelsPayload(
+        embedding=KnowledgeFSUpgradeModelChoice(provider="openai", model="embedding"),
+        rerank=KnowledgeFSUpgradeModelChoice(provider="cohere", model="rerank"),
+        reasoning=KnowledgeFSUpgradeModelChoice(provider="anthropic", model="reasoning"),
+    )
+
+    with pytest.raises(KnowledgeFSUpgradeModelsUnavailableError) as error:
+        KnowledgeFSUpgradeModelResolver(tenant_id=_TENANT_ID).validate(choices)
+
+    assert [(issue.field, issue.reason) for issue in error.value.issues] == [("embedding", expected_reason)]
+
+
+def test_upgrade_model_validation_reports_each_unavailable_field(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    embedding = _active_model("langgenius/openai/openai", "embedding")
+    rerank = FakeActiveModel(
+        provider=FakeModelProvider(provider="langgenius/cohere/cohere"), model="rerank", deprecated=True
+    )
+    reasoning = FakeActiveModel(
+        provider=FakeModelProvider(provider="langgenius/anthropic/anthropic"),
+        model="reasoning",
+        status=ModelStatus.QUOTA_EXCEEDED,
+    )
+    manager = FakeProviderManager(
+        configurations=FakeProviderConfigurations(
+            {
+                ModelType.TEXT_EMBEDDING: [embedding],
+                ModelType.RERANK: [rerank],
+                ModelType.LLM: [reasoning],
+            }
+        ),
+        defaults={},
+    )
+    monkeypatch.setattr(upgrade_module, "create_plugin_provider_manager", lambda **_kwargs: manager)
+    resolver = KnowledgeFSUpgradeModelResolver(tenant_id=_TENANT_ID)
+
+    with pytest.raises(KnowledgeFSUpgradeModelsUnavailableError) as error:
+        resolver.validate(
+            KnowledgeFSUpgradeModelsPayload(
+                embedding=KnowledgeFSUpgradeModelChoice(provider="langgenius/cohere/cohere", model="rerank"),
+                rerank=KnowledgeFSUpgradeModelChoice(provider="cohere", model="rerank"),
+                reasoning=KnowledgeFSUpgradeModelChoice(provider="anthropic", model="reasoning"),
+            )
+        )
+
+    assert [(issue.field, issue.reason) for issue in error.value.issues] == [
+        ("embedding", "not_found"),
+        ("rerank", "deprecated"),
+        ("reasoning", "quota-exceeded"),
+    ]
+
+
+def test_upgrade_model_validation_keeps_the_explicit_active_choices(monkeypatch: pytest.MonkeyPatch) -> None:
+    manager = FakeProviderManager(
+        configurations=FakeProviderConfigurations(
+            {
+                ModelType.TEXT_EMBEDDING: [_active_model("langgenius/openai/openai", "chosen-embedding")],
+                ModelType.RERANK: [_active_model("langgenius/cohere/cohere", "chosen-rerank")],
+                ModelType.LLM: [_active_model("langgenius/anthropic/anthropic", "chosen-llm")],
+            }
+        ),
+        defaults={},
+    )
+    monkeypatch.setattr(upgrade_module, "create_plugin_provider_manager", lambda **_kwargs: manager)
+
+    resolved = KnowledgeFSUpgradeModelResolver(tenant_id=_TENANT_ID).validate(
+        KnowledgeFSUpgradeModelsPayload(
+            embedding=KnowledgeFSUpgradeModelChoice(provider="openai", model="chosen-embedding"),
+            rerank=KnowledgeFSUpgradeModelChoice(provider="cohere", model="chosen-rerank"),
+            reasoning=KnowledgeFSUpgradeModelChoice(provider="anthropic", model="chosen-llm"),
+        )
+    )
+
+    assert resolved.embedding == KnowledgeFSModelIntent(
+        plugin_id="langgenius/openai", provider="openai", model="chosen-embedding"
+    )
+    assert resolved.rerank == KnowledgeFSModelIntent(
+        plugin_id="langgenius/cohere", provider="cohere", model="chosen-rerank"
+    )
+    assert resolved.reasoning == KnowledgeFSModelIntent(
+        plugin_id="langgenius/anthropic", provider="anthropic", model="chosen-llm"
+    )
+
+
 def test_configuration_prefers_active_legacy_models_and_uses_default_reasoning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1078,7 +1315,7 @@ def test_configuration_fails_when_workspace_default_reasoning_model_is_missing(
         upgrade_module._resolve_configuration(job)
 
 
-def test_access_migration_maps_visibility_members_apps_api_and_tags(
+def test_access_migration_maps_visibility_members_channels_api_and_tags_without_app_bindings(
     sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     viewer_id = "00000000-0000-0000-0000-000000000030"
@@ -1112,7 +1349,7 @@ def test_access_migration_maps_visibility_members_apps_api_and_tags(
     )
     monkeypatch.setattr(upgrade_module, "get_knowledge_fs_runtime", lambda _: runtime)
 
-    KnowledgeFSUpgradeRunner(sqlite_session_factory)._migrate_access(job)
+    _runner(sqlite_session_factory)._migrate_access(job)
 
     assert facade.list_metadata_fields.calls == []
     members = control_plane.replace_members.last.kwargs["members"]
@@ -1129,12 +1366,7 @@ def test_access_migration_maps_visibility_members_apps_api_and_tags(
     assert external_access.agent_enabled is True
     assert external_access.workflow_enabled is True
     assert external_access.mcp_enabled is False
-    binding_payloads = [call.kwargs["payload"] for call in app_bindings.upsert.calls]
-    assert all(isinstance(payload, KnowledgeFSAppBindingPayload) for payload in binding_payloads)
-    assert [cast(KnowledgeFSAppBindingPayload, payload).caller_kind for payload in binding_payloads] == [
-        KnowledgeFSAppSpaceJoinType.AGENT,
-        KnowledgeFSAppSpaceJoinType.WORKFLOW,
-    ]
+    assert app_bindings.upsert.calls == []
     assert space_tags.replace_tags.last.kwargs["tag_ids"] == job.tag_ids_snapshot
     with sqlite_session_factory() as session:
         persisted = session.get(KnowledgeFSUpgradeJob, job.id)
@@ -1205,7 +1437,7 @@ def test_runner_failure_loading_and_running_state_are_persisted(
         )
         session.add(lease)
 
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     assert KnowledgeFSUpgradeSnapshotService(sqlite_session_factory).claim_enqueue(
         tenant_id=_TENANT_ID, job_id=job.id, task_id="task-2"
     )
@@ -1261,6 +1493,7 @@ def test_runner_creates_space_and_advances_after_activation(
         stage=KnowledgeFSUpgradeStage.VALIDATING,
         total_sources=1,
         config_snapshot={"name": "Legacy", "description": "Description", "icon": "book"},
+        resolved_configuration=_resolved_configuration(),
     )
     with sqlite_session_factory.begin() as session:
         session.add(job)
@@ -1275,13 +1508,13 @@ def test_runner_creates_space_and_advances_after_activation(
             )
         )
     )
-    monkeypatch.setattr(upgrade_module, "_resolve_configuration", lambda _job: _resolved_configuration())
+    monkeypatch.setattr(upgrade_module, "_resolve_configuration", lambda _job: pytest.fail("models were reselected"))
     monkeypatch.setattr(
         upgrade_module,
         "get_knowledge_fs_runtime",
         lambda _: FakeRuntime(application=application),
     )
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     runner._create_space(job)
 
     payload = application.create_space.last.kwargs["payload"]
@@ -1318,7 +1551,7 @@ def test_runner_waiting_for_space_reports_each_invalid_state(
     job = _job(status=KnowledgeFSUpgradeJobStatus.RUNNING, stage=KnowledgeFSUpgradeStage.WAITING_FOR_SPACE)
     with sqlite_session_factory.begin() as session:
         session.add(job)
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
 
     with pytest.raises(KnowledgeFSUpgradeError, match="reference is missing"):
         runner._advance_when_space_is_active(job)
@@ -1410,7 +1643,7 @@ def test_runner_creates_source_and_marks_its_documents_handed_off(
         )
     )
     monkeypatch.setattr(upgrade_module, "submit_initial_source_for_upgrade", submit)
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     assert runner._create_next_source(job) is True
     assert len(submit.calls) == 1
 
@@ -1460,7 +1693,7 @@ def test_runner_source_failure_is_retryable_or_persisted(
 
     error: Exception = KnowledgeFSInitialSourceNotReadyError("busy") if not_ready else RuntimeError("source failed")
     monkeypatch.setattr(upgrade_module, "submit_initial_source_for_upgrade", CallRecorder(error=error))
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
 
     expected_error = KnowledgeFSUpgradeNotReadyError if not_ready else RuntimeError
     with pytest.raises(expected_error):
@@ -1502,7 +1735,7 @@ def test_runner_document_boundaries_and_successful_finalize(
         )
         session.add(document)
 
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     with pytest.raises(KnowledgeFSUpgradeError, match="no source file reference"):
         runner._submit_next_document(job)
     with sqlite_session_factory.begin() as session:
@@ -1644,7 +1877,7 @@ def test_notion_credential_resolution_prefers_direct_then_workspace_match(
         direct_id = direct.id
         fallback_id = fallback.id
 
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     assert (
         runner._resolve_notion_credential(
             tenant_id=_TENANT_ID,
@@ -1681,7 +1914,7 @@ def test_notion_credential_resolution_handles_single_fallback_and_missing(
         session.flush()
         only_id = only.id
 
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     assert (
         runner._resolve_notion_credential(
             tenant_id=single_tenant_id,
@@ -1732,7 +1965,7 @@ def test_document_submission_persists_missing_file_and_invalid_body_errors(
     staged = FakeStagedUploads()
     monkeypatch.setattr(upgrade_module, "KnowledgeFSStagedUploadService", lambda *_args, **_kwargs: staged)
     monkeypatch.setattr(upgrade_module, "get_knowledge_fs_runtime", lambda _: FakeRuntime(facade=FakeUpgradeFacade()))
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     with pytest.raises(KnowledgeFSUpgradeError, match="source file is unavailable"):
         runner._submit_next_document(job)
 
@@ -1870,7 +2103,7 @@ def test_retry_reclaims_abandoned_worker_and_publication_claims(
     with patch("tasks.knowledge_fs_upgrade_tasks.run_knowledge_fs_upgrade.apply_async") as publish:
         enqueue_upgrade_job(snapshots, _TENANT_ID, job.id)
     task_id = publish.call_args.kwargs["task_id"]
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     assert runner.run_next(job_id=job.id, celery_task_id="lost-task") is None
     assert runner.run_next(job_id=job.id, celery_task_id=task_id) is False
     # Redelivery after the final commit must still trigger document reconciliation.
@@ -1893,7 +2126,7 @@ def test_live_checkpoint_cannot_be_stolen_by_retry_or_duplicate_delivery(
     assert retried.status is KnowledgeFSUpgradeJobStatus.RUNNING
     assert not snapshots.claim_enqueue(tenant_id=_TENANT_ID, job_id=job.id, task_id="another-task")
     assert snapshots.recover_stalled_jobs() == []
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     with pytest.raises(KnowledgeFSUpgradeBusyError):
         runner.run_next(job_id=job.id, celery_task_id="live-task")
     runner.fail(job_id=job.id, celery_task_id="obsolete-task", error=ValueError("obsolete"))
@@ -1947,7 +2180,7 @@ def test_broker_redelivery_resumes_the_expired_checkpoint(sqlite_session_factory
     job.updated_at = naive_utc_now() - UPGRADE_DELIVERY_TIMEOUT - timedelta(seconds=1)
     with sqlite_session_factory.begin() as session:
         session.add(job)
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     assert runner.run_next(job_id=job.id, celery_task_id="redelivered-task") is False
 
 
@@ -1957,7 +2190,7 @@ def test_provisioning_retry_releases_execution_but_keeps_delivery_identity(
     job = _job(status=KnowledgeFSUpgradeJobStatus.RUNNING, celery_task_id="task-1")
     with sqlite_session_factory.begin() as session:
         session.add(job)
-    runner = KnowledgeFSUpgradeRunner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory)
     runner.release_for_retry(job_id=job.id, celery_task_id="obsolete-task")
     with pytest.raises(KnowledgeFSUpgradeBusyError):
         runner._mark_running(job_id=job.id, celery_task_id="task-1")
@@ -2287,9 +2520,7 @@ def test_recovery_sweep_finds_parent_success_without_a_reconciliation_claim(
 
     job, _ = _pending_reconciliation_job(sqlite_session_factory)
     # The parent commits success, then its process dies before claiming any follow-up.
-    assert (
-        KnowledgeFSUpgradeRunner(sqlite_session_factory).run_next(job_id=job.id, celery_task_id="parent-task") is False
-    )
+    assert _runner(sqlite_session_factory).run_next(job_id=job.id, celery_task_id="parent-task") is False
     with sqlite_session_factory() as session:
         persisted = session.get(KnowledgeFSUpgradeJob, job.id)
         assert persisted is not None
@@ -2320,7 +2551,13 @@ def test_final_reconciliation_publication_failure_is_recovered_after_parent_succ
     job, document = _pending_reconciliation_job(sqlite_session_factory)
     run_knowledge_fs_upgrade.request_stack.push(Context(id="parent-task", retries=0))
     try:
-        with patch.object(reconcile_knowledge_fs_upgrade_documents, "apply_async", side_effect=OSError("broker down")):
+        with (
+            patch(
+                "tasks.knowledge_fs_upgrade_tasks.application_services",
+                return_value=_ApplicationServicesStub(files=create_autospec(FileService, instance=True, spec_set=True)),
+            ),
+            patch.object(reconcile_knowledge_fs_upgrade_documents, "apply_async", side_effect=OSError("broker down")),
+        ):
             run_knowledge_fs_upgrade.run(job_id=job.id)
     finally:
         run_knowledge_fs_upgrade.pop_request()
@@ -2367,7 +2604,7 @@ def test_reconciliation_recovers_lost_deliveries_and_fences_stale_workers(
     sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, started: bool
 ) -> None:
     job, _ = _pending_reconciliation_job(sqlite_session_factory)
-    KnowledgeFSUpgradeRunner(sqlite_session_factory).run_next(job_id=job.id, celery_task_id="parent-task")
+    _runner(sqlite_session_factory).run_next(job_id=job.id, celery_task_id="parent-task")
     reconciler = KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory)
     now = naive_utc_now()
     monkeypatch.setattr(upgrade_module, "naive_utc_now", lambda: now)
@@ -2400,7 +2637,7 @@ def test_reconciliation_sweep_retries_unfinished_documents_without_a_celery_retr
     from tasks.knowledge_fs_upgrade_tasks import reconcile_knowledge_fs_upgrade_documents
 
     job, _ = _pending_reconciliation_job(sqlite_session_factory)
-    KnowledgeFSUpgradeRunner(sqlite_session_factory).run_next(job_id=job.id, celery_task_id="parent-task")
+    _runner(sqlite_session_factory).run_next(job_id=job.id, celery_task_id="parent-task")
     reconciler = KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory)
     now = naive_utc_now()
     monkeypatch.setattr(upgrade_module, "naive_utc_now", lambda: now)

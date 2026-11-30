@@ -3,10 +3,10 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { RiDeleteBinLine, RiErrorWarningFill } from '@remixicon/react'
 import dynamic from 'next/dynamic'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import DocumentFileIcon from '@/app/components/datasets/common/document-file-icon'
 import { getFileType } from '@/app/components/datasets/common/image-uploader/utils'
-import useTheme from '@/hooks/use-theme'
-import { Theme } from '@/types/app'
+import { useResolvedTheme } from '@/features/theme/hooks'
 import { formatFileSize } from '@/utils/format'
 import { PROGRESS_ERROR } from '../constants'
 
@@ -21,8 +21,9 @@ type FileListItemProps = {
 }
 
 const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
-  const { theme } = useTheme()
-  const chartColor = useMemo(() => (theme === Theme.dark ? '#5289ff' : '#296dff'), [theme])
+  const { t } = useTranslation(['common'])
+  const theme = useResolvedTheme()
+  const chartColor = useMemo(() => (theme === 'dark' ? '#5289ff' : '#296dff'), [theme])
 
   const isUploading = fileItem.progress >= 0 && fileItem.progress < 100
   const isError = fileItem.progress === PROGRESS_ERROR
@@ -62,7 +63,7 @@ const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
           <span>{formatFileSize(fileItem.file.size)}</span>
         </div>
       </div>
-      <div className="flex w-16 shrink-0 items-center justify-end gap-1 pr-3">
+      <div className="flex w-16 shrink-0 items-center justify-end gap-1 pe-3">
         {isUploading && (
           <SimplePieChart
             percentage={fileItem.progress}
@@ -72,12 +73,14 @@ const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
           />
         )}
         {isError && <RiErrorWarningFill className="size-4 text-text-destructive" />}
-        <span
-          className="flex size-6 cursor-pointer items-center justify-center"
+        <button
+          type="button"
+          aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+          className="flex size-6 items-center justify-center focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
           onClick={handleRemove}
         >
           <RiDeleteBinLine className="size-4 text-text-tertiary" />
-        </span>
+        </button>
       </div>
     </div>
   )

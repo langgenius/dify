@@ -1,11 +1,20 @@
 import type { DatasetUpdatePayload } from '@dify/contracts/api/console/datasets/types.gen'
-import type { CreateExternalAPIReq } from '@/app/components/datasets/external-api/declarations'
+import type { MutationFilters } from '@tanstack/react-query'
 import type { CreateKnowledgeBaseReq } from '@/app/components/datasets/external-knowledge-base/create/declarations'
 import type { FetchDatasetsParams } from '@/models/datasets'
+import { isPlainObject } from 'es-toolkit/predicate'
 import { DataSourceProvider } from '@/models/common'
-// oxlint-disable-next-line no-restricted-imports -- the zip download needs the raw Blob response
-import { post } from './base'
-import { consoleClient } from './console'
+import { consoleClient, consoleQuery } from './console'
+
+export function documentRenameFilter(datasetId: string, documentId: string): MutationFilters {
+  return {
+    mutationKey: consoleQuery.datasets.byDatasetId.documents.byDocumentId.rename.post.mutationKey(),
+    predicate: ({ state: { variables } }) =>
+      isPlainObject(variables) &&
+      variables.params?.dataset_id === datasetId &&
+      variables.params?.document_id === documentId,
+  }
+}
 
 // apis for documents in a dataset
 
@@ -17,11 +26,6 @@ type CommonDocReq = {
 export type DocumentDownloadZipRequest = {
   datasetId: string
   documentIds: string[]
-}
-
-type BatchReq = {
-  datasetId: string
-  batchId: string
 }
 
 export type SortType = 'created_at' | 'hit_count' | '-created_at' | '-hit_count'
@@ -50,35 +54,6 @@ export const fetchExternalAPI = ({ apiTemplateId }: { apiTemplateId: string }) =
   })
 }
 
-export const updateExternalAPI = ({
-  apiTemplateId,
-  body,
-}: {
-  apiTemplateId: string
-  body: CreateExternalAPIReq
-}) => {
-  return consoleClient.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.patch({
-    params: { external_knowledge_api_id: apiTemplateId },
-    body,
-  })
-}
-
-export const deleteExternalAPI = ({ apiTemplateId }: { apiTemplateId: string }) => {
-  return consoleClient.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.delete({
-    params: { external_knowledge_api_id: apiTemplateId },
-  })
-}
-
-export const checkUsageExternalAPI = ({ apiTemplateId }: { apiTemplateId: string }) => {
-  return consoleClient.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.useCheck.get({
-    params: { external_knowledge_api_id: apiTemplateId },
-  })
-}
-
-export const createExternalAPI = ({ body }: { body: CreateExternalAPIReq }) => {
-  return consoleClient.datasets.externalKnowledgeApi.post({ body }, { context: { silent: true } })
-}
-
 export const createExternalKnowledgeBase = ({ body }: { body: CreateKnowledgeBaseReq }) => {
   return consoleClient.datasets.external.post({ body })
 }
@@ -86,23 +61,6 @@ export const createExternalKnowledgeBase = ({ body }: { body: CreateKnowledgeBas
 export const fetchIndexingStatus = ({ datasetId, documentId }: CommonDocReq) => {
   return consoleClient.datasets.byDatasetId.documents.byDocumentId.indexingStatus.get({
     params: { dataset_id: datasetId, document_id: documentId },
-  })
-}
-
-export const fetchIndexingStatusBatch = ({ datasetId, batchId }: BatchReq) => {
-  return consoleClient.datasets.byDatasetId.batch.byBatch.indexingStatus.get({
-    params: { dataset_id: datasetId, batch: batchId },
-  })
-}
-
-export const renameDocumentName = ({
-  datasetId,
-  documentId,
-  name,
-}: CommonDocReq & { name: string }) => {
-  return consoleClient.datasets.byDatasetId.documents.byDocumentId.rename.post({
-    params: { dataset_id: datasetId, document_id: documentId },
-    body: { name },
   })
 }
 
@@ -124,10 +82,9 @@ export const downloadDocumentsZip = ({
   datasetId,
   documentIds,
 }: DocumentDownloadZipRequest): Promise<Blob> => {
-  return post<Blob>(`/datasets/${datasetId}/documents/download-zip`, {
-    body: {
-      document_ids: documentIds,
-    },
+  return consoleClient.datasets.byDatasetId.documents.downloadZip.post({
+    params: { dataset_id: datasetId },
+    body: { document_ids: documentIds },
   })
 }
 
@@ -142,10 +99,7 @@ const createWebsiteCrawlTask = (provider: WebsiteCrawlProvider, body: WebsiteCra
   consoleClient.website.crawl.post({ body: { ...body, provider } })
 
 const checkWebsiteCrawlTaskStatus = (provider: WebsiteCrawlProvider, jobId: string) =>
-  consoleClient.website.crawl.status.byJobId.get(
-    { params: { job_id: jobId }, query: { provider } },
-    { context: { silent: true } },
-  )
+  consoleClient.website.crawl.status.byJobId.get({ params: { job_id: jobId }, query: { provider } })
 
 export const createFirecrawlTask = (body: WebsiteCrawlTaskBody) =>
   createWebsiteCrawlTask(DataSourceProvider.fireCrawl, body)

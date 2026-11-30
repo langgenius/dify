@@ -20,12 +20,20 @@ from werkzeug.exceptions import (
 
 import services
 from constants.oauth_bearer import Scope
+from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.fields import EventStreamResponse
-from controllers.common.rbac import PlainApp, RBACCheck, RBACPermission
+from controllers.common.rbac import RBACPermission
 from controllers.openapi import openapi_ns
 from controllers.openapi._audit import emit_app_run
-from controllers.openapi._contract import Example, Kind, endpoint
-from controllers.openapi._errors import AppModeMismatch
+from controllers.openapi._contract import Effect, Example, Kind, endpoint
+from controllers.openapi._errors import (
+    AppModeMismatch,
+    ErrorDetail,
+    RunNotFound,
+    RunNotStoppable,
+    TestCredentialsNotReady,
+    require_uuid,
+)
 from controllers.openapi._files import end_read_transaction, materialize, merge_files
 from controllers.openapi._hints import attach_stream_hints
 from controllers.openapi._models import (
@@ -43,7 +51,6 @@ from controllers.openapi.auth.requirements import (
     EDITOR_ROLES,
     CheckAppAccess,
     CheckAppApiEnabled,
-    CheckRBACPermission,
     CheckScope,
     CheckSubject,
     CheckWorkspaceMember,
@@ -74,7 +81,8 @@ from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
 from models.model import App, AppMode
-from services.app_generate_service import AppGenerateService
+from services.app_task_service import WorkflowStopOutcome
+from services.entities.upload_file import FileUploadActor
 from services.errors.app import (
     IsDraftWorkflowError,
     WorkflowIdFormatError,
@@ -84,6 +92,8 @@ from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError as TriggerWorkflowServiceModeUnavailableServiceError,
 )
 from services.errors.llm import InvokeRateLimitError
+from services.workflow.graph_check import GRAPH_MODES, MESSAGE_MODES
+from services.workflow_test_credentials import TestCredentialNotReadyError
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +134,18 @@ def _translate_service_errors() -> Generator[None]:
         raise InvokeRateLimitHttpError(ex.description) from ex
     except InvokeError as e:
         raise CompletionRequestError(e.description) from e
+    except TestCredentialNotReadyError as caught_error:
+        raise TestCredentialsNotReady(
+            details=[
+                ErrorDetail(
+                    type=state.status,
+                    loc=["credentials", state.node_id],
+                    msg=f"Test credential is {state.status}.",
+                )
+                for state in caught_error.result.credentials
+                if state.status != "connected"
+            ]
+        ) from caught_error
     except ValueError as caught_error:
         logger.warning("run input refused by the service.", exc_info=True)
         raise BadRequest(_INVALID_RUN_INPUT) from caught_error
@@ -139,7 +161,6 @@ _RUN_GUARDS: Final = (
     CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckScope(Scope.APPS_RUN),
-    CheckRBACPermission(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp())),
     CheckAppAccess(),
 )
 _DRAFT_FORM_NOTE: Final = "A human-input pause in a draft run cannot be resumed over openapi."
@@ -147,7 +168,7 @@ _STREAM_RESULT: Final = (200, EventStreamResponse, "Run result (SSE stream)")
 
 
 def _generate(app: App, caller: Any, args: dict[str, Any], session: Session, invoke_from: InvokeFrom):
-    return AppGenerateService.generate(
+    return application_services().app_generation.generate(
         session=session,
         app_model=app,
         user=caller,
@@ -159,11 +180,13 @@ def _generate(app: App, caller: Any, args: dict[str, Any], session: Session, inv
 
 def _generate_args(ctx: Context, payload: RunPayloadBase, *, exclude: Collection[str] = ()) -> dict[str, Any]:
     args = payload.model_dump(exclude={"files", "attachments", *exclude}, exclude_none=True)
+    actor = FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role)
+    tenant_id = ctx.workspace.id
     if payload.files or payload.attachments:
         end_read_transaction(ctx.session)
-    args["inputs"] = merge_files(payload.inputs, payload.files, ctx.caller)
+    args["inputs"] = merge_files(payload.inputs, payload.files, actor=actor, tenant_id=tenant_id)
     if payload.attachments:
-        args["files"] = materialize(payload.attachments, ctx.caller)
+        args["files"] = materialize(payload.attachments, actor=actor, tenant_id=tenant_id)
     return args
 
 
@@ -411,6 +434,7 @@ def draft_test_hint(mode: AppMode, *, app_id: str, summary: str) -> Hint:
 def _run_api(route: _RunRoute) -> type[Resource]:
     @endpoint(
         op=route.op,
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.SSE,
         summary=route.summary,
         requirements=route.requirements,
@@ -440,24 +464,54 @@ def _run_api(route: _RunRoute) -> type[Resource]:
 ) = (_run_api(route) for route in _RUN_ROUTES)
 
 
-@openapi_ns.route("/apps/<string:app_id>/tasks/<string:task_id>:stop")
-class AppRunTaskStopApi(Resource):
+@openapi_ns.route("/apps/<string:app_id>/runs/<string:run_id>:stop")
+class AppRunStopApi(Resource):
     @endpoint(
         op="stop.run",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
-        summary="Stop a running task",
-        examples=(Example(title="Stop a running task", input={"app_id": "<app_id>", "task_id": "<task_id>"}),),
+        effect=Effect.DESTRUCTIVE,
+        summary="Stop a running or paused run of a workflow or advanced-chat app",
+        examples=(Example(title="Stop a run", input={"app_id": "<app_id>", "run_id": "<run_id>"}),),
+        requirements=_RUN_GUARDS,
+        returns=(200, TaskStopResponse, "Run stopped"),
+    )
+    def post(self, ctx: Context, app_id: str, run_id: str):
+        _require_mode(ctx.app, *GRAPH_MODES)
+        outcome = application_services().app_tasks.stop_workflow_run(
+            tenant_id=ctx.app.tenant_id,
+            app_id=ctx.app.id,
+            run_id=require_uuid(run_id, not_found=RunNotFound),
+            app_mode=AppMode.value_of(ctx.app.mode),
+            caller_role=ctx.subject.caller_role,
+            caller_id=ctx.caller.id,
+        )
+        if outcome == WorkflowStopOutcome.NOT_FOUND:
+            raise RunNotFound()
+        if outcome == WorkflowStopOutcome.NOT_STOPPABLE:
+            raise RunNotStoppable()
+        return TaskStopResponse(result="success")
+
+
+@openapi_ns.route("/apps/<string:app_id>/tasks/<string:task_id>:stop")
+class AppTaskStopApi(Resource):
+    @endpoint(
+        op="stop.task",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
+        kind=Kind.OBJECT,
+        effect=Effect.DESTRUCTIVE,
+        summary=(
+            "Stop a streaming reply of a chat, agent-chat or completion app; "
+            "`task_id` is the stream's task_id. An unknown task id is accepted"
+        ),
+        examples=(Example(title="Stop a streaming reply", input={"app_id": "<app_id>", "task_id": "<task_id>"}),),
         requirements=_RUN_GUARDS,
         returns=(200, TaskStopResponse, "Task stopped"),
     )
     def post(self, ctx: Context, app_id: str, task_id: str):
-        if not application_services().app_tasks.stop_app_task(
-            tenant_id=ctx.app.tenant_id,
-            app_id=ctx.app.id,
-            task_id=task_id,
-            app_mode=AppMode.value_of(ctx.app.mode),
-            caller_role=ctx.subject.caller_role,
-            caller_id=ctx.caller.id,
+        _require_mode(ctx.app, *MESSAGE_MODES)
+        if not application_services().app_tasks.stop_message_task(
+            task_id=task_id, caller_role=ctx.subject.caller_role, caller_id=ctx.caller.id
         ):
             raise NotFound("Task not found")
         return TaskStopResponse(result="success")

@@ -111,13 +111,10 @@ it('verifies edited API credentials before saving them with the configuration', 
     await screen.findByRole('button', { name: 'pluginTrigger.modal.common.verifying' }),
   ).toBeDisabled()
   expect(requests.update).not.toHaveBeenCalled()
-  expect(requests.verify).toHaveBeenCalledWith(
-    {
-      params: { provider: 'provider-a', subscription_id: 'subscription-1' },
-      body: { credentials: { api_key: 'new-secret' } },
-    },
-    { context: { silent: true } },
-  )
+  expect(requests.verify).toHaveBeenCalledWith({
+    params: { provider: 'provider-a', subscription_id: 'subscription-1' },
+    body: { credentials: { api_key: 'new-secret' } },
+  })
   verification.resolve({ verified: true })
   await screen.findByRole('textbox', { name: subscriptionName })
   await user.click(save())

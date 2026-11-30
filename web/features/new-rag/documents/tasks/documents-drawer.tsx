@@ -24,8 +24,9 @@ import { toast } from '@/app/notifications'
 import { KnowledgeTaskFailure } from '@/features/new-rag/components/knowledge-task-failure'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import Link from '@/next/link'
-import { consoleClient, consoleQuery } from '@/service/console'
+import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import {
   knowledgeFsRequestFailureMessageKey,
   knowledgeFsTaskFailureMessageKey,
@@ -77,8 +78,8 @@ function DocumentsTaskDrawerHeader() {
   const canWrite = useAtomValueRawSync(documentCanWriteAtom)
 
   return (
-    <header className="relative shrink-0 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] pr-[calc(1.5rem+env(safe-area-inset-right,0px))] pb-3.5 pl-[calc(1.5rem+env(safe-area-inset-left,0px))]">
-      <DrawerTitle className="pr-9 system-md-semibold text-text-primary">
+    <header className="relative shrink-0 ps-[calc(1.5rem+env(safe-area-inset-left,0px))] pe-[calc(1.5rem+env(safe-area-inset-right,0px))] pt-[calc(1.5rem+env(safe-area-inset-top,0px))] pb-3.5">
+      <DrawerTitle className="pe-9 system-md-semibold text-text-primary">
         {t(($) => $.backgroundTasks)}
       </DrawerTitle>
       <DrawerClose
@@ -87,7 +88,7 @@ function DocumentsTaskDrawerHeader() {
           <IconButton
             aria-label={tCommon(($) => $['operation.close'])}
             size="lg"
-            className="absolute top-[calc(1.25rem+env(safe-area-inset-top,0px))] right-[calc(1.5rem+env(safe-area-inset-right,0px))]"
+            className="absolute inset-e-[calc(1.5rem+env(safe-area-inset-right,0px))] top-[calc(1.25rem+env(safe-area-inset-top,0px))]"
           >
             <span aria-hidden className="i-ri-close-line size-5" />
           </IconButton>
@@ -297,6 +298,7 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeTasks'])
   const { t: tError } = useTranslation(['knowledgeErrors'])
   const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const queryClient = useQueryClient()
   const title = useDocumentsTaskRowTitle(task)
   const { canRead, canWrite, includeCancelTarget, includeRetryTarget, knowledgeSpaceId } =
@@ -308,6 +310,7 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
   const [pending, setPending] = useState(false)
   const [actionFailure, setActionFailure] = useState<{
     lifecycle: string
+    error: unknown
     messageKey?: KnowledgeFsTaskFailureMessageKey
   }>()
   const mountedRef = useRef(true)
@@ -324,35 +327,19 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
       mountedRef.current = false
     }
   }, [])
-  const cancelTask = useMutation({
-    mutationFn: async () =>
-      backgroundTaskFromApi(
-        await consoleClient.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.byTaskKind.byTaskId.cancel.post(
-          {
-            params: {
-              control_space_id: knowledgeSpaceId,
-              task_id: task.id,
-              task_kind: task.taskKind,
-            },
-          },
-        ),
-      ),
-  })
-  const retryTask = useMutation({
-    mutationFn: async () =>
-      backgroundTaskFromApi(
-        await consoleClient.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.byTaskKind.byTaskId.retry.post(
-          {
-            params: {
-              control_space_id: knowledgeSpaceId,
-              task_id: task.id,
-              task_kind: task.taskKind,
-            },
-          },
-          { context: { silent: true } },
-        ),
-      ),
-  })
+  const cancelTask = useMutation(
+    // Cancel and retry failures are shown next to the task's action button.
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.byTaskKind.byTaskId.cancel.post.mutationOptions(
+      { meta: { errorToast: false } },
+    ),
+  )
+  const retryTask = useMutation(
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.byTaskKind.byTaskId.retry.post.mutationOptions(
+      { meta: { errorToast: false } },
+    ),
+  )
+  // A rejected cancel or retry may still have reached the server; the fallback refreshes after
+  // a successful one.
   const refreshDocumentsAndTasks = () => {
     void Promise.allSettled([
       queryClient.invalidateQueries({
@@ -373,9 +360,20 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
     const closeButton = taskDrawerCloseButton(focusTarget)
     setPending(true)
     setActionFailure(undefined)
+    let failed = false
     try {
-      const updated =
-        action === 'cancel' ? await cancelTask.mutateAsync() : await retryTask.mutateAsync()
+      const input = {
+        params: {
+          control_space_id: knowledgeSpaceId,
+          task_id: task.id,
+          task_kind: task.taskKind,
+        },
+      }
+      const updated = backgroundTaskFromApi(
+        action === 'cancel'
+          ? await cancelTask.mutateAsync(input)
+          : await retryTask.mutateAsync(input),
+      )
       if (
         !mountedRef.current ||
         !canReadRef.current ||
@@ -386,22 +384,30 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
         onTaskUpdated(updated as DocumentProcessingTask)
       if (document.activeElement === focusTarget) closeButton?.focus()
     } catch (error) {
+      failed = true
       const messageKey = await knowledgeFsRequestFailureMessageKey(error)
+      // A 403 is also how a knowledge rate limit fails, so the failure stays recorded while write
+      // access is rechecked; it is shown only if that access holds.
       if (getHttpErrorStatus(error) === 403) {
         closeButton?.focus()
-        denyWrite()
-      } else if (
+        void denyWrite()
+      }
+      if (
         mountedRef.current &&
         canReadRef.current &&
         taskLifecycleRef.current === actionLifecycle
       ) {
-        setActionFailure({ lifecycle: actionLifecycle, messageKey })
+        setActionFailure({
+          lifecycle: actionLifecycle,
+          error,
+          messageKey,
+        })
       }
     } finally {
       pendingActionRef.current = false
       if (mountedRef.current) {
         setPending(false)
-        if (canReadRef.current) refreshDocumentsAndTasks()
+        if (failed && canReadRef.current) refreshDocumentsAndTasks()
       }
     }
   }
@@ -438,11 +444,14 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
 
   return (
     <div className="flex shrink-0 flex-col items-end">
-      {actionFailure?.lifecycle === taskLifecycle(task) && (
+      {canWrite && actionFailure?.lifecycle === taskLifecycle(task) && (
         <p className="mt-1 system-2xs-regular text-text-destructive" role="alert">
           {actionFailureMessageKey
             ? tError(($) => $[actionFailureMessageKey])
-            : t(($) => $.taskActionFailed)}
+            : describeRequestError(
+                actionFailure.error,
+                t(($) => $.taskActionFailed),
+              )}
         </p>
       )}
       <div className="flex items-center gap-1">
@@ -636,9 +645,9 @@ export function DocumentsProcessingTasksDrawer() {
         <DrawerBackdrop />
         <DrawerViewport>
           <DrawerPopup className="data-[swipe-direction=right]:w-110 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)]">
-            <DrawerContent className="flex min-h-0 flex-1 flex-col bg-components-panel-bg p-0 pb-0">
+            <DrawerContent className="bg-components-panel-bg">
               <DocumentsTaskDrawerHeader />
-              <div className="min-h-0 flex-1 overflow-y-auto pr-[calc(1.5rem+env(safe-area-inset-right,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] pl-[calc(1.5rem+env(safe-area-inset-left,0px))]">
+              <div className="min-h-0 flex-1 overflow-y-auto ps-[calc(1.5rem+env(safe-area-inset-left,0px))] pe-[calc(1.5rem+env(safe-area-inset-right,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]">
                 <DocumentsTaskQueryRecovery />
                 <DocumentsTaskRows />
                 <DocumentsTaskLoadMore />

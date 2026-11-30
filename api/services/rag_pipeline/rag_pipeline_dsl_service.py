@@ -38,11 +38,13 @@ from graphon.nodes.llm.entities import LLMNodeData, ModelConfig
 from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData
 from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
 from graphon.nodes.tool.entities import ToolNodeData
+from libs.url_utils import github_blob_to_raw_url
 from models import Account
 from models.dataset import Dataset, DatasetCollectionBinding, Pipeline
 from models.enums import CollectionBindingType, DatasetRuntimeMode
 from models.workflow import Workflow, WorkflowType
-from repositories.knowledge.dataset_read_repository import get_pipeline_dataset
+from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset
+from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
 from services.entities.dsl_entities import CheckDependenciesResult, ImportMode, ImportStatus, PendingImportOwner
@@ -127,13 +129,8 @@ class RagPipelineDslService:
                 )
             try:
                 parsed_url = urlparse(yaml_url)
-                if (
-                    parsed_url.scheme == "https"
-                    and parsed_url.netloc == "github.com"
-                    and parsed_url.path.endswith((".yml", ".yaml"))
-                ):
-                    yaml_url = yaml_url.replace("https://github.com", "https://raw.githubusercontent.com")
-                    yaml_url = yaml_url.replace("/blob/", "/")
+                if parsed_url.path.endswith((".yml", ".yaml")):
+                    yaml_url = github_blob_to_raw_url(yaml_url)
                 response = remote_fetcher.make_request("GET", yaml_url.strip(), follow_redirects=True, timeout=(10, 10))
                 response.raise_for_status()
                 raw_content = response.content
@@ -627,6 +624,10 @@ class RagPipelineDslService:
                 Workflow.version == "draft",
             )
             .limit(1)
+            .with_for_update()
+        )
+        previous_upload_file_payloads = (
+            (workflow.graph, workflow._conversation_variables) if workflow is not None else ()
         )
 
         # create draft workflow if not found
@@ -653,6 +654,12 @@ class RagPipelineDslService:
             workflow.environment_variables = environment_variables
             workflow.conversation_variables = conversation_variables
             workflow.rag_pipeline_variables = rag_pipeline_variables_list
+        lock_new_workflow_upload_file_references(
+            self._session,
+            tenant_id=pipeline.tenant_id,
+            previous_payloads=previous_upload_file_payloads,
+            current_payloads=(workflow.graph, workflow._conversation_variables),
+        )
         # Keep transaction ownership with the caller while materializing IDs and constraint checks before returning.
         self._session.flush()
 

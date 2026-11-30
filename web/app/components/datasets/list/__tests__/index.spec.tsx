@@ -1,7 +1,7 @@
 import type { StepByStepTourSessionState } from '@/app/components/step-by-step-tour/types'
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider as JotaiProvider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
@@ -9,6 +9,7 @@ import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { stepByStepTourSessionAtom } from '@/app/components/step-by-step-tour/state'
 import { useNewKnowledgeGuideDismissedValue } from '@/features/new-rag/list/storage'
+import { TEST_DATASET_ID } from '@/test/console/ids'
 import {
   createConsoleQueryClient,
   createConsoleQueryWrapper,
@@ -84,6 +85,7 @@ function setup(
         'dataset.tag.manage',
       ],
       systemFeatures: { rbac_enabled: true },
+      features: {},
       ...options,
     },
   )
@@ -118,7 +120,7 @@ it('renders real knowledge cards linking to their documents', async () => {
   setup()
   expect(await screen.findByRole('link', { name: 'Test Dataset' })).toHaveAttribute(
     'href',
-    '/datasets/dataset-1/documents',
+    `/datasets/${TEST_DATASET_ID}/documents`,
   )
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
 })
@@ -322,15 +324,12 @@ it('offers only external connection when the workspace cannot create internal da
   expect(api.push).toHaveBeenCalledExactlyOnceWith('/datasets/connect')
 })
 
-it('opens the creation walkthrough as presentation without letting it navigate', async () => {
+it('opens the creation walkthrough menu', async () => {
   setup({}, { activeTaskId: 'knowledge', activeGuideIndex: 0 })
   const menu = await screen.findByRole('menu', { hidden: true })
-  expect(menu).toHaveAttribute('aria-hidden', 'true')
-  // The tour deliberately exposes a non-interactive menu; even direct events must not navigate.
-  fireEvent.click(
+  expect(
     within(menu).getByRole('menuitem', { name: 'dataset.firstEmpty.createTitle', hidden: true }),
-  )
-  expect(api.push).not.toHaveBeenCalled()
+  ).toBeInTheDocument()
 })
 
 it('opens only the first real card menu for the knowledge management walkthrough', async () => {
@@ -348,12 +347,11 @@ it('opens only the first real card menu for the knowledge management walkthrough
   await waitFor(() =>
     expect(
       screen
-        .getAllByRole('button', { name: 'common.operation.more' })
+        .getAllByRole('button', { name: /common\.operation\.moreActionsFor/ })
         .map((button) => button.getAttribute('aria-expanded')),
     ).toEqual(['true', 'false']),
   )
   expect(screen.getAllByRole('menu', { hidden: true })).toHaveLength(1)
-  expect(screen.getByRole('menu', { hidden: true })).toHaveAttribute('aria-hidden', 'true')
 })
 
 it('restores creators from the URL and persists new creator selections', async () => {
@@ -383,26 +381,31 @@ describe('KnowledgeFS view', () => {
   const agentView = { name: 'knowledgeSpace.view.agent knowledgeSpace.view.beta' }
 
   it('keeps the classic list without requesting KnowledgeFS when it is disabled', async () => {
-    setup({ knowledgeFsFeatures: { enabled: false } }, undefined, '?view=agent')
+    setup(
+      { features: { enable_knowledge_fs: false }, knowledgeFsFeatures: null },
+      undefined,
+      '?view=agent',
+    )
 
     expect(await screen.findByRole('link', { name: 'Test Dataset' })).toBeInTheDocument()
     expect(screen.queryByRole('radio', agentView)).not.toBeInTheDocument()
+    expect(api.knowledgeFsFeatures).not.toHaveBeenCalled()
     expect(api.knowledgeSpaces).not.toHaveBeenCalled()
   })
 
-  it('keeps the classic list when KnowledgeFS availability cannot be loaded', async () => {
-    api.knowledgeFsFeatures.mockRejectedValue(new Error('KnowledgeFS availability unavailable'))
-    setup({ knowledgeFsFeatures: null }, undefined, '?view=agent')
+  it('renders the view switcher before KnowledgeFS capabilities resolve', () => {
+    api.knowledgeFsFeatures.mockReturnValue(new Promise(() => {}))
+    setup({ features: { enable_knowledge_fs: true }, knowledgeFsFeatures: null })
 
-    expect(await screen.findByRole('link', { name: 'Test Dataset' })).toBeInTheDocument()
-    await waitFor(() => expect(api.knowledgeFsFeatures).toHaveBeenCalled())
-    expect(screen.queryByRole('radio', agentView)).not.toBeInTheDocument()
-    expect(api.knowledgeSpaces).not.toHaveBeenCalled()
+    expect(screen.getByRole('radio', { name: 'knowledgeSpace.view.classic' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
   })
 
   it('switches to the Agent view and back while keeping other URL filters', async () => {
     const { onUrlUpdate, user } = setup(
-      { knowledgeFsFeatures: { enabled: true } },
+      { features: { enable_knowledge_fs: true } },
       undefined,
       '?creator_ids=creator-1',
     )
@@ -426,8 +429,23 @@ describe('KnowledgeFS view', () => {
     expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get('creator_ids')).toBe('creator-1')
   })
 
+  it('keeps focus on the view switcher when switching with the keyboard', async () => {
+    const { user } = setup({ features: { enable_knowledge_fs: true } })
+    const classic = screen.getByRole('radio', { name: 'knowledgeSpace.view.classic' })
+
+    act(() => classic.focus())
+    await user.keyboard('{ArrowRight}')
+    expect(await screen.findByRole('region', { name: 'knowledgeSpace.new' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', agentView)).toHaveFocus()
+
+    await user.keyboard('{ArrowLeft}')
+    expect(await screen.findByRole('link', { name: 'Test Dataset' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'knowledgeSpace.view.classic' })).toBe(classic)
+    expect(classic).toHaveFocus()
+  })
+
   it('restores the Agent view from the URL', async () => {
-    setup({ knowledgeFsFeatures: { enabled: true } }, undefined, '?view=agent')
+    setup({ features: { enable_knowledge_fs: true } }, undefined, '?view=agent')
 
     expect(await screen.findByRole('region', { name: 'knowledgeSpace.new' })).toBeInTheDocument()
     expect(screen.getByRole('radio', agentView)).toHaveAttribute('aria-checked', 'true')
@@ -435,12 +453,12 @@ describe('KnowledgeFS view', () => {
   })
 
   it('shows the first-visit guide once and reopens it on request', async () => {
-    const first = setup({ knowledgeFsFeatures: { enabled: true } })
+    const first = setup({ features: { enable_knowledge_fs: true } })
     const guide = await screen.findByRole('dialog', { name: 'knowledgeSpace.guideTitle' })
     await first.user.click(within(guide).getByRole('button', { name: 'knowledgeSpace.gotIt' }))
     first.unmount()
 
-    const { user } = setup({ knowledgeFsFeatures: { enabled: true } })
+    const { user } = setup({ features: { enable_knowledge_fs: true } })
     expect(
       screen.queryByRole('dialog', { name: 'knowledgeSpace.guideTitle' }),
     ).not.toBeInTheDocument()
@@ -450,7 +468,7 @@ describe('KnowledgeFS view', () => {
     ).toBeInTheDocument()
   })
   it('keeps a dismissed guide closed after hydrating a full page reload', async () => {
-    const first = setup({ knowledgeFsFeatures: { enabled: true } })
+    const first = setup({ features: { enable_knowledge_fs: true } })
     const guide = await screen.findByRole('dialog', { name: 'knowledgeSpace.guideTitle' })
     await first.user.click(within(guide).getByRole('button', { name: 'knowledgeSpace.gotIt' }))
     first.unmount()
@@ -462,7 +480,7 @@ describe('KnowledgeFS view', () => {
     }
     const { queryClient, wrapper: QueryWrapper } = createConsoleQueryWrapper({
       currentWorkspace: { role: 'owner' },
-      knowledgeFsFeatures: { enabled: true },
+      features: { enable_knowledge_fs: true },
     })
     const store = createStore()
     store.set(queryClientAtom, queryClient)

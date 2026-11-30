@@ -44,10 +44,10 @@ const mockSnippet: SnippetDetail = {
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.customizedSnippets.bySnippetId.patch': (...args: unknown[]) =>
         mockUpdateMutate(...args),
       'workspaces.current.customizedSnippets.bySnippetId.delete': (...args: unknown[]) =>
@@ -163,7 +163,7 @@ describe('SnippetInfoMenu', () => {
       await user.click(screen.getByText('snippet.menu.exportSnippet'))
 
       await waitFor(() => {
-        expect(mockToastError).toHaveBeenCalledWith('snippet.exportFailed')
+        expect(mockToastError).toHaveBeenCalledWith('export failed')
       })
     })
   })

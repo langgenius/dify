@@ -3,7 +3,8 @@
 import type { Dependency, PluginDeclaration, PluginManifestInMarket } from '../../types'
 import { useEffect, useState } from 'react'
 import { parseMarketplacePluginId } from '@/app/components/plugins/plugin-routes'
-import { MARKETPLACE_API_PREFIX } from '@/config'
+import { reportRequestError } from '@/app/query-error-toast'
+import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
 import { usePluginInstallation } from '@/hooks/use-query-params'
 import {
   fetchBundleInfoFromMarketPlace,
@@ -57,7 +58,7 @@ export const useInstallFromMarketplaceQuery = ({
       if (packageId) {
         try {
           const uniqueIdentifier = await resolveMarketplaceUniqueIdentifier(packageId)
-          const { data } = await fetchManifestFromMarketPlace(encodeURIComponent(uniqueIdentifier))
+          const { data } = await fetchManifestFromMarketPlace(uniqueIdentifier)
           if (ignore) return
 
           const { plugin, version } = data
@@ -70,12 +71,13 @@ export const useInstallFromMarketplaceQuery = ({
             manifest: {
               ...plugin,
               version: version.version,
-              icon: `${MARKETPLACE_API_PREFIX}/plugins/${plugin.org}/${plugin.name}/icon`,
+              icon: getMarketplacePluginIconUrl(`${plugin.org}/${plugin.name}`),
             },
           })
           setIsShowInstallFromMarketplace(true)
         } catch (error) {
-          if (!ignore) console.error('Failed to load marketplace plugin manifest:', error)
+          // The deep link opens nothing when the lookup fails, so the failure is reported here.
+          if (!ignore) reportRequestError(error)
         }
         return
       }
@@ -88,7 +90,7 @@ export const useInstallFromMarketplaceQuery = ({
           setDependencies(data.version.dependencies)
           setIsShowInstallFromMarketplace(true)
         } catch (error) {
-          if (!ignore) console.error('Failed to load bundle info:', error)
+          if (!ignore) reportRequestError(error)
         }
       }
     }

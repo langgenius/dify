@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from configs import dify_config
+from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
 from models.agent import (
@@ -31,13 +32,14 @@ from models.agent import (
     AgentStatus,
 )
 from models.agent_config_entities import AgentSoulConfig
-from models.enums import AppStatus, CreatorUserRole, CustomizeTokenStrategy
+from models.enums import AppStatus, CustomizeTokenStrategy
 from models.model import App, AppMode, IconType, Site
 from models.skill import AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
 from models.tools import ToolFile
 from services.agent import roster_package_exporter as roster_package_exporter_module
 from services.agent.dsl_entities import AgentAppDsl, AgentPackage, AgentPackageMetadata, make_agent_app_dsl
 from services.agent.errors import (
+    AgentNotFoundError,
     AgentVersionNotFoundError,
     InvalidRosterAgentPackageError,
     RosterAgentPackageExportFailedError,
@@ -1137,6 +1139,15 @@ def test_export_uses_current_workspace_skill_bindings(
     )
     snapshot.id = "66666666-6666-4666-8666-666666666666"
     agent.active_config_snapshot_id = snapshot.id
+    build_draft = AgentConfigDraft(
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        draft_type=AgentConfigDraftType.DEBUG_BUILD,
+        account_id="account-1",
+        draft_owner_key="account-1",
+        base_snapshot_id=snapshot.id,
+        config_snapshot=AgentSoulConfig.model_validate({"prompt": {"system_prompt": "private build draft"}}),
+    )
     binding = AgentSkillBindingSnapshot(
         tenant_id="tenant-1",
         agent_id=agent.id,
@@ -1145,9 +1156,8 @@ def test_export_uses_current_workspace_skill_bindings(
         priority=0,
         created_by="account-1",
     )
-    sqlite_session.add_all(
-        [_app("44444444-4444-4444-8444-444444444444"), archive_file, skill, version, agent, snapshot, binding]
-    )
+    app = _app("44444444-4444-4444-8444-444444444444")
+    sqlite_session.add_all([app, archive_file, skill, version, agent, snapshot, build_draft, binding])
     sqlite_session.commit()
 
     exporter = RosterAgentPackageExporter(
@@ -1156,6 +1166,7 @@ def test_export_uses_current_workspace_skill_bindings(
     )
     with exporter.export(tenant_id="tenant-1", agent_id=agent.id, version_id=None) as exported:
         with RosterAgentPackageReader().read(exported.archive) as prepared:
+            assert prepared.apps["app.yaml"].package.soul.prompt.system_prompt == ""
             assert len(prepared.manifest.skills) == 1
             assert prepared.manifest.skills[0].scope == "workspace"
             assert set(prepared.manifest.skills[0].model_dump()) == {
@@ -1237,9 +1248,24 @@ def test_export_uses_current_workspace_skill_bindings(
     assert AgentAppDsl.model_validate(yaml.safe_load(exported_yaml)) == dsl
 
 
-@pytest.mark.parametrize("source", ["missing", "other_tenant", "other_agent", "internal_snapshot"])
+@pytest.mark.parametrize(
+    "source",
+    [
+        "missing",
+        "other_tenant",
+        "other_agent",
+        "internal_snapshot",
+        "archived",
+        "foreign_workspace",
+        "foreign_app",
+        "incompatible_backing",
+    ],
+)
 @pytest.mark.parametrize("export_format", ["ifpkg", "yaml"])
-def test_export_rejects_unavailable_agent_versions(sqlite_session: Session, source: str, export_format: str) -> None:
+def test_roster_export_rejects_unavailable_sources_and_versions(
+    sqlite_session: Session, source: str, export_format: str
+) -> None:
+    """Both formats require an eligible Agent App and an owner-scoped visible snapshot."""
     app_model = _app("44444444-4444-4444-8444-444444444444")
     agent = Agent(
         tenant_id="tenant-1",
@@ -1256,6 +1282,12 @@ def test_export_rejects_unavailable_agent_versions(sqlite_session: Session, sour
         updated_by="account-1",
     )
     agent.id = "55555555-5555-4555-8555-555555555555"
+    if source == "archived":
+        agent.status = AgentStatus.ARCHIVED
+    elif source == "foreign_app":
+        app_model.tenant_id = "other-tenant"
+    elif source == "incompatible_backing":
+        agent.backing_app_id = "77777777-7777-4777-8777-777777777777"
     version_id = UUID("66666666-6666-4666-8666-666666666666")
     sqlite_session.add_all([app_model, agent])
     if source != "missing":
@@ -1285,12 +1317,35 @@ def test_export_rejects_unavailable_agent_versions(sqlite_session: Session, sour
         )
     sqlite_session.commit()
 
-    if export_format == "ifpkg":
-        with pytest.raises(AgentVersionNotFoundError):
-            RosterAgentPackageExporter().export(tenant_id=agent.tenant_id, agent_id=agent.id, version_id=version_id)
-    else:
-        with pytest.raises(AgentVersionNotFoundError):
-            AppDslService.export_dsl(app_model, session=sqlite_session, version_id=version_id)
+    expected_error = (
+        AgentNotFoundError
+        if source in {"archived", "foreign_workspace", "foreign_app", "incompatible_backing"}
+        else AgentVersionNotFoundError
+    )
+    request_tenant_id = "other-tenant" if source == "foreign_workspace" else agent.tenant_id
+    exporter = RosterAgentPackageExporter()
+    export = exporter.export if export_format == "ifpkg" else exporter.export_yaml
+    with pytest.raises(expected_error):
+        export(tenant_id=request_tenant_id, agent_id=agent.id, version_id=version_id)
+
+
+def test_roster_export_without_draft_or_active_snapshot_rejects_default_version(sqlite_session: Session) -> None:
+    """A valid export source without a shared draft or active snapshot raises a version error."""
+    app_model = _app("44444444-4444-4444-8444-444444444444")
+    agent = Agent(
+        tenant_id=app_model.tenant_id,
+        name="Agent",
+        scope=AgentScope.ROSTER,
+        source=AgentSource.AGENT_APP,
+        app_id=app_model.id,
+        backing_app_id=app_model.id,
+        status=AgentStatus.ACTIVE,
+    )
+    sqlite_session.add_all([app_model, agent])
+    sqlite_session.commit()
+
+    with pytest.raises(AgentVersionNotFoundError):
+        RosterAgentPackageExporter().export(tenant_id=agent.tenant_id, agent_id=agent.id, version_id=None)
 
 
 def test_manifest_yaml_ignores_unknown_fields() -> None:

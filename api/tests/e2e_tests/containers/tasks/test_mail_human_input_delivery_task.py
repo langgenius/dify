@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
-from core.app.entities.app_invoke_entities import InvokeFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
 from core.repositories.human_input_repository import FormCreateParams, HumanInputFormRepositoryImpl
 from core.workflow.human_input_adapter import (
@@ -19,11 +19,12 @@ from core.workflow.human_input_adapter import (
     MemberRecipient,
 )
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
+from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import RuntimeState, VariablePool
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient
 from models.model import AppMode
 from models.workflow import WorkflowPause, WorkflowRun, WorkflowType
@@ -143,6 +144,7 @@ def _create_workflow_pause_state(
         generate_entity={
             "type": AppMode.WORKFLOW,
             "entity": WorkflowAppGenerateEntity(
+                user_from=UserFrom.END_USER,
                 task_id=str(uuid.uuid4()),
                 app_config=WorkflowUIBasedAppConfig(
                     tenant_id=tenant_id,

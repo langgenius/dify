@@ -4,14 +4,7 @@ import type { ToolCategory } from '@/app/components/integrations/routes'
 import type { ToolsContentInset } from '@/app/components/tools/content-inset'
 import type { Collection } from '@/app/components/tools/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  ScrollArea,
-  ScrollAreaContent,
-  ScrollAreaScrollbar,
-  ScrollAreaThumb,
-  ScrollAreaViewport,
-} from '@langgenius/dify-ui/scroll-area'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isSearchResultEmpty } from '@/app/components/base/search-input/search-state'
@@ -36,9 +29,10 @@ import {
   selectToolCollections,
   selectToolsWithProvider,
 } from '@/app/components/tools/utils/query-select'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { useMarketplace } from '@/features/marketplace/client'
 import { consoleQuery } from '@/service/console'
-import { useCheckInstalled, useInvalidateInstalledPluginList } from '@/service/use-plugins'
+import { installedPluginsByIdsQueryOptions } from '@/service/plugin-list-queries'
+import { useInvalidateInstalledPluginList } from '@/service/use-plugins'
 import { useToolProviderCategory } from './hooks/use-tool-provider-category'
 import ToolProviderCreateAction from './tool-provider-create-action'
 import { ToolProviderToolbar } from './tool-provider-toolbar'
@@ -59,10 +53,7 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
   const { canDeletePlugin, canSetPluginPreferences, canUpdatePlugin } = usePluginSettingsAccess()
   const canManageTools = useCanManageTools()
   const canManageMCP = useCanManageMCP()
-  const { data: enable_marketplace } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (s) => s.enable_marketplace,
-  })
+  const marketplace = useMarketplace()
   const { activeTab, handleCategoryChange, isRouteCategory } = useToolProviderCategory(category)
   const contentPaddingClassName = toolsContentInsetClassNames[contentInset]
   const toolListFrameClassName = cn(contentPaddingClassName, toolsUnifiedContentFrameClassName)
@@ -108,7 +99,6 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
       select: selectToolsWithProvider,
     }),
   )
-  const { refetch: refetchMcpTools } = allToolProvidersQuery
   const activeToolsQuery =
     activeTab === 'api'
       ? customToolsQuery
@@ -118,9 +108,6 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
   const collectionList = activeToolsQuery.data ?? EMPTY_COLLECTIONS
   const isCollectionListLoading = activeToolsQuery.isLoading
   const refetch = activeToolsQuery.refetch
-  const refreshMcpTools = useCallback(async () => {
-    await refetchMcpTools()
-  }, [refetchMcpTools])
   const activeTabCollectionList = useMemo(() => {
     return collectionList.filter((collection) => collection.type === activeTab)
   }, [activeTab, collectionList])
@@ -158,10 +145,12 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
   const currentProvider = useMemo<Collection | undefined>(() => {
     return filteredCollectionList.find((collection) => collection.id === currentProviderId)
   }, [currentProviderId, filteredCollectionList])
-  const { data: checkedInstalledData } = useCheckInstalled({
-    pluginIds: currentProvider?.plugin_id ? [currentProvider.plugin_id] : [],
-    enabled: !!currentProvider?.plugin_id,
-  })
+  const { data: checkedInstalledData } = useQuery(
+    installedPluginsByIdsQueryOptions({
+      pluginIds: currentProvider?.plugin_id ? [currentProvider.plugin_id] : [],
+      enabled: !!currentProvider?.plugin_id,
+    }),
+  )
   const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
   const currentPluginDetail = useMemo(() => {
     return checkedInstalledData?.plugins?.[0]
@@ -201,68 +190,61 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
   const body = (
     <>
       <div className="relative flex h-0 shrink-0 grow flex-col overflow-hidden bg-components-panel-bg">
-        <ScrollArea className="min-h-0 grow overflow-hidden bg-components-panel-bg">
-          <ScrollAreaViewport
-            ref={containerRef}
-            aria-label={t(($) => $['menus.tools'], { ns: 'navigation' })}
-            className="overscroll-contain"
-            role="region"
-          >
-            <ScrollAreaContent className="flex min-h-full flex-col">
-              {activeTab !== 'mcp' && (
-                <ToolProviderGrid
-                  activeTab={activeTab}
-                  collections={filteredCollectionList}
-                  currentProviderId={currentProviderId}
-                  frameClassName={toolListFrameClassName}
-                  getTagLabel={getTagLabel}
-                  hasCategoryCollections={activeTabCollectionList.length > 0}
-                  isLoading={isCollectionListLoading}
-                  useIntegrationsCard={contentInset === 'compact'}
-                  isSearchResultEmpty={isCollectionSearchEmpty}
-                  showCreateCard={shouldShowCustomToolCreateCard}
-                  onRefreshData={refetch}
-                  onSelectProvider={setCurrentProviderId}
-                />
-              )}
-              {!isCollectionListLoading &&
-                !activeTabCollectionList.length &&
-                activeTab === 'builtin' && (
-                  <Empty
-                    lightCard
-                    text={t(($) => $.noTools, { ns: 'tools' })}
-                    className={cn('h-56 shrink-0', toolListFrameClassName)}
-                  />
-                )}
-              {isCollectionSearchEmpty && activeTab === 'builtin' && (
-                <div className={cn('h-56 shrink-0', toolListFrameClassName)} />
-              )}
-              {enable_marketplace && activeTab === 'builtin' && (
-                <BuiltinMarketplacePanel
-                  containerRef={containerRef}
-                  contentInset={contentInset}
-                  keywords={keywords}
-                  tagFilterValue={tagFilterValue}
-                />
-              )}
-              {activeTab === 'mcp' && (
-                <MCPList
-                  providers={activeTabCollectionList}
-                  isLoading={allToolProvidersQuery.isLoading}
-                  searchText={keywords}
-                  contentInset={contentInset}
-                  createdProviderId={createdMCPProviderId}
-                  showCreateCard={shouldShowMCPCreateCard}
-                  onRefresh={refreshMcpTools}
-                  onCreatedProviderHandled={handleCreatedMCPProviderHandled}
-                />
-              )}
-            </ScrollAreaContent>
-          </ScrollAreaViewport>
-          <ScrollAreaScrollbar>
-            <ScrollAreaThumb />
-          </ScrollAreaScrollbar>
-        </ScrollArea>
+        <div
+          ref={containerRef}
+          aria-label={t(($) => $['menus.tools'], { ns: 'navigation' })}
+          className="flex min-h-0 grow flex-col overflow-y-auto overscroll-contain bg-components-panel-bg"
+          role="region"
+        >
+          {activeTab !== 'mcp' && (
+            <ToolProviderGrid
+              activeTab={activeTab}
+              collections={filteredCollectionList}
+              currentProviderId={currentProviderId}
+              frameClassName={toolListFrameClassName}
+              getTagLabel={getTagLabel}
+              hasCategoryCollections={activeTabCollectionList.length > 0}
+              isLoading={isCollectionListLoading}
+              useIntegrationsCard={contentInset === 'compact'}
+              isSearchResultEmpty={isCollectionSearchEmpty}
+              showCreateCard={shouldShowCustomToolCreateCard}
+              onRefreshData={refetch}
+              onSelectProvider={setCurrentProviderId}
+            />
+          )}
+          {!isCollectionListLoading &&
+            !activeTabCollectionList.length &&
+            activeTab === 'builtin' && (
+              <Empty
+                lightCard
+                text={t(($) => $.noTools, { ns: 'tools' })}
+                className={cn('h-56 shrink-0', toolListFrameClassName)}
+              />
+            )}
+          {isCollectionSearchEmpty && activeTab === 'builtin' && (
+            <div className={cn('h-56 shrink-0', toolListFrameClassName)} />
+          )}
+          {marketplace && activeTab === 'builtin' && (
+            <BuiltinMarketplacePanel
+              marketplace={marketplace}
+              containerRef={containerRef}
+              contentInset={contentInset}
+              keywords={keywords}
+              tagFilterValue={tagFilterValue}
+            />
+          )}
+          {activeTab === 'mcp' && (
+            <MCPList
+              providers={activeTabCollectionList}
+              isLoading={allToolProvidersQuery.isLoading}
+              searchText={keywords}
+              contentInset={contentInset}
+              createdProviderId={createdMCPProviderId}
+              showCreateCard={shouldShowMCPCreateCard}
+              onCreatedProviderHandled={handleCreatedMCPProviderHandled}
+            />
+          )}
+        </div>
       </div>
       {currentProvider && !currentProvider.plugin_id && (
         <ProviderDetail
