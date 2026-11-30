@@ -44,6 +44,7 @@ function AddAccessSubjectPopoverContent({
     hasNextPage,
     fetchNextPage,
     isFetchingNextPage,
+    isFetching,
   } = useInfiniteQuery({
     queryKey: [...commonQueryKeys.members, 'candidates', keyword],
     initialPageParam: 1,
@@ -160,9 +161,11 @@ function AddAccessSubjectPopoverContent({
             )
           })}
           {hasNextPage && (
-            <li>
-              <Button disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
-                {t(($) => $['common.loadMore'], { ns: 'workflow' })}
+            <li className="flex justify-center">
+              <Button disabled={isFetching} onClick={() => void fetchNextPage()}>
+                {isFetchingNextPage
+                  ? t(($) => $.loading, { ns: 'common' })
+                  : t(($) => $['common.loadMore'], { ns: 'workflow' })}
               </Button>
             </li>
           )}
