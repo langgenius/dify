@@ -43,7 +43,6 @@ from typing import Unpack, override
 
 from typing_extensions import TypedDict
 
-from core.dify_builder import node_defaults
 from core.dify_builder.contract import ConversationPage, ResourceOption
 from core.dify_builder.errors import ConflictError, NotFoundError
 from core.dify_builder.models import (
@@ -75,7 +74,6 @@ from core.dify_builder.state import PcState
 from graphon.enums import BuiltinNodeTypes
 from services.dify_builder.application.ports import DifyBuilderAgent, DifyPort, Repository
 from services.dify_builder.application.runner import Env
-from services.dify_builder.effect_disclosure import EffectDisclosure
 from services.dify_builder.graph_ops import (
     apply_connect,
     apply_create_node,
@@ -92,6 +90,7 @@ from services.dify_builder.graph_ops import (
     structural_fingerprint as _structural_fingerprint,
 )
 from services.dify_builder.plan import WorkflowPlan
+from services.workflow.node_defaults import generated_node_defaults
 
 __all__ = ["FakeBuildDifyPort", "FakeDifyPort", "FakeEditDifyPort", "InMemoryRepository", "StubAgent"]
 
@@ -590,40 +589,10 @@ class FakeDifyPort(DifyPort):
         # result card) to show. Empty by default -- most tests don't care.
         self.run_outputs: Inputs = {}
         self.workflow_events: list[dict[str, object]] = []
-        # Settable Test Run effect disclosure; empty means nothing to confirm.
-        self.effect_disclosure = EffectDisclosure()
-        self.run_draft_effect_confirmation: dict[str, str] = {}
 
     @override
     def get_app_mode(self, app_id: str, actor: Actor) -> str:
         return self.app_mode
-
-    def prepare_code_risks(
-        self,
-        app_id: str,
-        actor: Actor,
-        *,
-        session_id: str,
-        inputs: Mapping[str, object],
-        context: DifyBuilderContext,
-    ) -> dict[str, dict[str, object]]:
-        del app_id, actor
-        del session_id, inputs
-        # This canned fake has no reasoning/runtime implementation; Code tests
-        # use the real adapter with an explicit deterministic reasoner.
-        return dict(context.code_risk_assessments)
-
-    def disclose_effects(
-        self,
-        app_id: str,
-        actor: Actor,
-        *,
-        inputs: Mapping[str, object] | None = None,
-        code_risk_context: object = None,
-    ) -> EffectDisclosure:
-        del app_id, actor
-        del inputs, code_risk_context
-        return self.effect_disclosure
 
     @override
     def read_graph(self, app_id: str, actor: Actor) -> tuple[Graph, str]:
@@ -673,13 +642,9 @@ class FakeDifyPort(DifyPort):
         session_id: str,
         test_input_id: str,
         on_workflow_event: Callable[[Mapping[str, object]], None] | None = None,
-        effect_confirmation: Mapping[str, str] | None = None,
-        confirmed_consent_id: str | None = None,
-        command_id: str | None = None,
     ) -> Run:
         self.run_draft_identity = (session_id, test_input_id)
         self.run_draft_inputs = copy.deepcopy(inputs)
-        self.run_draft_effect_confirmation = dict(effect_confirmation or {})
         if on_workflow_event is not None:
             for event in self.workflow_events:
                 on_workflow_event(event)
@@ -973,13 +938,9 @@ class FakeBuildDifyPort(FakeDifyPort):
         session_id: str,
         test_input_id: str,
         on_workflow_event: Callable[[Mapping[str, object]], None] | None = None,
-        effect_confirmation: Mapping[str, str] | None = None,
-        confirmed_consent_id: str | None = None,
-        command_id: str | None = None,
     ) -> Run:
         self.run_draft_identity = (session_id, test_input_id)
         self.run_draft_inputs = copy.deepcopy(inputs)
-        self.run_draft_effect_confirmation = dict(effect_confirmation or {})
         if on_workflow_event is not None:
             for event in self.workflow_events:
                 on_workflow_event(event)
@@ -1008,7 +969,7 @@ _EDIT_SEED_INTENTS = [
         op="create_node",
         args={
             "node_type": BuiltinNodeTypes.START,
-            "config": node_defaults.default_config(BuiltinNodeTypes.START),
+            "config": generated_node_defaults(BuiltinNodeTypes.START),
             "node_id": "start",
         },
     ),
@@ -1016,7 +977,7 @@ _EDIT_SEED_INTENTS = [
         op="create_node",
         args={
             "node_type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL,
-            "config": {**node_defaults.default_config(BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL), "dataset_ids": []},
+            "config": {**generated_node_defaults(BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL), "dataset_ids": []},
             "node_id": "knowledge_retrieval",
         },
     ),
@@ -1025,7 +986,7 @@ _EDIT_SEED_INTENTS = [
         op="create_node",
         args={
             "node_type": BuiltinNodeTypes.LLM,
-            "config": node_defaults.default_config(BuiltinNodeTypes.LLM),
+            "config": generated_node_defaults(BuiltinNodeTypes.LLM),
             "node_id": "llm",
         },
     ),
@@ -1034,7 +995,7 @@ _EDIT_SEED_INTENTS = [
         op="create_node",
         args={
             "node_type": BuiltinNodeTypes.END,
-            "config": {**node_defaults.default_config(BuiltinNodeTypes.END), "outputs": []},
+            "config": {**generated_node_defaults(BuiltinNodeTypes.END), "outputs": []},
             "node_id": "end",
         },
     ),
@@ -1063,7 +1024,7 @@ class FakeEditDifyPort(FakeBuildDifyPort):
 
 def successful_verification(dify: FakeDifyPort, *, no_output: bool = False) -> RunVerification:
     """Unit policy fixture only; never evidence of a composed native execution."""
-    from services.dify_builder.application.execution_policy import ExecutionEvidenceSummary
+    from runtime_contracts.builder.execution import ExecutionEvidenceSummary
 
     return RunVerification(
         execution_evidence=ExecutionEvidenceSummary(
@@ -1127,7 +1088,6 @@ class SessionOverrides(TypedDict, total=False, closed=True):
 
 
 class ContextOverrides(TypedDict, total=False, closed=True):
-    effect_confirmation: dict[str, str]
     failed_run_id: str
     diagnosis: Diagnosis | None
     staged_repair: list[MutationIntent]
@@ -1163,8 +1123,6 @@ class ContextOverrides(TypedDict, total=False, closed=True):
     last_structure_fingerprint: str
     recovery_class: str
     last_command_id: str
-    confirmed_consent_id: str
-    confirmed_command_id: str
     skill_learning_policy: str
     model_config: dict[str, object]
 

@@ -1,4 +1,4 @@
-"""Native migration exports retain trigger protections and downgrade evidence guards."""
+"""Builder migration exports the storage used by ordinary draft debugging."""
 
 import logging
 import logging.config
@@ -16,7 +16,7 @@ from tests.helpers.builder_migration import BUILDER_MAIN_REVISION, BUILDER_REVIS
 
 @pytest.mark.parametrize("dialect", ["postgresql", "mysql"])
 @pytest.mark.parametrize("upgrade", [True, False], ids=["upgrade", "downgrade"])
-def test_native_migrations_export_sql_without_database_reads(
+def test_builder_migration_exports_only_live_tables(
     dialect: str, upgrade: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     output = StringIO()
@@ -53,52 +53,18 @@ def test_native_migrations_export_sql_without_database_reads(
     } == routes
     sql = output.getvalue()
     assert "SELECT current_schema()" not in sql
-    if dialect == "mysql":
-        assert "LANGUAGE plpgsql" not in sql
-        assert "DO $$" not in sql
-        assert "IS DISTINCT FROM" not in sql
-        assert " IN ACCESS EXCLUSIVE MODE" not in sql
-        assert "SIGNAL SQLSTATE '45000'" in sql
-        if upgrade:
-            for trigger in (
-                "native_attempts_immutable_update",
-                "native_attempts_immutable_delete",
-                "native_outcomes_immutable_update",
-                "native_outcomes_immutable_delete",
-                "native_payload_objects_immutable_update",
-                "native_continuations_immutable_delete",
-                "native_effect_dispatch_claims_immutable_update",
-                "native_read_owner_immutable",
-                "code_physical_monotone_update",
-                "code_physical_monotone_delete",
-            ):
-                assert f"CREATE TRIGGER {trigger}" in sql
-        else:
-            assert "LOCK TABLES dify_builder_native_effect_dispatch_claims WRITE" in sql
-            assert "LOCK TABLES dify_builder_native_code_physical_operations WRITE" in sql
-            assert "CALL builder_downgrade_guard()" in sql
-            assert "UNLOCK TABLES" in sql
-    else:
-        verb = "CREATE" if upgrade else "DROP"
-        for function in (
-            "builder_native_immutable_ledger",
-            "builder_native_immutable_read_owner",
-            "builder_code_physical_monotone",
-        ):
-            assert f"{verb} FUNCTION {function}()" in sql
-    if upgrade and dialect == "postgresql":
-        assert "CREATE TRIGGER native_ledger_immutable" in sql
-        assert "CREATE TRIGGER native_read_owner_immutable" in sql
-        assert "CREATE TRIGGER code_physical_monotone" in sql
-    if not upgrade:
-        for reason in (
-            "native continuation recovery data must be retained",
-            "native invocation read owner evidence must be retained",
-            "native dispatch claim evidence must be retained",
-            "Code physical evidence must be retained",
-            "terminate native waits before downgrade",
-        ):
-            assert reason in sql
-        if dialect == "postgresql":
-            assert "LOCK TABLE dify_builder_native_effect_dispatch_claims IN ACCESS EXCLUSIVE MODE" in sql
-            assert "LOCK TABLE dify_builder_native_code_physical_operations IN ACCESS EXCLUSIVE MODE" in sql
+    operation = "CREATE TABLE" if upgrade else "DROP TABLE"
+    for table in (
+        "dify_builder_sessions",
+        "dify_builder_runs",
+        "dify_builder_test_inputs",
+        "dify_builder_workflow_writers",
+    ):
+        assert f"{operation} {table}" in sql
+    for prefix in (
+        "dify_builder_native_",
+        "dify_builder_execution_requests",
+        "dify_builder_real_call_consents",
+        "workflow_draft_coordination",
+    ):
+        assert prefix not in sql

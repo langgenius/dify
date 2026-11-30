@@ -15,6 +15,7 @@ from configs import dify_config
 from constants.resource_access_token import ResourceAccessTokenResourceType
 from core.db.session_factory import session_factory
 from enums import DeploymentEdition
+from extensions.application_services.end_user_connections import build_end_user_connection_cleanup
 from extensions.application_services.resource_access_token import build_resource_access_token_cleanup_service
 from extensions.ext_database import db
 from libs.archive_storage import ArchiveStorageNotConfiguredError, get_archive_storage
@@ -42,8 +43,9 @@ from models import (
     TraceAppConfig,
     WorkflowSchedulePlan,
 )
+from models.account_webapp import AccountWebApp
 from models.agent import WorkflowAgentNodeBinding
-from models.dify_builder import DifyBuilderExecutionRequest, DifyBuilderRealCallConsent
+from models.installed_app_connection import InstalledAppConnectionConfiguration
 from models.tools import WorkflowToolProvider
 from models.trigger import WorkflowPluginTrigger, WorkflowTriggerLog, WorkflowWebhookTrigger
 from models.web import PinnedConversation, SavedMessage
@@ -128,11 +130,12 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str):
         _delete_app_resource_access_token_relations(tenant_id, app_id)
         _delete_installed_apps(tenant_id, app_id)
         _delete_app_stars(tenant_id, app_id)
+        _delete_account_webapps(tenant_id, app_id)
+        _delete_installed_app_connections(tenant_id, app_id)
+        _delete_app_connections(tenant_id, app_id)
         _delete_recommended_apps(tenant_id, app_id)
         _delete_app_annotation_data(tenant_id, app_id)
         _delete_app_dataset_joins(tenant_id, app_id)
-        _delete_builder_real_call_consents(tenant_id, app_id)
-        _delete_builder_execution_requests(tenant_id, app_id)
         _delete_workflow_agent_node_bindings(tenant_id, app_id)
         _delete_app_workflows(tenant_id, app_id)
         _delete_app_workflow_node_executions(tenant_id, app_id)
@@ -262,6 +265,48 @@ def _delete_installed_apps(tenant_id: str, app_id: str):
     )
 
 
+def _delete_account_webapps(tenant_id: str, app_id: str) -> None:
+    def delete_state(session: Session, state_id: str) -> None:
+        session.execute(
+            delete(AccountWebApp).where(
+                AccountWebApp.id == state_id, AccountWebApp.tenant_id == tenant_id, AccountWebApp.app_id == app_id
+            )
+        )
+
+    _delete_records(
+        "select id from account_webapps where tenant_id=:tenant_id and app_id=:app_id limit 1000",
+        {"tenant_id": tenant_id, "app_id": app_id},
+        delete_state,
+        "personal WebApp",
+    )
+
+
+def _delete_installed_app_connections(tenant_id: str, app_id: str) -> None:
+    def delete_state(session: Session, state_id: str) -> None:
+        session.execute(
+            delete(InstalledAppConnectionConfiguration).where(
+                InstalledAppConnectionConfiguration.id == state_id,
+                InstalledAppConnectionConfiguration.tenant_id == tenant_id,
+                InstalledAppConnectionConfiguration.app_id == app_id,
+            )
+        )
+
+    _delete_records(
+        "select id from installed_app_connection_configurations "
+        "where tenant_id=:tenant_id and app_id=:app_id limit 1000",
+        {"tenant_id": tenant_id, "app_id": app_id},
+        delete_state,
+        "installed App member Connection",
+    )
+
+
+def _delete_app_connections(tenant_id: str, app_id: str) -> None:
+    """Remove a committed-deleted App's choices; preserve credentials and propagate failures for retry."""
+    cleanup = build_end_user_connection_cleanup(database_client=session_factory.get_session_maker())
+    deleted_count = cleanup.delete_app_connections(tenant_id=tenant_id, app_id=app_id)
+    logger.info("Deleted %s Connection selections for tenant %s App %s", deleted_count, tenant_id, app_id)
+
+
 def _delete_app_stars(tenant_id: str, app_id: str):
     def del_app_star(session, app_star_id: str):
         session.execute(delete(AppStar).where(AppStar.id == app_star_id).execution_options(synchronize_session=False))
@@ -345,60 +390,6 @@ def _delete_app_workflows(tenant_id: str, app_id: str):
         {"tenant_id": tenant_id, "app_id": app_id},
         del_workflow,
         "workflow",
-    )
-
-
-def _delete_builder_real_call_consents(tenant_id: str, app_id: str) -> None:
-    """Remove real-call consent records with their tenant-owned App.
-
-    Runs before the execution sidecars they reference. Same bounded, idempotent
-    deletion owner; selection and deletion both keep the full tenant/App scope.
-    """
-
-    def del_consent(session: Session, consent_id: str) -> None:
-        session.execute(
-            delete(DifyBuilderRealCallConsent)
-            .where(
-                DifyBuilderRealCallConsent.id == consent_id,
-                DifyBuilderRealCallConsent.tenant_id == tenant_id,
-                DifyBuilderRealCallConsent.app_id == app_id,
-            )
-            .execution_options(synchronize_session=False)
-        )
-
-    _delete_records(
-        """select id from dify_builder_real_call_consents
-        where tenant_id=:tenant_id and app_id=:app_id limit 1000""",
-        {"tenant_id": tenant_id, "app_id": app_id},
-        del_consent,
-        "Builder real-call consent",
-    )
-
-
-def _delete_builder_execution_requests(tenant_id: str, app_id: str) -> None:
-    """Retain execution evidence until its tenant-owned App is removed.
-
-    Use the existing bounded deletion owner for retry/idempotency; both the
-    batch selection and row deletion retain the complete tenant/App scope.
-    """
-
-    def del_execution_request(session: Session, request_id: str) -> None:
-        session.execute(
-            delete(DifyBuilderExecutionRequest)
-            .where(
-                DifyBuilderExecutionRequest.id == request_id,
-                DifyBuilderExecutionRequest.tenant_id == tenant_id,
-                DifyBuilderExecutionRequest.app_id == app_id,
-            )
-            .execution_options(synchronize_session=False)
-        )
-
-    _delete_records(
-        """select id from dify_builder_execution_requests
-        where tenant_id=:tenant_id and app_id=:app_id limit 1000""",
-        {"tenant_id": tenant_id, "app_id": app_id},
-        del_execution_request,
-        "Builder execution request",
     )
 
 

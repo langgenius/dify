@@ -6,7 +6,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
-import { formatForDisplay, matchesKeyboardEvent } from '@tanstack/react-hotkeys'
+import { matchesKeyboardEvent, useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { memo, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import TextareaAutosize from 'react-textarea-autosize'
@@ -46,6 +46,7 @@ function StarterContent({
   error,
 }: Omit<CreateAppPromptDialogProps, 'show' | 'onClose' | 'onCreateTemplate'>) {
   const { t } = useTranslation(['app', 'workflow', 'difyBuilder'])
+  const formatForDisplay = useFormatForDisplay()
   const [prompt, setPrompt] = useState('')
   const {
     improve,

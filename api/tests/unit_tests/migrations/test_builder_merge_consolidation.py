@@ -12,6 +12,8 @@ from tests.helpers.builder_migration import (
     BUILDER_MAIN_REVISION,
     BUILDER_MERGE_REVISION,
     BUILDER_REVISION,
+    END_USER_AUTH_REVISION,
+    FINAL_MERGE_REVISION,
     KNOWLEDGE_AGENT_REVISION,
     MIGRATIONS_DIR,
 )
@@ -57,11 +59,29 @@ def _upgrade_steps(directory: ScriptDirectory, starting: str, target: str) -> li
 )
 def test_each_branch_applies_only_the_missing_parent_and_merge(starting: str, pending: str) -> None:
     scripts = _scripts()
-    assert scripts.get_heads() == [BUILDER_MERGE_REVISION]
-    assert [step.revision.revision for step in _upgrade_steps(scripts, starting, "head")] == [
+    assert [step.revision.revision for step in _upgrade_steps(scripts, starting, BUILDER_MERGE_REVISION)] == [
         pending,
         BUILDER_MERGE_REVISION,
     ]
+
+
+@pytest.mark.parametrize(
+    ("starting", "pending"),
+    [
+        (BUILDER_MERGE_REVISION, [END_USER_AUTH_REVISION, FINAL_MERGE_REVISION]),
+        (END_USER_AUTH_REVISION, [BUILDER_REVISION, BUILDER_MERGE_REVISION, FINAL_MERGE_REVISION]),
+    ],
+)
+def test_current_main_and_builder_checkpoints_upgrade_to_same_head(starting: str, pending: list[str]) -> None:
+    scripts = _scripts()
+    assert scripts.get_heads() == [FINAL_MERGE_REVISION]
+    steps = _upgrade_steps(scripts, starting, "head")
+    assert [step.revision.revision for step in steps] == pending
+    context = MigrationContext.configure(dialect_name="postgresql", opts={"as_sql": True, "output_buffer": StringIO()})
+    maintainer = HeadMaintainer(context, (starting,))
+    for step in steps:
+        maintainer.update_to_step(step)
+    assert maintainer.heads == {FINAL_MERGE_REVISION}
 
 
 @pytest.mark.parametrize("revision", _RETIRED_REVISIONS)
@@ -74,7 +94,7 @@ def test_intermediate_builder_checkpoints_require_the_previous_checkout(revision
 def test_main_upgrade_keeps_upstream_steps_and_finishes_at_merged_head(starting: str) -> None:
     scripts = _scripts()
     upstream = _upgrade_steps(scripts, starting, BUILDER_MAIN_REVISION)
-    planned = _upgrade_steps(scripts, starting, "head")
+    planned = _upgrade_steps(scripts, starting, BUILDER_MERGE_REVISION)
     assert [step.revision.revision for step in planned[:-3]] == [step.revision.revision for step in upstream]
     assert {step.revision.revision for step in planned[-3:-1]} == {BUILDER_REVISION, KNOWLEDGE_AGENT_REVISION}
     assert planned[-1].revision.revision == BUILDER_MERGE_REVISION

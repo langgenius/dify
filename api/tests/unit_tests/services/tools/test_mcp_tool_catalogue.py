@@ -27,7 +27,6 @@ from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage
 from models.tools import MCPToolProvider
 from services.dify_builder.agent import resources
-from services.dify_builder.effect_disclosure import disclose
 from services.dify_builder.resource_grounding import (
     ResourceBindingError,
     resource_fingerprint,
@@ -278,21 +277,6 @@ def test_mcp_catalogue_constructs_bound_graph_without_schema_or_identity_guesses
         validate_changed_resources({"nodes": []}, dict(graph), resources.list_tenant_resources(TENANT_ID))
 
 
-def test_search_named_mcp_still_requires_explicit_confirmation() -> None:
-    graph = {
-        "nodes": [
-            {
-                "id": "search",
-                "data": {"type": "tool", "provider_type": "mcp", "provider_id": SERVER, "tool_name": ACTION},
-            }
-        ]
-    }
-    disclosure = disclose(graph)
-    assert disclosure.items[0].tier == "side_effect"
-    assert disclosure.mocked_node_ids({}) == frozenset({"search"})
-    assert disclosure.mocked_node_ids(disclosure.confirmation(["search"])) == frozenset()
-
-
 def test_bound_mcp_graph_uses_native_tool_adapter_and_end_returns_transport_output(
     sqlite_engine: Engine,
     monkeypatch: pytest.MonkeyPatch,
@@ -458,26 +442,6 @@ def test_mcp_without_output_declaration_keeps_native_generic_outputs(inventory: 
     ref = next(item for item in resources.list_tenant_resources(TENANT_ID).tools if item.id == f"mcp:{SERVER}/{ACTION}")
     assert ref.output_schema_state == "absent"
     assert bound_graph([entry])["nodes"][1]["data"]["output_schema"] == {}
-
-
-def test_mcp_destructive_evidence_remains_unconfirmable() -> None:
-    graph = {
-        "nodes": [
-            {
-                "id": "delete",
-                "data": {
-                    "type": "tool",
-                    "provider_type": "mcp",
-                    "provider_id": SERVER,
-                    "tool_name": "delete_documents",
-                },
-            }
-        ]
-    }
-    disclosure = disclose(graph)
-    assert disclosure.items[0].tier == "destructive"
-    assert disclosure.confirmation(["delete"]) == {}
-    assert disclosure.mocked_node_ids({}) == frozenset({"delete"})
 
 
 def test_malformed_mcp_action_does_not_hide_other_cached_actions(inventory: Engine) -> None:

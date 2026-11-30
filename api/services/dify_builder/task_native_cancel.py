@@ -3,18 +3,29 @@
 from sqlalchemy import select
 
 from core.dify_builder.errors import NotFoundError
-from models.dify_builder import DifyBuilderExecutionRequest, DifyBuilderRun, DifyBuilderSession
+from models.dify_builder import DifyBuilderRun, DifyBuilderSession
 from models.enums import CreatorUserRole
 from models.model import App, AppMode
 from models.workflow import WorkflowRun
 
 
-def task_execution_settlement(sql, session_id, context, *, include_controls=True):
-    """Classify current execution evidence without reading Workflow or payloads.
+def pending_debugger_run_ids(sql, session_id, test_input_ref):
+    """Return unsettled Debug attempts for an already authorized Builder session and input."""
+    if not test_input_ref:
+        return []
+    return list(
+        sql.scalars(
+            select(DifyBuilderRun.id).where(
+                DifyBuilderRun.session_id == session_id,
+                DifyBuilderRun.inputs_ref == test_input_ref,
+                DifyBuilderRun.immutable.is_(False),
+            )
+        )
+    )
 
-    An immutable unknown Run is still unknown. A new task cannot discard that
-    fact merely because there is no live request left to cancel.
-    """
+
+def task_execution_settlement(sql, session_id, context, *, include_controls=True):
+    """Read only this task's Debug runs. A missing run identity or ambiguous result stays unknown."""
     result = "settled"
     if include_controls:
         controls = context.task_control
@@ -26,13 +37,9 @@ def task_execution_settlement(sql, session_id, context, *, include_controls=True
             "claimed",
         }:
             result = "pending"
+    query = select(DifyBuilderRun).where(DifyBuilderRun.session_id == session_id)
     if context.verify_run_id:
-        run = sql.scalar(
-            select(DifyBuilderRun).where(
-                DifyBuilderRun.id == context.verify_run_id,
-                DifyBuilderRun.session_id == session_id,
-            )
-        )
+        run = sql.scalar(query.where(DifyBuilderRun.id == context.verify_run_id))
         if run is None or run.status not in {"succeeded", "failed", "stopped", "running"}:
             return "unknown"
         evidence = (run.verification or {}).get("execution_evidence")
@@ -40,21 +47,13 @@ def task_execution_settlement(sql, session_id, context, *, include_controls=True
             return "unknown"
         if run.status == "running" or (evidence and not evidence.get("sealed")):
             result = "pending"
-    if context.test_input_ref:
-        for request in sql.scalars(
-            select(DifyBuilderExecutionRequest).where(
-                DifyBuilderExecutionRequest.session_id == session_id,
-                DifyBuilderExecutionRequest.test_input_id == context.test_input_ref,
-            )
-        ):
-            if (request.completion_summary or {}).get("outcome") == "unknown":
-                return "unknown"
-            if request.state != "sealed":
-                result = "pending"
+    if pending_debugger_run_ids(sql, session_id, context.test_input_ref):
+        result = "pending"
     return result
 
 
-def settle_ordinary(repo, *, session_id, actor, run_ids, request_ids, deliver=True):
+def settle_ordinary(repo, *, session_id, actor, run_ids, deliver=True):
+    """Cancel owned Workflow Debug runs and seal only terminal results observed in the database."""
     from services.app_task_service import AppTaskService
 
     with repo._session_factory() as sql:
@@ -73,18 +72,6 @@ def settle_ordinary(repo, *, session_id, actor, run_ids, request_ids, deliver=Tr
                 native_ids.add(row.dify_run_id)
             elif not row.immutable:
                 pending = True  # Launch without acknowledgement cannot be replayed.
-        for row in sql.scalars(
-            select(DifyBuilderExecutionRequest).where(
-                DifyBuilderExecutionRequest.session_id == session_id,
-                DifyBuilderExecutionRequest.tenant_id == actor.tenant_id,
-                DifyBuilderExecutionRequest.actor_id == actor.account_id,
-                DifyBuilderExecutionRequest.id.in_(request_ids),
-            )
-        ):
-            if row.native_run_id:
-                native_ids.add(row.native_run_id)
-            elif row.state not in {"prepared", "cancelled", "sealed", "terminal"}:
-                pending = True
         runs = list(
             sql.scalars(
                 select(WorkflowRun).where(

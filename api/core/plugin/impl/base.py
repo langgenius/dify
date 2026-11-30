@@ -1,17 +1,17 @@
 import inspect
 import json
 import logging
-import time
-from collections.abc import Callable, Generator, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, cast, override
+from typing import Any, cast
 from urllib.parse import unquote
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from yarl import URL
 
+from clients.plugin.errors import PluginNotImplementedError
 from configs import dify_config
 from core.helper.http_client_pooling import get_pooled_http_client
 from core.plugin.endpoint.exc import EndpointSetupFailedError
@@ -67,8 +67,6 @@ _plugin_daemon_request_timeout_override: ContextVar[httpx.Timeout | None] = Cont
     "plugin_daemon_request_timeout_override",
     default=None,
 )
-_plugin_daemon_metadata_deadline: ContextVar[float | None] = ContextVar("plugin_daemon_metadata_deadline", default=None)
-_PLUGIN_METADATA_MAX_RESPONSE_BYTES = 1024 * 1024
 
 logger = logging.getLogger(__name__)
 
@@ -81,59 +79,17 @@ _httpx_client: httpx.Client = get_pooled_http_client(
 )
 
 
-class _MetadataResponseStream(httpx.SyncByteStream):
-    """Bound metadata raw consumption before HTTPX buffers or decodes lines.
-
-    Only readiness metadata uses this wrapper. Every received chunk checks the
-    body deadline, including blank heartbeats and incomplete lines. A final
-    blocked read remains bounded by its configured HTTPX inactivity timeout.
-    """
-
-    def __init__(self, stream: httpx.SyncByteStream, deadline: float) -> None:
-        self._stream = stream
-        self._deadline = deadline
-
-    def _check_deadline(self) -> None:
-        if time.monotonic() >= self._deadline:
-            raise InvokeServerUnavailableError(description="Plugin model metadata service unavailable.")
-
-    @override
-    def __iter__(self) -> Iterator[bytes]:
-        self._check_deadline()
-        consumed = 0
-        for chunk in self._stream:
-            self._check_deadline()
-            consumed += len(chunk)
-            if consumed > _PLUGIN_METADATA_MAX_RESPONSE_BYTES:
-                raise ValueError("Plugin model metadata response exceeds its byte limit")
-            yield chunk
-            self._check_deadline()
-
-    @override
-    def close(self) -> None:
-        self._stream.close()
-
-
 @contextmanager
-def use_plugin_daemon_request_timeout(
-    timeout_seconds: float, *, metadata_deadline: float | None = None
-) -> Generator[None]:
-    """Temporarily shorten requests; optionally bound schema metadata bodies.
-
-    The optional monotonic deadline applies only to model/schema streams.
-    Other requests and callers without it retain their existing behavior.
-    """
+def use_plugin_daemon_request_timeout(timeout_seconds: float) -> Generator[None]:
+    """Temporarily shorten plugin-daemon requests made in the current context."""
     if timeout_seconds <= 0:
         raise ValueError("timeout_seconds must be greater than zero")
 
     token = _plugin_daemon_request_timeout_override.set(httpx.Timeout(timeout_seconds))
-    metadata_token = _plugin_daemon_metadata_deadline.set(metadata_deadline) if metadata_deadline is not None else None
     try:
         yield
     finally:
         _plugin_daemon_request_timeout_override.reset(token)
-        if metadata_token is not None:
-            _plugin_daemon_metadata_deadline.reset(metadata_token)
 
 
 def _get_plugin_daemon_request_timeout() -> httpx.Timeout | None:
@@ -299,29 +255,27 @@ class BasePluginClient:
 
         try:
             with _httpx_client.stream(**stream_kwargs) as response:
-                metadata_deadline = _plugin_daemon_metadata_deadline.get()
-                metadata_limited = metadata_deadline is not None and path.endswith("/dispatch/model/schema")
-                if metadata_limited:
-                    if not isinstance(response.stream, httpx.SyncByteStream):
-                        raise TypeError("Plugin model metadata requires a synchronous response stream")
-                    response.stream = _MetadataResponseStream(response.stream, metadata_deadline)
-                decoded_bytes = 0
+                response.raise_for_status()
                 for raw_line in response.iter_lines():
-                    if metadata_limited:
-                        decoded_bytes += len(raw_line.encode("utf-8")) if isinstance(raw_line, str) else len(raw_line)
-                        if decoded_bytes > _PLUGIN_METADATA_MAX_RESPONSE_BYTES:
-                            raise ValueError("Plugin model metadata response exceeds its byte limit")
                     if not raw_line:
                         continue
                     line = raw_line.decode("utf-8") if isinstance(raw_line, bytes) else raw_line
                     line = line.strip()
+                    if line.startswith(":"):
+                        continue
                     if line.startswith("data:"):
                         line = line[5:].strip()
                     if line:
                         yield line
-        except httpx.RequestError as caught_error:
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            description = f"Plugin daemon returned HTTP {status}"
+            if status < 500:
+                raise PluginDaemonClientSideError(description=description) from exc
+            raise PluginDaemonInternalServerError(description=description) from exc
+        except httpx.RequestError as exc:
             logger.exception("Stream request to Plugin Daemon Service failed")
-            raise PluginDaemonInnerError(code=-500, message="Request to Plugin Daemon Service failed") from caught_error
+            raise PluginDaemonInnerError(code=-500, message="Request to Plugin Daemon Service failed") from exc
 
     def _stream_request_with_model[T: BaseModel | dict[str, Any] | list[Any] | bool | str](
         self,
@@ -433,30 +387,25 @@ class BasePluginClient:
         for line in self._stream_request(method, path, params, headers, data, files):
             try:
                 rep = PluginDaemonBasicResponse[type_].model_validate_json(line)  # type: ignore
-            except (ValueError, TypeError) as caught_error:
-                # TODO modify this when line_data has code and message
-                try:
-                    line_data = json.loads(line)
-                except (ValueError, TypeError) as caught_error_inner:
-                    raise ValueError(line) from caught_error_inner
-                # If the dictionary contains the `error` key, use its value as the argument
-                # for `ValueError`.
-                # Otherwise, use the `line` to provide better contextual information about the error.
-                raise ValueError(line_data.get("error", line)) from caught_error
+            except ValidationError as exc:
+                raise PluginDaemonInternalServerError("Invalid response from plugin daemon") from exc
 
             if rep.code != 0:
                 if rep.code == -500:
                     try:
                         error = PluginDaemonError.model_validate_json(rep.message)
-                    except Exception as e:
+                    except ValidationError as e:
                         raise PluginDaemonInnerError(code=rep.code, message=rep.message) from e
 
-                    logger.error("Error in stream response for plugin %s", rep.__dict__)
-                    self._handle_plugin_daemon_error(error.error_type, error.message)
-                raise ValueError(f"plugin daemon: {rep.message}, code: {rep.code}")
+                    # Plugin error text can contain credentials.
+                    logger.error("Error in plugin daemon stream response: code=%s", rep.code)
+                    try:
+                        self._handle_plugin_daemon_error(error.error_type, error.message)
+                    except (json.JSONDecodeError, ValidationError) as exc:
+                        raise PluginDaemonInternalServerError("Invalid error response from plugin daemon") from exc
+                raise PluginDaemonInnerError(code=rep.code, message=rep.message)
             if rep.data is None:
-                frame = inspect.currentframe()
-                raise ValueError(f"got empty data from plugin daemon: {frame.f_lineno if frame else 'unknown'}")
+                raise PluginDaemonInternalServerError("got empty data from plugin daemon")
             yield rep.data
 
     def _handle_plugin_daemon_error(self, error_type: str, message: str):
@@ -470,6 +419,8 @@ class BasePluginClient:
                 error_object = json.loads(message)
                 invoke_error_type = error_object.get("error_type")
                 match invoke_error_type:
+                    case NotImplementedError.__name__:
+                        raise PluginNotImplementedError(description=message)
                     case InvokeRateLimitError.__name__:
                         raise InvokeRateLimitError(description=error_object.get("message"))
                     case InvokeAuthorizationError.__name__:

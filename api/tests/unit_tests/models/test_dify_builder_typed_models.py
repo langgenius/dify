@@ -9,14 +9,13 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from models import dify_builder, dify_builder_native_tests
+from models import dify_builder
 from models.base import TypeBase
 
 MODELS = tuple(
     model
-    for module in (dify_builder, dify_builder_native_tests)
-    for model in vars(module).values()
-    if isinstance(model, type) and model.__module__ == module.__name__ and hasattr(model, "__table__")
+    for model in vars(dify_builder).values()
+    if isinstance(model, type) and model.__module__ == dify_builder.__name__ and hasattr(model, "__table__")
 )
 
 
@@ -44,19 +43,13 @@ def test_builder_models_have_explicit_keyword_only_dataclass_constructors(model:
 def _values(model: type[TypeBase]) -> dict[str, object]:
     """Valid required values; omit every SQL/Python default and nullable field."""
     overrides: dict[str, object] = {
-        "state": "prepared" if model is dify_builder.DifyBuilderExecutionRequest else "running",
+        "status": "running",
         "kind": "context",
         "decision": "approved",
         "outcome": "unknown",
         "category": "configuration",
         "dispatch_index": 1,
     }
-    if model is dify_builder.DifyBuilderRealCallConsent:
-        overrides["state"] = "prepared"
-    elif model is dify_builder_native_tests.NativeEffectOperation:
-        overrides["state"] = "pending"
-    elif model is dify_builder_native_tests.NativeDispatch:
-        overrides["state"] = "queued"
     values: dict[str, object] = {}
     value: object
     for column in _table(model).columns:
@@ -111,13 +104,6 @@ def test_builder_insert_lifecycle_keeps_server_defaults_and_caller_ids(model: ty
                 assert sa.inspect(second).attrs.id.value == supplied
     finally:
         engine.dispose()
-
-
-def test_execution_request_observations_have_independent_constructor_defaults() -> None:
-    first = _new(dify_builder.DifyBuilderExecutionRequest, _values(dify_builder.DifyBuilderExecutionRequest))
-    second = _new(dify_builder.DifyBuilderExecutionRequest, _values(dify_builder.DifyBuilderExecutionRequest))
-    first.observations.append({"event": "started"})
-    assert second.observations == []
 
 
 @pytest.mark.parametrize("model", MODELS, ids=lambda model: model.__name__)

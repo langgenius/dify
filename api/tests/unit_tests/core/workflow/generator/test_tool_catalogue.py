@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.tools.__base.tool_runtime import ToolRuntime
@@ -523,7 +524,9 @@ class TestBuildToolCatalogue:
         assert time_entry["plugin_id"] == ""
         assert time_entry["needs_credentials"] is False
 
-    def test_skips_unknown_provider_classes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_skips_unknown_provider_classes(
+        self, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
         # If ToolManager ever yields a provider the catalogue doesn't know how
         # to label, we must continue (not raise) and leave it out of the
         # output rather than guessing at provider_type.
@@ -531,6 +534,7 @@ class TestBuildToolCatalogue:
             entity=ToolProviderEntity(identity=_provider_identity("mystery")),
             provider_id="provider-id",
             tenant_id="tenant-1",
+            session_maker=sqlite_session_factory,
         )
         hardcoded = _make_builtin_provider("time", [_make_tool("now")])
         monkeypatch.setattr(ToolManager, "list_hardcoded_providers", lambda: iter([unknown, hardcoded]))

@@ -17,9 +17,8 @@ another writer and lost (``ConflictError``, stale ``base_version``). The
 conversation items' ``UNIQUE(session_id, seq)`` DB constraint is the seq
 authority: a collision surfaces as ``IntegrityError`` from the driver, which
 this method maps to ``ConflictError`` so callers never see a raw SQLAlchemy
-exception. Its body is ``_compare_and_advance_in_session``, which the
-real-call consent launch reservation runs inside its own transaction so the
-session version commits atomically with the reservation rows.
+exception. Callers that already hold the session lock use
+``_compare_and_advance_in_session`` to include the CAS in their transaction.
 """
 
 import dataclasses
@@ -27,7 +26,7 @@ from collections.abc import Callable, Iterable, Iterator
 from datetime import timedelta
 from itertools import islice
 
-from sqlalchemy import Select, false, func, or_, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased, sessionmaker
@@ -55,7 +54,6 @@ from models.account import Tenant, TenantAccountJoin
 from models.dify_builder import (
     DifyBuilderCheckpoint,
     DifyBuilderConversationItem,
-    DifyBuilderExecutionRequest,
     DifyBuilderRun,
     DifyBuilderSession,
     DifyBuilderSessionCommit,
@@ -428,51 +426,14 @@ class SqlDifyBuilderRepository:
     def _stop_context(sql, row, context, key: str):
         """Capture cancellation identities under the same Session lock as Stop."""
         from services.dify_builder.task_controls import generation
-        from services.dify_builder.task_native_cancel import task_execution_settlement
+        from services.dify_builder.task_native_cancel import pending_debugger_run_ids, task_execution_settlement
 
         prior_settlement = task_execution_settlement(sql, row.id, context)
         controls = dict(context.task_control)
-        requests = (
-            list(
-                sql.scalars(
-                    select(DifyBuilderExecutionRequest)
-                    .where(
-                        DifyBuilderExecutionRequest.session_id == row.id,
-                        DifyBuilderExecutionRequest.tenant_id == row.tenant_id,
-                        DifyBuilderExecutionRequest.actor_id == row.owner_account_id,
-                        DifyBuilderExecutionRequest.test_input_id == context.test_input_ref,
-                    )
-                    .order_by(DifyBuilderExecutionRequest.created_at.desc(), DifyBuilderExecutionRequest.id.desc())
-                )
-            )
-            if context.test_input_ref
-            else []
-        )
-        native = [request for request in requests if request.context.get("policy_version") == "builder-native-test-v1"]
-        run_ids = (
-            list(
-                sql.scalars(
-                    select(DifyBuilderRun.id).where(
-                        DifyBuilderRun.session_id == row.id,
-                        DifyBuilderRun.inputs_ref == context.test_input_ref,
-                        DifyBuilderRun.immutable.is_(False),
-                    )
-                )
-            )
-            if context.test_input_ref
-            else []
-        )
-        ordinary = [request.id for request in requests if request not in native]
         controls.update(
             stopped_state=str(row.current_state),
-            native_request_id=native[0].id if native else "",
-            ordinary_run_ids=run_ids,
-            ordinary_request_ids=ordinary,
-            settlement="unknown"
-            if prior_settlement == "unknown"
-            else "pending"
-            if native or run_ids or ordinary or prior_settlement == "pending"
-            else "settled",
+            ordinary_run_ids=pending_debugger_run_ids(sql, row.id, context.test_input_ref),
+            settlement=prior_settlement,
         )
         controls["receipt"] = {
             "id": key,
@@ -645,10 +606,6 @@ class SqlDifyBuilderRepository:
             context.task_control["generation"] = old_generation + 1
             context.staged_repair = []
             context.change_set = None
-            context.effect_confirmation = {}
-            context.effect_confirmation_form = {}
-            context.code_risk_assessments = {}
-            context.confirmed_command_id = context.confirmed_consent_id = ""
             context.checkpoint_id = context.recovery_class = ""
             cards = sql.scalars(
                 select(DifyBuilderConversationItem).where(
@@ -688,59 +645,13 @@ class SqlDifyBuilderRepository:
             return session, context, receipt, old_generation
 
     @staticmethod
-    def _owned_request_ids(session: DomainSession) -> Select[tuple[str]]:
-        """Bind execution evidence to this authorized Session and its owner."""
-        return select(DifyBuilderExecutionRequest.id).where(
-            DifyBuilderExecutionRequest.session_id == session.id,
-            DifyBuilderExecutionRequest.tenant_id == session.tenant_id,
-            DifyBuilderExecutionRequest.actor_id == session.owner_account_id,
-        )
-
-    def _native_request_ids(self, session: DomainSession) -> Select[tuple[str]]:
-        """Include retained native requests whose authority can outlive a task change."""
-        return self._owned_request_ids(session).where(
-            DifyBuilderExecutionRequest.context["policy_version"].as_string() == "builder-native-test-v1"
-        )
-
     def _clear_execution_settlement(
-        self, sql: Session, session: DomainSession, context: DifyBuilderContext
+        sql: Session, session: DomainSession, context: DifyBuilderContext
     ) -> LifecycleSettlement:
-        """Classify the pre-clear task and retained native execution without treating a sealed request as live."""
-        from models.dify_builder_native_tests import NativeDispatch, NativeEffectOperation
+        """Classify the authorized conversation before hiding its execution history."""
         from services.dify_builder.task_native_cancel import task_execution_settlement
 
-        task = task_execution_settlement(sql, session.id, context)
-        if task == "unknown":
-            return LifecycleSettlement.UNKNOWN
-        native_ids = self._native_request_ids(session)
-        dispatches = select(NativeDispatch.id).where(
-            NativeDispatch.request_id.in_(native_ids), NativeDispatch.tenant_id == session.tenant_id
-        )
-        effects = select(NativeEffectOperation.id).where(
-            NativeEffectOperation.request_id.in_(native_ids), NativeEffectOperation.tenant_id == session.tenant_id
-        )
-        live_requests = native_ids.where(DifyBuilderExecutionRequest.state.in_(("running", "waiting")))
-        open_runs = select(DifyBuilderRun.id).where(
-            DifyBuilderRun.session_id == session.id,
-            DifyBuilderRun.inputs_ref == context.test_input_ref,
-            DifyBuilderRun.immutable.is_(False),
-        )
-        unknown, pending = sql.execute(
-            select(
-                or_(
-                    dispatches.where(NativeDispatch.state == "unknown").exists(),
-                    effects.where(NativeEffectOperation.state.in_(("claimed", "unknown"))).exists(),
-                ),
-                or_(
-                    live_requests.exists(),
-                    dispatches.where(NativeDispatch.state.in_(("queued", "published", "claimed"))).exists(),
-                    open_runs.exists() if context.test_input_ref else false(),
-                ),
-            )
-        ).one()
-        if unknown:
-            return LifecycleSettlement.UNKNOWN
-        return LifecycleSettlement.PENDING if task == "pending" or pending else LifecycleSettlement.SETTLED
+        return LifecycleSettlement(task_execution_settlement(sql, session.id, context))
 
     def cleared_execution_settled(self, session: DomainSession) -> bool:
         """Observe the exact predecessor of an authorized pending clear without editing or exposing its history.
@@ -772,10 +683,13 @@ class SqlDifyBuilderRepository:
                 return True
             if not context.test_input_ref:
                 return False
-            known_requests = self._owned_request_ids(session).where(
-                DifyBuilderExecutionRequest.test_input_id == context.test_input_ref
+            known_run = select(DifyBuilderRun.id).where(
+                DifyBuilderRun.session_id == session.id,
+                DifyBuilderRun.inputs_ref == context.test_input_ref,
+                DifyBuilderRun.immutable.is_(True),
+                DifyBuilderRun.status.in_(("succeeded", "failed", "stopped", "partial-succeeded", "partial_succeeded")),
             )
-            return sql.scalar(known_requests.limit(1)) is not None
+            return sql.scalar(known_run.limit(1)) is not None
 
     def reserve_workflow_writer(self, session_id: str, token: str, generation: int, lease_seconds: int) -> bool:
         """Reserve the shared workflow owner without external I/O under SQL locks.
@@ -1289,7 +1203,7 @@ class SqlDifyBuilderRepository:
 
     @staticmethod
     def _to_domain_run(row: DifyBuilderRun) -> Run:
-        from services.dify_builder.application.execution_policy import ExecutionEvidenceSummary
+        from runtime_contracts.builder.execution import ExecutionEvidenceSummary
 
         evidence = row.verification
         verification = None

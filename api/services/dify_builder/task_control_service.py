@@ -5,13 +5,11 @@ from dataclasses import asdict
 from uuid import uuid4
 
 from pydantic import TypeAdapter
-from sqlalchemy import select
 
 from core.dify_builder.contract import SessionView
 from core.dify_builder.errors import BadRequestError, ConflictError, NotFoundError
 from core.dify_builder.models import Action, Actor
 from core.dify_builder.state import PcState, is_terminal
-from models.dify_builder import DifyBuilderExecutionRequest, DifyBuilderRun
 from services.dify_builder.errors import EnqueueAcknowledgementError
 from services.dify_builder.task_controls import generation
 
@@ -124,52 +122,11 @@ def control(
             "settlement": "settled",
         }
         if kind == "stop":
-            requests = (
-                list(
-                    sql.scalars(
-                        select(DifyBuilderExecutionRequest)
-                        .where(
-                            DifyBuilderExecutionRequest.session_id == session_id,
-                            DifyBuilderExecutionRequest.tenant_id == actor.tenant_id,
-                            DifyBuilderExecutionRequest.actor_id == actor.account_id,
-                            DifyBuilderExecutionRequest.test_input_id == fc.test_input_ref,
-                        )
-                        .order_by(DifyBuilderExecutionRequest.created_at.desc(), DifyBuilderExecutionRequest.id.desc())
-                    )
-                )
-                if fc.test_input_ref
-                else []
-            )
-            native = [r for r in requests if r.context.get("policy_version") == "builder-native-test-v1"]
-            request_id = native[0].id if native else ""
-            run_ids = (
-                list(
-                    sql.scalars(
-                        select(DifyBuilderRun.id).where(
-                            DifyBuilderRun.session_id == session_id,
-                            DifyBuilderRun.inputs_ref == fc.test_input_ref,
-                            DifyBuilderRun.immutable.is_(False),
-                        )
-                    )
-                )
-                if fc.test_input_ref
-                else []
-            )
-            ordinary_ids = [r.id for r in requests if r not in native]
-            controls["ordinary_run_ids"] = run_ids
-            controls["ordinary_request_ids"] = ordinary_ids
-            controls["stopped_state"] = str(current.current_state)
-            from services.dify_builder.task_native_cancel import task_execution_settlement
+            from services.dify_builder.task_native_cancel import pending_debugger_run_ids, task_execution_settlement
 
-            evidence = task_execution_settlement(sql, session_id, fc)
-            controls["settlement"] = (
-                "unknown"
-                if evidence == "unknown"
-                else "pending"
-                if request_id or run_ids or ordinary_ids or evidence == "pending"
-                else "settled"
-            )
-            controls["native_request_id"] = request_id or ""
+            controls["ordinary_run_ids"] = pending_debugger_run_ids(sql, session_id, fc.test_input_ref)
+            controls["stopped_state"] = str(current.current_state)
+            controls["settlement"] = task_execution_settlement(sql, session_id, fc)
             receipt["settlement"] = controls["settlement"]
             fc.paused = True
         else:
@@ -183,14 +140,9 @@ def control(
             controls["dsl_before_resume"] = controls.get("dsl", {})
             controls["dsl"] = dsl
             controls["dsl_revision"] = revision
-            # Every previously proposed mutation and execution consent is obsolete.
+            # Resume invalidates the prior proposal and test attempt.
             fc.staged_repair = []
             fc.change_set = None
-            fc.effect_confirmation = {}
-            fc.effect_confirmation_form = {}
-            fc.code_risk_assessments = {}
-            fc.confirmed_command_id = ""
-            fc.confirmed_consent_id = ""
             fc.retained_test_input_ref = fc.test_input_ref or fc.retained_test_input_ref
             fc.test_input_ref = ""
             fc.verify_run_id = ""
@@ -234,8 +186,8 @@ def _settle_stop(repo, session_id, actor, key, *, deliver=True):
     controls = context.task_control
     if controls.get("settlement") not in {"pending", "unknown"} or controls.get("receipt", {}).get("id") != key:
         return
-    settlement = "unknown" if controls.get("native_request_id") else "settled"
-    if controls.get("ordinary_run_ids") or controls.get("ordinary_request_ids"):
+    settlement = "unknown" if controls.get("settlement") == "unknown" else "settled"
+    if controls.get("ordinary_run_ids"):
         from services.dify_builder.task_native_cancel import settle_ordinary
 
         try:
@@ -243,16 +195,13 @@ def _settle_stop(repo, session_id, actor, key, *, deliver=True):
                 repo,
                 session_id=session_id,
                 actor=actor,
-                run_ids=controls.get("ordinary_run_ids", []),
-                request_ids=controls.get("ordinary_request_ids", []),
+                run_ids=controls["ordinary_run_ids"],
                 deliver=deliver,
             )
-            if ordinary == "unknown" or settlement == "unknown":
-                settlement = "unknown"
-            elif ordinary == "pending" or settlement == "pending":
-                settlement = "pending"
         except Exception:
-            settlement = "pending"
+            ordinary = "pending"
+        if settlement != "unknown":
+            settlement = ordinary
     if settlement == "pending":
         return
 

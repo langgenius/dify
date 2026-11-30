@@ -1,6 +1,7 @@
 import logging
 from collections.abc import Generator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, call, patch
 from uuid import uuid4
@@ -18,14 +19,16 @@ from graphon.enums import WorkflowExecutionStatus
 from graphon.variables import SegmentType
 from graphon.variables.segments import StringSegment
 from libs.archive_storage import ArchiveStorageNotConfiguredError
-from models import AppStar
+from models import AccountWebApp, AppStar
 from models.agent import WorkflowAgentBindingType, WorkflowAgentNodeBinding
-from models.dify_builder import DifyBuilderExecutionRequest, DifyBuilderRealCallConsent
+from models.end_user_connection import AppConnection, EndUserConnection, SessionConnection
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.model import UploadFile
 from models.workflow import WorkflowArchiveLog, WorkflowDraftVariable, WorkflowDraftVariableFile
 from services.network_access_group_service import NetworkAccessGroupUpstreamError
 from tasks.remove_app_and_related_data_task import (
+    _delete_account_webapps,
+    _delete_app_connections,
     _delete_app_stars,
     _delete_app_workflow_archive_logs,
     _delete_archived_workflow_run_files,
@@ -34,7 +37,28 @@ from tasks.remove_app_and_related_data_task import (
     _delete_workflow_agent_node_bindings,
     delete_draft_variables_batch,
 )
+from tests.helpers.end_user_connection_contract import new_app_selection, new_connection, new_session_selection
 from tests.helpers.unit.config_override import apply_config_overrides
+
+
+def test_app_connection_cleanup_preserves_credentials_and_other_apps(sqlite_session: Session) -> None:
+    connection = new_connection()
+    app_selection = new_app_selection(connection)
+    session_selection = replace(new_session_selection(connection), app_id=app_selection.app_id)
+    kept = new_app_selection(connection)
+    sqlite_session.add(connection)
+    sqlite_session.flush()
+    sqlite_session.add_all([app_selection, session_selection, kept])
+    sqlite_session.commit()
+
+    _delete_app_connections(connection.tenant_id, app_selection.app_id)
+    _delete_app_connections(connection.tenant_id, app_selection.app_id)
+
+    sqlite_session.expunge_all()
+    assert sqlite_session.get(AppConnection, app_selection.id) is None
+    assert sqlite_session.get(SessionConnection, session_selection.id) is None
+    assert sqlite_session.get(AppConnection, kept.id) is not None
+    assert sqlite_session.get(EndUserConnection, connection.id) == connection
 
 
 def test_delete_workflow_agent_node_bindings_is_scoped_to_tenant_and_app(sqlite_session: Session) -> None:
@@ -86,9 +110,19 @@ def test_delete_workflow_agent_node_bindings_is_scoped_to_tenant_and_app(sqlite_
 
 
 def test_app_cleanup_removes_agent_bindings_before_workflows(
-    monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+    monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, sqlite_session: Session
 ) -> None:
     events: list[str] = []
+    connection = replace(new_connection(), tenant_id="tenant-1")
+    selections = [
+        replace(new_app_selection(connection), app_id="app-1"),
+        replace(new_session_selection(connection), app_id="app-1"),
+    ]
+    sqlite_session.add(connection)
+    sqlite_session.flush()
+    sqlite_session.add_all(selections)
+    sqlite_session.commit()
+    sqlite_session.expunge_all()
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
     other_cleanup_names = (
         "cleanup_app_storage",
@@ -98,6 +132,7 @@ def test_app_cleanup_removes_agent_bindings_before_workflows(
         "_delete_app_api_tokens",
         "_delete_installed_apps",
         "_delete_app_stars",
+        "_delete_account_webapps",
         "_delete_recommended_apps",
         "_delete_app_annotation_data",
         "_delete_app_dataset_joins",
@@ -129,16 +164,6 @@ def test_app_cleanup_removes_agent_bindings_before_workflows(
     delete_workflows = mocker.patch.object(
         remove_app_task_module, "_delete_app_workflows", side_effect=lambda *_args: events.append("workflows")
     )
-    delete_execution_requests = mocker.patch.object(
-        remove_app_task_module,
-        "_delete_builder_execution_requests",
-        side_effect=lambda *_args: events.append("execution_requests"),
-    )
-    delete_consents = mocker.patch.object(
-        remove_app_task_module,
-        "_delete_builder_real_call_consents",
-        side_effect=lambda *_args: events.append("consents"),
-    )
     monkeypatch.setattr(
         remove_app_task_module, "_delete_app_workflow_node_executions", lambda *_args: events.append("executions")
     )
@@ -147,90 +172,11 @@ def test_app_cleanup_removes_agent_bindings_before_workflows(
     remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
 
     # Consents reference their execution sidecar, so they go first; workflows last.
-    assert events == ["consents", "execution_requests", "bindings", "workflows", "executions", "runs"]
-    delete_consents.assert_called_once_with("tenant-1", "app-1")
-    delete_execution_requests.assert_called_once_with("tenant-1", "app-1")
+    assert events == ["bindings", "workflows", "executions", "runs"]
     delete_bindings.assert_called_once_with("tenant-1", "app-1")
     delete_workflows.assert_called_once_with("tenant-1", "app-1")
-
-
-def test_builder_execution_request_cleanup_is_scoped_idempotent_and_batched(sqlite_session: Session) -> None:
-    def request(tenant_id: str, app_id: str, state: str) -> DifyBuilderExecutionRequest:
-        return DifyBuilderExecutionRequest(
-            id=str(uuid4()),
-            tenant_id=tenant_id,
-            app_id=app_id,
-            workflow_id="workflow",
-            actor_id="actor",
-            session_id="session",
-            test_input_id="test-input",
-            context={},
-            context_digest="a" * 64,
-            state=state,
-            observations=[],
-        )
-
-    targets = [request("tenant-1", "app-1", ("prepared", "running", "sealed")[i % 3]) for i in range(1001)]
-    other_app = request("tenant-1", "app-2", "running")
-    other_tenant = request("tenant-2", "app-1", "sealed")
-    sqlite_session.add_all([*targets, other_app, other_tenant])
-    sqlite_session.commit()
-    kept_ids = {other_app.id, other_tenant.id}
-
-    remove_app_task_module._delete_builder_execution_requests("tenant-1", "app-1")
-    sqlite_session.expire_all()
-    assert set(sqlite_session.scalars(select(DifyBuilderExecutionRequest.id))) == kept_ids
-    remove_app_task_module._delete_builder_execution_requests("tenant-1", "app-1")
-    sqlite_session.expire_all()
-    assert set(sqlite_session.scalars(select(DifyBuilderExecutionRequest.id))) == kept_ids
-
-
-def test_builder_real_call_consent_cleanup_is_scoped_idempotent_and_batched(sqlite_session: Session) -> None:
-    """Synthetic rows only: proves tenant+app scope, >1000-row batching and repeat safety."""
-    tenants = {name: str(uuid4()) for name in ("tenant-1", "tenant-2")}
-    apps = {name: str(uuid4()) for name in ("app-1", "app-2")}
-
-    def consent(tenant: str, app: str, index: int, state: str) -> DifyBuilderRealCallConsent:
-        digest = "0" * 64
-        return DifyBuilderRealCallConsent(
-            id=str(uuid4()),
-            tenant_id=tenants[tenant],
-            app_id=apps[app],
-            workflow_id=str(uuid4()),
-            actor_id=str(uuid4()),
-            session_id=str(uuid4()),
-            prepared_commit_id=str(uuid4()),
-            test_input_id=str(uuid4()),
-            prepared_version=1,
-            binding={},
-            scope_digest=digest,
-            disclosure={},
-            disclosure_digest=digest,
-            expires_at=datetime(2026, 10, 11),
-            state=state,
-            prepare_key=f"prepare-{index}",
-            prepare_body_digest=digest,
-            prepare_receipt={},
-            refresh_count=0,
-            business_count=0,
-            initial_credential_revision=digest,
-            oauth_client_revision=digest,
-        )
-
-    states = ("prepared", "confirmed", "declined", "unknown")
-    targets = [consent("tenant-1", "app-1", i, states[i % 4]) for i in range(1001)]
-    other_app = consent("tenant-1", "app-2", 0, "unknown")
-    other_tenant = consent("tenant-2", "app-1", 0, "prepared")
-    sqlite_session.add_all([*targets, other_app, other_tenant])
-    sqlite_session.commit()
-    kept_ids = {other_app.id, other_tenant.id}
-
-    remove_app_task_module._delete_builder_real_call_consents(tenants["tenant-1"], apps["app-1"])
-    sqlite_session.expire_all()
-    assert set(sqlite_session.scalars(select(DifyBuilderRealCallConsent.id))) == kept_ids
-    remove_app_task_module._delete_builder_real_call_consents(tenants["tenant-1"], apps["app-1"])
-    sqlite_session.expire_all()
-    assert set(sqlite_session.scalars(select(DifyBuilderRealCallConsent.id))) == kept_ids
+    assert all(sqlite_session.get(type(selection), selection.id) is None for selection in selections)
+    assert sqlite_session.get(EndUserConnection, connection.id) == connection
 
 
 def test_cloud_app_cleanup_schedules_independent_binding_cleanup(
@@ -698,6 +644,32 @@ class TestDeleteAppStars:
         sqlite_session.expunge_all()
 
         assert sqlite_session.get(AppStar, app_star.id) is None
+
+
+@patch("tasks.remove_app_and_related_data_task._delete_records")
+def test_personal_webapp_cleanup_keeps_other_tenants_and_apps(
+    mock_delete_records: MagicMock, sqlite_session: Session
+) -> None:
+    tenant_id, app_id, account_id = str(uuid4()), str(uuid4()), str(uuid4())
+    states = [
+        AccountWebApp(tenant_id=tenant_id, app_id=app_id, account_id=account_id),
+        AccountWebApp(tenant_id=tenant_id, app_id=app_id, account_id=str(uuid4())),
+        AccountWebApp(tenant_id=str(uuid4()), app_id=app_id, account_id=account_id),
+        AccountWebApp(tenant_id=tenant_id, app_id=str(uuid4()), account_id=account_id),
+    ]
+    sqlite_session.add_all(states)
+    sqlite_session.commit()
+    _delete_account_webapps(tenant_id, app_id)
+    _, params, delete_state, _ = mock_delete_records.call_args[0]
+    assert params == {"tenant_id": tenant_id, "app_id": app_id}
+    for state in states:
+        delete_state(sqlite_session, state.id)
+    sqlite_session.commit()
+    sqlite_session.expunge_all()
+    assert sqlite_session.get(AccountWebApp, states[0].id) is None
+    assert sqlite_session.get(AccountWebApp, states[1].id) is None
+    assert sqlite_session.get(AccountWebApp, states[2].id) is not None
+    assert sqlite_session.get(AccountWebApp, states[3].id) is not None
 
 
 class TestDeleteArchivedWorkflowRunFiles:

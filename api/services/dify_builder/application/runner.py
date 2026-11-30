@@ -438,8 +438,7 @@ class Runner:
             )
         self._env.begin_operation(session)
         # Terminal: a pending confirmed command reference never survives into a retry.
-        context.confirmed_consent_id = ""
-        context.confirmed_command_id = ""
+
         items = self._env.append_assistant_turn(
             session,
             context,

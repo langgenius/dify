@@ -20,7 +20,6 @@ from core.dify_builder.input_schema import SYSTEM_QUERY
 from core.dify_builder.models import Actor, Graph, NodeOutput, Run
 from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.dify_builder import (
-    DifyBuilderExecutionRequest,
     DifyBuilderRun,
     DifyBuilderSession,
     DifyBuilderSessionCommit,
@@ -36,7 +35,6 @@ from models.workflow import (
 )
 from services.dify_builder import dify_port
 from services.dify_builder.dify_port import WorkflowServiceDifyPort
-from services.dify_builder.effect_disclosure import disclose
 
 GRAPH: Graph = {
     "nodes": [
@@ -80,16 +78,11 @@ def _actor() -> Actor:
     return Actor(account_id="acc-1", tenant_id="tenant-1")
 
 
-def _signature(node_id: str) -> str:
-    return next(item.signature for item in disclose(GRAPH, inputs={"topic": "x"}).items if item.node_id == node_id)
-
-
 @pytest.fixture
 def harness(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Generator[FullRunCase]:
     engine = create_engine(f"sqlite:///{tmp_path / 'full-run.sqlite'}")
     for model in (
         DifyBuilderRun,
-        DifyBuilderExecutionRequest,
         DifyBuilderSession,
         DifyBuilderSessionCommit,
         DifyBuilderTestInput,

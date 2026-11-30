@@ -59,7 +59,6 @@ def setup_task(intent: str = "test") -> tuple[Env, InMemoryRepository, Session]:
             goal_text="Original requirements",
             requirements={"format": "uppercase"},
             reply_language="zh-Hans",
-            effect_confirmation={"old-node": "old-approval"},
         ),
         [ConversationItem(seq=0, kind="user", payload={"text": "Original requirements"}, at_version=1)],
     )
@@ -100,7 +99,7 @@ def test_request_test_retains_history_inputs_and_opens_fresh_confirmation() -> N
     _, current = repo.get_session(session.id)
     assert current.requirements == {"format": "uppercase"}
     assert current.goal_text == "Continue the task"
-    assert current.effect_confirmation == {}
+
     assert repo.get_test_input(current.test_input_ref).inputs == {"order_id": "A123"}
     rows = repo.list_conversation(session.id)
     assert rows[0].payload["text"] == "Original requirements"
@@ -220,7 +219,7 @@ def test_settled_abandoned_goal_starts_new_task_without_reopening_old_cards() ->
     assert current.task_control["generation"] == 5
     assert not current.paused
     assert not current.recovery_class
-    assert not current.effect_confirmation
+
     assert not repo._runs
 
 
@@ -268,7 +267,7 @@ def test_abandoned_activation_is_pure_and_prepares_one_new_fenced_task() -> None
     assert not fresh.paused
     assert not fresh.test_input_ref
     assert not fresh.failed_run_id
-    assert not fresh.effect_confirmation
+
     assert not fresh.attachment_material
     assert fresh.task_summaries == context.task_summaries
     assert context.task_status == "abandoned"
@@ -431,15 +430,13 @@ def test_known_failed_run_allows_fresh_form_without_reusing_consent(before_execu
     previous = deepcopy(repo.get_run(run.id))
     _, context = repo.get_session(session.id)
     context.verify_run_id = run.id
-    context.confirmed_consent_id = "old-consent"
-    context.confirmed_command_id = "old-command"
+
     repo.compare_and_advance(session.id, session.version, session.current_state, context, [])
     session, _ = repo.get_session(session.id)
     out = continue_task(env, session)
     _, context = repo.get_session(session.id)
     assert out.current_state == PcState.BUILD_AWAIT_TESTDATA
-    assert context.confirmed_consent_id == context.confirmed_command_id == ""
-    assert context.effect_confirmation == {}
+
     assert repo.get_run(run.id) == previous
     assert any(row.kind == "form" for row in repo.list_conversation(session.id))
     assert len(repo._runs) == 1
@@ -462,7 +459,7 @@ def test_retained_inputs_are_prefill_only_after_edit_invalidates_active_input() 
     form = next(item for item in reversed(repo.list_conversation(session.id)) if item.kind == "form")
     assert form.payload["values"] == {"order_id": "A123"}
     assert not stored.test_input_ref
-    assert not stored.effect_confirmation
+
     assert any(field["key"] == "count" and field["required"] for field in form.payload["fields"])
 
 

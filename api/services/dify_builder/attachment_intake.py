@@ -282,10 +282,7 @@ class BuilderAttachmentIntake:
         if any(row.text or not row.test_candidate for row in rows):
             clear_task_acceptance(updated)
             updated.test_input_ref = ""
-            updated.confirmed_consent_id = ""
-            updated.confirmed_command_id = ""
-            updated.effect_confirmation = {}
-            updated.effect_confirmation_form = {}
+
             updated.resource_selection = {}
             updated.staged_repair = []
             updated.change_set = None

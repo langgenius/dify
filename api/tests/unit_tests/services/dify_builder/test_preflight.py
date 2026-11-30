@@ -46,6 +46,35 @@ def test_every_broken_node_is_reported_not_only_the_first() -> None:
     assert [e.split(" ")[1] for e in errors] == ["'node2'", "'node2b'"]
 
 
+def test_deleting_a_node_rejects_new_dangling_references() -> None:
+    graph: Graph = {
+        "nodes": [
+            {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "render",
+                "data": {
+                    "type": "template-transform",
+                    "title": "Render",
+                    "template": "{{ input }}",
+                    "variables": [{"variable": "input", "value_selector": ["start", "input"]}],
+                },
+            },
+        ],
+        "edges": [],
+    }
+    intents = [MutationIntent(op="delete_node", args={"node_id": "start"})]
+    dry_run = graph_ops.filter_applicable(graph, intents)
+
+    problems = new_preflight_problems(graph, dry_run.graph, dry_run.changed_nodes)
+    assert len(problems) == 1
+    assert "reads node 'start', which is not in the graph" in problems[0]
+    vetted = vet_intents(graph, intents)
+    assert vetted.rejections == [f"- {problems[0]}"]
+    assert vetted.would_run_wrong == problems
+    assert vetted.validation_details[0]["reason_code"] == "reference_missing"
+    assert new_preflight_problems(dry_run.graph, dry_run.graph, ()) == []
+
+
 def _human_input_graph(delivery_methods: object) -> Graph:
     return {
         "nodes": [

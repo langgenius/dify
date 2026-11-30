@@ -206,7 +206,7 @@ def test_resume_preserves_goal_inputs_checkpoint_and_passes_complete_dsl_to_cogn
     s = seed(repo, PcState.BUILD_PLAN_APPROVAL)
     _, fc = repo.get_session(s.id)
     fc.test_input_ref = "old-input"
-    fc.effect_confirmation = {"http": "old-consent"}
+
     base = repo.compare_and_advance(s.id, 1, s.current_state, fc, [])
     dsl: Graph = {
         "graph": {"nodes": [{"id": "model", "data": {"model": {"name": "new-model"}}}]},
@@ -222,7 +222,7 @@ def test_resume_preserves_goal_inputs_checkpoint_and_passes_complete_dsl_to_cogn
     assert fresh.checkpoint_id == "checkpoint"
     assert fresh.retained_test_input_ref == "old-input"
     assert fresh.test_input_ref == ""
-    assert fresh.effect_confirmation == {}
+
     prompts: list[PromptMessage] = []
 
     class Model:
@@ -298,7 +298,7 @@ def test_retest_after_resume_mints_new_input_and_builder_run_without_consent(
     repo.save_run(s.id, old_run)
     _, fc = repo.get_session(s.id)
     fc.test_input_ref, fc.verify_run_id = old_input.id, old_run.id
-    fc.effect_confirmation = {"http": "old"}
+
     base = repo.compare_and_advance(s.id, 1, s.current_state, fc, [])
     port = FakeBuildDifyPort()
     service._read_task_dsl_fn = lambda *_: ({"graph": port.graph}, port.hash)
@@ -324,7 +324,6 @@ def test_retest_after_resume_mints_new_input_and_builder_run_without_consent(
     assert fresh.verify_run_id != old_run.id
     assert repo.get_run(old_run.id).status == "stopped"
     assert repo.get_run(old_run.id).immutable
-    assert port.run_draft_effect_confirmation == {}
 
 
 def test_stop_captures_late_old_generation_lease_and_resume_keeps_new_owner(

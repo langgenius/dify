@@ -94,8 +94,7 @@ def _persist_failed_state(
     context.next_seq += 1
     context.last_command_id = command_id
     # Terminal: a pending confirmed command reference never survives into a retry.
-    context.confirmed_consent_id = ""
-    context.confirmed_command_id = ""
+
     return repo.compare_and_advance(session.id, session.version, PcState.FAILED, context, [item])
 
 
