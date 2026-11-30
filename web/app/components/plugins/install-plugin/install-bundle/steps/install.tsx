@@ -51,9 +51,11 @@ const Install: FC<Props> = ({
   const canInstall = installedInfo !== undefined
   const installableKeys = installableIndexes.map(String)
   const [selection, setSelection] = useState<string[]>()
-  const selectedKeys = canInstall ? (selection ?? installableKeys) : []
+  const selectedKeys = canInstall
+    ? (selection?.filter((key) => installableKeys.includes(key)) ?? installableKeys)
+    : []
   const selectedIndexes = installableIndexes.filter((index) => selectedKeys.includes(String(index)))
-  const selectedPlugins = selectedIndexes.map((index) => plugins[index]!)
+  const selectedPlugins = selectedIndexes.flatMap((index) => plugins[index] ?? [])
   const selectedPluginsNum = selectedPlugins.length
 
   const { check, stop } = checkTaskStatus()
@@ -139,6 +141,7 @@ const Install: FC<Props> = ({
       value={selectedKeys}
       onValueChange={setSelection}
       allValues={installableKeys}
+      disabled={!canInstall || isInstalling}
     >
       <div className="flex min-h-0 flex-1 flex-col items-start justify-center gap-4 self-stretch overflow-hidden px-6 py-3">
         <div className="system-md-regular text-text-secondary">

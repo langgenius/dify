@@ -190,8 +190,13 @@ export function useInstallMultiState({ allPlugins }: UseInstallMultiStateParams)
 
   // Merge all error sources
   const errorIndexes = useMemo(() => {
-    return [...marketplaceErrorIndexes, ...githubErrorIndexes]
-  }, [marketplaceErrorIndexes, githubErrorIndexes])
+    return [
+      ...new Set([
+        ...marketplaceErrorIndexes,
+        ...githubErrorIndexes.filter((index) => !githubPluginMap.has(index)),
+      ]),
+    ]
+  }, [marketplaceErrorIndexes, githubErrorIndexes, githubPluginMap])
 
   // Check installed status after all data is loaded
   const isLoadedAllData = plugins.filter(Boolean).length + errorIndexes.length === allPlugins.length

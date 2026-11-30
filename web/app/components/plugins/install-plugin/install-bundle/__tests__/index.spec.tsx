@@ -236,6 +236,18 @@ it('installs only selected plugins and refreshes the catalog after immediate suc
   expect(checkTask).not.toHaveBeenCalled()
 })
 
+it('keeps rows locked until the installed check settles, then selects every plugin', async () => {
+  const installed = createDeferred<{ plugins: [] }>()
+  installedPlugins.mockReturnValue(installed.promise)
+  renderInstall()
+  const finished = await screen.findByRole('checkbox', { name: 'finished' })
+  expect(finished).toHaveAttribute('aria-disabled', 'true')
+  installed.resolve({ plugins: [] })
+  await waitFor(() => expect(finished).toBeChecked())
+  for (const name of ['failed', 'running'])
+    expect(screen.getByRole('checkbox', { name })).toBeChecked()
+})
+
 it('reports selected plugins in bundle order whatever order they were ticked in', async () => {
   const user = userEvent.setup()
   const install = installRequest.mockResolvedValue({ all_installed: true, task_id: '' })
