@@ -1,36 +1,28 @@
 import type { ExternalAgentAppReferenceResponse } from '@dify/contracts/api/console/external-agents/types.gen'
-import type { ConsoleClient } from '@/service/console'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import app from '@/i18n/locales/en-US/app.json'
+import common from '@/i18n/locales/en-US/common.json'
 import { consoleQuery } from '@/service/console'
 import { createExternalAgentReferences } from '@/test/console/external-agents'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { apiError, setupFakeApi } from '@/test/fake-api'
 import { createGifFile } from '@/test/fixtures/image-files'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { ExternalAgentUsedInApps } from '../used-in-apps'
 
-// boundary: use real translations for the rendered Used in apps section.
-vi.mock('react-i18next', async (original) => original())
+vi.unmock('react-i18next')
 
-const requests = vi.hoisted(() => ({
-  references: vi.fn<ConsoleClient['externalAgents']['byAgentId']['references']['get']>(),
-}))
-
-// boundary: mock the references endpoint; generated query options and AppIcon remain real.
-vi.mock('@/service/console', async (original) => {
-  const actual = await original<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'externalAgents.byAgentId.references.get': requests.references,
-    }),
-  }
+const api = setupFakeApi({
+  console: {
+    externalAgents: {
+      byAgentId: { references: { get: () => createExternalAgentReferences() } },
+    },
+  },
 })
+const references = () => api.console.externalAgents.byAgentId.references.get
 
 const agentId = '22222222-2222-4222-8222-222222222222'
 const appReference = (
@@ -47,12 +39,12 @@ const appReference = (
   ...overrides,
 })
 
-async function setup() {
+async function setup({ waitForApp = true } = {}) {
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
     keySeparator: false,
-    resources: { 'en-US': { agentRoster, app } },
+    resources: { 'en-US': { agentRoster, app, common } },
     interpolation: { escapeValue: false },
   })
   const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper()
@@ -64,17 +56,27 @@ async function setup() {
       </I18nextProvider>
     </QueryProvider>,
   )
-  await expect.element(page.getByRole('link', { name: /Approvals/ })).toBeVisible()
+  if (waitForApp) await expect.element(page.getByRole('link', { name: /Approvals/ })).toBeVisible()
   return queryClient
 }
 
-beforeEach(({ onTestFinished }) => {
-  requests.references.mockReset()
-  onTestFinished(guardUnexpectedFetch())
+it('retries a failed first read and shows the newly loaded app', async () => {
+  references()
+    .mockRejectedValueOnce(apiError({ status: 503, message: 'Service unavailable' }))
+    .mockResolvedValue(createExternalAgentReferences({ apps: [appReference()] }))
+  await setup({ waitForApp: false })
+
+  const alert = page.getByText('Something went wrong', { exact: true })
+  await expect.element(alert).toBeVisible()
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+
+  await expect.element(page.getByRole('link', { name: /Approvals/ })).toBeVisible()
+  await expect.element(alert).not.toBeInTheDocument()
+  expect(references()).toHaveBeenCalledTimes(2)
 })
 
 it('uses the referenced App emoji and background instead of its workflow mode icon', async () => {
-  requests.references.mockResolvedValue(
+  references().mockResolvedValue(
     createExternalAgentReferences({
       apps: [appReference({ icon_type: 'emoji', icon: '🐙', icon_background: '#E4FBCC' })],
     }),
@@ -85,7 +87,7 @@ it('uses the referenced App emoji and background instead of its workflow mode ic
   await expect.element(emoji).toBeVisible()
   expect(getComputedStyle(emoji.element()).backgroundColor).toBe('rgb(228, 251, 204)')
   await expect.element(link.getByText('🔄', { exact: true })).not.toBeInTheDocument()
-  expect(requests.references).toHaveBeenCalledExactlyOnceWith({ params: { agent_id: agentId } })
+  expect(references()).toHaveBeenCalledExactlyOnceWith({ params: { agent_id: agentId } })
 })
 
 it('loads the display URL and replaces it with the latest App icon after a references refetch', async () => {
@@ -100,13 +102,13 @@ it('loads the display URL and replaces it with the latest App icon after a refer
     icon: 'opaque-upload-id',
     icon_url: firstUrl,
   })
-  requests.references.mockResolvedValue(createExternalAgentReferences({ apps: [reference] }))
+  references().mockResolvedValue(createExternalAgentReferences({ apps: [reference] }))
   const queryClient = await setup()
   const link = page.getByRole('link', { name: /Approvals/ })
   await expect.poll(() => link.element().querySelector('img')?.naturalWidth).toBe(1)
   expect(link.element().querySelector('img')?.currentSrc).toBe(firstUrl)
 
-  requests.references.mockResolvedValue(
+  references().mockResolvedValue(
     createExternalAgentReferences({ apps: [{ ...reference, icon_url: secondUrl }] }),
   )
   await queryClient.refetchQueries({
@@ -116,11 +118,11 @@ it('loads the display URL and replaces it with the latest App icon after a refer
   })
   await expect.poll(() => link.element().querySelector('img')?.currentSrc).toBe(secondUrl)
   await expect.poll(() => link.element().querySelector('img')?.naturalWidth).toBe(1)
-  expect(requests.references).toHaveBeenCalledTimes(2)
+  expect(references()).toHaveBeenCalledTimes(2)
 })
 
 it('keeps readable fallbacks when icon metadata or an uploaded image URL is unavailable', async () => {
-  requests.references.mockResolvedValue(
+  references().mockResolvedValue(
     createExternalAgentReferences({
       apps: [
         appReference(),
@@ -141,5 +143,5 @@ it('keeps readable fallbacks when icon metadata or an uploaded image URL is unav
   const support = page.getByRole('link', { name: /Support/ })
   await expect.element(support.getByText('💬', { exact: true })).toBeVisible()
   expect(support.element().querySelector('img')).toBeNull()
-  expect(requests.references).toHaveBeenCalledTimes(1)
+  expect(references()).toHaveBeenCalledTimes(1)
 })
