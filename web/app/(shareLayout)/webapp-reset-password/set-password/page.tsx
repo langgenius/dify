@@ -13,6 +13,7 @@ import { useCountDown } from 'ahooks'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { validPassword } from '@/config'
 import useDocumentTitle from '@/hooks/use-document-title'
 import Link from '@/next/link'
@@ -71,26 +72,21 @@ const ChangePasswordForm = () => {
     if (!valid()) return
     try {
       await changeWebAppPasswordWithToken({
-        url: '/forgot-password/resets',
-        body: {
-          token,
-          new_password: password,
-          password_confirm: confirmPassword,
-        },
+        token,
+        new_password: password,
+        password_confirm: confirmPassword,
       })
       setShowSuccess(true)
       setLeftTime(AUTO_REDIRECT_TIME)
     } catch (error) {
-      console.error(error)
+      reportRequestError(error)
     }
   }, [password, token, valid, confirmPassword])
 
   return (
-    <div
-      className={cn('flex w-full grow flex-col items-center justify-center', 'px-6', 'md:px-27')}
-    >
+    <>
       {!showSuccess && (
-        <div className="flex flex-col md:w-100">
+        <div className="flex flex-col">
           <div className="mx-auto w-full">
             <h1 className="title-4xl-semi-bold text-text-primary">
               {t(($) => $.changePassword, { ns: 'login' })}
@@ -143,7 +139,7 @@ const ChangePasswordForm = () => {
         </div>
       )}
       {showSuccess && (
-        <div className="flex flex-col md:w-100">
+        <div className="flex flex-col">
           <div className="mx-auto w-full">
             <div className="mb-3 flex size-14 items-center justify-center rounded-2xl border border-components-panel-border-subtle font-bold shadow-lg">
               <RiCheckboxCircleFill aria-hidden="true" className="size-6 text-text-success" />
@@ -163,7 +159,7 @@ const ChangePasswordForm = () => {
           </div>
         </div>
       )}
-    </div>
+    </>
   )
 }
 

@@ -3,10 +3,10 @@
 import type { ShortcutPlatform } from '../shortcut-platform'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Kbd } from '@langgenius/dify-ui/kbd'
-import { detectPlatform, formatForDisplay } from '@tanstack/react-hotkeys'
+import { detectPlatform, useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
-import { gotoAnythingDialogHandle } from '@/app/components/goto-anything/dialog-handle'
+import { gotoAnythingDialogHandle } from '@/app/components/goto-anything/handles'
 import { GOTO_ANYTHING_HOTKEY } from '@/app/components/goto-anything/hotkeys'
 
 function noopSubscribe() {
@@ -26,6 +26,7 @@ export function MainNavSearchButton({
 }: {
   initialPlatform?: ShortcutPlatform | null
 }) {
+  const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['app'])
   const displayPlatform = useDisplayPlatform(initialPlatform)
   const ariaKeyShortcuts =

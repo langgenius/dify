@@ -15,7 +15,7 @@ from uuid import uuid4
 import sqlalchemy as sa
 from flask import request
 from flask_login import UserMixin  # type: ignore[import-untyped]
-from sqlalchemy import BigInteger, Float, Index, PrimaryKeyConstraint, String, exists, func, select, text
+from sqlalchemy import Float, Index, PrimaryKeyConstraint, String, exists, func, select, text
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship, scoped_session, validates
 
 from configs import dify_config
@@ -31,7 +31,6 @@ from models.utils.file_input_compat import build_file_from_input_mapping
 
 from .account import Account, Tenant
 from .base import Base, TypeBase, gen_uuidv4_string
-from .engine import db
 from .enums import (
     ApiTokenBindingResourceType,
     ApiTokenType,
@@ -49,7 +48,6 @@ from .enums import (
     MessageFileBelongsTo,
     MessageStatus,
     PromptType,
-    ProviderQuotaType,
     TagType,
 )
 from .provider_ids import GenericProviderID
@@ -1740,19 +1738,6 @@ class Message(TypeBase):
     def extra_contents(self) -> list[ExtraContentDict]:
         return getattr(self, "_extra_contents", [])
 
-    @property
-    def workflow_run(self):
-        if self.workflow_run_id:
-            from sqlalchemy.orm import sessionmaker
-
-            from repositories.factory import DifyAPIRepositoryFactory
-
-            session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
-            repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
-            return repo.get_workflow_run_by_id_without_tenant(run_id=self.workflow_run_id)
-
-        return None
-
     def to_dict(self, *, session: Session) -> MessageDict:
         return {
             "id": self.id,
@@ -2601,7 +2586,7 @@ class Tag(TypeBase):
         sa.Index("tag_name_idx", "name"),
     )
 
-    TAG_TYPE_LIST = ["knowledge", "app", "snippet", "skill"]
+    TAG_TYPE_LIST = ["knowledge", "app", "agent", "snippet", "skill"]
 
     id: Mapped[str] = mapped_column(
         StringUUID, insert_default=lambda: str(uuid4()), default_factory=lambda: str(uuid4()), init=False
@@ -2679,39 +2664,3 @@ class TraceAppConfig(TypeBase):
             "created_at": str(self.created_at) if self.created_at else None,
             "updated_at": str(self.updated_at) if self.updated_at else None,
         }
-
-
-class TenantCreditPool(TypeBase):
-    __tablename__ = "tenant_credit_pools"
-    __table_args__ = (
-        sa.PrimaryKeyConstraint("id", name="tenant_credit_pool_pkey"),
-        sa.Index("tenant_credit_pool_tenant_id_idx", "tenant_id"),
-        sa.Index("tenant_credit_pool_pool_type_idx", "pool_type"),
-    )
-
-    id: Mapped[str] = mapped_column(
-        StringUUID, insert_default=lambda: str(uuid4()), default_factory=lambda: str(uuid4()), init=False
-    )
-    tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
-    pool_type: Mapped[ProviderQuotaType] = mapped_column(
-        EnumText(ProviderQuotaType, length=40), nullable=False, default=ProviderQuotaType.TRIAL
-    )
-    quota_limit: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
-    quota_used: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
-    created_at: Mapped[datetime] = mapped_column(
-        sa.DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"), init=False
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        sa.DateTime,
-        nullable=False,
-        server_default=func.current_timestamp(),
-        onupdate=func.current_timestamp(),
-        init=False,
-    )
-
-    @property
-    def remaining_credits(self) -> int:
-        return max(0, self.quota_limit - self.quota_used)
-
-    def has_sufficient_credits(self, required_credits: int) -> bool:
-        return self.remaining_credits >= required_credits

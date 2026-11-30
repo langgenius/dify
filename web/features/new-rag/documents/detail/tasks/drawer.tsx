@@ -13,7 +13,7 @@ import {
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -28,7 +28,7 @@ import {
 } from '../../tasks/drawer-model'
 import { createTaskProgressStore } from '../../tasks/progress-store'
 import { documentDetailKnowledgeSpaceIdAtom } from '../state/inputs'
-import { documentDetailDocumentAtom, refreshDocumentDetailAtom } from '../state/queries'
+import { documentDetailDocumentAtom } from '../state/queries'
 import {
   documentBackgroundTasksAtom,
   documentCanEditAtom,
@@ -56,6 +56,7 @@ export function DocumentDetailTasksDrawer({
   const { t: tCommon } = useTranslation(['common'])
   const currentDocument = useAtomValueRawSync(documentDetailDocumentAtom)
   const knowledgeSpaceId = useAtomValueRawSync(documentDetailKnowledgeSpaceIdAtom)
+  const queryClient = useQueryClient()
   const canEdit = useAtomValueRawSync(documentCanEditAtom)
   const tasks = useAtomValueRawSync(documentBackgroundTasksAtom)
   const taskQueryError = Boolean(useAtomValueRawSync(documentTasksQueryErrorAtom))
@@ -64,7 +65,6 @@ export function DocumentDetailTasksDrawer({
   const isFetchingNextTaskPage = useAtomValueRawSync(documentTasksQueryIsFetchingNextPageAtom)
   const taskQueryPending = useAtomValueRawSync(documentTasksQueryIsPendingAtom)
   const loadMoreTasks = useSetAtom(loadNextDocumentTaskPageAtom)
-  const refreshDocument = useSetAtom(refreshDocumentDetailAtom)
   const refreshTasks = useSetAtom(refreshDocumentTasksAtom)
   const retryTasks = useSetAtom(retryDocumentTasksAtom)
   const documentsQuery = useInfiniteQuery(
@@ -99,8 +99,28 @@ export function DocumentDetailTasksDrawer({
   const taskProgressStoreRef = useRef<ReturnType<typeof createTaskProgressStore> | null>(null)
   if (!taskProgressStoreRef.current) taskProgressStoreRef.current = createTaskProgressStore()
   const taskProgressStore = taskProgressStoreRef.current
+  // A failed task control can still change the document and its siblings, so mark both stale
+  // with the tasks.
   const refreshDocumentsAndTasks = () =>
-    Promise.all([refreshDocument(), documentsQuery.refetch(), refreshTasks()])
+    Promise.all([
+      queryClient.invalidateQueries({
+        queryKey:
+          consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.byDocumentId.get.queryKey(
+            {
+              input: {
+                params: { control_space_id: knowledgeSpaceId, document_id: currentDocument.id },
+              },
+            },
+          ),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key({
+          input: { params: { control_space_id: knowledgeSpaceId } },
+          type: 'infinite',
+        }),
+      }),
+      refreshTasks(),
+    ])
   const retryDocuments = () => {
     if (documentsQuery.isFetchNextPageError) return documentsQuery.fetchNextPage()
     return documentsQuery.refetch()
@@ -171,9 +191,9 @@ export function DocumentDetailTasksDrawer({
         <DrawerBackdrop />
         <DrawerViewport>
           <DrawerPopup className="data-[swipe-direction=right]:w-110 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)]">
-            <DrawerContent className="flex min-h-0 flex-1 flex-col bg-components-panel-bg p-0 pb-0">
-              <header className="relative shrink-0 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] pr-[calc(1.5rem+env(safe-area-inset-right,0px))] pb-3.5 pl-[calc(1.5rem+env(safe-area-inset-left,0px))]">
-                <DrawerTitle className="pr-9 system-md-semibold text-text-primary">
+            <DrawerContent className="bg-components-panel-bg">
+              <header className="relative shrink-0 ps-[calc(1.5rem+env(safe-area-inset-left,0px))] pe-[calc(1.5rem+env(safe-area-inset-right,0px))] pt-[calc(1.5rem+env(safe-area-inset-top,0px))] pb-3.5">
+                <DrawerTitle className="pe-9 system-md-semibold text-text-primary">
                   {t(($) => $.backgroundTasks)}
                 </DrawerTitle>
                 <DrawerClose
@@ -183,7 +203,7 @@ export function DocumentDetailTasksDrawer({
                     <IconButton
                       aria-label={tCommon(($) => $['operation.close'])}
                       size="lg"
-                      className="absolute top-[calc(1.25rem+env(safe-area-inset-top,0px))] right-[calc(1.5rem+env(safe-area-inset-right,0px))]"
+                      className="absolute inset-e-[calc(1.5rem+env(safe-area-inset-right,0px))] top-[calc(1.25rem+env(safe-area-inset-top,0px))]"
                     >
                       <span aria-hidden className="i-ri-close-line size-5" />
                     </IconButton>
@@ -202,7 +222,7 @@ export function DocumentDetailTasksDrawer({
                   </p>
                 )}
               </header>
-              <div className="min-h-0 flex-1 overflow-y-auto pr-[calc(1.5rem+env(safe-area-inset-right,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] pl-[calc(1.5rem+env(safe-area-inset-left,0px))]">
+              <div className="min-h-0 flex-1 overflow-y-auto ps-[calc(1.5rem+env(safe-area-inset-left,0px))] pe-[calc(1.5rem+env(safe-area-inset-right,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]">
                 {taskQueryError && (
                   <div className="mb-3 rounded-xl border border-divider-regular p-4" role="alert">
                     <p className="system-xs-regular text-text-destructive">
@@ -263,7 +283,7 @@ export function DocumentDetailTasksDrawer({
                           task.documentId ? documentTitles.get(task.documentId) : undefined
                         }
                         documentsPending={documentsPending}
-                        onSettled={refreshDocumentsAndTasks}
+                        onFailed={refreshDocumentsAndTasks}
                         retryActionCount={retryActionCount}
                         task={task}
                       />

@@ -6,6 +6,7 @@ from typing import Any, Literal, TypedDict
 from flask import request, send_file
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, RootModel
+from sqlalchemy.orm import Session
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import Forbidden
 
@@ -19,13 +20,14 @@ from controllers.common.schema import (
     register_response_schema_models,
     register_schema_models,
 )
+from controllers.common.session import with_session
 from controllers.console import console_ns
+from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace import plugin_permission_required
 from controllers.console.workspace.error import PluginOperationError
 from controllers.console.wraps import (
     RBACPermission,
     account_initialization_required,
-    is_admin_or_owner_required,
     model_validate,
     rbac_permission_required,
     setup_required,
@@ -50,6 +52,7 @@ from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.tool_manager import ToolManager
+from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from fields.base import ResponseModel
 from graphon.model_runtime.utils.encoders import jsonable_encoder
@@ -57,8 +60,10 @@ from libs.external_api import error_responses
 from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
 from libs.helper import dump_response
 from libs.login import login_required
+from machinery.context import RequestContext
 from models.account import (
     Account,
+    TenantAccountRole,
     TenantPluginAutoUpgradeCategory,
     TenantPluginAutoUpgradeMode,
     TenantPluginAutoUpgradeStrategy,
@@ -69,13 +74,21 @@ from models.account import (
 from models.provider_ids import ToolProviderID
 from services.entities.model_provider_entities import ProviderEntityResponse
 from services.plugin.plugin_auto_upgrade_service import PluginAutoUpgradeService
-from services.plugin.plugin_parameter_service import PluginParameterService
 from services.plugin.plugin_permission_service import PluginPermissionService
 from services.tools.tools_transform_service import ToolTransformService
 
 _PLUGIN_PACKAGE_UPLOAD_PARAMS = {
     "pkg": {
         "description": "Plugin package to upload",
+        "in": "formData",
+        "type": "file",
+        "required": True,
+    }
+}
+
+_PLUGIN_BUNDLE_UPLOAD_PARAMS = {
+    "bundle": {
+        "description": "Plugin bundle to upload",
         "in": "formData",
         "type": "file",
         "required": True,
@@ -806,6 +819,7 @@ class PluginUploadFromGithubApi(Resource):
 
 @console_ns.route("/workspaces/current/plugin/upload/bundle")
 class PluginUploadFromBundleApi(Resource):
+    @console_ns.doc(consumes=["multipart/form-data"], params=_PLUGIN_BUNDLE_UPLOAD_PARAMS)
     @console_ns.response(200, "Success", console_ns.models[PluginBundleUploadResponse.__name__])
     @setup_required
     @login_required
@@ -1157,19 +1171,16 @@ class PluginFetchDynamicSelectOptionsApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.doc(params=query_params_from_model(ParserDynamicOptions))
     @console_ns.response(200, "Success", console_ns.models[PluginDynamicOptionsResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN}),
+        rbac_checks=(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()),),
+    )
     @model_validate(ParserDynamicOptions)
-    def get(self, req_data: ParserDynamicOptions, tenant_id: str, current_user: Account):
+    def get(self, req_data: ParserDynamicOptions, context: RequestContext) -> dict[str, Any]:
         try:
-            options = PluginParameterService.get_dynamic_select_options(
-                tenant_id=tenant_id,
-                user_id=current_user.id,
+            options = application_services().workspaces.plugin_parameters.get_dynamic_select_options(
+                tenant_id=context.active_workspace_id,
+                user_id=context.account_id,
                 plugin_id=req_data.plugin_id,
                 provider=req_data.provider,
                 action=req_data.action,
@@ -1188,21 +1199,18 @@ class PluginFetchDynamicSelectOptionsWithCredentialsApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.expect(console_ns.models[ParserDynamicOptionsWithCredentials.__name__])
     @console_ns.response(200, "Success", console_ns.models[PluginDynamicOptionsResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN}),
+        rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()),),
+    )
     @model_validate(ParserDynamicOptionsWithCredentials)
-    def post(self, req_data: ParserDynamicOptionsWithCredentials, tenant_id: str, current_user: Account):
+    def post(self, req_data: ParserDynamicOptionsWithCredentials, context: RequestContext) -> dict[str, Any]:
         """Fetch dynamic options using credentials directly (for edit mode)."""
 
         try:
-            options = PluginParameterService.get_dynamic_select_options_with_credentials(
-                tenant_id=tenant_id,
-                user_id=current_user.id,
+            options = application_services().workspaces.plugin_parameters.get_dynamic_select_options_with_credentials(
+                tenant_id=context.active_workspace_id,
+                user_id=context.account_id,
                 plugin_id=req_data.plugin_id,
                 provider=req_data.provider,
                 action=req_data.action,
@@ -1248,6 +1256,14 @@ class PluginChangeAutoUpgradeApi(Resource):
         return jsonable_encoder({"success": True})
 
 
+def _read_auto_upgrade_settings(
+    tenant_id: str, category: TenantPluginAutoUpgradeCategory, *, session: Session
+) -> AutoUpgradeSettingsResponse:
+    """Read the tenant's strategy for category, or return defaults without writing."""
+    strategy = PluginAutoUpgradeService.get_strategy(tenant_id, category, session=session)
+    return _auto_upgrade_settings_to_dict(strategy) if strategy else _missing_auto_upgrade_settings(tenant_id)
+
+
 @console_ns.route("/workspaces/current/plugin/auto-upgrade/fetch")
 class PluginFetchAutoUpgradeApi(Resource):
     @console_ns.doc(params=query_params_from_model(ParserAutoUpgradeFetch))
@@ -1257,11 +1273,9 @@ class PluginFetchAutoUpgradeApi(Resource):
     @account_initialization_required
     @with_current_tenant_id
     @model_validate(ParserAutoUpgradeFetch)
-    def get(self, req_data: ParserAutoUpgradeFetch, tenant_id: str):
-        auto_upgrade = PluginAutoUpgradeService.get_strategy(tenant_id, req_data.category, session=db.session())
-        auto_upgrade_dict = (
-            _auto_upgrade_settings_to_dict(auto_upgrade) if auto_upgrade else _missing_auto_upgrade_settings(tenant_id)
-        )
+    @with_session(write=False)
+    def get(self, session: Session, req_data: ParserAutoUpgradeFetch, tenant_id: str):
+        auto_upgrade_dict = _read_auto_upgrade_settings(tenant_id, req_data.category, session=session)
 
         return jsonable_encoder(
             {

@@ -2,14 +2,15 @@
 
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useHotkey } from '@tanstack/react-hotkeys'
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useEffect, useRef, useState } from 'react'
-import EnvNav from '@/app/components/header/env-nav'
 import AccountSection from '@/app/components/main-nav/components/account-section'
+import ContactSupport from '@/app/components/main-nav/components/contact-support'
+import { EnvironmentBadge } from '@/app/components/main-nav/components/environment-badge'
 import HelpMenu from '@/app/components/main-nav/components/help-menu'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { usePathname } from '@/next/navigation'
 import { DETAIL_SIDEBAR_TOGGLE_HOTKEY } from './hotkeys'
 import { detailSidebarModeAtom, setDetailSidebarModeAtom } from './state'
 
@@ -20,7 +21,6 @@ type DetailSidebarRenderProps = {
 
 type DetailSidebarFrameProps = {
   className?: string
-  compact?: boolean
   renderTop: (props: DetailSidebarRenderProps) => ReactNode
   renderSection: (props: Pick<DetailSidebarRenderProps, 'expand'>) => ReactNode
 }
@@ -43,17 +43,15 @@ function SecondarySidebarHelpMenu({ triggerClassName }: { triggerClassName?: str
 
 export function DetailSidebarFrame({
   className,
-  compact = false,
   renderTop,
   renderSection,
 }: DetailSidebarFrameProps) {
-  const { data: currentEnv } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.meta.currentEnv,
-  })
+  const compact = useMediaQuery('(width < 48rem)', {})
   const storedMode = useAtomValue(detailSidebarModeAtom)
   const setStoredMode = useSetAtom(setDetailSidebarModeAtom)
-  const [compactExpanded, setCompactExpanded] = useState(false)
+  const pathname = usePathname()
+  const [compactExpandedOn, setCompactExpandedOn] = useState<{ pathname: string } | null>(null)
+  const compactExpanded = compactExpandedOn?.pathname === pathname
   const [hoverPreviewOpen, setHoverPreviewOpen] = useState(false)
   const closePreviewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   if (compact && hoverPreviewOpen) setHoverPreviewOpen(false)
@@ -65,11 +63,10 @@ export function DetailSidebarFrame({
       : 'collapsed'
   const visibleExpanded = sidebarView !== 'collapsed'
   const overlayExpanded = sidebarView === 'preview' || (compact && expanded)
-  const showEnvTag = currentEnv === 'TESTING' || currentEnv === 'DEVELOPMENT'
 
   function handleToggleDetailNavigation() {
     if (compact) {
-      setCompactExpanded((expanded) => !expanded)
+      setCompactExpandedOn(compactExpanded ? null : { pathname })
       return
     }
 
@@ -143,7 +140,7 @@ export function DetailSidebarFrame({
         className={cn(
           'flex min-h-0 w-14 shrink-0 flex-col overflow-hidden rounded-lg bg-components-panel-bg',
           'data-visible-expanded:z-40 data-visible-expanded:w-60',
-          'data-overlay:absolute data-overlay:inset-y-1 data-overlay:left-1',
+          'data-overlay:absolute data-overlay:inset-y-1 data-overlay:inset-s-1',
           'data-overlay:bg-components-panel-bg-blur data-overlay:shadow-[0px_12px_16px_0px_var(--color-shadow-shadow-5),0px_4px_6px_0px_var(--color-shadow-shadow-1)] data-overlay:backdrop-blur-[5px]',
         )}
         data-visible-expanded={visibleExpanded || undefined}
@@ -157,12 +154,9 @@ export function DetailSidebarFrame({
           {renderSection({
             expand: visibleExpanded,
           })}
-          {showEnvTag && visibleExpanded && (
-            <div className="mt-auto shrink-0 px-3 pb-2">
-              <EnvNav />
-            </div>
-          )}
+          {visibleExpanded && <EnvironmentBadge />}
         </div>
+        <ContactSupport placement="sidebar" compact={!visibleExpanded} />
         <div
           className={cn(
             'flex w-full shrink-0 flex-col items-center gap-0.5 rounded-lg px-2 pt-1 pb-3',

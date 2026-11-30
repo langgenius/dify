@@ -1,11 +1,11 @@
 'use client'
 
 import type { AgentMonitoringChartRow, AgentMonitoringChartType } from './chart-utils'
-import type { I18nKeysWithPrefix } from '@/types/i18n'
+import type { I18nKeysWithoutVariables } from '@/types/i18n'
 import { Button } from '@langgenius/dify-ui/button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import dayjs from 'dayjs'
-import ReactECharts from 'echarts-for-react/esm/core'
+import ReactECharts from 'echarts-for-react/lib/core'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
@@ -14,13 +14,13 @@ import { formatToLocalTime } from '@/utils/format'
 import { buildChartOptions, getChartValueField, getTokenSummary } from './chart-utils'
 
 type AgentMonitoringChartProps = {
-  titleKey: I18nKeysWithPrefix<'agentV2', 'agentDetail.monitoring.'>
-  explanationKey: I18nKeysWithPrefix<'agentV2', 'agentDetail.monitoring.'>
+  titleKey: I18nKeysWithoutVariables<'agentV2', 'agentDetail.monitoring.'>
+  explanationKey: I18nKeysWithoutVariables<'agentV2', 'agentDetail.monitoring.'>
   summaryValue: string
   rows: AgentMonitoringChartRow[]
   chartType: AgentMonitoringChartType
   valueKey?: string
-  unitKey?: I18nKeysWithPrefix<'agentV2', 'agentDetail.monitoring.'>
+  unitKey?: I18nKeysWithoutVariables<'agentV2', 'agentDetail.monitoring.'>
   yMaxWhenEmpty: number
 }
 

@@ -6,7 +6,7 @@ import type { WorkflowNodesMap } from '@/app/components/base/prompt-editor/types
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Kbd } from '@langgenius/dify-ui/kbd'
-import { formatForDisplay } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useBoolean } from 'ahooks'
 import * as React from 'react'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
@@ -37,6 +37,8 @@ type AddInputFieldConfig = {
   unavailableVariableNames: string[]
   handleInsertHITLNode: (onInsert: ShortcutPopupInsertHandler) => (payload: FormInputItem) => void
 }
+
+const INSERT_INPUT_FIELD_HOTKEY = 'Mod+/' as const
 
 const AddInputFieldConfigContext = React.createContext<AddInputFieldConfig | null>(null)
 
@@ -74,6 +76,8 @@ const FormContent: FC<FormContentProps> = ({
   availableNodes,
   readonly,
 }) => {
+  const formatForDisplay = useFormatForDisplay()
+  const [insertInputFieldModifier] = formatForDisplay(INSERT_INPUT_FIELD_HOTKEY, { parts: true })
   const { t } = useTranslation(['workflow', 'workflowHumanInput'])
 
   const getVarType = useWorkflowVariableType()
@@ -149,7 +153,7 @@ const FormContent: FC<FormContentProps> = ({
 
     return [
       {
-        hotkey: 'Mod+/' as const,
+        hotkey: INSERT_INPUT_FIELD_HOTKEY,
         displayMode: 'workflow-panel-adjacent-center' as const,
         Popup: AddInputFieldShortcutPopup,
       },
@@ -208,7 +212,7 @@ const FormContent: FC<FormContentProps> = ({
             components={{
               Key: <Kbd className="mx-0.5 text-text-placeholder">/</Kbd>,
               CtrlKey: (
-                <Kbd className="mx-0.5 text-text-placeholder">{formatForDisplay('Mod')}</Kbd>
+                <Kbd className="mx-0.5 text-text-placeholder">{insertInputFieldModifier}</Kbd>
               ),
             }}
           />

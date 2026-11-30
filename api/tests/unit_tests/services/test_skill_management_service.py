@@ -6,19 +6,23 @@ import io
 import json
 import zipfile
 from collections.abc import Callable, Generator, Mapping
+from pathlib import Path
 from types import SimpleNamespace
 from typing import cast, override
 from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Table, delete, func, select, update
+from sqlalchemy import Engine, Table, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import QueuePool
 
 from core.credit_usage import CreditUsageCreatedBy
 from core.db.session_factory import session_factory
 from core.tools.tool_file_manager import ToolFileManager
+from extensions.ext_storage import storage
+from extensions.storage.opendal_storage import OpenDALStorage
 from models.account import Account
 from models.agent import (
     Agent,
@@ -933,7 +937,7 @@ def test_sync_assistant_model_config_updates_draft_without_active_snapshot() -> 
         assert agent.active_config_has_model is True
 
 
-def test_update_display_name_keeps_name_and_draft_content_unchanged() -> None:
+def test_update_display_name_syncs_draft_and_keeps_name() -> None:
     service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload())
     original_skill_md = next(item for item in service.get_skill(tenant_id=TENANT, skill_id=created["id"])["files"])
@@ -949,12 +953,16 @@ def test_update_display_name_keeps_name_and_draft_content_unchanged() -> None:
     assert updated["name"] == created["name"]
     assert updated["name_manually_edited"] is False
     skill_md = next(item for item in service.get_skill(tenant_id=TENANT, skill_id=created["id"])["files"])
-    assert skill_md["content"] == original_skill_md["content"]
+    assert "display-name: Finance Audit" in skill_md["content"]
+    assert skill_md["content"].endswith(original_skill_md["content"])
 
 
-def test_frontmatter_name_change_marks_manual_takeover_and_stops_display_name_sync() -> None:
+@pytest.mark.parametrize("display_name", ["Finance Audit", "财务: 审核"])
+def test_update_display_name_preserves_manually_edited_name_after_publish(display_name: str) -> None:
     service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
-    created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload())
+    created = service.create_skill(
+        tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop", description="Finance SOP")
+    )
 
     manually_named = service.apply_draft_file_operation(
         tenant_id=TENANT,
@@ -963,7 +971,10 @@ def test_frontmatter_name_change_marks_manual_takeover_and_stops_display_name_sy
         payload=SkillDraftFileOperationPayload(
             operation="upsert_text",
             path="SKILL.md",
-            content=_skill_md(name="manual-name", body="# Body"),
+            content=(
+                "---\nname: manual-name\ndescription: Finance SOP\nlicense: MIT\n"
+                "metadata:\n  display-name: Old Name\n  author: Alice\n---\n# Body"
+            ),
         ),
     )
     assert manually_named["name"] == "manual-name"
@@ -973,14 +984,22 @@ def test_frontmatter_name_change_marks_manual_takeover_and_stops_display_name_sy
         tenant_id=TENANT,
         user_id=USER,
         skill_id=created["id"],
-        payload=SkillMetadataPayload(display_name="Finance Audit"),
+        payload=SkillMetadataPayload(display_name=display_name),
     )
 
     assert updated["name"] == "manual-name"
-    assert updated["display_name"] == "Finance Audit"
+    assert updated["display_name"] == display_name
     skill_md = next(item for item in service.get_skill(tenant_id=TENANT, skill_id=created["id"])["files"])
     assert "name: manual-name" in skill_md["content"]
-    assert "display-name: Finance Audit" not in skill_md["content"]
+    frontmatter = service._parse_frontmatter(skill_md["content"])
+    assert frontmatter["metadata"] == {"display-name": display_name, "author": "Alice"}
+    assert frontmatter["license"] == "MIT"
+    assert skill_md["content"].endswith("# Body")
+
+    service.publish_skill(tenant_id=TENANT, user_id=USER, skill_id=created["id"], payload=SkillPublishPayload())
+    refreshed = service.get_skill(tenant_id=TENANT, skill_id=created["id"])
+    assert refreshed["display_name"] == display_name
+    assert refreshed["name"] == "manual-name"
 
 
 def test_delete_unreferenced_placeholder_skill_deletes_initial_draft() -> None:
@@ -3735,6 +3754,87 @@ def test_runtime_agent_skill_pull_normalizes_archive_identity_to_published_metad
         assert "name: published-name" in skill_md
         assert "description: Published description" in skill_md
         assert "display-name: Published Name" in skill_md
+        assert archive.read("references/example.md") == b"Example"
+
+
+def test_runtime_agent_skill_list_and_pull_read_legacy_archive_after_releasing_database(
+    sqlite_engine: Engine, tmp_path: Path
+) -> None:
+    """Read legacy identity and archive from disk after all database reads have ended."""
+    pool = sqlite_engine.pool
+    assert isinstance(pool, QueuePool)
+
+    class CheckedStorage(OpenDALStorage):
+        @override
+        def load_once(self, filename: str) -> bytes:
+            """Read real archive bytes only after checking that the pool is idle."""
+            assert pool.checkedout() == 0
+            return super().load_once(filename)
+
+    archive_key = "tools/legacy-skill.zip"
+    archive_bytes = _zip_payload({"SKILL.md": _skill_md(name="published-name"), "references/example.md": "Example"})
+    local_storage = CheckedStorage(scheme="fs", root=str(tmp_path))
+    local_storage.save(archive_key, archive_bytes)
+    skill_id, version_id, snapshot_id = (str(uuid4()) for _ in range(3))
+    tool_file = ToolFile(
+        tenant_id=TENANT,
+        user_id=USER,
+        conversation_id=None,
+        file_key=archive_key,
+        mimetype="application/zip",
+        name="legacy-skill.zip",
+        size=len(archive_bytes),
+    )
+    tool_file_id = tool_file.id
+    with session_factory.create_session() as session:
+        session.get_one(Agent, AGENT).active_config_snapshot_id = snapshot_id
+        session.add_all(
+            [
+                Skill(
+                    id=skill_id,
+                    tenant_id=TENANT,
+                    name="draft-name",
+                    display_name="Draft Name",
+                    description="Draft description",
+                    latest_published_version_id=version_id,
+                ),
+                SkillVersion(
+                    id=version_id,
+                    skill_id=skill_id,
+                    version_number=1,
+                    archive_tool_file_id=tool_file_id,
+                    archive_size=len(archive_bytes),
+                    hash_code="legacy-skill-hash",
+                    manifest=SkillVersionManifest(files=[]),
+                ),
+                AgentSkillBindingSnapshot(
+                    tenant_id=TENANT, agent_id=AGENT, config_snapshot_id=snapshot_id, skill_id=skill_id, priority=0
+                ),
+                tool_file,
+            ]
+        )
+        session.commit()
+
+    previous_storage = vars(storage).copy()
+    try:
+        storage.storage_runner = local_storage
+        service = SkillManagementService()
+        archives = service.list_runtime_agent_skill_archives(tenant_id=TENANT, agent_id=AGENT)
+        result = service.pull_runtime_agent_skill(tenant_id=TENANT, agent_id=AGENT, name="published-name")
+    finally:
+        vars(storage).clear()
+        vars(storage).update(previous_storage)
+
+    (published,) = archives
+    assert (published.name, published.tool_file_id, published.storage_key) == (
+        "published-name",
+        tool_file_id,
+        archive_key,
+    )
+    assert result.filename == "published-name.zip"
+    assert result.mime_type == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(result.payload)) as archive:
+        assert b"name: published-name" in archive.read("SKILL.md")
         assert archive.read("references/example.md") == b"Example"
 
 

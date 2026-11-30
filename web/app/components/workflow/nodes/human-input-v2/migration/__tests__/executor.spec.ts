@@ -8,7 +8,7 @@ import {
   zNodeDataMigrationResponse,
 } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { ORPCError } from '@orpc/client'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { BlockEnum, InputVarType } from '@/app/components/workflow/types'
 import { createDefaultFormInputByType, DeliveryMethodType } from '../../../human-input/types'
 import { createHumanInputMigrationApi, executeHumanInputV2Migration } from '../executor'
@@ -282,10 +282,9 @@ describe('Human Input migration executor', () => {
       ],
     })
     await executeHumanInputV2Migration(harness.dependencies)
-    expect(harness.post).toHaveBeenCalledWith(
-      { body: { nodes: [{ node_id: 'a', node_data: node.data }] } },
-      { context: { silent: true } },
-    )
+    expect(harness.post).toHaveBeenCalledWith({
+      body: { nodes: [{ node_id: 'a', node_data: node.data }] },
+    })
     expect(harness.getGraph().nodes[0]?.data).toMatchObject({
       recipients_spec: [
         { type: 'all_workspace_contacts' },

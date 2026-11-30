@@ -2,6 +2,7 @@ import type { ChatItemInTree } from '../../types'
 import type { ChatWithHistoryContextValue } from '../context'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { AppData } from '@/models/share'
+import type { RecordedStreamCall } from '@/test/stream-recorder'
 import type { WorkflowFinishedResponse, WorkflowPausedResponse } from '@/types/workflow'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -24,8 +25,8 @@ import ChatWrapper from '../chat-wrapper'
 import { ChatWithHistoryContext } from '../context'
 
 const { sseGet, ssePost } = vi.hoisted(() => ({
-  sseGet: vi.fn<typeof import('@/service/base').sseGet>(),
-  ssePost: vi.fn<typeof import('@/service/base').ssePost>(),
+  sseGet: vi.fn<RecordedStreamCall>(),
+  ssePost: vi.fn<RecordedStreamCall>(),
 }))
 
 vi.mock('@/next/navigation', () => ({
@@ -39,10 +40,24 @@ vi.mock('@/service/base', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/base')>()
   return {
     ...actual,
-    sseGet,
-    ssePost,
   }
 })
+const streams = await vi.hoisted(async () => {
+  const { createStreamRecorder } = await import('@/test/stream-recorder')
+  return createStreamRecorder({ post: ssePost, get: sseGet })
+})
+vi.mock('@/service/event-stream', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/event-stream')>()),
+  streamEvents: streams.streamEvents,
+}))
+vi.mock('@/service/workflow-events', () => ({
+  workflowRunEventsRequest: streams.workflowRunEventsRequest,
+}))
+vi.mock('@/service/console-chat-messages', () => streams.consoleChatMessages)
+vi.mock('@/service/debug', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/debug')>()),
+  appCompletionMessagesSender: streams.appCompletionMessagesSender,
+}))
 
 vi.mock('@/service/share', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/share')>()
@@ -52,6 +67,7 @@ vi.mock('@/service/share', async (importOriginal) => {
     fetchSuggestedQuestions: vi.fn<typeof actual.fetchSuggestedQuestions>(),
     stopChatMessageResponding: vi.fn<typeof actual.stopChatMessageResponding>(),
     submitHumanInputForm: vi.fn<typeof actual.submitHumanInputForm>(),
+    chatMessagesSender: streams.chatMessagesSender,
   }
 })
 
@@ -105,7 +121,7 @@ const createHistoryContextValue = (
   handleFeedback: vi.fn().mockResolvedValue(undefined),
   pinnedConversationList: [],
   chatShouldReloadKey: '',
-  isMobile: false,
+  isBelowSm: false,
   currentConversationInputs: {},
   setCurrentConversationInputs: vi.fn(),
   allInputsHidden: false,
@@ -215,7 +231,7 @@ beforeEach(() => {
   vi.mocked(fetchSuggestedQuestions)
     .mockReset()
     .mockResolvedValue({ data: ['Next question'] })
-  vi.mocked(stopChatMessageResponding).mockReset().mockResolvedValue({})
+  vi.mocked(stopChatMessageResponding).mockReset().mockResolvedValue({ result: 'success' })
   vi.mocked(submitHumanInputForm).mockReset().mockResolvedValue({})
   vi.mocked(submitInstalledForm).mockReset().mockResolvedValue({})
   unregisterTracker = registerWebAppEventTracker(trackEvent)
@@ -701,11 +717,11 @@ it('does not submit human input when the workflow event connection fails before 
 
 it.each([false, true])(
   'shows inputs before the welcome and reveals it after starting chat (mobile=%s)',
-  async (isMobile) => {
+  async (isBelowSm) => {
     const user = userEvent.setup()
     renderChat({
       currentConversationId: '',
-      isMobile,
+      isBelowSm,
       appParams: createChatConfigFixture({ opening_statement: 'Welcome' }),
       inputsForms: [
         { variable: 'test', label: 'Test', type: InputVarType.textInput, required: false },
@@ -721,7 +737,7 @@ it.each([false, true])(
 it('hides the mobile variable form after entering an existing conversation', () => {
   const { updateContext } = renderChat({
     currentConversationId: '',
-    isMobile: true,
+    isBelowSm: true,
     inputsForms: [
       { variable: 'test', label: 'Test', type: InputVarType.textInput, required: false },
     ],
