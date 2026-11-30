@@ -119,15 +119,7 @@ function EditConnectionDialog({ overview }: { overview: ExternalAgentOverview })
         if (!open) save.reset()
       }}
     >
-      <DialogTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="small"
-            className="h-auto px-0 py-0 system-xs-medium text-text-tertiary hover:bg-transparent hover:text-text-secondary"
-          />
-        }
-      >
+      <DialogTrigger className="cursor-pointer rounded-sm system-xs-medium text-text-tertiary hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden">
         {t(($) => $['external.overview.editConnection'])}
       </DialogTrigger>
       <DialogContent className="w-150" initialFocus={endpointRef}>
