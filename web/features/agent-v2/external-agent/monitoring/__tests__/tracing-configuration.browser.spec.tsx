@@ -35,7 +35,7 @@ const api = vi.hoisted(() => ({
 }))
 
 // boundary: the actual i18n provider supplies labels for all real form and overlay controls.
-vi.mock('react-i18next', async (importOriginal) => importOriginal())
+vi.unmock('react-i18next')
 // boundary: Browser Mode has no application router; redirects are observed at the router boundary.
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
@@ -277,7 +277,7 @@ it('saves a write-only provider secret with CAS, reads back the saved configurat
     .toBeDisabled()
 })
 
-it('keeps provider input after a revision conflict and resubmits with the revision loaded from the server', async () => {
+it('keeps provider input after a revision conflict until an explicit reload resets the form', async () => {
   let stored = configuration()
   api.getOverview.mockImplementation(async () => providerOverview([stored]))
   api.getConfig.mockImplementation(async ({ params }) => ({
@@ -285,7 +285,11 @@ it('keeps provider input after a revision conflict and resubmits with the revisi
   }))
   api.putConfig
     .mockImplementationOnce(async () => {
-      stored = configuration({ revision: 5, values: { project: 'Another administrator project' } })
+      stored = configuration({
+        revision: 5,
+        values: { project: 'Another administrator project' },
+        capture_content: true,
+      })
       throw new ORPCError('CONFLICT', {
         status: 409,
         message: 'Configuration changed on the server.',
@@ -326,10 +330,16 @@ it('keeps provider input after a revision conflict and resubmits with the revisi
         api.getConfig.mock.calls.filter(([input]) => input.params.provider === 'langsmith').length,
     )
     .toBeGreaterThan(1)
-  await expect.element(project).toHaveValue('Keep my authored project')
+  await expect.element(project).toHaveValue('Another administrator project')
+  await expect.element(dialog.getByRole('alert')).not.toBeInTheDocument()
+  await expect.element(dialog.getByRole('switch', { name: 'Capture content' })).toBeChecked()
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()
   await expect.element(dialog).not.toBeInTheDocument()
   expect(api.putConfig.mock.calls.at(-1)?.[0]).toMatchObject({
-    body: { expected_revision: 5, config: { project: 'Keep my authored project', api_key: '' } },
+    body: {
+      expected_revision: 5,
+      capture_content: true,
+      config: { project: 'Another administrator project', api_key: '' },
+    },
   })
 })

@@ -245,8 +245,10 @@ function ExternalAgentTracingConfigurationSession({ agentId }: { agentId: string
     setActionError(undefined)
     try {
       const response = await readProviderConfig(provider)
-      if (editor.isOpen)
-        editor.openWithPayload({ ...payload, config: response.configuration ?? undefined })
+      if (!editor.isOpen) return
+      save.reset()
+      remove.reset()
+      editor.openWithPayload({ ...payload, config: response.configuration ?? undefined })
     } catch (error) {
       setActionError(error)
     } finally {
@@ -453,6 +455,7 @@ function ExternalAgentTracingConfigurationSession({ agentId }: { agentId: string
           payload && (
             <DialogContent className="w-160">
               <ProviderConfigurationDialog
+                key={`${payload.provider}:${payload.config?.revision ?? 'new'}`}
                 config={payload.config}
                 inUse={payload.inUse}
                 provider={payload.provider}
