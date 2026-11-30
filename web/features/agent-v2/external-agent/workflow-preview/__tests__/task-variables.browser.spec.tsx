@@ -158,7 +158,7 @@ it('uses real Card and deployment modes for files while guarding unsupported obj
   await page.getByText('note', { exact: true }).click()
   await expect.element(task.getByText('note', { exact: true })).toBeVisible()
   await expect.element(task).not.toHaveAttribute('aria-invalid')
-  await expect.element(panel.getByRole('status')).not.toBeInTheDocument()
+  await expect.element(panel.getByRole('status')).toBeEmptyDOMElement()
 })
 
 it('keeps an unsupported reference and its warning through real rebind, saving and reopening until the author removes it', async () => {
@@ -204,5 +204,5 @@ it('keeps an unsupported reference and its warning through real rebind, saving a
   await expect.element(restoredTask).toHaveAccessibleDescription(warning)
   await restoredTask.fill('Review the document.')
   await expect.element(restoredTask).not.toHaveAttribute('aria-invalid')
-  await expect.element(restored.getByRole('status')).not.toBeInTheDocument()
+  await expect.element(restored.getByRole('status')).toBeEmptyDOMElement()
 })
