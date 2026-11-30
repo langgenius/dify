@@ -86,7 +86,7 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
                   href={docLink('/develop-plugin/getting-started/getting-started-dify-plugin')}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex cursor-pointer items-center gap-1 system-xs-regular text-text-accent"
+                  className="inline-flex items-center gap-1 system-xs-regular text-text-accent"
                 >
                   <span aria-hidden className="i-ri-book-open-line size-3" />
                   {t(($) => $['detailPanel.endpointsDocLink'], { ns: 'plugin' })}

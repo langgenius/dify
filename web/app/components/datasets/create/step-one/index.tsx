@@ -378,7 +378,7 @@ const StepOne = ({
                   >
                     <DialogTrigger
                       type="button"
-                      className="inline-flex cursor-pointer items-center rounded-sm text-start text-[13px] leading-4 text-text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-components-input-border-active"
+                      className="inline-flex items-center rounded-sm text-start text-[13px] leading-4 text-text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-components-input-border-active"
                     >
                       <RiFolder6Line aria-hidden="true" className="me-1 size-4 shrink-0" />
                       {t(($) => $['stepOne.emptyDatasetCreation'], { ns: 'datasetCreation' })}

@@ -42,7 +42,7 @@ const Statistics = ({ expand, documentCount, relatedApps }: StatisticsProps) => 
             render={
               <button
                 type="button"
-                className="flex max-w-full cursor-pointer items-center gap-x-0.5 rounded-sm system-2xs-medium-uppercase text-text-tertiary hover:text-text-secondary"
+                className="flex max-w-full items-center gap-x-0.5 rounded-sm system-2xs-medium-uppercase text-text-tertiary hover:text-text-secondary"
               >
                 <span className="truncate">
                   {t(($) => $['datasetMenus.relatedApp'], { ns: 'common' })}

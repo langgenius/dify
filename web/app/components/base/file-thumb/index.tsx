@@ -8,7 +8,7 @@ import { FileTypeIcon } from '../file-uploader'
 import { getFileAppearanceType } from '../file-uploader/utils'
 import ImageRender from './image-render'
 
-const FileThumbVariants = cva('flex cursor-pointer items-center justify-center', {
+const FileThumbVariants = cva('flex items-center justify-center', {
   variants: {
     size: {
       sm: 'size-6',
