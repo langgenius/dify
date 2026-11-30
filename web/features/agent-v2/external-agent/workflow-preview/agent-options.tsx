@@ -1,6 +1,6 @@
 import type { ExternalAgentAssetResponse } from '@dify/contracts/api/console/external-agents/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
@@ -14,21 +14,18 @@ export function ExternalAgentOptions({
   showInitialLoading,
   tagIds = [],
   showEmpty,
-  allowDisabled = false,
   onSelect,
 }: {
   keyword: string
   showInitialLoading: boolean
   tagIds?: string[]
   showEmpty: boolean
-  allowDisabled?: boolean
   onSelect: (agent: ExternalAgentAssetResponse) => void
 }) {
   const { t } = useTranslation(['agentRoster'])
   const workspace = useAtomValue(currentWorkspaceAtom)
   const workspaceLoading = useAtomValue(currentWorkspaceLoadingAtom)
   const canBind = !workspaceLoading && ['owner', 'admin', 'editor'].includes(workspace.role)
-  const capabilities = useQuery(consoleQuery.externalAgents.capabilities.get.queryOptions())
   const agents = useInfiniteQuery(
     consoleQuery.externalAgents.get.infiniteOptions({
       input: (page) => ({
@@ -44,9 +41,9 @@ export function ExternalAgentOptions({
       placeholderData: keepPreviousData,
     }),
   )
-  if (agents.isPending || capabilities.isPending || workspaceLoading)
+  if (agents.isPending || workspaceLoading)
     return showInitialLoading ? <WorkflowAgentSelectorSkeleton /> : null
-  if (agents.isError || capabilities.isError)
+  if (agents.isError)
     return (
       <p role="status" className="p-3 system-xs-regular text-text-tertiary">
         {t(($) => $['roster.loadingError'])}
@@ -56,20 +53,13 @@ export function ExternalAgentOptions({
   const items = agents.data.pages.flatMap((page) => page.items)
   return (
     <>
-      {!capabilities.data.enabled && (
-        <p role="status" className="p-3 system-xs-regular text-text-tertiary">
-          {t(($) => $['external.workflow.unavailable'])}
-        </p>
-      )}
       {items.map((asset) => {
         const agent = toExternalAgentListItem(asset)
         return (
           <Button
             key={asset.id}
             variant="ghost"
-            disabled={
-              !canBind || (!allowDisabled && (!capabilities.data.enabled || !asset.enabled))
-            }
+            disabled={!canBind || !asset.enabled}
             className="h-8 w-full shrink-0 justify-start gap-2 rounded-lg ps-3 pe-2 disabled:opacity-50"
             onClick={() => onSelect(asset)}
           >

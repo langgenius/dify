@@ -37,7 +37,7 @@ export function WorkflowAgentSelectorContent({
 }: WorkflowAgentSelectorContentProps) {
   const { t } = useTranslation(['agentRoster', 'workflow', 'common'])
   const appId = useAtomValue(editorAppIdAtom)
-  const [source, setSource] = useState<AgentSource>('all')
+  const [selectedSource, setSource] = useState<AgentSource>('all')
   const [search, setSearch] = useState('')
   const [hasSearched, setHasSearched] = useState(false)
   const { inputProps, canClear, clearProps } = useSearchInput({
@@ -63,7 +63,15 @@ export function WorkflowAgentSelectorContent({
     setTagIds((ids) => ids.filter((id) => available.has(id)))
   }, [tagCatalog.data, tagCatalog.isSuccess, tagCatalog.isFetching, tagIds])
   const tagPortalRef = useRef<HTMLDivElement>(null)
-  const showExternal = Boolean(onSelectExternal) && source !== 'dify'
+  const capabilities = useQuery(
+    consoleQuery.externalAgents.capabilities.get.queryOptions({
+      enabled: Boolean(onSelectExternal),
+    }),
+  )
+  const canShowExternal = Boolean(onSelectExternal && capabilities.data?.enabled)
+  const isExternalAvailabilityPending = Boolean(onSelectExternal) && capabilities.isPending
+  const source = selectedSource === 'external' && !canShowExternal ? 'all' : selectedSource
+  const showExternal = canShowExternal && source !== 'dify'
   const agentsQuery = useInfiniteQuery(
     consoleQuery.agent.inviteOptions.get.infiniteOptions({
       input: (page: number) => ({
@@ -90,8 +98,9 @@ export function WorkflowAgentSelectorContent({
   const isKeywordCurrent = search.trim() === keyword
   const isDifyEmpty =
     agentsQuery.isSuccess && !agentsQuery.isPlaceholderData && difyAgents.length === 0
-  const showDifyEmpty = isKeywordCurrent && isDifyEmpty && !showExternal
-  const sources: AgentSource[] = onSelectExternal ? ['all', 'dify', 'external'] : ['all', 'dify']
+  const showDifyEmpty =
+    isKeywordCurrent && isDifyEmpty && !showExternal && !isExternalAvailabilityPending
+  const sources: AgentSource[] = canShowExternal ? ['all', 'dify', 'external'] : ['all', 'dify']
 
   const selectDifyAgent = (agent: AgentInviteOptionResponse) => {
     if (!agent.active_config_snapshot_id) return
@@ -221,6 +230,9 @@ export function WorkflowAgentSelectorContent({
                       ? t(($) => $.loading, { ns: 'common' })
                       : t(($) => $['roster.loadMore'])}
                   </Button>
+                )}
+                {source === 'all' && isExternalAvailabilityPending && !hasSearched && (
+                  <WorkflowAgentSelectorSkeleton />
                 )}
                 {showExternal && onSelectExternal && (
                   <ExternalAgentOptions
