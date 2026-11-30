@@ -164,7 +164,7 @@ class WordExtractor(BaseExtractor):
                     finally:
                         response.close()
                 else:
-                    image_ext = rel.target_ref.split(".")[-1]
+                    image_ext = rel.target_ref.split(".")[-1].lower()
                     if image_ext is None:
                         continue
                     mime_type, _ = mimetypes.guess_type(f"image.{image_ext}")
