@@ -252,16 +252,13 @@ function SyncDetailsContent({ runId }: { runId: string }) {
                     )}
               </div>
             )}
-            <table
-              aria-labelledby={titleId}
-              className="mt-3 w-full table-fixed border-collapse text-start"
-            >
+            <table aria-labelledby={titleId} className="mt-3 w-full table-fixed border-collapse">
               <thead>
                 <tr>
-                  <th className="w-1/2 p-3 text-start system-xs-medium-uppercase text-text-tertiary">
+                  <th className="w-1/2 p-3 system-xs-medium-uppercase text-text-tertiary">
                     {t(($) => $['imPlatform.details.column.contact'])}
                   </th>
-                  <th className="w-1/2 p-3 text-start system-xs-medium-uppercase text-text-tertiary">
+                  <th className="w-1/2 p-3 system-xs-medium-uppercase text-text-tertiary">
                     {t(($) => $['imPlatform.details.column.platform'])}
                   </th>
                 </tr>

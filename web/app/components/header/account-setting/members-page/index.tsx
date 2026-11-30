@@ -301,7 +301,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
               aria-label={t(($) => $['settings.members'], { ns: 'navigation' })}
               className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-state-accent-solid"
             >
-              <table className="w-full min-w-150 table-fixed text-start">
+              <table className="w-full min-w-150 table-fixed">
                 <colgroup>
                   <col className="w-65" />
                   <col className="w-30" />
@@ -310,13 +310,13 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                 </colgroup>
                 <thead>
                   <tr className="border-b border-divider-regular">
-                    <th className="px-3 py-1.75 text-start system-xs-medium-uppercase text-text-tertiary">
+                    <th className="px-3 py-1.75 system-xs-medium-uppercase text-text-tertiary">
                       {t(($) => $['members.name'], { ns: 'workspaceMembers' })}
                     </th>
-                    <th className="py-1.75 text-start system-xs-medium-uppercase text-text-tertiary">
+                    <th className="py-1.75 system-xs-medium-uppercase text-text-tertiary">
                       {t(($) => $['members.lastActive'], { ns: 'workspaceMembers' })}
                     </th>
-                    <th className="px-3 py-1.75 text-start system-xs-medium-uppercase text-text-tertiary">
+                    <th className="px-3 py-1.75 system-xs-medium-uppercase text-text-tertiary">
                       {roleColumnLabel}
                     </th>
                     {canManageMembers && <td />}
