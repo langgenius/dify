@@ -40,6 +40,7 @@
   "code.conversation_not_found": "گفتگو پیدا نشد.",
   "code.current_password_incorrect": "گذرواژه فعلی نادرست است.",
   "code.current_workspace_archived": "فضای کاری فعلی بایگانی شده است.",
+  "code.dataset_concurrent_update": "پایگاه دانش هنگام به‌روزرسانی تغییر کرد. صفحه را بازخوانی کنید و دوباره تلاش کنید.",
   "code.dataset_name_duplicate": "پایگاه دانشی با این نام از قبل وجود دارد. نام دیگری انتخاب کنید.",
   "code.dataset_not_initialized": "پایگاه دانش هنوز در حال آماده‌سازی یا نمایه‌سازی است. کمی صبر کنید و دوباره امتحان کنید.",
   "code.document_already_finished": "سند قبلاً پردازش شده است. صفحه را تازه‌سازی کنید یا جزئیات سند را باز کنید.",

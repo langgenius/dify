@@ -18,7 +18,7 @@ import {
 } from '@langgenius/dify-ui/menu'
 import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
@@ -69,6 +69,11 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
   const { t } = useTranslation(['common', 'share'])
   const accountProfile = profile.isError ? undefined : profile.data
   const accountName = accountProfile?.name || t(($) => $['operation.more'], { ns: 'common' })
+  const profileError = accountAuthenticated ? profile.error : null
+
+  useEffect(() => {
+    if (profileError) reportRequestError(profileError)
+  }, [profileError])
 
   const handleLogout = async () => {
     const address = resolveWebAppAddress()
@@ -120,23 +125,6 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
           }
         />
         <MenuContent side={side} align={align} className="w-56">
-          {accountAuthenticated && profile.isError && (
-            <>
-              <p role="alert" className="px-3 py-2 system-sm-regular text-text-secondary">
-                {profile.error.message || t(($) => $['api.actionFailed'], { ns: 'common' })}
-              </p>
-              <MenuItem
-                closeOnClick={false}
-                disabled={profile.isFetching}
-                onClick={() => {
-                  void profile.refetch()
-                }}
-              >
-                {t(($) => $['operation.retry'], { ns: 'common' })}
-              </MenuItem>
-              <MenuSeparator />
-            </>
-          )}
           <MenuRadioGroup<ThemePreference>
             value={preference}
             onValueChange={setPreference}
