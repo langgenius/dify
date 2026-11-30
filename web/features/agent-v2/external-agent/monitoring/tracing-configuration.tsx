@@ -256,7 +256,17 @@ function ExternalAgentTracingConfigurationSession({ agentId }: { agentId: string
     }
   }
   if (!canManage) return null
-  if (overview.isError) return null
+  if (!overview.data && overview.isError)
+    return (
+      <div className="flex items-center gap-2">
+        <p role="alert" className="system-xs-regular text-text-destructive">
+          {t(($) => $['tracing.inherited.loadFailed'], { ns: 'app' })}
+        </p>
+        <Button size="small" loading={overview.isFetching} onClick={() => void overview.refetch()}>
+          {t(($) => $['operation.retry'], { ns: 'common' })}
+        </Button>
+      </div>
+    )
   if (overview.isPending)
     return <Button loading>{t(($) => $['tracing.title'], { ns: 'app' })}</Button>
 

@@ -277,6 +277,16 @@ it('saves a write-only provider secret with CAS, reads back the saved configurat
     .toBeDisabled()
 })
 
+it('lets the user retry a failed initial tracing overview read', async () => {
+  api.getOverview.mockRejectedValueOnce(new ORPCError('SERVICE_UNAVAILABLE', { status: 503 }))
+  await setup()
+
+  await expect.element(page.getByRole('alert')).toHaveTextContent('Unable to load tracing status.')
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect.element(page.getByRole('button', { name: 'Tracing app performance' })).toBeVisible()
+  expect(api.getOverview).toHaveBeenCalledTimes(2)
+})
+
 it('keeps provider input after a revision conflict until an explicit reload resets the form', async () => {
   let stored = configuration()
   api.getOverview.mockImplementation(async () => providerOverview([stored]))
