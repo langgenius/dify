@@ -1,7 +1,7 @@
 import json
 import sqlite3
 from collections.abc import Iterator
-from contextlib import closing
+from contextlib import ExitStack, closing
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -12,8 +12,8 @@ from dify_vdb_analyticdb.analyticdb_vector_sql import (
     AnalyticdbVectorBySql,
     AnalyticdbVectorBySqlConfig,
 )
-from psycopg2.extensions import TRANSACTION_STATUS_IDLE
-from psycopg2.pool import SimpleConnectionPool
+from psycopg2.extensions import TRANSACTION_STATUS_IDLE, make_dsn, parse_dsn
+from psycopg2.pool import PoolError, SimpleConnectionPool
 
 from core.rag.models.document import Document
 
@@ -143,21 +143,53 @@ def test_initialize_runs_when_cache_is_missing(monkeypatch: pytest.MonkeyPatch) 
             connection.execute(f"SELECT id FROM {vector.table_name}")
 
 
+@pytest.mark.usefixtures("setup_mock_redis")
 def test_create_connection_pool_uses_psycopg2_pool(monkeypatch: pytest.MonkeyPatch) -> None:
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
-    vector.databaseName = "knowledgebase"
-
-    pool_instance = MagicMock()
-    create_pool = MagicMock(return_value=pool_instance)
-    monkeypatch.setattr(sql_module.psycopg2.pool, "SimpleConnectionPool", create_pool)
-
-    pool = vector._create_connection_pool()
-
-    assert pool is pool_instance
-    create_pool.assert_called_once_with(
-        1, 2, host="localhost", port=5432, user="account", password="password", database="knowledgebase"
+    """Given an initialized database, configured credentials and limits govern usable pool checkouts."""
+    config = AnalyticdbVectorBySqlConfig(
+        host="analyticdb.internal",
+        port=6432,
+        account="pool-user",
+        account_password="pool-secret",
+        min_connection=2,
+        max_connection=3,
     )
+    connections: list[sqlite3.Connection] = []
+    monkeypatch.setattr(sql_module.redis_client, "get", lambda key: b"1")
+
+    with ExitStack() as cleanup:
+
+        def connect(dsn: str | None = None, **kwargs: str | int) -> sqlite3.Connection:
+            """Open a local endpoint for valid routing and credentials; reject other requests without network I/O."""
+            options = parse_dsn(make_dsn(dsn, **kwargs))
+            if tuple(options.get(key) for key in ("host", "port", "user", "password", "dbname")) != (
+                config.host,
+                str(config.port),
+                config.account,
+                config.account_password,
+                "knowledgebase",
+            ):
+                raise psycopg2.OperationalError("unknown database endpoint or credentials")
+            connection = cleanup.enter_context(closing(sqlite3.connect(":memory:")))
+            connections.append(connection)
+            return connection
+
+        monkeypatch.setattr(sql_module.psycopg2, "connect", connect)
+        vector = AnalyticdbVectorBySql("collection", config)
+        pool = vector.pool
+        assert pool is not None
+        cleanup.callback(pool.closeall)
+        assert len(connections) == config.min_connection
+        borrowed = [pool.getconn() for _ in range(config.max_connection)]
+        assert len({id(connection) for connection in borrowed}) == config.max_connection
+        with closing(borrowed[0].cursor()) as cursor:
+            cursor.execute("SELECT 1")
+            assert cursor.fetchone() == (1,)
+        with pytest.raises(PoolError):
+            pool.getconn()
+
+        pool.putconn(borrowed[0], close=True)
+        pool.getconn()
 
 
 def test_get_cursor_context_manager_handles_connection_lifecycle() -> None:
