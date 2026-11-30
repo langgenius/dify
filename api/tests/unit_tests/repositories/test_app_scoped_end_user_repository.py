@@ -158,6 +158,7 @@ def _persist_end_user_with_type(
     type: EndUserType,
     created_at: datetime,
     session_id: str = "session-1",
+    account_id: str | None = None,
 ) -> None:
     end_user = EndUser(
         id=end_user_id,
@@ -168,6 +169,7 @@ def _persist_end_user_with_type(
         name="Alice",
         _is_anonymous=True,
         session_id=session_id,
+        account_id=account_id,
     )
     end_user.created_at = created_at
     end_user.updated_at = created_at
@@ -212,6 +214,37 @@ def test_create_returns_existing_row_instead_of_creating_a_duplicate(
 
     assert stored.id == _END_USER_ID
     assert _count_end_users(sqlite_session_factory, tenant_id=_TENANT_ID, app_id=_APP_ID, session_id="session-1") == 1
+
+
+def test_create_does_not_reuse_an_account_linked_row_with_the_same_session(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """A session hint must resolve to a guest row, never an account row (#46267)."""
+    account_user_id = "88888888-8888-8888-8888-888888888888"
+    _persist_end_user_with_type(
+        sqlite_session,
+        end_user_id=account_user_id,
+        type=EndUserType.SERVICE_API,
+        created_at=datetime(2026, 1, 1),
+        account_id="99999999-9999-9999-9999-999999999999",
+    )
+    repository = AppScopedEndUserRepo(session_factory=sqlite_session_factory)
+
+    stored = repository.create(
+        NewAppScopedEndUser(
+            tenant_id=_TENANT_ID,
+            app_id=_APP_ID,
+            type=EndUserType.SERVICE_API.value,
+            is_anonymous=False,
+            session_id="session-1",
+            external_user_id="session-1",
+        )
+    )
+
+    assert stored.id != account_user_id
+    assert stored.value.account_id is None
+    assert _count_end_users(sqlite_session_factory, tenant_id=_TENANT_ID, app_id=_APP_ID, session_id="session-1") == 2
 
 
 def test_find_by_session_returns_oldest_row_first(

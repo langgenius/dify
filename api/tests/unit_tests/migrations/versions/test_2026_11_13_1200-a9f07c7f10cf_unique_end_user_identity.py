@@ -27,12 +27,14 @@ def _migration() -> ModuleType:
 
 
 def test_upgrade_keeps_earliest_duplicate_and_enforces_uniqueness() -> None:
-    """The dedupe keeps the earliest row per identity, then the index holds (#46267).
+    """The dedupe keeps the earliest guest row per identity, then the index holds (#46267).
 
-    Precondition: the table holds duplicate rows for one identity.
-    Postcondition: exactly the earliest row survives per identity, the unique
-    index rejects a second row for the same identity, and after downgrade
-    the index is gone so duplicates insert again.
+    Precondition: the table holds duplicate guest rows for one identity and
+    account-linked rows sharing that session identity.
+    Postcondition: exactly the earliest guest row survives per identity, the
+    account-linked rows survive, the partial unique index rejects a second
+    guest row for the same identity while allowing another account row, and
+    after downgrade the index is gone so guest duplicates insert again.
     """
     engine = sa.create_engine("sqlite:///:memory:")
     migration = _migration()
@@ -41,35 +43,44 @@ def test_upgrade_keeps_earliest_duplicate_and_enforces_uniqueness() -> None:
             sa.text(
                 "CREATE TABLE end_users ("
                 "id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, app_id TEXT NOT NULL, "
-                "session_id TEXT NOT NULL, type TEXT NOT NULL, created_at TEXT NOT NULL)"
+                "session_id TEXT NOT NULL, type TEXT NOT NULL, created_at TEXT NOT NULL, account_id TEXT)"
             )
         )
         connection.execute(
             sa.text(
                 "INSERT INTO end_users VALUES "
-                "('old', 'tenant-1', 'app-1', 'session-1', 'service-api', '2026-01-01 00:00:00'), "
-                "('new', 'tenant-1', 'app-1', 'session-1', 'service-api', '2026-01-02 00:00:00'), "
-                "('tie-a', 'tenant-1', 'app-1', 'session-1', 'browser', '2026-01-01 00:00:00'), "
-                "('tie-b', 'tenant-1', 'app-1', 'session-1', 'browser', '2026-01-01 00:00:00'), "
-                "('other-app', 'tenant-1', 'app-2', 'session-1', 'service-api', '2026-01-01 00:00:00')"
+                "('account-old', 'tenant-1', 'app-1', 'session-1', 'service-api', '2025-12-31 00:00:00', 'account-1'), "
+                "('account-new', 'tenant-1', 'app-1', 'session-1', 'service-api', '2026-01-03 00:00:00', 'account-2'), "
+                "('old', 'tenant-1', 'app-1', 'session-1', 'service-api', '2026-01-01 00:00:00', NULL), "
+                "('new', 'tenant-1', 'app-1', 'session-1', 'service-api', '2026-01-02 00:00:00', NULL), "
+                "('tie-a', 'tenant-1', 'app-1', 'session-1', 'browser', '2026-01-01 00:00:00', NULL), "
+                "('tie-b', 'tenant-1', 'app-1', 'session-1', 'browser', '2026-01-01 00:00:00', NULL), "
+                "('other-app', 'tenant-1', 'app-2', 'session-1', 'service-api', '2026-01-01 00:00:00', NULL)"
             )
         )
         with patch.object(migration, "op", Operations(MigrationContext.configure(connection))):
             migration.upgrade()
             remaining = connection.execute(sa.text("SELECT id FROM end_users ORDER BY id")).scalars().all()
-            assert remaining == ["old", "other-app", "tie-a"]
+            assert remaining == ["account-new", "account-old", "old", "other-app", "tie-a"]
             with pytest.raises(IntegrityError):
                 connection.execute(
                     sa.text(
                         "INSERT INTO end_users VALUES "
-                        "('again', 'tenant-1', 'app-1', 'session-1', 'service-api', '2026-01-03 00:00:00')"
+                        "('again', 'tenant-1', 'app-1', 'session-1', 'service-api', '2026-01-03 00:00:00', NULL)"
                     )
                 )
+            connection.execute(
+                sa.text(
+                    "INSERT INTO end_users VALUES "
+                    "('account-again', 'tenant-1', 'app-1', 'session-1', 'service-api', "
+                    "'2026-01-03 00:00:00', 'account-3')"
+                )
+            )
             migration.downgrade()
             connection.execute(
                 sa.text(
                     "INSERT INTO end_users VALUES "
-                    "('again', 'tenant-1', 'app-1', 'session-1', 'service-api', '2026-01-03 00:00:00')"
+                    "('again', 'tenant-1', 'app-1', 'session-1', 'service-api', '2026-01-03 00:00:00', NULL)"
                 )
             )
     engine.dispose()
@@ -87,4 +98,6 @@ def test_migration_renders_for_supported_databases(dialect: str) -> None:
     sql = output.getvalue()
     assert "DELETE FROM end_users" in sql
     assert "CREATE UNIQUE INDEX uq_end_user_tenant_app_session_type" in sql
+    if dialect == "postgresql":
+        assert "WHERE account_id IS NULL" in sql
     assert "DROP INDEX uq_end_user_tenant_app_session_type" in sql

@@ -1,13 +1,14 @@
-"""Keep one end user row per app, session, and type
+"""Keep one guest end user row per app, session, and type
 
 Revision ID: a9f07c7f10cf
 Revises: 6ef794ace1e2
 Create Date: 2026-11-13 12:00:00.000000
 
-Concurrent first requests can insert duplicate end_users rows for one
+Concurrent first requests can insert duplicate guest end_users rows for one
 (tenant, app, session, type) identity, and later reads then pick one
-arbitrarily. The earliest created row wins; the unique index keeps the
-identity unique from now on.
+arbitrarily. The earliest created guest row wins; the partial unique index
+keeps the guest identity unique from now on. Account-linked rows keep their
+separate end_user_app_account_key uniqueness.
 """
 
 import sqlalchemy as sa
@@ -34,6 +35,8 @@ _DELETE_SUPERSEDED = sa.text(
              AND newer.app_id = older.app_id
              AND newer.session_id = older.session_id
              AND newer.type = older.type
+             AND older.account_id IS NULL
+             AND newer.account_id IS NULL
              AND (
                 newer.created_at < older.created_at
                 OR (newer.created_at = older.created_at AND newer.id < older.id)
@@ -46,7 +49,14 @@ _DELETE_SUPERSEDED = sa.text(
 
 def upgrade() -> None:
     op.execute(_DELETE_SUPERSEDED)
-    op.create_index(_INDEX, _TABLE, ["tenant_id", "app_id", "session_id", "type"], unique=True)
+    op.create_index(
+        _INDEX,
+        _TABLE,
+        ["tenant_id", "app_id", "session_id", "type"],
+        unique=True,
+        postgresql_where=sa.text("account_id IS NULL"),
+        sqlite_where=sa.text("account_id IS NULL"),
+    )
 
 
 def downgrade() -> None:

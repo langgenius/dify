@@ -2044,8 +2044,9 @@ class EndUser(UserMixin, TypeBase):
         sa.Index("end_user_tenant_session_id_idx", "tenant_id", "session_id", "type"),
         sa.UniqueConstraint("tenant_id", "app_id", "type", "account_id", name="end_user_app_account_key"),
         sa.Index("end_user_account_apps_idx", "account_id", "type", "tenant_id", "app_id", "id"),
-        # Invariant: one row per (tenant, app, session, type). Concurrent first
-        # requests must resolve to the same row instead of inserting duplicates.
+        # Invariant: one guest row per (tenant, app, session, type). Concurrent
+        # first requests must resolve to the same row instead of inserting
+        # duplicates. Account-linked rows are governed by end_user_app_account_key.
         sa.Index(
             "uq_end_user_tenant_app_session_type",
             "tenant_id",
@@ -2053,6 +2054,8 @@ class EndUser(UserMixin, TypeBase):
             "session_id",
             "type",
             unique=True,
+            postgresql_where=sa.text("account_id IS NULL"),
+            sqlite_where=sa.text("account_id IS NULL"),
         ),
     )
 

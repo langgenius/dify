@@ -152,6 +152,7 @@ class AppScopedEndUserRepo(AppScopedEndUserQuery, AppScopedEndUserRepository[End
                 EndUser.app_id == command.app_id,
                 EndUser.session_id == command.session_id,
                 EndUser.type == EndUserType(command.type),
+                EndUser.account_id.is_(None),
             )
             .order_by(EndUser.created_at, EndUser.id)
             .limit(1)
