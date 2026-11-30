@@ -54,8 +54,8 @@ vi.mock('react-i18next', async (importOriginal) => importOriginal())
 // boundary: route navigation belongs to the application host, not the tag classification journey.
 vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
-const research = { id: 'research', name: 'Research', type: 'agent' }
-const finance = { id: 'finance', name: 'Finance', type: 'agent' }
+const research = { id: '00000000-0000-4000-8000-000000000011', name: 'Research', type: 'agent' }
+const finance = { id: '00000000-0000-4000-8000-000000000012', name: 'Finance', type: 'agent' }
 let catalog: (typeof research)[]
 const card = (name: string) => page.getByRole('listitem', { name, exact: true })
 
@@ -117,7 +117,7 @@ it('lets an Editor classify a disabled External Agent using its resource permiss
     .toBeVisible()
   expect(api.bind).toHaveBeenCalledExactlyOnceWith({
     body: {
-      tag_ids: ['finance'],
+      tag_ids: [finance.id],
       target_id: vendorId,
       type: 'agent',
     },
@@ -175,8 +175,7 @@ it('keeps sorting while paging tag results and clearing all filters without a se
     }
   })
   const { onUrlUpdate } = await setup({
-    searchParams:
-      '?external_tag_ids=research&external_status=enabled&external_connected_by_me=true&external_sort_by=earliest_created',
+    searchParams: `?external_tag_ids=${research.id}&external_status=enabled&external_connected_by_me=true&external_sort_by=earliest_created`,
   })
   await expect.element(card('Matching Agent 1')).toBeVisible()
   await page.getByRole('button', { name: 'Load more', exact: true }).click()
@@ -185,7 +184,7 @@ it('keeps sorting while paging tag results and clearing all filters without a se
     query: {
       page: 2,
       limit: 20,
-      tag_ids: ['research'],
+      tag_ids: [research.id],
       enabled: true,
       connected_by_me: true,
       sort_by: 'created_at',
@@ -202,7 +201,7 @@ it('keeps sorting while paging tag results and clearing all filters without a se
     query: {
       page: 1,
       limit: 20,
-      tag_ids: ['research', 'finance'],
+      tag_ids: [research.id, finance.id],
       enabled: true,
       connected_by_me: true,
       sort_by: 'created_at',
@@ -238,13 +237,17 @@ it('reconciles bookmarked tags with the shared catalog and drops a deleted selec
   const { onUrlUpdate } = await setup({
     role: 'editor',
     workspacePermissionKeys: ['agent.tag.manage'],
-    searchParams: '?external_tag_ids=gone;research;finance&layout=grid',
+    searchParams: `?external_tag_ids=invalid;00000000-0000-4000-8000-000000000013;${research.id};${finance.id}&layout=grid`,
   })
   pending.resolve(catalog)
   api.tags.mockImplementation(async () => catalog)
   await expect
     .element(page.getByRole('combobox', { name: 'Research, Finance', exact: true }))
     .toBeVisible()
+  expect(api.list).toHaveBeenCalled()
+  expect(api.list.mock.calls.every(([input]) => !input?.query?.tag_ids?.includes('invalid'))).toBe(
+    true,
+  )
   await page.getByRole('combobox', { name: 'Research, Finance', exact: true }).click()
   await page.getByRole('button', { name: 'Manage Tags', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Manage Tags', exact: true })
@@ -252,8 +255,8 @@ it('reconciles bookmarked tags with the shared catalog and drops a deleted selec
   await dialog.getByRole('button', { name: 'Remove Research', exact: true }).click()
   await expect
     .poll(() => Object.fromEntries(onUrlUpdate.mock.lastCall?.[0].searchParams ?? []))
-    .toEqual({ external_tag_ids: 'finance', layout: 'grid' })
+    .toEqual({ external_tag_ids: finance.id, layout: 'grid' })
   expect(api.deleteTag).toHaveBeenCalledExactlyOnceWith({ params: { tag_id: research.id } })
-  expect(api.list.mock.lastCall?.[0]?.query?.tag_ids).toEqual(['finance'])
+  expect(api.list.mock.lastCall?.[0]?.query?.tag_ids).toEqual([finance.id])
   expect(api.bind).not.toHaveBeenCalled()
 })

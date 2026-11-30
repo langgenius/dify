@@ -12,9 +12,14 @@ export const rosterQueryParamNames = {
   sortBy: 'sort_by',
 } as const
 
+export const rosterTagIdsQueryParser = parseAsArrayOf(
+  { parse: (id) => (isUuid(id) ? id.toLowerCase() : null) },
+  ';',
+).withDefault([])
+
 export const externalRosterQueryParsers = {
   external_keyword: parseAsString.withDefault(''),
-  external_tag_ids: parseAsArrayOf(parseAsString, ';').withDefault([]),
+  external_tag_ids: rosterTagIdsQueryParser,
   external_status: parseAsStringLiteral(['all', 'enabled', 'disabled']).withDefault('all'),
   external_connected_by_me: parseAsBoolean.withDefault(false),
   external_sort_by: parseAsStringLiteral([
@@ -29,11 +34,6 @@ export const rosterKeywordQueryParser = parseAsString.withDefault('').withOption
 })
 
 export const rosterFilterQueryParser = parseAsStringLiteral(ROSTER_FILTER_VALUES).withDefault('all')
-
-export const rosterTagIdsQueryParser = parseAsArrayOf(
-  { parse: (id) => (isUuid(id) ? id.toLowerCase() : null) },
-  ';',
-).withDefault([])
 
 export const rosterCreatedByMeQueryParser = parseAsBoolean.withDefault(false)
 
