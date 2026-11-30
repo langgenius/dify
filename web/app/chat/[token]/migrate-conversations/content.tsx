@@ -89,7 +89,7 @@ export default function MigrateConversationsContent() {
       })
       if (!parameters.account_login_enabled)
         throw new Error(t(($) => $['api.actionFailed'], { ns: 'common' }))
-      if (switchAccount) await webAppLogout(address)
+      if (switchAccount) await webAppLogout(null)
       const target = await beginWebAppAccountLogin(
         `${parameters.console_web_url}/signin`,
         continueHref,
