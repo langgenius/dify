@@ -87,8 +87,6 @@ const ModelLoadBalancingModal = ({
         },
       },
     ),
-    staleTime: 0,
-    gcTime: 0,
   })
   const modelCredential = useMemo<ModelCredential | undefined>(
     () =>
@@ -185,7 +183,7 @@ const ModelLoadBalancingModal = ({
   )
   const { mutateAsync: updateModelLoadBalancingConfig } = useMutation(
     consoleQuery.workspaces.current.modelProviders.byProvider.models.post.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const initialCustomModelCredential = useMemo(() => {
@@ -391,7 +389,7 @@ const ModelLoadBalancingModal = ({
                   {draftConfig.enabled && (
                     <button
                       type="button"
-                      className="absolute inset-0 z-10 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
+                      className="absolute inset-0 z-10 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
                       aria-labelledby={modelCredentialLabelId}
                       onClick={() => toggleModalBalancing(false)}
                     />

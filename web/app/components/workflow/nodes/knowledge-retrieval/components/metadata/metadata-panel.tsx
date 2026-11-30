@@ -14,7 +14,7 @@ const MetadataPanel = ({
   handleAddCondition,
   ...restProps
 }: MetadataPanelProps) => {
-  const { t } = useTranslation(['workflowModels'])
+  const { t } = useTranslation(['workflowModels', 'common'])
 
   return (
     <div className="w-105 rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-2xl">
@@ -22,12 +22,14 @@ const MetadataPanel = ({
         <div className="system-xl-semibold text-text-primary">
           {t(($) => $['nodes.knowledgeRetrieval.metadata.panel.title'], { ns: 'workflowModels' })}
         </div>
-        <div
-          className="absolute inset-e-2.5 bottom-0 flex size-8 cursor-pointer items-center justify-center"
+        <button
+          type="button"
+          aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+          className="absolute inset-e-2.5 bottom-0 flex size-8 items-center justify-center focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
           onClick={onCancel}
         >
           <RiCloseLine className="size-4 text-text-tertiary" />
-        </div>
+        </button>
       </div>
       <div className="px-1 py-2">
         <div className="px-3 py-1">

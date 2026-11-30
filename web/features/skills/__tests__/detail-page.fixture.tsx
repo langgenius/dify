@@ -6,13 +6,13 @@ import type {
 import type userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { detectPlatform } from '@tanstack/react-hotkeys'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { afterEach, vi } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { seedSystemFeatures } from '@/test/console/query-data'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
@@ -263,7 +263,12 @@ vi.mock('@/service/console', async (importOriginal) => {
                 queryOptions: query.workspaces.current.skills.bySkillId.get.queryOptions,
               },
               patch: {
-                mutationOptions: () => ({ mutationFn: mocks.skillMetadataMutationFn }),
+                // Keep the real cache policy: it writes the returned detail.
+                mutationOptions: (options?: object) =>
+                  actual.consoleQuery.workspaces.current.skills.bySkillId.patch.mutationOptions({
+                    ...options,
+                    mutationFn: mocks.skillMetadataMutationFn,
+                  }),
               },
               publish: {
                 post: {
@@ -727,7 +732,7 @@ export function resetDetailPageFixture() {
     if (url.endsWith('/system-features')) return Response.json(createSystemFeaturesFixture())
     if (url.endsWith('/features'))
       return Response.json(
-        zGetFeaturesResponse.parse({
+        createFeaturesFixture({
           billing: { subscription: { plan: mocks.supportPlan } },
         }),
       )

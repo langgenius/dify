@@ -82,7 +82,7 @@ const CredentialItem = ({
       {canSelect ? (
         <button
           type="button"
-          className="flex h-full min-w-0 grow cursor-pointer items-center rounded-md text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
+          className="flex h-full min-w-0 grow items-center rounded-md text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
           disabled={disabled}
           aria-pressed={
             showSelectedIcon ? selectedCredentialId === credential.credential_id : undefined

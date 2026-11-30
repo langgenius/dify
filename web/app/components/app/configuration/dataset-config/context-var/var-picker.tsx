@@ -83,16 +83,17 @@ const VarPicker: FC<Props> = ({
         {options.length > 0 ? (
           <div className="max-h-[50vh] w-60 overflow-y-auto rounded-lg border border-components-panel-border bg-components-panel-bg p-1 shadow-lg">
             {options.map(({ name, value, type }) => (
-              <div
+              <button
+                type="button"
                 key={value}
-                className="flex cursor-pointer rounded-lg px-3 py-1 hover:bg-state-base-hover"
+                className="flex w-full rounded-lg px-3 py-1 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
                 onClick={() => {
                   onChange(value)
                   setOpen(false)
                 }}
               >
                 <VarItem item={{ name, value, type }} />
-              </div>
+              </button>
             ))}
           </div>
         ) : (

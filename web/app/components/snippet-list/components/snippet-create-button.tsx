@@ -45,7 +45,7 @@ const SnippetCreateButton = () => {
           </PopoverTitle>
           <button
             type="button"
-            className="mb-1 flex w-full cursor-pointer items-center rounded-lg px-2 py-1.75 text-[13px] leading-4.5 font-medium text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary"
+            className="mb-1 flex w-full items-center rounded-lg px-2 py-1.75 text-[13px] leading-4.5 font-medium text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary"
             onClick={() => {
               setIsMenuOpen(false)
               setIsCreateDialogOpen(true)
@@ -59,7 +59,7 @@ const SnippetCreateButton = () => {
           </button>
           <button
             type="button"
-            className="flex w-full cursor-pointer items-center rounded-lg px-2 py-1.75 text-[13px] leading-4.5 font-medium text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary"
+            className="flex w-full items-center rounded-lg px-2 py-1.75 text-[13px] leading-4.5 font-medium text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary"
             onClick={() => {
               setIsMenuOpen(false)
               setIsImportDialogOpen(true)
