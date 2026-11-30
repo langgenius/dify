@@ -1,9 +1,11 @@
 import type { PropsWithChildren } from 'react'
+import type { ChatWithHistoryContextValue } from '../context'
 import type { ConnectionsState } from '@/app/components/share/connections/use-connections'
 import type { WebAppEntryState } from '@/app/components/share/webapp-entry'
 import { ConnectionsContext } from '@/app/components/share/connections/use-connections'
 import { getWebAppEntryState, WebAppEntryContext } from '@/app/components/share/webapp-entry'
 import { webAppQuery } from '@/service/webapp'
+import { createChatConfigFixture } from '@/test/fixtures/chat'
 import { testApiKeySchema } from '@/test/webapp-credential-schema'
 
 export const checkedRevision = '55555555-5555-4555-8555-555555555555'
@@ -133,3 +135,52 @@ export function withChatConnections({
     </WebAppEntryContext>
   )
 }
+
+const savedConversationId = '00000000-0000-4000-8000-000000000031'
+
+export const createHistoryContext = (): ChatWithHistoryContextValue => ({
+  appData: {
+    app_id: 'test-app',
+    mode: 'advanced-chat',
+    custom_config: null,
+    site: { title: 'Repository assistant' },
+  },
+  appMeta: { tool_icons: {} },
+  appParams: createChatConfigFixture(),
+  currentConversationId: savedConversationId,
+  currentConversationItem: {
+    id: savedConversationId,
+    name: 'Repository research',
+    inputs: {},
+    introduction: '',
+  },
+  appPrevChatTree: [],
+  newConversationInputs: {},
+  newConversationInputsRef: { current: {} },
+  inputsForms: [],
+  isInstalledApp: false,
+  currentChatInstanceRef: { current: { handleStop: vi.fn() } },
+  setIsResponding: vi.fn(),
+  setClearChatList: vi.fn(),
+  conversationList: [],
+  sidebarCollapseState: false,
+  handleSidebarCollapse: vi.fn(),
+  handlePinConversation: vi.fn(),
+  handleUnpinConversation: vi.fn(),
+  handleDeleteConversation: vi.fn(),
+  conversationRenaming: false,
+  handleRenameConversation: vi.fn(),
+  handleNewConversation: vi.fn(),
+  handleNewConversationInputsChange: vi.fn(),
+  handleStartChat: (callback) => callback?.(),
+  handleChangeConversation: vi.fn(),
+  handleNewConversationCompleted: vi.fn(),
+  handleFeedback: vi.fn().mockResolvedValue(undefined),
+  pinnedConversationList: [],
+  chatShouldReloadKey: '',
+  isBelowSm: false,
+  currentConversationInputs: {},
+  setCurrentConversationInputs: vi.fn(),
+  allInputsHidden: false,
+  appId: 'test-app',
+})
