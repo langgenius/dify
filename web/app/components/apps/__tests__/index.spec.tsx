@@ -11,7 +11,7 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
 import { marketplaceQuery } from '@/service/marketplace'
-import { createFeaturesFixture } from '@/test/console/features'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createTrialAppDetailFixture } from '@/test/fixtures/app'
@@ -207,10 +207,7 @@ it('imports fresh canonical detail through the real list and form, then checks d
   )
   await submit(user)
   await waitFor(() => expect(api.push).toHaveBeenCalledWith('/app/created-app/configuration'))
-  expect(api.detail).toHaveBeenCalledExactlyOnceWith(
-    { params: { app_id: 'canonical-template' } },
-    { context: { silent: true } },
-  )
+  expect(api.detail).toHaveBeenCalledExactlyOnceWith({ params: { app_id: 'canonical-template' } })
   expect(api.import).toHaveBeenCalledWith({
     body: expect.objectContaining({
       yaml_content: 'fresh-dsl',

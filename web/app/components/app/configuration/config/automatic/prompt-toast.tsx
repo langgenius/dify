@@ -42,10 +42,15 @@ const PromptToast = ({ message, className }: Props) => {
             {t(($) => $['generate.optimizationNote'], { ns: 'appGeneration' })}
           </span>
         </div>
-        <RiArrowDownSLine
-          className={cn('size-4 cursor-pointer text-text-tertiary', isFold && '-rotate-90')}
+        <button
+          type="button"
+          aria-label={t(($) => $['generate.optimizationNote'], { ns: 'appGeneration' })}
+          aria-expanded={!isFold}
+          className="flex text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
           onClick={toggleFold}
-        />
+        >
+          <RiArrowDownSLine className={cn('size-4', isFold && '-rotate-90')} aria-hidden />
+        </button>
       </div>
       {!isFold && (
         <div className="pe-4 pb-4">

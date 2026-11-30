@@ -17,7 +17,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
-import { refreshAgentTagCatalogs } from '@/service/console/query-policies'
+import { refreshAgentTagCatalogs } from '@/service/console/policies/shared'
 import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
 import { getTagManagePermissionKey } from './permissions'
@@ -112,8 +112,10 @@ export const TagSelector = ({
   const { isPending: isApplyingBindings, mutateAsync: saveBindings } = useApplyTagBindingsMutation()
   const { isPending: isCreatingTag, mutateAsync: createTag } = useMutation(
     consoleQuery.tags.post.mutationOptions({
-      context: { silent: true },
-      meta: { deferAgentTagCatalogRefresh: type === 'agent' && !onApplyTags },
+      meta: {
+        errorToast: false,
+        deferAgentTagCatalogRefresh: type === 'agent' && !onApplyTags,
+      },
     }),
   )
   const { data: tagList = EMPTY_TAGS, isSuccess: hasLoadedTags } = useQuery({
@@ -354,7 +356,7 @@ export const TagSelector = ({
         aria-disabled={isSavingAgentTags || undefined}
         aria-label={accessibleTriggerLabel}
         className={cn(
-          'group/tag-area relative flex w-full min-w-0 cursor-pointer items-center gap-0.5 rounded-lg p-1 text-start transition-colors hover:bg-state-base-hover data-popup-open:bg-state-base-hover motion-reduce:transition-none',
+          'group/tag-area relative flex w-full min-w-0 items-center gap-0.5 rounded-lg p-1 text-start transition-colors hover:bg-state-base-hover data-popup-open:bg-state-base-hover motion-reduce:transition-none',
           (!canChangeBindings || isSavingAgentTags) &&
             'cursor-not-allowed opacity-50 hover:bg-transparent',
           className,

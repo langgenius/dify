@@ -12,7 +12,7 @@ import { useTriggerStatusStore } from '@/app/components/workflow/store/trigger-s
 import { BlockEnum } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
 import { createAccountProfileQueryClient } from '@/test/console/account-profile'
-import { createFeaturesFixture } from '@/test/console/features'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createQueryClientWrapper } from '@/test/console/query-client'
 import { seedAppDetail, seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
 import { render as renderWithConsoleState } from '@/test/console/render'

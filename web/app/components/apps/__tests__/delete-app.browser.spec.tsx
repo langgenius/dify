@@ -9,7 +9,7 @@ import appMessages from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import time from '@/i18n/locales/en-US/time.json'
-import { createFeaturesFixture } from '@/test/console/features'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createDeferred } from '@/test/deferred'
@@ -58,7 +58,7 @@ async function setup(initialApps: AppPartial[], initialStarredApps: AppPartial[]
           },
         },
       },
-      features: { get: () => createFeaturesFixture({}) },
+      features: { get: () => createFeaturesFixture() },
       tags: { get: () => [] },
       workspaces: { current: { members: { get: () => ({ accounts: [] }) } } },
     },
@@ -175,7 +175,9 @@ it.each(['pointer', 'keyboard'] as const)(
       } else {
         trigger.element().focus()
         await userEvent.keyboard('{Enter}')
-        await expect.element(screen.getByRole('menu')).toBeVisible()
+        await expect
+          .element(screen.getByRole('menuitem', { name: 'Open Sidebar Web App', exact: true }))
+          .toHaveFocus()
         await userEvent.keyboard('{End}')
         await expect
           .element(screen.getByRole('menuitem', { name: 'Delete', exact: true }))

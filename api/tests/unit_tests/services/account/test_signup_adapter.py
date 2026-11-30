@@ -10,8 +10,10 @@ from models.model_billing import TenantModelBillingProfile
 from models.tokener import AccountTokenerSignupIntent, TenantTokenerIntegration
 from services.account.adapters import DeploymentAccountLifecyclePolicy
 from services.account.contracts import TokenerSignupEnrollment
+from services.account.email_registration_adapters import AccountLifecycleRegistrationGateway
 from services.account.oauth_adapters import AccountLifecycleOAuthRegistrationGateway, WorkspaceProvisioningOAuthGateway
 from services.account.signup_adapter import configured_signup_enrollment
+from services.entities.account_login_entities import LoginMode
 from services.entities.account_oauth_entities import OAuthAccountRegistration
 from services.workspace import gateways
 from services.workspace.contracts import WorkspaceCreation
@@ -115,6 +117,66 @@ def test_verified_email_code_atomic_account_workspace_producer(
     tenants = signup_domain.workspaces.list_ids_for_account(account_id)
     assert len(tenants) == 1
     _assert_native(sqlite_session_factory, account_id, tenants[0])
+
+
+def test_deferred_console_email_registration_records_intent_before_activation(
+    signup_domain: AccountDomain,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    gateway = AccountLifecycleRegistrationGateway(accounts=signup_domain.accounts, defer_workspace_creation=True)
+    account_id = gateway.create(
+        email=f"{uuid4()}@example.test",
+        password="UnitTestPass123!",
+        interface_language="en-US",
+        timezone="UTC",
+        ip_address="127.0.0.1",
+    )
+    assert not signup_domain.workspaces.list_ids_for_account(account_id)
+    with sqlite_session_factory() as session:
+        intent = session.get(AccountTokenerSignupIntent, account_id)
+        assert intent is not None
+        assert intent.consumed_at is None
+    activation = signup_domain.provisioning.activate(account_id)
+    assert activation.workspace_id is not None
+    _assert_native(sqlite_session_factory, account_id, activation.workspace_id)
+
+
+@pytest.mark.parametrize("mode", [LoginMode.CONSOLE, LoginMode.END_USER])
+def test_deferred_oauth_enrolls_only_a_new_console_account(
+    signup_domain: AccountDomain,
+    sqlite_session_factory: sessionmaker[Session],
+    mode: LoginMode,
+) -> None:
+    registration = AccountLifecycleOAuthRegistrationGateway(
+        accounts=signup_domain.accounts, defer_workspace_creation=True
+    )
+    account_id = registration.register(
+        OAuthAccountRegistration(
+            email=f"{uuid4()}@example.test",
+            name="OAuth signup",
+            language="en-US",
+            timezone="UTC",
+            ip_address="127.0.0.1",
+            mode=mode,
+        )
+    )
+    assert not signup_domain.workspaces.list_ids_for_account(account_id)
+    if mode == LoginMode.CONSOLE:
+        with sqlite_session_factory() as session:
+            intent = session.get(AccountTokenerSignupIntent, account_id)
+            assert intent is not None
+            assert intent.consumed_at is None
+    else:
+        with sqlite_session_factory() as session:
+            assert session.get(AccountTokenerSignupIntent, account_id) is None
+
+    activation = signup_domain.provisioning.activate(account_id)
+    assert activation.workspace_id is not None
+    if mode == LoginMode.CONSOLE:
+        _assert_native(sqlite_session_factory, account_id, activation.workspace_id)
+    else:
+        with sqlite_session_factory() as session:
+            assert session.get(TenantModelBillingProfile, activation.workspace_id) is None
 
 
 def test_actual_oauth_account_creation_intent_survives_workspace_failure_and_existing_login_retry(

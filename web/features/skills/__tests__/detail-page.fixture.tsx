@@ -12,7 +12,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { afterEach, vi } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
-import { createFeaturesFixture } from '@/test/console/features'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { seedSystemFeatures } from '@/test/console/query-data'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
@@ -263,7 +263,12 @@ vi.mock('@/service/console', async (importOriginal) => {
                 queryOptions: query.workspaces.current.skills.bySkillId.get.queryOptions,
               },
               patch: {
-                mutationOptions: () => ({ mutationFn: mocks.skillMetadataMutationFn }),
+                // Keep the real cache policy: it writes the returned detail.
+                mutationOptions: (options?: object) =>
+                  actual.consoleQuery.workspaces.current.skills.bySkillId.patch.mutationOptions({
+                    ...options,
+                    mutationFn: mocks.skillMetadataMutationFn,
+                  }),
               },
               publish: {
                 post: {

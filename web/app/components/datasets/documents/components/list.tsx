@@ -43,7 +43,7 @@ type DocumentListProps = {
   datasetId: string
   pagination: PaginationProps
   onDelete: (id: string, row: HTMLTableRowElement | null) => void
-  onUpdate: () => void
+  onUpdate: (operationName?: string) => void
   onManageMetadata: () => void
   remoteSortValue: string
   onSortChange: (value: SortType) => void
@@ -144,7 +144,7 @@ const DocumentList = ({
       >
         <table className="w-full max-w-full min-w-175 border-collapse border-0 text-sm">
           <thead className="h-8 border-b border-divider-subtle text-xs/8 font-medium text-text-tertiary uppercase">
-            <tr className="[&>th]:box-border [&>th]:max-w-50 [&>th]:py-0 [&>th]:ps-3 [&>th]:pe-2.5 [&>th]:text-start [&>th]:font-[weight:inherit]">
+            <tr className="[&>th]:box-border [&>th]:max-w-50 [&>th]:py-0 [&>th]:ps-3 [&>th]:pe-2.5 [&>th]:font-[weight:inherit]">
               <th className="w-12">
                 <div className="flex items-center gap-2">
                   {embeddingAvailable && (

@@ -15,7 +15,7 @@ import { ZENDESK_FIELD_IDS } from '@/config'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
-import { createFeaturesFixture } from '@/test/console/features'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import {
   datasetDefaultPermissionKeysAtom,

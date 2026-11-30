@@ -5,6 +5,8 @@ import { toast } from '@/app/notifications'
 import { consoleClient } from '../console'
 import { sendCompletionMessage } from '../debug'
 import { streamEvents, streamGeneratorEvents } from '../event-stream'
+import { setWebAppAccessToken, setWebAppPassport } from '../webapp-auth'
+import { webAppClient } from '../webapp-client'
 import { generateWorkflowStream } from '../workflow-generator'
 
 const refreshAccessTokenOrReLoginMock = vi.hoisted(() => vi.fn())
@@ -144,7 +146,7 @@ describe('streamEvents', () => {
     expect(onCompleted).toHaveBeenCalledWith()
   })
 
-  it('passes an abort signal and silent context to the request and exposes the controller', async () => {
+  it('passes an abort signal and stream context to the request and exposes the controller', async () => {
     const request = vi.fn((_options: StreamRequestOptions) => Promise.resolve(framesOf()))
     let controller: AbortController | undefined
     const onCompleted = run(request, { getAbortController: (c) => (controller = c) })
@@ -153,7 +155,7 @@ describe('streamEvents', () => {
     expect(controller).toBeInstanceOf(AbortController)
     expect(request).toHaveBeenCalledWith({
       signal: controller!.signal,
-      context: { silent: true, stream: true },
+      context: { stream: true },
     })
   })
 
@@ -202,7 +204,10 @@ describe('streamEvents', () => {
 
   it('reports non-object frames as invalid data', async () => {
     const onError = vi.fn()
-    const onCompleted = run(() => Promise.resolve(framesOf('oops')), { onError, silent: true })
+    const onCompleted = run(() => Promise.resolve(framesOf('oops')), {
+      onError,
+      onNotifyError: vi.fn(),
+    })
 
     await vi.waitFor(() => expect(onCompleted).toHaveBeenCalledWith(true, 'Invalid response data'))
     expect(onError).toHaveBeenCalledWith('Invalid response data', 'invalid_data', expect.anything())
@@ -215,7 +220,7 @@ describe('streamEvents', () => {
       () => Promise.resolve(framesOf({ event: 'custom' }, { event: 'node_started' })),
       {
         onError,
-        silent: true,
+        onNotifyError: vi.fn(),
         onUnhandledEvent: () => ({
           errorMessage: 'Unsupported',
           errorCode: 'unsupported',
@@ -286,11 +291,11 @@ describe('streamEvents', () => {
     expect(onNotifyError).toHaveBeenCalledWith('Invalid inputs', 'invalid_param')
   })
 
-  it('falls back to Server Error and respects silent', async () => {
+  it('falls back to Server Error and lets onNotifyError replace the toast', async () => {
     const onError = vi.fn()
     streamEvents(() => Promise.reject(new ORPCError('HTTP_ERROR', { status: 502 })), {
       onError,
-      silent: true,
+      onNotifyError: vi.fn(),
     })
 
     await vi.waitFor(() => expect(onError).toHaveBeenCalledWith('Server Error', undefined))
@@ -747,5 +752,58 @@ describe('generated client streams', () => {
       expect(onCompleted).not.toHaveBeenCalled()
       expect(toast.error).not.toHaveBeenCalled()
     })
+  })
+
+  it('stops delivering a public WebApp stream after an account switch', async () => {
+    window.history.replaceState({}, '', '/chat/account-app')
+    setWebAppAccessToken('account-a', 'end_user')
+    setWebAppPassport({ kind: 'default', code: 'account-app' }, 'app-passport')
+    let controller!: ReadableStreamDefaultController<Uint8Array>
+    const cancel = vi.fn()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(streamController) {
+              controller = streamController
+            },
+            cancel,
+          }),
+          { headers: { 'Content-Type': 'text/event-stream' } },
+        ),
+      ),
+    )
+    const onData = vi.fn()
+    const onMessageEnd = vi.fn()
+    const onCompleted = vi.fn()
+
+    streamEvents(
+      (options) =>
+        webAppClient.chatMessages.post(
+          { body: { inputs: {}, query: 'hello', response_mode: 'streaming' } },
+          options,
+        ),
+      { isPublicAPI: true, onData, onMessageEnd, onCompleted },
+    )
+
+    await vi.waitFor(() => expect(controller).toBeDefined())
+    controller.enqueue(encode(frame({ event: 'message', answer: 'first', id: 'm-1' })))
+    await vi.waitFor(() => expect(onData).toHaveBeenCalledOnce())
+
+    setWebAppAccessToken('account-b', 'end_user')
+    controller.enqueue(
+      encode(
+        frame({ event: 'message', answer: 'private', id: 'm-1' }) +
+          frame({ event: 'message_end', id: 'm-1' }),
+      ),
+    )
+
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce())
+    expect(onData).toHaveBeenCalledOnce()
+    expect(onMessageEnd).not.toHaveBeenCalled()
+    expect(onCompleted).not.toHaveBeenCalled()
+    localStorage.clear()
+    window.history.replaceState({}, '', '/')
   })
 })

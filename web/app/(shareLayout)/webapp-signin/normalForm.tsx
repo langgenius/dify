@@ -134,7 +134,7 @@ const NormalForm = () => {
                 systemFeatures.enable_email_password_login && (
                   <button
                     type="button"
-                    className="w-full cursor-pointer py-1 text-center"
+                    className="w-full py-1 text-center"
                     onClick={() => {
                       updateAuthType(authType === 'code' ? 'password' : 'code')
                     }}

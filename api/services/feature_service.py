@@ -1,3 +1,7 @@
+import logging
+from dataclasses import dataclass
+from functools import cached_property
+
 from configs import dify_config
 from core.entities.provider_entities import ProviderQuotaType
 from enums import CloudPlan, DeploymentEdition, HostedTrialProvider
@@ -5,10 +9,56 @@ from enums.model_billing import ModelBillingSource
 from services.account_education_service import EDUCATION_EDITIONS
 from services.billing_client import billing
 from services.billing_service import BillingService
+from services.credit_pool_service import CreditPoolBalance, CreditPoolService
 from services.enterprise.enterprise_service import EnterpriseService
 from services.entities import feature_entities
 from services.entities.model_billing import TenantModelBillingResolution
+from services.errors.billing import BillingUpstreamUnavailableError
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class ProviderCatalogBilling:
+    """Lazy Billing reads for one workspace catalog. An outage disables only billing-backed routes.
+
+    Cache even an unavailable result for this assembly, not across requests. Invalid responses
+    propagate. This is a read model, not authorization to skip a credit reservation.
+    """
+
+    tenant_id: str
+
+    @cached_property
+    def subscription(self) -> billing.GetSubscriptionInfoReply | None:
+        """Return the Cloud subscription if available; other editions never call Billing."""
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return None
+        try:
+            return BillingService.get_info(self.tenant_id, exclude_vector_space=True)
+        except BillingUpstreamUnavailableError as exc:
+            logger.warning("Billing subscription unavailable for workspace %s: %s", self.tenant_id, exc)
+            return None
+
+    @cached_property
+    def pool_type(self) -> ProviderQuotaType | None:
+        info = self.subscription
+        if info is None:
+            return None
+        return FeatureService.get_credit_pool_type(self.tenant_id, plan=CloudPlan(info.subscription.plan))
+
+    @property
+    def load_balancing_enabled(self) -> bool | None:
+        """None means unverified, not a negative entitlement that can be persisted in Redis."""
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return dify_config.MODEL_LB_ENABLED
+        return self.subscription.model_load_balancing_enabled if self.subscription is not None else None
+
+    @cached_property
+    def balance(self) -> CreditPoolBalance | None:
+        if self.pool_type is None:
+            return None
+        return CreditPoolService.get_pool_if_available(tenant_id=self.tenant_id, pool_type=self.pool_type)
 
 
 class FeatureService:
@@ -118,8 +168,11 @@ class FeatureService:
 
     @staticmethod
     def is_evaluation_supported() -> bool:
-        """Return whether this deployment ships Evaluation; Cloud workspaces still need a paid plan."""
-        return dify_config.DEPLOYMENT_EDITION in {DeploymentEdition.ENTERPRISE, DeploymentEdition.CLOUD}
+        """Report Evaluation's deployment availability before checking Cloud workspace plans."""
+        return dify_config.ENABLE_EVALUATION and dify_config.DEPLOYMENT_EDITION in {
+            DeploymentEdition.ENTERPRISE,
+            DeploymentEdition.CLOUD,
+        }
 
     @classmethod
     def can_use_evaluation(cls, tenant_id: str, *, plan: CloudPlan | None = None) -> bool:
@@ -197,9 +250,9 @@ class FeatureService:
         return vector_space
 
     @staticmethod
-    def has_knowledge_subscription_limits() -> bool:
+    def has_knowledge_subscription_limits(*, deployment_edition: DeploymentEdition | None = None) -> bool:
         """Whether knowledge writes are subject to workspace subscription limits."""
-        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
+        return (deployment_edition or dify_config.DEPLOYMENT_EDITION) == DeploymentEdition.CLOUD
 
     @classmethod
     def get_knowledge_rate_limit(cls, tenant_id: str) -> feature_entities.KnowledgeRateLimitModel:
@@ -246,17 +299,17 @@ class FeatureService:
 
     @classmethod
     def get_trial_models(cls, tenant_id: str) -> list[str]:
-        """Expose hosted providers under the workspace's billing policy."""
+        """List eligible credit providers, or none when the Cloud subscription is unavailable.
+
+        Outside Cloud this remains the deployment's provider list, not an entitlement to hosted credits.
+        For Tokener the deployment list describes the source catalog; only Tokener enforces its balance.
+        """
         if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
             return cls._fulfill_trial_models_from_env()
-
         if cls.get_model_billing_resolution(tenant_id).uses_tokener:
-            # For Tokener these flags describe the hosted catalog, not old
-            # credit plans. Tokener enforces the actual balance at invocation.
             return cls._fulfill_trial_models_from_env()
-
-        quota_types = ("PAID", "TRIAL") if cls._is_paid_cloud_workspace(tenant_id) else ("TRIAL",)
-        return cls._fulfill_trial_models_from_env(quota_types)
+        pool_type = ProviderCatalogBilling(tenant_id).pool_type
+        return cls._fulfill_trial_models_from_env((pool_type.name,)) if pool_type is not None else []
 
     @classmethod
     def _fulfill_params_from_env(cls, features: feature_entities.FeatureModel) -> None:

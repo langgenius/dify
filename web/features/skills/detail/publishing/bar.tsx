@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { formatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useTranslation } from 'react-i18next'
 
 const PUBLISH_SKILL_HOTKEY = 'Mod+Shift+P' satisfies HotkeyChord
@@ -34,6 +34,7 @@ export function SkillPublishBottomActions({ children }: { children: ReactNode })
 }
 
 export function SkillPublishShortcut() {
+  const formatForDisplay = useFormatForDisplay()
   return (
     <KbdGroup aria-hidden>
       {formatForDisplay(PUBLISH_SKILL_HOTKEY, { parts: true }).map((key) => (
@@ -132,7 +133,7 @@ export function SkillPublishBar({
       <button
         type="button"
         aria-label={t(($) => $['skillManagement.detail.versionHistory'])}
-        className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+        className="flex size-8 shrink-0 items-center justify-center rounded-lg text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
         onClick={onOpenVersions}
       >
         <span aria-hidden className="i-ri-history-line size-4" />

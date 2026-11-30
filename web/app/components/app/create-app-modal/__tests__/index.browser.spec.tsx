@@ -6,7 +6,7 @@ import { render } from 'vitest-browser-react'
 import { setAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
-import { createFeaturesFixture } from '@/test/console/features'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { apiError, hold, route, setupFakeApi } from '@/test/fake-api'
@@ -52,7 +52,7 @@ const fake = setupFakeApi(() => ({
     route('GET', 'origin', `${emojiCatalog}/messages.json`, () => emojiMessages),
   ],
   console: {
-    features: { get: () => createFeaturesFixture({}) },
+    features: { get: () => createFeaturesFixture() },
     apps: {
       post: () =>
         createAppDetailFixture({

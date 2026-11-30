@@ -1,4 +1,17 @@
+import type { CatalogedRequestErrorCode } from './request-error-codes'
 import { ORPCError } from '@orpc/client'
+
+const BOOTSTRAP_REDIRECT_PATHS = {
+  not_setup: '/install',
+  not_init_validated: '/init',
+} as const satisfies Partial<Record<CatalogedRequestErrorCode, string>>
+
+export function getBootstrapRedirectPath(code: string): string | undefined {
+  for (const [bootstrapCode, path] of Object.entries(BOOTSTRAP_REDIRECT_PATHS)) {
+    if (bootstrapCode === code) return path
+  }
+  return undefined
+}
 
 export function getHttpErrorStatus(error: unknown): number | undefined {
   return error instanceof ORPCError ? error.status : undefined
@@ -34,6 +47,14 @@ const nonEmptyString = (value: unknown): string | undefined =>
 export function getHttpErrorBodyMessage(body: unknown): string | undefined {
   const data = asRecord(body)
   return nonEmptyString(data?.message) ?? nonEmptyString(data?.error)
+}
+
+/**
+ * The server's message for a failed request, for an owner that presents the failure itself and
+ * falls back to its own text. Client-side errors such as "Failed to fetch" yield nothing.
+ */
+export function getRequestErrorMessage(error: unknown): string | undefined {
+  return error instanceof ORPCError ? getHttpErrorBodyMessage(error.data) : undefined
 }
 
 /** Decode the backend envelope without declaring it as a validated contract error. */

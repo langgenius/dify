@@ -24,9 +24,16 @@ from models.tokener import AccountTokenerSignupIntent, TenantTokenerIntegration
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.account.contracts import AccountCreation, TokenerSignupEnrollment
-from services.errors.workspace import WorkspaceNotFoundError, WorkspaceNotLinkedError
+from services.errors.base import NoPermissionError, PersistenceCommitOutcomeUnknownError
+from services.errors.workspace import (
+    WorkspaceAlreadyHasOwnerError,
+    WorkspaceNotFoundError,
+    WorkspaceNotLinkedError,
+    WorkspaceOwnerNotFoundError,
+)
 from services.workspace.contracts import (
     EffectiveCreditPool,
+    WorkspaceActivation,
     WorkspaceCreation,
     WorkspaceCustomConfig,
     WorkspaceFeatures,
@@ -41,6 +48,7 @@ from services.workspace.service import (
     WorkspaceQueryService,
     WorkspaceService,
 )
+from tests.helpers.unit.model_factories import make_upload_file
 from tests.helpers.unit.services.knowledge_fs_fakes import claims_summary, revoke_payload
 
 
@@ -403,9 +411,6 @@ class TestWorkspaceMembersCases:
         assert repository.get_legacy_role(workspace_id=workspace.id, account_id="other-account") is None
 
 
-"""Real SQLite coverage for workspace ownership, persistence and Session lifetime."""
-
-
 class TestWorkspaceRepositoryCases:
     @staticmethod
     @pytest.fixture
@@ -447,7 +452,7 @@ class TestWorkspaceRepositoryCases:
         for workspace_id in ("first", "second"):
             prepare = partial(WorkspaceCreation, workspace_id, "Workspace", "public-key", 0, {})
 
-            created = repository.provision(prepare, owner_id="owner")
+            created = repository.provision(prepare, owner_id="owner", before_commit=lambda: None)
 
             assert created is not None
             assert created.id == workspace_id
@@ -465,6 +470,287 @@ class TestWorkspaceRepositoryCases:
                 assert identity.account_id == "owner"
                 contact_ids.append(identity.id)
         assert contact_ids[0] == contact_ids[1]
+
+    @staticmethod
+    def test_active_owner_id_requires_a_normal_workspace_and_owner_role(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        with sqlite_session_factory.begin() as session:
+            active = make_tenant("active")
+            archived = make_tenant("archived")
+            archived.status = TenantStatus.ARCHIVE
+            session.add_all(
+                [
+                    active,
+                    archived,
+                    make_account("active-owner", status=AccountStatus.ACTIVE, created_at=datetime(2026, 1, 1)),
+                    make_account("archived-owner", status=AccountStatus.ACTIVE, created_at=datetime(2026, 1, 1)),
+                    TenantAccountJoin(
+                        tenant_id=active.id,
+                        account_id="active-owner",
+                        role=TenantAccountRole.OWNER,
+                    ),
+                    TenantAccountJoin(
+                        tenant_id=archived.id,
+                        account_id="archived-owner",
+                        role=TenantAccountRole.OWNER,
+                    ),
+                ]
+            )
+        repository = WorkspaceRepository(sqlite_session_factory)
+        assert repository.active_owner_id(active.id) == "active-owner"
+        assert repository.active_owner_id(archived.id) is None
+        assert repository.active_owner_id("missing") is None
+
+    @staticmethod
+    def test_upsert_member_rejects_a_second_workspace_owner(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        """Reject a second owner in one tenant and roll back the candidate membership."""
+        with sqlite_session_factory.begin() as session:
+            workspace = make_tenant("owner-guard-workspace")
+            owner = make_account("owner", status=AccountStatus.ACTIVE, created_at=datetime(2026, 1, 1))
+            candidate = make_account("candidate", status=AccountStatus.ACTIVE, created_at=datetime(2026, 1, 1))
+            session.add_all(
+                [
+                    workspace,
+                    owner,
+                    candidate,
+                    TenantAccountJoin(
+                        tenant_id=workspace.id,
+                        account_id=owner.id,
+                        role=TenantAccountRole.OWNER,
+                    ),
+                ]
+            )
+
+        repository = WorkspaceRepository(sqlite_session_factory)
+        with pytest.raises(WorkspaceAlreadyHasOwnerError, match="Tenant already has an owner"):
+            repository.upsert_member(
+                workspace_id=workspace.id,
+                account_id=candidate.id,
+                role=TenantAccountRole.OWNER,
+                actor_account_id=owner.id,
+            )
+
+        with sqlite_session_factory() as session:
+            assert (
+                session.scalar(
+                    select(TenantAccountJoin).where(
+                        TenantAccountJoin.tenant_id == workspace.id,
+                        TenantAccountJoin.account_id == candidate.id,
+                    )
+                )
+                is None
+            )
+
+    @staticmethod
+    def test_remove_member_enforces_workspace_operator_and_owner_invariants(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        """Fail closed within each tenant when workspace, operator, privilege, or owner invariants are missing."""
+        created_at = datetime(2026, 1, 1)
+        with sqlite_session_factory.begin() as session:
+            workspace = make_tenant("removal-guard-workspace")
+            accounts = {
+                account_id: make_account(account_id, status=AccountStatus.ACTIVE, created_at=created_at)
+                for account_id in ("owner", "member", "outsider", "normal-operator")
+            }
+            session.add_all([workspace, *accounts.values()])
+            session.add_all(
+                [
+                    TenantAccountJoin(
+                        tenant_id=workspace.id,
+                        account_id=accounts["owner"].id,
+                        role=TenantAccountRole.OWNER,
+                    ),
+                    TenantAccountJoin(
+                        tenant_id=workspace.id,
+                        account_id=accounts["member"].id,
+                        role=TenantAccountRole.NORMAL,
+                    ),
+                    TenantAccountJoin(
+                        tenant_id=workspace.id,
+                        account_id=accounts["normal-operator"].id,
+                        role=TenantAccountRole.NORMAL,
+                    ),
+                ]
+            )
+
+        repository = WorkspaceRepository(sqlite_session_factory)
+        with pytest.raises(WorkspaceNotFoundError):
+            repository.remove_member(
+                workspace_id="missing-workspace",
+                account_id=accounts["member"].id,
+                operator_account_id=accounts["owner"].id,
+                require_privileged_operator=True,
+            )
+        with pytest.raises(NoPermissionError, match="no longer a workspace member"):
+            repository.remove_member(
+                workspace_id=workspace.id,
+                account_id=accounts["member"].id,
+                operator_account_id=accounts["outsider"].id,
+                require_privileged_operator=True,
+            )
+        with pytest.raises(NoPermissionError, match="no longer has permission"):
+            repository.remove_member(
+                workspace_id=workspace.id,
+                account_id=accounts["member"].id,
+                operator_account_id=accounts["normal-operator"].id,
+                require_privileged_operator=True,
+            )
+        with pytest.raises(NoPermissionError, match="owner cannot be removed"):
+            repository.remove_member(
+                workspace_id=workspace.id,
+                account_id=accounts["owner"].id,
+                operator_account_id=accounts["owner"].id,
+                require_privileged_operator=False,
+            )
+
+        with sqlite_session_factory() as session:
+            memberships = {
+                membership.account_id: membership.role
+                for membership in session.scalars(
+                    select(TenantAccountJoin).where(TenantAccountJoin.tenant_id == workspace.id)
+                )
+            }
+        assert memberships[accounts["owner"].id] == TenantAccountRole.OWNER
+        assert memberships[accounts["member"].id] == TenantAccountRole.NORMAL
+
+    @staticmethod
+    def test_provision_rolls_back_a_known_precommit_failure(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        repository = WorkspaceRepository(sqlite_session_factory)
+
+        def reject_before_commit() -> None:
+            raise RuntimeError("quota lease lost")
+
+        with pytest.raises(RuntimeError, match="quota lease lost"):
+            repository.provision(
+                lambda: WorkspaceCreation(
+                    id="rolled-back-workspace",
+                    name="Rolled Back",
+                    encrypt_public_key="public-key",
+                    plugin_upgrade_time=0,
+                    plugin_upgrade_settings={},
+                ),
+                owner_id=None,
+                before_commit=reject_before_commit,
+            )
+
+        with sqlite_session_factory() as session:
+            assert session.get(Tenant, "rolled-back-workspace") is None
+
+    @staticmethod
+    def test_provision_classifies_after_commit_failure_as_unknown(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        repository = WorkspaceRepository(sqlite_session_factory)
+
+        def fail_after_commit(_session: Session) -> None:
+            raise RuntimeError("commit acknowledgement lost")
+
+        event.listen(sqlite_session_factory, "after_commit", fail_after_commit)
+        try:
+            with pytest.raises(PersistenceCommitOutcomeUnknownError) as raised:
+                repository.provision(
+                    lambda: WorkspaceCreation(
+                        id="committed-workspace",
+                        name="Committed",
+                        encrypt_public_key="public-key",
+                        plugin_upgrade_time=0,
+                        plugin_upgrade_settings={},
+                    ),
+                    owner_id=None,
+                    before_commit=lambda: None,
+                )
+        finally:
+            event.remove(sqlite_session_factory, "after_commit", fail_after_commit)
+
+        assert isinstance(raised.value.__cause__, RuntimeError)
+        with sqlite_session_factory() as session:
+            assert session.get(Tenant, "committed-workspace") is not None
+
+    @staticmethod
+    def test_first_workspace_after_joining_keeps_the_invited_workspace_current(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        with sqlite_session_factory.begin() as session:
+            session.add_all(
+                [
+                    make_account("owner", status=AccountStatus.ACTIVE, created_at=datetime(2026, 1, 1)),
+                    make_tenant("invited"),
+                    TenantAccountJoin(
+                        tenant_id="invited", account_id="owner", role=TenantAccountRole.NORMAL, current=True
+                    ),
+                ]
+            )
+        repository = WorkspaceRepository(sqlite_session_factory)
+        assert repository.get_activation("owner") == WorkspaceActivation("invited", None)
+        prepare = partial(WorkspaceCreation, "first", "My Workspace", "public-key", 0, {})
+
+        created = repository.provision(
+            prepare, owner_id="owner", before_commit=lambda: None, first_workspace_after_joining="invited"
+        )
+
+        assert created is not None
+        assert created.id == "first"
+        assert repository.get_activation("owner") == WorkspaceActivation("invited", created.created_at)
+        assert repository.get_account_role(account_id="owner", tenant_id="first") == "owner"
+        assert (
+            repository.provision(
+                prepare, owner_id="owner", before_commit=lambda: None, first_workspace_after_joining="invited"
+            )
+            is None
+        )
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("status", "active_workspaces", "invited_workspace"),
+        [
+            (AccountStatus.UNINITIALIZED, ("invited",), "invited"),
+            (AccountStatus.ACTIVE, (), "invited"),
+            (AccountStatus.ACTIVE, ("unrelated",), "invited"),
+            (AccountStatus.ACTIVE, ("invited", "another"), "invited"),
+            (AccountStatus.ACTIVE, ("invited",), None),
+        ],
+    )
+    def test_first_workspace_ineligible_owner_never_prepares_workspace(
+        sqlite_session_factory: sessionmaker[Session],
+        status: AccountStatus,
+        active_workspaces: tuple[str, ...],
+        invited_workspace: str | None,
+    ) -> None:
+        with sqlite_session_factory.begin() as session:
+            session.add(make_account("owner", status=status, created_at=datetime(2026, 1, 1)))
+            for workspace_id in active_workspaces:
+                session.add(make_tenant(workspace_id))
+                session.add(
+                    TenantAccountJoin(tenant_id=workspace_id, account_id="owner", role=TenantAccountRole.NORMAL)
+                )
+
+        def prepare() -> WorkspaceCreation:
+            pytest.fail("Ineligible owners must be rejected before workspace preparation.")
+
+        repository = WorkspaceRepository(sqlite_session_factory)
+        assert (
+            repository.provision(
+                prepare,
+                owner_id="owner",
+                only_if_no_active_workspace=invited_workspace is None,
+                first_workspace_after_joining=invited_workspace,
+                before_commit=lambda: None,
+            )
+            is None
+        )
+        assert set(repository.list_ids_for_account("owner")) == set(active_workspaces)
+        assert repository.get_activation("owner").first_workspace_created_at is None
+
+    @staticmethod
+    def test_activation_reports_a_missing_owner(seeded: WorkspaceRepository) -> None:
+        with pytest.raises(WorkspaceOwnerNotFoundError):
+            seeded.get_activation("absent")
 
     @staticmethod
     def test_names_by_ids_returns_only_existing_requested_workspaces(seeded: WorkspaceRepository) -> None:
@@ -545,6 +831,9 @@ class TestWorkspaceRepositoryCases:
     def test_writes_commit_and_other_accounts_cannot_mutate(
         seeded: WorkspaceRepository, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
+        with sqlite_session_factory.begin() as session:
+            session.add(make_upload_file(file_id="logo", tenant_id="w1"))
+
         assert seeded.rename(workspace_id="w1", account_id="a1", name="New").name == "New"
         config = WorkspaceCustomConfig(False, "logo")
         seeded.update_custom_config(workspace_id="w1", account_id="a1", changes=config)
@@ -660,7 +949,9 @@ def test_signup_intent_survives_workspace_failure_and_flag_off_retry(
 
     monkeypatch.setattr(Session, "flush", fail_once)
     with pytest.raises(RuntimeError, match="unit interruption"):
-        repository.provision(_signup_workspace, owner_id=owner, only_if_no_active_workspace=True)
+        repository.provision(
+            _signup_workspace, owner_id=owner, only_if_no_active_workspace=True, before_commit=lambda: None
+        )
     with sqlite_session_factory() as session:
         intent = session.get(AccountTokenerSignupIntent, owner)
         assert intent is not None
@@ -669,7 +960,9 @@ def test_signup_intent_survives_workspace_failure_and_flag_off_retry(
         assert session.scalar(select(func.count()).select_from(TenantModelBillingProfile)) == 0
         assert session.scalar(select(func.count()).select_from(TenantTokenerIntegration)) == 0
     apply_config_overrides(monkeypatch, TOKENER_NEW_TENANT_COHORT_ENABLED=False)
-    workspace = repository.provision(_signup_workspace, owner_id=owner, only_if_no_active_workspace=True)
+    workspace = repository.provision(
+        _signup_workspace, owner_id=owner, only_if_no_active_workspace=True, before_commit=lambda: None
+    )
     assert workspace is not None
     with sqlite_session_factory() as session:
         intent = session.get(AccountTokenerSignupIntent, owner)
@@ -698,6 +991,7 @@ def test_old_orphan_without_signup_intent_stays_legacy_when_flag_enabled(
         _signup_workspace,
         owner_id=owner,
         only_if_no_active_workspace=True,
+        before_commit=lambda: None,
     )
     assert workspace is not None
     with sqlite_session_factory() as session:
@@ -711,9 +1005,14 @@ def test_ordinary_workspace_race_retires_intent_without_converting_workspace(
 ) -> None:
     owner = _signup_account(sqlite_session_factory, enrolled=True)
     repository = WorkspaceRepository(sqlite_session_factory)
-    ordinary = repository.provision(_signup_workspace, owner_id=owner)
+    ordinary = repository.provision(_signup_workspace, owner_id=owner, before_commit=lambda: None)
     assert ordinary is not None
-    assert repository.provision(_signup_workspace, owner_id=owner, only_if_no_active_workspace=True) is None
+    assert (
+        repository.provision(
+            _signup_workspace, owner_id=owner, only_if_no_active_workspace=True, before_commit=lambda: None
+        )
+        is None
+    )
     with sqlite_session_factory() as session:
         intent = session.get(AccountTokenerSignupIntent, owner)
         assert intent is not None
@@ -735,14 +1034,70 @@ def test_duplicate_initial_workspace_consumes_one_signup_intent(
         calls.append(creation.id)
         return creation
 
-    first = repository.provision(prepare, owner_id=owner, only_if_no_active_workspace=True)
+    first = repository.provision(prepare, owner_id=owner, only_if_no_active_workspace=True, before_commit=lambda: None)
     assert first is not None
-    assert repository.provision(prepare, owner_id=owner, only_if_no_active_workspace=True) is None
+    assert (
+        repository.provision(prepare, owner_id=owner, only_if_no_active_workspace=True, before_commit=lambda: None)
+        is None
+    )
     assert calls == [first.id]
     with sqlite_session_factory() as session:
         assert session.scalar(select(func.count()).select_from(AccountTokenerSignupIntent)) == 1
         assert session.scalar(select(func.count()).select_from(TenantModelBillingProfile)) == 1
         assert session.scalar(select(func.count()).select_from(TenantTokenerIntegration)) == 1
+
+
+@pytest.mark.parametrize("create_after_invitation", [False, True])
+def test_joined_existing_membership_retires_signup_without_native_workspace(
+    sqlite_session_factory: sessionmaker[Session], create_after_invitation: bool
+) -> None:
+    owner = _signup_account(sqlite_session_factory, enrolled=True)
+    joined_tenant = str(uuid4())
+    with sqlite_session_factory.begin() as session:
+        session.add(make_tenant(joined_tenant))
+        session.add(
+            TenantAccountJoin(tenant_id=joined_tenant, account_id=owner, role=TenantAccountRole.NORMAL, current=True)
+        )
+
+    def prepare() -> WorkspaceCreation:
+        assert create_after_invitation, "Existing membership must skip ordinary activation before preparation."
+        return _signup_workspace()
+
+    def lease_lost() -> None:
+        raise RuntimeError("unit admission lease lost")
+
+    repository = WorkspaceRepository(sqlite_session_factory)
+    joined_workspace = joined_tenant if create_after_invitation else None
+    with pytest.raises(RuntimeError, match="unit admission lease lost"):
+        repository.provision(
+            prepare,
+            owner_id=owner,
+            before_commit=lease_lost,
+            only_if_no_active_workspace=not create_after_invitation,
+            first_workspace_after_joining=joined_workspace,
+        )
+    with sqlite_session_factory() as session:
+        intent = session.get(AccountTokenerSignupIntent, owner)
+        assert intent is not None
+        assert intent.consumed_at is None
+    assert repository.list_ids_for_account(owner) == (joined_tenant,)
+
+    workspace = repository.provision(
+        prepare,
+        owner_id=owner,
+        before_commit=lambda: None,
+        only_if_no_active_workspace=not create_after_invitation,
+        first_workspace_after_joining=joined_workspace,
+    )
+    assert (workspace is not None) is create_after_invitation
+    assert repository.get_activation(owner).workspace_id == joined_tenant
+    with sqlite_session_factory() as session:
+        intent = session.get(AccountTokenerSignupIntent, owner)
+        assert intent is not None
+        assert intent.consumed_at is not None
+        assert intent.consumed_tenant_id is None
+        assert session.scalar(select(func.count()).select_from(TenantModelBillingProfile)) == 0
+        assert session.scalar(select(func.count()).select_from(TenantTokenerIntegration)) == 0
 
 
 def test_deleted_consumed_workspace_cannot_reopen_signup_intent(
@@ -754,7 +1109,9 @@ def test_deleted_consumed_workspace_cannot_reopen_signup_intent(
         session.commit()
     owner = _signup_account(sqlite_session_factory, enrolled=True)
     repository = WorkspaceRepository(sqlite_session_factory)
-    first = repository.provision(_signup_workspace, owner_id=owner, only_if_no_active_workspace=True)
+    first = repository.provision(
+        _signup_workspace, owner_id=owner, only_if_no_active_workspace=True, before_commit=lambda: None
+    )
     assert first is not None
     with sqlite_session_factory() as session:
         intent = session.get(AccountTokenerSignupIntent, owner)
@@ -768,7 +1125,9 @@ def test_deleted_consumed_workspace_cannot_reopen_signup_intent(
         assert intent is not None
         assert intent.consumed_tenant_id is None
         assert intent.consumed_at == consumed_at
-    later = repository.provision(_signup_workspace, owner_id=owner, only_if_no_active_workspace=True)
+    later = repository.provision(
+        _signup_workspace, owner_id=owner, only_if_no_active_workspace=True, before_commit=lambda: None
+    )
     assert later is not None
     with sqlite_session_factory() as session:
         assert session.get(TenantModelBillingProfile, later.id) is None

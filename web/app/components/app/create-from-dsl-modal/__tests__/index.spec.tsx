@@ -33,7 +33,7 @@ vi.mock('@/utils/create-app-tracking', () => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { createFeaturesFixture } = await import('@/test/console/features')
+  const { createFeaturesFixture } = await import('@/test/console/features-fixture')
   const { withConsoleResponses, withConsoleClientResponses } =
     await import('@/test/console/service-responses')
   return {
