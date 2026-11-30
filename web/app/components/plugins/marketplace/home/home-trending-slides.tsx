@@ -34,6 +34,7 @@ import {
   trackMarketplaceSiteEvent,
 } from '@/utils/marketplace-site-track'
 import MarketplaceDetailDialog from '../detail-dialog'
+import PluginIdentityIcon from '../plugin-identity-icon'
 import TemplateDetailDialog from '../templates/template-detail-dialog'
 import { useOptionalTemplateDetailRoute } from '../templates/use-optional-template-detail-route'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
@@ -261,30 +262,42 @@ function RecommendCardFace({ card }: { card: BannerRecommendCard }) {
 
   return (
     <>
-      <div
-        className={cn(
-          styles.cardIcon,
-          'flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border-[0.5px] border-components-panel-border-subtle bg-background-default-dodge',
-        )}
-        style={{
-          backgroundColor: !iconURL ? card.icon_background : undefined,
-        }}
-      >
-        {iconURL ? (
-          <img
-            src={iconURL}
-            width={40}
-            height={40}
-            alt=""
-            aria-hidden
-            className="size-full object-contain object-center"
-          />
-        ) : card.icon ? (
-          <span className="text-xl leading-none">{resolveEmoji(card.icon)}</span>
-        ) : (
-          <span aria-hidden="true" className="i-ri-image-line size-5 text-text-quaternary" />
-        )}
-      </div>
+      {card.item_type === 'plugin' ? (
+        <PluginIdentityIcon
+          size={40}
+          emojiSize={20}
+          src={
+            iconURL ||
+            (card.icon ? { content: card.icon, background: card.icon_background } : undefined)
+          }
+          className={styles.cardIcon}
+        />
+      ) : (
+        <div
+          className={cn(
+            styles.cardIcon,
+            'flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border-[0.5px] border-components-panel-border-subtle bg-background-default-dodge',
+          )}
+          style={{
+            backgroundColor: !iconURL ? card.icon_background : undefined,
+          }}
+        >
+          {iconURL ? (
+            <img
+              src={iconURL}
+              width={40}
+              height={40}
+              alt=""
+              aria-hidden
+              className="size-full object-contain object-center"
+            />
+          ) : card.icon ? (
+            <span className="text-xl leading-none">{resolveEmoji(card.icon)}</span>
+          ) : (
+            <span aria-hidden="true" className="i-ri-image-line size-5 text-text-quaternary" />
+          )}
+        </div>
+      )}
 
       <div className={cn(styles.cardMeta, 'flex w-full items-end gap-1')}>
         <div className="flex min-w-0 flex-1 flex-col items-start gap-[3px]">
@@ -365,7 +378,7 @@ function CloudRecommendPluginCard({
       <button
         type="button"
         aria-label={card.display_name}
-        className={cn(recommendCardClassName, 'cursor-pointer border-0 text-left')}
+        className={cn(recommendCardClassName, 'cursor-pointer border-0 text-start')}
         onClick={() => {
           trackRecommendCardClick(banner, card, page, href)
           setOpen(true)
@@ -437,7 +450,7 @@ function CloudRecommendTemplateCard({
       <button
         type="button"
         aria-label={card.display_name}
-        className={cn(recommendCardClassName, 'cursor-pointer border-0 text-left')}
+        className={cn(recommendCardClassName, 'cursor-pointer border-0 text-start')}
         onClick={() => {
           trackRecommendCardClick(banner, card, page, href)
           if (templateDetailRoute) templateDetailRoute.open(template)
@@ -554,7 +567,7 @@ function TrendingRecommendationSlide({
           aria-hidden
           className={cn(
             styles.recommendBackdrop,
-            'absolute top-[-173px] left-[-990px] h-[1201px] w-[2135px] max-w-none opacity-80',
+            'absolute inset-s-[-990px] top-[-173px] h-[1201px] w-[2135px] max-w-none opacity-80',
           )}
         />
         <div

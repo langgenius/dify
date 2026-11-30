@@ -1,8 +1,10 @@
+import type { ComponentProps } from 'react'
 import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RiCheckLine, RiCloseLine } from '@remixicon/react'
 import AppIcon from '@/app/components/base/app-icon'
 import { shouldUseMcpIcon } from '@/utils/mcp'
+import PluginIdentityIcon from '../../marketplace/plugin-identity-icon'
 
 const iconSizeMap = {
   xs: 'w-4 h-4 text-base',
@@ -18,13 +20,14 @@ const iconPixelSizeMap = {
   small: 32,
   medium: 36,
   large: 40,
-}
+} as const
 
 type IconSize = keyof typeof iconSizeMap
 
 const Icon = ({
   className,
   src,
+  marketplaceIdentity,
   installed = false,
   installFailed = false,
   size = 'large',
@@ -36,13 +39,19 @@ const Icon = ({
         content: string
         background: string
       }
+  marketplaceIdentity?: Pick<ComponentProps<typeof PluginIdentityIcon>, 'category' | 'darkSrc'>
   installed?: boolean
   installFailed?: boolean
   size?: IconSize
 }) => {
   const iconClassName =
     'flex justify-center items-center gap-2 absolute bottom-[-4px] right-[-4px] w-[18px] h-[18px] rounded-full border-2 border-components-panel-bg'
-  if (typeof src === 'object') {
+  let artwork
+  if (marketplaceIdentity) {
+    artwork = (
+      <PluginIdentityIcon size={iconPixelSizeMap[size]} src={src} {...marketplaceIdentity} />
+    )
+  } else if (typeof src === 'object') {
     return (
       <div className={cn('relative', className)}>
         {shouldUseMcpIcon(src) ? (
@@ -66,10 +75,8 @@ const Icon = ({
         )}
       </div>
     )
-  }
-
-  return (
-    <div className={cn('relative shrink-0 rounded-md', iconSizeMap[size], className)}>
+  } else {
+    artwork = (
       <img
         alt=""
         className="size-full rounded-md object-contain object-center"
@@ -82,6 +89,19 @@ const Icon = ({
           currentTarget.style.display = 'none'
         }}
       />
+    )
+  }
+
+  return (
+    <div
+      className={cn(
+        'relative shrink-0',
+        !marketplaceIdentity && 'rounded-md',
+        iconSizeMap[size],
+        className,
+      )}
+    >
+      {artwork}
       {installed && (
         <div className={cn(iconClassName, 'bg-state-success-solid')}>
           <RiCheckLine className="size-3 text-text-primary-on-surface" />

@@ -2883,11 +2883,6 @@
       "count": 2
     }
   },
-  "web/app/components/plugins/marketplace/creator-profile/creation-card.tsx": {
-    "better-tailwindcss/enforce-logical-properties": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/marketplace/creator-profile/creator-content.tsx": {
     "better-tailwindcss/enforce-logical-properties": {
       "count": 4
@@ -2918,11 +2913,6 @@
       "count": 3
     }
   },
-  "web/app/components/plugins/marketplace/home/home-trending-slides.tsx": {
-    "better-tailwindcss/enforce-logical-properties": {
-      "count": 3
-    }
-  },
   "web/app/components/plugins/marketplace/home/home-trending.tsx": {
     "jsx-a11y/no-static-element-interactions": {
       "count": 1
@@ -2931,11 +2921,6 @@
   "web/app/components/plugins/marketplace/home/marketplace-live-search.tsx": {
     "better-tailwindcss/enforce-logical-properties": {
       "count": 3
-    }
-  },
-  "web/app/components/plugins/marketplace/home/marketplace-search-autocomplete.tsx": {
-    "better-tailwindcss/enforce-logical-properties": {
-      "count": 2
     }
   },
   "web/app/components/plugins/marketplace/hooks.ts": {

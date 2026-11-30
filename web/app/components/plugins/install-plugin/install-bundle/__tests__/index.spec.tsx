@@ -133,11 +133,11 @@ it('waits for marketplace metadata before rendering imported plugin icons', asyn
   marketplace.mockReturnValue(metadata.promise)
   renderInstall([dependencies[0]!])
 
-  expect(screen.queryByRole('presentation')).not.toBeInTheDocument()
+  expect(screen.queryByAltText('')).not.toBeInTheDocument()
 
   metadata.resolve({ data: { list: [{ plugin: plugins[0]! }] } })
 
-  const icon = await screen.findByRole('presentation')
+  const icon = await screen.findByAltText('')
   expect(icon).toHaveAttribute('src', `${MARKETPLACE_API_PREFIX}/plugins/test/finished/icon`)
   expect(icon).toBeVisible()
 })
