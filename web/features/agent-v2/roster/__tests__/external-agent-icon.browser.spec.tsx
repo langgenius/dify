@@ -1,9 +1,4 @@
 import type { ExternalAgentAssetResponse } from '@dify/contracts/api/console/external-agents/types.gen'
-import type {
-  PostFilesUploadData,
-  PostFilesUploadResponse,
-} from '@dify/contracts/api/console/files/types.gen'
-import type { ConsoleClient } from '@/service/console'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
@@ -19,42 +14,55 @@ import {
   createExternalAgentDetail,
 } from '@/test/console/external-agents'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { setupFakeApi } from '@/test/fake-api'
 import { createGifFile } from '@/test/fixtures/image-files'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
+import { createTestNavigation } from '@/test/next-navigation'
 import { ExternalRoster } from '../external-roster'
 
-// boundary: use real translations and the fixture's I18nextProvider instead of the global translator double.
-vi.mock('react-i18next', async (importOriginal) => importOriginal())
+vi.unmock('react-i18next')
 
-const { uploadImage, list, detail, info } = vi.hoisted(() => ({
-  list: vi.fn(),
-  detail: vi.fn(),
-  info: vi.fn(),
-  uploadImage:
-    vi.fn<(input: Pick<PostFilesUploadData, 'body'>) => Promise<PostFilesUploadResponse>>(),
-}))
-
-// boundary: the existing generic file-upload service persists images; roster and picker interactions stay real.
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'files.upload.post': uploadImage,
-      'tags.get': async () => [],
-      'externalAgents.capabilities.get': async () => createExternalAgentCapabilities(),
-      'externalAgents.get': list,
-      'externalAgents.byAgentId.get': detail,
-      'externalAgents.byAgentId.info.patch': info,
-    }),
-  }
+const uploadedIconId = '88888888-8888-4888-8888-888888888888'
+let asset: ExternalAgentAssetResponse
+const api = setupFakeApi({
+  console: {
+    files: {
+      upload: {
+        post: ({ body: { file } }) => {
+          if (!(file instanceof File)) throw new TypeError('Expected a native icon File upload')
+          return { id: uploadedIconId, name: file.name, size: file.size }
+        },
+      },
+    },
+    tags: { get: () => [] },
+    externalAgents: {
+      capabilities: { get: () => createExternalAgentCapabilities() },
+      get: (input) => {
+        const query = input?.query
+        const items = query?.enabled === false ? [] : [asset]
+        return {
+          items,
+          page: query?.page ?? 1,
+          limit: query?.limit ?? 20,
+          total: items.length,
+          enabled_count: 1,
+          disabled_count: 0,
+        }
+      },
+      byAgentId: {
+        get: () => createExternalAgentDetail({ asset }),
+        info: {
+          patch: ({ body }) => {
+            asset = { ...asset, ...body.changes, metadata_revision: asset.metadata_revision + 1 }
+            return asset
+          },
+        },
+      },
+    },
+  },
 })
 
-// boundary: navigation belongs to the application router, outside the icon editing journey.
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
-
-let asset: ExternalAgentAssetResponse
+const uploadImage = () => api.console.files.upload.post
+const info = () => api.console.externalAgents.byAgentId.info.patch
 
 const card = () =>
   page.getByRole('listitem', { name: 'Contract Review Agent', exact: true, includeHidden: true })
@@ -85,13 +93,16 @@ async function setup() {
     },
   ])
   onTestFinished(() => queryClient.clear())
+  const { NavigationProvider } = createTestNavigation({ url: '/agents?agent_type=external' })
   const rendered = await render(
     <QueryProvider>
-      <NuqsTestingAdapter hasMemory>
-        <I18nextProvider i18n={i18n}>
-          <ExternalRoster />
-        </I18nextProvider>
-      </NuqsTestingAdapter>
+      <NavigationProvider>
+        <NuqsTestingAdapter hasMemory>
+          <I18nextProvider i18n={i18n}>
+            <ExternalRoster />
+          </I18nextProvider>
+        </NuqsTestingAdapter>
+      </NavigationProvider>
     </QueryProvider>,
   )
   await expect.element(card()).toBeVisible()
@@ -113,35 +124,8 @@ async function chooseCoolGreen() {
   await picker().getByRole('radio', { name: 'Green', exact: true }).click()
 }
 
-beforeEach(({ onTestFinished }) => {
-  onTestFinished(guardUnexpectedFetch())
+beforeEach(() => {
   asset = createExternalAgentAsset({ icon_type: 'emoji', icon: '😀', icon_background: '#FEF3F2' })
-  list
-    .mockReset()
-    .mockImplementation((input: Parameters<ConsoleClient['externalAgents']['get']>[0]) => {
-      const items = input?.query?.enabled === false ? [] : [asset]
-      return {
-        items,
-        page: input?.query?.page ?? 1,
-        limit: input?.query?.limit ?? 20,
-        total: items.length,
-        enabled_count: 1,
-        disabled_count: 0,
-      }
-    })
-  detail.mockReset().mockImplementation(() => createExternalAgentDetail({ asset }))
-  info
-    .mockReset()
-    .mockImplementation(
-      ({ body }: Parameters<ConsoleClient['externalAgents']['byAgentId']['info']['patch']>[0]) => {
-        asset = { ...asset, ...body.changes, metadata_revision: asset.metadata_revision + 1 }
-        return asset
-      },
-    )
-  uploadImage.mockImplementation(async ({ body: { file } }) => {
-    if (!(file instanceof File)) throw new TypeError('Expected a native icon File upload')
-    return { id: 'external-agent-icon', name: file.name, size: file.size }
-  })
 })
 
 it('keeps nested emoji drafts local, discards both cancellation scopes, and commits emoji and background on Save', async () => {
@@ -176,7 +160,7 @@ it('keeps nested emoji drafts local, discards both cancellation scopes, and comm
   await edit().getByRole('button', { name: 'Save', exact: true }).click()
   await expect.element(edit()).not.toBeInTheDocument()
   await expect.element(card().getByText('😎', { exact: true })).toBeVisible()
-  expect(info).toHaveBeenCalledExactlyOnceWith({
+  expect(info()).toHaveBeenCalledExactlyOnceWith({
     params: { agent_id: asset.id },
     body: { expected_revision: 1, changes: { icon: '😎', icon_background: '#F3FEE7' } },
   })
@@ -186,7 +170,7 @@ it('keeps nested emoji drafts local, discards both cancellation scopes, and comm
   await userEvent.keyboard('{Escape}')
   await expect.element(picker()).not.toBeInTheDocument()
   await edit().getByRole('button', { name: 'Cancel', exact: true }).click()
-  expect(uploadImage).not.toHaveBeenCalled()
+  expect(uploadImage()).not.toHaveBeenCalled()
 })
 
 it('saves an image file ID and displays the server icon URL after saving and reloading', async () => {
@@ -201,22 +185,20 @@ it('saves an image file ID and displays the server icon URL after saving and rel
     URL.revokeObjectURL(savedUrl)
     URL.revokeObjectURL(refreshedUrl)
   })
-  info.mockImplementationOnce(
-    ({ body }: Parameters<ConsoleClient['externalAgents']['byAgentId']['info']['patch']>[0]) => {
-      asset = {
-        ...asset,
-        ...body.changes,
-        metadata_revision: asset.metadata_revision + 1,
-        icon_url: savedUrl,
-      }
-      return asset
-    },
-  )
+  info().mockImplementationOnce(({ body }) => {
+    asset = {
+      ...asset,
+      ...body.changes,
+      metadata_revision: asset.metadata_revision + 1,
+      icon_url: savedUrl,
+    }
+    return asset
+  })
   await picker().getByTestId('image-input').upload(file)
   const preview = picker().getByRole('img', { name: 'Image', exact: true })
   await expect.element(preview).toBeVisible()
   await expect.poll(() => (preview.element() as HTMLImageElement).naturalWidth).toBe(1)
-  expect(uploadImage).not.toHaveBeenCalled()
+  expect(uploadImage()).not.toHaveBeenCalled()
   await picker().getByRole('button', { name: 'OK', exact: true }).click()
   await expect.element(picker()).not.toBeInTheDocument()
   await expect.element(edit()).toBeVisible()
@@ -224,8 +206,8 @@ it('saves an image file ID and displays the server icon URL after saving and rel
   await expect.poll(() => avatar().element().querySelector('img')?.naturalWidth).toBe(1)
   await expect.element(card().getByText('😀', { exact: true })).toBeVisible()
   expect(card().element().querySelector('img')).toBeNull()
-  expect(uploadImage).toHaveBeenCalledTimes(1)
-  const uploaded = uploadImage.mock.lastCall![0].body.file
+  expect(uploadImage()).toHaveBeenCalledTimes(1)
+  const uploaded = uploadImage().mock.lastCall![0].body.file
   if (!(uploaded instanceof File))
     throw new TypeError('Expected the uploaded icon to remain a File')
   expect(uploaded.name).toBe(file.name)
@@ -234,11 +216,11 @@ it('saves an image file ID and displays the server icon URL after saving and rel
   )
   await edit().getByRole('button', { name: 'Save', exact: true }).click()
   await expect.element(edit()).not.toBeInTheDocument()
-  expect(info).toHaveBeenCalledExactlyOnceWith({
+  expect(info()).toHaveBeenCalledExactlyOnceWith({
     params: { agent_id: asset.id },
     body: {
       expected_revision: 1,
-      changes: { icon_type: 'image', icon: 'external-agent-icon', icon_background: null },
+      changes: { icon_type: 'image', icon: uploadedIconId, icon_background: null },
     },
   })
   await expect.poll(() => card().element().querySelector('img')?.naturalWidth).toBe(1)

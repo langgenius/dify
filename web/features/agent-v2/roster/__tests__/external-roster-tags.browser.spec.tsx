@@ -1,58 +1,80 @@
 import type { ExternalAgentAssetResponse } from '@dify/contracts/api/console/external-agents/types.gen'
 import type { TagResponse } from '@dify/contracts/api/console/tags/types.gen'
-import type { consoleClient } from '@/service/console'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { AgentPermission } from '@/features/agent-v2/acl'
-import { createExternalAgentAsset } from '@/test/console/external-agents'
+import {
+  createExternalAgentAsset,
+  createExternalAgentCapabilities,
+  createExternalAgentDetail,
+  createExternalAgentReferences,
+} from '@/test/console/external-agents'
 import { createDeferred } from '@/test/deferred'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
+import { setupFakeApi } from '@/test/fake-api'
+import { createTestNavigation } from '@/test/next-navigation'
 import { createRosterFixture, resetRoster, server, vendorId } from './external-roster-fixture'
 
-const api = vi.hoisted(() => ({
-  list: vi.fn<typeof consoleClient.externalAgents.get>(),
-  capabilities: vi.fn(),
-  detail: vi.fn(),
-  references: vi.fn(),
-  info: vi.fn(),
-  enabled: vi.fn(),
-  remove: vi.fn(),
-  difyList: vi.fn(),
-  tags: vi.fn<typeof consoleClient.tags.get>(),
-  deleteTag: vi.fn<typeof consoleClient.tags.byTagId.delete>(),
-  bind: vi.fn<typeof consoleClient.tagBindings.post>(),
-  unbind: vi.fn<typeof consoleClient.tagBindings.remove.post>(),
-}))
+vi.unmock('react-i18next')
 
-// boundary: transport supplies shared tag and asset records; the real roster, tag controls and cache policies own the interaction.
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'agent.get': api.difyList,
-      'externalAgents.get': api.list,
-      'externalAgents.capabilities.get': api.capabilities,
-      'externalAgents.byAgentId.get': api.detail,
-      'externalAgents.byAgentId.references.get': api.references,
-      'externalAgents.byAgentId.info.patch': api.info,
-      'externalAgents.byAgentId.enabled.put': api.enabled,
-      'externalAgents.byAgentId.delete': api.remove,
-      'tags.get': api.tags,
-      'tags.byTagId.delete': api.deleteTag,
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'tagBindings.post': api.bind,
-      'tagBindings.remove.post': api.unbind,
-    }),
-  }
+const emptyDifyRoster = {
+  data: [],
+  page: 1,
+  limit: 20,
+  total: 0,
+  has_more: false,
+  publication_counts: { drafts: 0, published: 0 },
+}
+
+const fakeApi = setupFakeApi({
+  console: {
+    agent: { get: () => emptyDifyRoster },
+    externalAgents: {
+      get: () => ({
+        items: [],
+        page: 1,
+        limit: 20,
+        total: 0,
+        enabled_count: 0,
+        disabled_count: 0,
+      }),
+      capabilities: { get: () => createExternalAgentCapabilities() },
+      byAgentId: {
+        get: () => createExternalAgentDetail(),
+        references: { get: () => createExternalAgentReferences() },
+        info: { patch: () => createExternalAgentAsset() },
+        enabled: { put: () => createExternalAgentAsset() },
+        delete: () => undefined,
+      },
+    },
+    tags: {
+      get: () => [],
+      byTagId: { delete: () => undefined },
+    },
+    tagBindings: {
+      post: () => ({ result: 'success' }),
+      remove: { post: () => ({ result: 'success' }) },
+    },
+  },
 })
-// boundary: real English translations supply the user-facing control names in this feature journey.
-vi.mock('react-i18next', async (importOriginal) => importOriginal())
-// boundary: route navigation belongs to the application host, not the tag classification journey.
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+
+function api() {
+  const { agent, externalAgents, tags, tagBindings } = fakeApi.console
+  const asset = externalAgents.byAgentId
+  return {
+    list: externalAgents.get,
+    capabilities: externalAgents.capabilities.get,
+    detail: asset.get,
+    references: asset.references.get,
+    info: asset.info.patch,
+    enabled: asset.enabled.put,
+    remove: asset.delete,
+    difyList: agent.get,
+    tags: tags.get,
+    deleteTag: tags.byTagId.delete,
+    bind: tagBindings.post,
+    unbind: tagBindings.remove.post,
+  }
+}
 
 const research = { id: '00000000-0000-4000-8000-000000000011', name: 'Research', type: 'agent' }
 const finance = { id: '00000000-0000-4000-8000-000000000012', name: 'Finance', type: 'agent' }
@@ -62,7 +84,10 @@ const card = (name: string) => page.getByRole('listitem', { name, exact: true })
 async function setup(options?: Parameters<typeof createRosterFixture>[0]) {
   await page.viewport(1440, 900)
   const fixture = await createRosterFixture(options)
-  const rendered = await render(fixture.ui)
+  const { NavigationProvider } = createTestNavigation({
+    url: `/agents${options?.searchParams ?? ''}`,
+  })
+  const rendered = await render(<NavigationProvider>{fixture.ui}</NavigationProvider>)
   onTestFinished(async () => {
     await rendered.unmount()
     fixture.queryClient.clear()
@@ -71,30 +96,37 @@ async function setup(options?: Parameters<typeof createRosterFixture>[0]) {
 }
 
 beforeEach(() => {
-  onTestFinished(guardUnexpectedFetch())
-  resetRoster(api)
+  resetRoster(api())
+  api().difyList.mockReturnValue(emptyDifyRoster)
   catalog = [research, finance]
-  api.tags.mockReset().mockImplementation(async () => catalog)
-  api.deleteTag.mockReset().mockImplementation(async ({ params }) => {
-    catalog = catalog.filter((tag) => tag.id !== params.tag_id)
-  })
+  api()
+    .tags.mockReset()
+    .mockImplementation(async () => catalog)
+  api()
+    .deleteTag.mockReset()
+    .mockImplementation(async ({ params }) => {
+      catalog = catalog.filter((tag) => tag.id !== params.tag_id)
+    })
   server.assets = server.assets.map((asset) => ({
     ...asset,
     tags: [research],
+    created_by: asset.id === vendorId ? '33333333-3333-4333-8333-333333333333' : asset.created_by,
     permission_keys: asset.id === vendorId ? [AgentPermission.Edit] : [],
   }))
-  api.bind.mockReset().mockImplementation(async ({ body }) => {
-    server.assets = server.assets.map((asset) =>
-      asset.id === body.target_id
-        ? {
-            ...asset,
-            tags: [...asset.tags, ...catalog.filter((tag) => body.tag_ids.includes(tag.id))],
-          }
-        : asset,
-    )
-    return { result: 'success' }
-  })
-  api.unbind.mockReset().mockResolvedValue({ result: 'success' })
+  api()
+    .bind.mockReset()
+    .mockImplementation(async ({ body }) => {
+      server.assets = server.assets.map((asset) =>
+        asset.id === body.target_id
+          ? {
+              ...asset,
+              tags: [...asset.tags, ...catalog.filter((tag) => body.tag_ids.includes(tag.id))],
+            }
+          : asset,
+      )
+      return { result: 'success' }
+    })
+  api().unbind.mockReset().mockResolvedValue({ result: 'success' })
 })
 
 it('lets an Editor classify a disabled External Agent using its resource permission without granting management actions', async () => {
@@ -115,21 +147,21 @@ it('lets an Editor classify a disabled External Agent using its resource permiss
       }),
     )
     .toBeVisible()
-  expect(api.bind).toHaveBeenCalledExactlyOnceWith({
+  expect(api().bind).toHaveBeenCalledExactlyOnceWith({
     body: {
       tag_ids: [finance.id],
       target_id: vendorId,
       type: 'agent',
     },
   })
-  expect(api.unbind).not.toHaveBeenCalled()
+  expect(api().unbind).not.toHaveBeenCalled()
   await expect
     .element(page.getByRole('button', { name: 'Connect external agent', exact: true }))
     .not.toBeInTheDocument()
   await expect.element(vendor.getByRole('button', { name: /More actions/ })).not.toBeInTheDocument()
-  expect(api.info).not.toHaveBeenCalled()
-  expect(api.enabled).not.toHaveBeenCalled()
-  expect(api.remove).not.toHaveBeenCalled()
+  expect(api().info).not.toHaveBeenCalled()
+  expect(api().enabled).not.toHaveBeenCalled()
+  expect(api().remove).not.toHaveBeenCalled()
 })
 
 it('keeps tags read-only when the asset has no edit grant even for a workspace manager', async () => {
@@ -145,33 +177,33 @@ it('keeps tags read-only when the asset has no edit grant even for a workspace m
     .click()
   const tags = page.getByRole('dialog', { name: 'Tags: Contract Review Agent', exact: true })
   await expect.element(tags.getByRole('listitem')).toHaveTextContent('Research')
-  expect(api.bind).not.toHaveBeenCalled()
-  expect(api.unbind).not.toHaveBeenCalled()
+  expect(api().bind).not.toHaveBeenCalled()
+  expect(api().unbind).not.toHaveBeenCalled()
 })
 
 it('keeps sorting while paging tag results and clearing all filters without a search', async () => {
   const matches: ExternalAgentAssetResponse[] = Array.from({ length: 20 }, (_, index) =>
     createExternalAgentAsset({
-      id: `matching-${index}`,
+      id: `55555555-5555-4555-8555-${String(index + 1).padStart(12, '0')}`,
       name: `Matching Agent ${index + 1}`,
       tags: [research],
     }),
   )
   const later = createExternalAgentAsset({
-    id: 'later',
+    id: '55555555-5555-4555-8555-000000000021',
     name: 'Later matching Agent',
     tags: [research],
   })
-  api.list.mockImplementation(async (input) => {
-    const query = input?.query ?? {}
-    const both = query.tag_ids?.length === 2
+  api().list.mockImplementation(async (input) => {
+    const query = input?.query
+    const both = query?.tag_ids?.length === 2
     return {
-      items: both ? [] : query.page === 2 ? [later] : matches,
+      items: both ? [] : query?.page === 2 ? [later] : matches,
       total: both ? 0 : 21,
       enabled_count: both ? 0 : 21,
       disabled_count: 1,
       limit: 20,
-      page: query.page ?? 1,
+      page: query?.page ?? 1,
     }
   })
   const { onUrlUpdate } = await setup({
@@ -180,7 +212,7 @@ it('keeps sorting while paging tag results and clearing all filters without a se
   await expect.element(card('Matching Agent 1')).toBeVisible()
   await page.getByRole('button', { name: 'Load more', exact: true }).click()
   await expect.element(card('Later matching Agent')).toBeVisible()
-  expect(api.list).toHaveBeenLastCalledWith({
+  expect(api().list).toHaveBeenLastCalledWith({
     query: {
       page: 2,
       limit: 20,
@@ -197,7 +229,7 @@ it('keeps sorting while paging tag results and clearing all filters without a se
   await expect
     .element(page.getByRole('button', { name: 'Clear filters', exact: true }))
     .toBeVisible()
-  expect(api.list).toHaveBeenLastCalledWith({
+  expect(api().list).toHaveBeenLastCalledWith({
     query: {
       page: 1,
       limit: 20,
@@ -217,7 +249,7 @@ it('keeps sorting while paging tag results and clearing all filters without a se
   await expect
     .element(page.getByRole('checkbox', { name: 'Connected by me', exact: true }))
     .not.toBeChecked()
-  expect(api.list).toHaveBeenLastCalledWith({
+  expect(api().list).toHaveBeenLastCalledWith({
     query: {
       page: 1,
       limit: 20,
@@ -233,21 +265,21 @@ it('keeps sorting while paging tag results and clearing all filters without a se
 
 it('reconciles bookmarked tags with the shared catalog and drops a deleted selected tag', async () => {
   const pending = createDeferred<TagResponse[]>()
-  api.tags.mockReturnValue(pending.promise)
+  api().tags.mockReturnValue(pending.promise)
   const { onUrlUpdate } = await setup({
     role: 'editor',
     workspacePermissionKeys: ['agent.tag.manage'],
     searchParams: `?external_tag_ids=invalid;00000000-0000-4000-8000-000000000013;${research.id};${finance.id}&layout=grid`,
   })
   pending.resolve(catalog)
-  api.tags.mockImplementation(async () => catalog)
+  api().tags.mockImplementation(async () => catalog)
   await expect
     .element(page.getByRole('combobox', { name: 'Research, Finance', exact: true }))
     .toBeVisible()
-  expect(api.list).toHaveBeenCalled()
-  expect(api.list.mock.calls.every(([input]) => !input?.query?.tag_ids?.includes('invalid'))).toBe(
-    true,
-  )
+  expect(api().list).toHaveBeenCalled()
+  expect(
+    api().list.mock.calls.every(([input]) => !input?.query?.tag_ids?.includes('invalid')),
+  ).toBe(true)
   await page.getByRole('combobox', { name: 'Research, Finance', exact: true }).click()
   await page.getByRole('button', { name: 'Manage Tags', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Manage Tags', exact: true })
@@ -256,7 +288,7 @@ it('reconciles bookmarked tags with the shared catalog and drops a deleted selec
   await expect
     .poll(() => Object.fromEntries(onUrlUpdate.mock.lastCall?.[0].searchParams ?? []))
     .toEqual({ external_tag_ids: finance.id, layout: 'grid' })
-  expect(api.deleteTag).toHaveBeenCalledExactlyOnceWith({ params: { tag_id: research.id } })
-  expect(api.list.mock.lastCall?.[0]?.query?.tag_ids).toEqual([finance.id])
-  expect(api.bind).not.toHaveBeenCalled()
+  expect(api().deleteTag).toHaveBeenCalledExactlyOnceWith({ params: { tag_id: research.id } })
+  expect(api().list.mock.lastCall?.[0]?.query?.tag_ids).toEqual([finance.id])
+  expect(api().bind).not.toHaveBeenCalled()
 })
