@@ -1,85 +1,82 @@
-import importlib
 import json
 import sys
-import types
-from types import SimpleNamespace
+from collections.abc import Generator
+from contextlib import contextmanager
+from types import SimpleNamespace, TracebackType
 from unittest.mock import MagicMock, patch
 
+import dify_vdb_relyt.relyt_vector as relyt_module
 import pytest
+from dify_vdb_relyt.relyt_vector import RelytConfig
 from pydantic import ValidationError
+from sqlalchemy.engine import Engine
+from sqlalchemy.sql.elements import TextClause
 from sqlalchemy.types import UserDefinedType
 
+from core.rag.datasource.vdb.vector_integration_test_support import FakeModule
 from core.rag.models.document import Document
 from models.dataset import Dataset
 
 
-def _build_fake_relyt_modules():
-    pgvecto_rs = types.ModuleType("pgvecto_rs")
-    pgvecto_rs_sqlalchemy = types.ModuleType("pgvecto_rs.sqlalchemy")
+@pytest.fixture(autouse=True)
+def _stub_relyt_sdk(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Provide the optional vector SQL type without requiring its SDK installation."""
+    pgvecto_rs = FakeModule("pgvecto_rs")
+    pgvecto_rs_sqlalchemy = FakeModule("pgvecto_rs.sqlalchemy")
 
-    class VECTOR(UserDefinedType):
-        def __init__(self, dim):
+    class VECTOR(UserDefinedType[list[float]]):
+        def __init__(self, dim: int) -> None:
             self.dim = dim
 
     pgvecto_rs_sqlalchemy.VECTOR = VECTOR
-    return {
-        "pgvecto_rs": pgvecto_rs,
-        "pgvecto_rs.sqlalchemy": pgvecto_rs_sqlalchemy,
-    }
+    monkeypatch.setitem(sys.modules, "pgvecto_rs", pgvecto_rs)
+    monkeypatch.setitem(sys.modules, "pgvecto_rs.sqlalchemy", pgvecto_rs_sqlalchemy)
+
+
+class _FakeResult:
+    def __init__(self, rows: list[tuple[str]]) -> None:
+        self.rows = rows
+
+    def fetchall(self) -> list[tuple[str]]:
+        return self.rows
 
 
 class _FakeSession:
-    def __init__(self, execute_result=None):
-        self.execute_result = execute_result or MagicMock(fetchall=lambda: [])
-        self.execute = MagicMock(return_value=self.execute_result)
-        self.commit = MagicMock()
+    def __init__(self, rows: tuple[tuple[str], ...] = ()) -> None:
+        self.result = _FakeResult(list(rows))
+        self.statements: list[TextClause] = []
+        self.parameters: list[dict[str, str | list[str]] | None] = []
 
-    def __enter__(self):
+    def execute(self, statement: TextClause, parameters: dict[str, str | list[str]] | None = None) -> _FakeResult:
+        self.statements.append(statement)
+        self.parameters.append(parameters)
+        return self.result
+
+    def __enter__(self) -> "_FakeSession":
         return self
 
-    def __exit__(self, exc_type, exc, tb):
-        return None
+    def __exit__(
+        self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None
+    ) -> None:
+        pass
+
+    @contextmanager
+    def begin(self) -> Generator["_FakeSession"]:
+        yield self
 
 
-class _FakeBeginContext:
-    def __init__(self, session):
-        self._session = session
+def _patch_both(monkeypatch: pytest.MonkeyPatch, session: _FakeSession) -> None:
+    """Return the same recording session for both SQLAlchemy construction paths."""
 
-    def __enter__(self):
-        return self._session
+    def session_factory(bind: Engine) -> _FakeSession:
+        return session
 
-    def __exit__(self, exc_type, exc, tb):
-        return None
-
-
-def _patch_both(monkeypatch, module, session):
-    """Patch both Session and sessionmaker on the module."""
-    monkeypatch.setattr(module, "Session", lambda _client: session)
-    monkeypatch.setattr(
-        module, "sessionmaker", lambda **kwargs: MagicMock(begin=MagicMock(return_value=_FakeBeginContext(session)))
-    )
+    monkeypatch.setattr(relyt_module, "Session", session_factory)
+    monkeypatch.setattr(relyt_module, "sessionmaker", session_factory)
 
 
-@pytest.fixture
-def relyt_module(monkeypatch: pytest.MonkeyPatch):
-    for name, module in _build_fake_relyt_modules().items():
-        monkeypatch.setitem(sys.modules, name, module)
-
-    import dify_vdb_relyt.relyt_vector as module
-
-    return importlib.reload(module)
-
-
-def _config(module, **overrides):
-    values = {
-        "host": "localhost",
-        "port": 5432,
-        "user": "postgres",
-        "password": "secret",
-        "database": "relyt",
-    }
-    values.update(overrides)
-    return module.RelytConfig.model_validate(values)
+def _config() -> RelytConfig:
+    return RelytConfig(host="localhost", port=5432, user="postgres", password="secret", database="relyt")
 
 
 @pytest.mark.parametrize(
@@ -92,17 +89,17 @@ def _config(module, **overrides):
         ("database", "", "config RELYT_DATABASE is required"),
     ],
 )
-def test_relyt_config_validation(relyt_module, field, value, message):
-    values = _config(relyt_module).model_dump()
+def test_relyt_config_validation(field: str, value: str | int, message: str) -> None:
+    values = _config().model_dump()
     values[field] = value
     with pytest.raises(ValidationError, match=message):
         relyt_module.RelytConfig.model_validate(values)
 
 
-def test_init_get_type_and_create_delegate(relyt_module, monkeypatch: pytest.MonkeyPatch):
+def test_init_get_type_and_create_delegate(monkeypatch: pytest.MonkeyPatch) -> None:
     engine = MagicMock()
     monkeypatch.setattr(relyt_module, "create_engine", MagicMock(return_value=engine))
-    vector = relyt_module.RelytVector("collection_1", _config(relyt_module), group_id="group-1")
+    vector = relyt_module.RelytVector("collection_1", _config(), group_id="group-1")
     vector.create_collection = MagicMock()
     vector.add_texts = MagicMock()
     docs = [Document(page_content="hello", metadata={"doc_id": "seg-1"})]
@@ -116,12 +113,13 @@ def test_init_get_type_and_create_delegate(relyt_module, monkeypatch: pytest.Mon
     vector.add_texts.assert_called_once_with(docs, [[0.1, 0.2]])
 
 
-def test_create_collection_cache_and_sql_execution(relyt_module, monkeypatch: pytest.MonkeyPatch):
+def test_create_collection_cache_and_sql_execution(monkeypatch: pytest.MonkeyPatch) -> None:
     lock = MagicMock()
     lock.__enter__.return_value = None
     lock.__exit__.return_value = None
     monkeypatch.setattr(relyt_module.redis_client, "lock", MagicMock(return_value=lock))
-    monkeypatch.setattr(relyt_module.redis_client, "set", MagicMock())
+    set_cached = MagicMock()
+    monkeypatch.setattr(relyt_module.redis_client, "set", set_cached)
 
     vector = relyt_module.RelytVector.__new__(relyt_module.RelytVector)
     vector._collection_name = "collection_1"
@@ -129,22 +127,22 @@ def test_create_collection_cache_and_sql_execution(relyt_module, monkeypatch: py
 
     monkeypatch.setattr(relyt_module.redis_client, "get", MagicMock(return_value=1))
     session = _FakeSession()
-    _patch_both(monkeypatch, relyt_module, session)
+    _patch_both(monkeypatch, session)
     vector.create_collection(3)
-    session.execute.assert_not_called()
+    assert not session.statements
 
     monkeypatch.setattr(relyt_module.redis_client, "get", MagicMock(return_value=None))
     session = _FakeSession()
-    _patch_both(monkeypatch, relyt_module, session)
+    _patch_both(monkeypatch, session)
     vector.create_collection(3)
-    executed_sql = [str(call.args[0]) for call in session.execute.call_args_list]
+    executed_sql = [str(statement) for statement in session.statements]
     assert any("DROP TABLE IF EXISTS" in sql for sql in executed_sql)
     assert any("CREATE TABLE IF NOT EXISTS" in sql for sql in executed_sql)
     assert any("CREATE INDEX" in sql for sql in executed_sql)
-    relyt_module.redis_client.set.assert_called_once()
+    set_cached.assert_called_once()
 
 
-def test_add_texts_and_metadata_queries(relyt_module, monkeypatch: pytest.MonkeyPatch):
+def test_add_texts_and_metadata_queries(monkeypatch: pytest.MonkeyPatch) -> None:
     vector = relyt_module.RelytVector.__new__(relyt_module.RelytVector)
     vector._collection_name = "collection_1"
     vector._group_id = "group-1"
@@ -171,17 +169,19 @@ def test_add_texts_and_metadata_queries(relyt_module, monkeypatch: pytest.Monkey
     first_insert_values = conn.execute.call_args.args[0].compile().params
     assert "group_id" in str(first_insert_values)
 
-    session = _FakeSession(execute_result=MagicMock(fetchall=lambda: [("id-a",), ("id-b",)]))
+    session = _FakeSession((("id-a",), ("id-b",)))
     monkeypatch.setattr(relyt_module, "Session", lambda _client: session)
     assert vector.get_ids_by_metadata_field("document_id", "doc-1") == ["id-a", "id-b"]
+    assert session.parameters == [{"key": "document_id", "value": "doc-1"}]
 
-    session = _FakeSession(execute_result=MagicMock(fetchall=lambda: []))
+    session = _FakeSession()
     monkeypatch.setattr(relyt_module, "Session", lambda _client: session)
     assert vector.get_ids_by_metadata_field("document_id", "doc-1") is None
+    assert session.parameters == [{"key": "document_id", "value": "doc-1"}]
 
 
 # 1. delete_by_uuids: success and connect error
-def test_delete_by_uuids_success_and_connect_error(relyt_module):
+def test_delete_by_uuids_success_and_connect_error() -> None:
     vector = relyt_module.RelytVector.__new__(relyt_module.RelytVector)
     vector._collection_name = "collection_1"
     vector.client = MagicMock()
@@ -202,7 +202,7 @@ def test_delete_by_uuids_success_and_connect_error(relyt_module):
 
 
 # 2. delete_by_metadata_field calls delete_by_uuids
-def test_delete_by_metadata_field_calls_delete_by_uuids(relyt_module):
+def test_delete_by_metadata_field_calls_delete_by_uuids() -> None:
     vector = relyt_module.RelytVector.__new__(relyt_module.RelytVector)
     vector._collection_name = "collection_1"
     vector.client = MagicMock()
@@ -214,38 +214,41 @@ def test_delete_by_metadata_field_calls_delete_by_uuids(relyt_module):
 
 
 # 3. delete_by_ids translates to uuids
-def test_delete_by_ids_translates_to_uuids(relyt_module, monkeypatch: pytest.MonkeyPatch):
+def test_delete_by_ids_translates_to_uuids(monkeypatch: pytest.MonkeyPatch) -> None:
     vector = relyt_module.RelytVector.__new__(relyt_module.RelytVector)
     vector._collection_name = "collection_1"
     vector.client = MagicMock()
     vector.embedding_dimension = 3
-    session = _FakeSession(execute_result=MagicMock(fetchall=lambda: [("uuid-1",), ("uuid-2",)]))
+    session = _FakeSession((("uuid-1",), ("uuid-2",)))
     monkeypatch.setattr(relyt_module, "Session", lambda _client: session)
     vector.delete_by_uuids = MagicMock(return_value=True)
     vector.delete_by_ids(["doc-1", "doc-2"])
+    assert session.parameters == [{"doc_ids": ["doc-1", "doc-2"]}]
     vector.delete_by_uuids.assert_called_once_with(["uuid-1", "uuid-2"])
 
 
 # 4. text_exists True
-def test_text_exists_true(relyt_module, monkeypatch: pytest.MonkeyPatch):
+def test_text_exists_true(monkeypatch: pytest.MonkeyPatch) -> None:
     vector = relyt_module.RelytVector.__new__(relyt_module.RelytVector)
     vector._collection_name = "collection_1"
     vector.client = MagicMock()
     vector.embedding_dimension = 3
-    session = _FakeSession(execute_result=MagicMock(fetchall=lambda: [("id-1",)]))
+    session = _FakeSession((("id-1",),))
     monkeypatch.setattr(relyt_module, "Session", lambda _client: session)
     assert vector.text_exists("doc-1") is True
+    assert session.parameters == [{"doc_id": "doc-1"}]
 
 
 # 5. text_exists False
-def test_text_exists_false(relyt_module, monkeypatch: pytest.MonkeyPatch):
+def test_text_exists_false(monkeypatch: pytest.MonkeyPatch) -> None:
     vector = relyt_module.RelytVector.__new__(relyt_module.RelytVector)
     vector._collection_name = "collection_1"
     vector.client = MagicMock()
     vector.embedding_dimension = 3
-    session = _FakeSession(execute_result=MagicMock(fetchall=lambda: []))
+    session = _FakeSession()
     monkeypatch.setattr(relyt_module, "Session", lambda _client: session)
     assert vector.text_exists("doc-1") is False
+    assert session.parameters == [{"doc_id": "doc-1"}]
 
 
 # 6. similarity_search_with_score_by_vector returns Documents and scores
@@ -270,7 +273,6 @@ def test_text_exists_false(relyt_module, monkeypatch: pytest.MonkeyPatch):
     ],
 )
 def test_similarity_search_with_score_by_vector(
-    relyt_module: types.ModuleType,
     monkeypatch: pytest.MonkeyPatch,
     metadata_filter: dict[str, list[str]],
     expected_condition: str,
@@ -278,7 +280,7 @@ def test_similarity_search_with_score_by_vector(
     """Given nonempty ID filters, emit correctly quoted predicates and return documents with scores."""
     engine = MagicMock()
     monkeypatch.setattr(relyt_module, "create_engine", lambda *_args, **_kwargs: engine)
-    vector = relyt_module.RelytVector("collection_1", _config(relyt_module), group_id="group-1")
+    vector = relyt_module.RelytVector("collection_1", _config(), group_id="group-1")
     result_rows = [
         SimpleNamespace(document="doc-a", metadata={"doc_id": "1"}, distance=0.1),
         SimpleNamespace(document="doc-b", metadata={"doc_id": "2"}, distance=0.8),
@@ -287,7 +289,7 @@ def test_similarity_search_with_score_by_vector(
     conn.__enter__.return_value = conn
     conn.__exit__.return_value = None
     conn.execute.return_value.fetchall.return_value = result_rows
-    vector.client.connect.return_value = conn
+    engine.connect.return_value = conn
     similarities = vector.similarity_search_with_score_by_vector([0.1, 0.2], k=2, filter=metadata_filter)
     assert len(similarities) == 2
     assert similarities[0][0].page_content == "doc-a"
@@ -298,7 +300,7 @@ def test_similarity_search_with_score_by_vector(
 
 
 # 7. search_by_vector filters by score and ids
-def test_search_by_vector_filters_by_score_and_ids(relyt_module):
+def test_search_by_vector_filters_by_score_and_ids() -> None:
     vector = relyt_module.RelytVector.__new__(relyt_module.RelytVector)
     vector._collection_name = "collection_1"
     vector.client = MagicMock()
@@ -315,18 +317,18 @@ def test_search_by_vector_filters_by_score_and_ids(relyt_module):
 
 
 # 8. delete commits session
-def test_delete_drops_table(relyt_module, monkeypatch: pytest.MonkeyPatch):
+def test_delete_drops_table(monkeypatch: pytest.MonkeyPatch) -> None:
     vector = relyt_module.RelytVector.__new__(relyt_module.RelytVector)
     vector._collection_name = "collection_1"
     vector.client = MagicMock()
     vector.embedding_dimension = 3
     session = _FakeSession()
-    _patch_both(monkeypatch, relyt_module, session)
+    _patch_both(monkeypatch, session)
     vector.delete()
-    session.execute.assert_called_once()
+    assert len(session.statements) == 1
 
 
-def test_relyt_factory_existing_and_generated_collection(relyt_module, monkeypatch: pytest.MonkeyPatch):
+def test_relyt_factory_existing_and_generated_collection(monkeypatch: pytest.MonkeyPatch) -> None:
     factory = relyt_module.RelytVectorFactory()
     dataset_with_index = Dataset(
         id="dataset-1", index_struct=json.dumps({"vector_store": {"class_prefix": "EXISTING_COLLECTION"}})

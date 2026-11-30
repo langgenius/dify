@@ -1,5 +1,4 @@
-from contextlib import contextmanager
-from types import SimpleNamespace
+import json
 from unittest.mock import MagicMock
 
 import dify_vdb_analyticdb.analyticdb_vector_sql as sql_module
@@ -12,8 +11,14 @@ from dify_vdb_analyticdb.analyticdb_vector_sql import (
 
 from core.rag.models.document import Document
 
+type _SqlVectorAndCursor = tuple[AnalyticdbVectorBySql, MagicMock]
 
-def _config_values() -> dict:
+type _VectorResultRow = tuple[str, list[float], float, str, dict[str, str | float]]
+type _FullTextResultRow = tuple[str, list[float], str, dict[str, str | float], float]
+
+
+def _config_values() -> dict[str, str | int]:
+    """Return valid config input that individual validation tests may change."""
     return {
         "host": "localhost",
         "port": 5432,
@@ -23,6 +28,17 @@ def _config_values() -> dict:
         "max_connection": 2,
         "namespace": "dify",
     }
+
+
+@pytest.fixture
+def sql_vector_and_cursor(monkeypatch: pytest.MonkeyPatch) -> _SqlVectorAndCursor:
+    """Build a SQL vector whose real cursor lifecycle uses an isolated connection pool."""
+    pool = MagicMock()
+    cursor = pool.getconn.return_value.cursor.return_value
+    monkeypatch.setattr(AnalyticdbVectorBySql, "_initialize", lambda self: None)
+    monkeypatch.setattr(AnalyticdbVectorBySql, "_create_connection_pool", lambda self: pool)
+    vector = AnalyticdbVectorBySql("collection", AnalyticdbVectorBySqlConfig.model_validate(_config_values()))
+    return vector, cursor
 
 
 @pytest.mark.parametrize(
@@ -36,7 +52,7 @@ def _config_values() -> dict:
         ("max_connection", 0, "ANALYTICDB_MAX_CONNECTION"),
     ],
 )
-def test_sql_config_required_fields(field, value, error_message):
+def test_sql_config_required_fields(field: str, value: str | int, error_message: str) -> None:
     values = _config_values()
     values[field] = value
 
@@ -44,7 +60,7 @@ def test_sql_config_required_fields(field, value, error_message):
         AnalyticdbVectorBySqlConfig.model_validate(values)
 
 
-def test_sql_config_rejects_min_connection_greater_than_max_connection():
+def test_sql_config_rejects_min_connection_greater_than_max_connection() -> None:
     values = _config_values()
     values["min_connection"] = 10
     values["max_connection"] = 2
@@ -53,7 +69,7 @@ def test_sql_config_rejects_min_connection_greater_than_max_connection():
         AnalyticdbVectorBySqlConfig.model_validate(values)
 
 
-def test_initialize_skips_when_cache_exists(monkeypatch: pytest.MonkeyPatch):
+def test_initialize_skips_when_cache_exists(monkeypatch: pytest.MonkeyPatch) -> None:
     lock = MagicMock()
     lock.__enter__.return_value = None
     lock.__exit__.return_value = None
@@ -62,7 +78,7 @@ def test_initialize_skips_when_cache_exists(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(sql_module.redis_client, "set", MagicMock())
 
     vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.config = AnalyticdbVectorBySqlConfig(**_config_values())
+    vector.config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
     vector._initialize_vector_database = MagicMock()
 
     vector._initialize()
@@ -70,39 +86,43 @@ def test_initialize_skips_when_cache_exists(monkeypatch: pytest.MonkeyPatch):
     vector._initialize_vector_database.assert_not_called()
 
 
-def test_initialize_runs_when_cache_is_missing(monkeypatch: pytest.MonkeyPatch):
+def test_initialize_runs_when_cache_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
     lock = MagicMock()
     lock.__enter__.return_value = None
     lock.__exit__.return_value = None
     monkeypatch.setattr(sql_module.redis_client, "lock", MagicMock(return_value=lock))
     monkeypatch.setattr(sql_module.redis_client, "get", MagicMock(return_value=None))
-    monkeypatch.setattr(sql_module.redis_client, "set", MagicMock())
+    cache_set = MagicMock()
+    monkeypatch.setattr(sql_module.redis_client, "set", cache_set)
 
     vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.config = AnalyticdbVectorBySqlConfig(**_config_values())
+    vector.config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
     vector._initialize_vector_database = MagicMock()
 
     vector._initialize()
 
     vector._initialize_vector_database.assert_called_once()
-    sql_module.redis_client.set.assert_called_once()
+    cache_set.assert_called_once()
 
 
-def test_create_connection_pool_uses_psycopg2_pool(monkeypatch: pytest.MonkeyPatch):
+def test_create_connection_pool_uses_psycopg2_pool(monkeypatch: pytest.MonkeyPatch) -> None:
     vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.config = AnalyticdbVectorBySqlConfig(**_config_values())
+    vector.config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
     vector.databaseName = "knowledgebase"
 
     pool_instance = MagicMock()
-    monkeypatch.setattr(sql_module.psycopg2.pool, "SimpleConnectionPool", MagicMock(return_value=pool_instance))
+    create_pool = MagicMock(return_value=pool_instance)
+    monkeypatch.setattr(sql_module.psycopg2.pool, "SimpleConnectionPool", create_pool)
 
     pool = vector._create_connection_pool()
 
     assert pool is pool_instance
-    sql_module.psycopg2.pool.SimpleConnectionPool.assert_called_once()
+    create_pool.assert_called_once_with(
+        1, 2, host="localhost", port=5432, user="account", password="password", database="knowledgebase"
+    )
 
 
-def test_get_cursor_context_manager_handles_connection_lifecycle():
+def test_get_cursor_context_manager_handles_connection_lifecycle() -> None:
     vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
     cursor = MagicMock()
     connection = MagicMock()
@@ -119,42 +139,34 @@ def test_get_cursor_context_manager_handles_connection_lifecycle():
     pool.putconn.assert_called_once_with(connection)
 
 
-def test_add_texts_inserts_only_documents_with_metadata(monkeypatch: pytest.MonkeyPatch):
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.table_name = "dify.collection"
-
-    cursor = MagicMock()
-
-    @contextmanager
-    def _cursor_context():
-        yield cursor
-
-    vector._get_cursor = _cursor_context
+def test_add_texts_inserts_only_documents_with_metadata(
+    monkeypatch: pytest.MonkeyPatch, sql_vector_and_cursor: _SqlVectorAndCursor
+) -> None:
+    vector, cursor = sql_vector_and_cursor
 
     monkeypatch.setattr(sql_module.uuid, "uuid4", lambda: "prefix-id")
-    monkeypatch.setattr(sql_module.psycopg2.extras, "execute_batch", MagicMock())
+    execute_batch = MagicMock()
+    monkeypatch.setattr(sql_module.psycopg2.extras, "execute_batch", execute_batch)
 
     docs = [
         Document(page_content="doc 1", metadata={"doc_id": "d1", "document_id": "doc-1"}),
-        SimpleNamespace(page_content="doc 2", metadata=None),
+        # Preserve the defensive branch for a document whose metadata was cleared after validation.
+        Document(page_content="doc 2").model_copy(update={"metadata": None}),
     ]
     vector.add_texts(docs, [[0.1, 0.2], [0.2, 0.3]])
 
-    execute_args = sql_module.psycopg2.extras.execute_batch.call_args.args
+    execute_batch.assert_called_once()
+    execute_args = execute_batch.call_args.args
     assert execute_args[0] is cursor
-    assert len(execute_args[2]) == 1
+    (inserted_row,) = execute_args[2]
+    row_id, doc_id, embedding, content, metadata, indexed_content = inserted_row
+    assert (row_id, doc_id, embedding) == ("prefix-id_0", "d1", [0.1, 0.2])
+    assert content == indexed_content == "doc 1"
+    assert json.loads(metadata) == {"doc_id": "d1", "document_id": "doc-1"}
 
 
-def test_text_exists_returns_true_and_false_based_on_query_result():
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.table_name = "dify.collection"
-    cursor = MagicMock()
-
-    @contextmanager
-    def _cursor_context():
-        yield cursor
-
-    vector._get_cursor = _cursor_context
+def test_text_exists_returns_true_and_false_based_on_query_result(sql_vector_and_cursor: _SqlVectorAndCursor) -> None:
+    vector, cursor = sql_vector_and_cursor
 
     cursor.fetchone.return_value = ("row",)
     assert vector.text_exists("d1") is True
@@ -163,16 +175,8 @@ def test_text_exists_returns_true_and_false_based_on_query_result():
     assert vector.text_exists("d1") is False
 
 
-def test_delete_by_ids_handles_empty_input_and_missing_table_error():
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.table_name = "dify.collection"
-    cursor = MagicMock()
-
-    @contextmanager
-    def _cursor_context():
-        yield cursor
-
-    vector._get_cursor = _cursor_context
+def test_delete_by_ids_handles_empty_input_and_missing_table_error(sql_vector_and_cursor: _SqlVectorAndCursor) -> None:
+    vector, cursor = sql_vector_and_cursor
     vector.delete_by_ids([])
     cursor.execute.assert_not_called()
 
@@ -180,22 +184,14 @@ def test_delete_by_ids_handles_empty_input_and_missing_table_error():
     vector.delete_by_ids(["d1"])
 
 
-def test_delete_by_metadata_field_handles_missing_table_error():
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.table_name = "dify.collection"
-    cursor = MagicMock()
-
-    @contextmanager
-    def _cursor_context():
-        yield cursor
-
-    vector._get_cursor = _cursor_context
+def test_delete_by_metadata_field_handles_missing_table_error(sql_vector_and_cursor: _SqlVectorAndCursor) -> None:
+    vector, cursor = sql_vector_and_cursor
     cursor.execute.side_effect = psycopg2.errors.UndefinedTable("relation does not exist")
     vector.delete_by_metadata_field("document_id", "doc-1")
 
 
 @pytest.mark.parametrize("invalid_top_k", [0, "x", -1])
-def test_search_by_vector_validates_top_k(invalid_top_k):
+def test_search_by_vector_validates_top_k(invalid_top_k: str | int) -> None:
     vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
     vector.table_name = "dify.collection"
 
@@ -221,38 +217,35 @@ def test_search_by_vector_validates_top_k(invalid_top_k):
     ],
 )
 def test_search_by_vector_returns_documents_above_threshold(
-    monkeypatch: pytest.MonkeyPatch,
+    sql_vector_and_cursor: _SqlVectorAndCursor,
     document_ids_filter: list[str] | None,
     expected_where_clause: str,
 ) -> None:
     """Given an optional ID filter, emit valid SQL and return only documents above the score threshold."""
-    pool = MagicMock()
-    cursor = pool.getconn.return_value.cursor.return_value
-    monkeypatch.setattr(AnalyticdbVectorBySql, "_initialize", lambda self: None)
-    monkeypatch.setattr(AnalyticdbVectorBySql, "_create_connection_pool", lambda self: pool)
-    vector = AnalyticdbVectorBySql("collection", AnalyticdbVectorBySqlConfig(**_config_values()))
-    cursor.__iter__.return_value = iter(
-        [
-            ("id1", [1.0], 0.8, "content 1", {"doc_id": "id1", "document_id": "doc-1"}),
-            ("id2", [2.0], 0.3, "content 2", {"doc_id": "id2", "document_id": "doc-2"}),
-        ]
-    )
+    vector, cursor = sql_vector_and_cursor
+    records: list[_VectorResultRow] = [
+        ("id1", [1.0], 0.8, "content 1", {"doc_id": "id1", "document_id": "doc-1"}),
+        ("id2", [2.0], 0.3, "content 2", {"doc_id": "id2", "document_id": "doc-2"}),
+    ]
+    cursor.__iter__.return_value = iter(records)
 
     docs = vector.search_by_vector([0.1, 0.2], top_k=2, score_threshold=0.5, document_ids_filter=document_ids_filter)
 
     assert len(docs) == 1
-    assert docs[0].page_content == "content 1"
-    assert docs[0].metadata["score"] == 0.8
+    assert docs[0] == Document(
+        page_content="content 1", vector=[1.0], metadata={"doc_id": "id1", "document_id": "doc-1", "score": 0.8}
+    )
 
     executed_sql = cursor.execute.call_args.args[0]
     normalized_sql = " ".join(executed_sql.split())
     assert f"FROM dify.collection {expected_where_clause} ORDER BY score" in normalized_sql
+    assert "LIMIT 2" in normalized_sql
     assert "1=1AND" not in executed_sql
     assert ")ORDER BY" not in executed_sql
 
 
 @pytest.mark.parametrize("invalid_top_k", [0, "x", -1])
-def test_search_by_full_text_validates_top_k(invalid_top_k):
+def test_search_by_full_text_validates_top_k(invalid_top_k: str | int) -> None:
     vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
     vector.table_name = "dify.collection"
 
@@ -260,45 +253,34 @@ def test_search_by_full_text_validates_top_k(invalid_top_k):
         vector.search_by_full_text("query", top_k=invalid_top_k)
 
 
-def test_search_by_full_text_returns_documents():
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.table_name = "dify.collection"
-    cursor = MagicMock()
-    cursor.__iter__.return_value = iter(
-        [
-            ("id1", [1.0], "content 1", {"doc_id": "id1", "document_id": "doc-1"}, 0.9),
-        ]
-    )
-
-    @contextmanager
-    def _cursor_context():
-        yield cursor
-
-    vector._get_cursor = _cursor_context
+def test_search_by_full_text_returns_documents(sql_vector_and_cursor: _SqlVectorAndCursor) -> None:
+    vector, cursor = sql_vector_and_cursor
+    records: list[_FullTextResultRow] = [
+        ("id1", [1.0], "content 1", {"doc_id": "id1", "document_id": "doc-1"}, 0.9),
+    ]
+    cursor.__iter__.return_value = iter(records)
     docs = vector.search_by_full_text("query", top_k=1, document_ids_filter=["doc-1"])
 
     assert len(docs) == 1
-    assert docs[0].metadata["score"] == 0.9
-    assert docs[0].page_content == "content 1"
+    assert docs[0] == Document(
+        page_content="content 1", vector=[1.0], metadata={"doc_id": "id1", "document_id": "doc-1", "score": 0.9}
+    )
+    executed_sql, query_parameters = cursor.execute.call_args.args
+    assert query_parameters == ("'query'", "'query'")
+    normalized_sql = " ".join(executed_sql.split())
+    assert "FROM dify.collection WHERE to_tsvector@@to_tsquery_from_text(%s, 'zh_cn')" in normalized_sql
+    assert "AND metadata_->>'document_id' IN ('doc-1') ORDER BY score DESC, id DESC LIMIT 1" in normalized_sql
 
 
-def test_delete_drops_table():
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.table_name = "dify.collection"
-    cursor = MagicMock()
-
-    @contextmanager
-    def _cursor_context():
-        yield cursor
-
-    vector._get_cursor = _cursor_context
+def test_delete_drops_table(sql_vector_and_cursor: _SqlVectorAndCursor) -> None:
+    vector, cursor = sql_vector_and_cursor
     vector.delete()
 
     cursor.execute.assert_called_once()
 
 
-def test_init_normalizes_collection_name_and_creates_pool_when_missing(monkeypatch: pytest.MonkeyPatch):
-    config = AnalyticdbVectorBySqlConfig(**_config_values())
+def test_init_normalizes_collection_name_and_creates_pool_when_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
     created_pool = MagicMock()
 
     monkeypatch.setattr(AnalyticdbVectorBySql, "_initialize", MagicMock())
@@ -312,9 +294,11 @@ def test_init_normalizes_collection_name_and_creates_pool_when_missing(monkeypat
     assert vector.pool is created_pool
 
 
-def test_initialize_vector_database_handles_existing_database_and_search_config(monkeypatch: pytest.MonkeyPatch):
+def test_initialize_vector_database_handles_existing_database_and_search_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.config = AnalyticdbVectorBySqlConfig(**_config_values())
+    vector.config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
     vector.databaseName = "knowledgebase"
 
     bootstrap_cursor = MagicMock()
@@ -327,7 +311,7 @@ def test_initialize_vector_database_handles_existing_database_and_search_config(
     worker_connection = MagicMock()
     worker_cursor.connection = worker_connection
 
-    def _execute(sql, *args, **kwargs):
+    def _execute(sql: str, *args: object, **kwargs: object) -> None:
         if "CREATE TEXT SEARCH CONFIGURATION zh_cn" in sql:
             raise RuntimeError("already exists")
 
@@ -350,9 +334,9 @@ def test_initialize_vector_database_handles_existing_database_and_search_config(
     assert any("CREATE SCHEMA IF NOT EXISTS dify" in call.args[0] for call in worker_cursor.execute.call_args_list)
 
 
-def test_initialize_vector_database_raises_runtime_error_when_zhparser_fails(monkeypatch: pytest.MonkeyPatch):
+def test_initialize_vector_database_raises_runtime_error_when_zhparser_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.config = AnalyticdbVectorBySqlConfig(**_config_values())
+    vector.config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
     vector.databaseName = "knowledgebase"
 
     bootstrap_cursor = MagicMock()
@@ -377,39 +361,30 @@ def test_initialize_vector_database_raises_runtime_error_when_zhparser_fails(mon
     worker_connection.rollback.assert_called_once()
 
 
-def test_create_collection_if_not_exists_creates_table_indexes_and_cache(monkeypatch: pytest.MonkeyPatch):
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.config = AnalyticdbVectorBySqlConfig(**_config_values())
-    vector._collection_name = "collection"
-    vector.table_name = "dify.collection"
+def test_create_collection_if_not_exists_creates_table_indexes_and_cache(
+    monkeypatch: pytest.MonkeyPatch, sql_vector_and_cursor: _SqlVectorAndCursor
+) -> None:
+    vector, cursor = sql_vector_and_cursor
 
     lock = MagicMock()
     lock.__enter__.return_value = None
     lock.__exit__.return_value = None
     monkeypatch.setattr(sql_module.redis_client, "lock", MagicMock(return_value=lock))
     monkeypatch.setattr(sql_module.redis_client, "get", MagicMock(return_value=None))
-    monkeypatch.setattr(sql_module.redis_client, "set", MagicMock())
-
-    cursor = MagicMock()
-
-    @contextmanager
-    def _cursor_context():
-        yield cursor
-
-    vector._get_cursor = _cursor_context
+    cache_set = MagicMock()
+    monkeypatch.setattr(sql_module.redis_client, "set", cache_set)
 
     vector.create_collection_if_not_exists(embedding_dimension=3)
 
     assert any("CREATE TABLE IF NOT EXISTS dify.collection" in call.args[0] for call in cursor.execute.call_args_list)
     assert any("CREATE INDEX collection_embedding_idx" in call.args[0] for call in cursor.execute.call_args_list)
-    sql_module.redis_client.set.assert_called_once()
+    cache_set.assert_called_once()
 
 
-def test_create_collection_if_not_exists_raises_for_non_existing_error(monkeypatch: pytest.MonkeyPatch):
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.config = AnalyticdbVectorBySqlConfig(**_config_values())
-    vector._collection_name = "collection"
-    vector.table_name = "dify.collection"
+def test_create_collection_if_not_exists_raises_for_non_existing_error(
+    monkeypatch: pytest.MonkeyPatch, sql_vector_and_cursor: _SqlVectorAndCursor
+) -> None:
+    vector, cursor = sql_vector_and_cursor
 
     lock = MagicMock()
     lock.__enter__.return_value = None
@@ -418,29 +393,14 @@ def test_create_collection_if_not_exists_raises_for_non_existing_error(monkeypat
     monkeypatch.setattr(sql_module.redis_client, "get", MagicMock(return_value=None))
     monkeypatch.setattr(sql_module.redis_client, "set", MagicMock())
 
-    cursor = MagicMock()
     cursor.execute.side_effect = RuntimeError("permission denied")
-
-    @contextmanager
-    def _cursor_context():
-        yield cursor
-
-    vector._get_cursor = _cursor_context
 
     with pytest.raises(RuntimeError, match="permission denied"):
         vector.create_collection_if_not_exists(embedding_dimension=3)
 
 
-def test_delete_methods_raise_when_error_is_not_missing_table():
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.table_name = "dify.collection"
-    cursor = MagicMock()
-
-    @contextmanager
-    def _cursor_context():
-        yield cursor
-
-    vector._get_cursor = _cursor_context
+def test_delete_methods_raise_when_error_is_not_missing_table(sql_vector_and_cursor: _SqlVectorAndCursor) -> None:
+    vector, cursor = sql_vector_and_cursor
 
     cursor.execute.side_effect = RuntimeError("unexpected delete failure")
     with pytest.raises(RuntimeError, match="unexpected delete failure"):
