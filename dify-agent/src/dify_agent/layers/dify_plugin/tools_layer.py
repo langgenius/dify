@@ -219,10 +219,7 @@ def _build_pydantic_ai_tool(
             return call_limit.result(reservation, observation, failed=failed)
         return observation
 
-    async def prepare_tool_definition(_ctx: RunContext[Deps], tool_def: ToolDefinition) -> ToolDefinition | None:
-        """Hide an exhausted operation on subsequent model turns without spending quota."""
-        if call_limit is not None and not await call_limit.available(_ctx):
-            return None
+    def prepare_tool_definition(_ctx: RunContext[Deps], tool_def: ToolDefinition) -> ToolDefinition:
         return replace(tool_def, parameters_json_schema=tool_schema, strict=PLUGIN_TOOL_STRICT)
 
     return Tool(

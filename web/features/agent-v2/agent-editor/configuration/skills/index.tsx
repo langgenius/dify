@@ -360,7 +360,7 @@ function WorkspaceAgentSkillItem({
         href={`/skills/${skill.id}`}
         target="_blank"
         rel="noreferrer"
-        className="flex h-full w-full min-w-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-start outline-hidden select-none focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+        className="flex h-full w-full min-w-0 items-center gap-1 rounded-lg px-2 py-1 text-start outline-hidden select-none focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
       >
         <span
           aria-hidden

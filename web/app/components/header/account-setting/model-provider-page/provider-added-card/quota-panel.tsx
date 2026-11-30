@@ -53,7 +53,7 @@ const QuotaInfotip: FC<QuotaInfotipProps> = ({ tipText }) => {
         closeDelay={200}
         aria-label={tipText}
         onClick={handleClick}
-        className="ms-0.5 inline-flex size-3 shrink-0 cursor-pointer items-center justify-center rounded-sm border-0 bg-transparent p-0"
+        className="ms-0.5 inline-flex size-3 shrink-0 items-center justify-center rounded-sm border-0 bg-transparent p-0"
       >
         <span
           aria-hidden
@@ -297,7 +297,7 @@ const QuotaPanel: FC<QuotaPanelProps> = ({ providers }) => {
                           aria-disabled={isLoadingPlugin}
                           className={cn(
                             'relative size-6 border-0 bg-transparent p-0 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
-                            !providerType && canInstallPlugin && 'cursor-pointer hover:opacity-80',
+                            !providerType && canInstallPlugin && 'hover:opacity-80',
                           )}
                           onClick={() => handleIconClick(key)}
                         >
