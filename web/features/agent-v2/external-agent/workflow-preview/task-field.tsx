@@ -169,17 +169,15 @@ export function ExternalAgentTaskField({
           </PromptEditor>
         </div>
       </div>
-      {issues.length > 0 && (
-        <div
-          id={warningId}
-          role="status"
-          className="space-y-1 system-xs-regular wrap-break-word text-text-warning"
-        >
-          {issues.map((issue) => (
-            <p key={issue.selector.join('.')}>{getWarning(issue.selector)}</p>
-          ))}
-        </div>
-      )}
+      <div
+        id={warningId}
+        role="status"
+        className="space-y-1 system-xs-regular wrap-break-word text-text-warning empty:absolute"
+      >
+        {issues.map((issue) => (
+          <p key={issue.selector.join('.')}>{getWarning(issue.selector)}</p>
+        ))}
+      </div>
     </Field>
   )
 }
