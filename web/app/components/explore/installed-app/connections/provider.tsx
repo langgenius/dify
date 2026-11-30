@@ -15,11 +15,13 @@ import { InstalledAppConnectionsContext } from './use-installed-app-connections'
 type Props = PropsWithChildren<{
   installedAppId: string
   conversationId?: string
+  selectionSession?: number
 }>
 
 function useConnectionData({
   installedAppId,
   conversationId,
+  selectionSession = 0,
   parameters,
   parametersError,
   reloadParameters,
@@ -28,7 +30,12 @@ function useConnectionData({
   parametersError: Error | null
   reloadParameters: () => void
 }) {
-  const scope = JSON.stringify([installedAppId, conversationId, parameters?.connection_revision])
+  const scope = JSON.stringify([
+    installedAppId,
+    conversationId,
+    parameters?.connection_revision,
+    selectionSession,
+  ])
   const activeScopeRef = useRef<string | null>(scope)
   useEffect(() => {
     activeScopeRef.current = scope
@@ -94,12 +101,10 @@ function useConnectionData({
   const save = useMutation(
     api.configuration.put.mutationOptions({
       meta: { errorToast: false },
+      onMutate: () => scope,
     }),
   )
-  const currentSave =
-    save.variables?.params.installed_app_id === installedAppId &&
-    (save.variables.body.conversation_id ?? undefined) === conversationId &&
-    save.variables.body.connection_revision === revision
+  const currentSave = save.context === scope
   const saving = currentSave && save.isPending
   const preflightInput = body ? { params, body } : skipToken
   const check = useQuery(
@@ -108,6 +113,7 @@ function useConnectionData({
       queryKey: [
         ...api.preflight.post.queryKey({ input: preflightInput }),
         configuration.dataUpdatedAt,
+        selectionSession,
       ],
       enabled:
         enabled &&
@@ -171,6 +177,7 @@ function useConnectionData({
       if (!body || !canConfirm) return false
       try {
         await save.mutateAsync({ params, body })
+        if (activeScopeRef.current !== scope) return false
         const refreshed = await configuration.refetch()
         return (
           activeScopeRef.current === scope && refreshed.data?.reauthorization_required === false
@@ -241,6 +248,7 @@ export type InstalledAppConnectionsState = ReturnType<typeof useConnectionData>
 export function InstalledAppConnectionsProvider({
   installedAppId,
   conversationId,
+  selectionSession,
   children,
 }: Props) {
   const parameters = useQuery(
@@ -251,6 +259,7 @@ export function InstalledAppConnectionsProvider({
   const state = useConnectionData({
     installedAppId,
     conversationId,
+    selectionSession,
     parameters: parameters.data,
     parametersError: parameters.error,
     reloadParameters: () => {

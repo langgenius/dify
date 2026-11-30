@@ -1,3 +1,4 @@
+import type { InstalledAppParametersResponse } from '@dify/contracts/api/console/installed-apps/types.gen'
 import type { ChatWithHistoryContextValue } from '../context'
 import type { ConnectionsState } from '@/app/components/share/connections/use-connections'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -5,7 +6,8 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { InstalledAppConnectionsProvider } from '@/app/components/explore/installed-app/connections/provider'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
-import { TEST_APP_ID } from '@/test/console/ids'
+import { TEST_APP_ID, TEST_WORKSPACE_ID } from '@/test/console/ids'
+import { seedSystemFeatures } from '@/test/console/query-data'
 import { apiError, hold, installFakeApi } from '@/test/fake-api'
 import { createChatConfigFixture } from '@/test/fixtures/chat'
 import { createTestNavigation } from '@/test/next-navigation'
@@ -13,11 +15,35 @@ import { createTestQueryClient } from '@/test/query-client'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import ChatWrapper from '../chat-wrapper'
 import { ChatWithHistoryContext } from '../context'
+import ChatWithHistory from '../index'
 import {
   createChatAccountEntry,
   createChatConnections,
   withChatConnections,
 } from './connection-fixture'
+
+const installedParameters: InstalledAppParametersResponse = {
+  annotation_reply: {},
+  connection_requirements: [],
+  connection_revision: null,
+  file_upload: {},
+  more_like_this: {},
+  requires_end_user_connections: false,
+  retriever_resource: {},
+  sensitive_word_avoidance: {},
+  speech_to_text: {},
+  suggested_questions: [],
+  suggested_questions_after_answer: {},
+  system_parameters: {
+    audio_file_size_limit: 10,
+    file_size_limit: 10,
+    image_file_size_limit: 10,
+    video_file_size_limit: 10,
+    workflow_file_upload_limit: 10,
+  },
+  text_to_speech: {},
+  user_input_form: [],
+}
 
 const createHistoryContext = (): ChatWithHistoryContextValue => ({
   appData: {
@@ -118,28 +144,7 @@ it('lets an installed Chatflow retry loading its settings without opening connec
       installedApps: {
         byInstalledAppId: {
           parameters: {
-            get: () => ({
-              annotation_reply: {},
-              connection_requirements: [],
-              connection_revision: null,
-              file_upload: {},
-              more_like_this: {},
-              requires_end_user_connections: false,
-              retriever_resource: {},
-              sensitive_word_avoidance: {},
-              speech_to_text: {},
-              suggested_questions: [],
-              suggested_questions_after_answer: {},
-              system_parameters: {
-                audio_file_size_limit: 10,
-                file_size_limit: 10,
-                image_file_size_limit: 10,
-                video_file_size_limit: 10,
-                workflow_file_upload_limit: 10,
-              },
-              text_to_speech: {},
-              user_input_form: [],
-            }),
+            get: () => installedParameters,
           },
         },
       },
@@ -196,6 +201,161 @@ it('lets an installed Chatflow retry loading its settings without opening connec
     .element(screen.getByRole('heading', { name: 'Installed research assistant' }))
     .not.toBeInTheDocument()
   await expect.element(title).not.toBeInTheDocument()
+})
+
+it('rechecks and confirms installed app connections when starting another unsent chat', async () => {
+  const revision = '00000000-0000-4000-8000-000000000011'
+  const credential = {
+    id: '00000000-0000-4000-8000-000000000021',
+    provider: 'langgenius/github/github',
+    name: 'Workspace key',
+    credential_type: 'api-key' as const,
+    credential_status: null,
+    account_label: null,
+    created_at: 1,
+    updated_at: 1,
+    expires_at: null,
+    last_active_at: null,
+  }
+  const configuration = {
+    connections: { 'tool-node': credential },
+    reauthorization_required: false,
+  }
+  const fake = installFakeApi({
+    console: {
+      installedApps: {
+        byInstalledAppId: {
+          parameters: {
+            get: () => ({
+              ...installedParameters,
+              requires_end_user_connections: true,
+              connection_revision: revision,
+              connection_requirements: [
+                {
+                  node_id: 'tool-node',
+                  node_ids: ['tool-node'],
+                  provider: credential.provider,
+                  provider_label: 'GitHub',
+                  plugin_unique_identifier: 'langgenius/github',
+                  allowed_credential_types: ['api-key'],
+                  verified: false,
+                  title: 'Search repositories',
+                  purpose: 'Find repositories',
+                  icon: '',
+                  icon_dark: null,
+                },
+              ],
+            }),
+          },
+          conversations: { get: () => ({ data: [], has_more: false, limit: 100 }) },
+          connections: {
+            get: () => ({ data: [credential], has_more: false, next_cursor: null }),
+            configuration: { get: () => configuration, put: () => configuration },
+            preflight: {
+              post: () => ({
+                connection_revision: revision,
+                ready: true,
+                connections: [
+                  {
+                    node_id: 'tool-node',
+                    connection_id: credential.id,
+                    status: 'connected',
+                    check: null,
+                  },
+                ],
+              }),
+            },
+          },
+        },
+      },
+      workspaces: {
+        current: {
+          rbac: {
+            myPermissions: {
+              get: () => ({
+                workspace: { permission_keys: ['credential.use'] },
+                app: { default_permission_keys: [], overrides: [] },
+                dataset: { default_permission_keys: [], overrides: [] },
+              }),
+            },
+          },
+          tools: { builtin: { get: () => [] } },
+          toolProvider: {
+            builtin: {
+              byProvider: {
+                credential: {
+                  info: {
+                    get: () => ({
+                      credentials: [credential],
+                      supported_credential_types: ['api-key'],
+                    }),
+                  },
+                  schema: { byCredentialType: { get: () => [] } },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  })
+  onTestFinished(fake)
+  const client = createTestQueryClient()
+  seedAccountProfileQuery(client)
+  seedSystemFeatures(client, { branding: { enabled: false } })
+  const { NavigationProvider } = createTestNavigation({
+    url: `/explore/installed/${TEST_APP_ID}`,
+    params: { appId: TEST_APP_ID },
+  })
+  await page.viewport(960, 700)
+  const screen = await render(
+    <QueryClientProvider client={client}>
+      <NavigationProvider>
+        <div className="h-160">
+          <ChatWithHistory
+            installedAppInfo={{
+              id: TEST_APP_ID,
+              app_owner_tenant_id: TEST_WORKSPACE_ID,
+              editable: false,
+              is_pinned: false,
+              last_used_at: null,
+              app: {
+                id: TEST_APP_ID,
+                name: 'Installed research assistant',
+                description: '',
+                mode: 'advanced-chat',
+                icon_type: 'emoji',
+                icon: '🤖',
+                icon_background: '#ffffff',
+                icon_url: null,
+                use_icon_as_answer_icon: false,
+              },
+            }}
+          />
+        </div>
+      </NavigationProvider>
+    </QueryClientProvider>,
+  )
+  const start = screen.getByRole('button', { name: 'share.connections.setup.startUsingApp' })
+  const newChat = screen.getByRole('button', { name: 'share.chat.newChat' })
+  const input = screen.getByPlaceholder(/common.chat.inputPlaceholder/)
+  await expect.element(start).toBeEnabled()
+  await newChat.click()
+  await expect.element(start).toBeEnabled()
+  await start.click()
+  await expect.element(input).toBeEnabled()
+
+  const preflight = fake.console.installedApps.byInstalledAppId.connections.preflight.post
+  const previousChecks = preflight.mock.calls.length
+  await newChat.click()
+
+  await expect.element(start).toBeEnabled()
+  await expect.element(input).not.toBeInTheDocument()
+  expect(preflight.mock.calls.length).toBeGreaterThan(previousChecks)
+  expect(preflight.mock.lastCall?.[0].body).not.toHaveProperty('conversation_id')
+
+  await start.click()
+  await expect.element(input).toBeEnabled()
 })
 
 it('opens connection configuration from the disabled composer and restores normal input after connections become ready', async () => {

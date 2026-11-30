@@ -190,7 +190,8 @@ const ChatWithHistoryWrap: FC<ChatWithHistoryWrapProps> = ({
 
   const address = resolveWebAppAddress()
   const chat = <ChatWithHistory className={className} />
-  const supportsConnections =
+  const supportsInstalledConnections = installedAppInfo?.app.mode === 'advanced-chat'
+  const supportsWebAppConnections =
     !isInstalledApp &&
     !isNewAgent &&
     appData?.mode === 'advanced-chat' &&
@@ -222,7 +223,10 @@ const ChatWithHistoryWrap: FC<ChatWithHistoryWrapProps> = ({
         handleRenameConversation,
         handleNewConversationCompleted,
         chatShouldReloadKey,
-        conversationSession: supportsConnections ? conversationSession : undefined,
+        conversationSession:
+          supportsInstalledConnections || supportsWebAppConnections
+            ? conversationSession
+            : undefined,
         isBelowSm,
         isInstalledApp,
         appId,
@@ -243,15 +247,16 @@ const ChatWithHistoryWrap: FC<ChatWithHistoryWrapProps> = ({
         renderAgentContent,
       }}
     >
-      {installedAppInfo?.app.mode === 'advanced-chat' ? (
+      {supportsInstalledConnections ? (
         <InstalledAppConnectionsProvider
           key={installedAppInfo.id}
           installedAppId={installedAppInfo.id}
           conversationId={currentConversationId || undefined}
+          selectionSession={conversationSession}
         >
           {chat}
         </InstalledAppConnectionsProvider>
-      ) : supportsConnections ? (
+      ) : supportsWebAppConnections ? (
         <WebAppConnectionsProvider
           address={address}
           conversationId={currentConversationId || undefined}
