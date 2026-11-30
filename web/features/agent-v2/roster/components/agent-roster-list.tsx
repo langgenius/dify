@@ -33,7 +33,7 @@ import { useCanCreateAgents } from '@/features/agent-v2/permissions'
 import useTimestamp from '@/hooks/use-timestamp'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
-import { getRequestErrorMessage } from '@/service/http-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { AgentRosterSkeleton } from './agent-roster-skeleton'
 import { AgentRosterTags } from './agent-roster-tags'
@@ -420,6 +420,7 @@ export function AgentRosterList({
 }: AgentRosterListProps) {
   const { t } = useTranslation(['agentRoster'])
   const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const isBusy = state.status === 'pending' || (state.status === 'ready' && state.isFetching)
   const [deleteDialog] = useState(() => createAlertDialogHandle<DeleteAgentDialogPayload>())
   const [editDialog] = useState(() => createDialogHandle<AgentAppPartial>())
@@ -595,7 +596,10 @@ export function AgentRosterList({
                 isPending={deletion.isPending}
                 error={
                   deletion.isError
-                    ? (getRequestErrorMessage(deletion.error) ?? t(($) => $['roster.deleteFailed']))
+                    ? describeRequestError(
+                        deletion.error,
+                        t(($) => $['roster.deleteFailed']),
+                      )
                     : undefined
                 }
                 onSubmit={() => {

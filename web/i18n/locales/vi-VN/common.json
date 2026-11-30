@@ -110,7 +110,6 @@
   "feedback.placeholder": "Xin vui lòng miêu tả những gì đã xảy ra không đúng hoặc chúng tôi có thể cải thiện như thế nào...",
   "feedback.subtitle": "Xin vui lòng cho chúng tôi biết điều gì đã sai với phản hồi này",
   "feedback.title": "Cung cấp phản hồi",
-  "fileUploader.fileExtensionBlocked": "Loại tệp này bị chặn vì lý do bảo mật",
   "fileUploader.fileExtensionNotSupport": "Phần mở rộng tệp không được hỗ trợ",
   "fileUploader.pasteFileLink": "Dán liên kết tệp",
   "fileUploader.pasteFileLinkInputPlaceholder": "Nhập URL...",
@@ -377,5 +376,13 @@
   "voiceInput.starting": "Đang khởi động micrô...",
   "voiceInput.stop": "Dừng ghi âm",
   "workflowAsToolPage.description": "Biến bất kỳ workflow đã xuất bản nào thành công cụ có thể tái sử dụng. Dùng trong nhiều ứng dụng để giữ tính mô-đun và tránh lặp lại.",
+  "workspace.create.backToMyApps": "Quay lại Ứng dụng của tôi",
+  "workspace.create.continue": "Tạo không gian làm việc và tiếp tục",
+  "workspace.create.copyright": "© {{year}} LangGenius, Inc. Bảo lưu mọi quyền.",
+  "workspace.create.description": "Xây dựng ứng dụng của bạn trong Dify Studio. Tạo không gian làm việc để bắt đầu.",
+  "workspace.create.name": "Tên không gian làm việc",
+  "workspace.create.namePlaceholder": "ví dụ: Không gian làm việc của tôi",
+  "workspace.create.nameRequired": "Nhập tên không gian làm việc.",
+  "workspace.create.title": "Tạo không gian làm việc",
   "you": "Bạn"
 }

@@ -4,20 +4,28 @@ from __future__ import annotations
 
 import io
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from datetime import datetime
+from functools import partial
+from http import HTTPStatus
+from pathlib import Path
 from types import SimpleNamespace
+from typing import override
 from unittest.mock import patch
 
 import pytest
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.protocol import CreateRunRequest
-from sqlalchemy import Select, event, select
+from sqlalchemy import Select, event, select, text
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from typing_extensions import TypedDict
 
 from clients.agent_backend import AgentBackendAgentAppRunInput, AgentBackendModelConfig, AgentBackendRunRequestBuilder
+from extensions.ext_storage import storage
+from extensions.storage.opendal_storage import OpenDALStorage
 from extensions.storage.storage_type import StorageType
 from models.agent import (
     Agent,
@@ -37,16 +45,19 @@ from models.agent_config_entities import (
 from models.enums import CreatorUserRole
 from models.model import UploadFile
 from models.tools import ToolFile
+from repositories.agent.agent_config_repository import AgentConfigRepository
+from repositories.file_grant_repository import FileGrantRepository
+from services.agent.agent_config_contracts import AgentConfigVersionKind
+from services.agent.config_assets_store import AgentConfigTarget
 from services.agent.config_service import (
     AgentConfigService,
     AgentConfigServiceError,
-    AgentConfigTarget,
     ConfigDownloadRequest,
     ConfigPushPayload,
     ConfigPushSkillItem,
 )
 from services.agent.skill_package_service import SkillPackageError
-from services.agent_config_contracts import AgentConfigVersionKind
+from tests.helpers.unit.model_factories import make_upload_file
 
 MODULE = "services.agent.config_service"
 TENANT = "11111111-1111-1111-1111-111111111111"
@@ -118,10 +129,20 @@ def _snapshot(*, soul: AgentSoulConfig | None = None) -> AgentConfigSnapshot:
 
 
 def _service(sqlite_session: Session) -> AgentConfigService:
-    """Bind service-owned sessions to the current test's isolated SQLite engine."""
+    """Bind the real repositories to the current test's isolated SQLite engine."""
 
+    return _service_for_sessions(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
+
+
+def _service_for_sessions(
+    sessions: sessionmaker[Session], *, write_session: Session | None = None
+) -> AgentConfigService:
+    """Use a preloaded writer session to test locks, or open fresh SQLite sessions by default."""
     return AgentConfigService(
-        session_factory=sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
+        configs=AgentConfigRepository(
+            session_factory=(lambda: write_session) if write_session is not None else sessions
+        ),
+        files=FileGrantRepository(session_factory=sessions),
     )
 
 
@@ -135,13 +156,39 @@ def _persist_target(
     sqlite_session.commit()
 
 
-def _version(*, version_id: str = "version-1", snapshot: AgentSoulConfig | None = None) -> SimpleNamespace:
-    agent_soul = snapshot or _soul()
-    return SimpleNamespace(
-        id=version_id,
-        config_snapshot_dict=agent_soul.model_dump(mode="json"),
-        config_snapshot=agent_soul,
-    )
+@contextmanager
+def _observe_config_storage_reads(
+    root: Path, sessions: sessionmaker[Session]
+) -> Generator[tuple[OpenDALStorage, list[bool]]]:
+    """Use a real filesystem backend and record whether a repository query transaction is open at each read."""
+    query_sessions: set[Session] = set()
+    read_transactions: list[bool] = []
+
+    def record_query(state: ORMExecuteState) -> None:
+        """Record actual repository sessions during the operation under test."""
+        if state.is_select:
+            query_sessions.add(state.session)
+
+    class ObservedStorage(OpenDALStorage):
+        @override
+        def load_once(self, filename: str) -> bytes:
+            """Observe verified database activity, then read the actual file on disk."""
+            assert query_sessions
+            read_transactions.append(any(session.in_transaction() for session in query_sessions))
+            return super().load_once(filename)
+
+    local_storage = ObservedStorage(scheme="fs", root=str(root))
+    previous_runner = storage.storage_runner if "storage_runner" in vars(storage) else None
+    event.listen(sessions, "do_orm_execute", record_query)
+    storage.storage_runner = local_storage
+    try:
+        yield local_storage, read_transactions
+    finally:
+        event.remove(sessions, "do_orm_execute", record_query)
+        if previous_runner is None:
+            del storage.storage_runner
+        else:
+            storage.storage_runner = previous_runner
 
 
 def _target(
@@ -158,7 +205,6 @@ def _target(
         version_id=version_id,
         kind=kind,
         writable=writable,
-        version=_version(version_id=version_id, snapshot=agent_soul),
         agent_soul=agent_soul,
     )
 
@@ -717,21 +763,36 @@ def test_request_download_rejects_config_source_from_another_tenant(sqlite_sessi
     assert (exc_info.value.code, exc_info.value.status_code) == ("config_file_not_found", 404)
 
 
-@pytest.mark.parametrize("sqlite_session", [AGENT_CONFIG_TABLES], indirect=True)
-def test_push_file_for_console_rejects_snapshot_writes(sqlite_session: Session) -> None:
+@pytest.mark.parametrize(
+    ("batch", "error_code", "status"),
+    [
+        pytest.param(False, "config_not_writable", HTTPStatus.FORBIDDEN, id="single"),
+        pytest.param(True, "upload_file_not_found", HTTPStatus.NOT_FOUND, id="batch"),
+    ],
+)
+def test_console_file_upload_preserves_error_order_for_missing_file_and_snapshot(
+    sqlite_session: Session, batch: bool, error_code: str, status: HTTPStatus
+) -> None:
+    """Single upload rejects the immutable target first, while batch checks the source first."""
     _persist_target(sqlite_session, _snapshot())
 
-    with pytest.raises(AgentConfigServiceError, match="editable drafts") as exc_info:
-        _service(sqlite_session).push_file_for_console(
-            tenant_id=TENANT,
-            agent_id=AGENT,
-            user_id=USER,
-            config_version_id=SNAPSHOT,
-            config_version_kind=AgentConfigVersionKind.SNAPSHOT,
-            upload_file_id=UPLOAD_FILE,
-        )
+    service = _service(sqlite_session)
+    target: _PromptTarget = {
+        "tenant_id": TENANT,
+        "agent_id": AGENT,
+        "user_id": USER,
+        "config_version_id": SNAPSHOT,
+        "config_version_kind": AgentConfigVersionKind.SNAPSHOT,
+    }
+    submit_file = (
+        partial(service.push_files_for_console, **target, upload_file_ids=[UPLOAD_FILE])
+        if batch
+        else partial(service.push_file_for_console, **target, upload_file_id=UPLOAD_FILE)
+    )
+    with pytest.raises(AgentConfigServiceError) as error:
+        submit_file()
 
-    assert exc_info.value.code == "config_not_writable"
+    assert (error.value.code, error.value.status_code) == (error_code, status)
     sqlite_session.expire_all()
     persisted = sqlite_session.get(AgentConfigSnapshot, SNAPSHOT)
     assert persisted is not None
@@ -739,7 +800,7 @@ def test_push_file_for_console_rejects_snapshot_writes(sqlite_session: Session) 
 
 
 @pytest.mark.parametrize("sqlite_session", [(*AGENT_CONFIG_TABLES, UploadFile)], indirect=True)
-def test_push_file_for_console_uses_service_owned_upload_lookup_and_naming(sqlite_session: Session) -> None:
+def test_push_file_for_console_preserves_uploaded_file_metadata(sqlite_session: Session) -> None:
     _persist_target(sqlite_session, _draft())
     upload_file = UploadFile(
         tenant_id=TENANT,
@@ -821,69 +882,93 @@ def test_upload_skill_for_console_maps_package_validation_failures(sqlite_sessio
     assert persisted.config_snapshot.config_skills == []
 
 
-@pytest.mark.parametrize("sqlite_session", [()], indirect=True)
-def test_prepare_skill_updates_rejects_non_tool_file_refs(sqlite_session: Session) -> None:
-    service = _service(sqlite_session)
+def test_push_rejects_non_tool_file_skill_refs(sqlite_session: Session) -> None:
+    """Reject a valid workspace upload used as a skill archive and leave the draft unchanged."""
+    _persist_target(
+        sqlite_session, _draft(version_id=BUILD_DRAFT, draft_type=AgentConfigDraftType.DEBUG_BUILD, account_id=USER)
+    )
+    _persist_upload(sqlite_session, file_id=UPLOAD_FILE, name="alpha.zip")
 
     with pytest.raises(AgentConfigServiceError, match="tool files") as exc_info:
-        service._prepare_skill_updates(
+        _service(sqlite_session).push(
             tenant_id=TENANT,
+            agent_id=AGENT,
             user_id=USER,
-            updates=[
-                ConfigPushSkillItem.model_validate(
-                    {"name": "alpha", "file_ref": {"kind": "upload_file", "id": "upload-1"}}
-                )
-            ],
+            config_version_id=BUILD_DRAFT,
+            config_version_kind=AgentConfigVersionKind.BUILD_DRAFT,
+            payload=ConfigPushPayload(
+                skills=[
+                    ConfigPushSkillItem.model_validate(
+                        {"name": "alpha", "file_ref": {"kind": "upload_file", "id": UPLOAD_FILE}}
+                    )
+                ]
+            ),
         )
 
-    assert exc_info.value.code == "invalid_skill_file_ref"
+    assert (exc_info.value.code, exc_info.value.status_code) == ("invalid_skill_file_ref", HTTPStatus.BAD_REQUEST)
+    sqlite_session.expire_all()
+    assert sqlite_session.get_one(AgentConfigDraft, BUILD_DRAFT).config_snapshot.config_skills == []
 
 
 @pytest.mark.parametrize(
     ("error_code", "message"),
     [
-        ("skill_name_mismatch", "skill name does not match requested config key"),
-        ("invalid_archive", "stored tool file is not a valid skill archive"),
+        ("skill_name_mismatch", "skill package name must match the requested config skill name"),
+        ("invalid_archive", "skill archive is not a valid zip"),
     ],
 )
-@pytest.mark.parametrize("sqlite_session", [()], indirect=True)
-def test_prepare_skill_updates_maps_normalizer_failures(
+def test_push_maps_invalid_skill_archive_and_preserves_draft(
     error_code: str,
     message: str,
     sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    tmp_path: Path,
 ) -> None:
-    service = _service(sqlite_session)
+    """Read the workspace archive outside SQL and preserve the draft when real normalization fails."""
+    original = _soul(config_note="Keep this note")
+    _persist_target(
+        sqlite_session,
+        _draft(version_id=BUILD_DRAFT, draft_type=AgentConfigDraftType.DEBUG_BUILD, account_id=USER, soul=original),
+    )
+    archive = (
+        _zip_bytes({"SKILL.md": b"---\nname: beta\ndescription: Test skill\n---\n# Skill\n"})
+        if error_code == "skill_name_mismatch"
+        else b"bad-archive"
+    )
     tool_file = ToolFile(
-        user_id=USER,
+        user_id=END_USER,
         tenant_id=TENANT,
         conversation_id=None,
         file_key="tool-files/alpha.zip",
         mimetype="application/zip",
         name="alpha.zip",
-        size=1,
+        size=len(archive),
     )
+    sqlite_session.add(tool_file)
+    sqlite_session.commit()
 
-    with (
-        patch.object(service, "_require_tool_file_source", return_value=tool_file),
-        patch(f"{MODULE}.storage.load_once", return_value=b"bad-archive"),
-        patch.object(
-            service._skill_normalizer,
-            "normalize",
-            side_effect=SkillPackageError(error_code, message, status_code=400),
-        ),
-    ):
+    with _observe_config_storage_reads(tmp_path, sqlite_session_factory) as (local_storage, read_transactions):
+        local_storage.save(tool_file.file_key, archive)
         with pytest.raises(AgentConfigServiceError, match=message) as exc_info:
-            service._prepare_skill_updates(
+            _service_for_sessions(sqlite_session_factory).push(
                 tenant_id=TENANT,
+                agent_id=AGENT,
                 user_id=USER,
-                updates=[
-                    ConfigPushSkillItem.model_validate(
-                        {"name": "alpha", "file_ref": {"kind": "tool_file", "id": "tool-file-1"}}
-                    )
-                ],
+                config_version_id=BUILD_DRAFT,
+                config_version_kind=AgentConfigVersionKind.BUILD_DRAFT,
+                payload=ConfigPushPayload(
+                    skills=[
+                        ConfigPushSkillItem.model_validate(
+                            {"name": "alpha", "file_ref": {"kind": "tool_file", "id": tool_file.id}}
+                        )
+                    ],
+                    note="This edit should not be saved",
+                ),
             )
-
-    assert exc_info.value.code == error_code
+    assert read_transactions == [False]
+    assert (exc_info.value.code, exc_info.value.status_code) == (error_code, HTTPStatus.BAD_REQUEST)
+    sqlite_session.expire_all()
+    assert sqlite_session.get_one(AgentConfigDraft, BUILD_DRAFT).config_snapshot == original
 
 
 def test_apply_env_text_supports_delete_comments_export_and_keeps_unmentioned_values() -> None:
@@ -913,8 +998,8 @@ def test_apply_env_text_supports_delete_comments_export_and_keeps_unmentioned_va
         pytest.param(_zip_bytes({"README.md": b"missing skill md"}), id="missing-skill-md"),
     ],
 )
-def test_inspect_skill_maps_invalid_archives_to_service_errors(archive_bytes: bytes) -> None:
-    service = AgentConfigService()
+def test_inspect_skill_maps_invalid_archives_to_service_errors(sqlite_session: Session, archive_bytes: bytes) -> None:
+    service = _service(sqlite_session)
     target = _target(
         kind=AgentConfigVersionKind.BUILD_DRAFT,
         writable=True,
@@ -939,8 +1024,8 @@ def test_inspect_skill_maps_invalid_archives_to_service_errors(archive_bytes: by
     assert exc_info.value.status_code == 500
 
 
-def test_request_download_falls_back_to_workspace_runtime_skill() -> None:
-    service = AgentConfigService()
+def test_request_download_falls_back_to_workspace_runtime_skill(sqlite_session: Session) -> None:
+    service = _service(sqlite_session)
     target = _target(kind=AgentConfigVersionKind.DRAFT, writable=False, soul=_soul(config_skills=[]))
     expected = SimpleNamespace(
         filename="workspace-skill.zip",
@@ -982,8 +1067,8 @@ def test_request_download_falls_back_to_workspace_runtime_skill() -> None:
     )
 
 
-def test_inspect_skill_falls_back_to_workspace_runtime_skill() -> None:
-    service = AgentConfigService()
+def test_inspect_skill_falls_back_to_workspace_runtime_skill(sqlite_session: Session) -> None:
+    service = _service(sqlite_session)
     target = _target(kind=AgentConfigVersionKind.DRAFT, writable=False, soul=_soul(config_skills=[]))
     archive = _zip_bytes(
         {
@@ -1180,7 +1265,7 @@ def test_manifest_appends_published_workspace_skills() -> None:
     assert manifest["skills"]["items"][1]["file_id"] == "tool-file-2"
 
 
-def test_list_skills_excludes_workspace_skill_bindings() -> None:
+def test_list_skills_excludes_workspace_skill_bindings(sqlite_session: Session) -> None:
     target = _target(
         kind=AgentConfigVersionKind.DRAFT,
         writable=False,
@@ -1189,7 +1274,7 @@ def test_list_skills_excludes_workspace_skill_bindings() -> None:
         ),
     )
 
-    service = AgentConfigService()
+    service = _service(sqlite_session)
     with (
         patch.object(service, "resolve_target", return_value=target),
         patch(f"{MODULE}.SkillManagementService") as skill_management_service,
@@ -1217,8 +1302,69 @@ def test_list_skills_excludes_workspace_skill_bindings() -> None:
     skill_management_service.return_value.list_runtime_agent_skills.assert_not_called()
 
 
-def test_preview_skill_file_returns_text_preview() -> None:
-    service = AgentConfigService()
+@pytest.mark.parametrize("case", ["tool-file", "upload-file", "foreign-tool-file"])
+def test_preview_file_releases_transaction_before_storage(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], tmp_path: Path, case: str
+) -> None:
+    """Read the selected workspace asset outside its transaction and reject foreign metadata."""
+    is_tool_file = case != "upload-file"
+    is_foreign = case == "foreign-tool-file"
+    name = "report.txt"
+    key = f"config/{name}"
+    payload = b"Preview this report\n"
+    if is_tool_file:
+        tool_file = ToolFile(
+            tenant_id=OTHER_TENANT if is_foreign else TENANT,
+            user_id=END_USER,
+            conversation_id=None,
+            file_key=key,
+            mimetype="text/plain",
+            name=name,
+            size=len(payload),
+        )
+        tool_file.id = TOOL_FILE
+        sqlite_session.add(tool_file)
+    if not is_tool_file or is_foreign:
+        # A same-ID local UploadFile cannot substitute for the selected foreign ToolFile.
+        upload_file = make_upload_file(
+            file_id=TOOL_FILE, tenant_id=TENANT, created_by=USER, key=key, name=name, size=len(payload)
+        )
+        sqlite_session.add(upload_file)
+    file_ref = AgentConfigFileRefConfig(
+        name=name, file_kind="tool_file" if is_tool_file else "upload_file", file_id=TOOL_FILE, size=len(payload)
+    )
+    _persist_target(sqlite_session, _draft(soul=AgentSoulConfig(config_files=[file_ref])))
+
+    preview_file = partial(
+        _service_for_sessions(sqlite_session_factory).preview_file,
+        tenant_id=TENANT,
+        agent_id=AGENT,
+        config_version_id=DRAFT,
+        config_version_kind=AgentConfigVersionKind.DRAFT,
+        name=name,
+        user_id=USER,
+    )
+    with _observe_config_storage_reads(tmp_path, sqlite_session_factory) as (local_storage, read_transactions):
+        local_storage.save(key, payload)
+        if is_foreign:
+            with pytest.raises(AgentConfigServiceError) as caught:
+                preview_file()
+            assert caught.value.status_code == 404
+            assert caught.value.code == "config_file_not_found"
+            assert read_transactions == []
+        else:
+            assert preview_file() == {
+                "name": name,
+                "size": len(payload),
+                "truncated": False,
+                "binary": False,
+                "text": payload.decode(),
+            }
+            assert read_transactions == [False]
+
+
+def test_preview_skill_file_returns_text_preview(sqlite_session: Session) -> None:
+    service = _service(sqlite_session)
     target = _target(
         kind=AgentConfigVersionKind.BUILD_DRAFT,
         writable=True,
@@ -1254,8 +1400,8 @@ def test_preview_skill_file_returns_text_preview() -> None:
     }
 
 
-def test_preview_skill_file_marks_binary_and_truncated_payloads() -> None:
-    service = AgentConfigService()
+def test_preview_skill_file_marks_binary_and_truncated_payloads(sqlite_session: Session) -> None:
+    service = _service(sqlite_session)
     target = _target(
         kind=AgentConfigVersionKind.BUILD_DRAFT,
         writable=True,
@@ -1291,8 +1437,8 @@ def test_preview_skill_file_marks_binary_and_truncated_payloads() -> None:
     }
 
 
-def test_resolve_skill_file_member_path_requires_existing_member() -> None:
-    service = AgentConfigService()
+def test_resolve_skill_file_member_path_requires_existing_member(sqlite_session: Session) -> None:
+    service = _service(sqlite_session)
     target = _target(
         kind=AgentConfigVersionKind.BUILD_DRAFT,
         writable=True,
@@ -1338,10 +1484,11 @@ def test_resolve_skill_file_member_path_requires_existing_member() -> None:
 
 
 def test_download_url_helpers_bind_shared_download_request_to_console_origin(
+    sqlite_session: Session,
     config_overrides: Callable[..., None],
 ) -> None:
     config_overrides(FILES_URL="https://example.com")
-    service = AgentConfigService()
+    service = _service(sqlite_session)
 
     with (
         patch.object(
@@ -1509,6 +1656,37 @@ def test_push_files_for_console_rejects_published_snapshots_without_mutation(sql
     assert snapshot.config_snapshot.config_files == []
 
 
+def test_update_note_rolls_back_when_database_rejects_draft_write(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """Surface a rejected SQL UPDATE and preserve the committed Build draft in a fresh session."""
+    original = _soul(config_note="Original note")
+    _persist_target(
+        sqlite_session,
+        _draft(version_id=BUILD_DRAFT, draft_type=AgentConfigDraftType.DEBUG_BUILD, account_id=USER, soul=original),
+    )
+    sqlite_session.execute(
+        text(
+            "CREATE TRIGGER reject_config_update BEFORE UPDATE ON agent_config_drafts "
+            "BEGIN SELECT RAISE(ABORT, 'test rejects config update'); END"
+        )
+    )
+    sqlite_session.commit()
+
+    with pytest.raises(IntegrityError, match="test rejects config update"):
+        _service_for_sessions(sqlite_session_factory).update_note(
+            tenant_id=TENANT,
+            agent_id=AGENT,
+            user_id=USER,
+            config_version_id=BUILD_DRAFT,
+            config_version_kind=AgentConfigVersionKind.BUILD_DRAFT,
+            note="Failed note",
+        )
+
+    with sqlite_session_factory() as session:
+        assert session.get_one(AgentConfigDraft, BUILD_DRAFT).config_snapshot == original
+
+
 @pytest.mark.parametrize("dirty_cached_draft", [False, True], ids=["cached", "dirty-cached"])
 def test_push_files_for_console_locks_parent_then_draft_and_refreshes_cached_snapshot(
     sqlite_session: Session,
@@ -1543,7 +1721,7 @@ def test_push_files_for_console_locks_parent_then_draft_and_refreshes_cached_sna
                 locked_queries.append(sql)
 
         event.listen(binding_session, "do_orm_execute", record_lock)
-        service = AgentConfigService(session_factory=lambda: binding_session)
+        service = _service_for_sessions(factory, write_session=binding_session)
         service.push_files_for_console(
             tenant_id=TENANT,
             agent_id=AGENT,

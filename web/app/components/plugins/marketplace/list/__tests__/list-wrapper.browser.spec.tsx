@@ -6,7 +6,7 @@ import { I18nextProvider } from 'react-i18next'
 import { render } from 'vitest-browser-react'
 import common from '@/i18n/locales/en-US/common.json'
 import pluginMessages from '@/i18n/locales/en-US/plugin.json'
-import { apiError, pendingResponse, setupFakeApi } from '@/test/fake-api'
+import { apiError, hold, pendingResponse, setupFakeApi } from '@/test/fake-api'
 import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { createTestQueryClient } from '@/test/query-client'
@@ -96,18 +96,16 @@ describe('ListWrapper', () => {
 
   afterEach(() => {
     vi.useRealTimers()
-    vi.unstubAllGlobals()
   })
 
   it('keeps loaded cards and the result announcement while native scrolling fetches the next page', async () => {
-    const nextPage = deferred<ReturnType<typeof searchResponse>>()
     const firstPage = Array.from({ length: 40 }, (_, index) =>
       plugin(`plugin-${index}`, `Plugin ${index}`),
     )
+    const secondPage = [plugin('plugin-40', 'Plugin 40')]
     fake.use({
       marketplace: {
-        searchAdvanced: ({ body }) =>
-          body.page === 1 ? searchResponse(firstPage, 41) : nextPage.promise,
+        searchAdvanced: ({ body }) => searchResponse(body.page === 1 ? firstPage : secondPage, 41),
       },
     })
     const screen = await renderListWrapper()
@@ -117,11 +115,13 @@ describe('ListWrapper', () => {
     const container = screen.getByRole('region', { name: 'Marketplace results' })
     const scroll = container.element()
     expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight)
+    const nextPage = hold(fake.marketplace.searchAdvanced)
     scroll.scrollTo({ top: scroll.scrollHeight })
     await expect.element(screen.getByRole('progressbar')).toBeVisible()
+    expect((await nextPage.arrived).body.page).toBe(2)
     await expect.element(screen.getByRole('status')).toHaveTextContent('Loading')
     await expect.element(firstCard).toBeInTheDocument()
-    nextPage.resolve(searchResponse([plugin('plugin-40', 'Plugin 40')], 41))
+    nextPage.release()
     await expect.element(screen.getByRole('link', { name: /Plugin 40/ })).toBeInTheDocument()
     await expect.element(firstCard).toBeInTheDocument()
     await expect.element(screen.getByRole('status')).toHaveTextContent('41 results')

@@ -428,7 +428,7 @@ function ExternalAgentConfirmationSession({
           </Alert>
         )}
       </AlertDialogBody>
-      <AlertDialogFooter className={deleting ? 'py-4' : undefined}>
+      <AlertDialogFooter spacing={deleting ? 'compact' : 'default'}>
         <AlertDialogCancelButton disabled={pending} variant="secondary" size="large">
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </AlertDialogCancelButton>

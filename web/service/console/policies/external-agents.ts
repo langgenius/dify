@@ -1,5 +1,8 @@
 import type { ConsolePolicies, ConsoleQuery } from './types'
-import { refreshAgentTagCatalogs } from './shared'
+import { invalidateQueryKeys, refreshAgentTagCatalogs } from './shared'
+
+// BYOA editors refresh their affected reads and test sessions reconcile their own state.
+const managedRefresh = { retry: false, meta: { invalidate: false } } as const
 
 export function externalAgentPolicies(
   consoleQuery: ConsoleQuery,
@@ -8,163 +11,137 @@ export function externalAgentPolicies(
     externalAgents: {
       post: {
         mutationOptions: {
-          retry: false,
-          onSettled: async (_data, _error, _variables, _onMutateResult, context) => {
-            await context.client.invalidateQueries({
-              queryKey: consoleQuery.externalAgents.get.key(),
-            })
-          },
+          ...managedRefresh,
+          onSettled: (_data, _error, _variables, _onMutateResult, { client }) =>
+            invalidateQueryKeys(client, [consoleQuery.externalAgents.get.key()]),
         },
       },
-      verify: { post: { mutationOptions: { retry: false, gcTime: 0 } } },
+      verify: { post: { mutationOptions: { ...managedRefresh, gcTime: 0 } } },
       byAgentId: {
         get: { queryOptions: { retry: false } },
         info: {
           patch: {
             mutationOptions: {
-              retry: false,
-              onSettled: async (_data, _error, variables, _onMutateResult, context) => {
-                await Promise.all([
-                  context.client.invalidateQueries({
-                    queryKey: consoleQuery.externalAgents.get.key(),
+              ...managedRefresh,
+              onSettled: (_data, _error, variables, _onMutateResult, { client }) =>
+                invalidateQueryKeys(client, [
+                  consoleQuery.externalAgents.get.key(),
+                  consoleQuery.externalAgents.byAgentId.get.queryKey({
+                    input: { params: variables.params },
                   }),
-                  context.client.invalidateQueries({
-                    queryKey: consoleQuery.externalAgents.byAgentId.get.queryKey({
-                      input: { params: variables.params },
-                    }),
-                  }),
-                ])
-              },
+                ]),
             },
           },
         },
         connection: {
           put: {
             mutationOptions: {
-              retry: false,
-              onSettled: async (_data, _error, variables, _onMutateResult, context) => {
-                await Promise.all([
-                  context.client.invalidateQueries({
-                    queryKey: consoleQuery.externalAgents.get.key(),
+              ...managedRefresh,
+              onSettled: (_data, _error, variables, _onMutateResult, { client }) =>
+                invalidateQueryKeys(client, [
+                  consoleQuery.externalAgents.get.key(),
+                  consoleQuery.externalAgents.byAgentId.get.queryKey({
+                    input: { params: variables.params },
                   }),
-                  context.client.invalidateQueries({
-                    queryKey: consoleQuery.externalAgents.byAgentId.get.queryKey({
-                      input: { params: variables.params },
-                    }),
+                  consoleQuery.externalAgents.byAgentId.references.get.queryKey({
+                    input: { params: variables.params },
                   }),
-                  context.client.invalidateQueries({
-                    queryKey: consoleQuery.externalAgents.byAgentId.references.get.queryKey({
-                      input: { params: variables.params },
-                    }),
+                  consoleQuery.externalAgents.capabilities.get.queryKey({
+                    input: { query: { agent_id: variables.params.agent_id } },
                   }),
-                  context.client.invalidateQueries({
-                    queryKey: consoleQuery.externalAgents.capabilities.get.queryKey({
-                      input: { query: { agent_id: variables.params.agent_id } },
-                    }),
-                  }),
-                ])
-              },
+                ]),
             },
           },
         },
         enabled: {
           put: {
             mutationOptions: {
-              retry: false,
-              onSettled: async (_data, _error, variables, _onMutateResult, context) => {
-                await Promise.all([
-                  context.client.invalidateQueries({
-                    queryKey: consoleQuery.externalAgents.get.key(),
+              ...managedRefresh,
+              onSettled: (_data, _error, variables, _onMutateResult, { client }) =>
+                invalidateQueryKeys(client, [
+                  consoleQuery.externalAgents.get.key(),
+                  consoleQuery.externalAgents.byAgentId.get.queryKey({
+                    input: { params: variables.params },
                   }),
-                  context.client.invalidateQueries({
-                    queryKey: consoleQuery.externalAgents.byAgentId.get.queryKey({
-                      input: { params: variables.params },
-                    }),
-                  }),
-                ])
-              },
+                ]),
             },
           },
         },
         tracing: {
           put: {
             mutationOptions: {
-              retry: false,
-              onSettled: async (_data, _error, variables, _onMutateResult, context) => {
-                await context.client.invalidateQueries({
-                  queryKey: consoleQuery.externalAgents.byAgentId.get.queryKey({
+              ...managedRefresh,
+              onSettled: (_data, _error, variables, _onMutateResult, { client }) =>
+                invalidateQueryKeys(client, [
+                  consoleQuery.externalAgents.byAgentId.get.queryKey({
                     input: { params: variables.params },
                   }),
-                })
-              },
+                ]),
             },
           },
         },
         delete: {
           mutationOptions: {
-            retry: false,
-            onSettled: async (_data, error, variables, _onMutateResult, context) => {
-              const refetchType = error ? 'active' : 'none'
-              await Promise.all([
-                context.client.invalidateQueries({
-                  queryKey: consoleQuery.externalAgents.get.key(),
-                }),
-                refreshAgentTagCatalogs(consoleQuery, context.client),
-                context.client.invalidateQueries({
-                  queryKey: consoleQuery.externalAgents.byAgentId.get.queryKey({
-                    input: { params: variables.params },
-                  }),
-                  refetchType,
-                }),
-                context.client.invalidateQueries({
-                  queryKey: consoleQuery.externalAgents.byAgentId.references.get.queryKey({
-                    input: { params: variables.params },
-                  }),
-                  refetchType,
-                }),
-              ])
+            ...managedRefresh,
+            onSettled: async (_data, error, variables, _onMutateResult, { client }) => {
+              const input = { params: variables.params }
+              const list = consoleQuery.externalAgents.get.key()
+              const details = [
+                consoleQuery.externalAgents.byAgentId.get.queryKey({ input }),
+                consoleQuery.externalAgents.byAgentId.references.get.queryKey({ input }),
+              ]
+              void refreshAgentTagCatalogs(consoleQuery, client)
+              if (error) {
+                await invalidateQueryKeys(client, [list, ...details])
+              } else {
+                // Detail requests for a deleted Agent would return 404 while its page closes.
+                await Promise.all([
+                  invalidateQueryKeys(client, [list]),
+                  ...details.map((queryKey) =>
+                    client.invalidateQueries({ queryKey, refetchType: 'none' }),
+                  ),
+                ])
+              }
             },
           },
         },
         tests: {
-          post: { mutationOptions: { retry: false, gcTime: 0 } },
+          post: { mutationOptions: { ...managedRefresh, gcTime: 0 } },
           byInvocationId: {
             get: { queryOptions: { retry: false, gcTime: 0 } },
-            cancel: { post: { mutationOptions: { retry: false } } },
+            cancel: { post: { mutationOptions: managedRefresh } },
           },
         },
         testFiles: {
-          post: { mutationOptions: { retry: false } },
-          pasteLink: { post: { mutationOptions: { retry: false } } },
-          byLeaseId: { delete: { mutationOptions: { retry: false } } },
+          post: { mutationOptions: managedRefresh },
+          pasteLink: { post: { mutationOptions: managedRefresh } },
+          byLeaseId: { delete: { mutationOptions: managedRefresh } },
         },
         tracingConfig: {
           byProvider: {
             put: {
               mutationOptions: {
-                retry: false,
-                onSettled: async (_data, _error, _variables, _onMutateResult, context) => {
-                  await context.client.invalidateQueries({
-                    queryKey: consoleQuery.externalAgents.byAgentId.tracingConfig.key(),
-                  })
-                },
+                ...managedRefresh,
+                onSettled: (_data, _error, _variables, _onMutateResult, { client }) =>
+                  invalidateQueryKeys(client, [
+                    consoleQuery.externalAgents.byAgentId.tracingConfig.key(),
+                  ]),
               },
             },
             delete: {
               mutationOptions: {
-                retry: false,
-                onSettled: async (_data, _error, _variables, _onMutateResult, context) => {
-                  await context.client.invalidateQueries({
-                    queryKey: consoleQuery.externalAgents.byAgentId.tracingConfig.key(),
-                  })
-                },
+                ...managedRefresh,
+                onSettled: (_data, _error, _variables, _onMutateResult, { client }) =>
+                  invalidateQueryKeys(client, [
+                    consoleQuery.externalAgents.byAgentId.tracingConfig.key(),
+                  ]),
               },
             },
           },
         },
       },
     },
-    externalAgentTests: { leavePage: { post: { mutationOptions: { retry: false } } } },
+    externalAgentTests: { leavePage: { post: { mutationOptions: managedRefresh } } },
     externalAgentInvocations: {
       byInvocationId: {
         trace: {
