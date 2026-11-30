@@ -1,10 +1,9 @@
 import time
 import uuid
-from unittest.mock import Mock
 
 import pytest
 
-from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.workflow.graph_config import WorkflowGraphConfigDict
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.system_variables import build_system_variables
@@ -229,35 +228,49 @@ def test_array_file_contains_file_name() -> None:
         ],
     )
 
-    # Create properly configured mock for graph_init_params
-    graph_init_params = Mock()
-    graph_init_params.workflow_id = "test_workflow"
-    graph_init_params.graph_config = WorkflowGraphConfigDict(nodes=[], edges=[])
-    graph_init_params.call_depth = 0
-    graph_init_params.run_context = {
-        DIFY_RUN_CONTEXT_KEY: {
-            "tenant_id": "test_tenant",
-            "app_id": "test_app",
-            "user_id": "test_user",
-            "user_from": UserFrom.ACCOUNT,
-            "invoke_from": InvokeFrom.SERVICE_API,
-        }
-    }
+    graph_config = _start_graph_config()
 
-    node = _build_if_else_node(node_data=node_data, init_params=graph_init_params, runtime_state=Mock())
+    init_params = build_test_graph_init_params(
+        workflow_id="test_workflow",
+        graph_config=graph_config,
+        tenant_id="test_tenant",
+        app_id="test_app",
+        user_id="test_user",
+        user_from=UserFrom.ACCOUNT,
+        invoke_from=InvokeFrom.SERVICE_API,
+        call_depth=0,
+    )
 
-    get_selector = node.runtime_state.variable_pool.get
-    assert isinstance(get_selector, Mock)
-    get_selector.return_value = ArrayFileSegment(
-        value=[
-            File(
-                file_type=FileType.IMAGE,
-                transfer_method=FileTransferMethod.LOCAL_FILE,
-                related_id="1",
-                filename="ab",
-                storage_key="",
-            ),
-        ],
+    pool = VariablePool.from_bootstrap(
+        system_variables=build_system_variables(user_id="test_user", files=[]),
+        user_inputs={},
+    )
+    pool.add(
+        ["start", "array_contains"],
+        ArrayFileSegment(
+            value=[
+                File(
+                    file_type=FileType.IMAGE,
+                    transfer_method=FileTransferMethod.LOCAL_FILE,
+                    related_id="1",
+                    filename="ab",
+                    storage_key="",
+                ),
+            ],
+        ),
+    )
+
+    graph_runtime_state = RuntimeState(workflow_id="test_workflow", variable_pool=pool, start_at=time.perf_counter())
+    node_factory = DifyNodeFactory(
+        init_params=init_params,
+        runtime_state=graph_runtime_state,
+    )
+    Graph.init(graph_config=graph_config, node_factory=node_factory, root_node_id="start")
+
+    node = _build_if_else_node(
+        node_data=node_data,
+        init_params=init_params,
+        runtime_state=graph_runtime_state,
     )
 
     result = node._run()
