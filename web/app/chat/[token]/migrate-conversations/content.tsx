@@ -87,7 +87,7 @@ export default function MigrateConversationsContent() {
       })
       if (!parameters.account_login_enabled)
         throw new Error(t(($) => $['api.actionFailed'], { ns: 'common' }))
-      await webAppLogout(address)
+      await webAppLogout(null)
       const target = await beginWebAppAccountLogin(
         `${parameters.console_web_url}/signin`,
         continueHref,
