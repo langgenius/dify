@@ -294,13 +294,13 @@ class _AgentProcessRecorder:
         *,
         dify_context: DifyRunContext,
         message_id: str,
-        conversation_id: str,
         queue_manager: AppQueueManager,
+        conversation_id: str | None = None,
         tool_labels: Mapping[str, I18nObjectDict] | None = None,
     ) -> None:
         self._dify_context = dify_context
         self._message_id = message_id
-        self._conversation_id = conversation_id
+        self._conversation_id: str | None = conversation_id
         self._queue_manager = queue_manager
         self._tool_labels = {name: label.copy() for name, label in (tool_labels or {}).items()}
         self._next_position = 1
@@ -721,7 +721,7 @@ class _AgentProcessRecorder:
             tool_file is None
             or tool_file.tenant_id != self._dify_context.tenant_id
             or tool_file.user_id != self._dify_context.user_id
-            or tool_file.conversation_id not in {None, self._conversation_id}
+            or (tool_file.conversation_id is not None and tool_file.conversation_id != self._conversation_id)
         ):
             logger.warning("Skipping missing or unowned Agent plugin blob file: tool_file_id=%s", tool_file_id)
             return None

@@ -3145,3 +3145,59 @@ def test_publish_message_files_tolerates_stop_preserves_persistence_and_keeps_to
     # Finalizing with a cancelled terminal must preserve the completed tool's succeeded state.
     _finish_activity(recorder, _activity_terminal("cancelled", "multi-blob-call"))
     assert _stored_activity(_thought_rows(sqlite_session)[0]).status == "succeeded"
+
+
+@pytest.mark.usefixtures("activity_message")
+def test_recorder_without_conversation_id_allows_unscoped_blob_and_rejects_conversation_bound_blob(
+    sqlite_session: Session,
+) -> None:
+    unscoped_file = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id=None,
+        file_key="generated/unscoped",
+        name="unscoped.png",
+        mimetype="image/png",
+        size=10,
+    )
+    conversation_bound_file = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/conv-bound",
+        name="conv-bound.png",
+        mimetype="image/png",
+        size=12,
+    )
+    sqlite_session.add_all([unscoped_file, conversation_bound_file])
+    sqlite_session.commit()
+
+    queue = _FakeQueueManager()
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(),
+        message_id="msg-1",
+        queue_manager=queue,
+    )
+    _deliver_activity_event(recorder, _activity_call("optional-conv-call"))
+    _deliver_activity_event(
+        recorder,
+        PydanticAIStreamRunEvent(
+            run_id=_ACTIVITY_RUN_ID,
+            data=FunctionToolResultEvent(
+                part=ToolReturnPart(
+                    tool_name="search",
+                    tool_call_id="optional-conv-call",
+                    content="Checked conversation boundary",
+                    metadata={PLUGIN_BLOB_FILES_METADATA_KEY: [unscoped_file.id, conversation_bound_file.id]},
+                )
+            ),
+        ),
+    )
+
+    attachments = _message_file_rows(sqlite_session)
+    assert len(attachments) == 1
+    assert attachments[0].upload_file_id == unscoped_file.id
+    rows = _thought_rows(sqlite_session)
+    assert len(rows) == 1
+    assert rows[0].files == [attachments[0].id]
+    assert [e.message_file_id for e in queue.events if isinstance(e, QueueMessageFileEvent)] == [attachments[0].id]
