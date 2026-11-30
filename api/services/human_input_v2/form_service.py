@@ -80,10 +80,6 @@ class HumanInputTestFormError(Exception):
     """The editor's draft cannot produce a usable delivery-test form."""
 
 
-class HumanInputRunTerminatedError(Exception):
-    """The Enterprise workflow run has already been terminated and cannot accept new forms."""
-
-
 class HumanInputDeliveryTestFormService:
     """Create frozen editor-only test forms independently of workflow execution.
 
@@ -268,16 +264,6 @@ class HumanInputFormService:
         created = None
         with self._session_factory() as session, session.begin():
             repository = SQLAlchemyFormRepository(session, self._context.tenant_id, self._context.app_id)
-            if self._context.run_gateway == "enterprise":
-                # AppDeploy has no local run row to lock. Lock the existing App
-                # row as the first statement of the READ COMMITTED transaction so
-                # :prepare and :expire serialize on the run termination tombstone.
-                if not repository.lock_app_row():
-                    raise LookupError("App not found")
-                if repository.is_enterprise_run_terminated(self._context.workflow_run_id):
-                    raise HumanInputRunTerminatedError(
-                        f"Workflow run '{self._context.workflow_run_id}' has already terminated."
-                    )
             existing = repository.get_form(self._context.workflow_run_id, node_execution_id)
             if existing is not None:
                 if existing.status == HumanInputFormStatus.WAITING:

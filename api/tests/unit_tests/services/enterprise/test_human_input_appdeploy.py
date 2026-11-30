@@ -243,7 +243,7 @@ def test_form_status_remains_committed_if_enterprise_notification_fails(
         assert session.get_one(HumanInputForm, form.id).status == status
 
 
-def test_expire_writes_tombstone_expires_waiting_enterprise_and_preserves_other_forms(
+def test_expire_only_expires_waiting_enterprise_forms(
     sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from uuid import uuid4
@@ -308,74 +308,9 @@ def test_expire_writes_tombstone_expires_waiting_enterprise_and_preserves_other_
 
     with sqlite_session_factory() as session:
         repo = SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id)
-        assert repo.is_enterprise_run_terminated(run_id) is True
         assert repo.get_form_by_id(waiting_ent.id).status == HumanInputFormStatus.EXPIRED
         assert repo.get_form_by_id(submitted_ent.id).status == HumanInputFormStatus.SUBMITTED
         assert repo.get_form_by_id(dify_form.id).status == HumanInputFormStatus.WAITING
 
     with pytest.raises(LookupError, match="App not found"):
         service.expire(str(uuid4()), run_id)
-
-
-def test_form_service_prepare_rejects_terminated_run_and_missing_app_under_lock(
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    """V4 race guard: even if prepare enters HumanInputFormService after :expire commits, no form is created."""
-    from uuid import uuid4
-
-    from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
-    from graphon.runtime import VariablePool
-    from models.model import AppMode
-    from services.human_input_v2.form_service import (
-        FormExecutionContext,
-        HumanInputFormService,
-        HumanInputRunTerminatedError,
-    )
-    from tests.helpers.unit.model_factories import make_app, make_tenant
-
-    tenant = make_tenant(tenant_id=str(uuid4()))
-    app = make_app(app_id=str(uuid4()), tenant_id=tenant.id, mode=AppMode.WORKFLOW)
-    run_id = str(uuid4())
-    with sqlite_session_factory.begin() as session:
-        session.add_all([tenant, app])
-        SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id).record_enterprise_run_termination(run_id)
-
-    node_data = HumanInputNodeData.model_validate(
-        {
-            "title": "Approve",
-            "form_content": "Review",
-            "inputs": [],
-            "user_actions": [{"id": "approve", "title": "Approve"}],
-            "recipients_spec": [{"type": "initiator"}],
-            "message_template": {"subject": "Review", "body": "Open {{#url#}}"},
-            "debug_mode": {"enabled": False, "channels": []},
-        }
-    )
-    now = naive_utc_now()
-    terminated_ctx = FormExecutionContext(
-        tenant_id=TenantId(tenant.id),
-        app_id=app.id,
-        workflow_run_id=run_id,
-        global_timeout_deadline=now + timedelta(days=1),
-        initiator=None,
-        debugging_account_id=None,
-        run_gateway="enterprise",
-        form_version="2",
-        owner_ref={"node_id": "approval"},
-    )
-    with pytest.raises(HumanInputRunTerminatedError):
-        HumanInputFormService(session_factory=sqlite_session_factory, context=terminated_ctx).prepare_form(
-            node_execution_id=str(uuid4()),
-            node_data=node_data,
-            variable_pool=VariablePool(),
-        )
-    with sqlite_session_factory() as session:
-        assert SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id).get_run_forms(run_id) == ()
-
-    missing_app_ctx = replace(terminated_ctx, app_id=str(uuid4()))
-    with pytest.raises(LookupError, match="App not found"):
-        HumanInputFormService(session_factory=sqlite_session_factory, context=missing_app_ctx).prepare_form(
-            node_execution_id=str(uuid4()),
-            node_data=node_data,
-            variable_pool=VariablePool(),
-        )

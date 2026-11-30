@@ -37,7 +37,7 @@ from services.enterprise.human_input_service import (
 from services.human_input_file_upload_service import InvalidUploadTokenError
 from services.human_input_service import FormExpiredError, FormSubmittedError, InvalidFormDataError
 from services.human_input_v2.file_upload_service import build_file_upload_service
-from services.human_input_v2.form_service import HumanInputRunTerminatedError, recover_initiator_prepared_form
+from services.human_input_v2.form_service import recover_initiator_prepared_form
 from services.human_input_v2.submission_service import (
     HumanInputFormError,
     HumanInputFormErrorCode,
@@ -121,7 +121,6 @@ class BatchHumanInputFormStatus(Resource):
 class PrepareHumanInputForm(Resource):
     @enterprise_inner_api_only
     @inner_api_ns.expect(inner_api_ns.models[PreparePayload.__name__])
-    @error_responses(HumanInputV2WorkflowNotActiveError)
     def post(self, app_id: str, workflow_run_id: str):
         """Prepare the exact node execution; malformed requests have no accepted form."""
         _require_enterprise()
@@ -129,8 +128,6 @@ class PrepareHumanInputForm(Resource):
             return AppDeployHumanInputService().prepare(
                 app_id, workflow_run_id, PreparePayload.model_validate(request.get_json())
             )
-        except HumanInputRunTerminatedError as error:
-            raise HumanInputV2WorkflowNotActiveError(str(error)) from error
         except LookupError as error:
             raise NotFound(str(error)) from error
         except ValueError as error:
@@ -180,7 +177,7 @@ class ListHumanInputForms(Resource):
 class ExpireHumanInputForms(Resource):
     @enterprise_inner_api_only
     def post(self, app_id: str, workflow_run_id: str):
-        """Record a run termination tombstone and expire waiting AppDeploy forms."""
+        """Expire existing waiting AppDeploy forms; a known App with no forms is a no-op."""
         _require_enterprise()
         try:
             AppDeployHumanInputService().expire(app_id, workflow_run_id)
