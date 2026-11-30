@@ -133,7 +133,7 @@ export function SkillPublishBar({
       <button
         type="button"
         aria-label={t(($) => $['skillManagement.detail.versionHistory'])}
-        className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+        className="flex size-8 shrink-0 items-center justify-center rounded-lg text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
         onClick={onOpenVersions}
       >
         <span aria-hidden className="i-ri-history-line size-4" />

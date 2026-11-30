@@ -282,7 +282,7 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
         {!hideDebugWithMultipleModel && (
           <button
             type="button"
-            className="flex h-12.5 cursor-pointer items-center justify-between rounded-b-xl border-t border-t-divider-subtle px-4 system-sm-regular text-text-accent"
+            className="flex h-12.5 items-center justify-between rounded-b-xl border-t border-t-divider-subtle px-4 system-sm-regular text-text-accent"
             onClick={() => onDebugWithMultipleModelChange?.()}
           >
             {debugWithMultipleModel

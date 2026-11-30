@@ -17,6 +17,7 @@ from core.app.file_access import (
 )
 from core.workflow.file_reference import build_file_reference, parse_file_reference, resolve_file_record_id
 from core.workflow.node_runtime import DifyToolNodeRuntime
+from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from factories.file_factory import FileMapping, SignedFileUrlGenerator, ToolFileMapping
 from factories.file_factory.builders import FileMappingInput, FileTypeValue, _resolve_file_type
@@ -33,7 +34,8 @@ from graphon.model_runtime.entities import (
 from graphon.nodes.llm import llm_utils
 from graphon.nodes.llm.entities import LLMNodeChatModelMessage
 from graphon.runtime import VariablePool
-from models import CreatorUserRole, ToolFile, UploadFile
+from models import ToolFile, UploadFile
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 # Test Data
 TEST_TENANT_ID = "test_tenant_id"
@@ -217,7 +219,11 @@ def test_dify_tool_node_runtime_builds_all_supported_file_mappings(
         user_from=UserFrom.END_USER,
         invoke_from=InvokeFrom.WEB_APP,
     )
-    runtime = DifyToolNodeRuntime(run_context, signed_file_url_generator=_test_signed_file_url_generator)
+    runtime = DifyToolNodeRuntime(
+        run_context,
+        knowledge_retrieval=make_knowledge_retriever(),
+        signed_file_url_generator=_test_signed_file_url_generator,
+    )
     access_scope = FileAccessScope(
         tenant_id=TEST_TENANT_ID,
         user_id=TEST_END_USER_ID,
