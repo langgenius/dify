@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Protocol, cast
+from typing import Any, cast
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -142,23 +142,6 @@ class ImportTargetResolver:
         return True
 
 
-class _PublishedWorkflow(Protocol):
-    @property
-    def id(self) -> str: ...
-
-
-class WorkflowPublisher(Protocol):
-    def publish_workflow(
-        self,
-        *,
-        session: Session,
-        app_model: App,
-        account: Account,
-        marked_name: str = "",
-        marked_comment: str = "",
-    ) -> _PublishedWorkflow: ...
-
-
 class MigrationImportService:
     """Apply package resources using Dify service APIs and structured reporting."""
 
@@ -169,22 +152,20 @@ class MigrationImportService:
         *,
         target_resolver: ImportTargetResolver | None = None,
         session_factory: sessionmaker[Session] | None = None,
-        workflow_publisher: WorkflowPublisher | None = None,
     ) -> None:
         """Initialize the import service with optional injected collaborators.
 
         Preconditions:
-            When provided, ``target_resolver``, ``session_factory``, and
-            ``workflow_publisher`` satisfy their declared interfaces.
+            When provided, ``target_resolver`` is an :class:`ImportTargetResolver`
+            and ``session_factory`` produces SQLAlchemy sessions bound to the target DB.
 
         Postconditions:
             ``self.target_resolver`` holds the supplied resolver or a default
-            ``ImportTargetResolver()``; optional session factory and workflow publisher
-            overrides are stored without performing I/O.
+            ``ImportTargetResolver()``; any ``session_factory`` override is stored
+            without performing I/O.
         """
         self.target_resolver = target_resolver or ImportTargetResolver()
         self._session_factory = session_factory
-        self._workflow_publisher = workflow_publisher
 
     def import_package(self, request: ImportRequest, *, session: Session) -> ImportResult:
         target = self.target_resolver.resolve(request, session=session)
@@ -743,8 +724,8 @@ class MigrationImportService:
             raise MigrationDataError(f"Referenced workflow app was not found in target tenant: {app_id}")
         if app.workflow_id:
             return
-        workflow_service: WorkflowPublisher = self._workflow_publisher or WorkflowService()
         publish_session_factory = self._session_factory or sessionmaker(db.engine)
+        workflow_service = WorkflowService(self._session_factory)
         with publish_session_factory.begin() as publish_session:
             app_in_session = publish_session.get(App, app_id)
             account_in_session = publish_session.get(Account, account.id)

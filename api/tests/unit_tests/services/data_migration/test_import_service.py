@@ -1,5 +1,6 @@
+import json
 from dataclasses import dataclass
-from typing import cast, override
+from typing import override
 
 import pytest
 import yaml
@@ -8,9 +9,11 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration
 from core.tools.entities.tool_entities import ApiProviderSchemaType, WorkflowToolParameterConfiguration
+from events.app_event import app_published_workflow_was_updated
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.model import App, AppMode
 from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
+from models.workflow import Workflow, WorkflowType
 from services.app_dsl_service import Import
 from services.data_migration import import_service
 from services.data_migration.entities import (
@@ -38,8 +41,8 @@ class Database:
 
 
 @pytest.fixture
-def database(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> Database:
-    database = Database(engine=cast(Engine, sqlite_session.get_bind()), session=sqlite_session)
+def database(sqlite_engine: Engine, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> Database:
+    database = Database(engine=sqlite_engine, session=sqlite_session)
     monkeypatch.setattr(import_service, "db", database)
     return database
 
@@ -537,40 +540,48 @@ def test_ensure_workflow_app_is_published_updates_current_workflow(
     database: Database,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    @dataclass(frozen=True)
-    class _PublishedWorkflowRef:
-        id: str
-
-    class _StubWorkflowPublisher:
-        def publish_workflow(
-            self,
-            *,
-            session: Session,
-            app_model: App,
-            account: Account,
-            marked_name: str = "",
-            marked_comment: str = "",
-        ) -> _PublishedWorkflowRef:
-            del session, app_model, account, marked_name, marked_comment
-            return _PublishedWorkflowRef(id="published-workflow")
-
     _, account = _persist_tenant_account(database.session)
     app_id = "00000000-0000-0000-0000-000000000001"
     _persist_app(database.session, app_id=app_id)
-    MigrationImportService(
-        session_factory=sqlite_session_factory,
-        workflow_publisher=_StubWorkflowPublisher(),
-    )._ensure_workflow_app_is_published(
-        ImportTarget("tenant-1", "target", "account-1", "owner@example.com"),
-        account,
-        app_id,
-        session=database.session,
+    draft_workflow = Workflow.new(
+        tenant_id="tenant-1",
+        app_id=app_id,
+        type=WorkflowType.WORKFLOW.value,
+        version=Workflow.VERSION_DRAFT,
+        graph=json.dumps(
+            {
+                "nodes": [
+                    {"id": "start", "data": {"type": "start", "title": "Start"}},
+                    {"id": "end", "data": {"type": "end", "title": "End", "outputs": []}},
+                ],
+                "edges": [{"source": "start", "target": "end"}],
+            }
+        ),
+        features=json.dumps({}),
+        created_by=account.id,
+        environment_variables=[],
+        conversation_variables=[],
+        rag_pipeline_variables=[],
     )
+    database.session.add(draft_workflow)
+    database.session.commit()
+
+    with app_published_workflow_was_updated.muted():
+        MigrationImportService(session_factory=sqlite_session_factory)._ensure_workflow_app_is_published(
+            ImportTarget("tenant-1", "target", "account-1", "owner@example.com"),
+            account,
+            app_id,
+            session=database.session,
+        )
 
     database.session.expire_all()
     updated_app = database.session.get(App, app_id)
     assert updated_app is not None
-    assert updated_app.workflow_id == "published-workflow"
+    assert updated_app.workflow_id is not None
+    published_workflow = database.session.get(Workflow, updated_app.workflow_id)
+    assert published_workflow is not None
+    assert published_workflow.version != Workflow.VERSION_DRAFT
+    assert published_workflow.marked_name == "Migration import"
 
 
 @pytest.mark.parametrize("id_strategy", [IdStrategy.PRESERVE_ID, IdStrategy.GENERATE_NEW_ID])
