@@ -2,7 +2,6 @@ import type { PopoverActions } from '@langgenius/dify-ui/popover'
 import type { TestFileRules } from './file-limits'
 import type { TestAgentAttachment } from './use-test-files'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Form } from '@langgenius/dify-ui/form'
@@ -142,15 +141,17 @@ export function TestAgentAttachments({
           </PopoverContent>
         </Popover>
       </div>
-      {hint && (
+      {failure && (
         <p
           id={supportedTypesId}
-          role={failure ? 'alert' : undefined}
-          className={cn(
-            'mt-1 system-xs-regular',
-            failure ? 'text-text-destructive' : 'text-text-tertiary',
-          )}
+          role="alert"
+          className="mt-1 system-xs-regular text-text-destructive"
         >
+          {failure}
+        </p>
+      )}
+      {!failure && hint && (
+        <p id={supportedTypesId} className="mt-1 system-xs-regular text-text-tertiary">
           {hint}
         </p>
       )}
@@ -171,6 +172,13 @@ export function TestAgentAttachments({
                 />
                 <span className="min-w-0 flex-1 system-xs-regular break-all text-text-secondary">
                   {attachment.name}
+                </span>
+                <span className="sr-only">
+                  {attachment.state === 'uploading'
+                    ? t(($) => $.loading, { ns: 'common' })
+                    : attachment.state === 'ready'
+                      ? t(($) => $['operation.added'], { ns: 'common' })
+                      : t(($) => $.error, { ns: 'common' })}
                 </span>
                 {attachment.state === 'error' && (
                   <Button

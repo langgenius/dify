@@ -229,7 +229,9 @@ it('keeps a failed link download across panel close and retries the original lin
   await pasteDialog().getByRole('button', { name: 'Add', exact: true }).click()
   await expect.element(pasteDialog()).not.toBeInTheDocument()
   await expect.element(panel().getByText('contract.pdf', { exact: true })).toBeVisible()
+  const attachment = panel().getByRole('listitem').filter({ hasText: 'contract.pdf' })
   await expect.element(panel().getByRole('alert')).toHaveTextContent('Download failed.')
+  await expect.element(attachment.getByText('Error', { exact: true })).toBeInTheDocument()
   await panel().getByRole('button', { name: 'Close', exact: true }).click()
   await expect.element(panel()).not.toBeInTheDocument()
   await page.getByRole('button', { name: 'Test agent', exact: true }).click()
@@ -246,6 +248,7 @@ it('keeps a failed link download across panel close and retries the original lin
     )
     .toBeVisible()
   await panel().getByRole('button', { name: 'Retry contract.pdf', exact: true }).click()
+  await expect.element(attachment.getByText('Loading', { exact: true })).toBeInTheDocument()
   await expect
     .element(panel().getByRole('button', { name: 'Retry contract.pdf', exact: true }))
     .not.toBeInTheDocument()
@@ -263,6 +266,7 @@ it('keeps a failed link download across panel close and retries the original lin
   expect(api.start).not.toHaveBeenCalled()
   retry.resolve(fileLease())
   await expect.element(run).toBeEnabled()
+  await expect.element(attachment.getByText('Added', { exact: true })).toBeInTheDocument()
   await expect.element(panel().getByText('contract.pdf', { exact: true })).toBeVisible()
   await run.click()
   await expect
