@@ -692,9 +692,27 @@ def test_workflow_tool_skip_records_id_mapping(database: Database) -> None:
     assert id_mapping[source_provider_id] == existing.id
 
 
+_MINIMAL_OPENAPI_SCHEMA = """openapi: 3.0.0
+info:
+  title: Weather
+  version: "1.0"
+servers:
+  - url: https://example.com
+paths:
+  /ping:
+    get:
+      operationId: ping
+      responses:
+        "200":
+          description: ok
+"""
+
+
 @pytest.mark.parametrize("conflict_strategy", [ConflictStrategy.SKIP, ConflictStrategy.UPDATE])
 def test_api_tool_existing_provider_records_id_mapping(
-    monkeypatch: pytest.MonkeyPatch, database: Database, conflict_strategy: ConflictStrategy
+    database: Database,
+    sqlite_session_factory: sessionmaker[Session],
+    conflict_strategy: ConflictStrategy,
 ) -> None:
     _persist_api_provider(database.session, provider_id="target-api-provider-id")
     _persist_api_provider(database.session, provider_id="other-tenant-provider-id", tenant_id="tenant-2")
@@ -702,46 +720,17 @@ def test_api_tool_existing_provider_records_id_mapping(
     id_mapping_details: list[ResourceIdMapping] = []
     report_items: list[ResourceReportItem] = []
 
-    def parse_api_schema(*, schema: str) -> dict[str, str]:
-        del schema
-        return {"schema_type": "openapi"}
-
-    def update_api_tool_provider(
-        *,
-        user_id: str,
-        tenant_id: str,
-        provider_name: str,
-        original_provider: str,
-        _schema_type: ApiProviderSchemaType,
-        schema: str,
-        privacy_policy: str,
-        credentials: dict[str, str],
-        custom_disclaimer: str,
-        labels: list[str],
-        icon: dict[str, str],
-    ) -> None:
-        del (
-            user_id,
-            tenant_id,
-            provider_name,
-            original_provider,
-            _schema_type,
-            schema,
-            privacy_policy,
-            credentials,
-            custom_disclaimer,
-            labels,
-            icon,
-        )
-
-    monkeypatch.setattr(import_service.ApiToolManageService, "parser_api_schema", parse_api_schema)
-    monkeypatch.setattr(import_service.ApiToolManageService, "update_api_tool_provider", update_api_tool_provider)
-
-    MigrationImportService()._import_api_tools(
+    MigrationImportService(session_factory=sqlite_session_factory)._import_api_tools(
         MigrationPackage.from_mapping(
             {
                 "metadata": {"version": "1", "source_scope": "single"},
-                "tools": [{"id": "source-api-provider-id", "provider_name": "weather", "schema": "openapi: 3.0.0"}],
+                "tools": [
+                    {
+                        "id": "source-api-provider-id",
+                        "provider_name": "weather",
+                        "schema": _MINIMAL_OPENAPI_SCHEMA,
+                    }
+                ],
             }
         ),
         ImportTarget(
@@ -768,48 +757,23 @@ def test_api_tool_existing_provider_records_id_mapping(
     )
 
 
-def test_api_tool_create_records_id_mapping(monkeypatch: pytest.MonkeyPatch, database: Database) -> None:
+def test_api_tool_create_records_id_mapping(
+    database: Database,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
     id_mapping: dict[str, str] = {}
 
-    def parse_api_schema(*, schema: str) -> dict[str, str]:
-        del schema
-        return {"schema_type": "openapi"}
-
-    def create_api_tool_provider(
-        *,
-        user_id: str,
-        tenant_id: str,
-        provider_name: str,
-        schema_type: ApiProviderSchemaType,
-        schema: str,
-        privacy_policy: str,
-        credentials: dict[str, str],
-        custom_disclaimer: str,
-        labels: list[str],
-        icon: dict[str, str],
-    ) -> None:
-        del (
-            user_id,
-            tenant_id,
-            provider_name,
-            schema_type,
-            schema,
-            privacy_policy,
-            credentials,
-            custom_disclaimer,
-            labels,
-            icon,
-        )
-        _persist_api_provider(database.session, provider_id="target-api-provider-id")
-
-    monkeypatch.setattr(import_service.ApiToolManageService, "parser_api_schema", parse_api_schema)
-    monkeypatch.setattr(import_service.ApiToolManageService, "create_api_tool_provider", create_api_tool_provider)
-
-    MigrationImportService()._import_api_tools(
+    MigrationImportService(session_factory=sqlite_session_factory)._import_api_tools(
         MigrationPackage.from_mapping(
             {
                 "metadata": {"version": "1", "source_scope": "single"},
-                "tools": [{"id": "source-api-provider-id", "provider_name": "weather", "schema": "openapi: 3.0.0"}],
+                "tools": [
+                    {
+                        "id": "source-api-provider-id",
+                        "provider_name": "weather",
+                        "schema": _MINIMAL_OPENAPI_SCHEMA,
+                    }
+                ],
             }
         ),
         ImportTarget(
@@ -826,7 +790,9 @@ def test_api_tool_create_records_id_mapping(monkeypatch: pytest.MonkeyPatch, dat
         session=database.session,
     )
 
-    assert id_mapping["source-api-provider-id"] == "target-api-provider-id"
+    database.session.expire_all()
+    created_provider = database.session.query(ApiToolProvider).filter_by(tenant_id="tenant-1", name="weather").one()
+    assert id_mapping["source-api-provider-id"] == created_provider.id
 
 
 def test_mcp_tool_import_restores_exported_tool_list(monkeypatch: pytest.MonkeyPatch, database: Database) -> None:

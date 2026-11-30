@@ -519,6 +519,7 @@ class MigrationImportService:
                     custom_disclaimer=self._optional_string(tool_data.get("custom_disclaimer")) or "",
                     labels=labels,
                     icon=icon,
+                    session_factory=self._session_factory,
                 )
                 status = "updated"
             else:
@@ -533,6 +534,7 @@ class MigrationImportService:
                     custom_disclaimer=self._optional_string(tool_data.get("custom_disclaimer")) or "",
                     labels=labels,
                     icon=icon,
+                    session_factory=self._session_factory,
                 )
                 status = "created"
             target_provider = self._find_api_tool_provider(target.tenant_id, provider_name, session=session)
