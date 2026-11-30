@@ -65,13 +65,6 @@ def test_tool_file_manager_sign_file_builds_url() -> None:
 
 
 def test_injected_storage_service_round_trips_file_bytes(sqlite_tool_file_session: Session, tmp_path: Path) -> None:
-    """Exercise manager save and one-shot load through a real local backend.
-
-    Preconditions: ``sqlite_tool_file_session`` binds manager queries to the test
-    database and ``tmp_path`` is writable. Postconditions: the persisted row points
-    to bytes written/read by the injected backend, which remains unchanged by reads;
-    cleanup removes the temporary storage key. Storage and database errors propagate.
-    """
     backend = OpenDALStorage(scheme="fs", root=str(tmp_path))
     manager = ToolFileManager(storage_service=backend)
     file_binary = b"real local storage payload"

@@ -168,7 +168,6 @@ def tool_file_mapping(file_type: FileTypeValue = "document") -> ToolFileMapping:
 
 
 def _test_signed_file_url_generator(*, upload_file_id: str) -> str:
-    """Return a valid absolute URL for tests exercising persisted remote files."""
     return f"https://example.com/signed/{upload_file_id}"
 
 

@@ -1654,12 +1654,6 @@ class TestNodeRuntimeCases:
 
     @staticmethod
     def test_dify_file_reference_factory_rejects_mapping_without_transfer_method() -> None:
-        """Reject an untagged raw mapping at the production file-factory boundary.
-
-        Preconditions: the supplied payload lacks its transfer-method discriminator.
-        Postconditions: the product FileMapping adapter raises ValidationError before
-        any file lookup or resolution can occur.
-        """
         factory = DifyFileReferenceFactory(_build_run_context())
 
         with pytest.raises(ValidationError):
