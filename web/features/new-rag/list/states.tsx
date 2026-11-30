@@ -48,10 +48,10 @@ export function NewKnowledgeLoadingState() {
           <div className="flex h-6.5 items-start px-4">
             <SkeletonRectangle className="my-0 h-5 w-16 rounded-md opacity-12" />
           </div>
-          <div className="mt-auto flex items-center gap-2 px-4 pt-2 pb-3">
+          <div className="mt-auto flex items-center gap-3 px-4 pt-2 pb-3">
             <SkeletonRectangle className="my-0 h-3 w-8 rounded-md opacity-12" />
             <SkeletonRectangle className="my-0 h-3 w-8 rounded-md opacity-12" />
-            <SkeletonRectangle className="my-0 ms-auto h-3 w-28 rounded-md opacity-10" />
+            <SkeletonRectangle className="my-0 h-3 w-28 rounded-md opacity-10" />
           </div>
         </div>
       ))}

@@ -40,6 +40,8 @@ export function KnowledgeSpaceCard({
     ? knowledgeSpace.updated_at
     : formatTimeFromNow(updatedAt)
 
+  const updatedText = t(($) => $.updated, { date: formattedUpdatedAt })
+
   return (
     <li
       ref={itemRef}
@@ -75,22 +77,23 @@ export function KnowledgeSpaceCard({
             {summary?.description || t(($) => $.noDescription)}
           </p>
         </div>
-        <div className="mt-auto flex w-full min-w-0 items-center gap-2 px-4 pt-2 pb-3 system-xs-regular text-text-tertiary">
-          <span className="flex shrink-0 items-center gap-1 text-text-disabled">
-            <span aria-hidden className="i-ri-file-text-line size-3.5" />
+        <div className="mt-auto flex w-full min-w-0 items-center gap-3 px-4 pt-2 pb-3 whitespace-nowrap text-text-tertiary">
+          <span className="flex shrink-0 items-center gap-1 system-xs-medium">
+            <span aria-hidden className="i-ri-file-text-fill size-3 text-text-quaternary" />
             <span>{summary?.document_count ?? 0}</span>
           </span>
-          <span className="flex shrink-0 items-center gap-1 text-text-disabled">
-            <span aria-hidden className="i-ri-robot-2-line size-3.5" />
+          <span className="flex shrink-0 items-center gap-1 system-xs-medium">
+            <span aria-hidden className="i-ri-robot-2-fill size-3 text-text-quaternary" />
             <span aria-hidden>{linkedApps}</span>
             <span id={linkedAppsDescriptionId} className="sr-only">
               {t(($) => $['overview.linkedApps'], { ns: 'knowledgeOverview' })}: {linkedApps}
             </span>
           </span>
-          <span className="ms-auto min-w-0 truncate text-end">
-            {t(($) => $.updated, {
-              date: formattedUpdatedAt,
-            })}
+          <span aria-hidden className="shrink-0 system-xs-regular text-divider-deep">
+            /
+          </span>
+          <span className="min-w-0 truncate system-xs-regular" title={updatedText}>
+            {updatedText}
           </span>
         </div>
       </Link>
