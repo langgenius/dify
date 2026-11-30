@@ -18,6 +18,7 @@ import {
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
@@ -150,14 +151,9 @@ const FeaturedTriggers = ({
 
         {showEmptyState && (
           <p className="px-4 py-2 system-xs-regular text-text-tertiary">
-            <Link
-              className="text-text-accent"
-              href={marketplace.category(PluginCategoryEnum.trigger)}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <TextLink href={marketplace.category(PluginCategoryEnum.trigger)} target="_blank">
               {t(($) => $['tabs.noFeaturedTriggers'], { ns: 'workflow' })}
-            </Link>
+            </TextLink>
           </p>
         )}
 

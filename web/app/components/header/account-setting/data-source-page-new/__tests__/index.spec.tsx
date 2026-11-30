@@ -151,7 +151,9 @@ it.each([false, true])(
     expect(screen.getByRole('searchbox')).toBeInTheDocument()
     if (enableMarketplace) {
       expect(await screen.findByText('Recommended Source')).toBeInTheDocument()
-      const link = screen.getByRole('link', { name: 'plugin.marketplace.difyMarketplace' })
+      const link = screen.getByRole('link', {
+        name: 'plugin.marketplace.difyMarketplace common.operation.opensInNewTab',
+      })
       const url = new URL(link.getAttribute('href')!, window.location.href)
       expect(url.pathname).toBe('/plugins/datasource')
       expect(url.searchParams.get('theme')).toBe('light')
@@ -299,7 +301,7 @@ it('opens the embedded marketplace through the supplied action', async () => {
   )
   expect(onOpenMarketplace).toHaveBeenCalledOnce()
   expect(
-    screen.queryByRole('link', { name: 'plugin.marketplace.difyMarketplace' }),
+    screen.queryByRole('link', { name: /plugin\.marketplace\.difyMarketplace/ }),
   ).not.toBeInTheDocument()
 })
 

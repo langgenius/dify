@@ -13,6 +13,7 @@ import dynamic from 'next/dynamic'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
+import { TextLink } from '@/app/components/base/text-link'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
 import {
   MARKETPLACE_PANEL_CACHE_OPTIONS,
@@ -54,9 +55,9 @@ const NotFoundWarn = (props: { title: string; description: ReactNode }) => {
           <InfotipTitle className="font-semibold text-text-primary">{title}</InfotipTitle>
           <p>{description}</p>
           <p>
-            <Link href="/plugins" className="text-text-accent">
+            <TextLink render={<Link href="/plugins" />}>
               {t(($) => $['nodes.agent.linkToPlugin'], { ns: 'workflowAgent' })}
-            </Link>
+            </TextLink>
           </p>
         </div>
       </InfotipContent>

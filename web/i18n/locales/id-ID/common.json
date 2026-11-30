@@ -194,6 +194,7 @@
   "operation.noSearchResults": "Tidak ada {{content}} yang ditemukan",
   "operation.ok": "OKE",
   "operation.openInNewTab": "Buka di tab baru",
+  "operation.opensInNewTab": "(terbuka di tab baru)",
   "operation.params": "Parameter",
   "operation.pause": "Jeda",
   "operation.play": "Putar",

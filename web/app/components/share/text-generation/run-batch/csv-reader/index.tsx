@@ -56,7 +56,7 @@ const CSVReader: FC<Props> = ({ onParsed }) => {
                 <span aria-hidden className="i-custom-public-files-csv h-8.5 w-8 shrink-0" />
                 <div className="text-text-tertiary">
                   {t(($) => $['generation.csvUploadTitle'], { ns: 'share' })}
-                  <span className="cursor-pointer text-text-accent">
+                  <span className="text-text-accent">
                     {t(($) => $['generation.browse'], { ns: 'share' })}
                   </span>
                 </div>

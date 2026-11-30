@@ -194,6 +194,7 @@
   "operation.noSearchResults": "Hiç {{content}} bulunamadı",
   "operation.ok": "Tamam",
   "operation.openInNewTab": "Yeni sekmede aç",
+  "operation.opensInNewTab": "(yeni sekmede açılır)",
   "operation.params": "Parametreler",
   "operation.pause": "Duraklat",
   "operation.play": "Oynat",

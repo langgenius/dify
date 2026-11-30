@@ -194,6 +194,7 @@
   "operation.noSearchResults": "{{content}}は見つかりませんでした",
   "operation.ok": "OK",
   "operation.openInNewTab": "新しいタブで開く",
+  "operation.opensInNewTab": "（新しいタブで開きます）",
   "operation.params": "パラメータ",
   "operation.pause": "一時停止",
   "operation.play": "再生",

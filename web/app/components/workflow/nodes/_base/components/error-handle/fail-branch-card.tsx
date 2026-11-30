@@ -1,5 +1,6 @@
 import { RiMindMap } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 
 const FailBranchCard = () => {
@@ -18,14 +19,9 @@ const FailBranchCard = () => {
         <div className="system-xs-regular text-text-tertiary">
           {t(($) => $['nodes.common.errorHandle.failBranch.customizeTip'], { ns: 'workflow' })}
           &nbsp;
-          <a
-            href={docLink('/use-dify/debug/error-type')}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-text-accent"
-          >
+          <TextLink href={docLink('/use-dify/debug/error-type')} target="_blank">
             {t(($) => $['common.learnMore'], { ns: 'workflow' })}
-          </a>
+          </TextLink>
         </div>
       </div>
     </div>

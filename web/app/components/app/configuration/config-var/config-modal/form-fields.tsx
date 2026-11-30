@@ -28,6 +28,7 @@ import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 import { Trans } from 'react-i18next'
 import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uploader'
+import { TextLink } from '@/app/components/base/text-link'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import FileUploadSetting from '@/app/components/workflow/nodes/_base/components/file-upload-setting'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
@@ -423,11 +424,9 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
                   ns="appDebug"
                   components={{
                     docLink: (
-                      <a
+                      <TextLink
                         href={docLink('/use-dify/nodes/user-input#hide-and-pre-fill-input-fields')}
                         target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-text-accent hover:underline"
                       />
                     ),
                   }}

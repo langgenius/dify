@@ -2020,6 +2020,7 @@ export default interface Resources {
     'operation.noSearchResults': 'No {{content}} were found'
     'operation.ok': 'OK'
     'operation.openInNewTab': 'Open in new tab'
+    'operation.opensInNewTab': '(opens in new tab)'
     'operation.params': 'Params'
     'operation.pause': 'Pause'
     'operation.play': 'Play'

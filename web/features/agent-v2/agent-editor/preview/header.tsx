@@ -6,6 +6,7 @@ import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segm
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { AgentConfigureClearSessionConfirmDialog } from '../confirm-clear-session-dialog'
 
@@ -179,14 +180,13 @@ export function AgentPreviewHeader({
               >
                 <>
                   {buildTipBody}{' '}
-                  <a
+                  <TextLink
                     href={docLink('/use-dify/build/new-agent/build#build-by-chatting')}
                     target="_blank"
-                    rel="noopener noreferrer"
-                    className="body-xs-regular text-text-accent hover:underline"
+                    className="body-xs-regular"
                   >
                     {learnMoreLabel}
-                  </a>
+                  </TextLink>
                 </>
               </AgentModeTipSection>
               <AgentModeTipSection

@@ -14,6 +14,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import {
   pricingQueryParamName,
   pricingQueryParser,
@@ -107,15 +108,9 @@ const ExpireNoticeModal: React.FC<Props> = ({ expireAt, expired, onClose }) => {
           </div>
         </DialogBody>
         <DialogFooter>
-          <Link
-            className="me-auto flex items-center space-x-1 system-xs-regular text-text-accent"
-            href={eduDocLink}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <span>{t(($) => $.learn, { ns: 'education' })}</span>
-            <span className="i-ri-external-link-line size-3" aria-hidden="true" />
-          </Link>
+          <TextLink className="me-auto system-xs-regular" href={eduDocLink} target="_blank">
+            {t(($) => $.learn, { ns: 'education' })}
+          </TextLink>
           {expired && deploymentEdition === 'CLOUD' ? (
             <Button
               onClick={() => {

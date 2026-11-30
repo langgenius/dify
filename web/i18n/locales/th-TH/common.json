@@ -194,6 +194,7 @@
   "operation.noSearchResults": "ไม่พบ {{content}}",
   "operation.ok": "ตกลง, ได้",
   "operation.openInNewTab": "เปิดในแท็บใหม่",
+  "operation.opensInNewTab": "(เปิดในแท็บใหม่)",
   "operation.params": "พารามิเตอร์",
   "operation.pause": "หยุดชั่วคราว",
   "operation.play": "เล่น",

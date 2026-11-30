@@ -16,6 +16,7 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
+import { TextLink } from '@/app/components/base/text-link'
 import { getEnterpriseDocUrl } from '@/context/i18n'
 import { getDocLanguage } from '@/i18n/language'
 import PermissionPicker from './permission-picker'
@@ -158,15 +159,13 @@ const PermissionSetModalBody = ({
               {t(($) => $['api.actionFailed'], { ns: 'common' })}
             </p>
           )}
-          <a
+          <TextLink
             href={getEnterpriseDocUrl('/use/workspace/permission-reference', docLanguage)}
             target="_blank"
-            rel="noreferrer"
-            className="me-auto inline-flex items-center gap-1 system-xs-medium text-text-accent hover:underline"
+            className="me-auto system-xs-medium"
           >
-            <span>{t(($) => $['permissionSet.learnMore'], { ns: 'permission' })}</span>
-            <span aria-hidden className="i-ri-external-link-line h-3.5 w-3.5" />
-          </a>
+            {t(($) => $['permissionSet.learnMore'], { ns: 'permission' })}
+          </TextLink>
           <Button type="button" variant="secondary" onClick={onClose}>
             {readonly
               ? t(($) => $['operation.close'], { ns: 'common' })

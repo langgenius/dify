@@ -61,7 +61,9 @@ describe('Run NodePanel', () => {
     await user.click(screen.getByRole('button', { name: /Agent V2/ }))
 
     expect(
-      await screen.findByRole('link', { name: 'app.tracing.run.viewSpan Agent V2' }),
+      await screen.findByRole('link', {
+        name: 'app.tracing.run.viewSpan Agent V2 common.operation.opensInNewTab',
+      }),
     ).toHaveAttribute('href', 'https://cloud.langfuse.com/trace/frozen?observation=agent')
     expect(urls).toHaveLength(1)
     expect(urls[0]!.pathname).toMatch(/\/apps\/app-1\/trace-runs\/workflow\/run-1$/)

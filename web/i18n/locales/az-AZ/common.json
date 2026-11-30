@@ -194,6 +194,7 @@
   "operation.noSearchResults": "Heç bir {{content}} tapılmadı",
   "operation.ok": "Təsdiqlə",
   "operation.openInNewTab": "Yeni vərəqdə aç",
+  "operation.opensInNewTab": "(yeni vərəqdə açılır)",
   "operation.params": "Parametrlər",
   "operation.pause": "Fasilə ver",
   "operation.play": "Oynat",

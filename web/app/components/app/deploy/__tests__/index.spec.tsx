@@ -910,10 +910,11 @@ describe('AppDeploy', () => {
   it('links the deploy header to the enterprise deployment documentation', () => {
     render(<AppDeploy />)
 
-    expect(screen.getByRole('link', { name: 'common.operation.learnMore' })).toHaveAttribute(
-      'href',
-      'https://enterprise-docs.example.com/en/use/deploy/overview',
-    )
+    expect(
+      screen.getByRole('link', {
+        name: 'common.operation.learnMore common.operation.opensInNewTab',
+      }),
+    ).toHaveAttribute('href', 'https://enterprise-docs.example.com/en/use/deploy/overview')
   })
 
   it('names the deployment table and identifies each environment as its row header', () => {

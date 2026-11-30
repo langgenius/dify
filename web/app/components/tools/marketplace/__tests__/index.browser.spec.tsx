@@ -99,7 +99,9 @@ it('opens the caller panel and exposes a marketplace link with the current filte
   const screen = await renderMarketplaceOwner(<Caller />)
   await userEvent.click(screen.getByRole('button', { name: 'plugin.marketplace.moreFrom' }))
   await expect.element(screen.getByRole('region', { name: 'Marketplace panel' })).toBeVisible()
-  const link = screen.getByRole('link', { name: 'plugin.marketplace.difyMarketplace' })
+  const link = screen.getByRole('link', {
+    name: 'plugin.marketplace.difyMarketplace common.operation.opensInNewTab',
+  })
   const url = new URL(link.element().getAttribute('href')!, window.location.origin)
   expect(url.searchParams.get('q')).toBe('vector')
   expect(url.searchParams.get('tags')).toBe('tag-a,tag-b')

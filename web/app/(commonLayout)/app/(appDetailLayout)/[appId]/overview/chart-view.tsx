@@ -11,6 +11,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TIME_PERIOD_MAPPING as LONG_TIME_PERIOD_MAPPING } from '@/app/components/app/log/filter'
 import { AppCharts } from '@/app/components/app/overview/app-chart'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import LongTimeRangePicker from './long-time-range-picker'
@@ -93,15 +94,13 @@ function ChartViewContent({
             <p className="min-w-0 truncate">
               {t(($) => $['monitoring.description'], { ns: 'appLog' })}
             </p>
-            <a
+            <TextLink
               href={docLink('/use-dify/monitor/analysis')}
               target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex shrink-0 items-center text-text-accent hover:underline"
+              className="shrink-0"
             >
-              <span>{t(($) => $['operation.learnMore'], { ns: 'common' })}</span>
-              <span className="i-ri-external-link-line size-3" aria-hidden="true" />
-            </a>
+              {t(($) => $['operation.learnMore'], { ns: 'common' })}
+            </TextLink>
           </div>
         </div>
         <div className="mt-1 flex h-10 items-center justify-between ps-6 pe-10">

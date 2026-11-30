@@ -8,6 +8,7 @@ import noModuleScopeClock from './rules/no-module-scope-clock.ts'
 import noMutationPolicyBypass from './rules/no-mutation-policy-bypass.ts'
 import noRawReactflowGraphWrite from './rules/no-raw-reactflow-graph-write.ts'
 import preferTailwindIcons from './rules/prefer-tailwind-icons.ts'
+import preferTextLink from './rules/prefer-text-link.ts'
 import requireDisableDirectiveDescription from './rules/require-disable-directive-description.ts'
 import requireI18nNamespace from './rules/require-i18n-namespace.ts'
 import requireTFunctionNamespace from './rules/require-t-function-namespace.ts'
@@ -28,6 +29,7 @@ const plugin: ESLint.Plugin = {
     'no-mutation-policy-bypass': noMutationPolicyBypass,
     'no-raw-reactflow-graph-write': noRawReactflowGraphWrite,
     'prefer-tailwind-icons': preferTailwindIcons,
+    'prefer-text-link': preferTextLink,
     'require-disable-directive-description': requireDisableDirectiveDescription,
     'require-i18n-namespace': requireI18nNamespace,
     'require-t-function-namespace': requireTFunctionNamespace,

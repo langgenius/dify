@@ -119,11 +119,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/configuration/config-var/config-modal/form-fields.tsx": {
-    "jsx-a11y/anchor-has-content": {
-      "count": 1
-    }
-  },
   "web/app/components/app/configuration/config-var/index.tsx": {
     "dify/require-disable-directive-description": {
       "count": 1
@@ -809,14 +804,6 @@
   },
   "web/app/components/datasets/common/image-previewer/index.tsx": {
     "no-restricted-globals": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/common/image-uploader/image-uploader-in-chunk/image-input.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
       "count": 1
     }
   },
@@ -2652,11 +2639,6 @@
       "count": 1
     },
     "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/run/status.tsx": {
-    "jsx-a11y/anchor-has-content": {
       "count": 1
     }
   },

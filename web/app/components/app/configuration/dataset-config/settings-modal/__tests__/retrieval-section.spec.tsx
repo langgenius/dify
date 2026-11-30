@@ -204,7 +204,7 @@ describe('RetrievalSection', () => {
 
     expect(screen.getByText('dataset.retrieval.semantic_search.title'))!.toBeInTheDocument()
     const learnMoreLink = screen.getByRole('link', {
-      name: 'datasetSettings.form.retrievalSetting.learnMore',
+      name: 'datasetSettings.form.retrievalSetting.learnMore common.operation.opensInNewTab',
     })
     expect(learnMoreLink)!.toHaveAttribute(
       'href',

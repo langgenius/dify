@@ -5,6 +5,7 @@ import type { Plugin } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useLocale, useTranslation } from '#i18n'
+import { TextLink } from '@/app/components/base/text-link'
 import { getPluginLanguage } from '@/i18n/metadata'
 import { trackMarketplaceSiteEvent } from '@/utils/marketplace-site-track'
 import { useMarketplaceMoreClick } from '../atoms'
@@ -214,14 +215,10 @@ const CollectionSection = ({
             {isPartnersCollection && (
               <>
                 <span className={cn(styles.partnerSeparator, 'text-divider-regular')}>|</span>
-                <a
+                <TextLink
                   href={BECOME_PARTNER_URL}
                   target="_blank"
-                  rel="noopener noreferrer"
-                  className={cn(
-                    styles.partnerAction,
-                    'flex items-center gap-x-0.5 text-text-accent hover:underline',
-                  )}
+                  className={cn(styles.partnerAction, 'flex items-center')}
                   onClick={() => {
                     trackMarketplaceSiteEvent('marketplace_creator_partner_click', {
                       click_target: 'Become a Partner',
@@ -231,14 +228,7 @@ const CollectionSection = ({
                   <span className={styles.partnerActionLabel}>
                     {t(($) => $['marketplace.becomePartner'], { ns: 'plugin' })}
                   </span>
-                  <span
-                    aria-hidden
-                    className={cn(
-                      styles.partnerActionIcon,
-                      'i-ri-external-link-line size-3 [&:dir(rtl)]:-scale-x-100',
-                    )}
-                  />
-                </a>
+                </TextLink>
               </>
             )}
           </div>

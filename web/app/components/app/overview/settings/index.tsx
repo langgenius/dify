@@ -52,13 +52,13 @@ import {
   IconPickerTrigger,
 } from '@/app/components/base/icon-picker'
 import { PremiumBadgeButton } from '@/app/components/base/premium-badge'
+import { TextLink } from '@/app/components/base/text-link'
 import {
   pricingQueryParamName,
   pricingQueryParser,
 } from '@/app/components/billing/pricing/query-params'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { languages } from '@/i18n/language'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 
 type SettingsDialogProps = {
@@ -566,14 +566,7 @@ function SettingsForm({
               i18nKey={($) => $[`${prefixSettings}.more.privacyPolicyTip`]}
               ns="appOverview"
               components={{
-                privacyPolicyLink: (
-                  <Link
-                    href="https://dify.ai/privacy"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-text-accent underline"
-                  />
-                ),
+                privacyPolicyLink: <TextLink href="https://dify.ai/privacy" target="_blank" />,
               }}
             />
           </FieldDescription>

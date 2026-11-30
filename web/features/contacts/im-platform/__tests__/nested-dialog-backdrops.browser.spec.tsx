@@ -163,7 +163,7 @@ it.each(['IM configuration', 'Email configuration', 'replacement', 'deletion', '
       await expect.poll(visibleViewportScrims).toBe(1)
       if (surface === 'Email configuration') {
         await expect
-          .element(popup.getByRole('link', { name: 'Learn more' }))
+          .element(popup.getByRole('link', { name: /^Learn more\b/ }))
           .toHaveAttribute(
             'href',
             'https://docs.dify.ai/en/self-host/use-dify/workspace/channels/overview',

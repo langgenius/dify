@@ -127,7 +127,9 @@ describe('FeaturedTriggers', () => {
       expect(trigger).toHaveAttribute('aria-expanded', 'false')
 
       expect(
-        screen.queryByRole('link', { name: 'workflow.tabs.noFeaturedTriggers' }),
+        screen.queryByRole('link', {
+          name: 'workflow.tabs.noFeaturedTriggers common.operation.opensInNewTab',
+        }),
       ).not.toBeInTheDocument()
       expect(globalThis.localStorage.getItem('workflow_triggers_featured_collapsed')).toBe('true')
       unmount()
@@ -210,7 +212,9 @@ describe('FeaturedTriggers', () => {
       )
 
       expect(
-        screen.getByRole('link', { name: 'workflow.tabs.noFeaturedTriggers' }),
+        screen.getByRole('link', {
+          name: 'workflow.tabs.noFeaturedTriggers common.operation.opensInNewTab',
+        }),
       ).toHaveAttribute('href', 'https://marketplace.test/plugins/trigger')
     })
 

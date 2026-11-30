@@ -3,6 +3,7 @@ import type { RefObject } from 'react'
 import type { BlockEnum, OnSelectBlock } from '../types'
 import type { ListRef } from './marketplace-plugin/list'
 import type { TriggerDefaultValue, TriggerWithProvider } from './types'
+import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -262,14 +263,14 @@ function AllStartBlocks({
               <div className="text-sm font-medium text-text-secondary">
                 {t(($) => $['nodes.startPlaceholder.noTriggersFound'], { ns: 'workflow' })}
               </div>
-              <Link
-                className="inline-flex h-6 items-center rounded-md px-3 text-xs font-medium text-text-accent hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              <a
+                className={buttonVariants({ variant: 'ghost-accent', size: 'small' })}
                 href="https://github.com/langgenius/dify-plugins/issues/new?template=plugin_request.yaml"
                 target="_blank"
                 rel="noopener noreferrer"
               >
                 {t(($) => $['tabs.requestToCommunity'], { ns: 'workflow' })}
-              </Link>
+              </a>
             </div>
           )}
         </div>

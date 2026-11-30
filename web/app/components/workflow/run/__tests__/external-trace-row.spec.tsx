@@ -60,10 +60,11 @@ describe('ExternalTraceRow', () => {
 
     expect(await screen.findByText(`app.tracing.run.accepted:${PROVIDER}`)).toBeInTheDocument()
     expect(screen.getByRole('term')).toHaveTextContent('app.tracing.run.title')
-    const link = screen.getByRole('link', { name: 'app.tracing.run.viewTrace' })
+    const link = screen.getByRole('link', {
+      name: 'app.tracing.run.viewTrace common.operation.opensInNewTab',
+    })
     expect(link).toHaveAttribute('href', accepted.trace_url)
     expect(link).toHaveAttribute('target', '_blank')
-    expect(link).toHaveAccessibleDescription('common.operation.openInNewTab')
   })
 
   it('locates an Agent node span within the workflow run', async () => {
@@ -75,7 +76,9 @@ describe('ExternalTraceRow', () => {
 
     // The node title keeps links to different spans distinguishable by name.
     expect(
-      await screen.findByRole('link', { name: 'app.tracing.run.viewSpan Agent 1' }),
+      await screen.findByRole('link', {
+        name: 'app.tracing.run.viewSpan Agent 1 common.operation.opensInNewTab',
+      }),
     ).toHaveAttribute('href', 'https://cloud.langfuse.com/trace/abc?observation=span')
     expect(urls[0]!.pathname).toMatch(/\/apps\/app-1\/trace-runs\/workflow\/run-1$/)
     expect(urls[0]!.searchParams.get('node_execution_id')).toBe('node-exec-1')
@@ -85,7 +88,9 @@ describe('ExternalTraceRow', () => {
     setup(workflowRun, [{ ...accepted, trace_url: null }])
 
     expect(
-      await screen.findByRole('link', { name: 'app.tracing.run.viewProject' }),
+      await screen.findByRole('link', {
+        name: 'app.tracing.run.viewProject common.operation.opensInNewTab',
+      }),
     ).toHaveAttribute('href', accepted.project_url)
   })
 
@@ -122,10 +127,11 @@ describe('ExternalTraceRow', () => {
       await act(() => vi.advanceTimersByTimeAsync(3000))
       expect(await screen.findByText(`app.tracing.run.uncertain:${PROVIDER}`)).toBeInTheDocument()
       expect(screen.queryByText(`app.tracing.run.accepted:${PROVIDER}`)).not.toBeInTheDocument()
-      expect(screen.getByRole('link', { name: 'app.tracing.run.viewProject' })).toHaveAttribute(
-        'href',
-        accepted.project_url,
-      )
+      expect(
+        screen.getByRole('link', {
+          name: 'app.tracing.run.viewProject common.operation.opensInNewTab',
+        }),
+      ).toHaveAttribute('href', accepted.project_url)
       await act(() => vi.advanceTimersByTimeAsync(9000))
       expect(request).toHaveBeenCalledTimes(2)
     } finally {
@@ -154,10 +160,11 @@ it('uses the Agent message identity and changes destination when the message cha
   const { rerender, urls } = setup({ kind: 'agent', agentId: 'agent-1', messageId: 'message-1' }, [
     accepted,
   ])
-  expect(await screen.findByRole('link', { name: 'app.tracing.run.viewTrace' })).toHaveAttribute(
-    'href',
-    accepted.trace_url,
-  )
+  expect(
+    await screen.findByRole('link', {
+      name: 'app.tracing.run.viewTrace common.operation.opensInNewTab',
+    }),
+  ).toHaveAttribute('href', accepted.trace_url)
   expect(urls[0]!.pathname).toMatch(/\/agent\/agent-1\/trace-runs\/message-1$/)
   rerender(
     <dl>

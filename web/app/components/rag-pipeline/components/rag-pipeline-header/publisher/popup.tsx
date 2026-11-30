@@ -23,6 +23,7 @@ import { useCallback, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude'
 import PremiumBadge from '@/app/components/base/premium-badge'
+import { TextLink } from '@/app/components/base/text-link'
 import {
   pricingQueryParamName,
   pricingQueryParser,
@@ -149,10 +150,10 @@ export function Popup({
                       ns="datasetPipeline"
                       components={{
                         CustomLink: (
-                          <Link
-                            className="system-xs-medium text-text-accent"
-                            href={`/datasets/${datasetId}/documents`}
-                          ></Link>
+                          <TextLink
+                            className="system-xs-medium"
+                            render={<Link href={`/datasets/${datasetId}/documents`} />}
+                          />
                         ),
                       }}
                     />

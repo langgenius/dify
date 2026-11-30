@@ -194,6 +194,7 @@
   "operation.noSearchResults": "Ничего {{content}} не найдено",
   "operation.ok": "ОК",
   "operation.openInNewTab": "Открыть в новой вкладке",
+  "operation.opensInNewTab": "(откроется в новой вкладке)",
   "operation.params": "Параметры",
   "operation.pause": "Пауза",
   "operation.play": "Воспроизвести",

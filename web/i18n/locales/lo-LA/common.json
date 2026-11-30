@@ -194,6 +194,7 @@
   "operation.noSearchResults": "ບໍ່ພົບ {{content}}",
   "operation.ok": "ຕົກລົງ",
   "operation.openInNewTab": "ເປີດໃນແທັບໃໝ່",
+  "operation.opensInNewTab": "(ເປີດໃນແຖບໃໝ່)",
   "operation.params": "ພານາມິເຕີ",
   "operation.pause": "ຢຸດຊົ່ວຄາວ",
   "operation.play": "ຫຼິ້ນ",

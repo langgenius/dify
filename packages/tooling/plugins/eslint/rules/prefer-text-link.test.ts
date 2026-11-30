@@ -1,0 +1,85 @@
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { expect, it } from 'vite-plus/test'
+
+function lintFixture(source: string) {
+  const require = createRequire(import.meta.url)
+  const viteRequire = createRequire(require.resolve('vite-plus/package.json'))
+  const oxlintBin = join(dirname(dirname(viteRequire.resolve('oxlint'))), 'bin', 'oxlint')
+  const directory = mkdtempSync(join(tmpdir(), 'dify-prefer-text-link-'))
+  try {
+    writeFileSync(
+      join(directory, 'plugin.mjs'),
+      `export { default } from ${JSON.stringify(require.resolve('../index.ts'))};`,
+    )
+    writeFileSync(
+      join(directory, '.oxlintrc.json'),
+      JSON.stringify({
+        categories: { correctness: 'off' },
+        jsPlugins: ['./plugin.mjs'],
+        rules: { 'dify/prefer-text-link': 'error' },
+      }),
+    )
+    writeFileSync(join(directory, 'fixture.jsx'), source)
+    const result = spawnSync(
+      process.execPath,
+      [oxlintBin, '--config', join(directory, '.oxlintrc.json'), '--format', 'json', 'fixture.jsx'],
+      { cwd: directory, encoding: 'utf8' },
+    )
+    expect(result.error).toBeUndefined()
+    expect([0, 1], result.stderr + result.stdout).toContain(result.status)
+    return (
+      JSON.parse(result.stdout).diagnostics as Array<{ labels: { span: { line: number } }[] }>
+    ).map((diagnostic) => diagnostic.labels[0]!.span.line)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+}
+
+it('reports anchors and router links styled as text links', () => {
+  expect(
+    lintFixture(
+      [
+        '<a className="text-text-accent hover:underline" href="/a">A</a>;',
+        '<Link className={cn("system-xs-medium", "text-text-accent-secondary")} href="/b">B</Link>;',
+        '<Trans components={{ link: <a className={cn("text-text-accent", x)} href="/c" /> }} />;',
+        'import RouterLink from "@/next/link";',
+        '<RouterLink className="!text-text-accent" href="/d">D</RouterLink>;',
+      ].join('\n'),
+    ),
+  ).toEqual([1, 2, 3, 5])
+})
+
+it('allows other link styles and the light-mode-only accent token', () => {
+  expect(
+    lintFixture(
+      [
+        '<a className="text-text-tertiary hover:text-text-accent" href="/a">A</a>;',
+        '<a className={buttonVariants({ variant: "secondary" })} href="/b">B</a>;',
+        '<Link className="text-text-accent-light-mode-only" href="/c">C</Link>;',
+        '<span className="text-text-accent">D</span>;',
+      ].join('\n'),
+    ),
+  ).toEqual([])
+})
+
+it('keeps TextLink render to bare router link elements', () => {
+  expect(
+    lintFixture(
+      [
+        '<TextLink render={<button type="button" />}>A</TextLink>;',
+        '<TextLink render={<Button />}>B</TextLink>;',
+        '<TextLink render={(props) => <Link {...props} href="/c" />}>C</TextLink>;',
+        '<TextLink render={<Link href="/d" target="_blank" />}>D</TextLink>;',
+        '<TextLink render={<Link href="/e" className="px-1" />}>E</TextLink>;',
+        '<TextLink render={<Link href="/f">Inner</Link>} />;',
+        '<TextLink render={<Link href="/g" {...rest} />}>G</TextLink>;',
+        '<TextLink target="_blank" render={<Link href="/h" />}>H</TextLink>;',
+        '<TextLink render={<NextLink href="/i" />}>I</TextLink>;',
+      ].join('\n'),
+    ),
+  ).toEqual([1, 2, 3, 4, 5, 6, 7])
+})

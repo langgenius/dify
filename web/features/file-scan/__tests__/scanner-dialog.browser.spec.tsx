@@ -105,7 +105,9 @@ it('offers only the available services and swaps the fields with the selected on
 it('links to the page where the selected cloud vendor issues API keys', async () => {
   await renderDialog()
   const keyLink = (vendor: string) =>
-    page.getByRole('link', { name: `fileScan.dialog.getApiKey:{"vendor":"${vendor}"}` })
+    page.getByRole('link', {
+      name: `fileScan.dialog.getApiKey:{"vendor":"${vendor}"} common.operation.opensInNewTab`,
+    })
   const anyKeyLink = () => page.getByRole('link', { name: /fileScan\.dialog\.getApiKey/ })
 
   await expect

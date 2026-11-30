@@ -14,6 +14,7 @@ import { useAtomValue } from 'jotai'
 import { lazy, Suspense, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import BillingPage from '@/app/components/billing/billing-page'
 import CustomPage from '@/app/components/custom/custom-page'
 import { ACCOUNT_SETTING_TAB } from '@/app/components/header/account-setting/constants'
@@ -307,15 +308,9 @@ export default function AccountSetting({
                     <p className="mt-1 system-sm-regular wrap-break-word whitespace-normal text-text-tertiary">
                       {activeItem.description}
                       {activeItem?.docLink && (
-                        <a
-                          href={activeItem.docLink.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="ms-0.5 inline-flex items-center text-text-accent focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-                        >
+                        <TextLink href={activeItem.docLink.href} target="_blank" className="ms-0.5">
                           {activeItem.docLink.label}
-                          <span aria-hidden className="i-ri-external-link-line size-3" />
-                        </a>
+                        </TextLink>
                       )}
                     </p>
                   )}

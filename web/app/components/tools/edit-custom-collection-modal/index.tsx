@@ -27,6 +27,7 @@ import {
   IconPickerIcon,
   IconPickerTrigger,
 } from '@/app/components/base/icon-picker'
+import { TextLink } from '@/app/components/base/text-link'
 import LabelSelector from '@/app/components/tools/labels/selector'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
@@ -311,20 +312,13 @@ const EditCustomCollectionModal: FC<Props> = ({
                               <span className="ms-1 text-red-500">*</span>
                             </div>
                             <div className="mx-2 h-3 w-px bg-divider-regular"></div>
-                            <a
+                            <TextLink
                               href="https://swagger.io/specification/"
                               target="_blank"
-                              rel="noopener noreferrer"
-                              className="flex h-4.5 items-center space-x-1 text-text-accent"
+                              className="h-4.5 text-xs font-normal"
                             >
-                              <div className="text-xs font-normal">
-                                {t(($) => $['createTool.viewSchemaSpec'], { ns: 'tools' })}
-                              </div>
-                              <span
-                                aria-hidden
-                                className="i-custom-vender-line-general-link-external-02 size-3 rtl:-scale-x-100"
-                              />
-                            </a>
+                              {t(($) => $['createTool.viewSchemaSpec'], { ns: 'tools' })}
+                            </TextLink>
                           </div>
                           <GetSchema onChange={setSchema} />
                         </div>

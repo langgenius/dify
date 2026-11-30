@@ -194,6 +194,7 @@
   "operation.noSearchResults": "هیچ {{content}} یافت نشد",
   "operation.ok": "تایید",
   "operation.openInNewTab": "باز کردن در برگه جدید",
+  "operation.opensInNewTab": "(در برگه جدید باز می‌شود)",
   "operation.params": "پارامترها",
   "operation.pause": "مکث",
   "operation.play": "پخش",

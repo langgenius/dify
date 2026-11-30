@@ -21,6 +21,7 @@ import {
 } from '@remixicon/react'
 import { use, useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import ErrorHandleTip from '@/app/components/workflow/nodes/_base/components/error-handle/error-handle-tip'
 import { isBoundAgentV2Execution } from '@/app/components/workflow/nodes/agent-v2/execution'
@@ -307,14 +308,9 @@ const NodePanel: FC<Props> = ({
                   {nodeInfo.status === 'exception' && (
                     <StatusContainer status="stopped">
                       {localizedError}
-                      <a
-                        href={docLink('/use-dify/debug/error-type')}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-text-accent"
-                      >
+                      <TextLink href={docLink('/use-dify/debug/error-type')} target="_blank">
                         {t(($) => $['common.learnMore'], { ns: 'workflow' })}
-                      </a>
+                      </TextLink>
                     </StatusContainer>
                   )}
                   {nodeInfo.status === 'failed' && (

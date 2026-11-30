@@ -21,6 +21,7 @@ import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import Badge from '@/app/components/base/badge'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import FeatureIcon from '@/app/components/header/account-setting/model-provider-page/model-selector/feature-icon'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -137,9 +138,9 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
                 {t(($) => $['feature.dataSet.noDataSet'], { ns: 'appDebug' })}
               </span>
               {canCreateDataset && (
-                <Link href="/datasets/create" className="font-normal text-text-accent">
+                <TextLink render={<Link href="/datasets/create" />} className="font-normal">
                   {t(($) => $['feature.dataSet.toCreate'], { ns: 'appDebug' })}
-                </Link>
+                </TextLink>
               )}
             </div>
           )}

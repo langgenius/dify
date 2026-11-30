@@ -149,10 +149,9 @@ describe('ModelModal dialog branches', () => {
       </Dialog>,
     )
 
-    expect(screen.getByRole('link', { name: 'https://example.cn' })).toHaveAttribute(
-      'href',
-      'https://example.cn',
-    )
+    expect(
+      screen.getByRole('link', { name: 'https://example.cn common.operation.opensInNewTab' }),
+    ).toHaveAttribute('href', 'https://example.cn')
 
     rerender(
       <Dialog defaultOpen>
@@ -170,7 +169,9 @@ describe('ModelModal dialog branches', () => {
       </Dialog>,
     )
 
-    const link = screen.getByRole('link', { name: 'https://example.com' })
+    const link = screen.getByRole('link', {
+      name: 'https://example.com common.operation.opensInNewTab',
+    })
     const clickEvent = new MouseEvent('click', { bubbles: true, cancelable: true })
     link.dispatchEvent(clickEvent)
 
