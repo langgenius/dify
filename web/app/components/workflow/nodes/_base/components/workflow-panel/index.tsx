@@ -59,6 +59,7 @@ import {
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { useExternalAgentSingleRunCompletion } from '@/features/agent-v2/external-agent/workflow-preview/use-single-run-completion'
+import { useResolvedTheme } from '@/features/theme/hooks'
 import { consoleQuery } from '@/service/console'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { useAvailableBlocks } from '../../../../hooks/use-available-blocks'
@@ -66,7 +67,7 @@ import useInspectVarsCrud from '../../../../hooks/use-inspect-vars-crud'
 import { useNodeDataUpdate } from '../../../../hooks/use-node-data-update'
 import { useNodesInteractions } from '../../../../hooks/use-nodes-interactions'
 import { useNodesMetaData } from '../../../../hooks/use-nodes-meta-data'
-import { useToolIcon } from '../../../../hooks/use-tool-icon'
+import { useToolIconSources } from '../../../../hooks/use-tool-icon'
 import { useNodesReadOnly } from '../../../../hooks/use-workflow'
 import { useWorkflowHistory, WorkflowHistoryEvent } from '../../../../hooks/use-workflow-history'
 import { useResizePanel } from '../../hooks/use-resize-panel'
@@ -245,7 +246,9 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     getNodeCatalogType(data),
     data.isInIteration || data.isInLoop,
   )
-  const toolIcon = useToolIcon(data)
+  const toolIcons = useToolIconSources(data)
+  const theme = useResolvedTheme()
+  const toolIcon = (theme === 'dark' && toolIcons.toolIconDark) || toolIcons.toolIcon || ''
 
   const { saveStateToHistory } = useWorkflowHistory()
 
@@ -660,7 +663,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
         <div className="shrink-0 border-b-[0.5px] border-divider-regular bg-components-panel-bg">
           <div className="flex items-center px-4 pt-4 pb-1">
             {!isStartPlaceholderPanel && (
-              <BlockIcon className="me-1 shrink-0" type={data.type} toolIcon={toolIcon} size="md" />
+              <BlockIcon className="me-1 shrink-0" type={data.type} {...toolIcons} size="md" />
             )}
             {isStartPlaceholderPanel ? (
               <StartPlaceholderPanelTitle />

@@ -12,6 +12,7 @@ import {
 } from '@/features/marketplace/api'
 import { useRouter } from '@/next/navigation'
 import { formatNumberAbbreviated } from '@/utils/format'
+import PluginIdentityIcon from '../plugin-identity-icon'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
 import TemplateDetailDialog from './template-detail-dialog'
 import { useOptionalTemplateDetailRoute } from './use-optional-template-detail-route'
@@ -109,12 +110,11 @@ export default function TemplateCard({ template, className, partnerText }: Templ
         </div>
         <div className="mt-auto flex min-h-7 items-center gap-1 px-4 py-1">
           {visiblePlugins.map((pluginId) => (
-            <img
+            <PluginIdentityIcon
               key={pluginId}
-              className="size-6 rounded-md border-[0.5px] border-effects-icon-border object-cover"
+              size={24}
               src={getMarketplacePluginIconUrl(pluginId)}
-              alt=""
-              title={pluginId}
+              label={pluginId}
             />
           ))}
           {remainingPluginCount > 0 && (

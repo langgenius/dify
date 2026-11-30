@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
 import { consoleQuery } from '@/service/console'
 import { isAgentCompatibleModel, isAgentSuggestedModel } from '../../model-compatibility'
@@ -47,14 +48,15 @@ export function AgentModelField({ currentModel, onSelect }: AgentModelFieldProps
       </FieldsetLegend>
       {readOnly ? (
         <div className="flex h-8 w-full min-w-0 items-center gap-1 rounded-lg bg-components-input-bg-disabled px-1 system-sm-regular text-components-input-text-filled">
-          {currentModel?.plugin_id && (
-            <img
-              alt=""
-              aria-hidden="true"
-              className="size-5 shrink-0 rounded-md"
-              height={20}
-              src={getMarketplacePluginIconUrl(currentModel.plugin_id)}
-              width={20}
+          {currentModel && (
+            <PluginIdentityIcon
+              size={20}
+              src={
+                currentModel.plugin_id
+                  ? getMarketplacePluginIconUrl(currentModel.plugin_id)
+                  : undefined
+              }
+              category="model"
             />
           )}
           <span className="truncate">{currentModel?.model}</span>

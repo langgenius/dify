@@ -7,7 +7,8 @@ import type {
   PluginInstallTaskStartResponse,
   PluginListResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { InfiniteData } from '@tanstack/react-query'
+import type { PluginsByVersionsResponse } from '@dify/contracts/marketplace'
+import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import type { AutoUpdateConfig } from '@/app/components/plugins/reference-setting-modal/auto-update-setting/types'
 import type {
   Dependency,
@@ -19,6 +20,7 @@ import type {
   Plugin,
   PluginDeclaration,
   PluginDetail,
+  PluginTaskIcon,
   ReferenceSetting,
   VersionInfo,
 } from '@/app/components/plugins/types'
@@ -32,10 +34,17 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { cloneDeep } from 'es-toolkit/object'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useRef } from 'react'
+import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
 import { PluginCategoryEnum, PluginSource, TaskStatus } from '@/app/components/plugins/types'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
 import { consoleQuery } from '@/service/console'
-import { pluginTaskListInput, upsertStartedPluginTask } from '@/service/console/plugin-task-cache'
+import {
+  pluginTaskListInput,
+  rememberStartedTaskIcon,
+  upsertStartedPluginTask,
+} from '@/service/console/plugin-task-cache'
+import { marketplaceQuery } from '@/service/marketplace'
 import { pluginTaskListQueryOptions } from '@/service/plugin-install-queries'
 import {
   getBoolean,
@@ -426,11 +435,37 @@ export const useInvalidateInstalledPluginList = () => {
   )
 }
 
+function getBundleTaskIcon(
+  client: QueryClient,
+  dependency: Dependency,
+  plugins: Plugin[],
+  identifier: string,
+): PluginTaskIcon | undefined {
+  if (dependency.type === 'package') return (dependency as PackageDependency).value.manifest
+  const match = plugins.find(
+    (plugin) => plugin.plugin_id === identifier || plugin.latest_package_identifier === identifier,
+  )
+  if (dependency.type === 'github') return match
+
+  // A bundle can pin an older release even when its card describes the latest version.
+  const plugin =
+    client
+      .getQueriesData<PluginsByVersionsResponse>({
+        queryKey: marketplaceQuery.pluginsByVersions.key({ type: 'query' }),
+      })
+      .flatMap(([, result]) => result?.data?.list ?? [])
+      .find((entry) => entry.version?.unique_identifier === identifier)?.plugin ?? match
+  if (!plugin) return undefined
+  const icon = getMarketplacePluginIconUrl(`${plugin.org}/${plugin.name}`)
+  return { category: plugin.category, icon, icon_dark: getDarkIconUrl(icon, plugin.icon_dark) }
+}
+
 export const useInstallOrUpdate = ({
   onSuccess,
 }: {
   onSuccess?: (res: InstallStatusResponse[]) => void
 }) => {
+  const queryClient = useQueryClient()
   const { mutateAsync: uploadFromGitHub } = useMutation(
     consoleQuery.workspaces.current.plugin.upload.github.post.mutationOptions(),
   )
@@ -584,6 +619,9 @@ export const useInstallOrUpdate = ({
                 uniqueIdentifier: '',
               }
             } else {
+              const declaration = getBundleTaskIcon(queryClient, item, plugin, uniqueIdentifier)
+              if (declaration)
+                rememberStartedTaskIcon(queryClient, taskId, uniqueIdentifier, declaration)
               return {
                 status: TaskStatus.running,
                 taskId,
@@ -740,8 +778,18 @@ export const usePluginTaskList = (category?: string) => {
   )
 
   const handleInstallTaskStart = useCallback(
-    (response: PluginInstallTaskStartResponse) => {
+    (
+      response: PluginInstallTaskStartResponse,
+      presentation?: { identifier: string; declaration: PluginTaskIcon },
+    ) => {
       if (response.all_installed) return
+      if (presentation)
+        rememberStartedTaskIcon(
+          queryClient,
+          response.task_id,
+          presentation.identifier,
+          presentation.declaration,
+        )
 
       upsertStartedPluginTask(consoleQuery, queryClient, response)
       void invalidatePluginTasks()

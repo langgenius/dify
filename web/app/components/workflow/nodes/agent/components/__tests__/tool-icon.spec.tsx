@@ -45,13 +45,15 @@ describe('agent/tool-icon', () => {
 
     render(<ToolIcon id="tool-1" providerName="author/tool-a" />)
 
-    const icon = await screen.findByRole('img', { name: 'tool icon' })
+    const identity = await screen.findByRole('img', { name: 'tool-a' })
+    const icon = identity.querySelector('img')!
     expect(icon).toHaveAttribute('src', 'https://example.com/tool-a.png')
 
     expect(screen.queryByText(/toolNot(?:Install|Authorized)Tooltip/)).not.toBeInTheDocument()
 
     fireEvent.error(icon)
-    expect(screen.queryByRole('img', { name: 'tool icon' })).not.toBeInTheDocument()
+    expect(identity.querySelector('img')).not.toBeInTheDocument()
+    expect(identity).toHaveAccessibleName('tool-a')
   })
 
   it('should render authorization and installation warnings with the correct icon sources', async () => {
@@ -75,8 +77,8 @@ describe('agent/tool-icon', () => {
     mockWorkflowTools = []
     rerender(<ToolIcon id="tool-3" providerName="market/tool-c" />)
 
-    const marketplaceIcon = await screen.findByRole('img', { name: 'tool icon' })
-    expect(marketplaceIcon).toHaveAttribute(
+    const marketplaceIcon = await screen.findByRole('img', { name: 'tool-c' })
+    expect(marketplaceIcon.querySelector('img')).toHaveAttribute(
       'src',
       `${MARKETPLACE_API_PREFIX}/plugins/market/tool-c/icon`,
     )
@@ -85,12 +87,22 @@ describe('agent/tool-icon', () => {
     ).toBeInTheDocument()
   })
 
+  it('resolves an uninstalled legacy provider name to its marketplace package', async () => {
+    render(<ToolIcon id="tool-5" providerName="jina" />)
+
+    const identity = await screen.findByRole('img', { name: 'jina' })
+    expect(identity.querySelector('img')).toHaveAttribute(
+      'src',
+      `${MARKETPLACE_API_PREFIX}/plugins/langgenius/jina_tool/icon`,
+    )
+  })
+
   it('does not show a broken image or authorization warning while tool data is loading', () => {
     mockBuiltInTools = undefined
 
     render(<ToolIcon id="tool-4" providerName="author/tool-d" />)
     expect(screen.queryByText(/toolNot(?:Install|Authorized)Tooltip/)).not.toBeInTheDocument()
 
-    expect(screen.queryByRole('img', { name: 'tool icon' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: 'tool-d' })).not.toBeInTheDocument()
   })
 })

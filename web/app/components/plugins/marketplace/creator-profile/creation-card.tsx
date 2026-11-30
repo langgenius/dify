@@ -6,6 +6,7 @@ import { useTranslation } from '#i18n'
 import AppIcon from '@/app/components/base/app-icon'
 import CornerMark from '@/app/components/plugins/card/base/corner-mark'
 import Link from '@/next/link'
+import PluginIdentityIcon from '../plugin-identity-icon'
 
 const MAX_VISIBLE_DEPENDENCIES = 7
 
@@ -33,7 +34,14 @@ function CreationCardContent({ creation }: { creation: CreatorCreation }) {
       />
 
       <div className="flex min-w-0 shrink-0 items-center gap-3 px-4 pe-20 pt-4 pb-2">
-        {creation.icon.type === 'image' ? (
+        {creation.kind === 'plugin' && creation.icon.type === 'image' ? (
+          <PluginIdentityIcon
+            size={40}
+            src={creation.icon.src}
+            darkSrc={creation.icon.darkSrc}
+            category={creation.icon.category}
+          />
+        ) : creation.icon.type === 'image' ? (
           <AppIcon
             size="large"
             icon={{
@@ -62,12 +70,12 @@ function CreationCardContent({ creation }: { creation: CreatorCreation }) {
 
       <div className="mt-auto flex min-h-7 items-center gap-1 overflow-hidden px-4 py-1">
         {visibleDependencies.map((icon) => (
-          <img
-            key={icon}
-            alt=""
-            aria-hidden
-            src={icon}
-            className="size-6 shrink-0 rounded-md border-[0.5px] border-effects-icon-border object-cover"
+          <PluginIdentityIcon
+            key={icon.id}
+            size={24}
+            src={icon.src}
+            category={icon.category}
+            label={icon.id}
           />
         ))}
         {remainingDependencies > 0 && (

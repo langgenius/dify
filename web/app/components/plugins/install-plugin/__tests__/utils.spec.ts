@@ -140,6 +140,16 @@ describe('pluginManifestInMarketToPluginProps', () => {
     ...overrides,
   })
 
+  it('preserves a declared marketplace dark asset when previewing a GitHub-sourced plugin', () => {
+    const manifest = createMockPluginManifestInMarket({
+      from: 'github',
+      icon_dark: '_assets/night/logo.svg',
+    })
+    expect(pluginManifestInMarketToPluginProps(manifest).icon_dark).toMatch(
+      /\/plugins\/market-org\/market-plugin\/_assets\/night\/logo.svg$/,
+    )
+  })
+
   it('uses the latest marketplace version and marketplace metadata for the card', () => {
     const manifest = createMockPluginManifestInMarket({ category: PluginCategoryEnum.model })
     expect(pluginManifestInMarketToPluginProps(manifest)).toEqual({

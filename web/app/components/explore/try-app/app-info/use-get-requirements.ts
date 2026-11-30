@@ -18,6 +18,7 @@ type Params = {
 type RequirementItem = {
   name: string
   iconUrl: string
+  category: ProviderType
 }
 
 type ProviderType = 'model' | 'tool'
@@ -60,13 +61,14 @@ const getPluginName = (providerName: string, type: ProviderType) => {
   return PROVIDER_PLUGIN_ALIASES[type][providerName] || providerName
 }
 
-const getIconUrl = (providerId: string, type: ProviderType) => {
+const requirement = (name: string, providerId: string, category: ProviderType): RequirementItem => {
   const parsed = parseProviderId(providerId)
-  if (!parsed) return ''
-
-  return getMarketplacePluginIconUrl(
-    `${parsed.organization}/${getPluginName(parsed.providerName, type)}`,
-  )
+  const iconUrl = parsed
+    ? getMarketplacePluginIconUrl(
+        `${parsed.organization}/${getPluginName(parsed.providerName, category)}`,
+      )
+    : ''
+  return { name, category, iconUrl }
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => {
@@ -119,14 +121,10 @@ const useGetRequirements = ({ appDetail, appId, agentComposer }: Params) => {
   const requirements: RequirementItem[] = []
   if (appDetail.mode === 'agent' && agentComposer) {
     const agentModel = agentComposer.agent_soul.model
-    if (agentModel)
-      requirements.push({
-        name: agentModel.model,
-        iconUrl: getIconUrl(agentModel.plugin_id, 'model'),
-      })
+    if (agentModel) requirements.push(requirement(agentModel.model, agentModel.plugin_id, 'model'))
     for (const tool of agentComposer.agent_soul.tools?.dify_tools ?? []) {
       if (tool.enabled === false || !tool.name || !tool.plugin_id) continue
-      requirements.push({ name: tool.name, iconUrl: getIconUrl(tool.plugin_id, 'tool') })
+      requirements.push(requirement(tool.name, tool.plugin_id, 'tool'))
     }
   }
   const modelConfig = appDetail.model_config
@@ -134,17 +132,13 @@ const useGetRequirements = ({ appDetail, appId, agentComposer }: Params) => {
   if (isBasic && model) {
     const modelProvider = model.provider
     const name = model.provider.split('/').pop() || ''
-    requirements.push({
-      name,
-      iconUrl: getIconUrl(modelProvider, 'model'),
-    })
+    requirements.push(requirement(name, modelProvider, 'model'))
   }
   if (isAgent && modelConfig?.agent_mode?.tools) {
     requirements.push(
-      ...modelConfig.agent_mode.tools.filter(isAgentTool).map((tool) => ({
-        name: tool.tool_label,
-        iconUrl: getIconUrl(tool.provider_id, 'tool'),
-      })),
+      ...modelConfig.agent_mode.tools
+        .filter(isAgentTool)
+        .map((tool) => requirement(tool.tool_label, tool.provider_id, 'tool')),
     )
   }
   const nodes = getGraphNodes(flowData?.graph)
@@ -154,12 +148,7 @@ const useGetRequirements = ({ appDetail, appId, agentComposer }: Params) => {
         const data = isRecord(node) && isRecord(node.data) ? node.data : null
         if (data?.type !== BlockEnum.LLM || !hasLLMRequirementData(data)) return []
 
-        return [
-          {
-            name: data.model.name,
-            iconUrl: getIconUrl(data.model.provider, 'model'),
-          },
-        ]
+        return [requirement(data.model.name, data.model.provider, 'model')]
       }),
     )
 
@@ -168,12 +157,7 @@ const useGetRequirements = ({ appDetail, appId, agentComposer }: Params) => {
         const data = isRecord(node) && isRecord(node.data) ? node.data : null
         if (data?.type !== BlockEnum.Tool || !hasToolRequirementData(data)) return []
 
-        return [
-          {
-            name: data.tool_label,
-            iconUrl: getIconUrl(data.provider_id, 'tool'),
-          },
-        ]
+        return [requirement(data.tool_label, data.provider_id, 'tool')]
       }),
     )
   }

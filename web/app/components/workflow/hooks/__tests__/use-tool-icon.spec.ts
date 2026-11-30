@@ -9,7 +9,7 @@ import {
 } from '@/test/console/trigger-plugins'
 import { renderWorkflowHook as renderWorkflowHookBase } from '../../__tests__/workflow-test-env'
 import { BlockEnum } from '../../types'
-import { useGetToolIcon, useToolIcon } from '../use-tool-icon'
+import { useGetToolIcon, useToolIcon, useToolIconSources } from '../use-tool-icon'
 
 const renderWorkflowHook = <T>(
   hook: () => T,
@@ -95,6 +95,21 @@ describe('useToolIcon', () => {
 
     const { result } = renderWorkflowHook(() => useToolIcon(data))
     expect(result.current).toBe('/builtin.svg')
+  })
+
+  it('keeps the saved MCP identity when the installed provider is unavailable', () => {
+    const icon = { content: '🔗', background: '#ffead5' }
+    const data = {
+      ...baseNodeData,
+      type: BlockEnum.Tool,
+      provider_type: CollectionType.mcp,
+      provider_id: 'removed-mcp',
+      provider_name: 'removed-mcp',
+      provider_icon: icon,
+    }
+    const { result } = renderWorkflowHook(() => useToolIconSources(data))
+    expect(result.current.toolIcon).toEqual(icon)
+    expect(result.current.toolProviderType).toBe('mcp')
   })
 
   it('should find icon for Tool node (custom)', () => {

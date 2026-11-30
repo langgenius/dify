@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { VariableIconWithColor } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
 import { VarInInspectType } from '@/types/workflow'
-import { useToolIcon } from '../hooks/use-tool-icon'
+import { useToolIconSources } from '../hooks/use-tool-icon'
 
 type Props = Readonly<{
   nodeData?: NodeWithVar
@@ -40,7 +40,7 @@ const Group = ({
   const { t } = useTranslation(['workflowDebug'])
   const [isCollapsed, setIsCollapsed] = useState(false)
 
-  const toolIcon = useToolIcon(nodeData?.nodePayload)
+  const toolIcons = useToolIconSources(nodeData?.nodePayload)
 
   const isEnv = varType === VarInInspectType.environment
   const isChatVar = varType === VarInInspectType.conversation
@@ -124,12 +124,7 @@ const Group = ({
           </div>
           {nodeData && (
             <>
-              <BlockIcon
-                className="shrink-0"
-                type={nodeData.nodeType}
-                toolIcon={toolIcon || ''}
-                size="xs"
-              />
+              <BlockIcon className="shrink-0" type={nodeData.nodeType} {...toolIcons} size="xs" />
               <div className="truncate system-xs-medium-uppercase text-text-tertiary">
                 {nodeData.title}
               </div>

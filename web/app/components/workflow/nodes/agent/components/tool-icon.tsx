@@ -1,14 +1,14 @@
-import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useMemo, useRef, useState } from 'react'
+import { memo, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import AppIcon from '@/app/components/base/app-icon'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
 import { consoleQuery } from '@/service/console'
+import { correctToolProvider } from '@/utils'
 import { matchesProviderReference } from '@/utils/provider-reference'
 
 type Status = 'not-installed' | 'not-authorized' | undefined
@@ -52,15 +52,13 @@ export const ToolIcon = memo(({ providerName }: ToolIconProps) => {
     })
   }, [buildInTools, customTools, providerName, workflowTools, mcpTools])
 
-  const providerNameParts = providerName.split('/')
-  const author = providerNameParts[0]
-  const name = providerNameParts[1] ?? providerName
+  const name = providerName.split('/')[1] ?? providerName
   const icon = useMemo(() => {
-    if (!isDataReady) return ''
+    if (!isDataReady) return undefined
     if (currentProvider) return currentProvider.icon
-    const iconFromMarketPlace = getMarketplacePluginIconUrl(`${author}/${name}`)
-    return iconFromMarketPlace
-  }, [author, currentProvider, name, isDataReady])
+    const marketplaceId = correctToolProvider(providerName).split('/').slice(0, 2).join('/')
+    return marketplaceId ? getMarketplacePluginIconUrl(marketplaceId) : undefined
+  }, [currentProvider, isDataReady, providerName])
   const status: Status = useMemo(() => {
     if (!isDataReady) return undefined
     if (!currentProvider) return 'not-installed'
@@ -82,40 +80,16 @@ export const ToolIcon = memo(({ providerName }: ToolIconProps) => {
       })
     throw new Error('Unknown status')
   }, [name, notSuccess, status, t])
-  const [iconFetchError, setIconFetchError] = useState(false)
-  let iconContent: ReactNode = (
-    <span aria-hidden className="i-custom-vender-other-group size-3 opacity-35" />
-  )
-
-  if (!iconFetchError && icon) {
-    if (typeof icon === 'string') {
-      iconContent = (
-        <img
-          src={icon}
-          alt="tool icon"
-          className={cn('size-3.5 size-full object-cover', notSuccess && 'opacity-50')}
-          onError={() => setIconFetchError(true)}
-        />
-      )
-    } else if (typeof icon === 'object') {
-      iconContent = (
-        <AppIcon
-          className={cn('size-3.5 size-full object-cover', notSuccess && 'opacity-50')}
-          icon={{
-            icon_type: 'emoji',
-            icon: icon?.content,
-            icon_background: icon?.background,
-          }}
-        />
-      )
-    }
-  }
-
   const iconNode = (
-    <div className={cn('relative')} ref={containerRef}>
-      <div className="flex size-5 items-center justify-center overflow-hidden rounded-md border-[0.5px] border-components-panel-border-subtle bg-background-default-dodge">
-        {iconContent}
-      </div>
+    <div className="relative" ref={containerRef}>
+      <PluginIdentityIcon
+        size={20}
+        src={icon}
+        darkSrc={currentProvider?.icon_dark}
+        category={currentProvider?.type === 'mcp' ? 'mcp' : 'tool'}
+        label={isDataReady ? name : undefined}
+        className={cn(notSuccess && 'opacity-50')}
+      />
       {indicator && <StatusDot status={indicator} className="absolute -inset-e-px -top-px" />}
       {tooltip && <span className="sr-only">{tooltip}</span>}
     </div>

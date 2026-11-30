@@ -4,6 +4,8 @@ import type {
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { GitHubUrlInfo, Plugin, PluginDeclaration, PluginManifestInMarket } from '../types'
 import { isEmpty } from 'es-toolkit/compat'
+import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
+import { getDarkIconUrl } from '../marketplace/plugin-identity-icon/asset-url'
 
 export const pluginManifestToCardPluginProps = (pluginManifest: PluginDeclaration): Plugin => {
   return {
@@ -92,6 +94,10 @@ export const pluginManifestInMarketToPluginProps = (
     brief: pluginManifest.brief,
     description: pluginManifest.brief,
     icon: pluginManifest.icon,
+    icon_dark: getDarkIconUrl(
+      getMarketplacePluginIconUrl(`${pluginManifest.org}/${pluginManifest.name}`),
+      pluginManifest.icon_dark,
+    ),
     verified: true,
     introduction: pluginManifest.introduction,
     repository: '',

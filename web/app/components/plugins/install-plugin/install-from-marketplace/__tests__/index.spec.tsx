@@ -4,6 +4,8 @@ import type { Dependency, Plugin, PluginManifestInMarket } from '../../../types'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
+import * as themeHooks from '@/features/theme/hooks'
 import { consoleQuery } from '@/service/console'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -380,6 +382,31 @@ it.each([
   )
   if (warns) expect(await screen.findByText(/plugin.difyVersionNotCompatible/)).toBeInTheDocument()
   else expect(screen.queryByText(/plugin.difyVersionNotCompatible/)).not.toBeInTheDocument()
+})
+
+it('previews a bundled package with artwork from the marketplace in dark mode', async ({
+  onTestFinished,
+}) => {
+  const theme = vi.spyOn(themeHooks, 'useResolvedTheme').mockReturnValue('dark')
+  onTestFinished(() => theme.mockRestore())
+  const manifest = createPluginDeclarationFixture({
+    author: 'test-org',
+    name: 'packaged',
+    icon: 'icon.svg',
+    icon_dark: '_assets/dark.svg',
+  })
+  renderInstaller({
+    isBundle: true,
+    dependencies: [
+      { type: 'package', value: { manifest, unique_identifier: 'test-org/packaged:1.0.0' } },
+    ],
+  })
+  await waitFor(() =>
+    expect(screen.getByAltText('')).toHaveAttribute(
+      'src',
+      `${MARKETPLACE_API_PREFIX}/plugins/test-org/packaged/_assets/dark.svg`,
+    ),
+  )
 })
 
 it('installs marketplace bundle dependencies through the real bundle flow', async () => {

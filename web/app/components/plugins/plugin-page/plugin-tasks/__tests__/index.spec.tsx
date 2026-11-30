@@ -1,14 +1,23 @@
 import type { PluginStatus, PluginTask } from '@/app/components/plugins/types'
-import { act, screen, waitFor } from '@testing-library/react'
+import { zGetWorkspacesCurrentPluginMarketplacePkgResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { PermissionType, PluginSource, TaskStatus } from '@/app/components/plugins/types'
 import { consoleQuery } from '@/service/console'
+import { rememberStartedTaskIcon } from '@/service/console/plugin-task-cache'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createPluginEntity } from '@/test/fixtures/plugin'
 import PluginTasks from '../index'
 
-const requests = vi.hoisted(() => ({ list: vi.fn(), clear: vi.fn(), refresh: vi.fn() }))
+const requests = vi.hoisted(() => ({
+  list: vi.fn(),
+  clear: vi.fn(),
+  refresh: vi.fn(),
+  preview: vi.fn(),
+  installed: vi.fn(),
+}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =
@@ -17,6 +26,8 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.tasks.get': requests.list,
+      'workspaces.current.plugin.marketplace.pkg.get': requests.preview,
+      'workspaces.current.plugin.list.installations.ids.post': requests.installed,
       'workspaces.current.plugin.tasks.byTaskId.delete.byIdentifier.post': requests.clear,
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
@@ -81,6 +92,104 @@ beforeEach(() => {
 })
 
 describe('plugin installation tasks', () => {
+  it('uses cached declarations for matching tasks and leaves other versions unclassified without fetching metadata', async () => {
+    const user = userEvent.setup()
+    const preview = { ...plugin('preview', TaskStatus.running), icon: 'broken.svg' }
+    const installed = { ...plugin('installed', TaskStatus.running), icon: '' }
+    const stale = { ...plugin('stale', TaskStatus.running), icon: '' }
+    tasks = [task([preview, installed, stale])]
+    const { queryClient } = render()
+    const entity = createPluginEntity()
+    queryClient.setQueryData(
+      consoleQuery.workspaces.current.plugin.marketplace.pkg.get.queryKey({
+        input: { query: { plugin_unique_identifier: preview.plugin_unique_identifier } },
+      }),
+      zGetWorkspacesCurrentPluginMarketplacePkgResponse.parse({
+        manifest: { ...entity.declaration, category: 'model', icon: '' },
+      }),
+    )
+    for (const [status, version] of [
+      [installed, installed.plugin_unique_identifier],
+      [stale, 'test/stale:0.9.0'],
+    ] as const) {
+      queryClient.setQueryData(
+        consoleQuery.workspaces.current.plugin.list.installations.ids.post.queryKey({
+          input: { body: { plugin_ids: [status.plugin_id] } },
+        }),
+        {
+          plugins: [
+            {
+              ...entity,
+              plugin_id: status.plugin_id,
+              plugin_unique_identifier: version,
+              declaration: { ...entity.declaration, category: 'datasource', icon: '' },
+            },
+          ],
+        },
+      )
+    }
+    await user.click(await screen.findByRole('button', { name: 'plugin.task.installing' }))
+    const list = screen.getByTestId('plugin-task-list')
+    expect(list.querySelector('[data-category="datasource"]')).toBeVisible()
+    expect(list.querySelector('.i-ri-puzzle-2-line')).toBeVisible()
+    fireEvent.error(screen.getByAltText(''))
+    expect(list.querySelector('[data-category="model"]')).toBeVisible()
+    expect(requests.preview).not.toHaveBeenCalled()
+    expect(requests.installed).not.toHaveBeenCalled()
+  })
+
+  it('uses exact package identity from started tasks and loaded installed catalog pages', async () => {
+    const user = userEvent.setup()
+    const [local, legacy, filtered, stale] = ['local', 'legacy', 'filtered', 'stale'].map(
+      (name) => ({ ...plugin(name, TaskStatus.running), icon: '' }),
+    )
+    tasks = [task([local!, legacy!, filtered!, stale!])]
+    const { queryClient } = render()
+    rememberStartedTaskIcon(queryClient, 'task-1', local!.plugin_unique_identifier, {
+      category: 'trigger',
+      icon: '',
+      icon_dark: null,
+    })
+    const entry = (status: PluginStatus, category: 'extension' | 'datasource' | 'tool') => {
+      const entity = createPluginEntity({
+        plugin_id: status.plugin_id,
+        plugin_unique_identifier: status.plugin_unique_identifier,
+      })
+      return { ...entity, declaration: { ...entity.declaration, category, icon: '' } }
+    }
+    const api = consoleQuery.workspaces.current.plugin
+    const old = entry(stale!, 'tool')
+    queryClient.setQueryData(
+      api.list.get.key({ type: 'infinite', input: { query: { page_size: 100 } } }),
+      {
+        pages: [
+          {
+            plugins: [
+              entry(legacy!, 'extension'),
+              { ...old, plugin_unique_identifier: 'test/stale:0.8.0' },
+            ],
+          },
+        ],
+        pageParams: [1],
+      },
+    )
+    queryClient.setQueryData(
+      api.byCategory.list.get.key({
+        type: 'infinite',
+        input: { params: { category: 'datasource' } },
+      }),
+      { pages: [{ plugins: [entry(filtered!, 'datasource')] }], pageParams: [1] },
+    )
+    await user.click(await screen.findByRole('button', { name: 'plugin.task.installing' }))
+    const list = screen.getByTestId('plugin-task-list')
+    for (const category of ['trigger', 'datasource', 'extension'])
+      expect(list.querySelector(`[data-category="${category}"]`)).toBeVisible()
+    expect(list.querySelector('[data-category="tool"]')).toBeNull()
+    expect(list.querySelectorAll('.i-ri-puzzle-2-line')).toHaveLength(1)
+    expect(requests.preview).not.toHaveBeenCalled()
+    expect(requests.installed).not.toHaveBeenCalled()
+  })
+
   it('hides the task trigger after an empty server response', async () => {
     const { queryClient } = render()
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))

@@ -9,10 +9,12 @@ import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Input } from '@langgenius/dify-ui/input'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
+import PluginIdentityIcon, {
+  PluginIdentityArtwork,
+} from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import Link from '@/next/link'
 import { NEW_KNOWLEDGE_SOURCE_NAME_MAX_LENGTH } from './source-draft'
 import { SyncPolicyField } from './sync-policy-field'
@@ -153,36 +155,14 @@ type SourceProviderIconValue =
   | InstalledSourceProviderOption['datasource']['identity']['icon']
   | InstalledSourceProviderOption['plugin']['declaration']['identity']['icon']
 
-function SourceProviderImage({
-  className,
-  fallbackIcon,
-  src,
-}: {
-  className?: string
-  fallbackIcon: string
-  src: string
-}) {
-  const [failed, setFailed] = useState(false)
-
-  if (failed) return <span aria-hidden className={cn(fallbackIcon, 'size-4 shrink-0', className)} />
-
-  return (
-    <img
-      aria-hidden
-      alt=""
-      className={cn('size-4 shrink-0 object-contain', className)}
-      src={src}
-      onError={() => setFailed(true)}
-    />
-  )
-}
-
 export function SourceProviderIcon({
   className,
+  framed = true,
   fallbackIcon,
   icon,
 }: {
   className?: string
+  framed?: boolean
   fallbackIcon: string
   icon?: SourceProviderIconValue
 }) {
@@ -190,8 +170,15 @@ export function SourceProviderIcon({
 
   if (typeof icon === 'string' && icon) {
     const src = /^[a-z][a-z\d+.-]*:/i.test(icon) || icon.startsWith('/') ? icon : getIconUrl(icon)
-    return (
-      <SourceProviderImage key={src} className={className} fallbackIcon={fallbackIcon} src={src} />
+    return framed ? (
+      <PluginIdentityIcon size={16} className={className} category="datasource" src={src} />
+    ) : (
+      <PluginIdentityArtwork
+        size={16}
+        className={cn('size-4 shrink-0', className)}
+        category="datasource"
+        src={src}
+      />
     )
   }
 

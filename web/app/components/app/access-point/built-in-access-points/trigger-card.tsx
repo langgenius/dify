@@ -45,11 +45,15 @@ function TriggerIcon({
             candidate.name === trigger.provider_name,
         )
       : undefined
-  const toolIcon = typeof pluginTrigger?.icon === 'string' ? pluginTrigger.icon : undefined
 
   return (
     <span>
-      <BlockIcon type={blockType} size="md" toolIcon={toolIcon} />
+      <BlockIcon
+        type={blockType}
+        size="md"
+        toolIcon={pluginTrigger?.icon}
+        toolIconDark={pluginTrigger?.icon_dark}
+      />
     </span>
   )
 }
