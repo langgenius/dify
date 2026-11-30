@@ -10,7 +10,7 @@ from dify_trace_sdk.events import TraceCorrelation, TraceEvent
 from flask import Flask
 from pydantic import ValidationError
 from pytest_mock import MockerFixture
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 import core.app.app_config.easy_ui_based_app.model_config.converter as model_config_converter_module
 import core.app.apps.completion.app_generator as module
@@ -132,7 +132,7 @@ def _build_app_config() -> CompletionAppConfig:
     )
 
 
-def _real_model_provider_manager() -> ProviderManager:
+def _real_model_provider_manager(session_maker: sessionmaker[Session]) -> ProviderManager:
     """Real provider manager with a real predefined-model catalog injected through its request cache.
 
     Mirrors the fallback-catalog pattern from tests/unit_tests/core/test_provider_manager.py:
@@ -167,7 +167,7 @@ def _real_model_provider_manager() -> ProviderManager:
     )
     runtime = create_plugin_model_runtime(tenant_id="tenant")
     configuration.bind_model_runtime(runtime)
-    manager = ProviderManager(model_runtime=runtime)
+    manager = ProviderManager(model_runtime=runtime, session_maker=session_maker)
     catalog = ProviderConfigurations(tenant_id="tenant")
     catalog[str(ModelProviderID("openai"))] = configuration
     manager._configurations_cache["tenant"] = catalog
@@ -459,6 +459,7 @@ class TestCompletionAppGenerator:
         mocker: MockerFixture,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
     ) -> None:
         app_model_config = _build_app_model_config()
         mocker.patch.object(generator, "_get_app_model_config", return_value=app_model_config)
@@ -478,7 +479,7 @@ class TestCompletionAppGenerator:
         )
         mocker.patch.object(module.FileUploadConfigManager, "convert", return_value=None)
 
-        provider_manager = _real_model_provider_manager()
+        provider_manager = _real_model_provider_manager(sqlite_session_factory)
         monkeypatch.setattr(
             model_config_converter_module, "create_plugin_provider_manager", lambda **_kwargs: provider_manager
         )
