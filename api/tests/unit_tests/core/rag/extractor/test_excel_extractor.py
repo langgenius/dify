@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
+from openpyxl.worksheet.formula import ArrayFormula
 
 import core.rag.extractor.excel_extractor as excel_module
 from core.rag.extractor.excel_extractor import ExcelExtractor
@@ -409,7 +410,7 @@ class TestExcelExtractor:
             data_rows=[
                 (
                     _FakeCell("array"),
-                    _FakeCell(SimpleNamespace(text="=SUM(A1:A2)"), data_type="f"),
+                    _FakeCell(ArrayFormula("B2", "=SUM(A1:A2)"), data_type="f"),
                 ),
             ],
         )
