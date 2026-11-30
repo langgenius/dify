@@ -3,7 +3,7 @@
 import type { AgentMonitoringPeriod } from '../../agent-detail/monitoring/time-range-picker'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -55,10 +55,13 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
   useEffect(() => {
     if (missing) router.replace('/agents?agent_type=external')
   }, [missing, router])
-  const formatNumber = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
+  const formatNumber = useMemo(
+    () => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }),
+    [locale],
+  )
   const data = status === 403 ? undefined : monitoring.data
   const summary = data?.summary
-  const rows = data ? getMonitoringRows(data) : []
+  const rows = useMemo(() => (data ? getMonitoringRows(data) : []), [data])
   const value = (number: number | null | undefined) =>
     number === null || number === undefined ? '—' : formatNumber.format(number)
   const empty = summary?.calls === 0

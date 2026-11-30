@@ -3,11 +3,10 @@ import type { MonitoringMetric, MonitoringRow } from './data'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import dayjs from 'dayjs'
 import ReactECharts from 'echarts-for-react/esm/core'
-import { useId } from 'react'
+import { useCallback, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { echarts } from '@/app/components/base/line-chart/echarts'
-import { useResolvedTheme } from '@/features/theme/hooks'
 import { formatToLocalTime } from '@/utils/format'
 
 const hintKeys = {
@@ -39,85 +38,94 @@ export function MonitoringChart({
 }) {
   const { t } = useTranslation(['agentRoster', 'agentV2'])
   const locale = useLocale()
-  const theme = useResolvedTheme()
   const titleId = useId()
   const title = t(($) => $[`external.monitoring.${metric}`])
-  const numberFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
-  const formatValue = (value: number) => {
-    const formatted = numberFormat.format(value)
-    if (metric === 'tokenReportingCoverage') return `${formatted}%`
-    if (metric === 'averageCallDuration') return `${formatted} s`
-    return formatted
-  }
-  // ECharts needs resolved color values for its renderer and gradient calculation.
-  const dark = theme === 'dark'
-  const color = dark ? '#3072ff' : '#0033ff'
-  const yMax = Math.max(minimumMax[metric], ...rows.map((row) => row[metric] ?? 0))
-  const options: EChartsOption = {
-    animation: false,
-    grid: { top: 28, right: 12, bottom: 24, left: 0, containLabel: true },
-    tooltip: {
-      trigger: 'axis',
-      confine: true,
-      valueFormatter: (value) =>
-        value === null || value === undefined ? '—' : formatValue(Number(value)),
+  const numberFormat = useMemo(
+    () => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }),
+    [locale],
+  )
+  const formatValue = useCallback(
+    (value: number) => {
+      const formatted = numberFormat.format(value)
+      if (metric === 'tokenReportingCoverage') return `${formatted}%`
+      if (metric === 'averageCallDuration') return `${formatted} s`
+      return formatted
     },
-    xAxis: {
-      type: 'category',
-      boundaryGap: false,
-      data: rows.map((row) => formatToLocalTime(dayjs(row.date), locale, 'MMM D')),
-      axisLabel: {
-        color: dark ? 'rgba(200,206,218,0.4)' : 'rgba(16,24,40,0.3)',
-        fontSize: 12,
-        hideOverlap: true,
-        alignMinLabel: 'left',
-        alignMaxLabel: 'right',
+    [metric, numberFormat],
+  )
+  // CSS theme tokens are resolved by the SVG renderer.
+  const options = useMemo<EChartsOption>(() => {
+    const yMax = Math.max(minimumMax[metric], ...rows.map((row) => row[metric] ?? 0))
+    return {
+      animation: false,
+      grid: { top: 28, right: 12, bottom: 24, left: 0, containLabel: true },
+      tooltip: {
+        trigger: 'axis',
+        confine: true,
+        valueFormatter: (value) =>
+          value === null || value === undefined ? '—' : formatValue(Number(value)),
       },
-      axisLine: { show: false },
-      axisTick: { show: false },
-    },
-    yAxis: {
-      type: 'value',
-      min: 0,
-      max: yMax,
-      interval: yMax / 4,
-      axisLabel: {
-        color: dark ? 'rgba(200,206,218,0.4)' : 'rgba(16,24,40,0.3)',
-        fontSize: 12,
-        formatter: (value: number) => formatValue(value),
-      },
-      splitLine: {
-        lineStyle: {
-          type: 'dashed',
-          color: dark ? 'rgba(200,206,218,0.08)' : 'rgba(16,24,40,0.04)',
+      xAxis: {
+        type: 'category',
+        boundaryGap: false,
+        data: rows.map((row) => formatToLocalTime(dayjs(row.date), locale, 'MMM D')),
+        axisLabel: {
+          color: 'var(--color-text-quaternary)',
+          fontSize: 12,
+          hideOverlap: true,
+          alignMinLabel: 'left',
+          alignMaxLabel: 'right',
         },
+        axisLine: { show: false },
+        axisTick: { show: false },
       },
-    },
-    series: [
-      {
-        name: title,
-        type: 'line',
-        data: rows.map((row) => row[metric]),
-        symbol: 'circle',
-        symbolSize: 5,
-        lineStyle: { color, width: 2 },
-        itemStyle: { color, borderColor: dark ? '#18181b' : '#fff', borderWidth: 1.5 },
-        areaStyle: {
-          color: {
-            type: 'linear',
-            x: 0,
-            y: 0,
-            x2: 0,
-            y2: 1,
-            colorStops: [
-              { offset: 0, color: dark ? 'rgba(8,90,252,0.2)' : 'rgba(0,51,255,0.14)' },
-              { offset: 1, color: dark ? 'rgba(8,90,252,0.04)' : 'rgba(0,51,255,0.04)' },
-            ],
+      yAxis: {
+        type: 'value',
+        min: 0,
+        max: yMax,
+        interval: yMax / 4,
+        axisLabel: {
+          color: 'var(--color-text-quaternary)',
+          fontSize: 12,
+          formatter: (value: number) => formatValue(value),
+        },
+        splitLine: {
+          lineStyle: {
+            type: 'dashed',
+            color: 'var(--color-divider-subtle)',
           },
         },
       },
-    ],
-  }
+      series: [
+        {
+          name: title,
+          type: 'line',
+          data: rows.map((row) => row[metric]),
+          symbol: 'circle',
+          symbolSize: 5,
+          lineStyle: { color: 'var(--color-components-chart-line)', width: 2 },
+          itemStyle: {
+            color: 'var(--color-components-chart-line)',
+            borderColor: 'var(--color-components-chart-bg)',
+            borderWidth: 1.5,
+          },
+          areaStyle: {
+            color: {
+              type: 'linear',
+              x: 0,
+              y: 0,
+              x2: 0,
+              y2: 1,
+              colorStops: [
+                { offset: 0, color: 'var(--color-components-chart-area-1)' },
+                { offset: 1, color: 'var(--color-components-chart-area-2)' },
+              ],
+            },
+          },
+        },
+      ],
+    }
+  }, [formatValue, locale, metric, rows, title])
 
   return (
     <article
