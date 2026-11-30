@@ -8,11 +8,11 @@ IO; they never fabricate ORM construction or bypass an application constructor.
 
 import copy
 import json
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
-from typing import Literal, override
+from typing import override
 
 import pytest
 from sqlalchemy import func, select
@@ -32,7 +32,7 @@ from models.external_agent import (
     ExternalAgentVerification,
 )
 from models.external_agent_trace import ExternalAgentDataTombstone, ExternalAgentTraceUsageSummary
-from models.model import UploadFile
+from models.model import Tag, TagBinding, UploadFile
 from models.workflow import Workflow
 from providers.a2a.control_adapters import DifyExternalIconURLs
 from repositories.external_agents.asset_repository import ExternalAssetRepository
@@ -47,6 +47,7 @@ from services.external_agents.contracts import (
     ExternalAgentLimits,
     ExternalAgentNotFoundError,
     ExternalAgentVerificationFailedError,
+    ExternalAsset,
     OperationResult,
     VerificationEvidence,
 )
@@ -58,11 +59,19 @@ from services.external_agents.io_contracts import (
     FileWriteReservation,
     JsonObject,
     OutputField,
+    OutputFieldKind,
 )
-from services.external_agents.protocol import TRACEABILITY_URI, ConnectionSpec, GatewayError, VerificationResult
+from services.external_agents.protocol import (
+    TRACEABILITY_URI,
+    ConnectionSpec,
+    GatewayError,
+    VerificationAuthCheck,
+    VerificationResult,
+)
 from services.external_agents.runtime_contracts import CancelState, Invocation, LocalState, TimeoutPolicy, WaitPolicy
 from services.external_agents.test_service import ExternalTestService
 from services.external_agents.traceability import TraceLimits
+from services.rbac.builtin import builtin_permissions
 from tests.unit_tests.repositories.external_agents.test_runtime_repository import (
     Clock,
     Domain,
@@ -101,6 +110,15 @@ class MembershipAccess:
     def visible_agent_ids(self, context: RequestContext) -> frozenset[str] | None:
         assert context.account_id
         return self.visibility
+
+    def permission_keys(
+        self, context: RequestContext, assets: Sequence[ExternalAsset]
+    ) -> Mapping[str, tuple[str, ...]]:
+        """Use actual legacy membership; production RBAC projection has separate adapter tests."""
+        role = self.role(context)
+        assert role is not None
+        keys = tuple(builtin_permissions(TenantAccountRole(role)).agent.default_permission_keys)
+        return {asset.id: keys for asset in assets}
 
     def reference_app_ids(self, context: RequestContext, agent_id: str) -> frozenset[str]:
         assert self.role(context) in {"owner", "admin", "editor"}
@@ -144,7 +162,7 @@ class ReadOnlyProfileGateway(RemoteAgent):
         super().__init__()
         self.verified: list[ConnectionSpec] = []
         self.failure: GatewayError | None = None
-        self.auth_scope: Literal["passed_for_read_endpoint", "not_exercised"] = "not_exercised"
+        self.auth_scope: VerificationAuthCheck = VerificationAuthCheck.NOT_EXERCISED
         self.card: JsonObject = {
             "name": "Remote declaration",
             "description": "Remote description",
@@ -322,7 +340,7 @@ class ControlPlane:
             idempotency_key=key,
             task_text=text,
             input_lease_ids=leases,
-            outputs=(OutputField(name="text", kind="string"),),
+            outputs=(OutputField(name="text", kind=OutputFieldKind.STRING),),
             policy=WaitPolicy(),
         )
 
@@ -342,6 +360,8 @@ def control(domain: Domain) -> ControlPlane:
                 Workflow,
                 WorkflowAgentNodeBinding,
                 ExternalAgentTraceUsageSummary,
+                Tag,
+                TagBinding,
             )
         ],
     )
@@ -357,6 +377,7 @@ def control(domain: Domain) -> ControlPlane:
     assets = ExternalAssetService(
         store=ExternalAssetRepository(session_factory=sessions),
         access=access,
+        permissions=access,
         reference_access=access,
         icons=DifyExternalIconURLs(),
         gateway=gateway,
@@ -525,7 +546,7 @@ def test_failed_read_auth_never_saves_evidence_and_public_scope_does_not_claim_e
     with control.database[1]() as session:
         assert session.scalar(select(func.count()).select_from(ExternalAgentVerification)) == 0
     control.gateway.failure = None
-    control.gateway.auth_scope = "passed_for_read_endpoint"
+    control.gateway.auth_scope = VerificationAuthCheck.PASSED_FOR_READ_ENDPOINT
     proof = control.verify(auth="bearer", action="replace", credential="valid-shape")
     assert proof.auth_check == "passed_for_read_endpoint"
     assert len(control.gateway.verified) == 2
@@ -555,7 +576,8 @@ def test_managers_metadata_noop_actual_reset_switches_and_delete_are_persisted(
     same = control.assets.update_info(
         control.context, agent_id=agent, expected_revision=before.metadata_revision, changes={"description": ""}
     )
-    assert same == before
+    assert control.store.get_asset(tenant_id=control.context.active_workspace_id, agent_id=agent) == before
+    assert asdict(same) == control.assets.detail(control.context, agent)["asset"]
     edited = control.assets.update_info(
         control.context,
         agent_id=agent,
@@ -751,7 +773,7 @@ def test_statistics_follows_confirmed_cancel_retry_and_freezes_terminal_duration
         idempotency_key="retry-statistics",
         task_text="Task",
         input_lease_ids=(),
-        outputs=(OutputField(name="text", kind="string"),),
+        outputs=(OutputField(name="text", kind=OutputFieldKind.STRING),),
         policy=WaitPolicy(wait_seconds=60, on_timeout=TimeoutPolicy.CANCEL_AND_RETRY),
     )
     command(control.database, control.runtime, control.clock, "dispatch")
@@ -837,7 +859,11 @@ def test_request_byte_bound_and_display_configuration_fail_before_business_submi
             task_text="Task",
             input_lease_ids=(),
             policy=WaitPolicy(),
-            outputs=(OutputField(name="report", kind="file", has_default=True, default={"upload_file_id": uid()}),),
+            outputs=(
+                OutputField(
+                    name="report", kind=OutputFieldKind.FILE, has_default=True, default={"upload_file_id": uid()}
+                ),
+            ),
         )
     control.access.visibility = frozenset()
     with pytest.raises(ExternalAgentForbiddenError):

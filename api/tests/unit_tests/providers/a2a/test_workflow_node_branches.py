@@ -35,10 +35,13 @@ from providers.a2a.workflow_node import (
     task_parts,
     workflow_scope,
 )
+from repositories.external_agents.observability_repository import ExternalObservabilityRepository
+from services.external_agents.contracts import ExternalOrigin
 from services.external_agents.invocation_service import ExternalInvocationService
-from services.external_agents.io_contracts import OutputField
-from services.external_agents.protocol import GatewayPort, GatewayReceipt
+from services.external_agents.io_contracts import OutputField, OutputFieldKind
+from services.external_agents.protocol import GatewayPort, GatewayReceipt, GatewayReceiptKind
 from services.external_agents.runtime_contracts import RuntimeError
+from services.external_agents.traceability import TraceLimits
 from tests.unit_tests.repositories.external_agents import test_runtime_repository as runtime_fixtures
 from tests.unit_tests.repositories.external_agents.test_runtime_repository import (
     Clock,
@@ -68,7 +71,7 @@ def node_case(
 ) -> tuple[ExternalAgentNode, ExternalInvocationService, Clock]:
     """Bind a real persisted workflow to one server-owned execution and runtime."""
     db_domain, identity, workflow_id, job = owned
-    repo, _, scope, _, _ = db_domain
+    repo, sessions, scope, _, _ = db_domain
     runtime, clock, _, _ = service(db_domain, remote or RemoteAgent(direct=True))
     pool = VariablePool()
     if not debug:
@@ -94,6 +97,8 @@ def node_case(
             service=runtime,
             store=repo,
             bindings=repo,
+            usage=ExternalObservabilityRepository(sessions=sessions, limits=TraceLimits()),
+            now=clock.now,
             enqueue=lambda: None,
             enabled=enabled,
             root_app_id=required_id(scope.app_id),
@@ -202,13 +207,13 @@ def test_nested_typed_outputs_grant_only_declared_stored_files_to_the_current_ex
     document = File(
         type="document", transfer_method=FileTransferMethod.LOCAL_FILE, related_id="stored", filename="a.txt"
     )
-    file_field = OutputField(name="item", kind="file")
+    file_field = OutputField(name="item", kind=OutputFieldKind.FILE)
     declared = OutputField(
         name="result",
-        kind="object",
+        kind=OutputFieldKind.OBJECT,
         children=(
-            OutputField(name="documents", kind="array", item=file_field),
-            OutputField(name="link", kind="string"),
+            OutputField(name="documents", kind=OutputFieldKind.ARRAY, item=file_field),
+            OutputField(name="link", kind=OutputFieldKind.STRING),
         ),
     )
     scope = FileAccessScope(
@@ -233,7 +238,7 @@ class AmbiguousAgent(RemoteAgent):
     @override
     def receipt(self) -> GatewayReceipt:
         return GatewayReceipt(
-            kind="message",
+            kind=GatewayReceiptKind.MESSAGE,
             context_id="context",
             payload={"parts": [{"data": {"text": "first"}}, {"data": {"text": "second"}}]},
         )
@@ -270,7 +275,7 @@ def test_failed_node_debug_projects_error_handling_to_its_exact_sql_caller(
 ) -> None:
     db_domain, identity, _, job = owned
     repo, sessions, scope, agent, revision = db_domain
-    scope = replace(scope, origin="node_debug")
+    scope = replace(scope, origin=ExternalOrigin.NODE_DEBUG)
     debug_domain = (repo, sessions, scope, agent, revision)
     TypeBase.metadata.create_all(
         bound_engine(sessions),
@@ -300,7 +305,12 @@ def test_failed_node_debug_projects_error_handling_to_its_exact_sql_caller(
     assert isinstance(list(node._run())[0], PauseRequestedEvent)
     invocation = present(repo.for_execution(scope, replace(identity, workflow_run_id=None)))
     command(debug_domain, runtime, clock, "dispatch")
-    wake = DifyExternalWorkflowWake(sessions=sessions, enqueue_resume=lambda _run: None, now=clock.now)
+    wake = DifyExternalWorkflowWake(
+        sessions=sessions,
+        usage=ExternalObservabilityRepository(sessions=sessions, limits=TraceLimits()),
+        enqueue_resume=lambda _run: None,
+        now=clock.now,
+    )
     assert wake.wake(scope, repo.get(scope, invocation.id))
     with sessions() as session:
         caller = stored(session, WorkflowNodeExecutionModel, identity.execution_id)
@@ -335,7 +345,7 @@ def test_debug_wake_cannot_reanimate_an_expired_owner_or_overwrite_another_invoc
     TypeBase.metadata.create_all(
         bound_engine(sessions), tables=[TypeBase.metadata.tables[WorkflowNodeExecutionOffload.__tablename__]]
     )
-    scope = replace(scope, origin="node_debug")
+    scope = replace(scope, origin=ExternalOrigin.NODE_DEBUG)
     debug_domain = (repo, sessions, scope, agent, revision)
     with sessions.begin() as session:
         caller = stored(session, WorkflowNodeExecutionModel, identity.execution_id)
@@ -373,7 +383,12 @@ def test_debug_wake_cannot_reanimate_an_expired_owner_or_overwrite_another_invoc
             caller.outputs = '{"text":"newer-result"}'
         if boundary == "deleted_actor":
             session.delete(stored(session, Account, scope.initiator_id))
-    wake = DifyExternalWorkflowWake(sessions=sessions, enqueue_resume=lambda _run: None, now=clock.now)
+    wake = DifyExternalWorkflowWake(
+        sessions=sessions,
+        usage=ExternalObservabilityRepository(sessions=sessions, limits=TraceLimits()),
+        enqueue_resume=lambda _run: None,
+        now=clock.now,
+    )
     assert wake.wake(scope, invocation)
     with sessions() as session:
         caller = session.get(WorkflowNodeExecutionModel, identity.execution_id)

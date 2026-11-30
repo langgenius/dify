@@ -12,11 +12,11 @@ import json
 import time
 from contextlib import suppress
 from dataclasses import dataclass, replace
-from typing import Literal
 from urllib.parse import quote, urlsplit, urlunsplit
 
 from pydantic import ValidationError
 
+from services.external_agents.contracts import VerificationFailureSubreason
 from services.external_agents.io_contracts import JsonObject, JsonValue
 from services.external_agents.protocol import (
     TRACEABILITY_URI,
@@ -25,16 +25,81 @@ from services.external_agents.protocol import (
     CredentialDecoderPort,
     GatewayError,
     GatewayReceipt,
+    GatewayReceiptKind,
     GatewayUsageCarrier,
+    GatewayUsageSource,
+    NoAuth,
+    ResponseIssue,
     SealedBearerAuth,
     SendRequest,
+    VerificationAuthCheck,
     VerificationResult,
 )
 
-from .transport import BoundedTransport, HTTPReply, TransportError
-from .types import AgentCardV1, MessageV1, ResponseV1, SecurityRequirementV1, TaskV1, strict_json
+from .transport import BoundedTransport, HTTPReply, TransportDiagnostic, TransportError
+from .types import AgentCardV1, MessageRoleV1, MessageV1, ResponseV1, SecurityRequirementV1, TaskV1, strict_json
+from .verification import card_field_errors, invalid_bearer_challenge
 
 _TERMINAL = frozenset({"TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED"})
+
+
+def _response_issue(value: object) -> ResponseIssue | None:
+    """Inspect fixed fields of a decoded, unambiguous initial direct Message.
+
+    Pre: strict JSON decoding succeeded, and the initial response failed wire
+    or server-Message validation. Post: return only a whitelisted field fact;
+    scalar/ambiguous envelopes yield no diagnosis. No peer value is retained.
+    """
+    if not isinstance(value, dict) or set(value) - {"message", "task", "statusUpdate", "artifactUpdate"}:
+        return None
+    message = value.get("message")
+    if not isinstance(message, dict) or any(
+        value.get(key) is not None for key in ("task", "statusUpdate", "artifactUpdate")
+    ):
+        return None
+    context = message.get("contextId")
+    context_missing = context is None
+    context_invalid = context_missing or not isinstance(context, str) or not context
+    role_missing = "role" not in message
+    role_invalid = message.get("role") != MessageRoleV1.AGENT
+    if context_invalid and role_invalid:
+        return ResponseIssue.MESSAGE_CONTEXT_ID_AND_ROLE_INVALID
+    if context_invalid:
+        return ResponseIssue.MESSAGE_CONTEXT_ID_MISSING if context_missing else ResponseIssue.MESSAGE_CONTEXT_ID_INVALID
+    if role_invalid:
+        return ResponseIssue.MESSAGE_ROLE_MISSING if role_missing else ResponseIssue.MESSAGE_ROLE_INVALID
+    return None
+
+
+def _response_issue_message(issue: ResponseIssue) -> str:
+    """Return static maintainer guidance for a confirmed invalid reply field.
+
+    Pre: issue is a local enum member. Post: no received value, key or exception
+    text enters the message; business acceptance and retry policy are unchanged.
+    """
+    messages = {
+        ResponseIssue.MESSAGE_CONTEXT_ID_MISSING: (
+            "The external agent reply is missing message.contextId. "
+            "Ask the external agent maintainer to return a non-empty message.contextId."
+        ),
+        ResponseIssue.MESSAGE_CONTEXT_ID_INVALID: (
+            "The external agent reply has an invalid message.contextId. "
+            "Ask the external agent maintainer to return message.contextId as a non-empty string."
+        ),
+        ResponseIssue.MESSAGE_ROLE_MISSING: (
+            "The external agent reply is missing message.role. "
+            "Ask the external agent maintainer to return message.role as ROLE_AGENT."
+        ),
+        ResponseIssue.MESSAGE_ROLE_INVALID: (
+            "The external agent reply has an invalid message.role. "
+            "Ask the external agent maintainer to return message.role as ROLE_AGENT."
+        ),
+        ResponseIssue.MESSAGE_CONTEXT_ID_AND_ROLE_INVALID: (
+            "The external agent reply has missing or invalid message.contextId and message.role. "
+            "Ask the external agent maintainer to return a non-empty message.contextId and message.role as ROLE_AGENT."
+        ),
+    }
+    return messages[issue]
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,7 +212,14 @@ class A2AGateway:
         timeout_seconds: float,
         streaming: bool = False,
         card: bool = False,
+        discovery: bool = False,
     ) -> HTTPReply:
+        """Read one admitted response without redirects or retries.
+
+        Pre: URL is within the configured origin and the budget is finite.
+        Post: existing runtime codes/uncertainty/retry behavior stay unchanged;
+        only Card reads attach evidence-backed, safe verification diagnostics.
+        """
         self._url(url)
         _same_origin(connection.endpoint, url)
         headers = self._headers(connection)
@@ -185,16 +257,40 @@ class A2AGateway:
                 known_receipt=known_receipt,
                 retryable=method == "GET"
                 and error.code in ("network_failure", "deadline_exceeded", "io_capacity_exhausted"),
+                verification_subreason=(
+                    VerificationFailureSubreason.CONNECTION_TIMEOUT
+                    if error.code == "deadline_exceeded" or error.diagnostic == TransportDiagnostic.TIMEOUT
+                    else VerificationFailureSubreason.TLS_ERROR
+                    if error.diagnostic == TransportDiagnostic.TLS_CERTIFICATE
+                    else None
+                )
+                if card
+                else None,
             ) from None
         if reply.status in (401, 403):
+            subreason = None
+            if card:
+                if reply.status == 403:
+                    subreason = VerificationFailureSubreason.ACCESS_DENIED
+                elif isinstance(connection.authentication, NoAuth):
+                    subreason = VerificationFailureSubreason.AUTHENTICATION_REQUIRED
+                elif invalid_bearer_challenge(reply.headers.get("www-authenticate", "")):
+                    subreason = VerificationFailureSubreason.TOKEN_INVALID_OR_EXPIRED
             raise GatewayError(
                 "authentication_failed" if reply.status == 401 else "permission_denied",
                 "The external service rejected access.",
+                verification_subreason=subreason,
             )
         if 300 <= reply.status < 400:
-            raise GatewayError("redirect_rejected", "External redirects are not followed.")
+            raise GatewayError(
+                "invalid_agent_card" if card and not discovery else "redirect_rejected",
+                "External redirects are not followed.",
+                verification_subreason=VerificationFailureSubreason.INVALID_A2A_ENDPOINT if discovery else None,
+            )
         if reply.status < 200 or reply.status >= 300:
             code = "task_not_found" if reply.status == 404 else "remote_request_failed"
+            if card and not discovery and reply.status in (404, 410):
+                code = "invalid_agent_card"
             if url.endswith(":cancel"):
                 code = (
                     "cancellation_unsupported"
@@ -212,6 +308,17 @@ class A2AGateway:
                 submission_unknown=method == "POST" and "/message:" in url and reply.status >= 500,
                 retryable=method == "GET" and reply.status in (429, 500, 502, 503, 504),
                 retry_after_seconds=float(retry_after) if retry_after.isdigit() else None,
+                verification_subreason=(
+                    VerificationFailureSubreason.INVALID_A2A_ENDPOINT
+                    if discovery and reply.status in (404, 410)
+                    else VerificationFailureSubreason.RATE_LIMITED
+                    if reply.status == 429
+                    else VerificationFailureSubreason.REMOTE_SERVICE_ERROR
+                    if reply.status >= 500
+                    else None
+                )
+                if card
+                else None,
             )
         content_type = reply.headers.get("content-type", "").split(";", 1)[0].strip().lower()
         allowed = {"application/json", "application/a2a+json"} if card or not streaming else {"text/event-stream"}
@@ -220,11 +327,17 @@ class A2AGateway:
                 "invalid_content_type",
                 "The external service returned an unsupported response format.",
                 submission_unknown=method == "POST",
+                verification_subreason=VerificationFailureSubreason.INVALID_A2A_ENDPOINT if discovery else None,
             )
         return reply
 
     def verify(self, connection: ConnectionSpec, *, timeout_seconds: float = 30) -> VerificationResult:
-        """Verify only Card/protected read; success never asserts execution credential validity."""
+        """Verify only Card/protected reads; never submit a business request.
+
+        Pre: the configured endpoint passes URL/SSRF policy. Post: success only
+        proves the declared read scope; failures carry safe evidence-backed
+        refinements and static Card paths without exposing peer input.
+        """
         endpoint = self._url(connection.endpoint)
         deadline = time.monotonic() + min(timeout_seconds, 30)
         parsed = urlsplit(endpoint)
@@ -233,24 +346,34 @@ class A2AGateway:
             if parsed.path.endswith("/.well-known/agent-card.json")
             else urlunsplit((parsed.scheme, parsed.netloc, "/.well-known/agent-card.json", "", ""))
         )
-        reply = self._request(connection, "GET", card_url, timeout_seconds=timeout_seconds, card=True)
+        reply = self._request(connection, "GET", card_url, timeout_seconds=timeout_seconds, card=True, discovery=True)
         try:
             value = strict_json(reply.body)
         except ValueError:
             raise GatewayError(
-                "invalid_agent_card", "The Agent Card does not match the frozen A2A 1.0 profile."
+                "invalid_agent_card",
+                "The Agent Card does not match the frozen A2A 1.0 profile.",
+                verification_subreason=VerificationFailureSubreason.INVALID_A2A_ENDPOINT,
             ) from None
         if (
             isinstance(value, dict)
             and isinstance(value.get("protocolVersion"), str)
             and value["protocolVersion"] != "1.0"
         ):
-            raise GatewayError("profile_unsupported", "The Agent Card advertises an unsupported protocol version.")
+            raise GatewayError(
+                "profile_unsupported",
+                "The Agent Card advertises an unsupported protocol version.",
+                verification_subreason=VerificationFailureSubreason.UNSUPPORTED_PROTOCOL_VERSION,
+            )
         try:
             card = AgentCardV1.model_validate(value)
-        except ValueError:
+        except ValidationError as error:
+            errors = card_field_errors(error)
             raise GatewayError(
-                "invalid_agent_card", "The Agent Card does not match the frozen A2A 1.0 profile."
+                "invalid_agent_card",
+                "The Agent Card does not match the frozen A2A 1.0 profile.",
+                verification_subreason=VerificationFailureSubreason.AGENT_CARD_FIELD_INVALID if errors else None,
+                card_errors=errors,
             ) from None
         interface = next(
             (
@@ -261,28 +384,51 @@ class A2AGateway:
             None,
         )
         if interface is None:
-            raise GatewayError("profile_unsupported", "The Agent does not advertise A2A 1.0 HTTP+JSON.")
+            raise GatewayError(
+                "profile_unsupported",
+                "The Agent does not advertise A2A 1.0 HTTP+JSON.",
+                verification_subreason=VerificationFailureSubreason.UNSUPPORTED_PROTOCOL_VERSION
+                if any(item.protocolBinding == "HTTP+JSON" for item in card.supportedInterfaces)
+                else VerificationFailureSubreason.UNSUPPORTED_TRANSPORT,
+            )
         self._url(interface.url)
         _same_origin(endpoint, interface.url)
         required = tuple(ext.uri for ext in card.capabilities.extensions if ext.required)
         if any(uri != TRACEABILITY_URI for uri in required):
-            raise GatewayError("required_extension_unsupported", "A required extension is unsupported.")
+            raise GatewayError(
+                "required_extension_unsupported",
+                "A required extension is unsupported.",
+                verification_subreason=VerificationFailureSubreason.UNSUPPORTED_REQUIRED_EXTENSION,
+            )
         negotiated = replace(
             connection, enabled_extensions=tuple(dict.fromkeys((*connection.enabled_extensions, *required)))
         )
         self._validate_auth(card, connection)
-        auth_check: LiteralAuthCheck = "not_exercised"
+        auth_check = VerificationAuthCheck.NOT_EXERCISED
         if card.capabilities.extendedAgentCard:
             extended_url = self._operation_url(interface.url, interface.tenant, "extendedAgentCard")
             protected = self._request(
                 negotiated, "GET", extended_url, timeout_seconds=deadline - time.monotonic(), card=True
             )
             try:
-                AgentCardV1.model_validate(strict_json(protected.body))
+                protected_value = strict_json(protected.body)
             except ValueError:
-                raise GatewayError("invalid_agent_card", "The protected Agent Card is invalid.") from None
+                raise GatewayError(
+                    "invalid_agent_card",
+                    "The protected Agent Card is invalid.",
+                ) from None
+            try:
+                AgentCardV1.model_validate(protected_value)
+            except ValidationError as error:
+                errors = card_field_errors(error)
+                raise GatewayError(
+                    "invalid_agent_card",
+                    "The protected Agent Card is invalid.",
+                    verification_subreason=VerificationFailureSubreason.AGENT_CARD_FIELD_INVALID if errors else None,
+                    card_errors=errors,
+                ) from None
             if isinstance(connection.authentication, BearerAuth | SealedBearerAuth):
-                auth_check = "passed_for_read_endpoint"
+                auth_check = VerificationAuthCheck.PASSED_FOR_READ_ENDPOINT
         value = card.model_dump(mode="json", exclude_unset=True)
         digest = hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         secret = self._secret(connection)
@@ -310,6 +456,11 @@ class A2AGateway:
 
     @staticmethod
     def _validate_auth(card: AgentCardV1, connection: ConnectionSpec) -> None:
+        """Check declared authentication alternatives without an execution probe.
+
+        Pre: Card schema is valid. Post: satisfiable alternatives pass; missing
+        supported auth and unsupported methods receive distinct safe refinements.
+        """
         if card.securityRequirements:
 
             def bearer_scheme(name: str) -> bool:
@@ -329,7 +480,12 @@ class A2AGateway:
 
             if not any(supported(requirement) for requirement in card.securityRequirements):
                 raise GatewayError(
-                    "authentication_incompatible", "The selected authentication cannot satisfy the Card requirements."
+                    "authentication_incompatible",
+                    "The selected authentication cannot satisfy the Card requirements.",
+                    verification_subreason=VerificationFailureSubreason.AUTHENTICATION_REQUIRED
+                    if isinstance(connection.authentication, NoAuth)
+                    and any(all(bearer_scheme(name) for name in item.schemes) for item in card.securityRequirements)
+                    else VerificationFailureSubreason.UNSUPPORTED_AUTHENTICATION,
                 )
 
     @staticmethod
@@ -348,10 +504,15 @@ class A2AGateway:
     def send(
         self, connection: ConnectionSpec, request: SendRequest, *, streaming: bool, timeout_seconds: float = 30
     ) -> GatewayReceipt:
-        """Dispatch one new message; never retry POST on transport/protocol uncertainty."""
+        """Dispatch one new message; never retry POST on transport/protocol uncertainty.
+
+        Pre: the connection has a frozen admitted interface. Post: only decoded
+        invalid initial direct Messages carry fixed reply diagnostics; receipt,
+        acceptance uncertainty and existing error codes remain independent.
+        """
         message: dict[str, object] = {
             "messageId": request.message_id,
-            "role": "ROLE_USER",
+            "role": MessageRoleV1.USER,
             "parts": list(request.parts),
         }
         if request.context_id:
@@ -385,20 +546,31 @@ class A2AGateway:
             timeout_seconds=timeout_seconds,
             streaming=streaming,
         )
+        decoded: object = None
         try:
-            receipt = (
-                self._stream_receipt(reply)
-                if streaming
-                else self._receipt(ResponseV1.model_validate(strict_json(reply.body)))
-            )
+            if streaming:
+                receipt = self._stream_receipt(reply)
+            else:
+                decoded = strict_json(reply.body)
+                receipt = self._receipt(ResponseV1.model_validate(decoded))
         except ValueError as error:
             if isinstance(error, GatewayError):
                 safe_known = self._scrub_receipt(error.known_receipt, connection) if error.known_receipt else None
                 raise GatewayError(
-                    error.code, str(error), submission_unknown=error.submission_unknown, known_receipt=safe_known
+                    error.code,
+                    str(error),
+                    submission_unknown=error.submission_unknown,
+                    known_receipt=safe_known,
+                    response_issue=error.response_issue,
                 ) from None
+            issue = _response_issue(decoded)
             raise GatewayError(
-                "invalid_response", "The external response is not a valid A2A 1.0 result.", submission_unknown=True
+                "invalid_response",
+                _response_issue_message(issue)
+                if issue is not None
+                else "The external response is not a valid A2A 1.0 result.",
+                submission_unknown=True,
+                response_issue=issue,
             ) from None
         receipt = self._scrub_receipt(receipt, connection)
         self._correlate(receipt, request.context_id)
@@ -510,29 +682,41 @@ class A2AGateway:
 
     @staticmethod
     def _receipt(response: ResponseV1) -> GatewayReceipt:
+        """Build a receipt from a wire-valid initial response or reject its semantics.
+
+        Pre: wire validation succeeded. Post: a direct server Message requires
+        its own context and ROLE_AGENT; failures keep unknown acceptance and
+        contain only fixed field diagnostics, never the peer's rejected values.
+        """
         if response.task is not None:
             task = response.task
             return GatewayReceipt(
-                kind="task",
+                kind=GatewayReceiptKind.TASK,
                 payload=task.model_dump(mode="json", exclude_unset=True),
                 task_id=task.id,
                 context_id=task.contextId,
                 state=task.status.state,
-                usage_carrier=GatewayUsageCarrier(source="task", value=task.metadata["usage"])
+                usage_carrier=GatewayUsageCarrier(source=GatewayUsageSource.TASK, value=task.metadata["usage"])
                 if "usage" in task.metadata
                 else None,
             )
         if response.message is not None:
             message = response.message
-            if message.role != "ROLE_AGENT" or not message.contextId:
+            if message.role != MessageRoleV1.AGENT or not message.contextId:
+                issue = _response_issue({"message": {"role": message.role, "contextId": message.contextId}})
                 raise GatewayError(
-                    "invalid_message", "Server Message context and role are required.", submission_unknown=True
+                    "invalid_message",
+                    _response_issue_message(issue)
+                    if issue is not None
+                    else "The external agent reply Message is invalid.",
+                    submission_unknown=True,
+                    response_issue=issue,
                 )
             return GatewayReceipt(
-                kind="message",
+                kind=GatewayReceiptKind.MESSAGE,
                 payload=message.model_dump(mode="json", exclude_unset=True),
                 context_id=message.contextId,
-                usage_carrier=GatewayUsageCarrier(source="message", value=message.metadata["usage"])
+                usage_carrier=GatewayUsageCarrier(source=GatewayUsageSource.MESSAGE, value=message.metadata["usage"])
                 if "usage" in message.metadata
                 else None,
             )
@@ -546,6 +730,12 @@ class A2AGateway:
             )
 
     def _stream_receipt(self, reply: HTTPReply) -> GatewayReceipt:
+        """Read bounded SSE events, retaining a known receipt before later failures.
+
+        Pre: reply passed transport and MIME admission. Post: field diagnostics
+        describe only decoded initial direct Messages, never later events after
+        a known Task; existing sequence, uncertainty and recovery rules remain.
+        """
         body = reply.body.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
         blocks = body.split(b"\n\n")[:-1]
         if len(blocks) > self._limits.sse_events:
@@ -565,14 +755,18 @@ class A2AGateway:
             if data:
                 if len(data.encode()) > self._limits.sse_event_bytes:
                     raise ValueError("Oversized SSE event")
+                decoded: object = None
                 try:
-                    response = ResponseV1.model_validate(strict_json(data))
+                    decoded = strict_json(data)
+                    response = ResponseV1.model_validate(decoded)
                 except ValueError:
+                    issue = _response_issue(decoded) if current is None else None
                     raise GatewayError(
                         "invalid_stream_event",
-                        "The stream event is invalid.",
+                        _response_issue_message(issue) if issue is not None else "The stream event is invalid.",
                         submission_unknown=current is None,
                         known_receipt=current,
+                        response_issue=issue,
                     ) from None
                 if current is None:
                     current = self._receipt(response)
@@ -629,11 +823,8 @@ class A2AGateway:
         # current correlated status event can establish a final usage carrier.
         # Missing event usage clears any partial initial/intermediate counter.
         usage_carrier = (
-            GatewayUsageCarrier(source="statusUpdate", value=response.statusUpdate.metadata["usage"])
+            GatewayUsageCarrier(source=GatewayUsageSource.STATUS_UPDATE, value=response.statusUpdate.metadata["usage"])
             if response.statusUpdate is not None and "usage" in response.statusUpdate.metadata
             else None
         )
         return replace(A2AGateway._receipt(ResponseV1(task=task)), usage_carrier=usage_carrier)
-
-
-type LiteralAuthCheck = Literal["passed_for_read_endpoint", "not_exercised"]

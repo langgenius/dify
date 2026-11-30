@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta
-from typing import Any, Literal
+from typing import Any
 
 from machinery.context import RequestContext
 
@@ -19,7 +19,10 @@ from .contracts import (
     ExternalAgentVerificationFailedError,
     ExternalAsset,
     ExternalAssetAccess,
+    ExternalAssetPermissions,
     ExternalAssetReferences,
+    ExternalAssetSortBy,
+    ExternalAssetSortOrder,
     ExternalAssetStore,
     ExternalIconURLs,
     ExternalReferenceAccess,
@@ -98,6 +101,7 @@ class ExternalAssetService:
         *,
         store: ExternalAssetStore,
         access: ExternalAssetAccess,
+        permissions: ExternalAssetPermissions,
         reference_access: ExternalReferenceAccess,
         icons: ExternalIconURLs,
         gateway: GatewayPort,
@@ -108,6 +112,7 @@ class ExternalAssetService:
     ) -> None:
         self._store = store
         self._access = access
+        self._permissions = permissions
         self._reference_access = reference_access
         self._icons = icons
         self._gateway = gateway
@@ -137,9 +142,16 @@ class ExternalAssetService:
         keyword: str | None,
         enabled: bool | None,
         connected_by_me: bool,
-        sort_by: Literal["created_at", "updated_at"] = "updated_at",
-        sort_order: Literal["asc", "desc"] = "desc",
+        sort_by: ExternalAssetSortBy = ExternalAssetSortBy.UPDATED_AT,
+        sort_order: ExternalAssetSortOrder = ExternalAssetSortOrder.DESC,
+        tag_ids: tuple[str, ...] = (),
     ) -> AssetPage:
+        """Read an admitted cohort with every selected Agent tag before counts/pagination.
+
+        Preconditions: transport-normalized UUID tag IDs and a workspace member.
+        Postconditions: existing visibility/search/status semantics are preserved;
+        labels and effective ACLs are projected in batches without asset writes.
+        """
         if self._access.role(context) not in {"owner", "admin", "editor", "normal"}:
             raise ExternalAgentForbiddenError("Workspace membership is required.")
         if page < 1 or not 1 <= limit <= 100:
@@ -157,17 +169,32 @@ class ExternalAssetService:
             reference_app_ids=self._reference_access.reference_list_app_ids(context),
             sort_by=sort_by,
             sort_order=sort_order,
+            tag_ids=tag_ids,
         )
         return replace(result, items=self._present(context, result.items))
 
     def _present(self, context: RequestContext, assets: Sequence[ExternalAsset]) -> tuple[ExternalAsset, ...]:
-        """Refresh signed icons only after one tenant-owned file admission query."""
+        """Project current labels, ACLs and image capabilities for an admitted batch.
+
+        All records already belong to the caller's visible tenant scope. Each
+        projection makes at most one batch lookup; none changes connection,
+        context, Agent timestamps or test-display generations.
+        """
+        if not assets:
+            return ()
+        tags = self._store.tags_for_assets(
+            tenant_id=context.active_workspace_id, agent_ids=tuple(asset.id for asset in assets)
+        )
+        keys = self._permissions.permission_keys(context, assets)
         image_ids = tuple(asset.icon for asset in assets if asset.icon_type == "image" and asset.icon is not None)
         owned = self._store.owned_icon_file_ids(tenant_id=context.active_workspace_id, file_ids=image_ids)
         urls = self._icons.image_urls(tuple(owned))
         return tuple(
             replace(
-                asset, icon_url=urls.get(asset.icon) if asset.icon_type == "image" and asset.icon is not None else None
+                asset,
+                icon_url=urls.get(asset.icon) if asset.icon_type == "image" and asset.icon is not None else None,
+                tags=tags.get(asset.id, ()),
+                permission_keys=keys.get(asset.id, ()),
             )
             for asset in assets
         )
@@ -199,6 +226,8 @@ class ExternalAssetService:
                 "has_credential": bool(connection.credential_ciphertext),
                 "auth_check": connection.auth_check,
                 "verified_at": connection.verified_at,
+                "saved_by": asdict(connection.saved_by),
+                "saved_at": connection.saved_at,
                 "profile": connection.profile,
                 "card": {k: connection.card[k] for k in card_keys if k in connection.card},
                 "capabilities": connection.capabilities,
@@ -239,6 +268,13 @@ class ExternalAssetService:
         agent_id: str | None,
         expected_connection_revision_id: str | None,
     ) -> VerificationEvidence:
+        """Verify read-only connection facts and persist evidence only on success.
+
+        Pre: the admitted manager supplies a valid authentication intent and any
+        current revision. Post: failure creates no evidence or Task; the four
+        public reason categories remain stable and optional refinements contain
+        only safe gateway facts, never remote input or exception messages.
+        """
         self._require(context, manage=True)
         if auth_type not in {"none", "bearer"} or credential_action not in {"keep", "replace", "remove"}:
             raise ExternalAgentInvalidInputError("Unsupported authentication configuration.")
@@ -298,10 +334,10 @@ class ExternalAssetService:
                 "invalid_credential",
                 "credential_unavailable",
             }:
-                reason = "authentication_failed"
+                reason = VerificationFailureReason.AUTHENTICATION_FAILED
                 message = "The external Agent rejected the authentication configuration."
             elif error.code in {"profile_unsupported", "required_extension_unsupported", "extension_unsupported"}:
-                reason = "unsupported_protocol"
+                reason = VerificationFailureReason.UNSUPPORTED_PROTOCOL
                 message = "The external Agent does not support the required A2A 1.0 HTTP+JSON profile."
             elif error.code in {
                 "invalid_agent_card",
@@ -310,12 +346,17 @@ class ExternalAssetService:
                 "unsupported_content_encoding",
                 "credential_reflection",
             }:
-                reason = "invalid_agent_card"
+                reason = VerificationFailureReason.INVALID_AGENT_CARD
                 message = "The external Agent Card is invalid."
             else:
-                reason = "connection_failed"
+                reason = VerificationFailureReason.CONNECTION_FAILED
                 message = "Could not connect to the external Agent."
-            raise ExternalAgentVerificationFailedError(message, reason=reason) from error
+            raise ExternalAgentVerificationFailedError(
+                message,
+                reason=reason,
+                subreason=error.verification_subreason,
+                card_errors=error.card_errors,
+            ) from error
         declaration = result.card.get("capabilities")
         declared_extensions = declaration.get("extensions", []) if isinstance(declaration, dict) else []
         extensions = declared_extensions if isinstance(declared_extensions, list) else []
@@ -432,12 +473,24 @@ class ExternalAssetService:
         Preconditions: an Owner/Admin/Editor can read this asset. Postcondition:
         the App list uses the same admitted App scope as Monitoring; only an
         asset-wide boolean warns about possible unresolved work elsewhere.
+        Current icon metadata is read with the Apps; image URLs are refreshed
+        after one tenant-owned file admission query over those visible Apps.
         This read does not reserve a revision, cancel work or authorize deletion.
         """
         self._require(context, manage=False)
         self._visible(context, agent_id)
         app_ids = self._reference_access.reference_app_ids(context, agent_id)
-        return self._store.references(tenant_id=context.active_workspace_id, agent_id=agent_id, app_ids=app_ids)
+        result = self._store.references(tenant_id=context.active_workspace_id, agent_id=agent_id, app_ids=app_ids)
+        image_ids = tuple(app.icon for app in result.apps if app.icon_type == "image" and app.icon is not None)
+        owned = self._store.owned_icon_file_ids(tenant_id=context.active_workspace_id, file_ids=image_ids)
+        urls = self._icons.image_urls(tuple(owned))
+        return replace(
+            result,
+            apps=tuple(
+                replace(app, icon_url=urls.get(app.icon) if app.icon_type == "image" and app.icon is not None else None)
+                for app in result.apps
+            ),
+        )
 
     def operation(self, context: RequestContext, operation_id: str) -> OperationResult:
         self._require(context, manage=True)

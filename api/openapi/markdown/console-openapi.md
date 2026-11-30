@@ -3496,6 +3496,27 @@ Export application configuration as DSL
 | 500 | Internal Server Error | **application/json**: [RosterAgentPackageExportFailedError](#rosteragentpackageexportfailederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /apps/{app_id}/external-agent-invocations/{invocation_id}/trace-capture
+**Return only App-bound evidence after tenant, lifecycle and run-read admission**
+
+Preconditions: Console admitted the account and parsed both path UUIDs.
+Postconditions: the response validates the public capture DTO; application
+denials retain the existing observation error translation.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+| invocation_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Frozen capture permissions and actual immutable payload state | **application/json**: [ExternalTraceCaptureResponse](#externaltracecaptureresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /apps/{app_id}/feedbacks
 Create or update message feedback (like/dislike)
 
@@ -8298,6 +8319,11 @@ Delete an API key for a dataset
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /external-agents
+**Read admitted assets using repeat-encoded UUID tags before pagination**
+
+The shared parser preserves every tag_ids value; all selected tags must
+match. Invalid IDs fail before the service and do not start a task.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
@@ -8309,6 +8335,7 @@ Delete an API key for a dataset
 | page | query |  | No | integer, <br>**Default:** 1 |
 | sort_by | query |  | No | string, <br>**Available values:** "created_at", "updated_at", <br>**Default:** updated_at |
 | sort_order | query |  | No | string, <br>**Available values:** "asc", "desc", <br>**Default:** desc |
+| tag_ids | query | Shared Agent tag IDs; every selected tag must match | No | [ string (uuid) ] |
 
 #### Responses
 
@@ -28961,6 +28988,10 @@ Built-in tool icons are URL strings; API-based tool icons are provider-defined p
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | app_id | string |  | Yes |
+| icon | string | Current App emoji, image upload ID or link; null when unset. | Yes |
+| icon_background | string | Current App icon background; null when unset. | Yes |
+| icon_type | string | Current App icon type; null when unset. | Yes |
+| icon_url | string | Refreshable signed image URL; null for non-image or unavailable files. | Yes |
 | mode | string |  | Yes |
 | name | string |  | Yes |
 | node_ids | [ string ] |  | Yes |
@@ -28983,9 +29014,11 @@ Built-in tool icons are URL strings; API-based tool icons are provider-defined p
 | metadata_revision | integer |  | Yes |
 | name | string |  | Yes |
 | overrides | [ string ] |  | Yes |
+| permission_keys | [ string ] | Effective Agent resource ACL keys; External control-plane role gates remain independent. | Yes |
 | reference_count | integer | Distinct readable current App references on list rows; null withholds details. | Yes |
 | role | string |  | Yes |
 | row_version | integer |  | Yes |
+| tags | [ [ExternalAgentTagResponse](#externalagenttagresponse) ] | Current labels from the shared workspace Agent pool. | Yes |
 | tenant_id | string |  | Yes |
 | test_display_generation | integer |  | Yes |
 | tracing_enabled | boolean |  | Yes |
@@ -29009,6 +29042,13 @@ Built-in tool icons are URL strings; API-based tool icons are provider-defined p
 | protocol | string |  | Yes |
 | transport | string |  | Yes |
 
+#### ExternalAgentCardFieldErrorResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| code | string | Safe validation code: missing or invalid. Ignore unknown future codes. | Yes |
+| path | string |  | Yes |
+
 #### ExternalAgentConnectionPayload
 
 | Name | Type | Description | Required |
@@ -29016,6 +29056,23 @@ Built-in tool icons are URL strings; API-based tool icons are provider-defined p
 | expected_revision_id | string (uuid) |  | Yes |
 | idempotency_key | string |  | Yes |
 | verification_id | string (uuid) |  | Yes |
+
+#### ExternalAgentConnectionResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| auth_check | string |  | Yes |
+| auth_type | string |  | Yes |
+| capabilities | object |  | Yes |
+| card | object |  | Yes |
+| endpoint | string |  | Yes |
+| has_credential | boolean |  | Yes |
+| interface_url | string |  | Yes |
+| profile | string |  | Yes |
+| revision_id | string |  | Yes |
+| saved_at | dateTime | Save time of this immutable connection revision; independent of Verify and asset edits. | Yes |
+| saved_by | [ExternalConnectionSaverResponse](#externalconnectionsaverresponse) |  | Yes |
+| verified_at | dateTime |  | Yes |
 
 #### ExternalAgentConnectionWarningsResponse
 
@@ -29037,7 +29094,7 @@ Built-in tool icons are URL strings; API-based tool icons are provider-defined p
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | asset | [ExternalAgentAssetResponse](#externalagentassetresponse) |  | Yes |
-| connection | object |  | Yes |
+| connection | [ExternalAgentConnectionResponse](#externalagentconnectionresponse) |  | Yes |
 
 #### ExternalAgentInfoPayload
 
@@ -29061,8 +29118,9 @@ Built-in tool icons are URL strings; API-based tool icons are provider-defined p
 | keyword | string |  | No |
 | limit | integer, <br>**Default:** 20 |  | No |
 | page | integer, <br>**Default:** 1 |  | No |
-| sort_by | string, <br>**Available values:** "created_at", "updated_at", <br>**Default:** updated_at | *Enum:* `"created_at"`, `"updated_at"` | No |
-| sort_order | string, <br>**Available values:** "asc", "desc", <br>**Default:** desc | *Enum:* `"asc"`, `"desc"` | No |
+| sort_by | [ExternalAssetSortBy](#externalassetsortby) |  | No |
+| sort_order | [ExternalAssetSortOrder](#externalassetsortorder) |  | No |
+| tag_ids | [ string (uuid) ] | Shared Agent tag IDs; every selected tag must match | No |
 
 #### ExternalAgentListResponse
 
@@ -29097,6 +29155,14 @@ Built-in tool icons are URL strings; API-based tool icons are provider-defined p
 | ---- | ---- | ----------- | -------- |
 | enabled | boolean |  | Yes |
 
+#### ExternalAgentTagResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| id | string |  | Yes |
+| name | string |  | Yes |
+| type | string |  | Yes |
+
 #### ExternalAgentTimeoutPolicy
 
 | Name | Type | Description | Required |
@@ -29107,7 +29173,9 @@ Built-in tool icons are URL strings; API-based tool icons are provider-defined p
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| card_errors | [ [ExternalAgentCardFieldErrorResponse](#externalagentcardfielderrorresponse) ] |  | No |
 | reason | [VerificationFailureReason](#verificationfailurereason) |  | Yes |
+| subreason | string | Optional evidence-backed refinement. Unknown values fall back to reason. | No |
 
 #### ExternalAgentVerificationResponse
 
@@ -29126,9 +29194,9 @@ Built-in tool icons are URL strings; API-based tool icons are provider-defined p
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | agent_id | string |  | No |
-| auth_type | string, <br>**Available values:** "bearer", "none" | *Enum:* `"bearer"`, `"none"` | Yes |
+| auth_type | [ExternalAuthType](#externalauthtype) |  | Yes |
 | credential | string |  | No |
-| credential_action | string, <br>**Available values:** "keep", "remove", "replace", <br>**Default:** remove | *Enum:* `"keep"`, `"remove"`, `"replace"` | No |
+| credential_action | [ExternalCredentialAction](#externalcredentialaction) |  | No |
 | endpoint | string |  | Yes |
 | expected_connection_revision_id | string |  | No |
 
@@ -29148,6 +29216,31 @@ Built-in tool icons are URL strings; API-based tool icons are provider-defined p
 | keyword | string | Search keyword | No |
 | limit | integer, <br>**Default:** 20 | Number of items per page | No |
 | page | integer, <br>**Default:** 1 | Page number | No |
+
+#### ExternalAssetSortBy
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ExternalAssetSortBy | string |  |  |
+
+#### ExternalAssetSortOrder
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ExternalAssetSortOrder | string |  |  |
+
+#### ExternalAuthType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ExternalAuthType | string |  |  |
+
+#### ExternalConnectionSaverResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| id | string |  | Yes |
+| name | string | Current account display name, or null if unavailable; stored author ID remains. | Yes |
 
 #### ExternalContactCreateRequest
 
@@ -29180,6 +29273,12 @@ Request body for creating or updating one external contact.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | contact | [HumanInputContact](#humaninputcontact) | The updated external contact. Fields are values after updating. | Yes |
+
+#### ExternalCredentialAction
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ExternalCredentialAction | string |  |  |
 
 #### ExternalDatasetCreatePayload
 
@@ -29300,6 +29399,14 @@ Apply the deployment's description limit at the HTTP boundary.
 | days | [ [ExternalMetricDayResponse](#externalmetricdayresponse) ] |  | Yes |
 | summary | [ExternalMetricValuesResponse](#externalmetricvaluesresponse) |  | Yes |
 
+#### ExternalOutputType
+
+Frozen public output types deliberately exclude the internal integer alias.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ExternalOutputType | string | Frozen public output types deliberately exclude the internal integer alias. |  |
+
 #### ExternalPasteLinkPayload
 
 | Name | Type | Description | Required |
@@ -29366,7 +29473,7 @@ Public six-type profile; internal JSON-schema aliases are not wire types.
 | default | [ExternalAgentJsonValue](#externalagentjsonvalue) |  | No |
 | has_default | boolean |  | No |
 | item | [ExternalTestOutputField](#externaltestoutputfield) |  | No |
-| kind | string, <br>**Available values:** "array", "boolean", "file", "number", "object", "string" | *Enum:* `"array"`, `"boolean"`, `"file"`, `"number"`, `"object"`, `"string"` | Yes |
+| kind | [ExternalOutputType](#externaloutputtype) |  | Yes |
 | name | string |  | Yes |
 | required | boolean, <br>**Default:** true |  | No |
 
@@ -29409,6 +29516,36 @@ Public six-type profile; internal JSON-schema aliases are not wire types.
 | outputs | object |  | Yes |
 | state | string |  | Yes |
 | statistics | [ExternalTestStatisticsResponse](#externalteststatisticsresponse) |  | Yes |
+
+#### ExternalTraceCapturePolicy
+
+Dispatch-frozen gates. A null source gate means there was no source App.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| source_app_capture_content | boolean |  | Yes |
+| target_capture_content | boolean |  | Yes |
+| version | integer |  | Yes |
+
+#### ExternalTraceCaptureReason
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ExternalTraceCaptureReason | string |  |  |
+
+#### ExternalTraceCaptureResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| invocation_id | string |  | Yes |
+| targets | [ [ExternalTraceTargetCaptureResponse](#externaltracetargetcaptureresponse) ] |  | Yes |
+| targets_frozen | boolean |  | Yes |
+
+#### ExternalTraceCaptureStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ExternalTraceCaptureStatus | string |  |  |
 
 #### ExternalTraceDeliveryListResponse
 
@@ -29473,6 +29610,27 @@ Public six-type profile; internal JSON-schema aliases are not wire types.
 | total_tokens | integer |  | Yes |
 | trace_id | string |  | Yes |
 | trace_path | [ string ] |  | Yes |
+
+#### ExternalTraceTargetCaptureResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| capture_content | boolean | Dispatch-frozen permission; not proof that a payload contains content | Yes |
+| capture_policy | [ExternalTraceCapturePolicy](#externaltracecapturepolicy) | Null means per-gate historical evidence is unavailable | Yes |
+| config_revision | string |  | Yes |
+| delivery_state | string | Null means no payload delivery exists; pending is not provider acceptance | Yes |
+| payload_revision | integer |  | Yes |
+| provider | string |  | Yes |
+| reasons | [ [ExternalTraceCaptureReason](#externaltracecapturereason) ] |  | Yes |
+| status | [ExternalTraceCaptureStatus](#externaltracecapturestatus) |  | Yes |
+| target_id | string |  | Yes |
+| target_kind | [ExternalTraceTargetKind](#externaltracetargetkind) |  | Yes |
+
+#### ExternalTraceTargetKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ExternalTraceTargetKind | string |  |  |
 
 #### ExternalTracingConfigEnvelopeResponse
 

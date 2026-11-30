@@ -361,17 +361,16 @@ class DifyNodeFactory(NodeFactory):
         root_runtime_state: "RuntimeState | None" = None,
         root_graph_config: Mapping[str, Any] | None = None,
     ) -> None:
-        """Compose nodes for one frame while retaining graph-wide lineage.
+        """Compose frame-local nodes while retaining root lineage and captured ports.
 
-        Pre: init params and runtime state belong to the same workflow run.
-        None denotes the root frame. Post: child factories retain the root's
-        public container ledger so Agent parallel scopes can be reconstructed
-        after scheduling and pause/resume without sharing branch resources.
+        Pre: init params and runtime state belong to the same run. A root graph
+        with External nodes requires an admitted application context or captured
+        ports. A missing root runtime state denotes the root frame.
 
-        A root graph containing External nodes must be initialized inside its
-        admitted application context, or receive already captured ports. Child
-        frame factories reuse those ports and never resolve Flask-local state.
-        Graphs without External nodes retain their context-free construction.
+        Post: children retain the root identity, graph, and public container
+        ledger for Agent parallel scopes after scheduling and pause/resume.
+        They reuse External ports without resolving Flask-local state. Graphs
+        without External nodes remain context-free.
         """
         self.init_params = init_params
         self.runtime_state = runtime_state
@@ -488,6 +487,8 @@ class DifyNodeFactory(NodeFactory):
             service=external.runtime,
             store=external.repository,
             bindings=external.repository,
+            usage=external.execution_usage,
+            now=external.clock.now,
             enqueue=external.enqueue,
             enabled=external.enabled,
             root_app_id=self._human_input_run_context.app_id,
@@ -495,10 +496,10 @@ class DifyNodeFactory(NodeFactory):
 
     @override
     def with_runtime_state(self, runtime_state: "RuntimeState") -> "DifyNodeFactory":
-        """Rebind one child frame, preserving graph lineage and captured External ports.
+        """Rebind a child frame while preserving root lineage and captured External ports.
 
-        Pre: the supplied child belongs to this factory's run. Post: only frame
-        runtime services are rebound; the root container ledger is retained.
+        Pre: the child belongs to this factory's run. Post: frame runtime
+        services are rebound; root identity, ledger and External ports remain.
         """
         return DifyNodeFactory(
             init_params=self.init_params,

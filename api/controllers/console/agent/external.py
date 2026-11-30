@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID
 
 from flask import request
@@ -11,7 +11,12 @@ from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound, ServiceUnavailable
 
-from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
+from controllers.common.schema import (
+    query_params_from_model,
+    query_params_from_request,
+    register_response_schema_models,
+    register_schema_models,
+)
 from controllers.console import console_ns
 from controllers.console.agent.external_errors import ExternalAgentVerificationHTTPError
 from controllers.console.flask_admission import console_account_admission
@@ -26,6 +31,10 @@ from services.external_agents.contracts import (
     ExternalAgentForbiddenError,
     ExternalAgentNotFoundError,
     ExternalAgentVerificationFailedError,
+    ExternalAssetSortBy,
+    ExternalAssetSortOrder,
+    ExternalAuthType,
+    ExternalCredentialAction,
 )
 
 
@@ -39,14 +48,15 @@ class ExternalAgentListQuery(_Payload):
     keyword: str | None = Field(default=None, max_length=255)
     enabled: bool | None = None
     connected_by_me: bool = False
-    sort_by: Literal["created_at", "updated_at"] = "updated_at"
-    sort_order: Literal["asc", "desc"] = "desc"
+    sort_by: ExternalAssetSortBy = ExternalAssetSortBy.UPDATED_AT
+    sort_order: ExternalAssetSortOrder = ExternalAssetSortOrder.DESC
+    tag_ids: list[UUID] = Field(default_factory=list, description="Shared Agent tag IDs; every selected tag must match")
 
 
 class ExternalAgentVerifyPayload(_Payload):
     endpoint: str = Field(min_length=1, max_length=4096)
-    auth_type: Literal["none", "bearer"]
-    credential_action: Literal["keep", "replace", "remove"] = "remove"
+    auth_type: ExternalAuthType
+    credential_action: ExternalCredentialAction = ExternalCredentialAction.REMOVE
     credential: str | None = Field(default=None, max_length=8192, repr=False)
     agent_id: UUID | None = None
     expected_connection_revision_id: UUID | None = None
@@ -73,6 +83,12 @@ class ExternalAgentSwitchPayload(_Payload):
     enabled: bool
 
 
+class ExternalAgentTagResponse(ResponseModel):
+    id: str
+    name: str
+    type: str
+
+
 class ExternalAgentAssetResponse(ResponseModel):
     id: str
     tenant_id: str
@@ -97,6 +113,12 @@ class ExternalAgentAssetResponse(ResponseModel):
     reference_count: int | None = Field(
         description="Distinct readable current App references on list rows; null withholds details."
     )
+    tags: tuple[ExternalAgentTagResponse, ...] = Field(
+        description="Current labels from the shared workspace Agent pool."
+    )
+    permission_keys: tuple[str, ...] = Field(
+        description="Effective Agent resource ACL keys; External control-plane role gates remain independent."
+    )
 
 
 class ExternalAgentListResponse(ResponseModel):
@@ -108,9 +130,33 @@ class ExternalAgentListResponse(ResponseModel):
     disabled_count: int
 
 
+class ExternalConnectionSaverResponse(ResponseModel):
+    id: str
+    name: str | None = Field(
+        description="Current account display name, or null if unavailable; stored author ID remains."
+    )
+
+
+class ExternalAgentConnectionResponse(ResponseModel):
+    revision_id: str
+    endpoint: str
+    interface_url: str
+    auth_type: str
+    has_credential: bool
+    auth_check: str
+    verified_at: datetime
+    saved_by: ExternalConnectionSaverResponse
+    saved_at: datetime = Field(
+        description="Save time of this immutable connection revision; independent of Verify and asset edits."
+    )
+    profile: str
+    card: dict[str, Any]
+    capabilities: dict[str, Any]
+
+
 class ExternalAgentDetailResponse(ResponseModel):
     asset: ExternalAgentAssetResponse
-    connection: dict[str, Any]
+    connection: ExternalAgentConnectionResponse
 
 
 class ExternalAgentConnectionWarningsResponse(ResponseModel):
@@ -140,6 +186,10 @@ class ExternalAgentAppReferenceResponse(ResponseModel):
     name: str
     mode: str
     node_ids: tuple[str, ...]
+    icon_type: str | None = Field(description="Current App icon type; null when unset.")
+    icon: str | None = Field(description="Current App emoji, image upload ID or link; null when unset.")
+    icon_background: str | None = Field(description="Current App icon background; null when unset.")
+    icon_url: str | None = Field(description="Refreshable signed image URL; null for non-image or unavailable files.")
 
 
 class ExternalAgentReferencesResponse(ResponseModel):
@@ -158,8 +208,11 @@ register_schema_models(
 )
 register_response_schema_models(
     console_ns,
+    ExternalAgentTagResponse,
     ExternalAgentAssetResponse,
     ExternalAgentListResponse,
+    ExternalConnectionSaverResponse,
+    ExternalAgentConnectionResponse,
     ExternalAgentDetailResponse,
     ExternalAgentVerificationResponse,
     ExternalAgentConnectionWarningsResponse,
@@ -179,7 +232,9 @@ def external_call[T](operation: Callable[[], T]) -> T:
     except ExternalAgentConflictError as error:
         raise Conflict(str(error)) from error
     except ExternalAgentVerificationFailedError as error:
-        raise ExternalAgentVerificationHTTPError(str(error), reason=error.reason) from error
+        raise ExternalAgentVerificationHTTPError(
+            str(error), reason=error.reason, subreason=error.subreason, card_errors=error.card_errors
+        ) from error
     except ExternalAgentError as error:
         raise BadRequest(str(error)) from error
 
@@ -195,9 +250,18 @@ class ExternalAgentsApi(Resource):
     @console_ns.response(200, "Accessible external assets", console_ns.models[ExternalAgentListResponse.__name__])
     @console_account_admission()
     def get(self, context: RequestContext):
-        query = ExternalAgentListQuery.model_validate(request.args.to_dict(flat=True))
+        """Read admitted assets using repeat-encoded UUID tags before pagination.
+
+        The shared parser preserves every tag_ids value; all selected tags must
+        match. Invalid IDs fail before the service and do not start a task.
+        """
+        query = query_params_from_request(ExternalAgentListQuery, list_fields=("tag_ids",))
         result = external_call(
-            lambda: application_services().external_agents.assets.list(context, **query.model_dump())
+            lambda: application_services().external_agents.assets.list(
+                context,
+                **query.model_dump(exclude={"tag_ids"}),
+                tag_ids=tuple(str(tag_id) for tag_id in query.tag_ids),
+            )
         )
         return dump_response(ExternalAgentListResponse, asdict(result))
 

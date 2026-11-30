@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 
 from machinery.context import RequestContext
 
@@ -33,18 +33,64 @@ class ExternalAgentInvalidInputError(ExternalAgentError):
     code = "invalid_external_agent_configuration"
 
 
-type VerificationFailureReason = Literal[
-    "connection_failed", "authentication_failed", "unsupported_protocol", "invalid_agent_card"
-]
+class VerificationFailureReason(StrEnum):
+    CONNECTION_FAILED = "connection_failed"
+    AUTHENTICATION_FAILED = "authentication_failed"
+    UNSUPPORTED_PROTOCOL = "unsupported_protocol"
+    INVALID_AGENT_CARD = "invalid_agent_card"
+
+
+class VerificationFailureSubreason(StrEnum):
+    """Evidence-backed refinements; unknown/missing refinements keep the reason fallback."""
+
+    INVALID_A2A_ENDPOINT = "invalid_a2a_endpoint"
+    AUTHENTICATION_REQUIRED = "authentication_required"
+    TOKEN_INVALID_OR_EXPIRED = "token_invalid_or_expired"
+    ACCESS_DENIED = "access_denied"
+    UNSUPPORTED_AUTHENTICATION = "unsupported_authentication"
+    AGENT_CARD_FIELD_INVALID = "agent_card_field_invalid"
+    UNSUPPORTED_PROTOCOL_VERSION = "unsupported_protocol_version"
+    UNSUPPORTED_TRANSPORT = "unsupported_transport"
+    UNSUPPORTED_REQUIRED_EXTENSION = "unsupported_required_extension"
+    CONNECTION_TIMEOUT = "connection_timeout"
+    TLS_ERROR = "tls_error"
+    RATE_LIMITED = "rate_limited"
+    REMOTE_SERVICE_ERROR = "remote_service_error"
+
+
+class AgentCardFieldErrorCode(StrEnum):
+    MISSING = "missing"
+    INVALID = "invalid"
+
+
+@dataclass(frozen=True, slots=True)
+class AgentCardFieldError:
+    """Only fixed schema paths and safe codes; never remote values or arbitrary keys."""
+
+    path: str
+    code: AgentCardFieldErrorCode
 
 
 class ExternalAgentVerificationFailedError(ExternalAgentError):
     code = "verification_failed"
 
-    def __init__(self, message: str, *, reason: VerificationFailureReason) -> None:
-        """Carry a stable failure category and a safe message, never peer content."""
+    def __init__(
+        self,
+        message: str,
+        *,
+        reason: VerificationFailureReason,
+        subreason: VerificationFailureSubreason | None = None,
+        card_errors: tuple[AgentCardFieldError, ...] = (),
+    ) -> None:
+        """Carry a safe reason and optional diagnostics, never raw peer content.
+
+        Pre: refinements and field paths are validated by the gateway boundary.
+        Post: absent refinements preserve the existing reason-only fallback.
+        """
         super().__init__(message)
         self.reason = reason
+        self.subreason = subreason
+        self.card_errors = card_errors
 
 
 class ExternalAgentIdempotencyConflictError(ExternalAgentConflictError):
@@ -54,6 +100,22 @@ class ExternalAgentIdempotencyConflictError(ExternalAgentConflictError):
 class ExternalAuthType(StrEnum):
     NONE = "none"
     BEARER = "bearer"
+
+
+class ExternalCredentialAction(StrEnum):
+    KEEP = "keep"
+    REPLACE = "replace"
+    REMOVE = "remove"
+
+
+class ExternalAssetSortBy(StrEnum):
+    CREATED_AT = "created_at"
+    UPDATED_AT = "updated_at"
+
+
+class ExternalAssetSortOrder(StrEnum):
+    ASC = "asc"
+    DESC = "desc"
 
 
 class ExternalOrigin(StrEnum):
@@ -90,6 +152,14 @@ class ExternalAgentLimits:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ConnectionSaver:
+    """Stored connection author; a missing current display name remains unknown."""
+
+    id: str
+    name: str | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ConnectionRevision:
     id: str
     tenant_id: str
@@ -102,8 +172,19 @@ class ConnectionRevision:
     capabilities: dict[str, Any]
     auth_check: str
     verified_at: datetime
+    saved_by: ConnectionSaver
+    saved_at: datetime
     profile: str = "a2a-1.0-http-json.v1"
     secret_cleared_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ExternalAssetTag:
+    """One current label from the shared workspace Agent tag pool."""
+
+    id: str
+    name: str
+    type: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -131,6 +212,9 @@ class ExternalAsset:
     icon_url: str | None = None
     # Computed on list rows; None withholds App reference details, including for Normal members.
     reference_count: int | None = None
+    # Current classification/ACL projection; neither changes connection or test state.
+    tags: tuple[ExternalAssetTag, ...] = ()
+    permission_keys: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -164,12 +248,21 @@ class AssetPage:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ExternalAssetAppReference:
-    """One readable current draft/published App reference, never historical usage."""
+    """One readable current App with its live icon, never historical usage.
+
+    Nullable icon metadata follows the existing App protocol; None means unset.
+    icon_url is a fresh image capability, or None for non-image/unavailable files.
+    Repository reads return no capability; the application admits files first.
+    """
 
     app_id: str
     name: str
     mode: str
     node_ids: tuple[str, ...]
+    icon_type: str | None
+    icon: str | None
+    icon_background: str | None
+    icon_url: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -207,6 +300,19 @@ class ExternalAssetAccess(Protocol):
     def role(self, context: RequestContext) -> str | None: ...
 
     def visible_agent_ids(self, context: RequestContext) -> frozenset[str] | None: ...
+
+
+class ExternalAssetPermissions(Protocol):
+    def permission_keys(
+        self, context: RequestContext, assets: Sequence[ExternalAsset]
+    ) -> Mapping[str, tuple[str, ...]]:
+        """Project effective Agent ACLs for an already tenant-scoped visible batch.
+
+        Use the Native Agent permission snapshot and overrides, plus its existing
+        creator bypass only when RBAC is enabled. These keys do not replace the
+        External control-plane's separate role gates. Empty input performs no I/O.
+        """
+        ...
 
 
 class ExternalReferenceAccess(Protocol):
@@ -249,9 +355,27 @@ class ExternalAssetStore(Protocol):
         created_by: str | None,
         visible_ids: frozenset[str] | None,
         reference_app_ids: frozenset[str] | None,
-        sort_by: Literal["created_at", "updated_at"],
-        sort_order: Literal["asc", "desc"],
-    ) -> AssetPage: ...
+        sort_by: ExternalAssetSortBy,
+        sort_order: ExternalAssetSortOrder,
+        tag_ids: tuple[str, ...] = (),
+    ) -> AssetPage:
+        """Read a visible cohort with all shared Agent tags before count/pagination.
+
+        Empty tags preserve the existing cohort. Search, creator and visibility
+        constrain status counts; status selection does not constrain the two
+        counters. Every supplied tag must exist in this tenant's Agent pool.
+        """
+        ...
+
+    def tags_for_assets(
+        self, *, tenant_id: str, agent_ids: Sequence[str]
+    ) -> Mapping[str, tuple[ExternalAssetTag, ...]]:
+        """Batch-load shared Agent labels for previously admitted asset IDs.
+
+        Scope both tags and bindings by tenant and type=agent. Empty input makes
+        no query. No Agent, connection, context or test revision is changed.
+        """
+        ...
 
     def owned_icon_file_ids(self, *, tenant_id: str, file_ids: Sequence[str]) -> frozenset[str]:
         """Admit ordinary tenant-owned image uploads; temporary BYOA files cannot become icons."""
@@ -307,6 +431,7 @@ class ExternalAssetStore(Protocol):
         """Read current draft/published references and possible in-flight work.
 
         Scope every query to the tenant and asset; filter App rows by app_ids.
+        Include current App icon metadata in that same query, never signed URLs.
         The aggregate boolean may include hidden Apps but must not reveal their
         identifiers or counts. Include unresolved ContextSlots whose Invocation
         bodies expired. This is an advisory read, never a lease or delete lock.
