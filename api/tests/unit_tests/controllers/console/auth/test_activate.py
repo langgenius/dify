@@ -1,8 +1,8 @@
 """Transport-boundary tests for account invitation activation."""
 
-import re
 from collections.abc import Callable, Iterator
 from dataclasses import replace
+from hashlib import sha256
 from http import HTTPStatus
 from unittest.mock import MagicMock
 
@@ -12,7 +12,7 @@ from flask.testing import FlaskClient
 from pytest_mock import MockerFixture
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import Unauthorized, UnprocessableEntity
+from werkzeug.exceptions import UnprocessableEntity
 
 from controllers.console import bp as console_blueprint
 from controllers.console.auth.activate import ActivateApi, ActivateCheckApi
@@ -38,6 +38,7 @@ from extensions.ext_redis import RedisClientWrapper
 from libs.external_api import ErrorResponse
 from libs.passport import PassportService
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
+from services.account.adapters import RedisInvitationTokenStore
 from services.account_activation_service import AccountActivationService
 from services.account_errors import AccountEmailDomainSuspendedError as EmailDomainSuspendedRegistrationError
 from services.account_errors import (
@@ -46,8 +47,9 @@ from services.account_errors import (
     InvitationAccountMismatchError,
     InvitationWorkspaceFullError,
 )
-from services.entities.account_activation_entities import ActivationCheckData, ActivationCheckResult, InvitationLookup
+from services.entities.account_activation_entities import ActivationCheckResult, InvitationLookup, InvitationToken
 from tests.helpers.unit.config_override import config_overrides_context
+from tests.helpers.unit.redis_commands import RedisCommandEmulator
 
 
 @pytest.fixture
@@ -230,33 +232,34 @@ class TestActivateCheckApi:
 
     def test_treats_unauthorized_session_as_unauthenticated_during_check(
         self,
-        app: Flask,
+        console_client: FlaskClient,
         bind_application_services: Callable[[AccountActivationService], None],
-        activation_service: AccountActivationService,
-        mocker: MockerFixture,
+        resolvable_activation_service: AccountActivationService,
+        sqlite_session_factory: sessionmaker[Session],
+        redis_transport: tuple[RedisClientWrapper, MagicMock],
     ) -> None:
-        check_mock = activation_service.check
-        assert isinstance(check_mock, MagicMock)
-        check_mock.return_value = ActivationCheckResult(
-            is_valid=True,
-            data=ActivationCheckData(
-                workspace_name="Test Workspace",
-                workspace_id="workspace-123",
-                email="invitee@example.com",
-                account_status="active",
-                requires_setup=False,
-                is_current_account=False,
-            ),
-        )
-        bind_application_services(activation_service)
-        mocker.patch("controllers.console.auth.activate.extract_access_token", return_value="banned-token")
-        mocker.patch(
-            "controllers.console.auth.activate.current_account_with_tenant_optional",
-            side_effect=Unauthorized("Account is banned."),
-        )
-        with app.test_request_context("/activate/check?token=valid-token"):
-            response = ActivateCheckApi().get()
+        """A rejected session leaves a valid invitation check unauthenticated and uncacheable."""
+        bind_application_services(resolvable_activation_service)
+        with sqlite_session_factory.begin() as session:
+            blocked_account = Account(name="Blocked", email="blocked@example.com", status=AccountStatus.BANNED)
+            blocked_account.id = "account-blocked"
+            session.add(blocked_account)
 
+        redis, commands = redis_transport
+        commands.side_effect = RedisCommandEmulator()
+        invitation_token = RedisInvitationTokenStore(redis=redis).create(
+            InvitationToken(account_id="account-123", email="invitee@example.com", workspace_id="workspace-123")
+        )
+        headers = {
+            "Authorization": f"Bearer {PassportService().issue({'user_id': 'account-blocked'})}",
+        }
+        response = console_client.get(
+            "/console/api/activate/check",
+            query_string={"token": invitation_token},
+            headers=headers,
+        )
+
+        assert response.status_code == HTTPStatus.OK
         assert response.headers["Cache-Control"] == "no-store"
         assert response.get_json() == {
             "is_valid": True,
@@ -264,37 +267,50 @@ class TestActivateCheckApi:
                 "workspace_name": "Test Workspace",
                 "workspace_id": "workspace-123",
                 "email": "invitee@example.com",
-                "account_status": "active",
-                "requires_setup": False,
+                "account_status": "pending",
+                "requires_setup": True,
                 "is_current_account": False,
             },
         }
-        check_mock.assert_called_once_with(
-            InvitationLookup(workspace_id=None, email=None, token="valid-token"),
-            authenticated_account_id=None,
-        )
 
     def test_looks_the_invitation_up_by_workspace_and_email(
         self,
-        app: Flask,
+        console_client: FlaskClient,
         bind_application_services: Callable[[AccountActivationService], None],
         resolvable_activation_service: AccountActivationService,
         redis_transport: tuple[RedisClientWrapper, MagicMock],
     ) -> None:
-        """The workspace-scoped key is the one the invitation writer fills, so it must be preferred."""
+        """A stored legacy invitation resolves only for matching workspace and email values."""
         bind_application_services(resolvable_activation_service)
-        _, commands = redis_transport
-        with app.test_request_context(
-            "/activate/check?workspace_id=workspace-123&email=invitee@example.com&token=valid-token"
-        ):
-            ActivateCheckApi().get()
+        redis, commands = redis_transport
+        commands.side_effect = RedisCommandEmulator()
+        email = "invitee@example.com"
+        email_hash = sha256(email.encode()).hexdigest()
+        redis.setex(f"member_invite_token:workspace-123, {email_hash}:valid-token", 60, "account-123")
+        query = {"workspace_id": "workspace-123", "email": email, "token": "valid-token"}
+        path = "/console/api/activate/check"
 
-        lookup_key = next(
-            command.args[1]
-            for command in commands.call_args_list
-            if command.args[0] == "GET" and command.args[1].startswith("member_invite_token:workspace-123, ")
+        matching_response = console_client.get(path, query_string=query)
+        different_workspace_response = console_client.get(
+            path, query_string={**query, "workspace_id": "another-workspace"}
         )
-        assert re.fullmatch(r"member_invite_token:workspace-123, [0-9a-f]{64}:valid-token", lookup_key)
+        different_email_response = console_client.get(path, query_string={**query, "email": "another@example.com"})
+
+        assert matching_response.status_code == HTTPStatus.OK
+        assert matching_response.get_json() == {
+            "is_valid": True,
+            "data": {
+                "workspace_name": "Test Workspace",
+                "workspace_id": "workspace-123",
+                "email": email,
+                "account_status": "pending",
+                "requires_setup": True,
+                "is_current_account": False,
+            },
+        }
+        for response in (different_workspace_response, different_email_response):
+            assert response.status_code == HTTPStatus.OK
+            assert response.get_json() == {"is_valid": False}
 
     def test_omits_data_for_invalid_invitation(
         self,
