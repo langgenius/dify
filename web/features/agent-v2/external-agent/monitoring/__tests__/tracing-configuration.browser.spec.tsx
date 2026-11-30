@@ -189,6 +189,9 @@ it('saves a write-only provider secret with CAS, reads back the saved configurat
   await expect.element(page.getByRole('button', { name: /Tracing app performance/ })).toBeVisible()
   expect(api().getConfig).not.toHaveBeenCalled()
   let dialog = await openProvider()
+  await dialog.getByRole('button', { name: 'Save & Enable', exact: true }).click()
+  await expect.element(dialog.getByText('Project is required', { exact: true })).toBeVisible()
+  expect(api().putConfig).not.toHaveBeenCalled()
   await dialog.getByLabelText(/^API Key/).fill('test-write-only-secret')
   await dialog.getByRole('textbox', { name: 'Project', exact: true }).fill('BYOA monitoring')
   await dialog

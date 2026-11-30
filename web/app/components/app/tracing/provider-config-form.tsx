@@ -1,10 +1,7 @@
 'use client'
 
-import type { ExternalTracingConfigurationResponse } from '@dify/contracts/api/console/external-agents/types.gen'
-import type {
-  ConfigurableTracingProvider,
-  TracingProviderField,
-} from '@/app/components/app/tracing/providers'
+import type { ReactNode, RefObject } from 'react'
+import type { ConfigurableTracingProvider, TracingProviderField } from './providers'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -25,52 +22,51 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-  FieldValidity,
-} from '@langgenius/dify-ui/field'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { Switch } from '@langgenius/dify-ui/switch'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { tracingProviders } from '@/app/components/app/tracing/providers'
-import { stringValue } from '../model'
+import { tracingProviders } from './providers'
 
-type ProviderConfigurationDialogProps = {
-  config: ExternalTracingConfigurationResponse | undefined
+type ProviderRemoval = {
   inUse: boolean
-  provider: ConfigurableTracingProvider
-  onRemove: () => void
-  onSave: (config: Record<string, string>, captureContent: boolean) => void
   pending: boolean
   error?: string
-  onRefresh: () => void
+  onConfirm: () => void
+  onDismiss?: () => void
 }
 
-export function ProviderConfigurationDialog({
-  config,
-  inUse,
-  provider,
-  onRemove,
-  onSave,
-  pending,
-  error,
-  onRefresh,
-}: ProviderConfigurationDialogProps) {
-  const { t } = useTranslation(['app', 'common', 'agentRoster'])
-  const [captureContent, setCaptureContent] = useState(config?.capture_content ?? false)
-  const fields: readonly TracingProviderField[] = tracingProviders[provider].fields
-  const isEdit = !!config
-  const providerTitle = t(($) => $[`tracing.${provider}.title`], { ns: 'app' })
+type ProviderConfigFormProps = {
+  provider: ConfigurableTracingProvider
+  defaultValues: Record<string, string>
+  configuredSecrets: readonly string[]
+  pending: boolean
+  firstInputRef?: RefObject<HTMLInputElement | null>
+  onDestinationChange?: (name: string, value: string) => void
+  maskSecrets?: boolean
+  onSave: (values: Record<string, string>) => void
+  removal?: ProviderRemoval
+  children?: ReactNode
+  footer?: ReactNode
+}
 
-  const handleSave = (values: Record<string, string>) => {
-    onSave(values, captureContent)
-  }
+export function ProviderConfigForm({
+  provider,
+  defaultValues,
+  configuredSecrets,
+  pending,
+  firstInputRef,
+  onDestinationChange,
+  maskSecrets,
+  onSave,
+  removal,
+  children,
+  footer,
+}: ProviderConfigFormProps) {
+  const { t } = useTranslation(['app', 'common'])
+  const providerTitle = t(($) => $[`tracing.${provider}.title`], { ns: 'app' })
+  const fields: readonly TracingProviderField[] = tracingProviders[provider].fields
 
   return (
     <>
@@ -79,36 +75,22 @@ export function ProviderConfigurationDialog({
           {t(($) => $['tracing.configProvider.title'], { ns: 'app' })}
           {providerTitle}
         </DialogTitle>
-        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+        <DialogHeaderCloseButton
+          aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+          disabled={pending}
+        />
       </DialogHeader>
-      <Form<Record<string, string>>
-        autoComplete="off"
-        className="contents"
-        onFormSubmit={handleSave}
-      >
+      <Form<Record<string, string>> autoComplete="off" className="contents" onFormSubmit={onSave}>
         <DialogBody>
           <div className="space-y-4">
-            {fields.map((field) => {
+            {fields.map((field, index) => {
               const { label, description } = field
               const labelText =
                 typeof label === 'string' ? label : t(($) => $[label.key], { ns: 'app' })
-              const keepsSavedSecret =
-                field.secret && config?.configured_secrets.includes(field.name)
+              const keepsSavedSecret = field.secret && configuredSecrets.includes(field.name)
               const required = field.required && !keepsSavedSecret
-
               return (
-                <Field
-                  key={field.name}
-                  name={field.name}
-                  validate={(value) =>
-                    required && (typeof value !== 'string' || !value.trim())
-                      ? t(($) => $['errorMsg.fieldRequired'], {
-                          ns: 'common',
-                          field: labelText,
-                        })
-                      : null
-                  }
-                >
+                <Field key={field.name} name={field.name} disabled={pending}>
                   <FieldLabel>
                     {labelText}
                     {required && (
@@ -118,11 +100,12 @@ export function ProviderConfigurationDialog({
                     )}
                   </FieldLabel>
                   <Input
+                    ref={index === 0 ? firstInputRef : undefined}
                     autoComplete={field.secret ? 'off' : undefined}
-                    defaultValue={field.secret ? '' : stringValue(config?.values[field.name])}
+                    defaultValue={field.secret ? '' : (defaultValues[field.name] ?? '')}
                     inputMode={field.inputMode}
                     maxLength={field.maxLength}
-                    pattern={field.pattern}
+                    pattern={field.pattern ?? (required ? String.raw`.*\S.*` : undefined)}
                     placeholder={
                       keepsSavedSecret
                         ? t(($) => $['tracing.configProvider.configuredSecretPlaceholder'], {
@@ -135,48 +118,25 @@ export function ProviderConfigurationDialog({
                           }))
                     }
                     required={required}
-                    type={field.secret ? 'password' : field.type}
+                    type={maskSecrets && field.secret ? 'password' : field.type}
+                    onValueChange={
+                      field.destination && onDestinationChange
+                        ? (value) => onDestinationChange(field.name, value)
+                        : undefined
+                    }
                   />
                   {description && (
                     <FieldDescription>{t(($) => $[description], { ns: 'app' })}</FieldDescription>
                   )}
-                  <FieldValidity>
-                    {({ validity, error }) => (
-                      <FieldError>
-                        {validity.valueMissing
-                          ? t(($) => $['errorMsg.fieldRequired'], {
-                              ns: 'common',
-                              field: labelText,
-                            })
-                          : error}
-                      </FieldError>
-                    )}
-                  </FieldValidity>
+                  <FieldError match="valueMissing">
+                    {t(($) => $['errorMsg.fieldRequired'], { ns: 'common', field: labelText })}
+                  </FieldError>
+                  <FieldError match="patternMismatch" />
+                  <FieldError match="typeMismatch" />
                 </Field>
               )
             })}
-            <Field>
-              <div className="flex items-center justify-between gap-3">
-                <FieldLabel>{t(($) => $['tracing.captureContent'], { ns: 'app' })}</FieldLabel>
-                <Switch
-                  aria-label={t(($) => $['tracing.captureContent'], { ns: 'app' })}
-                  checked={captureContent}
-                  onCheckedChange={setCaptureContent}
-                  disabled={pending}
-                />
-              </div>
-              <FieldDescription>
-                {t(($) => $['tracing.captureContentDescription'], { ns: 'app' })}
-              </FieldDescription>
-            </Field>
-            {error && (
-              <div role="alert" className="space-y-2 system-sm-regular text-text-destructive">
-                <p>{error}</p>
-                <Button size="small" disabled={pending} onClick={onRefresh}>
-                  {t(($) => $['external.api.loadLatest'], { ns: 'agentRoster' })}
-                </Button>
-              </div>
-            )}
+            {children}
           </div>
         </DialogBody>
         <DialogFooter>
@@ -194,13 +154,20 @@ export function ProviderConfigurationDialog({
             </span>
             <span aria-hidden className="i-custom-vender-line-general-link-external-02 size-3" />
           </a>
-          {isEdit && (
+          {removal && (
             <>
-              <AlertDialog>
+              <AlertDialog
+                onOpenChange={(open, details) => {
+                  if (!open && removal.pending) details.cancel()
+                }}
+                onOpenChangeComplete={(open) => {
+                  if (!open) removal.onDismiss?.()
+                }}
+              >
                 <AlertDialogTrigger render={<Button tone="destructive" disabled={pending} />}>
                   {t(($) => $['operation.remove'], { ns: 'common' })}
                 </AlertDialogTrigger>
-                <AlertDialogContent>
+                <AlertDialogContent backdropProps={{ forceRender: true }}>
                   <AlertDialogHeader>
                     <AlertDialogTitle>
                       {t(($) => $['tracing.configProvider.removeConfirmTitle'], {
@@ -212,17 +179,22 @@ export function ProviderConfigurationDialog({
                       {t(
                         ($) =>
                           $[
-                            `tracing.configProvider.${inUse ? 'removeConfirmContentInUse' : 'removeConfirmContentNotInUse'}`
+                            `tracing.configProvider.${removal.inUse ? 'removeConfirmContentInUse' : 'removeConfirmContentNotInUse'}`
                           ],
                         { ns: 'app', key: providerTitle },
                       )}
                     </AlertDialogDescription>
                   </AlertDialogHeader>
+                  {removal.error && (
+                    <p role="alert" className="px-6 system-sm-regular text-text-destructive">
+                      {removal.error}
+                    </p>
+                  )}
                   <AlertDialogFooter>
-                    <AlertDialogCancelButton>
+                    <AlertDialogCancelButton disabled={removal.pending}>
                       {t(($) => $['operation.cancel'], { ns: 'common' })}
                     </AlertDialogCancelButton>
-                    <AlertDialogConfirmButton onClick={onRemove}>
+                    <AlertDialogConfirmButton onClick={removal.onConfirm} loading={removal.pending}>
                       {t(($) => $['operation.remove'], { ns: 'common' })}
                     </AlertDialogConfirmButton>
                   </AlertDialogFooter>
@@ -231,13 +203,14 @@ export function ProviderConfigurationDialog({
               <Separator orientation="vertical" className="mx-1 h-4.5" />
             </>
           )}
-          <DialogClose render={<Button variant="secondary" />}>
+          <DialogClose disabled={pending} render={<Button variant="secondary" />}>
             {t(($) => $['operation.cancel'], { ns: 'common' })}
           </DialogClose>
           <Button type="submit" variant="primary" loading={pending}>
-            {t(($) => $[`operation.${isEdit ? 'save' : 'saveAndEnable'}`], { ns: 'common' })}
+            {t(($) => $[`operation.${removal ? 'save' : 'saveAndEnable'}`], { ns: 'common' })}
           </Button>
         </DialogFooter>
+        {footer}
       </Form>
     </>
   )

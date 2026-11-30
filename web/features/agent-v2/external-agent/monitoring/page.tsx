@@ -6,9 +6,14 @@ import { useAtomValue } from 'jotai'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
+import { TracingConfiguration } from '@/app/components/app/tracing/configuration'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useDocLink } from '@/context/i18n'
-import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
+import {
+  currentWorkspaceAtom,
+  currentWorkspaceLoadingAtom,
+  isCurrentWorkspaceManagerAtom,
+} from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { useRouter } from '@/next/navigation'
@@ -19,10 +24,10 @@ import { ExternalAgentRequestState } from '../request-state'
 import { MonitoringAppsFilter } from './apps-filter'
 import { MonitoringChart } from './chart'
 import { getDefaultMonitoringPeriod, getMonitoringRows, getMonitoringWindow } from './data'
-import { ExternalAgentTracingConfiguration } from './tracing-configuration'
 
 function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: string }) {
   const { t } = useTranslation(['agentRoster', 'common'])
+  const canManageTracing = useAtomValue(isCurrentWorkspaceManagerAtom)
   const router = useRouter()
   const locale = useLocale()
   const docLink = useDocLink()
@@ -95,7 +100,10 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
               <MonitoringAppsFilter apps={data.apps} value={appId} onChange={setAppId} />
             )}
           </div>
-          <ExternalAgentTracingConfiguration agentId={agentId} />
+          <TracingConfiguration
+            resource={{ kind: 'external-agent', agentId }}
+            readOnly={!canManageTracing}
+          />
         </div>
         <div
           className="grid min-w-0 grid-cols-1 gap-3 aria-busy:opacity-60 xl:grid-cols-2"
