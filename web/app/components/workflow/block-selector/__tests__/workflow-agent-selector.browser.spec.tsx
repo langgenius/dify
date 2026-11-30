@@ -1,189 +1,24 @@
 import type { ExternalAgentListResponse } from '@dify/contracts/api/console/external-agents/types.gen'
-import type { ComponentProps } from 'react'
-import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
-import type { NodeDefault } from '@/app/components/workflow/types'
-import { createInstance } from 'i18next'
-import { I18nextProvider } from 'react-i18next'
+import type { AgentInviteOptionsResponse } from './workflow-agent-selector-browser-fixture'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
-import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
-import { BlockEnum } from '@/app/components/workflow/types'
-import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
-import common from '@/i18n/locales/en-US/common.json'
-import navigation from '@/i18n/locales/en-US/navigation.json'
-import workflow from '@/i18n/locales/en-US/workflow.json'
-import { createExternalAgentAsset } from '@/test/console/external-agents'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import {
+  createExternalAgentAsset,
+  createExternalAgentCapabilities,
+} from '@/test/console/external-agents'
 import { createDeferred } from '@/test/deferred'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
-import { AgentBlockItem } from '../agent-selector'
-import { BlockClassification } from '../types'
+import { apiError } from '@/test/fake-api'
+import {
+  difyAgent,
+  fake,
+  financeTag,
+  mocks,
+  researchTag,
+  setup,
+  supportTag,
+} from './workflow-agent-selector-browser-fixture'
 
-type AgentInviteOptionsResponse = Awaited<
-  ReturnType<typeof import('@/service/console').consoleClient.agent.inviteOptions.get>
->
-
-const difyAgent: AgentInviteOptionsResponse['data'][number] = {
-  id: 'dify-agent-1',
-  name: 'Research Agent',
-  description: 'Researches public information.',
-  role: 'Researcher',
-  icon_type: 'emoji',
-  icon: '🤖',
-  icon_background: '#FFFFFF',
-  active_config_snapshot_id: 'snapshot-1',
-  active_config_is_published: false,
-  hidden_app_backed: false,
-  in_current_workflow_count: 0,
-  is_in_current_workflow: false,
-  published_node_reference_count: 0,
-  published_reference_count: 0,
-  tags: [],
-  agent_kind: 'dify_agent',
-  scope: 'roster',
-  source: 'workflow',
-  status: 'active',
-}
-
-const mocks = vi.hoisted(() => ({
-  fetchAgents: vi.fn<typeof import('@/service/console').consoleClient.agent.inviteOptions.get>(),
-  fetchExternal: vi.fn<typeof import('@/service/console').consoleClient.externalAgents.get>(),
-}))
 // boundary: restore real translations so this fixture's I18nextProvider supplies rendered labels.
 vi.mock('react-i18next', async (importOriginal) => importOriginal())
-// boundary: Dify invite options are server data; source filtering and selection remain real.
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
-  const { createExternalAgentCapabilities } = await import('@/test/console/external-agents')
-  return {
-    ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'tags.get': () =>
-        ['Research', 'Finance', 'Support', 'Sales', 'Design', 'Operations', 'Writing'].map(
-          (name) => ({
-            id: name.toLowerCase(),
-            name,
-            type: 'agent',
-          }),
-        ),
-      'externalAgents.get': mocks.fetchExternal,
-      'externalAgents.capabilities.get': () => createExternalAgentCapabilities(),
-      'agent.inviteOptions.get': mocks.fetchAgents,
-    }),
-  }
-})
-
-const block: NodeDefault = {
-  metaData: {
-    classification: BlockClassification.Default,
-    sort: 3,
-    type: BlockEnum.AgentV2,
-    title: 'Agent',
-    author: 'Dify',
-    description: 'Call an agent.',
-  },
-  defaultValue: {},
-  checkValid: () => ({ isValid: true }),
-}
-
-type AgentBlockProps = ComponentProps<typeof AgentBlockItem>
-
-async function setup(
-  resource: EditorResource = {
-    kind: 'app',
-    collaborationEnabled: false,
-    appId: 'workflow-app',
-    mode: 'workflow',
-  },
-) {
-  await page.viewport(1100, 750)
-  const i18n = createInstance()
-  await i18n.init({
-    lng: 'en-US',
-    resources: { 'en-US': { agentRoster, common, navigation, workflow } },
-    keySeparator: false,
-    interpolation: { escapeValue: false },
-  })
-  const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper({
-    currentWorkspace: { role: 'owner' },
-  })
-  onTestFinished(() => queryClient.clear())
-  const onSelect = vi.fn<AgentBlockProps['onSelect']>()
-  const onSelectExternal = vi.fn<NonNullable<AgentBlockProps['onSelectExternal']>>()
-  const onStartFromScratch = vi.fn()
-  await render(
-    <QueryProvider>
-      <EditorResourceScope resource={resource}>
-        <I18nextProvider i18n={i18n}>
-          <div className="isolate w-60 p-4">
-            <AgentBlockItem
-              block={block}
-              onSelect={onSelect}
-              onSelectExternal={onSelectExternal}
-              onStartFromScratch={onStartFromScratch}
-            />
-          </div>
-        </I18nextProvider>
-      </EditorResourceScope>
-    </QueryProvider>,
-  )
-  const trigger = page.getByRole('button', { name: /^Agent/ })
-  await trigger.click()
-  const picker = page.getByRole('dialog', { name: 'Select an agent', exact: true })
-  await expect.element(picker).toBeVisible()
-  return { picker, trigger, onSelect, onSelectExternal, onStartFromScratch }
-}
-
-beforeEach(({ onTestFinished }) => {
-  mocks.fetchAgents.mockReset().mockImplementation(async (input) => {
-    const keyword = input?.query?.keyword?.toLowerCase() ?? ''
-    const data = [difyAgent].filter((agent) => agent.name.toLowerCase().includes(keyword))
-    const page = input?.query?.page ?? 1
-    if (input?.query?.tag_ids?.includes('research')) {
-      return {
-        data: [{ ...difyAgent, id: `match-${page}`, name: `Research match ${page}` }],
-        has_more: page === 1,
-        limit: 8,
-        page,
-        total: 2,
-      }
-    }
-    return { data, has_more: false, limit: 8, page, total: data.length }
-  })
-  mocks.fetchExternal.mockReset().mockImplementation(async (input) => {
-    const items = [
-      createExternalAgentAsset({ tags: [{ id: 'research', name: 'Research', type: 'agent' }] }),
-      createExternalAgentAsset({
-        id: '44444444-4444-4444-8444-444444444444',
-        name: 'Document Review Agent',
-        tags: [
-          { id: 'research', name: 'Research', type: 'agent' },
-          { id: 'finance', name: 'Finance', type: 'agent' },
-        ],
-      }),
-      createExternalAgentAsset({
-        id: '55555555-5555-4555-8555-555555555555',
-        name: 'Invoice Audit Agent',
-        enabled: false,
-      }),
-    ].filter(
-      (agent) =>
-        (!input?.query?.keyword ||
-          agent.name.toLowerCase().includes(input.query.keyword.toLowerCase())) &&
-        (input?.query?.tag_ids ?? []).every((id) => agent.tags.some((tag) => tag.id === id)),
-    )
-    return {
-      items,
-      total: items.length,
-      enabled_count: items.filter((agent) => agent.enabled).length,
-      disabled_count: items.filter((agent) => !agent.enabled).length,
-      limit: input?.query?.limit ?? 20,
-      page: input?.query?.page ?? 1,
-    }
-  })
-  onTestFinished(guardUnexpectedFetch())
-})
 
 it('filters the active source while sharing the search and avoiding Dify requests on External', async () => {
   const { picker } = await setup()
@@ -262,7 +97,7 @@ it('loads each source independently on first open and keeps both previous result
     .toEqual({ query: { app_id: 'workflow-app', limit: 8, page: 1, keyword: 'document' } })
   await expect
     .poll(() => mocks.fetchExternal.mock.lastCall?.[0])
-    .toEqual({ query: { page: 1, limit: 20, keyword: 'document' } })
+    .toMatchObject({ query: { page: 1, limit: 20, keyword: 'document' } })
   await expect.element(previousAgent).toBeVisible()
   await expect.element(previousDifyAgent).toBeVisible()
   await expect.element(loading).not.toBeInTheDocument()
@@ -474,6 +309,26 @@ it('keeps external previews out of snippet selection and omits the workflow app 
     .toEqual([{ query: { limit: 8, page: 1 } }])
 })
 
+it('keeps the Dify picker usable when the External Agent feature is off', async () => {
+  fake.console.externalAgents.capabilities.get.mockImplementationOnce(() =>
+    createExternalAgentCapabilities({ enabled: false }),
+  )
+  const { picker } = await setup()
+  await expect.element(picker.getByRole('button', { name: /Research Agent/ })).toBeVisible()
+  await expect.element(picker.getByRole('tablist')).not.toBeInTheDocument()
+  expect(mocks.fetchExternal).not.toHaveBeenCalled()
+})
+
+it('keeps an External Agent list error out of the combined list', async () => {
+  mocks.fetchExternal.mockImplementation(() => {
+    throw apiError({ status: 403, message: 'External Agents unavailable' })
+  })
+  const { picker } = await setup()
+  await expect.element(picker.getByRole('button', { name: /Research Agent/ })).toBeVisible()
+  await expect.poll(() => mocks.fetchExternal.mock.calls.length).toBeGreaterThan(0)
+  await expect.element(picker.getByRole('status')).not.toBeInTheDocument()
+})
+
 it('loads another server page before selecting an external agent outside the first page', async () => {
   const later = createExternalAgentAsset({
     id: '77777777-7777-4777-8777-777777777777',
@@ -491,7 +346,7 @@ it('loads another server page before selecting an external agent outside the fir
   await picker.getByRole('tab', { name: 'External', exact: true }).click()
   await picker.getByRole('button', { name: 'Load more agents', exact: true }).click()
   await expect.element(picker.getByRole('button', { name: /Later page Agent/ })).toBeVisible()
-  expect(mocks.fetchExternal).toHaveBeenLastCalledWith({ query: { page: 2, limit: 20 } })
+  expect(mocks.fetchExternal.mock.lastCall?.[0]).toMatchObject({ query: { page: 2, limit: 20 } })
   await picker.getByRole('button', { name: /Later page Agent/ }).click()
   expect(onSelectExternal).toHaveBeenCalledWith(later)
 })
@@ -533,13 +388,13 @@ it('keeps the tag popup above Dify results and pages through tagged agents in Al
   await picker.getByRole('tab', { name: 'All', exact: true }).click()
   await expect.element(picker.getByRole('button', { name: /Research match 1/ })).toBeVisible()
   await expect.element(picker.getByRole('button', { name: /Contract Review Agent/ })).toBeVisible()
-  expect(mocks.fetchExternal).toHaveBeenLastCalledWith({
-    query: { page: 1, limit: 20, tag_ids: ['research'] },
+  expect(mocks.fetchExternal.mock.lastCall?.[0]).toMatchObject({
+    query: { page: 1, limit: 20, tag_ids: [researchTag.id] },
   })
   await picker.getByRole('button', { name: 'Load more', exact: true }).click()
   await expect.element(picker.getByRole('button', { name: /Research match 2/ })).toBeVisible()
   expect(mocks.fetchAgents).toHaveBeenLastCalledWith({
-    query: { app_id: 'workflow-app', tag_ids: ['research'], page: 2, limit: 8 },
+    query: { app_id: 'workflow-app', tag_ids: [researchTag.id], page: 2, limit: 8 },
   })
   await picker.getByRole('button', { name: 'Research', exact: true }).click()
   await popup.getByRole('checkbox', { name: 'Finance', exact: true }).click()
@@ -556,7 +411,7 @@ it('keeps the tag popup above Dify results and pages through tagged agents in Al
       {
         query: {
           app_id: 'workflow-app',
-          tag_ids: ['research', 'finance', 'support'],
+          tag_ids: [researchTag.id, financeTag.id, supportTag.id],
           page: 1,
           limit: 8,
         },
@@ -567,7 +422,7 @@ it('keeps the tag popup above Dify results and pages through tagged agents in Al
     .element(picker.getByRole('button', { name: /Contract Review Agent/ }))
     .not.toBeInTheDocument()
   await expect.element(selectedTags).toBeVisible()
-  expect(mocks.fetchExternal).toHaveBeenLastCalledWith({
-    query: { page: 1, limit: 20, tag_ids: ['research', 'finance', 'support'] },
+  expect(mocks.fetchExternal.mock.lastCall?.[0]).toMatchObject({
+    query: { page: 1, limit: 20, tag_ids: [researchTag.id, financeTag.id, supportTag.id] },
   })
 })

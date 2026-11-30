@@ -4,13 +4,16 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { InputVarType, VarType } from '@/app/components/workflow/types'
 import { consoleClient } from '@/service/console'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import {
   createExternalAgentWorkflowGraph,
   createSerializedWorkflowDraftStorage,
   renderExternalAgentWorkflow,
 } from './preview-browser-fixture'
-import { workflowExternalAgents } from './workflow-api-fixtures'
+import {
+  setupWorkflowPreviewApi,
+  workflowExternalAgents,
+  workflowPreviewAppId,
+} from './workflow-api-fixtures'
 import 'reactflow/dist/style.css'
 
 // boundary: use the fixture's real I18nextProvider resources instead of the global translator double.
@@ -25,25 +28,7 @@ const draftApi = vi.hoisted(() => ({
     >(),
 }))
 
-// boundary: replace backend storage while retaining real variable lookup, editing, and draft serialization.
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
-  const { createWorkflowExternalResponses } = await import('./workflow-api-fixtures')
-  return {
-    ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      ...createWorkflowExternalResponses(),
-      'apps.byAppId.workflows.draft.externalAgentBindings.byNodeId.rebind.post': draftApi.rebind,
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'apps.byAppId.workflows.draft.post': draftApi.save,
-      'apps.byAppId.workflows.draft.get': draftApi.read,
-      'apps.byAppId.workflows.draft.externalAgentBindings.byNodeId.rebind.post': draftApi.rebind,
-    }),
-  }
-})
+setupWorkflowPreviewApi(draftApi)
 
 function createTaskVariableGraph(documentAgent = false) {
   const agent = workflowExternalAgents[1]!
@@ -122,10 +107,9 @@ async function setup({
 }
 
 const readDraft = () =>
-  consoleClient.apps.byAppId.workflows.draft.get({ params: { app_id: 'external-preview-app' } })
+  consoleClient.apps.byAppId.workflows.draft.get({ params: { app_id: workflowPreviewAppId } })
 
-beforeEach(({ onTestFinished }) => {
-  onTestFinished(guardUnexpectedFetch())
+beforeEach(() => {
   const storage = createSerializedWorkflowDraftStorage()
   draftApi.save.mockImplementation(storage.save)
   draftApi.read.mockImplementation(storage.read)

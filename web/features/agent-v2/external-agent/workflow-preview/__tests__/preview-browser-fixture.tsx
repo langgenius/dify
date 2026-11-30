@@ -24,11 +24,13 @@ import workflowDebug from '@/i18n/locales/en-US/workflow-debug.json'
 import workflow from '@/i18n/locales/en-US/workflow.json'
 import { seedExternalAgentWorkflowQueries } from '@/test/console/external-agent-workflow'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { apiError } from '@/test/fake-api'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createTestNavigation } from '@/test/next-navigation'
 import { createExternalAgentWorkflowPreviewData } from '../defaults'
 import { isExternalAgentWorkflowPreviewData } from '../types'
 import { ExternalAgentWorkflowCanvas } from './preview-browser-canvas'
-import { workflowExternalAgents } from './workflow-api-fixtures'
+import { workflowExternalAgents, workflowPreviewAppId } from './workflow-api-fixtures'
 
 export function createExternalAgentWorkflowGraph({
   nodeData = {},
@@ -143,37 +145,43 @@ export async function renderExternalAgentWorkflow({
   const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper({
     currentWorkspace: { role: 'owner' },
   })
-  seedExternalAgentWorkflowQueries(queryClient, 'external-preview-app')
+  seedExternalAgentWorkflowQueries(queryClient, workflowPreviewAppId)
   const store = createWorkflowStore({})
   store.setState({ isWorkflowDataLoaded: true, ...initialStoreState })
   const workflowGraph = graph ?? createExternalAgentWorkflowGraph()
+  const { NavigationProvider } = createTestNavigation({
+    url: `/app/${workflowPreviewAppId}/workflow`,
+    params: { appId: workflowPreviewAppId },
+  })
   const rendered = await render(
-    <NuqsTestingAdapter>
-      <QueryProvider>
-        <EditorResourceScope
-          resource={{
-            kind: 'app',
-            appId: 'external-preview-app',
-            mode: 'workflow',
-            collaborationEnabled: false,
-          }}
-        >
-          <WorkflowContext value={store}>
-            <DatasetsDetailProvider nodes={workflowGraph.nodes}>
-              <FeaturesProvider>
-                <EventEmitterContextProvider>
-                  <I18nextProvider i18n={i18n}>
-                    <ReactFlowProvider>
-                      <ExternalAgentWorkflowCanvas graph={workflowGraph} />
-                    </ReactFlowProvider>
-                  </I18nextProvider>
-                </EventEmitterContextProvider>
-              </FeaturesProvider>
-            </DatasetsDetailProvider>
-          </WorkflowContext>
-        </EditorResourceScope>
-      </QueryProvider>
-    </NuqsTestingAdapter>,
+    <NavigationProvider>
+      <NuqsTestingAdapter>
+        <QueryProvider>
+          <EditorResourceScope
+            resource={{
+              kind: 'app',
+              appId: workflowPreviewAppId,
+              mode: 'workflow',
+              collaborationEnabled: false,
+            }}
+          >
+            <WorkflowContext value={store}>
+              <DatasetsDetailProvider nodes={workflowGraph.nodes}>
+                <FeaturesProvider>
+                  <EventEmitterContextProvider>
+                    <I18nextProvider i18n={i18n}>
+                      <ReactFlowProvider>
+                        <ExternalAgentWorkflowCanvas graph={workflowGraph} />
+                      </ReactFlowProvider>
+                    </I18nextProvider>
+                  </EventEmitterContextProvider>
+                </FeaturesProvider>
+              </DatasetsDetailProvider>
+            </WorkflowContext>
+          </EditorResourceScope>
+        </QueryProvider>
+      </NuqsTestingAdapter>
+    </NavigationProvider>,
   )
   const nodeTitle = workflowGraph.nodes.find((node) => node.data.selected)?.data.title ?? name
   const panel = page.getByRole('region', {
@@ -217,7 +225,12 @@ export function createSerializedWorkflowDraftStorage() {
   const rebind: typeof consoleClient.apps.byAppId.workflows.draft.externalAgentBindings.byNodeId.rebind.post =
     async ({ params, body }) => {
       const draft = await read({ params: { app_id: params.app_id } })
-      if (draft.hash !== body.expected_hash) throw new Error('Stale draft hash')
+      if (draft.hash !== body.expected_hash)
+        throw apiError({
+          status: 409,
+          code: 'draft_workflow_not_sync',
+          message: 'Stale draft hash',
+        })
       const graph = draft.graph as WorkflowDataUpdater
       graph.nodes = graph.nodes.map((node) =>
         node.id === params.node_id

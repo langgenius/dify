@@ -1,11 +1,11 @@
-import { ORPCError } from '@orpc/client'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
+import { apiError } from '@/test/fake-api'
 import {
   createExternalAgentWorkflowGraph,
   createSerializedWorkflowDraftStorage,
   renderExternalAgentWorkflow,
 } from './preview-browser-fixture'
+import { setupWorkflowPreviewApi, workflowPreviewAppId } from './workflow-api-fixtures'
 import 'reactflow/dist/style.css'
 
 // boundary: use the fixture’s real I18nextProvider resources instead of the global translator double.
@@ -20,25 +20,7 @@ const draftApi = vi.hoisted(() => ({
     >(),
 }))
 
-// boundary: keep draft serialization and hydration real, replacing only backend storage.
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
-  const { createWorkflowExternalResponses } = await import('./workflow-api-fixtures')
-  return {
-    ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      ...createWorkflowExternalResponses(),
-      'apps.byAppId.workflows.draft.externalAgentBindings.byNodeId.rebind.post': draftApi.rebind,
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'apps.byAppId.workflows.draft.post': draftApi.save,
-      'apps.byAppId.workflows.draft.get': draftApi.read,
-      'apps.byAppId.workflows.draft.externalAgentBindings.byNodeId.rebind.post': draftApi.rebind,
-    }),
-  }
-})
+setupWorkflowPreviewApi(draftApi)
 
 async function setup(...args: Parameters<typeof renderExternalAgentWorkflow>) {
   const rendered = await renderExternalAgentWorkflow(...args)
@@ -65,8 +47,7 @@ async function closeAndReopen(
   return reopened
 }
 
-beforeEach(({ onTestFinished }) => {
-  onTestFinished(guardUnexpectedFetch())
+beforeEach(() => {
   const storage = createSerializedWorkflowDraftStorage()
   draftApi.save.mockImplementation(storage.save)
   draftApi.read.mockImplementation(storage.read)
@@ -93,7 +74,7 @@ it('shows the external badge and updates the canvas agent through the change pic
     .toHaveTextContent('')
   await expect.element(canvas.getByText('Document Review Agent', { exact: true })).toBeVisible()
   expect(draftApi.rebind).toHaveBeenCalledWith({
-    params: { app_id: 'external-preview-app', node_id: 'external-agent' },
+    params: { app_id: workflowPreviewAppId, node_id: 'external-agent' },
     body: {
       target_agent_id: '44444444-4444-4444-8444-444444444444',
       expected_hash: 'saved-1',
@@ -114,7 +95,9 @@ it('keeps the current binding and author edits when rebind conflicts after savin
   const { panel, canvas } = await setup()
   const task = panel.getByRole('textbox', { name: 'Agent task', exact: true })
   await task.fill('Keep these instructions when the binding conflicts.')
-  draftApi.rebind.mockRejectedValueOnce(new ORPCError('CONFLICT', { status: 409 }))
+  draftApi.rebind.mockImplementationOnce(() => {
+    throw apiError({ status: 409, message: 'Draft changed' })
+  })
   await panel.getByRole('button', { name: 'Change', exact: true }).click()
   await page.getByRole('button', { name: /^Document Review Agent/ }).click()
   await expect
