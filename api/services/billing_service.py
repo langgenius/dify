@@ -88,7 +88,12 @@ class BillingService:
 
     @classmethod
     def get_tokener_metering(cls, tenant_id: str) -> TokenerTenantMeteringResponse:
-        """Read owned native balance/usage, keeping unavailable distinct from zero."""
+        """Read owned native balance/usage, keeping unavailable distinct from zero.
+
+        Billing must be configured and return the requested tenant's valid snapshot.
+        Posted ledger values are returned as-is; they do not imply a dated window
+        or that the model is ready to enforce the posted allowance.
+        """
         if not transport.tokener_billing_is_configured():
             raise BillingUpstreamUnavailableError
         try:
@@ -107,6 +112,11 @@ class BillingService:
             metering = _tokener_tenant_metering_adapter.validate_python(payload, strict=True)
             if metering["tenant_id"] != tenant_id:
                 raise ValueError("tenant mismatch")
+            if metering.get("posted_plan_allowance") is not None:
+                if metering.get("allowance") is not None:
+                    raise ValueError("posted and dated allowances are mutually exclusive")
+            elif metering.get("purchased_available_usd_micro") is not None:
+                raise ValueError("purchased balance requires a posted allowance")
             current_month = payload["current_month"]
             if metering["current_month"]["status"] == "available":
                 if "usage_generated_at" not in metering or "error_code" in current_month:

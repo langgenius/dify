@@ -86,10 +86,94 @@ it('shows pending signup setup, then a real balance, without claiming unavailabl
     tokener_metering: {
       ...wallet,
       current_month: { ...period, status: 'available', billed_usd_micro: '0', request_count: '0' },
+      allowance: {
+        window_id: 'legacy-allowance-window',
+        source_ref: 'legacy-allowance-source',
+        amount_usd_micro: '1000000',
+        available_usd_micro: '750000',
+        starts_at: '2026-11-01T00:00:00Z',
+        ends_at: '2026-12-01T00:00:00Z',
+      },
     },
   })
   await expect.element(screen.getByText('$0.00')).toBeVisible()
+  await expect.element(screen.getByText(/tokenerAllowanceRemaining/)).toBeVisible()
+  await expect.element(screen.getByText('$0.75')).toBeVisible()
   await expect.element(screen.getByText(/tokenerMonthlyUsageUnavailable/)).not.toBeInTheDocument()
+})
+
+it('shows the posted plan and purchased balance separately, without a combined total or an invented period', async () => {
+  const { screen } = await renderQuota({
+    ...tokener,
+    tokener_bootstrap_status: 'ready',
+    tokener_metering: {
+      ...wallet,
+      available_usd_micro: '9920720',
+      current_month: {
+        ...period,
+        status: 'available',
+        billed_usd_micro: '2230180',
+        request_count: '1',
+      },
+      posted_plan_allowance: {
+        version: 3,
+        amount_usd_micro: '11150900',
+        used_usd_micro: '2230180',
+        available_usd_micro: '8920720',
+      },
+      purchased_available_usd_micro: '1000000',
+    },
+  })
+
+  await expect.element(screen.getByText(/tokenerCurrentPlanCredits/)).toBeVisible()
+  await expect.element(screen.getByText(/tokenerCreditsRemaining.*4,000.*5,000/)).toBeVisible()
+  await expect.element(screen.getByText(/tokenerPlanCreditsUsed.*1,000/)).toBeVisible()
+  await expect.element(screen.getByText(/tokenerPurchasedBalance/)).toBeVisible()
+  await expect.element(screen.getByText('USD 1.00')).toBeVisible()
+  await expect
+    .element(screen.getByText(/tokenerAvailableUsd|tokenerBilledThisMonth|tokenerAllowancePeriod/))
+    .not.toBeInTheDocument()
+})
+
+it('distinguishes unknown, zero, and signed purchased balances without recalculating used plan credits', async () => {
+  const metering = {
+    ...wallet,
+    available_usd_micro: '0',
+    current_month: { ...period, status: 'unavailable', error_code: 'usage_unavailable' },
+    posted_plan_allowance: {
+      version: 4,
+      amount_usd_micro: '446036',
+      used_usd_micro: '669054',
+      available_usd_micro: '0',
+    },
+  } satisfies NonNullable<ModelProviderCreditsResponse['tokener_metering']>
+  const response: ModelProviderCreditsResponse = {
+    ...tokener,
+    tokener_bootstrap_status: 'ready',
+    tokener_metering: metering,
+  }
+  const { screen, update } = await renderQuota(response)
+  await expect
+    .element(screen.getByText(/tokenerCreditsRemaining.*"remaining":"0".*200/))
+    .toBeVisible()
+  await expect.element(screen.getByText(/tokenerPlanCreditsUsed.*300/)).toBeVisible()
+  await expect.element(screen.getByText(/tokenerPurchasedBalance/)).not.toBeInTheDocument()
+
+  await update({
+    ...response,
+    tokener_metering: { ...metering, purchased_available_usd_micro: '0' },
+  })
+  await expect.element(screen.getByText('USD 0.00')).toBeVisible()
+
+  await update({
+    ...response,
+    tokener_metering: {
+      ...metering,
+      available_usd_micro: '-125000',
+      purchased_available_usd_micro: '-125000',
+    },
+  })
+  await expect.element(screen.getByText('-USD 0.125')).toBeVisible()
 })
 
 it('keeps the legacy credit panel for an existing workspace with no Tokener profile', async () => {

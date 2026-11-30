@@ -37525,8 +37525,21 @@ Activity reported by the Tokener entitlement metering endpoint.
 | current_month | [TokenerCurrentMonthAvailableMeteringResponse](#tokenercurrentmonthavailablemeteringresponse)<br>[TokenerCurrentMonthUnavailableMeteringResponse](#tokenercurrentmonthunavailablemeteringresponse) |  | Yes |
 | entitlement_error_code | string |  | No |
 | entitlement_status | [TokenerEntitlementStatus](#tokenerentitlementstatus) |  | No |
+| posted_plan_allowance | [TokenerPostedPlanAllowanceMeteringResponse](#tokenerpostedplanallowancemeteringresponse) |  | No |
+| purchased_available_usd_micro | string |  | No |
 | tenant_id | string |  | Yes |
 | usage_generated_at | string |  | No |
+
+#### TokenerPostedPlanAllowanceMeteringResponse
+
+Current ledger posting, without an allowance period or readiness guarantee.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| amount_usd_micro | string |  | Yes |
+| available_usd_micro | string |  | Yes |
+| used_usd_micro | string |  | Yes |
+| version | integer |  | Yes |
 
 #### TokensPerSecondStatisticItem
 

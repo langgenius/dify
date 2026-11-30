@@ -180,6 +180,90 @@ def test_metering_keeps_zero_usage_distinct_from_unavailable(
     assert json.loads(json.dumps(result)) == payload
 
 
+@pytest.mark.parametrize("purchased", [None, "0", "-20", "9007199254740994"])
+def test_metering_reads_exact_posted_ledger_amounts(
+    mock_billing_http: Callable[[Callable[[httpx.Request], httpx.Response]], None],
+    purchased: str | None,
+) -> None:
+    payload: dict[str, object] = {
+        "tenant_id": TENANT,
+        "currency": "USD",
+        "available_usd_micro": purchased or "0",
+        "current_month": {
+            "status": "unavailable",
+            "start_date": "2026-11-01",
+            "end_date": "2026-11-30",
+            "error_code": "usage_unavailable",
+        },
+        "balance_generated_at": NOW,
+        "posted_plan_allowance": {
+            "version": 3,
+            "amount_usd_micro": "9007199254740993",
+            "used_usd_micro": "9007199254740994",
+            "available_usd_micro": "0",
+        },
+    }
+    if purchased is not None:
+        payload["purchased_available_usd_micro"] = purchased
+
+    mock_billing_http(lambda _: httpx.Response(200, json=payload))
+
+    assert BillingService.get_tokener_metering(TENANT) == payload
+
+
+@pytest.mark.parametrize(
+    "ledger_projection",
+    [
+        {"purchased_available_usd_micro": "-20"},
+        {
+            "posted_plan_allowance": {
+                "version": 1,
+                "amount_usd_micro": "446036",
+                "used_usd_micro": "01",
+                "available_usd_micro": "446035",
+            },
+        },
+        {
+            "posted_plan_allowance": {
+                "version": 1,
+                "amount_usd_micro": "446036",
+                "used_usd_micro": "0",
+                "available_usd_micro": "446036",
+            },
+            "allowance": {
+                "window_id": "old-window",
+                "source_ref": "old-source",
+                "amount_usd_micro": "446036",
+                "available_usd_micro": "446036",
+                "starts_at": "2026-11-01T00:00:00Z",
+                "ends_at": "2026-11-30T00:00:00Z",
+            },
+        },
+    ],
+)
+def test_metering_rejects_invalid_or_mixed_ledger_projections(
+    mock_billing_http: Callable[[Callable[[httpx.Request], httpx.Response]], None],
+    ledger_projection: dict[str, object],
+) -> None:
+    payload = {
+        "tenant_id": TENANT,
+        "currency": "USD",
+        "available_usd_micro": "446036",
+        "current_month": {
+            "status": "unavailable",
+            "start_date": "2026-11-01",
+            "end_date": "2026-11-30",
+            "error_code": "usage_unavailable",
+        },
+        "balance_generated_at": NOW,
+        **ledger_projection,
+    }
+    mock_billing_http(lambda _: httpx.Response(200, json=payload))
+
+    with pytest.raises(BillingUpstreamInvalidResponseError):
+        BillingService.get_tokener_metering(TENANT)
+
+
 @pytest.mark.parametrize(
     ("tenant_id", "status", "usage_timestamp", "usage_values"),
     [

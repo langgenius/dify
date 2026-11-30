@@ -4,7 +4,7 @@
     "title": "",
     "version": "0.0.1"
   },
-  "x-dify-saas-commit": "86a5a9382e1f4a107294f33d3c142eeafd5cedb6",
+  "x-dify-saas-commit": "5091d77acbf0b75e087ff4cecbc4eb0ab2dceb8b",
   "paths": {
     "/v1/subscription/info": {
       "get": {
@@ -1797,6 +1797,30 @@
           }
         }
       },
+      "TokenerPostedPlanAllowanceMetering": {
+        "required": [
+          "version",
+          "amount_usd_micro",
+          "used_usd_micro",
+          "available_usd_micro"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "amount_usd_micro": {
+            "type": "string"
+          },
+          "used_usd_micro": {
+            "type": "string"
+          },
+          "available_usd_micro": {
+            "type": "string"
+          }
+        }
+      },
       "TokenerTenantBootstrapPayload": {
         "type": "object",
         "properties": {
@@ -1868,6 +1892,20 @@
           "entitlement_error_code": {
             "nullable": true,
             "type": "string"
+          },
+          "posted_plan_allowance": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TokenerPostedPlanAllowanceMetering"
+              }
+            ],
+            "description": "Current posted ledger amounts. This is not a dated entitlement window or\n a guarantee that model calls are ready to use this allowance version."
+          },
+          "purchased_available_usd_micro": {
+            "nullable": true,
+            "type": "string",
+            "description": "Independent signed purchased balance. Omitted when not available, not zero."
           }
         }
       },

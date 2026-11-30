@@ -2256,6 +2256,8 @@ export type TokenerMeteringResponse = {
       } & TokenerCurrentMonthUnavailableMeteringResponse)
   entitlement_error_code?: string | null
   entitlement_status?: TokenerEntitlementStatus | null
+  posted_plan_allowance?: TokenerPostedPlanAllowanceMeteringResponse | null
+  purchased_available_usd_micro?: string | null
   tenant_id: string
   usage_generated_at?: string | null
 }
@@ -3246,6 +3248,13 @@ export type TokenerCurrentMonthUnavailableMeteringResponse = {
 }
 
 export type TokenerEntitlementStatus = 'active' | 'failed' | 'processing' | 'retrying'
+
+export type TokenerPostedPlanAllowanceMeteringResponse = {
+  amount_usd_micro: string
+  available_usd_micro: string
+  used_usd_micro: string
+  version: number
+}
 
 export type ModelProviderCustomConfigurationSummaryResponse = {
   available_credentials: Array<CredentialConfiguration>

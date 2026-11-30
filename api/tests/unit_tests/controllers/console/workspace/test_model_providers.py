@@ -390,8 +390,8 @@ class TestModelProviderCreditsApi:
             "next_credit_reset_date": 1775001600,
         }
 
-    @pytest.mark.parametrize("native", [False, True])
-    def test_get_without_legacy_pool(self, native: bool) -> None:
+    @pytest.mark.parametrize(("native", "posted"), [(False, False), (True, False), (True, True)])
+    def test_get_without_legacy_pool(self, native: bool, posted: bool) -> None:
         api = ModelProviderCreditsApi()
         method = unwrap(api.get)
         metering: TokenerTenantMeteringResponse | None = None
@@ -410,6 +410,14 @@ class TestModelProviderCreditsApi:
                 "balance_generated_at": "2026-11-18T00:00:00Z",
                 "usage_generated_at": "2026-11-18T00:00:00Z",
             }
+            if posted:
+                metering["posted_plan_allowance"] = {
+                    "version": 3,
+                    "amount_usd_micro": "446036",
+                    "used_usd_micro": "123",
+                    "available_usd_micro": "445913",
+                }
+                metering["purchased_available_usd_micro"] = "-20"
         source = ModelBillingSource.TOKENER if native else ModelBillingSource.LEGACY_MESSAGE_CREDITS
 
         with patch(
@@ -428,7 +436,14 @@ class TestModelProviderCreditsApi:
             "model_billing_source": source.value,
             "tokener_bootstrap_status": "ready" if native else None,
             "tokener_metering": (
-                {**metering, "allowance": None, "entitlement_status": None, "entitlement_error_code": None}
+                {
+                    "allowance": None,
+                    "posted_plan_allowance": None,
+                    "purchased_available_usd_micro": None,
+                    "entitlement_status": None,
+                    "entitlement_error_code": None,
+                    **metering,
+                }
                 if metering is not None
                 else None
             ),
