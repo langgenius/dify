@@ -412,18 +412,18 @@ class TestWorkflowCases:
         build_mock.assert_called_once()
 
     @staticmethod
-    def test_sync_draft_workflow_invalid_content_type(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_sync_draft_workflow_invalid_content_type(app: Flask, sqlite_session: Session) -> None:
         api = workflow_module.DraftWorkflowApi()
         handler = inspect.unwrap(api.post)
 
         with app.test_request_context("/apps/app/workflows/draft", method="POST", data="x", content_type="text/html"):
             with pytest.raises(HTTPException) as exc:
-                handler(api, _account(), app_model=_workflow_app())
+                handler(api, _account(), sqlite_session, app_model=_workflow_app())
 
         assert exc.value.code == 415
 
     @staticmethod
-    def test_sync_draft_workflow_invalid_json(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_sync_draft_workflow_invalid_json(app: Flask, sqlite_session: Session) -> None:
         api = workflow_module.DraftWorkflowApi()
         handler = inspect.unwrap(api.post)
 
@@ -433,13 +433,13 @@ class TestWorkflowCases:
             data="[]",
             content_type="application/json",
         ):
-            response, status = raised_error(lambda: handler(api, _account(), app_model=_workflow_app()))
+            response, status = raised_error(lambda: handler(api, _account(), sqlite_session, app_model=_workflow_app()))
 
         assert status == 400
         assert response["message"] == "Invalid JSON data"
 
     @staticmethod
-    def test_sync_draft_workflow_success(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_sync_draft_workflow_success(app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
         workflow = _make_workflow(updated_at=None, created_at=datetime(2024, 1, 1))
 
         monkeypatch.setattr(
@@ -461,7 +461,7 @@ class TestWorkflowCases:
             method="POST",
             json={"graph": {}, "features": {}, "hash": "h"},
         ):
-            response = handler(api, _account(), app_model=_workflow_app())
+            response = handler(api, _account(), sqlite_session, app_model=_workflow_app())
 
         assert response["result"] == "success"
         assert sync_draft_workflow.call_args.kwargs["environment_variables"] == []
@@ -474,6 +474,7 @@ class TestWorkflowCases:
     def test_sync_draft_workflow_rejects_empty_graph_without_confirmation(
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
         content_type: str,
         confirmation: dict[str, bool],
     ) -> None:
@@ -489,7 +490,7 @@ class TestWorkflowCases:
             content_type=content_type,
         ):
             with pytest.raises(InvalidArgumentError) as exc:
-                handler(api, _account(), app_model=_workflow_app())
+                handler(api, _account(), sqlite_session, app_model=_workflow_app())
 
         assert exc.value.code == 400
         assert exc.value.description == "Saving an empty workflow requires force=true."
@@ -509,6 +510,7 @@ class TestWorkflowCases:
     def test_sync_draft_workflow_saves_confirmed_empty_or_nonempty_graph(
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
         content_type: str,
         graph: dict[str, list[dict[str, str]]],
         confirmation: dict[str, bool],
@@ -529,7 +531,7 @@ class TestWorkflowCases:
             data=json.dumps({"graph": graph, "features": {}, "hash": "current-hash", **confirmation}),
             content_type=content_type,
         ):
-            response = handler(api, _account(), app_model=_workflow_app())
+            response = handler(api, _account(), sqlite_session, app_model=_workflow_app())
 
         assert response["result"] == "success"
         assert response["hash"] == "next-hash"
@@ -542,6 +544,7 @@ class TestWorkflowCases:
     def test_sync_draft_workflow_force_does_not_bypass_hash_conflict(
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
         content_type: str,
     ) -> None:
         sync_draft_workflow = Mock(side_effect=workflow_module.WorkflowHashNotEqualError())
@@ -560,7 +563,7 @@ class TestWorkflowCases:
             content_type=content_type,
         ):
             with pytest.raises(DraftWorkflowNotSync) as exc:
-                handler(api, _account(), app_model=_workflow_app())
+                handler(api, _account(), sqlite_session, app_model=_workflow_app())
 
         assert exc.value.code == 409
         sync_draft_workflow.assert_called_once()
@@ -572,6 +575,7 @@ class TestWorkflowCases:
     def test_sync_draft_workflow_rejects_non_boolean_force(
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
         content_type: str,
         force: str | int | None,
     ) -> None:
@@ -588,16 +592,20 @@ class TestWorkflowCases:
         ):
             if content_type == "application/json":
                 with pytest.raises(ValidationError, match="Input should be a valid boolean"):
-                    handler(api, _account(), app_model=_workflow_app())
+                    handler(api, _account(), sqlite_session, app_model=_workflow_app())
             else:
-                response, status = raised_error(lambda: handler(api, _account(), app_model=_workflow_app()))
+                response, status = raised_error(
+                    lambda: handler(api, _account(), sqlite_session, app_model=_workflow_app())
+                )
                 assert status == 400
                 assert response["message"] == "Invalid JSON data"
 
         workflow_service.assert_not_called()
 
     @staticmethod
-    def test_sync_draft_workflow_passes_environment_patch(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_sync_draft_workflow_passes_environment_patch(
+        app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    ) -> None:
         workflow = _make_workflow(updated_at=None, created_at=datetime(2024, 1, 1))
         patched_variable = StringVariable(
             id="env-model",
@@ -640,7 +648,7 @@ class TestWorkflowCases:
                 },
             },
         ):
-            response = handler(api, _account(), app_model=_workflow_app())
+            response = handler(api, _account(), sqlite_session, app_model=_workflow_app())
 
         assert response["result"] == "success"
         assert sync_draft_workflow.call_args.kwargs["preserve_environment_variables"] is True
@@ -685,6 +693,7 @@ class TestWorkflowCases:
     def test_sync_draft_workflow_reports_save_conflicts(
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
         draft_hash: str | None,
         service_error: Exception,
         http_error: type[HTTPException],
@@ -704,17 +713,17 @@ class TestWorkflowCases:
             json={"graph": {}, "features": {}, "hash": draft_hash},
         ):
             with pytest.raises(http_error):
-                handler(api, _account(), app_model=_workflow_app())
+                handler(api, _account(), sqlite_session, app_model=_workflow_app())
 
     @staticmethod
     def test_sync_draft_workflow_hash_mismatch(
-        app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_engine: Engine
+        app: Flask, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
         """A stale client hash must abort the real sync before the persisted draft is touched.
 
-        The endpoint builds its own ``WorkflowService()``, which binds its sessions to ``db.engine``
-        and its request session to ``db.session``; both are pointed at the test SQLite database so the
-        real ``get_draft_workflow_for_update`` / hash comparison run against a real draft row.
+        Passes a real ``WorkflowService`` bound to ``sqlite_session_factory`` and the real
+        ``sqlite_session`` directly into the handler, so ``get_draft_workflow_for_update`` and the
+        hash comparison run against a real draft row without patching ``db``.
         Postcondition: ``DraftWorkflowNotSync`` (409) caused by the service's own
         ``WorkflowHashNotEqualError``, and the stored graph still equals what was persisted.
         """
@@ -724,9 +733,8 @@ class TestWorkflowCases:
         persisted_graph = draft.graph
         sqlite_session.add_all([make_tenant(tenant_id=app_model.tenant_id), app_model, _account(), draft])
         sqlite_session.commit()
-        monkeypatch.setattr(type(workflow_module.db), "engine", property(lambda _self: sqlite_engine))
-        monkeypatch.setattr(workflow_module.db, "session", lambda: sqlite_session)
 
+        workflow_service = WorkflowService(session_maker=sqlite_session_factory)
         api = workflow_module.DraftWorkflowApi()
         handler = inspect.unwrap(api.post)
         incoming_graph: dict[str, object] = {
@@ -740,7 +748,7 @@ class TestWorkflowCases:
             json={"graph": incoming_graph, "features": {}, "hash": "stale-hash"},
         ):
             with pytest.raises(DraftWorkflowNotSync) as exc:
-                handler(api, _account(), app_model=app_model)
+                handler(api, _account(), sqlite_session, app_model=app_model, workflow_service=workflow_service)
 
         assert exc.value.code == 409
         assert isinstance(exc.value.__cause__, workflow_module.WorkflowHashNotEqualError)
@@ -764,9 +772,8 @@ class TestWorkflowCases:
     )
     def test_sync_draft_workflow_variable_validation_error(
         app: Flask,
-        monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
-        sqlite_engine: Engine,
+        sqlite_session_factory: sessionmaker[Session],
         variable_mapping: dict[str, str],
         description: str,
     ) -> None:
@@ -774,17 +781,16 @@ class TestWorkflowCases:
 
         ``DraftWorkflowApi.post`` builds the variables with the real ``variable_factory``, which raises
         ``VariableError`` for an over-long description or an incomplete mapping; the endpoint maps that
-        to ``InvalidArgumentError``. The real ``WorkflowService()`` is still constructed against the test
-        database, so nothing about the service or the factory is substituted.
+        to ``InvalidArgumentError``. A real ``WorkflowService`` bound to ``sqlite_session_factory`` and
+        the real ``sqlite_session`` are passed directly, so nothing is patched.
         Postcondition: HTTP 400 whose description is the factory's own message, caused by ``VariableError``,
         and no draft row exists because validation runs ahead of ``sync_draft_workflow``.
         """
         app_model = _workflow_app()
         sqlite_session.add_all([make_tenant(tenant_id=app_model.tenant_id), app_model, _account()])
         sqlite_session.commit()
-        monkeypatch.setattr(type(workflow_module.db), "engine", property(lambda _self: sqlite_engine))
-        monkeypatch.setattr(workflow_module.db, "session", lambda: sqlite_session)
 
+        workflow_service = WorkflowService(session_maker=sqlite_session_factory)
         api = workflow_module.DraftWorkflowApi()
         handler = inspect.unwrap(api.post)
 
@@ -794,7 +800,7 @@ class TestWorkflowCases:
             json={"graph": {}, "features": {}, "hash": "h", "conversation_variables": [variable_mapping]},
         ):
             with pytest.raises(InvalidArgumentError) as exc:
-                handler(api, _account(), app_model=app_model)
+                handler(api, _account(), sqlite_session, app_model=app_model, workflow_service=workflow_service)
 
         assert exc.value.code == 400
         assert exc.value.description == description
@@ -934,7 +940,16 @@ class TestWorkflowCases:
         sqlite_session.add_all([_account(), workflow])
         sqlite_session.commit()
 
-        def get_all_published_workflow(*, session: Session, **_kwargs: object) -> tuple[list[object], bool]:
+        def get_all_published_workflow(
+            *,
+            session: Session,
+            app_model: _workflow_App,
+            page: int,
+            limit: int,
+            user_id: str | None,
+            named_only: bool = False,
+            include_draft: bool = True,
+        ) -> tuple[list[Workflow], bool]:
             assert session is sqlite_session
             return [workflow], False
 
@@ -1655,7 +1670,7 @@ class _CommunityMutationResource(Protocol):
     without naming injected arguments.
     """
 
-    def post(self) -> object: ...
+    def post(self) -> dict[str, str | int | None]: ...
 
 
 @pytest.mark.parametrize("resource_class", [EvaluationPublishedWorkflowApi, WorkflowKindConvertApi])
@@ -1698,6 +1713,36 @@ def _make_app(mode: AppMode) -> _workflow_human_input_debug_api_App:
     )
 
 
+@dataclass(frozen=True)
+class _PreviewCall:
+    app_model: _workflow_human_input_debug_api_App
+    account: _workflow_human_input_debug_api_Account
+    node_id: str
+    inputs: Mapping[str, object] | None
+    session: Session
+
+
+@dataclass(frozen=True)
+class _SubmitCall:
+    app_model: _workflow_human_input_debug_api_App
+    account: _workflow_human_input_debug_api_Account
+    node_id: str
+    form_inputs: Mapping[str, object]
+    inputs: Mapping[str, object] | None
+    action: str
+    session: Session
+
+
+@dataclass(frozen=True)
+class _DeliveryCall:
+    app_model: _workflow_human_input_debug_api_App
+    account: _workflow_human_input_debug_api_Account
+    node_id: str
+    delivery_method_id: str
+    inputs: Mapping[str, object] | None
+    session: Session
+
+
 class _RecordingHumanInputService(WorkflowService):
     """Named fake that records human-input calls without touching the database.
 
@@ -1707,9 +1752,9 @@ class _RecordingHumanInputService(WorkflowService):
     """
 
     def __init__(self) -> None:
-        self.preview_calls: list[dict[str, object]] = []
-        self.submit_calls: list[dict[str, object]] = []
-        self.delivery_calls: list[dict[str, object]] = []
+        self.preview_calls: list[_PreviewCall] = []
+        self.submit_calls: list[_SubmitCall] = []
+        self.delivery_calls: list[_DeliveryCall] = []
         self.preview_result: Mapping[str, object] = {}
         self.submit_result: Mapping[str, object] = {}
         self.delivery_error: Exception | None = None
@@ -1725,7 +1770,7 @@ class _RecordingHumanInputService(WorkflowService):
         session: Session,
     ) -> Mapping[str, object]:
         self.preview_calls.append(
-            {"app_model": app_model, "account": account, "node_id": node_id, "inputs": inputs, "session": session}
+            _PreviewCall(app_model=app_model, account=account, node_id=node_id, inputs=inputs, session=session)
         )
         return self.preview_result
 
@@ -1742,15 +1787,15 @@ class _RecordingHumanInputService(WorkflowService):
         session: Session,
     ) -> Mapping[str, object]:
         self.submit_calls.append(
-            {
-                "app_model": app_model,
-                "account": account,
-                "node_id": node_id,
-                "form_inputs": form_inputs,
-                "inputs": inputs,
-                "action": action,
-                "session": session,
-            }
+            _SubmitCall(
+                app_model=app_model,
+                account=account,
+                node_id=node_id,
+                form_inputs=form_inputs,
+                inputs=inputs,
+                action=action,
+                session=session,
+            )
         )
         return self.submit_result
 
@@ -1766,14 +1811,14 @@ class _RecordingHumanInputService(WorkflowService):
         session: Session,
     ) -> None:
         self.delivery_calls.append(
-            {
-                "app_model": app_model,
-                "account": account,
-                "node_id": node_id,
-                "delivery_method_id": delivery_method_id,
-                "inputs": inputs,
-                "session": session,
-            }
+            _DeliveryCall(
+                app_model=app_model,
+                account=account,
+                node_id=node_id,
+                delivery_method_id=delivery_method_id,
+                inputs=inputs,
+                session=session,
+            )
         )
         if self.delivery_error is not None:
             raise self.delivery_error
@@ -1862,9 +1907,9 @@ class TestWorkflowHumanInputDebugApiCases:
                 case.resource_cls(),
                 args,
                 account,
+                sqlite_session,
                 app_model,
                 "node-42",
-                session=sqlite_session,
                 workflow_service=service,
             )
 
@@ -1875,13 +1920,13 @@ class TestWorkflowHumanInputDebugApiCases:
             "expiration_time": None,
         }
         assert service.preview_calls == [
-            {
-                "app_model": app_model,
-                "account": account,
-                "node_id": "node-42",
-                "inputs": {"topic": "tech"},
-                "session": sqlite_session,
-            }
+            _PreviewCall(
+                app_model=app_model,
+                account=account,
+                node_id="node-42",
+                inputs={"topic": "tech"},
+                session=sqlite_session,
+            )
         ]
 
     @staticmethod
@@ -1921,23 +1966,23 @@ class TestWorkflowHumanInputDebugApiCases:
                 case.resource_cls(),
                 args,
                 account,
+                sqlite_session,
                 app_model,
                 "node-99",
-                session=sqlite_session,
                 workflow_service=service,
             )
 
         assert response == result_payload
         assert service.submit_calls == [
-            {
-                "app_model": app_model,
-                "account": account,
-                "node_id": "node-99",
-                "form_inputs": {"answer": "42"},
-                "inputs": {"#node-1.result#": "LLM output"},
-                "action": "approve",
-                "session": sqlite_session,
-            }
+            _SubmitCall(
+                app_model=app_model,
+                account=account,
+                node_id="node-99",
+                form_inputs={"answer": "42"},
+                inputs={"#node-1.result#": "LLM output"},
+                action="approve",
+                session=sqlite_session,
+            )
         ]
 
     @staticmethod
@@ -1975,22 +2020,22 @@ class TestWorkflowHumanInputDebugApiCases:
                 case.resource_cls(),
                 args,
                 account,
+                sqlite_session,
                 app_model,
                 "node-7",
-                session=sqlite_session,
                 workflow_service=service,
             )
 
         assert response == {}
         assert service.delivery_calls == [
-            {
-                "app_model": app_model,
-                "account": account,
-                "node_id": "node-7",
-                "delivery_method_id": "delivery-123",
-                "inputs": {},
-                "session": sqlite_session,
-            }
+            _DeliveryCall(
+                app_model=app_model,
+                account=account,
+                node_id="node-7",
+                delivery_method_id="delivery-123",
+                inputs={},
+                session=sqlite_session,
+            )
         ]
 
     @staticmethod
@@ -2014,9 +2059,9 @@ class TestWorkflowHumanInputDebugApiCases:
                     resource,
                     args,
                     account,
+                    sqlite_session,
                     app_model,
                     "node-1",
-                    session=sqlite_session,
                     workflow_service=service,
                 )
 
