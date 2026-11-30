@@ -13,6 +13,7 @@ from models.agent import (
     AgentConfigRevisionOperation,
     AgentConfigSnapshot,
     AgentDebugConversation,
+    AgentIconType,
     AgentKind,
     AgentScope,
     AgentSource,
@@ -22,7 +23,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.agent_soul_state import agent_soul_has_model
 from models.enums import ConversationFromSource
-from models.model import App, Conversation
+from models.model import App, Conversation, IconType
 from repositories.agent.agent_app_queries import get_app_backing_agent, get_roster_agent_app
 from repositories.agent.agent_debug_conversations import (
     count_agent_debug_conversation_messages,
@@ -43,6 +44,7 @@ from repositories.agent.agent_runtime_app import (
     resolve_agent_runtime_app,
 )
 from repositories.agent.agent_version_queries import find_visible_agent_snapshot, visible_version_operations
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.agent_app_contracts import AgentReferencingWorkflow
 from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.errors import (
@@ -54,6 +56,7 @@ from services.agent.errors import (
 from services.agent.knowledge_spaces import validate_agent_knowledge_spaces
 from services.agent.workspace_service import AgentWorkspaceNotFoundError, AgentWorkspaceService, WorkspaceOwnerScope
 from services.entities.agent_entities import RosterAgentCreatePayload, RosterAgentUpdatePayload
+from services.file_reference_parser import added_trusted_upload_file_ids
 from services.rbac_agent_access_service import initialize_agent_rbac_access
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
@@ -63,6 +66,32 @@ logger = logging.getLogger(__name__)
 class AgentRosterService:
     def __init__(self, session: Any):
         self._session = session
+
+    @staticmethod
+    def _image_icon_id(*, icon_type: AgentIconType | IconType | str | None, icon: str | None) -> str | None:
+        icon_type_value = icon_type.value if isinstance(icon_type, AgentIconType | IconType) else icon_type
+        return icon if icon_type_value == AgentIconType.IMAGE.value and icon else None
+
+    def _lock_new_agent_file_references(
+        self,
+        *,
+        tenant_id: str,
+        previous_icon_id: str | None = None,
+        current_icon_type: AgentIconType | IconType | str | None = None,
+        current_icon: str | None = None,
+        previous_config: object = None,
+        current_config: object = None,
+    ) -> None:
+        current_icon_id = self._image_icon_id(icon_type=current_icon_type, icon=current_icon)
+        file_ids = added_trusted_upload_file_ids(previous=previous_config, current=current_config)
+        if current_icon_id is not None and current_icon_id != previous_icon_id:
+            file_ids.add(current_icon_id)
+        if file_ids:
+            lock_and_validate_owned_upload_files_in_session(
+                self._session,
+                tenant_id=tenant_id,
+                upload_file_ids=tuple(file_ids),
+            )
 
     @staticmethod
     def serialize_agent(
@@ -225,6 +254,13 @@ class AgentRosterService:
         )
         self._session.add(agent)
         self._session.flush()
+
+        self._lock_new_agent_file_references(
+            tenant_id=tenant_id,
+            current_icon_type=payload.icon_type,
+            current_icon=payload.icon,
+            current_config=payload.agent_soul.model_dump(mode="json"),
+        )
 
         version = AgentConfigSnapshot(
             tenant_id=tenant_id,
@@ -584,13 +620,31 @@ class AgentRosterService:
     def update_roster_agent(
         self, *, tenant_id: str, agent_id: str, account_id: str, payload: RosterAgentUpdatePayload
     ) -> dict[str, Any]:
-        agent = self._get_agent(tenant_id=tenant_id, agent_id=agent_id, roster_only=True)
+        agent = self._session.scalar(
+            select(Agent)
+            .where(
+                Agent.tenant_id == tenant_id,
+                Agent.id == agent_id,
+                Agent.scope == AgentScope.ROSTER,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if agent is None:
+            raise AgentNotFoundError()
         if agent.status == AgentStatus.ARCHIVED:
             raise AgentArchivedError()
 
+        previous_icon_id = self._image_icon_id(icon_type=agent.icon_type, icon=agent.icon)
         update_data = payload.model_dump(exclude_unset=True)
         for key, value in update_data.items():
             setattr(agent, key, value)
+        self._lock_new_agent_file_references(
+            tenant_id=tenant_id,
+            previous_icon_id=previous_icon_id,
+            current_icon_type=agent.icon_type,
+            current_icon=agent.icon,
+        )
         agent.updated_by = account_id
 
         try:
