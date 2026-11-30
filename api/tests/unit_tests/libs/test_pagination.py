@@ -165,6 +165,21 @@ class TestPaginateQueryCount:
         assert "LIMIT" in count_sql
         assert "OFFSET" in count_sql
         assert result.total == 3
+        assert [row.id for row in result.items] == [3, 2, 1]
+
+    @pytest.mark.parametrize(
+        ("page", "expected_ids"),
+        [(1, [3, 2]), (2, [1]), (3, [])],
+    )
+    def test_page_query_stays_within_caller_limit_and_offset(
+        self, pagination_session: tuple[Session, list[str]], page: int, expected_ids: list[int]
+    ) -> None:
+        session, _ = pagination_session
+        stmt = select(_CountTestRow).order_by(_CountTestRow.id.desc()).limit(4).offset(2)
+        result = paginate_query(stmt, session=session, page=page, per_page=2)
+
+        assert result.total == 3
+        assert [row.id for row in result.items] == expected_ids
 
     def test_page_query_retains_order_by(self, pagination_session: tuple[Session, list[str]]) -> None:
         session, statements = pagination_session
