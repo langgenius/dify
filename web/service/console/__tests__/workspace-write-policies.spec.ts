@@ -401,6 +401,12 @@ describe('saves whose editor reopens from the refreshed data', () => {
   type Case = [string, () => unknown, QueryKey, unknown]
   const memberParams = { member_id: 'member-1' }
   it.each<Case>([
+    [
+      'workspace request limit save',
+      () => workspace().settings.post.mutationOptions,
+      workspace().summary.get.queryKey(),
+      { body: { max_active_requests: 12 } },
+    ],
     ['role create', () => rbac().roles.post.mutationOptions, rbac().roles.get.key(), { body: {} }],
     [
       'role edit',

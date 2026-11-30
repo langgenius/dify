@@ -2,7 +2,7 @@
 
 import { Button } from '@langgenius/dify-ui/button'
 import { Input } from '@langgenius/dify-ui/input'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -19,7 +19,6 @@ export default function UsageLimitsPage() {
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const isCurrentWorkspaceLoading = useAtomValue(currentWorkspaceLoadingAtom)
   const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
-  const queryClient = useQueryClient()
   const updateSettings = useMutation(
     consoleQuery.workspaces.current.settings.post.mutationOptions(),
   )
@@ -43,9 +42,6 @@ export default function UsageLimitsPage() {
 
     try {
       await updateSettings.mutateAsync({ body: { max_active_requests: parsedValue } })
-      await queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.summary.get.queryKey(),
-      })
       setDraft(null)
       toast.success(t(($) => $['actionMsg.modifiedSuccessfully']))
     } catch {

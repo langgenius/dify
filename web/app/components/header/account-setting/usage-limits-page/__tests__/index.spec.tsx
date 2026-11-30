@@ -40,9 +40,6 @@ vi.mock('@/service/console', () => ({
             mutationOptions: () => ({ mutationFn: mockState.update }),
           },
         },
-        summary: {
-          get: { queryKey: () => ['workspace-summary'] },
-        },
       },
     },
   },
