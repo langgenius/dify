@@ -772,7 +772,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
         >
           <AgentTaskField
             id={id}
-            data={inputs}
+            value={inputs.agent_task || ''}
             outputs={declaredOutputs}
             onChange={handleTaskChange}
             onEditOutput={handleEditTaskOutput}

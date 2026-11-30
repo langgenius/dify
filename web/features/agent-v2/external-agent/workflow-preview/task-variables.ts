@@ -62,6 +62,44 @@ function getSchemaFieldType(field: Field): VarType {
   }
 }
 
+export function filterExternalAgentTaskVariables(
+  availableVars: NodeOutPutVar[],
+  supports: (variable: Pick<Var, 'type'>) => boolean,
+): NodeOutPutVar[] {
+  function filterProperties(fields: Record<string, Field>): Record<string, Field> {
+    return Object.fromEntries(
+      Object.entries(fields).flatMap(([name, field]) => {
+        if (supports({ type: getSchemaFieldType(field) })) return [[name, field]]
+        if (!field.properties) return []
+        const properties = filterProperties(field.properties)
+        return Object.keys(properties).length ? [[name, { ...field, properties }]] : []
+      }),
+    )
+  }
+
+  function filterVariables(variables: Var[]): Var[] {
+    return variables.flatMap((variable) => {
+      if (!variable.children) return supports(variable) ? [variable] : []
+      if (Array.isArray(variable.children)) {
+        const children = filterVariables(variable.children)
+        return children.length || supports(variable) ? [{ ...variable, children }] : []
+      }
+      const properties = filterProperties(variable.children.schema.properties)
+      if (!Object.keys(properties).length) return []
+      const children = {
+        ...variable.children,
+        schema: { ...variable.children.schema, properties },
+      }
+      return [{ ...variable, children }]
+    })
+  }
+
+  return availableVars.flatMap((group) => {
+    const vars = filterVariables(group.vars)
+    return vars.length ? [{ ...group, vars }] : []
+  })
+}
+
 function findVariable(variables: Var[], path: string[]): Var | undefined {
   // Prefer the longest name because special variables can be stored as env.KEY or sys.query.
   for (let length = path.length; length > 0; length--) {

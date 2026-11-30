@@ -4,6 +4,7 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { InputVarType, VarType } from '@/app/components/workflow/types'
 import { consoleClient } from '@/service/console'
+import { hold } from '@/test/fake-api'
 import {
   createExternalAgentWorkflowGraph,
   createSerializedWorkflowDraftStorage,
@@ -28,7 +29,7 @@ const draftApi = vi.hoisted(() => ({
     >(),
 }))
 
-setupWorkflowPreviewApi(draftApi)
+const fake = setupWorkflowPreviewApi(draftApi)
 
 function createTaskVariableGraph(documentAgent = false) {
   const agent = workflowExternalAgents[1]!
@@ -139,10 +140,30 @@ it('uses real Card and deployment modes for files while guarding unsupported obj
   await menu.getByText('metadata', { exact: true }).click()
   await expect.element(task.getByText('metadata', { exact: true })).not.toBeInTheDocument()
   await menu.getByText('metadata', { exact: true }).hover()
+  await expect.element(page.getByText('count', { exact: true })).not.toBeInTheDocument()
   await page.getByText('note', { exact: true }).click()
   await expect.element(task.getByText('note', { exact: true })).toBeVisible()
   await expect.element(task).not.toHaveAttribute('aria-invalid')
   await expect.element(panel.getByRole('status')).toBeEmptyDOMElement()
+})
+
+it('keeps task variables selectable until the selected Agent formats are known', async () => {
+  const detail = hold(fake.console.externalAgents.byAgentId.get)
+  const { panel } = await setup()
+  await detail.arrived
+  const task = panel.getByRole('textbox', { name: 'Agent task', exact: true })
+  await task.fill('Review ')
+  await userEvent.keyboard('/')
+  const menu = page.getByRole('listbox', { name: 'Typeahead menu', exact: true })
+  await menu.getByText('risk_score', { exact: true }).click()
+  await expect.element(task.getByText('risk_score', { exact: true })).toBeVisible()
+  await expect.element(task).not.toHaveAttribute('aria-invalid')
+
+  detail.release()
+  await expect
+    .element(task)
+    .toHaveAccessibleDescription('risk_score has an unsupported type (number).')
+  await expect.element(task.getByText('risk_score', { exact: true })).toBeVisible()
 })
 
 it('keeps an unsupported reference and its warning through real rebind, saving and reopening until the author removes it', async () => {
