@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from unittest.mock import patch
+from unittest.mock import create_autospec, patch
 
 import pytest
 
@@ -8,6 +8,8 @@ from core.tools.tool_manager import ToolManager
 from core.workflow.node_runtime import DifyToolNodeRuntime
 from graphon.nodes.tool.entities import ToolNodeData, ToolProviderType
 from graphon.nodes.tool.exc import ToolRuntimeResolutionError
+from services.file_service import UploadFileCreator
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params, build_test_variable_pool
 
 
@@ -30,7 +32,7 @@ def _build_tool_node_data() -> ToolNodeData:
 @pytest.mark.parametrize("source", ["end_user", "reuse_node", "invalid", None])
 def test_missing_execution_graph_cannot_fall_back_to_workspace_credentials(source: object) -> None:
     params = build_test_graph_init_params()
-    runtime = DifyToolNodeRuntime(params.run_context)
+    runtime = DifyToolNodeRuntime(params.run_context, knowledge_retrieval=make_knowledge_retriever())
     data = ToolNodeData.model_validate(
         {
             **_build_tool_node_data().model_dump(),
@@ -54,7 +56,10 @@ def test_node_factory_keeps_dify_credential_source_from_the_execution_graph() ->
     data["credential_source"] = "end_user"
     params = build_test_graph_init_params(graph_config={"nodes": [{"id": "personal", "data": data}]})
     factory = DifyNodeFactory(
-        params, RuntimeState(variable_pool=build_test_variable_pool(), start_at=0, workflow_id=params.workflow_id)
+        params,
+        RuntimeState(variable_pool=build_test_variable_pool(), start_at=0, workflow_id=params.workflow_id),
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=create_autospec(UploadFileCreator, instance=True),
     )
     node = factory.create_node({"id": "personal", "data": data})
     data["credential_source"] = "workspace"

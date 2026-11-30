@@ -6,7 +6,14 @@ import type {
 } from '@dify/contracts/api/console/installed-apps/types.gen'
 import type { RefetchOptions } from '@tanstack/react-query'
 import type { PropsWithChildren } from 'react'
-import { skipToken, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
+import {
+  skipToken,
+  useInfiniteQuery,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { consoleQuery } from '@/service/console'
 import { installedAppConnectionConfigurationKey } from '@/service/console/installed-app-connection-key'
@@ -15,11 +22,13 @@ import { InstalledAppConnectionsContext } from './use-installed-app-connections'
 type Props = PropsWithChildren<{
   installedAppId: string
   conversationId?: string
+  selectionSession?: number
 }>
 
 function useConnectionData({
   installedAppId,
   conversationId,
+  selectionSession = 0,
   parameters,
   parametersError,
   reloadParameters,
@@ -28,7 +37,12 @@ function useConnectionData({
   parametersError: Error | null
   reloadParameters: () => void
 }) {
-  const scope = JSON.stringify([installedAppId, conversationId, parameters?.connection_revision])
+  const scope = JSON.stringify([
+    installedAppId,
+    conversationId,
+    parameters?.connection_revision,
+    selectionSession,
+  ])
   const activeScopeRef = useRef<string | null>(scope)
   useEffect(() => {
     activeScopeRef.current = scope
@@ -91,16 +105,18 @@ function useConnectionData({
         ...(conversationId ? { conversation_id: conversationId } : {}),
       }
     : null
+  // Unsent chats share a saved configuration across selection sessions.
+  const mutationKey = [...api.configuration.put.mutationKey(), installedAppId, conversationId ?? '']
+  const saveFilter = { mutationKey, exact: true }
+  const queryClient = useQueryClient()
+  const saving = useIsMutating(saveFilter) > 0
   const save = useMutation(
     api.configuration.put.mutationOptions({
+      mutationKey,
       meta: { errorToast: false },
+      onMutate: () => scope,
     }),
   )
-  const currentSave =
-    save.variables?.params.installed_app_id === installedAppId &&
-    (save.variables.body.conversation_id ?? undefined) === conversationId &&
-    save.variables.body.connection_revision === revision
-  const saving = currentSave && save.isPending
   const preflightInput = body ? { params, body } : skipToken
   const check = useQuery(
     api.preflight.post.queryOptions({
@@ -108,6 +124,7 @@ function useConnectionData({
       queryKey: [
         ...api.preflight.post.queryKey({ input: preflightInput }),
         configuration.dataUpdatedAt,
+        selectionSession,
       ],
       enabled:
         enabled &&
@@ -142,7 +159,7 @@ function useConnectionData({
     parametersError ??
     configuration.error ??
     list.error ??
-    (currentSave ? save.error : null) ??
+    (save.context === scope ? save.error : null) ??
     check.error
   let status: 'inactive' | 'loading' | 'error' | 'ready'
   if (error) status = 'error'
@@ -168,9 +185,10 @@ function useConnectionData({
     canRun,
     canConfirm,
     confirmSelection: async () => {
-      if (!body || !canConfirm) return false
+      if (!body || !canConfirm || queryClient.isMutating(saveFilter)) return false
       try {
         await save.mutateAsync({ params, body })
+        if (activeScopeRef.current !== scope) return false
         const refreshed = await configuration.refetch()
         return (
           activeScopeRef.current === scope && refreshed.data?.reauthorization_required === false
@@ -217,6 +235,7 @@ function useConnectionData({
         !requirement.allowed_credential_types.includes(credential.credential_type)
       )
         return
+      if (queryClient.isMutating(saveFilter)) return
       save.mutate({
         params,
         body: { ...body, connections: { ...selections, [nodeId]: credentialId } },
@@ -241,6 +260,7 @@ export type InstalledAppConnectionsState = ReturnType<typeof useConnectionData>
 export function InstalledAppConnectionsProvider({
   installedAppId,
   conversationId,
+  selectionSession,
   children,
 }: Props) {
   const parameters = useQuery(
@@ -251,6 +271,7 @@ export function InstalledAppConnectionsProvider({
   const state = useConnectionData({
     installedAppId,
     conversationId,
+    selectionSession,
     parameters: parameters.data,
     parametersError: parameters.error,
     reloadParameters: () => {

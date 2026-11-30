@@ -87,6 +87,7 @@ from services.account_activation_service import (
     AccountActivationRepository,
     AccountActivationService,
     InvitationTokenStore,
+    WorkspaceInvitationAdmission,
 )
 from services.account_avatar_service import AccountAvatarService
 from services.account_change_email_service import AccountChangeEmailService
@@ -193,6 +194,7 @@ def build_account_services(
     passwords: DefaultAccountPasswordHasher,
     invitation_tokens: RedisInvitationTokenStore,
     activation_accounts: SQLAlchemyAccountActivationRepository,
+    invitation_quotas: WorkspaceInvitationAdmission,
 ) -> AccountServices:
     billing_enabled = SystemFeatureService.has_account_billing(deployment_edition=deployment_edition)
     defer_workspace_creation = SystemFeatureService.requires_first_workspace_activation(
@@ -215,6 +217,7 @@ def build_account_services(
         eligibility=BillingAccountActivationEligibility(
             enabled=billing_enabled,
         ),
+        invitation_admission=invitation_quotas,
         membership_cache=BillingWorkspaceMembershipCache(
             enabled=billing_enabled,
         ),
@@ -241,6 +244,8 @@ def build_account_services(
             invitations=AccountActivationConsoleAuthInvitationGateway(
                 tokens=invitation_tokens,
                 accounts=activation_accounts,
+                activation=activation,
+                quotas=invitation_quotas,
             ),
             policies=DeploymentConsoleAuthPolicyGateway(
                 billing_enabled=billing_enabled,
@@ -284,7 +289,7 @@ def build_account_services(
         ),
         email_registration=AccountEmailRegistrationService(
             accounts=accounts,
-            tokens=TokenManagerEmailRegistrationTokenGateway(),
+            tokens=TokenManagerEmailRegistrationTokenGateway(redis=redis),
             codes=SecureEmailRegistrationCodeGenerator(),
             notifications=CeleryEmailRegistrationNotificationGateway(),
             send_limits=RateLimiterEmailRegistrationSendLimiter(

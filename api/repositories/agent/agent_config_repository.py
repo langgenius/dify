@@ -11,7 +11,8 @@ from models.agent import Agent, AgentConfigDraft, AgentConfigDraftType, AgentCon
 from models.agent_config_entities import AgentSoulConfig
 from models.model import UploadFile
 from repositories.agent.agent_drafts import find_agent_snapshot
-from repositories.file_grant_repository import find_file_row
+from repositories.file.file_grant_repository import find_file_row
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.agent_config_contracts import AgentConfigSelection, AgentConfigVersionKind
 from services.agent.config_assets_store import (
     AgentConfigEdit,
@@ -22,6 +23,7 @@ from services.agent.config_assets_store import (
     AgentConfigTargetErrorCode,
 )
 from services.entities.file_grant_entities import FileKind
+from services.file_reference_parser import added_trusted_upload_file_ids
 
 
 def _config_target(
@@ -191,5 +193,12 @@ class _AgentConfigEdit:
         version, target = self._locked
         if not isinstance(version, AgentConfigDraft):
             raise RuntimeError("Cannot commit an edit to an Agent config snapshot")
+        added_ids = added_trusted_upload_file_ids(
+            previous=version.config_snapshot_dict, current=target.agent_soul.model_dump(mode="json")
+        )
+        if added_ids:
+            lock_and_validate_owned_upload_files_in_session(
+                self._session, tenant_id=self._selection.tenant_id, upload_file_ids=tuple(sorted(added_ids))
+            )
         version.config_snapshot = target.agent_soul
         self._session.commit()
