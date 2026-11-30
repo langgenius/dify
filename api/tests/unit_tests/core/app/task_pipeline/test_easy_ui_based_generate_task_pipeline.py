@@ -2695,11 +2695,20 @@ def _agent_chat_pipeline_events(
         "_agent_message_to_stream_response",
         lambda answer, message_id: AgentMessageStreamResponse(task_id="t", id=message_id, answer=answer),
     )
-    session = MagicMock()
-    session.__enter__.return_value = session
+
+    class _Session:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def commit(self) -> None:
+            pass
+
     monkeypatch.setattr(
         "core.app.task_pipeline.easy_ui_based_generate_task_pipeline.session_factory.create_session",
-        lambda: session,
+        lambda: _Session(),
     )
     return list(pipeline._process_stream_response(publisher=None))
 
