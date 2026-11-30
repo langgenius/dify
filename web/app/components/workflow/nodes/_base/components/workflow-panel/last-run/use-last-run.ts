@@ -274,22 +274,28 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
     const release = () => {
       if (externalSubmissionRef.current === externalScope) externalSubmissionRef.current = undefined
     }
-    handleSyncWorkflowDraft(true, true, {
+    let submitted = false
+    const failToStart = () => {
+      if (!externalScope || submitted || externalSubmissionRef.current !== externalScope) return
+      release()
+      if (scopeIsCurrent())
+        handleNodeDataUpdate({ id, data: { _singleRunningStatus: NodeRunningStatus.Failed } })
+    }
+    const sync = handleSyncWorkflowDraft(true, true, {
       onSuccess() {
         if (!scopeIsCurrent()) {
           release()
           return
         }
+        submitted = true
         const execution = doCallRunApi(toSubmitData(data))
         if (externalScope) void execution.then(release, release)
         cb?.()
       },
-      onError() {
-        release()
-        if (externalScope && scopeIsCurrent())
-          handleNodeDataUpdate({ id, data: { _singleRunningStatus: NodeRunningStatus.Failed } })
-      },
+      onError: failToStart,
+      onSettled: failToStart,
     })
+    if (externalScope) void Promise.resolve(sync).then(failToStart, failToStart)
   }
   const workflowStore = useWorkflowStore()
   const { fetchInspectVars } = useSetWorkflowVarsWithValue()

@@ -54,7 +54,7 @@ vi.mock('../../../../../../hooks/use-checklist', () => ({
 }))
 
 describe('useLastRun', () => {
-  it('locks an external submission while its draft is saving and keeps Running when closing the form', async () => {
+  it('locks an external submission while saving, then unlocks it if the draft save is skipped', async () => {
     const data: ExternalAgentWorkflowPreviewNodeData = {
       type: BlockEnum.Agent,
       title: 'External',
@@ -70,9 +70,12 @@ describe('useLastRun', () => {
       agent_declared_outputs: [],
     }
     let callbacks: SyncDraftCallback | undefined
+    let finishSync: (() => void) | undefined
     const save = vi.fn((_skip: unknown, next?: SyncDraftCallback) => {
       callbacks = next
-      return Promise.resolve()
+      return new Promise<void>((resolve) => {
+        finishSync = resolve
+      })
     })
     externalRun.mockReset().mockResolvedValue({
       id: 'execution-1',
@@ -108,7 +111,18 @@ describe('useLastRun', () => {
         .find((node) => node.id === 'external')?.data._singleRunningStatus,
     ).toBe('running')
     await act(async () => {
+      callbacks?.onSettled?.()
+      finishSync?.()
+    })
+    expect(externalRun).not.toHaveBeenCalled()
+    await act(async () => {
+      await result.current.handleRunWithParams({})
+    })
+    expect(save).toHaveBeenCalledTimes(2)
+    await act(async () => {
       callbacks?.onSuccess?.()
+      callbacks?.onSettled?.()
+      finishSync?.()
     })
     expect(externalRun).toHaveBeenCalledOnce()
     expect(
