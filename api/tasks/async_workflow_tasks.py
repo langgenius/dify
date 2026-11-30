@@ -10,9 +10,7 @@ from uuid import uuid4
 
 from celery import Task, shared_task
 from redis.exceptions import LockNotOwnedError, RedisError
-from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
 from typing_extensions import TypedDict
 
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
@@ -20,15 +18,12 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.app.layers.trigger_post_layer import TriggerPostLayer
 from core.db.session_factory import session_factory
-from enums.creator import CreatorUserRole
 from extensions.ext_redis import redis_client
-from models.account import Account
 from models.enums import WorkflowTriggerStatus
-from models.model import App, EndUser, Tenant
-from models.trigger import WorkflowTriggerLog
-from models.workflow import Workflow
-from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
-from services.errors.app import WorkflowNotFoundError
+from repositories.sqlalchemy_workflow_trigger_log_repository import (
+    SQLAlchemyWorkflowTriggerExecutionRepository,
+    SQLAlchemyWorkflowTriggerLogRepository,
+)
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.system_feature_service import SystemFeatureService
 from services.workflow.entities import TriggerData, WorkflowTaskData
@@ -292,7 +287,10 @@ def _execute_workflow_common(task_data: WorkflowTaskData, *, knowledge_retrieval
                 logger.info("Workflow trigger log is not executable: %s", task_data.workflow_trigger_log_id)
                 return
 
-            trigger_data = TriggerData.model_validate_json(trigger_log.trigger_data)
+            sessions = session_factory.get_session_maker()
+            models = SQLAlchemyWorkflowTriggerExecutionRepository(session_factory=sessions)
+            execution = models.execution_from_log(trigger_log)
+            trigger_data = execution.data
             # Persist the execution identity before invoking the generator so a
             # redelivery can reconstruct a terminal receipt lost in memory.
             trigger_log.workflow_run_id = str(uuid4())
@@ -302,22 +300,15 @@ def _execute_workflow_common(task_data: WorkflowTaskData, *, knowledge_retrieval
             execution_finished = False
 
             try:
-                app_model = session.scalar(select(App).where(App.id == trigger_log.app_id))
-                if app_model is None:
-                    raise WorkflowNotFoundError(f"App not found: {trigger_log.app_id}")
-                workflow = session.scalar(select(Workflow).where(Workflow.id == trigger_log.workflow_id))
-                if workflow is None:
-                    raise WorkflowNotFoundError(f"Workflow not found: {trigger_log.workflow_id}")
-                user = _get_user(session, trigger_log)
+                app_model, workflow, user = models.get_execution_models(execution)
                 generator = WorkflowAppGenerator(
                     execution_driver=WorkflowRunAgg.run,
                     knowledge_retrieval=knowledge_retrieval,
                 )
                 pause_config = PauseStateLayerConfig(
-                    session_factory=session_factory.get_session_maker(),
+                    session_factory=sessions,
                     state_owner_user_id=workflow.created_by,
                 )
-                session.commit()
                 trigger_post_layer = TriggerPostLayer(start_time, trigger_log.id, execution_guard=execution_lease.renew)
                 generator.generate(
                     app_model=app_model,
@@ -392,35 +383,3 @@ def resume_workflow_execution(self: Task, task_data_dict: dict[str, Any]) -> Non
         knowledge_retrieval=application_services().knowledge.retrieval,
         reconcile_only=self.request.retries > 0,
     )
-
-
-def _get_user(session: Session, workflow_run: WorkflowTriggerLog) -> Account | EndUser:
-    tenant = session.scalar(select(Tenant).where(Tenant.id == workflow_run.tenant_id))
-    if tenant is None:
-        raise _TenantNotFoundError(
-            "Tenant not found for WorkflowRun: tenant_id=%s, workflow_run_id=%s",
-            workflow_run.tenant_id,
-            workflow_run.id,
-        )
-    if workflow_run.created_by_role == CreatorUserRole.ACCOUNT:
-        user = session.scalar(select(Account).where(Account.id == workflow_run.created_by))
-        if user:
-            user.set_current_tenant_with_session(tenant, session=session)
-    else:
-        user = session.scalar(select(EndUser).where(EndUser.id == workflow_run.created_by))
-    if user is None:
-        raise _UserNotFoundError(
-            "User not found: user_id=%s, created_by_role=%s, workflow_run_id=%s",
-            workflow_run.created_by,
-            workflow_run.created_by_role,
-            workflow_run.id,
-        )
-    return user
-
-
-class _TenantNotFoundError(Exception):
-    pass
-
-
-class _UserNotFoundError(Exception):
-    pass

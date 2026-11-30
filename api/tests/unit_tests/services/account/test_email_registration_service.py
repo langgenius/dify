@@ -35,16 +35,21 @@ from tests.helpers.unit.model_factories import make_account
 
 
 @pytest.fixture
+def deployment_edition() -> DeploymentEdition:
+    return DeploymentEdition.CLOUD
+
+
+@pytest.fixture
 def service(
     sqlite_session_factory: sessionmaker[Session],
     redis_transport: tuple[RedisClientWrapper, MagicMock],
-    request: pytest.FixtureRequest,
+    deployment_edition: DeploymentEdition,
 ) -> AccountEmailRegistrationService:
     redis, commands = redis_transport
     commands.return_value = 0
     return build_application_services(
         database_client=sqlite_session_factory,
-        deployment_edition=getattr(request, "param", DeploymentEdition.CLOUD),
+        deployment_edition=deployment_edition,
         initialization_password="",
         redis=redis,
     ).accounts.email_registration
@@ -277,7 +282,7 @@ def test_register_creates_account_and_logs_it_in(
     boundaries["reset_login_failures"].assert_called_once_with("new@example.com")
 
 
-@pytest.mark.parametrize("service", [DeploymentEdition.COMMUNITY], indirect=True)
+@pytest.mark.parametrize("deployment_edition", [DeploymentEdition.COMMUNITY])
 def test_register_uses_committed_account_when_workspace_notification_fails(
     service: AccountEmailRegistrationService,
     boundaries: dict[str, MagicMock],

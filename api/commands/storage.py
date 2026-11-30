@@ -17,7 +17,7 @@ from repositories.file.reference_queries import candidate_batches
 from repositories.file.upload_file_reclamation import find_referenced_upload_file_ids_in_session
 from repositories.file.upload_file_repository import UploadFileRepository
 from services.entities.upload_file import UploadFileReferenceCandidate
-from services.file_adapters import UPLOAD_FILE_REFERENCE_QUERIES, build_upload_file_reclaimer
+from services.file_adapters import build_upload_file_reclaimer, upload_file_reference_queries
 
 _STORAGE_FILE_TABLES = (
     ("upload_files", "key"),
@@ -44,7 +44,7 @@ def _find_orphaned_upload_files(
                 session,
                 tenant_id=tenant_id,
                 candidates=candidates,
-                reference_queries=UPLOAD_FILE_REFERENCE_QUERIES,
+                reference_queries=upload_file_reference_queries(scan_full_chat_history=True),
                 retry_on_contention=False,
             )
             unreferenced = tuple(candidate for candidate in candidates if candidate.id not in referenced_ids)
@@ -60,7 +60,7 @@ def _delete_orphaned_upload_files(
     """Recheck and delete UploadFile metadata without deleting storage blobs."""
 
     files = UploadFileRepository(session_factory=session_factory)
-    reclaimer = build_upload_file_reclaimer(session_factory=session_factory, files=files)
+    reclaimer = build_upload_file_reclaimer(session_factory=session_factory, files=files, scan_full_chat_history=True)
     deleted_ids: list[str] = []
     for tenant_id, candidates in orphaned.items():
         for batch in candidate_batches(candidates):

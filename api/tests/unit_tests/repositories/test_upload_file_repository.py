@@ -19,7 +19,7 @@ from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.variables import SegmentType
 from graphon.variables.utils import dumps_with_segments
 from models import WorkflowType
-from models.enums import ExecutionOffLoadType, WorkflowRunTriggeredFrom
+from models.enums import ConversationFromSource, ExecutionOffLoadType, WorkflowRunTriggeredFrom
 from models.model import AppMode, IconType, UploadFile
 from models.workflow import (
     WorkflowDraftVariable,
@@ -31,6 +31,7 @@ from models.workflow import (
     WorkflowRun,
 )
 from repositories.app.upload_file_references import get_referenced_upload_file_ids as get_app_file_references
+from repositories.conversation import upload_file_references as chat_references
 from repositories.file.reference_queries import payload_reference_predicate
 from repositories.file.upload_file_reclamation import SQLAlchemyUploadFileReclaimer
 from repositories.file.upload_file_repository import (
@@ -43,7 +44,7 @@ from services.entities.upload_file import UploadFileReferenceCandidate
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.file_adapters import build_upload_file_reclaimer
 from services.file_reference_parser import TextLinkedUploadFileId, trusted_upload_file_ids
-from tests.helpers.unit.model_factories import make_app, make_upload_file
+from tests.helpers.unit.model_factories import make_app, make_conversation, make_message, make_upload_file
 
 
 def _workflow_execution(*, inputs: str = "{}") -> WorkflowNodeExecutionModel:
@@ -1078,3 +1079,86 @@ def test_post_commit_storage_failure_keeps_discoverable_blob(
         assert reader.get(UploadFile, upload.id) is None
     assert blobs == {upload.key}
     assert upload.key in caplog.text
+
+
+def test_mixed_case_preview_survives_reclamation(sqlite_session_factory: sessionmaker[Session]) -> None:
+    upload = make_upload_file(file_id="abcdefab-abcd-abcd-abcd-abcdefabcdef")
+    orphan = make_upload_file(file_id="unrelated", key="uploads/orphan")
+    preview = "![diagram](/files/AbcdefAB-AbCd-AbCD-abCd-ABCDEFABCDEF/image-preview)"
+    with sqlite_session_factory.begin() as session:
+        session.add_all([upload, orphan, _workflow_execution(inputs=json.dumps({"answer": preview}))])
+    reclaimer = build_upload_file_reclaimer(
+        session_factory=sqlite_session_factory, files=UploadFileRepository(session_factory=sqlite_session_factory)
+    )
+    deleted: list[str] = []
+    with sqlite_session_factory.begin() as session:
+        # PostgreSQL LIKE is case-sensitive. Exercise both the SQL prefilter
+        # and the final parser even though SQLite normally folds ASCII case.
+        connection = session.connection()
+        connection.exec_driver_sql("PRAGMA case_sensitive_like = ON")
+        try:
+            assert reclaimer.delete_unreferenced_files_in_session(
+                session, tenant_id=upload.tenant_id, file_ids=(upload.id, orphan.id), delete_blob=deleted.append
+            ) == (orphan.id,)
+        finally:
+            connection.exec_driver_sql("PRAGMA case_sensitive_like = OFF")
+    assert deleted == [orphan.key]
+    with sqlite_session_factory() as session:
+        assert session.get(UploadFile, upload.id) is not None
+        assert session.get(UploadFile, orphan.id) is None
+
+
+@pytest.mark.parametrize("history", ["conversations", "messages"])
+def test_large_chat_history_defers_online_deletion_until_maintenance(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, history: str
+) -> None:
+    from commands.storage import _delete_orphaned_upload_files, _find_orphaned_upload_files
+
+    monkeypatch.setattr(chat_references, "_ONLINE_HISTORY_LIMIT", 2)
+    live = make_upload_file(file_id="abcdefab-abcd-abcd-abcd-abcdefabcdef")
+    orphan = make_upload_file(file_id="unlinked", key="uploads/unlinked")
+    preview = f"![preview](/files/{live.id.upper()}/image-preview)"
+    with sqlite_session_factory.begin() as session:
+        session.add_all([live, orphan, make_app()])
+        if history == "messages":
+            session.add(make_conversation(from_source=ConversationFromSource.API))
+            session.flush()
+        for i in range(3):
+            body = preview if i == 2 else "plain text"
+            if history == "messages":
+                session.add(
+                    make_message(
+                        message_id=f"message-{i}",
+                        answer=body,
+                        query="",
+                        message={},
+                        from_source=ConversationFromSource.API,
+                    )
+                )
+            else:
+                session.add(
+                    make_conversation(
+                        conversation_id=f"chat-{i}", introduction=body, from_source=ConversationFromSource.API
+                    )
+                )
+    online = build_upload_file_reclaimer(
+        session_factory=sqlite_session_factory, files=UploadFileRepository(session_factory=sqlite_session_factory)
+    )
+    deleted: list[str] = []
+    assert (
+        online.delete_unreferenced_files(
+            tenant_id=live.tenant_id, file_ids=(live.id, orphan.id), delete_blob=deleted.append
+        )
+        == ()
+    )
+    assert deleted == []
+    orphans = _find_orphaned_upload_files(sqlite_session_factory)
+    assert [file.id for file in orphans[live.tenant_id]] == [orphan.id]
+    # The maintenance delete rechecks all candidates even if the discovery result is stale.
+    assert _delete_orphaned_upload_files(
+        sqlite_session_factory,
+        {live.tenant_id: (*orphans[live.tenant_id], UploadFileReferenceCandidate(id=live.id, key=live.key))},
+    ) == (orphan.id,)
+    with sqlite_session_factory() as session:
+        assert session.get(UploadFile, live.id) is not None
+        assert session.get(UploadFile, orphan.id) is None

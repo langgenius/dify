@@ -1,8 +1,14 @@
+import threading
+
 import pytest
 
 from services.knowledge.indexing.adapters import redis_lock as redis_lock_module
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock, RedisLockHandle, RedisScript
-from services.knowledge.indexing.locks import KnowledgeIndexingLeaseLostError, KnowledgeIndexingLockBusyError
+from services.knowledge.indexing.locks import (
+    KnowledgeIndexingLease,
+    KnowledgeIndexingLeaseLostError,
+    KnowledgeIndexingLockBusyError,
+)
 
 
 class FakeEncoder:
@@ -293,3 +299,46 @@ def test_cleanup_batches_bound_lease_heartbeats_for_large_requests() -> None:
     batches = list(document_cleanup_batches(document_ids + document_ids))
     assert max(map(len, batches)) <= 16
     assert [item for batch in batches for item in batch] == sorted(document_ids)
+
+
+def test_retry_batch_renews_earlier_claims_while_acquiring_with_one_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    redis = ScriptedRedis()
+    locks = RedisKnowledgeIndexingLock(redis=redis, heartbeat_interval=0.01)
+    renewed = threading.Event()
+    last_renewed = threading.Event()
+    names = tuple(f"doc-{i}" for i in range(100))
+    threads: set[threading.Thread] = set()
+    reacquire = FakeRedisLock.reacquire
+
+    def record_renewal(lock: FakeRedisLock) -> bool:
+        if threading.current_thread() is not threading.main_thread():
+            threads.add(threading.current_thread())
+            if lock.name == "doc-0":
+                renewed.set()
+            if lock.name == names[-1]:
+                last_renewed.set()
+        return reacquire(lock)
+
+    acquire = locks._try_handoff
+
+    def wait_for_first_renewal(name: str, *, timeout: int, owner_id: str) -> KnowledgeIndexingLease | None:
+        if name == "doc-1":
+            assert renewed.wait(timeout=2)
+        return acquire(name, timeout=timeout, owner_id=owner_id)
+
+    monkeypatch.setattr(FakeRedisLock, "reacquire", record_renewal)
+    monkeypatch.setattr(locks, "_try_handoff", wait_for_first_renewal)
+    with locks.hold_handoffs(names, timeout=60, owner_id="actor") as leases:
+        assert tuple(leases) == names
+        assert last_renewed.wait(timeout=2)
+    assert len(threads) == 1
+    assert redis.values == {}
+
+
+def test_busy_handoff_releases_partial_batch() -> None:
+    redis = ScriptedRedis()
+    redis.values["busy"] = b"another-worker"
+    with pytest.raises(KnowledgeIndexingLockBusyError):
+        with _locks(redis).hold_handoffs(("first", "busy", "last"), timeout=60, owner_id="actor"):
+            pytest.fail("partial batch entered the worker")
+    assert redis.values == {"busy": b"another-worker"}

@@ -51,12 +51,17 @@ def payload_reference_predicate(
 ) -> ColumnElement[bool]:
     """Prefilter payload rows without treating the SQL substring as ownership proof."""
 
-    tokens = [candidate.id for candidate in candidates if candidate.id]
-    tokens.extend(candidate.key for candidate in candidates if candidate.key)
+    tokens = [candidate.key for candidate in candidates if candidate.key]
     tokens.extend(
         token for candidate in candidates if candidate.id for token in _canonical_record_id_tokens(candidate.id)
     )
     predicates = [
         column.cast(String).contains(token, autoescape=True) for column in columns for token in dict.fromkeys(tokens)
     ]
+    predicates.extend(
+        column.cast(String).icontains(candidate.id, autoescape=True)
+        for column in columns
+        for candidate in candidates
+        if candidate.id
+    )
     return or_(*predicates)

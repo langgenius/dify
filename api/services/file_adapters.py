@@ -1,6 +1,7 @@
 """Storage and extraction adapters composing the file application service."""
 
 from contextlib import suppress
+from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -32,15 +33,18 @@ from services.file_service import FileService
 from services.file_upload_policy import configured_file_upload_policy
 from services.system_feature_service import SystemFeatureService
 
-UPLOAD_FILE_REFERENCE_QUERIES: tuple[UploadFileReferenceQuery, ...] = (
-    get_knowledge_file_reference_ids,
-    get_workflow_file_reference_ids,
-    get_human_input_file_reference_ids,
-    get_message_file_reference_ids,
-    get_app_file_reference_ids,
-    get_agent_file_reference_ids,
-    get_workspace_file_reference_ids,
-)
+
+def upload_file_reference_queries(*, scan_full_chat_history: bool) -> tuple[UploadFileReferenceQuery, ...]:
+    """Use bounded online chat reads unless maintenance explicitly requests a full check."""
+    return (
+        get_knowledge_file_reference_ids,
+        get_workflow_file_reference_ids,
+        get_human_input_file_reference_ids,
+        partial(get_message_file_reference_ids, scan_full_history=scan_full_chat_history),
+        get_app_file_reference_ids,
+        get_agent_file_reference_ids,
+        get_workspace_file_reference_ids,
+    )
 
 
 def _extract_text(file: UploadFileRecord) -> str:
@@ -72,13 +76,14 @@ def build_upload_file_reclaimer(
     *,
     session_factory: sessionmaker[Session],
     files: UploadFileRepository,
+    scan_full_chat_history: bool = False,
 ) -> SQLAlchemyUploadFileReclaimer:
     """Compose the fixed owner-domain checks used by physical file cleanup."""
 
     return SQLAlchemyUploadFileReclaimer(
         session_factory=session_factory,
         files=files,
-        reference_queries=UPLOAD_FILE_REFERENCE_QUERIES,
+        reference_queries=upload_file_reference_queries(scan_full_chat_history=scan_full_chat_history),
     )
 
 

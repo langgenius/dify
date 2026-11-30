@@ -1,5 +1,4 @@
-from collections.abc import Generator
-from contextlib import contextmanager, nullcontext
+from contextlib import nullcontext
 from datetime import datetime
 from unittest.mock import ANY, MagicMock, create_autospec, patch
 from uuid import uuid4
@@ -20,15 +19,16 @@ from models.account import TenantAccountRole
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import DatasetRuntimeMode, DataSourceType, DocumentCreatedFrom, IndexingStatus
 from models.model import UploadFile
+from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.locks import (
     KnowledgeIndexingLease,
     KnowledgeIndexingLeaseLostError,
-    KnowledgeIndexingLock,
     KnowledgeIndexingLockBusyError,
     document_index_lock_name,
 )
 from tasks.retry_document_indexing_task import retry_document_indexing_task
 from tests.helpers.unit.config_override import config_overrides_context
+from tests.helpers.unit.model_factories import make_account, make_tenant
 
 
 @config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
@@ -123,8 +123,8 @@ def test_retry_uses_dataset_runtime(
     features = MagicMock()
     lease = create_autospec(KnowledgeIndexingLease, instance=True, spec_set=True)
     lease.token = "worker-token"
-    indexing_locks = create_autospec(KnowledgeIndexingLock, instance=True, spec_set=True)
-    indexing_locks.hold_handoff.return_value = nullcontext(lease)
+    indexing_locks = create_autospec(RedisKnowledgeIndexingLock, instance=True, spec_set=True)
+    indexing_locks.hold_handoffs.return_value = nullcontext({document_index_lock_name(document.id): lease})
 
     with (
         patch("tasks.retry_document_indexing_task.FeatureService.get_features", return_value=features),
@@ -165,9 +165,9 @@ def test_retry_uses_dataset_runtime(
         sqlite_session.commit()
         retry_document_indexing_task.run(dataset.id, [document.id], user.id)
 
-    assert indexing_locks.hold_handoff.call_count == 3
-    indexing_locks.hold_handoff.assert_called_with(
-        document_index_lock_name(document.id),
+    assert indexing_locks.hold_handoffs.call_count == 3
+    indexing_locks.hold_handoffs.assert_called_with(
+        (document_index_lock_name(document.id),),
         timeout=600,
         owner_id=user.id,
         blocking_timeout=5,
@@ -204,8 +204,8 @@ def test_retry_uses_dataset_runtime(
 
 
 def test_retry_requeues_the_unchanged_message_while_a_worker_owner_exists() -> None:
-    indexing_locks = create_autospec(KnowledgeIndexingLock, instance=True, spec_set=True)
-    indexing_locks.hold_handoff.side_effect = KnowledgeIndexingLockBusyError("owned by another worker")
+    indexing_locks = create_autospec(RedisKnowledgeIndexingLock, instance=True, spec_set=True)
+    indexing_locks.hold_handoffs.side_effect = KnowledgeIndexingLockBusyError("owned by another worker")
     generation = datetime(2026, 10, 29, 12, 30, 45, 123456)
 
     with (
@@ -278,8 +278,11 @@ def test_retry_redelivery_recovers_after_lease_loss_with_parsing_committed(
     lost_lease = create_autospec(KnowledgeIndexingLease, instance=True, spec_set=True)
     lost_lease.assert_owned.side_effect = [None, None, KnowledgeIndexingLeaseLostError("redis unavailable")]
     recovered_lease = create_autospec(KnowledgeIndexingLease, instance=True, spec_set=True)
-    indexing_locks = create_autospec(KnowledgeIndexingLock, instance=True, spec_set=True)
-    indexing_locks.hold_handoff.side_effect = [nullcontext(lost_lease), nullcontext(recovered_lease)]
+    indexing_locks = create_autospec(RedisKnowledgeIndexingLock, instance=True, spec_set=True)
+    indexing_locks.hold_handoffs.side_effect = [
+        nullcontext({document_index_lock_name(document.id): lost_lease}),
+        nullcontext({document_index_lock_name(document.id): recovered_lease}),
+    ]
 
     with (
         app.app_context(),
@@ -305,13 +308,13 @@ def test_retry_redelivery_recovers_after_lease_loss_with_parsing_committed(
 
     indexing_runner.return_value.run.assert_called_once()
     assert indexing_runner.return_value.run.call_args.kwargs["owned_leases"] == {document.id: recovered_lease}
-    assert indexing_locks.hold_handoff.call_count == 2
+    assert indexing_locks.hold_handoffs.call_count == 2
 
 
 def test_retry_message_claims_the_server_side_actor_handoff() -> None:
     lease = create_autospec(KnowledgeIndexingLease, instance=True, spec_set=True)
-    indexing_locks = create_autospec(KnowledgeIndexingLock, instance=True, spec_set=True)
-    indexing_locks.hold_handoff.return_value = nullcontext(lease)
+    indexing_locks = create_autospec(RedisKnowledgeIndexingLock, instance=True, spec_set=True)
+    indexing_locks.hold_handoffs.return_value = nullcontext({document_index_lock_name("document-1"): lease})
     generation = datetime(2026, 10, 29, 12, 30, 45, 123456)
 
     with (
@@ -327,8 +330,8 @@ def test_retry_message_claims_the_server_side_actor_handoff() -> None:
     ):
         retry_document_indexing_task.run("dataset-1", ["document-1"], "actor-1")
 
-    indexing_locks.hold_handoff.assert_called_once_with(
-        document_index_lock_name("document-1"),
+    indexing_locks.hold_handoffs.assert_called_once_with(
+        (document_index_lock_name("document-1"),),
         timeout=600,
         owner_id="actor-1",
         blocking_timeout=5,
@@ -343,20 +346,8 @@ def test_retry_message_claims_the_server_side_actor_handoff() -> None:
 
 
 def test_retry_batch_requeues_without_processing_a_partial_claim() -> None:
-    first = create_autospec(KnowledgeIndexingLease, instance=True, spec_set=True)
-    indexing_locks = create_autospec(KnowledgeIndexingLock, instance=True, spec_set=True)
-    exited: list[KnowledgeIndexingLease] = []
-
-    @contextmanager
-    def hold(name: str, **_kwargs: object) -> Generator[KnowledgeIndexingLease]:
-        if name == document_index_lock_name("document-2"):
-            raise KnowledgeIndexingLockBusyError("replacement owner")
-        try:
-            yield first
-        finally:
-            exited.append(first)
-
-    indexing_locks.hold_handoff.side_effect = hold
+    indexing_locks = create_autospec(RedisKnowledgeIndexingLock, instance=True, spec_set=True)
+    indexing_locks.hold_handoffs.side_effect = KnowledgeIndexingLockBusyError("replacement owner")
     generation = datetime(2026, 10, 29, 12, 30, 45, 123456)
     generations = dict.fromkeys(("document-1", "document-2", "document-3"), generation)
     with (
@@ -379,7 +370,7 @@ def test_retry_batch_requeues_without_processing_a_partial_claim() -> None:
             )
 
     run_retry.assert_not_called()
-    assert exited == [first]
+    assert indexing_locks.hold_handoffs.call_args.args == (tuple(map(document_index_lock_name, generations)),)
     retry.assert_called_once()
 
 
@@ -419,8 +410,8 @@ def _persist_waiting_retry(sqlite_session: Session, *, generation: datetime) -> 
 
 
 def _run_busy_retry_attempt(document: Document, *, retries: int) -> None:
-    indexing_locks = create_autospec(KnowledgeIndexingLock, instance=True, spec_set=True)
-    indexing_locks.hold_handoff.side_effect = KnowledgeIndexingLockBusyError("owned by another worker")
+    indexing_locks = create_autospec(RedisKnowledgeIndexingLock, instance=True, spec_set=True)
+    indexing_locks.hold_handoffs.side_effect = KnowledgeIndexingLockBusyError("owned by another worker")
 
     retry_document_indexing_task.push_request(retries=retries)
     try:
@@ -484,3 +475,49 @@ def test_exhausted_retry_does_not_fail_a_newer_generation_admitted_after_its_sna
     assert persisted.indexing_status == IndexingStatus.WAITING
     assert persisted.processing_started_at == newer_generation
     assert persisted.error is None
+
+
+@config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+@pytest.mark.parametrize("replace_generation", [False, True])
+def test_quota_lookup_failure_only_fails_the_claimed_generation(
+    sqlite_session: Session, replace_generation: bool
+) -> None:
+    generation = datetime(2026, 10, 29, 12)
+    document = _persist_waiting_retry(sqlite_session, generation=generation)
+    user = make_account(account_id=document.created_by)
+    tenant = make_tenant(tenant_id=document.tenant_id)
+    sqlite_session.add_all(
+        [user, tenant, TenantAccountJoin(tenant_id=tenant.id, account_id=user.id, role=TenantAccountRole.OWNER)]
+    )
+    sqlite_session.commit()
+    lease = create_autospec(KnowledgeIndexingLease, instance=True, spec_set=True)
+    newer_generation = datetime(2026, 10, 30, 12)
+
+    def unavailable(_tenant_id: str) -> None:
+        sqlite_session.refresh(document)
+        assert document.indexing_status == IndexingStatus.PARSING
+        if replace_generation:
+            document.processing_started_at = newer_generation
+            document.indexing_status = IndexingStatus.WAITING
+            sqlite_session.commit()
+        raise RuntimeError("billing unavailable")
+
+    with (
+        patch("tasks.retry_document_indexing_task._claim_retry_leases", return_value=nullcontext({document.id: lease})),
+        patch("tasks.retry_document_indexing_task.FeatureService.get_features", side_effect=unavailable) as lookup,
+        patch("tasks.retry_document_indexing_task.IndexProcessorFactory") as index,
+    ):
+        retry_document_indexing_task.run(document.dataset_id, [document.id], user.id)
+
+    lookup.assert_called_once_with(tenant.id)
+    index.assert_not_called()
+    sqlite_session.refresh(document)
+    if replace_generation:
+        assert document.indexing_status == IndexingStatus.WAITING
+        assert document.processing_started_at == newer_generation
+        assert document.error is None
+    else:
+        assert document.indexing_status == IndexingStatus.ERROR
+        assert document.processing_started_at == generation
+        assert document.error == "billing unavailable"
+        assert document.stopped_at is not None

@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from models.account import Account, TenantAccountJoin, TenantAccountRole
-from models.enums import AppTriggerType, EndUserType, WorkflowRunTriggeredFrom, WorkflowTriggerStatus
+from models.enums import AppTriggerType, WorkflowRunTriggeredFrom, WorkflowTriggerStatus
 from models.model import App, AppMode, EndUser, Tenant
 from models.trigger import WorkflowTriggerLog
 from models.workflow import Workflow, WorkflowPause, WorkflowRun, WorkflowType
@@ -32,6 +32,7 @@ from services.knowledge.entities.retrieval import (
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow.entities import TriggerData, WorkflowTaskData
 from tasks import async_workflow_tasks
+from tests.helpers.unit.model_factories import make_account, make_end_user, make_tenant
 
 SQLITE_MODELS = (
     Tenant,
@@ -334,12 +335,10 @@ def test_execute_workflow_marks_running_before_generation(
     trigger_log = _trigger_log()
     app = _app()
     workflow = _workflow()
-    sqlite_session.add_all([trigger_log, app, workflow])
+    user = make_end_user(app_id="app-1")
+    sqlite_session.add_all([trigger_log, app, workflow, user, make_tenant()])
     sqlite_session.commit()
     _bind_task_session(monkeypatch, sqlite_session)
-    user = object()
-    monkeypatch.setattr(async_workflow_tasks, "_get_user", lambda _session, _trigger: user)
-    monkeypatch.setattr(async_workflow_tasks.session_factory, "get_session_maker", lambda: "session-maker")
     generated: list[dict[str, object]] = []
 
     class Generator:
@@ -363,9 +362,12 @@ def test_execute_workflow_marks_running_before_generation(
     assert trigger_log.error is None
     assert trigger_log.workflow_run_id is not None
     assert len(generated) == 1
-    assert generated[0]["app_model"] is app
-    assert generated[0]["workflow"] is workflow
-    assert generated[0]["user"] is user
+    assert isinstance(generated[0]["app_model"], App)
+    assert generated[0]["app_model"].id == app.id
+    assert isinstance(generated[0]["workflow"], Workflow)
+    assert generated[0]["workflow"].id == workflow.id
+    assert isinstance(generated[0]["user"], EndUser)
+    assert generated[0]["user"].id == user.id
     assert generated[0]["args"] == {"inputs": {"name": "dify"}, "files": []}
     assert generated[0]["root_node_id"] == "root-1"
     graph_engine_layers = generated[0]["graph_engine_layers"]
@@ -383,11 +385,9 @@ def test_publication_failure_reconciles_committed_result_without_reexecution(
     failure: type[Exception],
 ) -> None:
     trigger_log = _trigger_log()
-    sqlite_session.add_all([trigger_log, _app(), _workflow()])
+    sqlite_session.add_all([trigger_log, _app(), _workflow(), make_end_user(app_id="app-1"), make_tenant()])
     sqlite_session.commit()
     _bind_task_session(monkeypatch, sqlite_session)
-    monkeypatch.setattr(async_workflow_tasks, "_get_user", lambda _session, _trigger: object())
-    monkeypatch.setattr(async_workflow_tasks.session_factory, "get_session_maker", lambda: "session-maker")
     generated_ids: list[str] = []
 
     class PersistedGenerator:
@@ -454,11 +454,9 @@ def test_execute_workflow_persists_terminal_failure(
     sqlite_session: Session,
 ) -> None:
     trigger_log = _trigger_log()
-    sqlite_session.add_all([trigger_log, _app(), _workflow()])
+    sqlite_session.add_all([trigger_log, _app(), _workflow(), make_end_user(app_id="app-1"), make_tenant()])
     sqlite_session.commit()
     _bind_task_session(monkeypatch, sqlite_session)
-    monkeypatch.setattr(async_workflow_tasks, "_get_user", lambda _session, _trigger: object())
-    monkeypatch.setattr(async_workflow_tasks.session_factory, "get_session_maker", lambda: "session-maker")
 
     class FailingGenerator:
         def __init__(self, **_kwargs: object) -> None:
@@ -556,7 +554,7 @@ def test_concurrent_redelivery_does_not_start_a_second_generator(
     sqlite_session: Session,
 ) -> None:
     trigger_log = _trigger_log()
-    sqlite_session.add_all([trigger_log, _app(), _workflow()])
+    sqlite_session.add_all([trigger_log, _app(), _workflow(), make_end_user(app_id="app-1"), make_tenant()])
     sqlite_session.commit()
     engine = sqlite_session.get_bind()
     lease_active = False
@@ -579,9 +577,7 @@ def test_concurrent_redelivery_does_not_start_a_second_generator(
 
     monkeypatch.setattr(async_workflow_tasks.session_factory, "create_session", create_session)
     monkeypatch.setattr(async_workflow_tasks, "_hold_workflow_execution", hold_execution)
-    monkeypatch.setattr(async_workflow_tasks, "_get_user", lambda _session, _trigger: object())
     monkeypatch.setattr(async_workflow_tasks, "build_workflow_execution_identity", lambda _user: object())
-    monkeypatch.setattr(async_workflow_tasks.session_factory, "get_session_maker", lambda: "session-maker")
     generator_calls: list[str] = []
     retrieval: KnowledgeRetriever = _UnusedKnowledgeRetriever()
 
@@ -615,12 +611,10 @@ def test_failure_does_not_overwrite_terminal_state_published_by_another_worker(
     sqlite_session: Session,
 ) -> None:
     trigger_log = _trigger_log()
-    sqlite_session.add_all([trigger_log, _app(), _workflow()])
+    sqlite_session.add_all([trigger_log, _app(), _workflow(), make_end_user(app_id="app-1"), make_tenant()])
     sqlite_session.commit()
     engine = sqlite_session.get_bind()
     _bind_task_session(monkeypatch, sqlite_session)
-    monkeypatch.setattr(async_workflow_tasks, "_get_user", lambda _session, _trigger: object())
-    monkeypatch.setattr(async_workflow_tasks.session_factory, "get_session_maker", lambda: "session-maker")
 
     class LosingGenerator:
         def __init__(self, **_kwargs: object) -> None:
@@ -798,55 +792,24 @@ def test_canonical_resume_owner_is_noop_when_pause_is_missing(
     assert queried_run_ids == ["missing-pause-run"]
 
 
-def test_get_user_sets_account_tenant_with_explicit_session(sqlite_session: Session) -> None:
-    tenant = Tenant(name="Tenant")
-    tenant.id = "tenant-1"
-    account = Account(name="Account", email="account@example.com")
-    account.id = "account-1"
-    membership = TenantAccountJoin(
-        tenant_id=tenant.id,
-        account_id=account.id,
-        role=TenantAccountRole.OWNER,
-        current=True,
-    )
-    sqlite_session.add_all([tenant, account, membership])
+def test_membership_removed_after_enqueue_fails_before_generation(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant = make_tenant()
+    account = make_account()
+    membership = TenantAccountJoin(tenant_id=tenant.id, account_id=account.id, role=TenantAccountRole.OWNER)
+    trigger = _trigger_log(created_by_role=CreatorUserRole.ACCOUNT, created_by=account.id)
+    sqlite_session.add_all([tenant, account, membership, _app(), _workflow(), trigger])
     sqlite_session.commit()
-    workflow_run = _trigger_log(
-        created_by_role=CreatorUserRole.ACCOUNT,
-        created_by="account-1",
-    )
-
-    result = async_workflow_tasks._get_user(sqlite_session, workflow_run)
-
-    assert result is account
-    assert account.current_tenant_id == tenant.id
-    assert account.role == TenantAccountRole.OWNER
-
-
-def test_get_user_returns_tenant_scoped_end_user(sqlite_session: Session) -> None:
-    tenant = Tenant(name="Tenant")
-    tenant.id = "tenant-1"
-    end_user = EndUser(
-        id="end-user-1",
-        tenant_id="tenant-1",
-        app_id="app-1",
-        type=EndUserType.BROWSER,
-        name="End User",
-        session_id="session-1",
-    )
-    sqlite_session.add_all([tenant, end_user])
+    sqlite_session.delete(membership)
     sqlite_session.commit()
-    workflow_run = _trigger_log(
-        created_by_role=CreatorUserRole.END_USER,
-        created_by="end-user-1",
-    )
+    _bind_task_session(monkeypatch, sqlite_session)
 
-    assert async_workflow_tasks._get_user(sqlite_session, workflow_run) is end_user
+    with patch.object(async_workflow_tasks, "WorkflowAppGenerator") as generator:
+        async_workflow_tasks._execute_workflow_common(
+            WorkflowTaskData(workflow_trigger_log_id=trigger.id), knowledge_retrieval=_UnusedKnowledgeRetriever()
+        )
 
-
-def test_get_user_rejects_missing_tenant(sqlite_session: Session) -> None:
-    workflow_run = _trigger_log()
-    workflow_run.tenant_id = "missing"
-
-    with pytest.raises(async_workflow_tasks._TenantNotFoundError):
-        async_workflow_tasks._get_user(sqlite_session, workflow_run)
+    generator.assert_not_called()
+    assert trigger.status == WorkflowTriggerStatus.FAILED
+    assert trigger.error == f"User not found: {account.id}"

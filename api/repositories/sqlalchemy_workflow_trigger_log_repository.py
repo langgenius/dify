@@ -426,14 +426,17 @@ class SQLAlchemyWorkflowTriggerExecutionRepository:
                 return None
             row = session.get(WorkflowTriggerLog, log_id)
             assert row is not None
-            data = TriggerData.model_validate_json(row.trigger_data)
-            execution = TriggerExecution(
-                log=self._ref(row),
-                workflow_id=row.workflow_id,
-                actor=TriggerActor(id=row.created_by, role=row.created_by_role),
-                data=data,
-            )
-            return execution
+            return self.execution_from_log(row)
+
+    @classmethod
+    def execution_from_log(cls, row: WorkflowTriggerLog) -> TriggerExecution:
+        """Snapshot the persisted scope and actor of a claimed trigger."""
+        return TriggerExecution(
+            log=cls._ref(row),
+            workflow_id=row.workflow_id,
+            actor=TriggerActor(id=row.created_by, role=row.created_by_role),
+            data=TriggerData.model_validate_json(row.trigger_data),
+        )
 
     def find_for_run(self, *, tenant_id: str, app_id: str, workflow_run_id: str) -> TriggerExecutionRef | None:
         with self._session_factory() as session:
@@ -506,8 +509,8 @@ class SQLAlchemyWorkflowTriggerExecutionRepository:
     def get_execution_models(self, execution: TriggerExecution) -> tuple[App, Workflow, Account | EndUser]:
         """Load the legacy generator's scalar ORM fields, then detach before runtime I/O.
 
-        This compatibility return is consumed only by the generator gateway; application
-        services and graph layers receive the immutable execution identity instead.
+        Recheck the app, workflow and actor against the persisted trigger scope
+        at execution time, including the current workspace membership of accounts.
         """
         log = execution.log
         with self._session_factory() as session:

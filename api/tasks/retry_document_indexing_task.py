@@ -1,7 +1,7 @@
 import logging
 import time
 from collections.abc import Generator, Mapping
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from datetime import datetime
 
 import click
@@ -84,21 +84,15 @@ def _claim_retry_leases(
 ) -> Generator[dict[str, KnowledgeIndexingLease]]:
     """Claim server-side producer handoffs before any retry work."""
 
-    unique_document_ids = tuple(dict.fromkeys(document_ids))
-
+    names = {document_id: document_index_lock_name(document_id) for document_id in document_ids}
     locks = RedisKnowledgeIndexingLock(redis=redis_client)
-    with ExitStack() as stack:
-        claimed: dict[str, KnowledgeIndexingLease] = {}
-        for document_id in unique_document_ids:
-            claimed[document_id] = stack.enter_context(
-                locks.hold_handoff(
-                    document_index_lock_name(document_id),
-                    timeout=_RETRY_LEASE_TIMEOUT_SECONDS,
-                    owner_id=user_id,
-                    blocking_timeout=_RETRY_LEASE_HANDOFF_WAIT_SECONDS,
-                )
-            )
-        yield claimed
+    with locks.hold_handoffs(
+        tuple(names.values()),
+        timeout=_RETRY_LEASE_TIMEOUT_SECONDS,
+        owner_id=user_id,
+        blocking_timeout=_RETRY_LEASE_HANDOFF_WAIT_SECONDS,
+    ) as leases:
+        yield {document_id: leases[name] for document_id, name in names.items()}
 
 
 def _run_retry_document_indexing(
@@ -153,8 +147,8 @@ def _run_retry_document_indexing(
 
                 # check document limit
                 if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
-                    features = FeatureService.get_features(tenant.id)
                     try:
+                        features = FeatureService.get_features(tenant.id)
                         vector_space = features.vector_space
                         assert vector_space is not None
                         if 0 < vector_space.limit <= vector_space.size:
@@ -163,10 +157,14 @@ def _run_retry_document_indexing(
                                 "your subscription."
                             )
                     except Exception as e:
-                        document.indexing_status = IndexingStatus.ERROR
-                        document.error = str(e)
-                        document.stopped_at = naive_utc_now()
-                        session.add(document)
+                        session.rollback()
+                        current = session.scalar(
+                            document_stmt.where(Document.indexing_status == IndexingStatus.PARSING)
+                            .with_for_update(of=Document)
+                            .execution_options(populate_existing=True)
+                        )
+                        if current is not None:
+                            mark_document_indexing_error(current, str(e))
                         lease.assert_owned()
                         session.commit()
                         continue

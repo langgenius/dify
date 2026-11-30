@@ -3,7 +3,7 @@
 import logging
 import threading
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Protocol
 from uuid import uuid4
@@ -374,37 +374,57 @@ class RedisKnowledgeIndexingLock:
         owner_id: str,
         blocking_timeout: float = 0,
     ) -> Generator[KnowledgeIndexingLease]:
-        deadline = time.monotonic() + max(0, blocking_timeout)
-        while True:
-            lease = self._try_handoff(name, timeout=timeout, owner_id=owner_id)
-            if lease is not None:
-                break
-            if time.monotonic() >= deadline:
-                raise KnowledgeIndexingLockBusyError(f"Knowledge indexing resource is busy: {name}")
-            time.sleep(min(self._poll_interval, max(0, deadline - time.monotonic())))
+        with self.hold_handoffs(
+            (name,), timeout=timeout, owner_id=owner_id, blocking_timeout=blocking_timeout
+        ) as leases:
+            yield leases[name]
 
-        assert isinstance(lease, _RedisKnowledgeIndexingLease)
+    @contextmanager
+    def hold_handoffs(
+        self, names: Sequence[str], *, timeout: int, owner_id: str, blocking_timeout: float = 0
+    ) -> Generator[Mapping[str, KnowledgeIndexingLease]]:
+        """Renew all claimed handoffs with one heartbeat, including while acquiring later leases.
+
+        A failed claim releases earlier claims without entering the caller's work.
+        Each renewal and release still checks the individual Redis ownership token.
+        """
+        claimed: dict[str, KnowledgeIndexingLease] = {}
+        guard = threading.Lock()
         stopped = threading.Event()
-        heartbeat = threading.Thread(
-            target=self._renew_while_held,
-            args=(lease, stopped),
-            daemon=True,
-            name=f"KnowledgeIndexingLease({name})",
-        )
+
+        def renew_claims() -> None:
+            while not stopped.wait(self._heartbeat_interval):
+                with guard:
+                    leases = tuple(claimed.values())
+                for lease in leases:
+                    lease.renew()
+
+        heartbeat = threading.Thread(target=renew_claims, daemon=True, name="KnowledgeIndexingHandoffs")
         try:
             try:
                 heartbeat.start()
             except RuntimeError as error:
-                raise KnowledgeIndexingLockBusyError(f"Cannot start indexing heartbeat: {name}") from error
-            yield lease
-            lease.assert_owned()
+                raise KnowledgeIndexingLockBusyError("Cannot start indexing heartbeat for retry batch") from error
+            for name in dict.fromkeys(names):
+                deadline = time.monotonic() + max(0, blocking_timeout)
+                lease = self._try_handoff(name, timeout=timeout, owner_id=owner_id)
+                while lease is None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise KnowledgeIndexingLockBusyError(f"Knowledge indexing resource is busy: {name}")
+                    time.sleep(min(self._poll_interval, remaining))
+                    lease = self._try_handoff(name, timeout=timeout, owner_id=owner_id)
+                with guard:
+                    claimed[name] = lease
+            yield claimed
+            for lease in claimed.values():
+                lease.assert_owned()
         finally:
             stopped.set()
             if heartbeat.ident is not None:
                 heartbeat.join(timeout=min(5, self._heartbeat_interval))
-            if heartbeat.is_alive():
-                logger.warning("Knowledge indexing lease heartbeat did not stop before release: %s", name)
-            lease.release()
+            for lease in reversed(claimed.values()):
+                lease.release()
 
     def _new_lock(self, name: str, *, timeout: int) -> RedisLockHandle:
         return self._redis.lock(

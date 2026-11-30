@@ -650,7 +650,7 @@ def test_delete_segment_retries_durable_attachment_cleanup_after_owner_contentio
     caplog.set_level(logging.ERROR, logger="tasks.delete_segment_from_index_task")
     with (
         patch("tasks.delete_segment_from_index_task.IndexProcessorFactory"),
-        patch("services.file_adapters.UPLOAD_FILE_REFERENCE_QUERIES", new=(raise_owner_contention,)),
+        patch("services.file_adapters.upload_file_reference_queries", return_value=(raise_owner_contention,)),
     ):
         with pytest.raises(OperationalError, match="could not obtain owner lock"):
             delete_segment_from_index_task.run(["node-1"], dataset.id, document.id, [segment.id])

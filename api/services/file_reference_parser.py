@@ -142,6 +142,7 @@ def referenced_candidate_ids(
             return
 
         referenced.update(file_id for file_id in by_id if file_id in value)
+        referenced.update(file_id for file_id in extract_upload_file_ids_from_markdown(value) if file_id in by_id)
         for key, file_ids in by_key.items():
             if key in value:
                 referenced.update(file_ids)
