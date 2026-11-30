@@ -46,7 +46,6 @@ from services.agent.app_composer import composer_validation_findings
 from services.agent.app_composer_store import AgentComposerSnapshotMissingError
 from services.agent.build_session_store import AgentBuildAgentNotFoundError, AgentBuildBaseUnavailableError
 from services.agent.composer_validator import ComposerConfigValidator
-from services.agent.dsl_entities import make_portable_agent_soul
 from services.agent.errors import (
     AgentNameConflictError,
     AgentNotFoundError,
@@ -423,41 +422,14 @@ class AgentComposerService:
         return cls._load_agent_composer_for_agent(session=session, agent=agent)
 
     @classmethod
-    def load_published_agent_composer(cls, *, session: Session, tenant_id: str, agent_id: str) -> dict[str, Any]:
-        """Read public Composer state after the caller admits template access."""
-        agent = cls._require_agent(session=session, tenant_id=tenant_id, agent_id=agent_id)
-        if not agent_has_workflow_callable_active_snapshot(session=session, agent=agent):
-            raise AgentVersionNotFoundError()
-        state = cls._load_agent_composer_for_agent(session=session, agent=agent, published_only=True)
-        soul = make_portable_agent_soul(AgentSoulConfig.model_validate(state["agent_soul"]))
-        # Export portability alone does not remove plaintext runtime values.
-        soul.env = type(soul.env)()
-        soul.human = type(soul.human)()
-        soul.sandbox = type(soul.sandbox)()
-        soul.memory = type(soul.memory)()
-        for tool in soul.tools.dify_tools:
-            tool.runtime_parameters = {}
-        for cli_tool in soul.tools.cli_tools:
-            cli_tool.env = type(cli_tool.env)()
-            cli_tool.invoke_metadata = {}
-        state["agent_soul"] = soul.model_dump(mode="json")
-        state["chat_endpoint"] = None
-        if state["active_config_snapshot"] is not None:
-            state["active_config_snapshot"]["created_by"] = None
-        return state
-
-    @classmethod
-    def _load_agent_composer_for_agent(
-        cls, *, session: Session, agent: Agent, published_only: bool = False
-    ) -> dict[str, Any]:
+    def _load_agent_composer_for_agent(cls, *, session: Session, agent: Agent) -> dict[str, Any]:
         """Read effective configuration without creating or rebasing persisted drafts.
 
         Stale workflow-only drafts read from the current snapshot. Their draft
         metadata still describes the persisted row; write paths own rebasing.
-        Published-only reads never query drafts or advertise editing capabilities.
         """
         try:
-            state = read_composer_state(session, agent=agent, published_only=published_only)
+            state = read_composer_state(session, agent=agent)
         except AgentComposerSnapshotMissingError as exc:
             raise AgentVersionNotFoundError() from exc
         return {

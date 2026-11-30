@@ -30,6 +30,7 @@ from models.model import App, AppMode, AppModelConfig, IconType, Site
 from models.tools import ApiToolProvider, WorkflowToolProvider
 from models.workflow import Workflow, WorkflowType
 from repositories.app_preview_query_repository import AppPreviewQueryRepository
+from services.agent.app_composer import redact_published_agent_composer
 from services.agent.composer_service import AgentComposerService
 from services.app_definition_query_service import AppDefinitionUnavailableError, AppSiteConfiguration
 from services.app_preview_details_service import AppPreviewAccount
@@ -38,7 +39,11 @@ from services.app_preview_query_service import AppPreviewDataset, AppPreviewQuer
 
 def _preview(session: Session, app: AppPreviewRef) -> AgentAppComposerResponse:
     repository = AppPreviewQueryRepository(session_factory=sessionmaker(bind=session.get_bind()))
-    result = AppPreviewQueryService(apps=repository, is_previewable=lambda _app_id: True).get_agent_composer(app=app)
+    result = AppPreviewQueryService(
+        apps=repository,
+        is_previewable=lambda _app_id: True,
+        redact_agent_composer=redact_published_agent_composer,
+    ).get_agent_composer(app=app)
     return AgentAppComposerResponse.model_validate(result)
 
 
@@ -60,6 +65,7 @@ def _published_app(session: Session) -> tuple[App, Agent, AgentConfigSnapshot]:
         tenant_id=tenant_id,
         agent_id=agent_id,
         version=1,
+        created_by=str(uuid4()),
         config_snapshot=AgentSoulConfig.model_validate(
             {
                 "prompt": {"system_prompt": "Published prompt"},
@@ -69,23 +75,36 @@ def _published_app(session: Session) -> tuple[App, Agent, AgentConfigSnapshot]:
                     "model": "gpt-4o",
                     "credential_ref": {"type": "provider", "id": "private-credential"},
                 },
-                "env": {"variables": [{"name": "TOKEN", "value": "private-token"}]},
-                "config_skills": [{"name": "research", "file_id": "private-skill", "description": "Research skill"}],
-                "config_files": [{"name": "guide.txt", "file_kind": "upload_file", "file_id": "private-file"}],
+                "env": {
+                    "variables": [{"name": "TOKEN", "value": "private-token"}],
+                    "secret_refs": [{"name": "private-secret-name", "id": "private-secret-ref"}],
+                },
+                "human": {
+                    "contacts": [{"email": "private-contact@example.com"}],
+                    "tools": [{"name": "private-human-tool"}],
+                },
+                "sandbox": {"provider": "private-sandbox-provider", "config": {"image": "private-sandbox-image"}},
+                "memory": {"artifacts": [{"url": "https://example.com/private-memory-artifact"}]},
+                "config_skills": [{"name": "research", "file_id": "published-skill", "description": "Research skill"}],
+                "config_files": [{"name": "guide.txt", "file_kind": "upload_file", "file_id": "published-file"}],
                 "tools": {
                     "cli_tools": [
                         {
                             "name": "search-cli",
-                            "env": {"variables": [{"name": "TOKEN", "value": "private-cli-token"}]},
+                            "env": {
+                                "variables": [{"name": "TOKEN", "value": "private-cli-token"}],
+                                "secret_refs": [{"name": "private-cli-secret", "id": "private-cli-secret-ref"}],
+                            },
                             "invoke_metadata": {"password": "private-invoke-password"},
                         }
                     ],
                     "dify_tools": [
                         {
                             "provider_type": "api",
-                            "provider_id": "private-provider",
+                            "provider_id": "search-provider",
                             "tool_name": "search",
-                            "runtime_parameters": {"password": "private-password"},
+                            "credential_ref": {"type": "tool", "id": "private-tool-credential"},
+                            "runtime_parameters": {"password": "private-password", "limit": 7},
                         }
                     ],
                 },
@@ -121,40 +140,56 @@ class TestAgentTrialPreviewCases:
 
     @staticmethod
     def test_preview_reads_published_snapshot_without_creating_draft(sqlite_session: Session) -> None:
+        """Expose complete redacted metadata while leaving published asset references usable."""
         app, agent, snapshot = _published_app(sqlite_session)
         before = sqlite_session.scalar(select(func.count()).select_from(AgentConfigDraft))
 
         preview = _preview(sqlite_session, AppPreviewRef(app_id=app.id, tenant_id=app.tenant_id))
 
-        assert preview.agent_soul.prompt.system_prompt == "Published prompt"
-        assert preview.agent_soul.model is not None
-        assert preview.agent_soul.model.model == "gpt-4o"
-        assert preview.agent_soul.config_skills[0].name == "research"
-        assert preview.agent_soul.config_files[0].name == "guide.txt"
-        assert preview.agent_soul.tools.dify_tools[0].tool_name == "search"
+        soul = preview.agent_soul
+        assert soul.prompt.system_prompt == "Published prompt"
+        assert soul.model is not None
+        assert soul.model.model == "gpt-4o"
+        assert soul.model.credential_ref is None
+        assert [(skill.name, skill.file_id) for skill in soul.config_skills] == [("research", "published-skill")]
+        assert [(file.name, file.file_id) for file in soul.config_files] == [("guide.txt", "published-file")]
+        [tool] = soul.tools.dify_tools
+        assert (tool.provider_id, tool.tool_name) == ("search-provider", "search")
+        assert tool.credential_type == "unauthorized"
+        assert tool.credential_ref is None
+        assert tool.runtime_parameters == {}
+        [cli_tool] = soul.tools.cli_tools
+        assert cli_tool.name == "search-cli"
+        assert cli_tool.env.variables == []
+        assert cli_tool.env.secret_refs == []
+        assert cli_tool.invoke_metadata == {}
+        defaults = AgentSoulConfig()
+        assert (soul.env, soul.human, soul.sandbox, soul.memory) == (
+            defaults.env,
+            defaults.human,
+            defaults.sandbox,
+            defaults.memory,
+        )
         assert preview.agent.id == agent.id
         assert preview.active_config_snapshot is not None
         assert preview.active_config_snapshot.id == snapshot.id
+        assert preview.active_config_snapshot.created_by is None
         assert preview.active_config_is_published is True
         assert preview.draft is None
         assert preview.save_options == []
         assert preview.chat_endpoint is None
         serialized = preview.model_dump_json()
-        for value in [
-            "private-credential",
-            "private-token",
-            "private-password",
-            "private-cli-token",
-            "private-invoke-password",
-            app.tenant_id,
-        ]:
-            assert value not in serialized
+        assert "private-" not in serialized
+        assert app.tenant_id not in serialized
+        assert snapshot.created_by is not None
+        assert snapshot.created_by not in serialized
         assert sqlite_session.scalar(select(func.count()).select_from(AgentConfigDraft)) == before
         assert not sqlite_session.new
         assert not sqlite_session.dirty
 
     @staticmethod
-    def test_preview_does_not_expose_unpublished_edits(sqlite_session: Session) -> None:
+    def test_preview_does_not_expose_unpublished_edits(sqlite_session: Session, sqlite_engine: Engine) -> None:
+        """Read the published response without querying or changing any draft."""
         app, agent, snapshot = _published_app(sqlite_session)
         sqlite_session.add(
             AgentConfigDraft(
@@ -170,8 +205,28 @@ class TestAgentTrialPreviewCases:
         )
         sqlite_session.commit()
 
-        preview = _preview(sqlite_session, AppPreviewRef(app_id=app.id, tenant_id=app.tenant_id))
+        forbidden_queries: list[str] = []
 
+        def record_draft_reads_and_writes(
+            _connection: Connection,
+            _cursor: object,
+            statement: str,
+            _parameters: object,
+            _context: ExecutionContext,
+            _executemany: bool,
+        ) -> None:
+            """Record accidental draft reads or SQL changes during the preview."""
+            operation = statement.lstrip().split(maxsplit=1)[0].upper()
+            if "agent_config_drafts" in statement.lower() or operation in {"INSERT", "UPDATE", "DELETE"}:
+                forbidden_queries.append(statement)
+
+        event.listen(sqlite_engine, "before_cursor_execute", record_draft_reads_and_writes)
+        try:
+            preview = _preview(sqlite_session, AppPreviewRef(app_id=app.id, tenant_id=app.tenant_id))
+        finally:
+            event.remove(sqlite_engine, "before_cursor_execute", record_draft_reads_and_writes)
+
+        assert forbidden_queries == []
         assert preview.agent_soul.prompt.system_prompt == "Published prompt"
         assert "Unpublished" not in preview.model_dump_json()
         editable = AgentAppComposerResponse.model_validate(
@@ -186,11 +241,23 @@ class TestAgentTrialPreviewCases:
         assert editable.save_options
 
     @staticmethod
-    def test_preview_rejects_seeded_import_snapshot(sqlite_session: Session) -> None:
+    @pytest.mark.parametrize("revision_state", ["import-only", "missing", "wrong-snapshot", "foreign-tenant"])
+    def test_preview_requires_published_revision_of_active_snapshot(
+        sqlite_session: Session, revision_state: str
+    ) -> None:
+        """Reject a snapshot without a publish-visible revision for this Agent, tenant and snapshot."""
         app, agent, _ = _published_app(sqlite_session)
         revision = sqlite_session.scalar(select(AgentConfigRevision).where(AgentConfigRevision.agent_id == agent.id))
         assert revision is not None
-        revision.operation = AgentConfigRevisionOperation.IMPORT_PACKAGE
+        agent.active_config_is_published = True
+        if revision_state == "import-only":
+            revision.operation = AgentConfigRevisionOperation.IMPORT_PACKAGE
+        elif revision_state == "missing":
+            sqlite_session.delete(revision)
+        elif revision_state == "wrong-snapshot":
+            revision.current_snapshot_id = str(uuid4())
+        else:
+            revision.tenant_id = str(uuid4())
         sqlite_session.commit()
 
         with pytest.raises(AppDefinitionUnavailableError):

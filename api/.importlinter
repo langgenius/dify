@@ -1074,6 +1074,18 @@ forbidden_modules =
     repositories
     sqlalchemy
     werkzeug
+ignore_imports =
+    # TYPE_CHECKING references only the detached record; the shared module also declares legacy Composer ports.
+    services.app_preview_query_service -> services.agent.app_composer_store
+
+[importlinter:contract:app-preview-repository-composer-boundary]
+name = App preview persistence does not call the legacy Agent Composer service
+type = forbidden
+source_modules =
+    repositories.app_preview_query_repository
+forbidden_modules =
+    services.agent.composer_service
+allow_indirect_imports = True
 
 [importlinter:contract:message-suggested-questions-boundary]
 name = Message suggested questions use case is framework and persistence neutral

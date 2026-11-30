@@ -4,10 +4,11 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import cast, override
 
-from pydantic import JsonValue, ValidationError
+from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.utils.uuid_utils import is_valid_uuid
 from models.account import Account, Tenant
@@ -15,10 +16,10 @@ from models.dataset import Dataset
 from models.model import App, AppMode, AppModelConfig, Site, load_annotation_reply_config
 from models.tools import ApiToolProvider
 from models.workflow import Workflow
+from repositories.agent.agent_app_composer_queries import read_composer_state
 from repositories.app_definition_query_repository import map_site_configuration
 from services.account_errors import AccountNotFoundError
-from services.agent.composer_service import AgentComposerService
-from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
+from services.agent.app_composer_store import AgentComposerSnapshotMissingError, AgentComposerState
 from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.app_preview_details_service import (
     AppPreviewAccount,
@@ -43,7 +44,9 @@ from services.app_preview_query_service import (
 
 
 class AppPreviewQueryRepository(AppPreviewQuery, AppPreviewDetailsQuery):
-    def get_agent_composer(self, *, app: AppPreviewRef) -> Mapping[str, object] | None:
+    @override
+    def get_agent_composer(self, *, app: AppPreviewRef) -> AgentComposerState | None:
+        """Return detached published state only for a visible snapshot of the owned Agent App."""
         with self._session_factory() as session:
             try:
                 model = self._get_app(session=session, app=app)
@@ -55,10 +58,10 @@ class AppPreviewQueryRepository(AppPreviewQuery, AppPreviewDetailsQuery):
             if agent is None:
                 return None
             try:
-                return AgentComposerService.load_published_agent_composer(
-                    session=session, tenant_id=app.tenant_id, agent_id=agent.id
-                )
-            except (AgentNotFoundError, AgentVersionNotFoundError, ValidationError, ValueError):
+                if not agent_has_workflow_callable_active_snapshot(session=session, agent=agent):
+                    return None
+                return read_composer_state(session, agent=agent, published_only=True)
+            except (AgentComposerSnapshotMissingError, ValueError):
                 return None
 
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:

@@ -106,6 +106,7 @@ from repositories.app_definition_query_repository import AppDefinitionQueryRepos
 from repositories.app_preview_query_repository import AppPreviewQueryRepository
 from repositories.trial_app_repository import TrialAppRepository
 from services.account_errors import AccountNotFoundError
+from services.agent.app_composer import redact_published_agent_composer
 from services.agent.errors import AgentVersionNotFoundError
 from services.app_definition_query_service import AppDefinitionQueryService, AppDefinitionUnavailableError
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime
@@ -2402,7 +2403,9 @@ class TestTrialPreviewCases:
         )
         services = _TrialPreviewApplicationservices(
             app_previews=AppPreviewQueryService(
-                apps=AppPreviewQueryRepository(session_factory=factory), is_previewable=recommendations.is_previewable
+                apps=AppPreviewQueryRepository(session_factory=factory),
+                is_previewable=recommendations.is_previewable,
+                redact_agent_composer=redact_published_agent_composer,
             ),
             app_definitions=AppDefinitionQueryService(
                 definitions=AppDefinitionQueryRepository(session_factory=factory), builtin_icon_url_prefix="/tools/"
@@ -2938,7 +2941,9 @@ class TestTrialPreviewDetailsCases:
         )
         services = _TrialPreviewDetailsApplicationservices(
             app_previews=AppPreviewQueryService(
-                apps=AppPreviewQueryRepository(session_factory=factory), is_previewable=recommendations.is_previewable
+                apps=AppPreviewQueryRepository(session_factory=factory),
+                is_previewable=recommendations.is_previewable,
+                redact_agent_composer=redact_published_agent_composer,
             ),
             app_preview_details=AppPreviewDetailsRuntime(details=AppPreviewQueryRepository(session_factory=factory)),
             recommended_app_queries=recommendations,

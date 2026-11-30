@@ -122,6 +122,7 @@ from services.account.login_adapters import RedisConsoleAuthSecurityGateway
 from services.account.service import AccountSetupProvisioner
 from services.account_password_hasher import DefaultAccountPasswordHasher
 from services.agent.agent_tracing_config_service import AgentTracingConfigService
+from services.agent.app_composer import redact_published_agent_composer
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.observability_contracts import AgentObservability
 from services.agent.roster_package_exporter import RosterAgentPackageExporter
@@ -719,6 +720,7 @@ def build_application_services(
         app_previews=AppPreviewQueryService(
             apps=app_preview_repository,
             is_previewable=recommended_app_queries.is_previewable,
+            redact_agent_composer=redact_published_agent_composer,
         ),
         app_sites=AppSiteService(
             sites=AppSiteCommandRepository(session_factory=database_client),
