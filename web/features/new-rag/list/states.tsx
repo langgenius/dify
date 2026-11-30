@@ -5,21 +5,10 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import CornerLabel from '@/app/components/base/corner-label'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
+import { KnowledgeCardSkeleton } from '@/app/components/base/knowledge-card'
 import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
 import Link from '@/next/link'
 import { newKnowledgeCreatePathWithStartMode } from '../routes'
-
-const LOADING_CARD_IDS = [
-  'loading-card-1',
-  'loading-card-2',
-  'loading-card-3',
-  'loading-card-4',
-  'loading-card-5',
-  'loading-card-6',
-  'loading-card-7',
-  'loading-card-8',
-] as const
 
 const EMPTY_GHOST_CARD_IDS = Array.from({ length: 16 }, (_, index) => `empty-ghost-card-${index}`)
 
@@ -32,29 +21,7 @@ export function NewKnowledgeLoadingState() {
       role="status"
       aria-label={t(($) => $.loading, { ns: 'common' })}
     >
-      {LOADING_CARD_IDS.map((id) => (
-        <div
-          key={id}
-          className="flex h-41.5 flex-col rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3"
-        >
-          <div className="flex items-center gap-3 px-4 pt-4 pb-2">
-            <SkeletonRectangle className="my-0 size-10 shrink-0 rounded-[10px] opacity-20" />
-            <SkeletonRectangle className="my-0 h-3 w-36 max-w-full rounded-md opacity-20" />
-          </div>
-          <div className="flex min-h-10 flex-col gap-2 px-4 py-2">
-            <SkeletonRectangle className="my-0 h-2 w-full rounded-md opacity-12" />
-            <SkeletonRectangle className="my-0 h-2 w-3/4 rounded-md opacity-10" />
-          </div>
-          <div className="flex h-6.5 items-start px-4">
-            <SkeletonRectangle className="my-0 h-5 w-16 rounded-md opacity-12" />
-          </div>
-          <div className="mt-auto flex items-center gap-3 px-4 pt-2 pb-3">
-            <SkeletonRectangle className="my-0 h-3 w-8 rounded-md opacity-12" />
-            <SkeletonRectangle className="my-0 h-3 w-8 rounded-md opacity-12" />
-            <SkeletonRectangle className="my-0 h-3 w-28 rounded-md opacity-10" />
-          </div>
-        </div>
-      ))}
+      <KnowledgeCardSkeleton count={8} />
     </div>
   )
 }

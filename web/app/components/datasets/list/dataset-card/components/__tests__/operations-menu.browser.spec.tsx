@@ -2,6 +2,7 @@ import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/ap
 import type { ReactNode } from 'react'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { KnowledgeCardStatus } from '@/app/components/base/knowledge-card'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedTags } from '@/test/console/tags'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
@@ -9,7 +10,6 @@ import { createTestNavigation } from '@/test/next-navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { DatasetACLPermission } from '@/utils/permission'
 import DatasetCard from '../../index'
-import CornerLabels from '../corner-labels'
 import OperationsMenu from '../operations-menu'
 
 // Seed the real profile, permission, feature and tag queries instead of replacing their owners.
@@ -95,7 +95,9 @@ it.each([true, false])(
       <Provider>
         <button type="button">Before dataset</button>
         <div role="group" aria-label="Dataset card" className="group relative mt-10 h-40 w-80">
-          <CornerLabels dataset={dataset} />
+          {!embeddingAvailable && (
+            <KnowledgeCardStatus>dataset.cornerLabel.unavailable</KnowledgeCardStatus>
+          )}
           <OperationsMenu
             dataset={dataset}
             openRenameModal={openRenameModal}
