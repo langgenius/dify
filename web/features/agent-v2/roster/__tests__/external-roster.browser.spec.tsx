@@ -1,6 +1,9 @@
 import type { ExternalAgentListResponse } from '@dify/contracts/api/console/external-agents/types.gen'
 import { page } from 'vite-plus/test/browser'
-import { createExternalAgentAsset } from '@/test/console/external-agents'
+import {
+  createExternalAgentAsset,
+  createExternalAgentCapabilities,
+} from '@/test/console/external-agents'
 import { apiError, hold } from '@/test/fake-api'
 import {
   server,
@@ -14,6 +17,15 @@ vi.unmock('react-i18next')
 const requests = setupRosterRequests()
 const card = (name: string) => page.getByRole('listitem', { name, exact: true })
 const search = () => page.getByRole('searchbox', { name: 'Search agents', exact: true })
+
+it('starts loading the agent list before workspace capabilities finish', async () => {
+  const capabilities = hold(requests.capabilities)
+  await setup()
+  await expect.poll(() => requests.list.mock.calls).toHaveLength(1)
+  await expect.element(card('Contract Review Agent')).not.toBeInTheDocument()
+  capabilities.resolve(createExternalAgentCapabilities())
+  await expect.element(card('Contract Review Agent')).toBeVisible()
+})
 
 it('uses status totals from the selected list response without separate count requests', async () => {
   const response: ExternalAgentListResponse = {

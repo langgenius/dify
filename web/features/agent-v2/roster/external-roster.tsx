@@ -152,7 +152,7 @@ function ExternalRosterSession() {
     input: (page) => rosterQueryInput(Number(page), tagIds),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.page * last.limit < last.total ? last.page + 1 : undefined),
-    enabled: capabilities.isSuccess && !workspaceLoading,
+    enabled: !workspaceLoading,
   })
   const list = useInfiniteQuery({ ...listOptions, placeholderData: keepPreviousData })
   const requestError = capabilities.isError ? capabilities : list.isError ? list : undefined
