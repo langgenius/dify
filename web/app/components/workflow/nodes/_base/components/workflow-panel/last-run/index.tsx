@@ -20,6 +20,7 @@ import NoData from './no-data'
 
 type Props = Readonly<{
   nodeId: string
+  pendingExternalExecutionId?: string
   canSingleRun: boolean
   isRunAfterSingleRun: boolean
   updateNodeRunningStatus: (status: NodeRunningStatus) => void
@@ -34,6 +35,7 @@ type Props = Readonly<{
 
 const LastRun: FC<Props> = ({
   nodeId,
+  pendingExternalExecutionId,
   canSingleRun,
   isRunAfterSingleRun,
   updateNodeRunningStatus,
@@ -71,13 +73,14 @@ const LastRun: FC<Props> = ({
     (pageHasHide && hidePageOneStepRunFinished) ||
     oneStepRunRunningStatus === NodeRunningStatus.Paused ||
     Boolean(singleRunResult && getExternalAgentInvocationId(singleRunResult))
-  const expectedExecutionId =
-    isRunAfterSingleRun && singleRunResult && getExternalAgentInvocationId(singleRunResult)
-      ? singleRunResult.id
-      : undefined
+  const expectedExecutionId = pendingExternalExecutionId
   const { data: lastRunResult, isFetching } = useQuery({
-    ...lastRunQueryOptions(resource, nodeId, expectedExecutionId),
+    ...lastRunQueryOptions(resource, nodeId),
     enabled: canRunLastRun,
+    select: (execution) =>
+      execution && expectedExecutionId && execution.id !== expectedExecutionId
+        ? undefined
+        : execution,
   })
   const hasAuthoritativeLastRun = canRunLastRun && !!lastRunResult
   const hasExternalLastRun = lastRunResult && Boolean(getExternalAgentInvocationId(lastRunResult))

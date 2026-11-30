@@ -81,6 +81,7 @@ export function ExternalAgentWorkflowPreviewPanel({
         _targetBranches: [],
         _singleRunningStatus: undefined,
         _externalSingleRunExecutionId: undefined,
+        _externalSingleRunCreatedAt: undefined,
         _isSingleRun: undefined,
         ...(title ? { title } : {}),
       }

@@ -14,7 +14,7 @@ export function useExternalAgentBinding(nodeId: string) {
   const workflowStore = useWorkflowStore()
   const { doSyncWorkflowDraft, handleSyncWorkflowDraft } = useNodesSyncDraft()
   const collaborativeWorkflow = useCollaborativeWorkflow()
-  const changing = useRef(false)
+  const changingRef = useRef(false)
   const [isChanging, setIsChanging] = useState(false)
   const [hasError, setHasError] = useState(false)
   const rebind = useMutation(
@@ -24,8 +24,8 @@ export function useExternalAgentBinding(nodeId: string) {
   )
 
   const changeAgent = async (agent: ExternalAgentAssetResponse, previousName?: string) => {
-    if (resource.kind !== 'app' || changing.current) return false
-    changing.current = true
+    if (resource.kind !== 'app' || changingRef.current) return false
+    changingRef.current = true
     setIsChanging(true)
     setHasError(false)
     // Cancel the pending debounce; the awaited save includes every current author edit.
@@ -71,6 +71,7 @@ export function useExternalAgentBinding(nodeId: string) {
                   _singleRunningStatus: undefined,
                   _isSingleRun: undefined,
                   _externalSingleRunExecutionId: undefined,
+                  _externalSingleRunCreatedAt: undefined,
                 }
               : {}),
           },
@@ -87,7 +88,7 @@ export function useExternalAgentBinding(nodeId: string) {
       setHasError(true)
       return false
     } finally {
-      changing.current = false
+      changingRef.current = false
       setIsChanging(false)
     }
   }

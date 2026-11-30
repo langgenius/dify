@@ -339,12 +339,12 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     defaultRunInputData: nodesMap?.[nodeMetaType]?.defaultRunInputData || {},
     isPaused,
   })
+  const externalRun = isExternalAgentWorkflowPreviewData(data) ? data : undefined
   useExternalAgentSingleRunCompletion({
     resource,
     nodeId: id,
-    executionId: isExternalAgentWorkflowPreviewData(data)
-      ? data._externalSingleRunExecutionId
-      : undefined,
+    executionId: externalRun?._externalSingleRunExecutionId,
+    createdAt: externalRun?._externalSingleRunCreatedAt,
     onCompleted: completeExternalRun,
   })
 
@@ -819,6 +819,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
           <TabsPanel value={TabType.lastRun} className="flex flex-1 flex-col overflow-y-auto">
             <LastRun
               nodeId={id}
+              pendingExternalExecutionId={externalRun?._externalSingleRunExecutionId}
               canSingleRun={isSupportSingleRun}
               runningStatus={runningStatus}
               isRunAfterSingleRun={isRunAfterSingleRun}
