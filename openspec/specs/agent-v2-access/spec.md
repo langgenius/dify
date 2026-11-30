@@ -1,3 +1,23 @@
+# Agent V2 Access
+
+## Purpose
+
+Define how authorized users discover and manage published Agent V2 access via Web App, Workflow references, and the Service API.
+
+## Requirements
+
+### Requirement: Control Published Access Surfaces
+
+The system SHALL present the access options available for a published Agent and SHALL restrict access management to users with the corresponding permission. Access settings SHALL be distinct from Agent orchestration configuration.
+
+#### Scenario: View Service API access without management permission
+
+- **WHEN** a user who can view a published Agent's Access Point lacks access management permission
+- **THEN** the user cannot create Service API keys or change whether Service API access is enabled
+
+#### Executable Scenarios
+
+```gherkin
 @agent-v2 @authenticated @access-point
 Feature: Agent v2 Access Point
   @core
@@ -174,3 +194,4 @@ Feature: Agent v2 Access Point
     Then Agent v2 Backend service API access should be in service
     When I send the Agent v2 Backend service API minimal request
     Then the Agent v2 Backend service API request should succeed with the normal E2E marker
+```

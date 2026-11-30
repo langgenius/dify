@@ -74,3 +74,99 @@ The node SHALL expose successful plain-text output as `text` and SHALL validate 
 
 - **WHEN** the backend stream closes before a terminal event arrives
 - **THEN** the node reports a backend stream error instead of a successful completion
+
+### Requirement: Preserve Local Inline Configuration During Editing
+
+The Workflow editor SHALL preserve unsaved inline Agent edits when newer server configuration becomes available. It SHALL persist Agent node output declarations and routes as part of the editable Workflow configuration.
+
+#### Scenario: A newer inline snapshot arrives during editing
+
+- **WHEN** an editor has unsaved inline Agent instructions and receives a newer server snapshot
+- **THEN** the editor retains the unsaved instructions rather than replacing them with the incoming snapshot
+
+#### Executable Scenarios
+
+```gherkin
+@agent-v2 @authenticated @output-variables
+Feature: Agent v2 output variables
+  @core @prepared @stable-model
+  Scenario: Workflow Agent v2 output variables persist after refresh
+    Given I am signed in as the default E2E admin
+    And the Agent Builder stable chat model is available
+    And a workflow app with an Agent v2 node has been created via API
+    When I open the app from the app list
+    And I open the Agent v2 workflow node panel
+    And I add these Agent v2 workflow node output variables
+      | name           | type          |
+      | e2e_summary    | string        |
+      | e2e_report_pdf | file          |
+      | e2e_topics     | array[string] |
+    Then the Agent v2 workflow node output variables should be saved in the workflow draft
+    When I refresh the current page
+    And I open the Agent v2 workflow node panel
+    Then I should see the Agent v2 workflow node output variables
+
+  @core @prepared @stable-model
+  Scenario: Workflow Agent v2 nested object output variables persist after refresh
+    Given I am signed in as the default E2E admin
+    And the Agent Builder stable chat model is available
+    And a workflow app with an Agent v2 node has been created via API
+    When I open the app from the app list
+    And I open the Agent v2 workflow node panel
+    And I add a required Agent v2 workflow node object output variable with text and analysis fields
+    Then the Agent v2 workflow node nested object output variable should be saved in the workflow draft
+    When I refresh the current page
+    And I open the Agent v2 workflow node panel
+    Then I should see the Agent v2 workflow node nested object output variable
+
+  @core @prepared @stable-model
+  Scenario: Workflow Agent v2 prompt output reference stays synced when renamed
+    Given I am signed in as the default E2E admin
+    And the Agent Builder stable chat model is available
+    And a workflow app with an Agent v2 node has been created via API
+    When I open the app from the app list
+    And I open the Agent v2 workflow node panel
+    And I insert an output reference from the Agent v2 workflow node task editor
+    Then the Agent v2 workflow node task should reference the output
+    When I rename the Agent v2 workflow node task output reference
+    Then the Agent v2 workflow node task should reference the renamed output
+    When I refresh the current page
+    And I open the Agent v2 workflow node panel
+    Then the Agent v2 workflow node task should reference the renamed output
+```
+
+```gherkin
+@agent-v2 @authenticated @core @output-routes
+Feature: Agent v2 output routes across workflow surfaces
+  @output-route-sort
+  Scenario: Dragging output routes preserves their saved order
+    Given I am signed in as the default E2E admin
+    And a workflow with two Agent v2 output routes and a failure branch has been created via API
+    When I open the app from the app list
+    And I open the Agent v2 workflow node panel
+    And I drag the Rejected Agent output route above Accepted
+    Then the Agent output route order should be saved as Rejected then Accepted
+    When I refresh the current page
+    And I open the Agent v2 workflow node panel
+    Then the Agent output route editor should show Rejected before Accepted
+
+  @output-route-snippet
+  Scenario: Inserting a routed Agent snippet leaves its route destinations for the user to choose
+    Given I am signed in as the default E2E admin
+    And a published snippet ending in an Agent v2 with output routes has been created via API
+    And a "workflow" app has been created via API
+    And a minimal runnable workflow draft has been synced
+    When I open the app from the app list
+    And I insert the routed Agent snippet between Start and End
+    Then the inserted Agent should receive the Start connection and leave its output routes unconnected
+
+  @output-route-undo
+  Scenario: One undo restores output routes and their connections after disabling them
+    Given I am signed in as the default E2E admin
+    And a workflow with two Agent v2 output routes and a failure branch has been created via API
+    When I open the app from the app list
+    And I open the Agent v2 workflow node panel
+    And I disable the Agent output routes and undo the saved change once
+    And I open the Agent v2 workflow node panel
+    Then the Agent output routes and both successful connections should be restored
+```
