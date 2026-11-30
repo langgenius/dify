@@ -15,10 +15,10 @@ from typing import TypedDict, override
 import pandas as pd
 from openpyxl import load_workbook
 from openpyxl.worksheet.formula import ArrayFormula
-from services.extraction.contracts import ExtractedImage, ImageWriter
 
 from core.rag.extractor.extractor_base import BaseExtractor
 from core.rag.models.document import Document
+from services.extraction.contracts import ExtractedImage, ImageWriter
 
 logger = logging.getLogger(__name__)
 
@@ -55,9 +55,7 @@ class _FormulaView:
     while no row has needed it; ``close`` releases the workbook.
     """
 
-    def __init__(
-        self, file_path: str, sheet_name: str, start_row: int, max_col_idx: int
-    ):
+    def __init__(self, file_path: str, sheet_name: str, start_row: int, max_col_idx: int):
         self._file_path = file_path
         self._sheet_name = sheet_name
         self._start_row = start_row
@@ -76,20 +74,12 @@ class _FormulaView:
         """
         rows = self._rows
         if rows is None:
-            has_missing_value = any(
-                cell.value is None
-                for col_idx, cell in enumerate(row)
-                if col_idx in column_map
-            )
+            has_missing_value = any(cell.value is None for col_idx, cell in enumerate(row) if col_idx in column_map)
             if not has_missing_value:
                 return None
-            self._workbook = load_workbook(
-                self._file_path, data_only=False, read_only=True
-            )
+            self._workbook = load_workbook(self._file_path, data_only=False, read_only=True)
             formula_sheet = self._workbook[self._sheet_name]
-            rows = formula_sheet.iter_rows(
-                min_row=self._start_row, max_col=self._max_col_idx, values_only=False
-            )
+            rows = formula_sheet.iter_rows(min_row=self._start_row, max_col=self._max_col_idx, values_only=False)
             self._rows = rows
         while self._next_row_idx < row_idx:
             next(rows, None)
@@ -144,9 +134,7 @@ class ExcelExtractor(BaseExtractor):
             try:
                 for sheet_name in wb.sheetnames:
                     sheet = wb[sheet_name]
-                    header_row_idx, column_map, max_col_idx = (
-                        self._find_header_and_columns(sheet)
-                    )
+                    header_row_idx, column_map, max_col_idx = self._find_header_and_columns(sheet)
                     if not column_map:
                         continue
                     start_row = header_row_idx + 1
@@ -160,9 +148,7 @@ class ExcelExtractor(BaseExtractor):
                         if self._image_writer is not None
                         else {}
                     )
-                    formula_view = _FormulaView(
-                        self._file_path, sheet_name, start_row, max_col_idx
-                    )
+                    formula_view = _FormulaView(self._file_path, sheet_name, start_row, max_col_idx)
                     try:
                         for row_idx, row in enumerate(
                             sheet.iter_rows(
@@ -180,25 +166,19 @@ class ExcelExtractor(BaseExtractor):
                                 if col_idx in column_map:
                                     col_name = column_map[col_idx]
                                     if value is None:
-                                        value = self._uncalculated_formula_label(
-                                            cell, formula_row, col_idx
-                                        )
+                                        value = self._uncalculated_formula_label(cell, formula_row, col_idx)
                                     if hasattr(cell, "hyperlink") and cell.hyperlink:
                                         target = getattr(cell.hyperlink, "target", None)
                                         if target:
                                             display_value = (
-                                                value
-                                                if value is not None
-                                                and str(value).strip()
-                                                else target
+                                                value if value is not None and str(value).strip() else target
                                             )
                                             value = f"[{display_value}]({target})"
                                     cell_row = getattr(cell, "row", None)
                                     cell_column = getattr(cell, "column", None)
                                     image_links = (
                                         sheet_image_map.get((cell_row, cell_column), [])
-                                        if isinstance(cell_row, int)
-                                        and isinstance(cell_column, int)
+                                        if isinstance(cell_row, int) and isinstance(cell_column, int)
                                         else []
                                     )
                                     if value is None:
@@ -206,9 +186,7 @@ class ExcelExtractor(BaseExtractor):
                                     elif not isinstance(value, str):
                                         value = str(value)
                                     if image_links:
-                                        value = " ".join(
-                                            filter(None, [value, " ".join(image_links)])
-                                        )
+                                        value = " ".join(filter(None, [value, " ".join(image_links)]))
                                     value = value.strip()
                                     if value:
                                         row_has_content = True
@@ -349,9 +327,7 @@ class ExcelExtractor(BaseExtractor):
                 preview_url = self._image_writer.write(image).preview_url
                 preview_urls_by_identity[identity_key] = preview_url
 
-            image_map.setdefault(candidate["anchor"], []).append(
-                f"![image]({preview_url})"
-            )
+            image_map.setdefault(candidate["anchor"], []).append(f"![image]({preview_url})")
 
         return image_map
 
@@ -386,14 +362,10 @@ class ExcelExtractor(BaseExtractor):
                 return data
             if isinstance(data, bytearray):
                 return bytes(data)
-            logger.warning(
-                "Unexpected embedded image payload type: %s", type(data).__name__
-            )
+            logger.warning("Unexpected embedded image payload type: %s", type(data).__name__)
             return None
         except Exception:
-            logger.warning(
-                "Failed to read embedded image bytes from Excel sheet", exc_info=True
-            )
+            logger.warning("Failed to read embedded image bytes from Excel sheet", exc_info=True)
             return None
 
     def _get_image_extension(self, image) -> str | None:
@@ -410,9 +382,7 @@ class ExcelExtractor(BaseExtractor):
 
         return None
 
-    def _find_header_and_columns(
-        self, sheet, scan_rows=10
-    ) -> tuple[int, dict[int, str], int]:
+    def _find_header_and_columns(self, sheet, scan_rows=10) -> tuple[int, dict[int, str], int]:
         """
         Scan first N rows to find the most likely header row.
         Returns:
@@ -425,9 +395,7 @@ class ExcelExtractor(BaseExtractor):
 
         # Limit scan to avoid performance issues on huge files
         # We iterate manually to control the read scope
-        for current_row_idx, row in enumerate(
-            sheet.iter_rows(min_row=1, max_row=scan_rows, values_only=True), start=1
-        ):
+        for current_row_idx, row in enumerate(sheet.iter_rows(min_row=1, max_row=scan_rows, values_only=True), start=1):
             # Filter out empty cells and build a temp map for this row
             # col_idx is 0-based
             row_map = {}
@@ -444,9 +412,7 @@ class ExcelExtractor(BaseExtractor):
             # - Prefer the first row with at least 2 non-empty columns.
             # - Fallback: choose the row with the most non-empty columns
             #   (tie-breaker: smaller row index).
-            candidates.append(
-                {"idx": current_row_idx, "count": non_empty_count, "map": row_map}
-            )
+            candidates.append({"idx": current_row_idx, "count": non_empty_count, "map": row_map})
 
         if not candidates:
             return 0, {}, 0

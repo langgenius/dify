@@ -3,10 +3,10 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
-from services.extraction.contracts import ExtractedImage, ImageReference
 
 import core.rag.extractor.excel_extractor as excel_module
 from core.rag.extractor.excel_extractor import ExcelExtractor
+from services.extraction.contracts import ExtractedImage, ImageReference
 
 
 class _FakeCell:
@@ -67,15 +67,11 @@ class _ImageWriter:
 
     def write(self, image: ExtractedImage) -> ImageReference:
         self.calls.append(image)
-        return ImageReference(
-            preview_url=f"http://files.local/files/image-{len(self.calls)}/file-preview"
-        )
+        return ImageReference(preview_url=f"http://files.local/files/image-{len(self.calls)}/file-preview")
 
 
 class TestExcelExtractor:
-    def test_image_writer_failure_propagates(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_image_writer_failure_propagates(self, monkeypatch: pytest.MonkeyPatch) -> None:
         sheet = _FakeSheet(
             header_rows=[("Question", "Image")],
             data_rows=[(_FakeCell("Q1"), _FakeCell(None))],
@@ -96,9 +92,7 @@ class TestExcelExtractor:
         with pytest.raises(RuntimeError, match="storage response lost"):
             extractor.extract()
 
-    def test_extract_xlsx_with_hyperlinks_and_sheet_skip(
-        self, monkeypatch: pytest.MonkeyPatch
-    ):
+    def test_extract_xlsx_with_hyperlinks_and_sheet_skip(self, monkeypatch: pytest.MonkeyPatch):
         sheet_with_data = _FakeSheet(
             header_rows=[("Name", "Link")],
             data_rows=[
@@ -116,19 +110,14 @@ class TestExcelExtractor:
         empty_sheet = _FakeSheet(header_rows=[(None, None)], data_rows=[])
 
         workbook = _FakeWorkbook({"Data": sheet_with_data, "Empty": empty_sheet})
-        monkeypatch.setattr(
-            excel_module, "load_workbook", lambda *args, **kwargs: workbook
-        )
+        monkeypatch.setattr(excel_module, "load_workbook", lambda *args, **kwargs: workbook)
 
         extractor = ExcelExtractor("/tmp/sample.xlsx")
         docs = extractor.extract()
 
         assert workbook.closed is True
         assert len(docs) == 2
-        assert (
-            docs[0].page_content
-            == '"Name":"Alice";"Link":"[Doc](https://example.com/doc)"'
-        )
+        assert docs[0].page_content == '"Name":"Alice";"Link":"[Doc](https://example.com/doc)"'
         assert docs[1].page_content == '"Name":"";"Link":"123"'
         assert all(doc.metadata["source"] == "/tmp/sample.xlsx" for doc in docs)
 
@@ -149,9 +138,7 @@ class TestExcelExtractor:
             ],
         )
         workbook = _FakeWorkbook({"Data": sheet})
-        monkeypatch.setattr(
-            excel_module, "load_workbook", lambda *args, **kwargs: workbook
-        )
+        monkeypatch.setattr(excel_module, "load_workbook", lambda *args, **kwargs: workbook)
         writer = _ImageWriter()
 
         extractor = ExcelExtractor("/tmp/sample.xlsx", image_writer=writer)
@@ -165,9 +152,7 @@ class TestExcelExtractor:
             '![image](http://files.local/files/image-1/file-preview)"'
         )
         assert docs[1].page_content == '"Question":"Q2";"Answer":"A2";"Image":""'
-        assert writer.calls == [
-            ExtractedImage(content=image_bytes, extension="png", mime_type="image/png")
-        ]
+        assert writer.calls == [ExtractedImage(content=image_bytes, extension="png", mime_type="image/png")]
 
     def test_extract_xlsx_keeps_rows_with_only_embedded_images(
         self,
@@ -183,9 +168,7 @@ class TestExcelExtractor:
             images=[_FakeImage(image_bytes, row=1, col=2)],
         )
         workbook = _FakeWorkbook({"Data": sheet})
-        monkeypatch.setattr(
-            excel_module, "load_workbook", lambda *args, **kwargs: workbook
-        )
+        monkeypatch.setattr(excel_module, "load_workbook", lambda *args, **kwargs: workbook)
         writer = _ImageWriter()
 
         extractor = ExcelExtractor("/tmp/sample.xlsx", image_writer=writer)
@@ -196,9 +179,7 @@ class TestExcelExtractor:
         assert docs[0].page_content == (
             '"Question":"";"Answer":"";"Image":"![image](http://files.local/files/image-1/file-preview)"'
         )
-        assert writer.calls == [
-            ExtractedImage(content=image_bytes, extension="png", mime_type="image/png")
-        ]
+        assert writer.calls == [ExtractedImage(content=image_bytes, extension="png", mime_type="image/png")]
 
     def test_each_excel_extraction_invokes_writer_for_its_embedded_image(
         self,
@@ -247,11 +228,7 @@ class TestExcelExtractor:
         monkeypatch.setattr(
             excel_module,
             "load_workbook",
-            lambda *args, **kwargs: (
-                formula_workbooks.pop(0)
-                if kwargs.get("data_only") is False
-                else workbooks.pop(0)
-            ),
+            lambda *args, **kwargs: formula_workbooks.pop(0) if kwargs.get("data_only") is False else workbooks.pop(0),
         )
         writer = _ImageWriter()
 
@@ -270,9 +247,7 @@ class TestExcelExtractor:
         monkeypatch: pytest.MonkeyPatch,
     ):
         class FailingSheet(_FakeSheet):
-            def iter_rows(
-                self, min_row=1, max_row=None, max_col=None, values_only=False
-            ):
+            def iter_rows(self, min_row=1, max_row=None, max_col=None, values_only=False):
                 if values_only:
                     yield from super().iter_rows(
                         min_row=min_row,
@@ -304,9 +279,7 @@ class TestExcelExtractor:
                 }
             ),
         ]
-        monkeypatch.setattr(
-            excel_module, "load_workbook", lambda *args, **kwargs: workbooks.pop(0)
-        )
+        monkeypatch.setattr(excel_module, "load_workbook", lambda *args, **kwargs: workbooks.pop(0))
         writer = _ImageWriter()
 
         extractor = ExcelExtractor("/tmp/sample.xlsx", image_writer=writer)
@@ -330,18 +303,14 @@ class TestExcelExtractor:
             images=[_FakeImage(b"\x89PNG\r\n\x1a\npreview-image", row=1, col=1)],
         )
         workbook = _FakeWorkbook({"Data": sheet})
-        monkeypatch.setattr(
-            excel_module, "load_workbook", lambda *args, **kwargs: workbook
-        )
+        monkeypatch.setattr(excel_module, "load_workbook", lambda *args, **kwargs: workbook)
         extractor = ExcelExtractor("/tmp/sample.xlsx")
 
         documents = extractor.extract()
 
         assert documents[0].page_content == '"Question":"Q1";"Image":""'
 
-    def test_extract_xlsx_keeps_formula_only_rows_with_label(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_extract_xlsx_keeps_formula_only_rows_with_label(self, monkeypatch: pytest.MonkeyPatch) -> None:
         cached_sheet = _FakeSheet(
             header_rows=[("Item", "Value")],
             data_rows=[
@@ -362,11 +331,7 @@ class TestExcelExtractor:
         monkeypatch.setattr(
             excel_module,
             "load_workbook",
-            lambda *args, **kwargs: (
-                formula_workbook
-                if kwargs.get("data_only") is False
-                else cached_workbook
-            ),
+            lambda *args, **kwargs: formula_workbook if kwargs.get("data_only") is False else cached_workbook,
         )
 
         extractor = ExcelExtractor("/tmp/sample.xlsx")
@@ -375,14 +340,10 @@ class TestExcelExtractor:
         assert cached_workbook.closed is True
         assert formula_workbook.closed is True
         assert len(docs) == 2
-        assert (
-            docs[0].page_content == '"Item":"";"Value":"[Uncalculated formula: =1+2]"'
-        )
+        assert docs[0].page_content == '"Item":"";"Value":"[Uncalculated formula: =1+2]"'
         assert docs[1].page_content == '"Item":"control";"Value":"3"'
 
-    def test_extract_xlsx_keeps_cached_formula_values(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_extract_xlsx_keeps_cached_formula_values(self, monkeypatch: pytest.MonkeyPatch) -> None:
         cached_sheet = _FakeSheet(
             header_rows=[("Item", "Value")],
             data_rows=[
@@ -403,11 +364,7 @@ class TestExcelExtractor:
         monkeypatch.setattr(
             excel_module,
             "load_workbook",
-            lambda *args, **kwargs: (
-                formula_workbook
-                if kwargs.get("data_only") is False
-                else cached_workbook
-            ),
+            lambda *args, **kwargs: formula_workbook if kwargs.get("data_only") is False else cached_workbook,
         )
 
         extractor = ExcelExtractor("/tmp/sample.xlsx")
@@ -417,9 +374,7 @@ class TestExcelExtractor:
         assert len(docs) == 1
         assert docs[0].page_content == '"Item":"cached";"Value":"3"'
 
-    def test_extract_xlsx_empty_string_formula_cache_stays_empty(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_extract_xlsx_empty_string_formula_cache_stays_empty(self, monkeypatch: pytest.MonkeyPatch) -> None:
         cached_sheet = _FakeSheet(
             header_rows=[("Item", "Value")],
             data_rows=[(_FakeCell("only-str"), _FakeCell(None, data_type="str"))],
@@ -434,11 +389,7 @@ class TestExcelExtractor:
         monkeypatch.setattr(
             excel_module,
             "load_workbook",
-            lambda *args, **kwargs: (
-                formula_workbook
-                if kwargs.get("data_only") is False
-                else cached_workbook
-            ),
+            lambda *args, **kwargs: formula_workbook if kwargs.get("data_only") is False else cached_workbook,
         )
 
         extractor = ExcelExtractor("/tmp/sample.xlsx")
@@ -448,9 +399,7 @@ class TestExcelExtractor:
         assert len(docs) == 1
         assert docs[0].page_content == '"Item":"only-str";"Value":""'
 
-    def test_extract_xlsx_array_formula_label(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_extract_xlsx_array_formula_label(self, monkeypatch: pytest.MonkeyPatch) -> None:
         cached_sheet = _FakeSheet(
             header_rows=[("Item", "Value")],
             data_rows=[(_FakeCell("array"), _FakeCell(None, data_type="n"))],
@@ -470,11 +419,7 @@ class TestExcelExtractor:
         monkeypatch.setattr(
             excel_module,
             "load_workbook",
-            lambda *args, **kwargs: (
-                formula_workbook
-                if kwargs.get("data_only") is False
-                else cached_workbook
-            ),
+            lambda *args, **kwargs: formula_workbook if kwargs.get("data_only") is False else cached_workbook,
         )
 
         extractor = ExcelExtractor("/tmp/sample.xlsx")
@@ -482,10 +427,7 @@ class TestExcelExtractor:
 
         assert formula_workbook.closed is True
         assert len(docs) == 1
-        assert (
-            docs[0].page_content
-            == '"Item":"array";"Value":"[Uncalculated formula: =SUM(A1:A2)]"'
-        )
+        assert docs[0].page_content == '"Item":"array";"Value":"[Uncalculated formula: =SUM(A1:A2)]"'
 
     def test_extract_xlsx_formula_only_rows_real_file(self, tmp_path: Path) -> None:
         from openpyxl import Workbook
@@ -504,14 +446,10 @@ class TestExcelExtractor:
         docs = ExcelExtractor(str(path)).extract()
 
         assert len(docs) == 2
-        assert (
-            docs[0].page_content == '"Item":"";"Value":"[Uncalculated formula: =1+2]"'
-        )
+        assert docs[0].page_content == '"Item":"";"Value":"[Uncalculated formula: =1+2]"'
         assert docs[1].page_content == '"Item":"control";"Value":"3"'
 
-    def test_extract_xlsx_shared_and_array_formulas_real_file(
-        self, tmp_path: Path
-    ) -> None:
+    def test_extract_xlsx_shared_and_array_formulas_real_file(self, tmp_path: Path) -> None:
         import re
         import zipfile
 
@@ -552,11 +490,7 @@ class TestExcelExtractor:
             + '</c><c r="B5"><f t="array" ref="B4:B5">SUM(A4:A5)</f></c></row>'
         )
         with zipfile.ZipFile(path, "r") as archive:
-            others = {
-                name: archive.read(name)
-                for name in archive.namelist()
-                if name != "xl/worksheets/sheet1.xml"
-            }
+            others = {name: archive.read(name) for name in archive.namelist() if name != "xl/worksheets/sheet1.xml"}
             sheet_xml = archive.read("xl/worksheets/sheet1.xml").decode()
         sheet_xml = re.sub(
             r"<sheetData>.*?</sheetData>",
@@ -572,22 +506,10 @@ class TestExcelExtractor:
         docs = ExcelExtractor(str(path)).extract()
 
         assert len(docs) == 4
-        assert (
-            docs[0].page_content
-            == '"Item":"shared";"Value":"[Uncalculated formula: =A2*2]"'
-        )
-        assert (
-            docs[1].page_content
-            == '"Item":"shared2";"Value":"[Uncalculated formula: =A3*2]"'
-        )
-        assert (
-            docs[2].page_content
-            == '"Item":"array";"Value":"[Uncalculated formula: =SUM(A4:A5)]"'
-        )
-        assert (
-            docs[3].page_content
-            == '"Item":"array2";"Value":"[Uncalculated formula: =SUM(A4:A5)]"'
-        )
+        assert docs[0].page_content == '"Item":"shared";"Value":"[Uncalculated formula: =A2*2]"'
+        assert docs[1].page_content == '"Item":"shared2";"Value":"[Uncalculated formula: =A3*2]"'
+        assert docs[2].page_content == '"Item":"array";"Value":"[Uncalculated formula: =SUM(A4:A5)]"'
+        assert docs[3].page_content == '"Item":"array2";"Value":"[Uncalculated formula: =SUM(A4:A5)]"'
 
     def test_extract_xls_path(self, monkeypatch: pytest.MonkeyPatch):
         class FakeExcelFile:
@@ -606,9 +528,7 @@ class TestExcelExtractor:
         assert docs[0].page_content == '"A":"x";"B":"1.0"'
         assert docs[0].metadata == {"source": "/tmp/sample.xls"}
 
-    def test_extract_xls_escapes_double_quotes_like_xlsx(
-        self, monkeypatch: pytest.MonkeyPatch
-    ):
+    def test_extract_xls_escapes_double_quotes_like_xlsx(self, monkeypatch: pytest.MonkeyPatch):
         class FakeExcelFile:
             sheet_names = ["Sheet1"]
 
@@ -636,9 +556,7 @@ class TestExcelExtractor:
         )
         extractor = ExcelExtractor("dummy.xlsx")
 
-        header_row_idx, column_map, max_col_idx = extractor._find_header_and_columns(
-            sheet
-        )
+        header_row_idx, column_map, max_col_idx = extractor._find_header_and_columns(sheet)
 
         assert header_row_idx == 2
         assert column_map == {0: "A", 1: "B"}
@@ -647,12 +565,8 @@ class TestExcelExtractor:
     def test_find_header_and_columns_fallback_and_empty_case(self):
         extractor = ExcelExtractor("dummy.xlsx")
 
-        fallback_sheet = _FakeSheet(
-            header_rows=[("Only", None), (None, "Second")], data_rows=[]
-        )
-        row_idx, column_map, max_col_idx = extractor._find_header_and_columns(
-            fallback_sheet
-        )
+        fallback_sheet = _FakeSheet(header_rows=[("Only", None), (None, "Second")], data_rows=[])
+        row_idx, column_map, max_col_idx = extractor._find_header_and_columns(fallback_sheet)
         assert row_idx == 1
         assert column_map == {0: "Only"}
         assert max_col_idx == 1
