@@ -53,8 +53,10 @@ Attach the ref to the Popup. Import the hook and type from `@tanstack/react-hotk
 
 Use `DisplayHotkeyChord` for chord-only display boundaries. Sequence formatting returns groups
 of keycaps; do not widen a chord renderer without implementing that UI. Follow [formatting] for
-logical/physical keys, validation, and labels. Preserve the initial platform through hydration,
-as navigation search does. `aria-keyshortcuts` uses `Meta+K` or `Control+K`, not glyphs or `Mod`.
+logical/physical keys, validation, and labels. The root `HotkeysProvider` supplies the
+request-detected platform through hydration; do not add per-component platform detection or
+prop-drilling. `aria-keyshortcuts` uses `Meta+K` or `Control+K` (for example via
+`formatHotkey(parseHotkey(...))`), not glyphs or `Mod`.
 
 Local constants are the default. Use native [app hotkeys] when a product needs app-wide discovery
 or remapping: declarations contain no callbacks; business callbacks stay with their feature.
