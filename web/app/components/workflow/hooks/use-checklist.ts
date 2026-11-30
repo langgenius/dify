@@ -279,15 +279,24 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     ],
     [nodes],
   )
-  const externalAgents = useQueries({
-    queries: externalAgentIds.map((agent_id) =>
-      consoleQuery.externalAgents.byAgentId.get.queryOptions({
-        input: { params: { agent_id } },
-        select: toExternalAgentOverview,
-      }),
-    ),
-    combine: (queries) =>
+  const externalAgentQueries = useMemo(
+    () =>
+      externalAgentIds.map((agent_id) =>
+        consoleQuery.externalAgents.byAgentId.get.queryOptions({
+          input: { params: { agent_id } },
+          select: toExternalAgentOverview,
+        }),
+      ),
+    [externalAgentIds],
+  )
+  const combineExternalAgents = useCallback(
+    (queries: { data?: ReturnType<typeof toExternalAgentOverview> }[]) =>
       Object.fromEntries(queries.map((query, index) => [externalAgentIds[index]!, query.data])),
+    [externalAgentIds],
+  )
+  const externalAgents = useQueries({
+    queries: externalAgentQueries,
+    combine: combineExternalAgents,
   })
   const externalCapabilities = useQuery(
     consoleQuery.externalAgents.capabilities.get.queryOptions({
