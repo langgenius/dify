@@ -45,6 +45,7 @@ from models.model import App, AppMode, AppModelConfig, Conversation, Message
 from models.provider import ProviderType
 from models.provider_ids import ModelProviderID
 from tests.helpers.unit.core.model_fixtures import make_model_config
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 TABLES = (AppModelConfig, Conversation, Message)
 
@@ -71,7 +72,7 @@ def _trace_scope() -> TraceScope:
 
 @pytest.fixture
 def generator(mocker: MockerFixture) -> CompletionAppGenerator:
-    gen = CompletionAppGenerator()
+    gen = CompletionAppGenerator(knowledge_retrieval=make_knowledge_retriever())
 
     mocker.patch.object(module, "copy_current_request_context", side_effect=lambda fn: fn)
 

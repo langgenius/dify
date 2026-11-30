@@ -122,7 +122,7 @@ const PublishAsKnowledgePipelineModal = ({
               >
                 <IconPickerTrigger
                   aria-label={`${t(($) => $['operation.edit'], { ns: 'common' })} ${t(($) => $['common.publishAsPipeline.name'], { ns: 'pipeline' })}`}
-                  className="mt-2 shrink-0 cursor-pointer rounded-2xl"
+                  className="mt-2 shrink-0 rounded-2xl"
                 >
                   <IconPickerIcon size="xxl" />
                 </IconPickerTrigger>

@@ -43,7 +43,7 @@ const FeatureBar = ({
         <button
           type="button"
           disabled={disabled || hideEditEntrance}
-          className="flex cursor-pointer items-end gap-1"
+          className="flex items-end gap-1"
           onClick={() => onFeatureBarClick?.(true)}
         >
           <RiApps2AddLine className="size-3.5 text-text-accent" />

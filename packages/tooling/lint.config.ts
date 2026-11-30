@@ -1485,6 +1485,7 @@ export const lintConfig = {
         'web/**/*.story.{jsx,tsx}',
       ],
       rules: {
+        'dify/no-redundant-cursor-pointer': 'error',
         'dify/require-title-for-truncated-text': 'warn',
       },
     },

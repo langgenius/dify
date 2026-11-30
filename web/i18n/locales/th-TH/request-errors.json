@@ -40,6 +40,7 @@
   "code.conversation_not_found": "ไม่พบการสนทนา",
   "code.current_password_incorrect": "รหัสผ่านปัจจุบันไม่ถูกต้อง",
   "code.current_workspace_archived": "พื้นที่ทำงานปัจจุบันถูกเก็บถาวรแล้ว",
+  "code.dataset_concurrent_update": "ฐานความรู้มีการเปลี่ยนแปลงระหว่างการอัปเดต โปรดรีเฟรชหน้าแล้วลองอีกครั้ง",
   "code.dataset_name_duplicate": "มีฐานความรู้ชื่อนี้อยู่แล้ว โปรดเลือกชื่ออื่น",
   "code.dataset_not_initialized": "ฐานความรู้ยังอยู่ระหว่างการเริ่มต้นหรือการสร้างดัชนี โปรดรอสักครู่แล้วลองอีกครั้ง",
   "code.document_already_finished": "เอกสารได้รับการประมวลผลแล้ว โปรดรีเฟรชหน้าหรือเปิดรายละเอียดเอกสาร",

@@ -193,16 +193,21 @@ describe('sidebar workspace entry', () => {
       .toHaveAttribute('href', 'https://console.example.com/dify/create-workspace')
   })
 
-  it('treats a failed profile lookup as no workspace', async () => {
+  it('hides the workspace entry after a profile lookup fails and restores it after retry', async () => {
     mockRequests({
-      account: () =>
-        Response.json({ code: 'unavailable', message: 'Profile unavailable.' }, { status: 503 }),
-    })
+      account: () => Response.json({ ...profile, has_tenant: true }),
+    }).mockImplementationOnce(() =>
+      Response.json({ code: 'unavailable', message: 'Profile unavailable.' }, { status: 503 }),
+    )
     const screen = await renderSidebar()
+    const buildAppLink = screen.getByRole('link', { name: buildAppLabel })
 
-    await expect
-      .element(screen.getByRole('link', { name: buildAppLabel }))
-      .toHaveAttribute('href', 'https://console.example.com/dify/create-workspace')
+    await screen.getByRole('button', { name: accountLabel }).click()
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Profile unavailable.')
+    await expect.element(buildAppLink).not.toBeInTheDocument()
+
+    await screen.getByRole('menuitem', { name: 'common.operation.retry' }).click()
+    await expect.element(buildAppLink).toHaveAttribute('href', 'https://console.example.com/dify/')
   })
 
   it('clears the previous account destination while loading the new account profile', async () => {

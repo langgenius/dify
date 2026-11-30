@@ -364,10 +364,14 @@ const FormItem: FC<Props> = ({
                 title={<span>JSON</span>}
                 headerRight={
                   (value as any).length > 1 ? (
-                    <RiDeleteBinLine
+                    <button
+                      type="button"
+                      aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+                      className="me-1 flex text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
                       onClick={handleArrayItemRemove(index)}
-                      className="me-1 size-3.5 cursor-pointer text-text-tertiary"
-                    />
+                    >
+                      <RiDeleteBinLine className="size-3.5" aria-hidden />
+                    </button>
                   ) : undefined
                 }
                 language={CodeLanguage.json}
@@ -392,10 +396,14 @@ const FormItem: FC<Props> = ({
                 onChange={handleArrayItemChange(index)}
                 headerRight={
                   (value as any).length > 1 ? (
-                    <RiDeleteBinLine
+                    <button
+                      type="button"
+                      aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+                      className="me-1 flex text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
                       onClick={handleArrayItemRemove(index)}
-                      className="me-1 size-3.5 cursor-pointer text-text-tertiary"
-                    />
+                    >
+                      <RiDeleteBinLine className="size-3.5" aria-hidden />
+                    </button>
                   ) : undefined
                 }
               />

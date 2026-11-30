@@ -80,6 +80,28 @@ class SQLAlchemyAccountRepository(
         with self._session_factory() as session:
             return session.get(Account, account_id)
 
+    def get_workspace_identity(self, account_id: str, workspace_id: str) -> Account | None:
+        """Materialize an active workspace owner's identity without changing active membership."""
+        with self._session_factory() as session:
+            account = session.scalar(
+                select(Account)
+                .join(TenantAccountJoin, TenantAccountJoin.account_id == Account.id)
+                .join(Tenant, Tenant.id == TenantAccountJoin.tenant_id)
+                .where(
+                    Account.id == account_id,
+                    Tenant.id == workspace_id,
+                    Tenant.status == TenantStatus.NORMAL,
+                    TenantAccountJoin.role == TenantAccountRole.OWNER,
+                )
+                .limit(1)
+            )
+            if account is None:
+                return None
+            account.set_tenant_id_with_session(workspace_id, session=session)
+            if account.current_tenant_id != workspace_id or account.role != TenantAccountRole.OWNER:
+                return None
+            return account
+
     @override
     def get_profile(self, account_id: str) -> AccountProfile | None:
         """Scope profile and membership existence to the same Account in one read.
@@ -329,7 +351,7 @@ class SQLAlchemyAccountRepository(
     @override
     def update_profile(self, account_id: str, changes: AccountProfileChanges) -> AccountSnapshot | None:
         with self._session_factory.begin() as session:
-            account = session.get(Account, account_id)
+            account = session.scalar(select(Account).where(Account.id == account_id).with_for_update())
             if account is None:
                 return None
 
@@ -342,6 +364,7 @@ class SQLAlchemyAccountRepository(
                 owned_avatar_id = session.scalar(
                     select(UploadFile.id)
                     .where(*owned_avatar_file_conditions(account_id=account_id, file_id=avatar, allow_legacy=False))
+                    .with_for_update(read=True)
                     .limit(1)
                 )
                 if owned_avatar_id is None:

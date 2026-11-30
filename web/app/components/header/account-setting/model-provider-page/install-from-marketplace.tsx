@@ -102,7 +102,7 @@ const InstallFromMarketplace = ({
         <div className="flex h-5 items-center justify-between">
           <button
             type="button"
-            className="flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-start system-md-semibold text-text-primary"
+            className="flex items-center gap-1 border-0 bg-transparent p-0 text-start system-md-semibold text-text-primary"
             onClick={handleToggle}
             aria-expanded={!collapse}
           >

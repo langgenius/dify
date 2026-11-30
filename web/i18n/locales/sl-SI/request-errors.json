@@ -40,6 +40,7 @@
   "code.conversation_not_found": "Pogovora ni bilo mogoče najti.",
   "code.current_password_incorrect": "Trenutno geslo ni pravilno.",
   "code.current_workspace_archived": "Trenutni delovni prostor je bil arhiviran.",
+  "code.dataset_concurrent_update": "Zbirka znanja se je med posodabljanjem spremenila. Osvežite stran in poskusite znova.",
   "code.dataset_name_duplicate": "Zbirka znanja s tem imenom že obstaja. Izberite drugo ime.",
   "code.dataset_not_initialized": "Zbirka znanja se še inicializira ali indeksira. Počakajte trenutek in poskusite znova.",
   "code.document_already_finished": "Dokument je že obdelan. Osvežite stran ali odprite podrobnosti dokumenta.",

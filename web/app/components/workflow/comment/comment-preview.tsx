@@ -38,8 +38,10 @@ const CommentPreview: FC<CommentPreviewProps> = ({ comment, onClick }) => {
   const hover = useCommentHover()
 
   return (
-    <div
-      className="flex w-70 cursor-pointer flex-col gap-2 rounded-3xl rounded-es-[3px] border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-4 shadow-lg backdrop-blur-[5px] transition-colors hover:bg-components-panel-on-panel-item-bg-hover"
+    <button
+      type="button"
+      tabIndex={-1}
+      className="flex w-70 flex-col gap-2 rounded-3xl rounded-es-[3px] border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-4 text-start shadow-lg backdrop-blur-[5px] transition-colors hover:bg-components-panel-on-panel-item-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
       onClick={onClick}
       {...hover}
     >
@@ -63,7 +65,7 @@ const CommentPreview: FC<CommentPreviewProps> = ({ comment, onClick }) => {
           </div>
         )}
       </div>
-    </div>
+    </button>
   )
 }
 

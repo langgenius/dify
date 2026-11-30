@@ -41,6 +41,7 @@ from repositories.agent.agent_drafts import (
     save_agent_draft,
 )
 from repositories.agent.agent_roster_queries import find_agent_draft, project_agent_draft_summary
+from repositories.file.upload_file_repository import lock_added_upload_file_references
 from repositories.workflow_agent_composer_queries import read_workflow_agent_impact
 from services.agent.app_composer import composer_validation_findings
 from services.agent.app_composer_store import AgentComposerSnapshotMissingError
@@ -89,6 +90,11 @@ _PUBLISH_SAVE_STRATEGIES = frozenset(
 logger = logging.getLogger(__name__)
 
 
+def _image_upload_file_id(*, icon_type: AgentIconType | str | None, icon: str | None) -> str | None:
+    icon_type_value = icon_type.value if isinstance(icon_type, AgentIconType) else icon_type
+    return icon if icon_type_value == AgentIconType.IMAGE.value and icon else None
+
+
 def _validate_composer_payload_for_strategy(payload: ComposerSavePayload) -> None:
     if payload.save_strategy in _PUBLISH_SAVE_STRATEGIES:
         ComposerConfigValidator.validate_publish_payload(payload)
@@ -110,7 +116,10 @@ class AgentComposerService:
     ) -> dict[str, Any]:
         workflow = cls._get_draft_workflow(session=session, tenant_id=tenant_id, app_id=app_id)
         binding = cls._get_workflow_binding(
-            session=session, tenant_id=tenant_id, workflow_id=workflow.id, node_id=node_id
+            session=session,
+            tenant_id=tenant_id,
+            workflow_id=workflow.id,
+            node_id=node_id,
         )
         if not binding:
             if snapshot_id:
@@ -217,6 +226,7 @@ class AgentComposerService:
             previous_node_job = (
                 WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict) if binding is not None else None
             )
+            previous_node_job_payload = binding.node_job_config_dict if binding is not None else None
             retirement_candidates = (
                 {binding.agent_id}
                 if binding is not None
@@ -280,6 +290,12 @@ class AgentComposerService:
                 ),
             )
             cls._sync_workflow_session_policy_to_graph(workflow=workflow, binding=binding)
+            lock_added_upload_file_references(
+                session=session,
+                tenant_id=tenant_id,
+                previous=previous_node_job_payload,
+                current=binding.node_job_config_dict,
+            )
             session.flush()
             agent = cls._get_agent_if_present(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
             version_id = (
@@ -798,6 +814,8 @@ class AgentComposerService:
                 agent.updated_by = account_id
                 binding.current_snapshot_id = version.id
                 if normal_draft is not None and rebase_workflow_only_normal_draft(
+                    session=session,
+                    tenant_id=tenant_id,
                     agent=agent,
                     draft=normal_draft,
                     snapshot=version,
@@ -958,6 +976,7 @@ class AgentComposerService:
             operation=AgentConfigRevisionOperation.SAVE_NEW_VERSION,
             version_note=payload.version_note,
             home_snapshot_id=current_snapshot.home_snapshot_id,
+            previous_snapshot_id=current_snapshot.id,
         )
         agent = cls._require_agent(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
         agent.active_config_snapshot_id = version.id
@@ -1113,7 +1132,7 @@ class AgentComposerService:
         name: str | None = None,
         description: str = "",
         role: str = "",
-        icon_type: Any | None = None,
+        icon_type: AgentIconType | None = None,
         icon: str | None = None,
         icon_background: str | None = None,
     ) -> Agent:
@@ -1147,6 +1166,11 @@ class AgentComposerService:
         )
         session.add(agent)
         session.flush()
+        lock_added_upload_file_references(
+            session=session,
+            tenant_id=tenant_id,
+            image_icon_id=_image_upload_file_id(icon_type=icon_type, icon=icon),
+        )
         version = cls._create_config_version(
             session=session,
             tenant_id=tenant_id,
