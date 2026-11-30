@@ -86,23 +86,26 @@ def test_initialize_skips_when_cache_exists(monkeypatch: pytest.MonkeyPatch) -> 
     vector._initialize_vector_database.assert_not_called()
 
 
+@pytest.mark.usefixtures("setup_mock_redis")
 def test_initialize_runs_when_cache_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
-    lock = MagicMock()
-    lock.__enter__.return_value = None
-    lock.__exit__.return_value = None
-    monkeypatch.setattr(sql_module.redis_client, "lock", MagicMock(return_value=lock))
-    monkeypatch.setattr(sql_module.redis_client, "get", MagicMock(return_value=None))
-    cache_set = MagicMock()
-    monkeypatch.setattr(sql_module.redis_client, "set", cache_set)
+    """With an empty cache, initialization emits schema DDL and marks the configured host as ready."""
+    cache: dict[str, int] = {}
 
-    vector = AnalyticdbVectorBySql.__new__(AnalyticdbVectorBySql)
-    vector.config = AnalyticdbVectorBySqlConfig.model_validate(_config_values())
-    vector._initialize_vector_database = MagicMock()
+    def set_cached(key: str, value: int, *, ex: int) -> None:
+        """Store the host marker when given a positive expiry."""
+        assert ex > 0
+        cache[key] = value
 
-    vector._initialize()
+    monkeypatch.setattr(sql_module.redis_client, "set", set_cached)
+    monkeypatch.setattr(sql_module.psycopg2, "connect", MagicMock())
+    pool = MagicMock()
+    monkeypatch.setattr(AnalyticdbVectorBySql, "_create_connection_pool", lambda self: pool)
 
-    vector._initialize_vector_database.assert_called_once()
-    cache_set.assert_called_once()
+    AnalyticdbVectorBySql("collection", AnalyticdbVectorBySqlConfig.model_validate(_config_values()))
+
+    cursor = pool.getconn.return_value.cursor.return_value
+    assert any("CREATE SCHEMA IF NOT EXISTS dify" in call.args[0] for call in cursor.execute.call_args_list)
+    assert cache["vector_initialize_localhost"] == 1
 
 
 def test_create_connection_pool_uses_psycopg2_pool(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -311,7 +314,8 @@ def test_initialize_vector_database_handles_existing_database_and_search_config(
     worker_connection = MagicMock()
     worker_cursor.connection = worker_connection
 
-    def _execute(sql: str, *args: object, **kwargs: object) -> None:
+    def _execute(sql: str) -> None:
+        """Simulate an existing text search configuration and allow other DDL statements."""
         if "CREATE TEXT SEARCH CONFIGURATION zh_cn" in sql:
             raise RuntimeError("already exists")
 

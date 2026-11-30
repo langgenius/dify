@@ -113,25 +113,23 @@ def test_init_get_type_and_create_delegate(monkeypatch: pytest.MonkeyPatch) -> N
     vector.add_texts.assert_called_once_with(docs, [[0.1, 0.2]])
 
 
+@pytest.mark.usefixtures("setup_mock_redis")
 def test_create_collection_cache_and_sql_execution(monkeypatch: pytest.MonkeyPatch) -> None:
-    lock = MagicMock()
-    lock.__enter__.return_value = None
-    lock.__exit__.return_value = None
-    monkeypatch.setattr(relyt_module.redis_client, "lock", MagicMock(return_value=lock))
-    set_cached = MagicMock()
+    """A cold collection emits its DDL and leaves a cache marker that skips the next creation."""
+    cache: dict[str, int] = {}
+
+    def set_cached(key: str, value: int, *, ex: int) -> None:
+        """Store the collection marker when given a positive expiry."""
+        assert ex > 0
+        cache[key] = value
+
+    monkeypatch.setattr(relyt_module.redis_client, "get", cache.get)
     monkeypatch.setattr(relyt_module.redis_client, "set", set_cached)
 
     vector = relyt_module.RelytVector.__new__(relyt_module.RelytVector)
     vector._collection_name = "collection_1"
     vector.client = MagicMock()
 
-    monkeypatch.setattr(relyt_module.redis_client, "get", MagicMock(return_value=1))
-    session = _FakeSession()
-    _patch_both(monkeypatch, session)
-    vector.create_collection(3)
-    assert not session.statements
-
-    monkeypatch.setattr(relyt_module.redis_client, "get", MagicMock(return_value=None))
     session = _FakeSession()
     _patch_both(monkeypatch, session)
     vector.create_collection(3)
@@ -139,7 +137,11 @@ def test_create_collection_cache_and_sql_execution(monkeypatch: pytest.MonkeyPat
     assert any("DROP TABLE IF EXISTS" in sql for sql in executed_sql)
     assert any("CREATE TABLE IF NOT EXISTS" in sql for sql in executed_sql)
     assert any("CREATE INDEX" in sql for sql in executed_sql)
-    set_cached.assert_called_once()
+    assert cache["vector_indexing_collection_1"] == 1
+
+    session.statements.clear()
+    vector.create_collection(3)
+    assert not session.statements
 
 
 def test_add_texts_and_metadata_queries(monkeypatch: pytest.MonkeyPatch) -> None:
