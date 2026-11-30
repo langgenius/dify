@@ -168,8 +168,8 @@ catalog:
   '@typescript-eslint/utils': 8.73.0
   '@vitejs/plugin-react': 6.3.0
   '@vitejs/plugin-rsc': 0.5.39
-  '@vitest/browser-playwright': 5.1.1
-  '@vitest/coverage-v8': 5.1.1
+  '@vitest/browser-playwright': 5.1.0
+  '@vitest/coverage-v8': 5.1.0
   '@xmldom/xmldom': 0.9.12
   abcjs: 6.7.3
   agentation: 3.1.2
@@ -295,7 +295,7 @@ catalog:
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8000
   vite-plugin-inspect: 12.1.0
   vite-plus: 1.7.0
-  vitest: 5.1.1
+  vitest: 5.1.0
   vitest-browser-react: 2.3.0
   vitest-canvas-mock: 1.2.0
   yaml: 2.9.1
