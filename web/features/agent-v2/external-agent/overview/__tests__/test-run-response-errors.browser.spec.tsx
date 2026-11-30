@@ -270,6 +270,42 @@ it.each([
   expect(fake.console.externalAgents.byAgentId.tests.post).toHaveBeenCalledTimes(1)
 })
 
+it('recovers from consecutive temporary status errors and stops polling at completion', async () => {
+  usePollClock()
+  const read = fake.console.externalAgents.byAgentId.tests.byInvocationId.get
+  read
+    .mockRejectedValueOnce(apiError({ status: 502, message: 'Bad Gateway' }))
+    .mockRejectedValueOnce(apiError({ status: 500, message: 'Temporary service failure' }))
+    .mockResolvedValueOnce(testResult('succeeded'))
+  const rendered = await openAndRun()
+  await expect
+    .element(panel().getByRole('button', { name: 'Stop test', exact: true }))
+    .toBeEnabled()
+
+  for (const [elapsed, count] of [
+    [1_500, 1],
+    [5_000, 2],
+  ] as const) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(elapsed)
+    })
+    await expect.poll(() => read.mock.calls.length).toBe(count)
+    await expect.poll(() => rendered.queryClient.isFetching()).toBe(0)
+    await expect.element(panel().getByRole('status')).toMatchTextContent('Running')
+    await expect.element(panel().getByRole('alert')).not.toBeInTheDocument()
+  }
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5_000)
+  })
+  await expect.element(resultPanel()).toHaveTextContent('Result supplied by the agent.')
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10_000)
+  })
+  expect(read).toHaveBeenCalledTimes(3)
+  expect(fake.console.externalAgents.byAgentId.tests.post).toHaveBeenCalledTimes(1)
+})
+
 it('does not render failure diagnostics from metadata on a successful result', async () => {
   fake.console.externalAgents.byAgentId.tests.post.mockResolvedValueOnce(
     failedReply('message_context_id_missing', {

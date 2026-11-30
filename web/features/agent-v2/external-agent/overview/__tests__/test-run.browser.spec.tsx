@@ -339,23 +339,3 @@ it('clears an expired result and its trace instead of keeping stale sensitive ou
   expect(api.read).toHaveBeenCalledTimes(1)
   expect(api.start).toHaveBeenCalledTimes(1)
 })
-
-it('does not add a query error or Retry block when reading a running test fails', async () => {
-  const rendered = await renderTestPanel()
-  onTestFinished(() => rendered.queryClient.clear())
-  api.read.mockRejectedValue(
-    new ORPCError('INTERNAL_SERVER_ERROR', { status: 500, message: 'Result query failed.' }),
-  )
-  usePollClock()
-  await openAndRun()
-  await vi.advanceTimersByTimeAsync(1_500)
-  await expect.poll(() => api.read.mock.calls.length).toBe(1)
-  await expect.element(panel().getByRole('alert')).not.toBeInTheDocument()
-  await expect
-    .element(panel().getByRole('button', { name: 'Retry', exact: true }))
-    .not.toBeInTheDocument()
-  await expect
-    .element(panel().getByText('Result query failed.', { exact: true }))
-    .not.toBeInTheDocument()
-  await expect.element(status().getByText('Running', { exact: true })).toBeVisible()
-})
