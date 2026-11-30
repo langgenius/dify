@@ -337,7 +337,7 @@ it('rejects a local file above the effective document size limit before upload',
   await expect.element(panel().getByRole('alert')).toBeVisible()
   await expect
     .element(panel().getByRole('button', { name: 'Local upload', exact: true }))
-    .toHaveAccessibleDescription('The file exceeds the 4 B limit.')
+    .toHaveAccessibleDescription('The file exceeds the 4.00 bytes limit.')
   await expect
     .element(page.getByRole('region', { name: 'Notifications' }).getByRole('dialog'))
     .not.toBeInTheDocument()

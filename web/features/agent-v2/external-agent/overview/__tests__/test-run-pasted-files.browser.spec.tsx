@@ -113,7 +113,7 @@ it.each([
     mediaType: 'application/pdf',
     size: 100,
     documentLimit: 4,
-    error: 'The file exceeds the 4 B limit.',
+    error: 'The file exceeds the 4.00 bytes limit.',
   },
 ])(
   'validates $name and retains the URL for a real retry',
@@ -195,7 +195,9 @@ it('validates a late pasted response against the current concurrent local upload
   await expect.poll(() => api.upload.mock.calls.length).toBe(1)
   await act(async () => pasted.resolve(lease()))
   await expect
-    .element(panel().getByText('The selected files exceed the 150 B total limit.', { exact: true }))
+    .element(
+      panel().getByText('The selected files exceed the 150.00 bytes total limit.', { exact: true }),
+    )
     .toBeVisible()
   await act(async () =>
     uploaded.resolve(

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { consoleQuery } from '@/service/console'
+import { formatFileSize } from '@/utils/format'
 import { normalizeMime } from '../../mime-type'
 import { localFileMime, suggestedLinkFile } from './file-limits'
 
@@ -189,11 +190,11 @@ export function useTestAgentFiles({
       : currentRules.maxDocumentBytes
     if (size > cap)
       return t(($) => $['external.overview.testRun.fileSizeLimit'], {
-        size: `${cap.toLocaleString()} B`,
+        size: formatFileSize(cap),
       })
     if (currentItems.reduce((sum, item) => sum + item.size, 0) + total > currentRules.maxTotalBytes)
       return t(($) => $['external.overview.testRun.fileTotalLimit'], {
-        size: `${currentRules.maxTotalBytes.toLocaleString()} B`,
+        size: formatFileSize(currentRules.maxTotalBytes),
       })
     return null
   }
@@ -320,7 +321,7 @@ export function useTestAgentFiles({
     if (rules && attachments.reduce((sum, item) => sum + item.size, 0) > rules.maxTotalBytes) {
       setFailure(
         t(($) => $['external.overview.testRun.fileTotalLimit'], {
-          size: `${rules.maxTotalBytes.toLocaleString()} B`,
+          size: formatFileSize(rules.maxTotalBytes),
         }),
       )
       return null
