@@ -46,7 +46,7 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
     if (missing) router.replace('/agents?agent_type=external')
   }, [missing, router])
   const formatNumber = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
-  const data = monitoring.isError ? undefined : monitoring.data
+  const data = status === 403 ? undefined : monitoring.data
   const summary = data?.summary
   const rows = data ? getMonitoringRows(data) : []
   const value = (number: number | null | undefined) =>
@@ -85,59 +85,67 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
           <ExternalAgentTracingConfiguration agentId={agentId} />
         </div>
         <div className="grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-2">
-          {monitoring.isPending
-            ? ['calls', 'reportedTokens', 'averageCallDuration', 'tokenReportingCoverage'].map(
-                (metric) => (
-                  <LoadingPlaceholder
-                    key={metric}
-                    className="h-79 rounded-xl bg-components-chart-bg shadow-xs"
-                  />
-                ),
-              )
-            : summary && (
-                <>
-                  <MonitoringChart
-                    metric="calls"
-                    summary={value(summary.calls)}
-                    rows={rows}
-                    empty={empty}
-                  />
-                  <MonitoringChart
-                    metric="reportedTokens"
-                    summary={value(summary.reported_tokens)}
-                    rows={rows}
-                    empty={empty}
-                  />
-                  <MonitoringChart
-                    metric="averageCallDuration"
-                    summary={
-                      summary.average_call_duration === null
-                        ? '—'
-                        : `${value(summary.average_call_duration)} s`
-                    }
-                    rows={rows}
-                    empty={empty}
-                  />
-                  <MonitoringChart
-                    metric="tokenReportingCoverage"
-                    summary={
-                      summary.token_reporting_coverage === null
-                        ? '—'
-                        : `${value(summary.token_reporting_coverage * 100)}%`
-                    }
-                    detail={
-                      summary.token_reporting_denominator === 0
-                        ? undefined
-                        : t(($) => $['external.monitoring.coverageDetail'], {
-                            reported: summary.token_reporting_numerator,
-                            total: summary.token_reporting_denominator,
-                          })
-                    }
-                    rows={rows}
-                    empty={empty}
-                  />
-                </>
-              )}
+          {monitoring.isPending ? (
+            ['calls', 'reportedTokens', 'averageCallDuration', 'tokenReportingCoverage'].map(
+              (metric) => (
+                <LoadingPlaceholder
+                  key={metric}
+                  className="h-79 rounded-xl bg-components-chart-bg shadow-xs"
+                />
+              ),
+            )
+          ) : !summary ? (
+            <div className="col-span-full">
+              <ExternalAgentRequestState
+                error={monitoring.error}
+                retry={() => void monitoring.refetch()}
+                retrying={monitoring.isFetching}
+              />
+            </div>
+          ) : (
+            <>
+              <MonitoringChart
+                metric="calls"
+                summary={value(summary.calls)}
+                rows={rows}
+                empty={empty}
+              />
+              <MonitoringChart
+                metric="reportedTokens"
+                summary={value(summary.reported_tokens)}
+                rows={rows}
+                empty={empty}
+              />
+              <MonitoringChart
+                metric="averageCallDuration"
+                summary={
+                  summary.average_call_duration === null
+                    ? '—'
+                    : `${value(summary.average_call_duration)} s`
+                }
+                rows={rows}
+                empty={empty}
+              />
+              <MonitoringChart
+                metric="tokenReportingCoverage"
+                summary={
+                  summary.token_reporting_coverage === null
+                    ? '—'
+                    : `${value(summary.token_reporting_coverage * 100)}%`
+                }
+                detail={
+                  summary.token_reporting_denominator === 0
+                    ? undefined
+                    : t(($) => $['external.monitoring.coverageDetail'], {
+                        reported: summary.token_reporting_numerator,
+                        total: summary.token_reporting_denominator,
+                      })
+                }
+                rows={rows}
+                empty={empty}
+              />
+            </>
+          )}
         </div>
       </div>
     </div>

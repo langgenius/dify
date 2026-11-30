@@ -266,12 +266,12 @@ it('shows Normal aggregate data without App or provider access and distinguishes
   await expect
     .element(page.getByRole('progressbar', { name: 'Loading', exact: true }).first())
     .not.toBeInTheDocument()
-  await expect
-    .element(page.getByRole('button', { name: 'Retry', exact: true }))
-    .not.toBeInTheDocument()
-  await expect.element(page.getByRole('alert')).not.toBeInTheDocument()
+  const retry = page.getByRole('button', { name: 'Retry', exact: true })
+  await expect.element(retry).toBeVisible()
+  await expect.element(page.getByRole('alert').getByText('Something went wrong')).toBeVisible()
   await expect.element(metric(/^Calls$/i)).not.toBeInTheDocument()
+  await retry.click()
   await expect
-    .element(page.getByText('No calls in this period.', { exact: true }))
-    .not.toBeInTheDocument()
+    .element(metric(/^Calls$/i).getByText('No calls in this period.', { exact: true }))
+    .toBeVisible()
 })
