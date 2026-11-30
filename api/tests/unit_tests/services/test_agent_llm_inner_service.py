@@ -3,7 +3,6 @@
 from collections.abc import Callable, Generator
 from decimal import Decimal
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -16,7 +15,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
-from core.entities.provider_entities import ProviderQuotaType, QuotaUnit
+from core.entities.provider_entities import (
+    ModelSettings,
+    ProviderQuotaType,
+    QuotaConfiguration,
+    QuotaUnit,
+    SystemConfiguration,
+)
 from core.model_manager import ModelInstance, ModelManager, QuotaManagedModelInstance
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta, LLMUsage
 from graphon.model_runtime.entities.message_entities import (
@@ -37,7 +42,7 @@ from services.agent_llm_inner_service import (
 )
 from services.billing_client import billing
 from services.entities.agent_llm_inner import AgentLLMInvokeCaller, AgentLLMInvokeRequest, AgentLLMInvokeTarget
-from tests.helpers.unit.core.model_fixtures import make_model_instance
+from tests.helpers.unit.core.model_fixtures import make_model_config, make_model_instance
 
 
 def _request() -> AgentLLMInvokeRequest:
@@ -462,17 +467,15 @@ def _model_instance(
     provider_model.status = status
     configuration = MagicMock()
     configuration.get_provider_model.return_value = provider_model
+    configuration.provider.provider = "openai"
+    configuration.model_settings = list[ModelSettings]()
     bundle = MagicMock()
     bundle.configuration = configuration
+    bundle.model_type_instance = make_model_instance(provider="openai", model="gpt-test").model_type_instance
 
-    instance = object.__new__(QuotaManagedModelInstance)
-    instance.provider_model_bundle = bundle
-    instance.model_name = "gpt-test"
-    instance.provider = "openai"
-    instance.credentials = {"api_key": "hosted"}
-    instance.model_type_instance = MagicMock()
-    instance.load_balancing_manager = None
-    instance._request_metadata = None
+    instance = QuotaManagedModelInstance(
+        provider_model_bundle=bundle, model="gpt-test", credentials={"api_key": "hosted"}
+    )
     return instance, provider_model
 
 
@@ -598,7 +601,7 @@ def test_gateway_uses_quota_managed_instance_as_single_credit_owner(
     def provider_stream() -> Generator[LLMResultChunk]:
         yield provider_chunk
 
-    with patch.object(ModelInstance, "invoke_llm", return_value=provider_stream()) as provider_invoke:
+    with patch.object(ModelInstance, "_invoke_llm", return_value=provider_stream()) as provider_invoke:
         chunks = list(service.invoke(prepared))
 
     assert chunks == [provider_chunk]
@@ -684,23 +687,27 @@ def test_retried_gateway_delivery_uses_one_effective_billing_charge(
     request = _request()
     _persist_app(sqlite_session, request=request)
     service = AgentLLMInnerService(session_factory=sqlite_session_factory)
-    model_instance, _ = _model_instance()
-    model_instance.provider_model_bundle.configuration.tenant_id = request.caller.tenant_id
-    prepared = _prepare(service, request, model_instance)
-    provider_configuration = SimpleNamespace(
-        using_provider_type=ProviderType.SYSTEM,
-        get_provider_model=MagicMock(return_value=SimpleNamespace(status=ModelStatus.ACTIVE)),
-        system_configuration=SimpleNamespace(
-            current_quota_type=ProviderQuotaType.TRIAL,
-            quota_configurations=[
-                SimpleNamespace(
-                    quota_type=ProviderQuotaType.TRIAL,
-                    quota_unit=QuotaUnit.CREDITS,
-                    quota_limit=100,
-                )
-            ],
-        ),
+    model = make_model_config(provider=request.target.provider, model=request.target.model, mode="chat")
+    bundle = model.provider_model_bundle
+    provider_configuration = bundle.configuration
+    provider_configuration.tenant_id = request.caller.tenant_id
+    provider_configuration.provider.models = [model.model_schema]
+    provider_configuration.using_provider_type = ProviderType.SYSTEM
+    provider_configuration.system_configuration = SystemConfiguration(
+        enabled=True,
+        current_quota_type=ProviderQuotaType.TRIAL,
+        quota_configurations=[
+            QuotaConfiguration(
+                quota_type=ProviderQuotaType.TRIAL,
+                quota_unit=QuotaUnit.CREDITS,
+                quota_limit=100,
+                quota_used=0,
+                is_valid=True,
+            )
+        ],
     )
+    model_instance = QuotaManagedModelInstance(bundle, model.model, credentials={"api_key": "hosted"})
+    prepared = _prepare(service, request, model_instance)
     reservations_by_request: dict[str, str] = {}
     committed_reservations: set[str] = set()
     effective_charges = 0
@@ -724,10 +731,9 @@ def test_retried_gateway_delivery_uses_one_effective_billing_charge(
     with (
         patch("core.app.llm.quota._get_provider_configuration", return_value=provider_configuration),
         patch.object(type(dify_config), "get_model_credits", return_value=3),
-        patch("services.credit_pool_service.CreditPoolService._use_billing_quota", return_value=True),
         patch("services.billing_service.BillingService.quota_reserve", side_effect=reserve),
         patch("services.billing_service.BillingService.quota_commit", side_effect=commit),
-        patch.object(ModelInstance, "invoke_llm", side_effect=provider_invoke),
+        patch.object(ModelInstance, "_invoke_llm", side_effect=provider_invoke),
     ):
         first = list(service.invoke(prepared))
         second = list(service.invoke(prepared))
@@ -757,7 +763,7 @@ def test_gateway_releases_reservation_when_provider_fails_before_delivery(
         raise RuntimeError("provider failed")
         yield
 
-    with patch.object(ModelInstance, "invoke_llm", return_value=failing_stream()):
+    with patch.object(ModelInstance, "_invoke_llm", return_value=failing_stream()):
         with pytest.raises(RuntimeError, match="provider failed"):
             list(service.invoke(prepared))
 
@@ -787,7 +793,7 @@ def test_gateway_buffers_usage_based_quota_until_terminal_usage(
         events.append("provider:last")
         yield _chunk("last", usage=terminal_usage)
 
-    with patch.object(ModelInstance, "invoke_llm", return_value=provider_stream()):
+    with patch.object(ModelInstance, "_invoke_llm", return_value=provider_stream()):
         stream = service.invoke(prepared)
         first = next(stream)
         events.append("consumer:first")

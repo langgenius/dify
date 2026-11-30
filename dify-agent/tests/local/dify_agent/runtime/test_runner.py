@@ -3,6 +3,7 @@
 import asyncio
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import NoReturn
 
 import httpx
 import pytest
@@ -37,7 +38,7 @@ from dify_agent.protocol.snapshot import SessionSnapshot
 from dify_agent.runtime.context import Services
 from dify_agent.runtime.event_sink import InMemoryRunEventSink
 from dify_agent.runtime.runner import AgentRunRunner
-from dify_agent.runtime_backend import BindingLostError, RuntimeBackendProfile, RuntimeLayout
+from dify_agent.runtime_backend import BindingAcquireError, BindingLostError, RuntimeBackendProfile, RuntimeLayout
 
 
 def request(*extra, snapshot=None, instruction="Current instruction", user="hello"):
@@ -638,6 +639,43 @@ def runtime_specs(*, bootstrap=False):
         RunLayerSpec(name="shell", config=config),
         RunLayerSpec(name="runtime", config={"backend_binding_ref": "binding"}),
     ]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("exc", "error_type"),
+    [
+        pytest.param(
+            BindingLostError("Binding 'binding' no longer exists"), RunFailureType.BINDING_LOST, id="binding-lost"
+        ),
+        pytest.param(BindingAcquireError("Binding gateway returned HTTP 502"), None, id="binding-acquire-error"),
+    ],
+)
+async def test_binding_acquisition_failure_classification(
+    monkeypatch: pytest.MonkeyPatch, exc: BindingLostError | BindingAcquireError, error_type: RunFailureType | None
+) -> None:
+    backend = Backend(Commands())
+
+    async def acquire(binding_ref: str) -> NoReturn:
+        assert binding_ref == "binding"
+        raise exc
+
+    async def stream(_messages, _info):
+        pytest.fail("binding acquisition failure must not reach the model")
+        yield "unreachable"
+
+    monkeypatch.setattr(backend, "acquire", acquire)
+    async with httpx.AsyncClient() as client:
+        services = Services(client, client, runtime_backend_profile=RuntimeBackendProfile(None, backend))
+        runner, sink = run_runner(request(*runtime_specs()), services, monkeypatch, stream)
+        with pytest.raises(type(exc)):
+            await runner.run()
+
+    terminal = sink.events["test"][-1]
+    assert isinstance(terminal, RunFailedEvent)
+    assert terminal.data.error == sink.errors["test"] == str(exc)
+    assert terminal.data.error_type is error_type
+    assert sink.error_types["test"] is error_type
 
 
 @pytest.mark.anyio
