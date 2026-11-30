@@ -8,8 +8,8 @@ page). This module keeps successfully initialized clients in a process-wide
 pool so consecutive calls reuse the same session.
 
 The pool key combines tenant, end user, application, conversation, provider
-and its configuration revision, server URL, and timeouts. Calls that forward
-a fresh identity token or lack an end-user ID use a dedicated connection.
+and its configuration revision, server URL, and timeouts. Calls with request-
+specific headers or without an end-user ID use a dedicated connection.
 
 Locking is two-level and strictly ordered: the registry lock only guards the
 `_clients` dict, and per-entry locks serialize calls on one connection.
@@ -31,6 +31,7 @@ from typing import Any
 from core.entities.mcp_provider import MCPProviderEntity
 from core.mcp.auth_client import MCPClientWithAuthRetry
 from core.mcp.error import MCPConnectionError
+from core.mcp.mcp_client import REQUEST_HEADER_TEMPLATE
 from core.mcp.types import CallToolResult
 
 logger = logging.getLogger(__name__)
@@ -239,9 +240,13 @@ class MCPClientManager:
         evicts the session. A later call reconnects because the failed call's
         remote outcome may be unknown. The client still owns auth retries.
         """
-        if forward_identity_active or not user_id:
+        if (
+            forward_identity_active
+            or not user_id
+            or (headers and any(REQUEST_HEADER_TEMPLATE.search(v) for v in headers.values()))
+        ):
             # Both transports bind headers to the client at connection time.
-            # Forwarded identity must use the token minted for this call.
+            # Request header templates and forwarded tokens belong to the current request.
             with MCPClientWithAuthRetry(
                 server_url=server_url,
                 headers=headers,

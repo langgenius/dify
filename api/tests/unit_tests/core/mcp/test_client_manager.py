@@ -5,6 +5,7 @@ from datetime import datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
+from flask import Flask
 
 from core.entities.mcp_provider import MCPProviderEntity
 from core.mcp.client_manager import MCPClientManager, _PooledClient
@@ -67,6 +68,29 @@ class TestMCPClientManager:
             _invoke(manager, headers={"Authorization": "Bearer refreshed"})
 
             assert factory.call_count == 1
+
+    def test_request_header_template_uses_the_current_request(self) -> None:
+        manager = MCPClientManager()
+        app = Flask(__name__)
+        headers = {"X-Tool-Locale": "lang={{ Request.Header.Accept-Language }}"}
+
+        with (
+            patch("core.mcp.mcp_client.streamablehttp_client") as transport,
+            patch("core.mcp.mcp_client.ClientSession"),
+        ):
+            transport.return_value.__enter__.return_value = (MagicMock(), MagicMock(), None)
+            try:
+                for language in ("en", "fr"):
+                    with app.test_request_context(headers={"Accept-Language": language}):
+                        _invoke(manager, headers=headers)
+
+                assert [call.kwargs["headers"]["X-Tool-Locale"] for call in transport.call_args_list] == [
+                    "lang=en",
+                    "lang=fr",
+                ]
+                assert transport.return_value.__exit__.call_count == 2
+            finally:
+                manager.close_all()
 
     def test_distinct_users_get_distinct_connections(self) -> None:
         """A stateful server must not share one session across end users."""
