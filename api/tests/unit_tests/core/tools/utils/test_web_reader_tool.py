@@ -1,8 +1,14 @@
-from types import SimpleNamespace
+from dataclasses import dataclass, field
 
 import pytest
 
 from core.tools.utils.web_reader_tool import (
+    HtmlArticleParser,
+    HttpResponse,
+    ReadabilityArticlePayload,
+    ReadabilityTextBlock,
+    RequestTimeout,
+    WebFetcher,
     extract_using_readabilipy,
     get_image_upload_file_ids,
     get_url,
@@ -11,13 +17,80 @@ from core.tools.utils.web_reader_tool import (
 
 
 class FakeResponse:
-    """Minimal fake response object for ssrf_proxy / cloudscraper."""
+    """Minimal fake HTTP response satisfying :class:`HttpResponse`."""
 
-    def __init__(self, *, status_code=200, headers=None, content=b"", text=""):
+    status_code: int
+    headers: dict[str, str]
+    content: bytes
+    text: str
+
+    def __init__(
+        self,
+        *,
+        status_code: int = 200,
+        headers: dict[str, str] | None = None,
+        content: bytes = b"",
+        text: str = "",
+    ) -> None:
         self.status_code = status_code
         self.headers = headers or {}
         self.content = content
         self.text = text or content.decode("utf-8", errors="ignore")
+
+
+@dataclass
+class _InMemoryWebFetcher:
+    """In-memory implementation of :class:`WebFetcher` for network I/O boundaries."""
+
+    head_response: FakeResponse | None = None
+    get_response: FakeResponse | None = None
+    scraper_response: FakeResponse | None = None
+    loaded_url_text: str = ""
+    loaded_urls: list[str] = field(default_factory=list)
+    scraper_urls: list[str] = field(default_factory=list)
+    seen_headers: list[dict[str, str]] = field(default_factory=list)
+
+    def request(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str],
+        follow_redirects: bool = True,
+        timeout: RequestTimeout = None,
+    ) -> HttpResponse:
+        del url, follow_redirects, timeout
+        self.seen_headers.append(dict(headers))
+        if method == "HEAD" and self.head_response is not None:
+            return self.head_response
+        if method == "GET" and self.get_response is not None:
+            return self.get_response
+        raise AssertionError(f"unexpected remote fetcher method: {method}")
+
+    def fetch_with_scraper(
+        self,
+        url: str,
+        *,
+        headers: dict[str, str],
+        timeout: RequestTimeout = None,
+    ) -> HttpResponse:
+        del headers, timeout
+        self.scraper_urls.append(url)
+        if self.scraper_response is None:
+            raise AssertionError("unexpected scraper request")
+        return self.scraper_response
+
+    def load_from_url(self, url: str) -> str:
+        self.loaded_urls.append(url)
+        return self.loaded_url_text
+
+
+def _static_html_parser(payload: ReadabilityArticlePayload) -> HtmlArticleParser:
+    def _parse(html: str) -> ReadabilityArticlePayload:
+        del html
+        return payload
+
+    return _parse
 
 
 # ---------------------------
@@ -33,235 +106,126 @@ class FakeResponse:
         ("", 0, 5, ""),  # empty text
     ],
 )
-def test_page_result(text, cursor, maxlen, expected):
+def test_page_result(text: str, cursor: int, maxlen: int, expected: str) -> None:
     assert page_result(text, cursor, maxlen) == expected
 
 
 # ---------------------------
 # Tests: get_url
 # ---------------------------
-@pytest.fixture
-def stub_support_types(monkeypatch: pytest.MonkeyPatch):
-    """Stub supported content types list."""
-    import core.tools.utils.web_reader_tool as mod
-
-    # e.g. binary types supported by ExtractProcessor
-    monkeypatch.setattr(mod.extract_processor, "SUPPORT_URL_CONTENT_TYPES", ["application/pdf", "text/plain"])
-    return mod
-
-
-def _patch_remote_fetcher(monkeypatch: pytest.MonkeyPatch, mod, *, head=None, get=None) -> None:
-    def fake_make_request(method, url, **kwargs):
-        if method == "HEAD" and head is not None:
-            return head(url, **kwargs)
-        if method == "GET" and get is not None:
-            return get(url, **kwargs)
-        raise AssertionError(f"unexpected remote fetcher method: {method}")
-
-    monkeypatch.setattr(mod.remote_fetcher, "make_request", fake_make_request)
-
-
-def test_get_url_unsupported_content_type(monkeypatch: pytest.MonkeyPatch, stub_support_types):
+def test_get_url_unsupported_content_type() -> None:
     # HEAD 200 but content-type not supported and not text/html
-    def fake_head(url, headers=None, follow_redirects=True, timeout=None):
-        return FakeResponse(
+    fetcher: WebFetcher = _InMemoryWebFetcher(
+        head_response=FakeResponse(
             status_code=200,
             headers={"Content-Type": "image/png"},  # not supported
         )
+    )
 
-    _patch_remote_fetcher(monkeypatch, stub_support_types, head=fake_head)
-
-    result = get_url("https://x.test/file.png")
+    result = get_url("https://x.test/file.png", fetcher=fetcher)
     assert result == "Unsupported content-type [image/png] of URL."
 
 
-def test_get_url_supported_binary_type_uses_extract_processor(monkeypatch: pytest.MonkeyPatch, stub_support_types):
+def test_get_url_supported_binary_type_uses_extract_processor() -> None:
     """
     When content-type is in SUPPORT_URL_CONTENT_TYPES,
-    should call ExtractProcessor.load_from_url and return its text.
+    should call load_from_url and return its text.
     """
-    calls = {"load": 0}
-
-    def fake_head(url, headers=None, follow_redirects=True, timeout=None):
-        return FakeResponse(
+    fetcher = _InMemoryWebFetcher(
+        head_response=FakeResponse(
             status_code=200,
             headers={"Content-Type": "application/pdf"},
-        )
+        ),
+        loaded_url_text="PDF extracted text",
+    )
 
-    def fake_load_from_url(url, return_text=False):
-        calls["load"] += 1
-        assert return_text is True
-        return "PDF extracted text"
-
-    _patch_remote_fetcher(monkeypatch, stub_support_types, head=fake_head)
-    monkeypatch.setattr(stub_support_types.ExtractProcessor, "load_from_url", staticmethod(fake_load_from_url))
-
-    result = get_url("https://x.test/doc.pdf")
-    assert calls["load"] == 1
+    result = get_url("https://x.test/doc.pdf", fetcher=fetcher)
+    assert fetcher.loaded_urls == ["https://x.test/doc.pdf"]
     assert result == "PDF extracted text"
 
 
-def test_get_url_html_flow_with_chardet_and_readability(monkeypatch: pytest.MonkeyPatch, stub_support_types):
-    """200 + text/html → GET, chardet detects encoding, readability returns article which is templated."""
+def test_get_url_html_flow_with_chardet_and_readability() -> None:
+    """200 + text/html → GET, real charset_normalizer + readabilipy extract and template the article."""
+    html = b"<html><head><title>My Title</title></head><body><p>Hello world</p></body></html>"
+    fetcher = _InMemoryWebFetcher(
+        head_response=FakeResponse(status_code=200, headers={"Content-Type": "text/html"}),
+        get_response=FakeResponse(status_code=200, headers={"Content-Type": "text/html"}, content=html),
+    )
 
-    def fake_head(url, headers=None, follow_redirects=True, timeout=None):
-        return FakeResponse(status_code=200, headers={"Content-Type": "text/html"})
-
-    def fake_get(url, headers=None, follow_redirects=True, timeout=None):
-        html = b"<html><head><title>x</title></head><body>hello</body></html>"
-        return FakeResponse(status_code=200, headers={"Content-Type": "text/html"}, content=html)
-
-    # chardet.detect returns utf-8
-    import core.tools.utils.web_reader_tool as mod
-
-    _patch_remote_fetcher(monkeypatch, mod, head=fake_head, get=fake_get)
-
-    mock_best = SimpleNamespace(encoding="utf-8")
-    mock_from_bytes = SimpleNamespace(best=lambda: mock_best)
-    monkeypatch.setattr(mod.charset_normalizer, "from_bytes", lambda _: mock_from_bytes)
-
-    # readability → a dict that maps to Article, then FULL_TEMPLATE
-    def fake_simple_json_from_html_string(html, use_readability=True):
-        return {
-            "title": "My Title",
-            "byline": "Bob",
-            "plain_text": [{"type": "text", "text": "Hello world"}],
-        }
-
-    monkeypatch.setattr(mod, "simple_json_from_html_string", fake_simple_json_from_html_string)
-
-    out = get_url("https://x.test/page")
+    out = get_url("https://x.test/page", user_agent="CustomAgent/1.0", fetcher=fetcher)
+    assert fetcher.seen_headers[0]["User-Agent"] == "CustomAgent/1.0"
     assert "TITLE: My Title" in out
-    assert "AUTHOR: Bob" in out
+    assert "AUTHOR: " in out
     assert "Hello world" in out
 
 
-def test_get_url_html_flow_empty_article_text_returns_empty(monkeypatch: pytest.MonkeyPatch, stub_support_types):
-    """If readability returns no text, should return empty string."""
+def test_get_url_html_flow_empty_article_text_returns_empty() -> None:
+    """If readability yields only strippable tags and no article text, should return empty string."""
+    html = b"<html><body><p>&lt;empty&gt;</p></body></html>"
+    fetcher = _InMemoryWebFetcher(
+        head_response=FakeResponse(status_code=200, headers={"Content-Type": "text/html"}),
+        get_response=FakeResponse(status_code=200, headers={"Content-Type": "text/html"}, content=html),
+    )
 
-    def fake_head(url, headers=None, follow_redirects=True, timeout=None):
-        return FakeResponse(status_code=200, headers={"Content-Type": "text/html"})
-
-    def fake_get(url, headers=None, follow_redirects=True, timeout=None):
-        return FakeResponse(status_code=200, headers={"Content-Type": "text/html"}, content=b"<html/>")
-
-    import core.tools.utils.web_reader_tool as mod
-
-    _patch_remote_fetcher(monkeypatch, mod, head=fake_head, get=fake_get)
-    mock_best = SimpleNamespace(encoding="utf-8")
-    mock_from_bytes = SimpleNamespace(best=lambda: mock_best)
-    monkeypatch.setattr(mod.charset_normalizer, "from_bytes", lambda _: mock_from_bytes)
-    # readability returns empty plain_text
-    monkeypatch.setattr(mod, "simple_json_from_html_string", lambda html, use_readability=True: {"plain_text": []})
-
-    out = get_url("https://x.test/empty")
+    out = get_url("https://x.test/empty", fetcher=fetcher)
     assert out == ""
 
 
-def test_get_url_403_cloudscraper_fallback(monkeypatch: pytest.MonkeyPatch, stub_support_types):
-    """HEAD 403 → use cloudscraper.get via remote_fetcher.make_request, then proceed."""
-
-    def fake_head(url, headers=None, follow_redirects=True, timeout=None):
-        return FakeResponse(status_code=403, headers={})
-
-    # cloudscraper.create_scraper() → object with .get()
-    class FakeScraper:
-        def __init__(self):
-            pass  # removed unused attribute
-
-        def get(self, url, headers=None, follow_redirects=True, timeout=None):
-            # mimic html 200
-            html = b"<html><body>hi</body></html>"
-            return FakeResponse(status_code=200, headers={"Content-Type": "text/html"}, content=html)
-
-    import core.tools.utils.web_reader_tool as mod
-
-    _patch_remote_fetcher(monkeypatch, mod, head=fake_head)
-    monkeypatch.setattr(mod.cloudscraper, "create_scraper", lambda: FakeScraper())
-    mock_best = SimpleNamespace(encoding="utf-8")
-    mock_from_bytes = SimpleNamespace(best=lambda: mock_best)
-    monkeypatch.setattr(mod.charset_normalizer, "from_bytes", lambda _: mock_from_bytes)
-    monkeypatch.setattr(
-        mod,
-        "simple_json_from_html_string",
-        lambda html, use_readability=True: {"title": "T", "byline": "A", "plain_text": [{"type": "text", "text": "X"}]},
+def test_get_url_403_cloudscraper_fallback() -> None:
+    """HEAD 403 → use scraper fallback, then proceed."""
+    html = b"<html><head><title>T</title></head><body><p>X</p></body></html>"
+    fetcher = _InMemoryWebFetcher(
+        head_response=FakeResponse(status_code=403, headers={}),
+        scraper_response=FakeResponse(status_code=200, headers={"Content-Type": "text/html"}, content=html),
     )
 
-    out = get_url("https://x.test/403")
+    out = get_url("https://x.test/403", fetcher=fetcher)
+    assert fetcher.scraper_urls == ["https://x.test/403"]
     assert "TITLE: T" in out
-    assert "AUTHOR: A" in out
     assert "X" in out
 
 
-def test_get_url_head_non_200_returns_status(monkeypatch: pytest.MonkeyPatch, stub_support_types):
+def test_get_url_head_non_200_returns_status() -> None:
     """HEAD returns non-200 and non-403 → should directly return code message."""
+    fetcher = _InMemoryWebFetcher(head_response=FakeResponse(status_code=500))
 
-    def fake_head(url, headers=None, follow_redirects=True, timeout=None):
-        return FakeResponse(status_code=500)
-
-    import core.tools.utils.web_reader_tool as mod
-
-    _patch_remote_fetcher(monkeypatch, mod, head=fake_head)
-
-    out = get_url("https://x.test/fail")
+    out = get_url("https://x.test/fail", fetcher=fetcher)
     assert out == "URL returned status code 500."
 
 
-def test_get_url_content_disposition_filename_detection(monkeypatch: pytest.MonkeyPatch, stub_support_types):
+def test_get_url_content_disposition_filename_detection() -> None:
     """
     If HEAD 200 with no Content-Type but Content-Disposition filename suggests a supported type,
-    it should route to ExtractProcessor.load_from_url.
+    it should route to load_from_url.
     """
-    calls = {"load": 0}
+    fetcher = _InMemoryWebFetcher(
+        head_response=FakeResponse(
+            status_code=200,
+            headers={"Content-Disposition": 'attachment; filename="doc.pdf"'},
+        ),
+        loaded_url_text="From ExtractProcessor via filename",
+    )
 
-    def fake_head(url, headers=None, follow_redirects=True, timeout=None):
-        return FakeResponse(status_code=200, headers={"Content-Disposition": 'attachment; filename="doc.pdf"'})
-
-    def fake_load_from_url(url, return_text=False):
-        calls["load"] += 1
-        return "From ExtractProcessor via filename"
-
-    import core.tools.utils.web_reader_tool as mod
-
-    _patch_remote_fetcher(monkeypatch, mod, head=fake_head)
-    monkeypatch.setattr(mod.ExtractProcessor, "load_from_url", staticmethod(fake_load_from_url))
-
-    out = get_url("https://x.test/fname")
-    assert calls["load"] == 1
+    out = get_url("https://x.test/fname", fetcher=fetcher)
+    assert fetcher.loaded_urls == ["https://x.test/fname"]
     assert out == "From ExtractProcessor via filename"
 
 
-def test_get_url_html_encoding_fallback_when_decode_fails(monkeypatch: pytest.MonkeyPatch, stub_support_types):
+def test_get_url_html_encoding_fallback_when_decode_fails() -> None:
     """
-    If chardet returns an encoding but content.decode raises, should fallback to response.text.
+    If charset_normalizer cannot detect encoding and UTF-8 decode fails, should fallback to response.text.
     """
-
-    def fake_head(url, headers=None, follow_redirects=True, timeout=None):
-        return FakeResponse(status_code=200, headers={"Content-Type": "text/html"})
-
-    # Return bytes that will raise with the chosen encoding
-    def fake_get(url, headers=None, follow_redirects=True, timeout=None):
-        return FakeResponse(
+    fetcher = _InMemoryWebFetcher(
+        head_response=FakeResponse(status_code=200, headers={"Content-Type": "text/html"}),
+        get_response=FakeResponse(
             status_code=200,
             headers={"Content-Type": "text/html"},
-            content=b"\xff\xfe\xfa",  # likely to fail under utf-8
-            text="<html>fallback text</html>",
-        )
-
-    import core.tools.utils.web_reader_tool as mod
-
-    _patch_remote_fetcher(monkeypatch, mod, head=fake_head, get=fake_get)
-
-    mock_best = SimpleNamespace(encoding="utf-8")
-    mock_from_bytes = SimpleNamespace(best=lambda: mock_best)
-    monkeypatch.setattr(mod.charset_normalizer, "from_bytes", lambda _: mock_from_bytes)
-    monkeypatch.setattr(
-        mod,
-        "simple_json_from_html_string",
-        lambda html, use_readability=True: {"title": "", "byline": "", "plain_text": [{"type": "text", "text": "ok"}]},
+            content=b"\xff\xfe\x00\x00\xff",
+            text="<html><body><p>ok</p></body></html>",
+        ),
     )
 
-    out = get_url("https://x.test/enc-fallback")
+    out = get_url("https://x.test/enc-fallback", fetcher=fetcher)
     assert "ok" in out
 
 
@@ -270,58 +234,47 @@ def test_get_url_html_encoding_fallback_when_decode_fails(monkeypatch: pytest.Mo
 # ---------------------------
 
 
-def test_extract_using_readabilipy_field_mapping_and_defaults(monkeypatch: pytest.MonkeyPatch):
-    # stub readabilipy.simple_json_from_html_string
-    def fake_simple_json_from_html_string(html, use_readability=True):
-        return {
-            "title": "Hello",
-            "byline": "Alice",
-            "plain_text": [{"type": "text", "text": "world"}],
-        }
-
-    import core.tools.utils.web_reader_tool as mod
-
-    monkeypatch.setattr(mod, "simple_json_from_html_string", fake_simple_json_from_html_string)
-
-    article = extract_using_readabilipy("<html>...</html>")
+def test_extract_using_readabilipy_field_mapping_and_defaults() -> None:
+    article = extract_using_readabilipy(
+        "<html>...</html>",
+        html_parser=_static_html_parser(
+            ReadabilityArticlePayload(
+                title="Hello",
+                byline="Alice",
+                plain_text=[ReadabilityTextBlock(type="text", text="world")],
+            )
+        ),
+    )
     assert article.title == "Hello"
     assert article.author == "Alice"
     assert article.text == "world"
 
 
-def test_extract_using_readabilipy_flattens_plain_text_items(monkeypatch: pytest.MonkeyPatch):
-    """readabilipy returns plain_text as a list of dicts; the article text must be clean joined text,
+def test_extract_using_readabilipy_flattens_plain_text_items() -> None:
+    """readabilipy returns plain_text as a list of blocks; the article text must be clean joined text,
     not the Python repr of that list, and HTML tags inside items must be stripped."""
-
-    def fake_simple_json_from_html_string(html, use_readability=True):
-        return {
-            "title": "T",
-            "byline": "A",
-            "plain_text": [
-                {"type": "text", "text": "<p>First paragraph.</p>"},
-                {"type": "text", "text": "Second paragraph."},
-                {"type": "text", "text": ""},
-                "not-a-dict",
-            ],
-        }
-
-    import core.tools.utils.web_reader_tool as mod
-
-    monkeypatch.setattr(mod, "simple_json_from_html_string", fake_simple_json_from_html_string)
-
-    article = extract_using_readabilipy("<html>...</html>")
+    article = extract_using_readabilipy(
+        "<html>...</html>",
+        html_parser=_static_html_parser(
+            ReadabilityArticlePayload(
+                title="T",
+                byline="A",
+                plain_text=[
+                    ReadabilityTextBlock(type="text", text="<p>First paragraph.</p>"),
+                    ReadabilityTextBlock(type="text", text="Second paragraph."),
+                    ReadabilityTextBlock(type="text", text=""),
+                    "not-a-dict",
+                ],
+            )
+        ),
+    )
     assert article.text == "First paragraph.\nSecond paragraph."
 
 
-def test_extract_using_readabilipy_defaults_when_missing(monkeypatch: pytest.MonkeyPatch):
-    def fake_simple_json_from_html_string(html, use_readability=True):
-        return {}  # all missing
-
-    import core.tools.utils.web_reader_tool as mod
-
-    monkeypatch.setattr(mod, "simple_json_from_html_string", fake_simple_json_from_html_string)
-
-    article = extract_using_readabilipy("<html>...</html>")
+def test_extract_using_readabilipy_defaults_when_missing() -> None:
+    article = extract_using_readabilipy(
+        "<html>...</html>", html_parser=_static_html_parser(ReadabilityArticlePayload())
+    )
     assert article.title == ""
     assert article.author == ""
     assert article.text == ""
@@ -330,7 +283,7 @@ def test_extract_using_readabilipy_defaults_when_missing(monkeypatch: pytest.Mon
 # ---------------------------
 # Tests: get_image_upload_file_ids
 # ---------------------------
-def test_get_image_upload_file_ids():
+def test_get_image_upload_file_ids() -> None:
     # should extract id from https + file-preview
     content = "![image](https://example.com/a/b/files/abc123/file-preview)"
     assert get_image_upload_file_ids(content) == ["abc123"]
