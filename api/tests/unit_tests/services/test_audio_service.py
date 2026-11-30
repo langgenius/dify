@@ -16,8 +16,6 @@ from core.plugin.entities.plugin_daemon import TTSAudioChunk
 from extensions.ext_database import db
 from graphon.model_runtime.errors.invoke import InvokeBadRequestError
 from graphon.model_runtime.protocols.tts_runtime import TTSModelVoice
-from models import App as _audio_inputs_App
-from models import AppMode as _audio_inputs_AppMode
 from models.agent import Agent, AgentConfigSnapshot, AgentScope, AgentSource
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import ConversationFromSource, MessageStatus
@@ -27,7 +25,7 @@ from models.model import AppModelConfig, Message
 from models.workflow import Workflow, WorkflowType
 from services import audio_provider_gateway
 from services.app_ref_service import AppRef, MessageRef
-from services.audio_service import FILE_SIZE_LIMIT, AudioService, _create_tts_response
+from services.audio_service import FILE_SIZE_LIMIT, AudioService, create_tts_response
 from services.audio_types import AudioAppRef, AudioUpload
 from services.errors.audio import (
     AudioTooLargeServiceError,
@@ -38,7 +36,7 @@ from services.errors.audio import (
     UnsupportedAudioTypeServiceError,
 )
 from tests.helpers.unit.audio_runtime_fixtures import AudioRuntimeObservations
-from tests.helpers.unit.model_factories import make_message
+from tests.helpers.unit.model_factories import make_conversation, make_message
 
 """Validate plain audio uploads before calling the shared provider boundary."""
 
@@ -49,7 +47,7 @@ class TestAudioInputsCases:
     def test_asr_accepts_empty_and_exact_limit_but_rejects_oversized_upload(
         monkeypatch: pytest.MonkeyPatch, size: int
     ) -> None:
-        app = _audio_inputs_App(id="app", tenant_id="owner", mode=_audio_inputs_AppMode.CHAT)
+        app = AudioAppRef(app_id="app", tenant_id="owner", app_mode="chat")
         contents: list[bytes] = []
 
         def transcribe(*, app: AudioAppRef, content: bytes, end_user: str | None) -> str:
@@ -79,7 +77,7 @@ class TestAudioInputsCases:
             pytest.fail("Invalid audio reached the provider")
 
         monkeypatch.setattr(audio_provider_gateway, "speech_to_text", unexpected_provider)
-        app = _audio_inputs_App(id="app", tenant_id="owner", mode=_audio_inputs_AppMode.CHAT)
+        app = AudioAppRef(app_id="app", tenant_id="owner", app_mode="chat")
         stream = BytesIO(b"unread")
         audio = None if missing else AudioUpload(stream=stream, mime_type="application/octet-stream")
         error = NoAudioUploadedServiceError if missing else UnsupportedAudioTypeServiceError
@@ -96,7 +94,7 @@ class TestAudioInputsCases:
             raise error
 
         monkeypatch.setattr(audio_provider_gateway, "speech_to_text", transcribe)
-        app = _audio_inputs_App(id="app", tenant_id="owner", mode=_audio_inputs_AppMode.CHAT)
+        app = AudioAppRef(app_id="app", tenant_id="owner", app_mode="chat")
         audio = AudioUpload(stream=BytesIO(b"input"), mime_type="audio/mp3")
         with pytest.raises(RuntimeError) as caught:
             AudioService.invoke_speech_to_text(app, audio)
@@ -169,7 +167,7 @@ OTHER_ID = "77777777-7777-7777-7777-777777777777"
 
 
 def _message(*, answer: str = "Message answer") -> Message:
-    return make_message(
+    message = make_message(
         message_id=MESSAGE_ID,
         app_id=APP_ID,
         conversation_id=CONVERSATION_ID,
@@ -181,10 +179,20 @@ def _message(*, answer: str = "Message answer") -> Message:
         answer_unit_price=Decimal(0),
         currency="USD",
         status=MessageStatus.NORMAL,
-        from_source=ConversationFromSource.API,
-        from_end_user_id=END_USER_ID,
+        from_source=ConversationFromSource.CONSOLE,
         from_account_id=ACCOUNT_ID,
     )
+
+    conversation = make_conversation(
+        conversation_id=CONVERSATION_ID,
+        app_id=APP_ID,
+        mode=_audio_service_AppMode.CHAT,
+        inputs={},
+        from_source=ConversationFromSource.CONSOLE,
+        from_account_id=ACCOUNT_ID,
+    )
+    conversation.messages.append(message)
+    return message
 
 
 class AudioServiceTestDataFactory:
@@ -336,7 +344,7 @@ class TestAudioServiceCases:
         source = chunks()
         app = Flask(__name__)
         with app.test_request_context("/text-to-audio", method="POST"):
-            response = _create_tts_response(source, "audio/x-wav")
+            response = create_tts_response(source, "audio/x-wav")
 
         assert response.status_code == 200
         assert dict(response.headers) == {"Content-Type": "audio/wav"}
@@ -871,7 +879,6 @@ class TestAudioServiceCases:
             message_ref = MessageRef(
                 app=AppRef(tenant_id=TENANT_ID, app_id=APP_ID),
                 message_id=MESSAGE_ID,
-                end_user_id=END_USER_ID,
                 account_id=ACCOUNT_ID,
             )
             sqlite_session.add(_message())

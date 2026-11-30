@@ -40,6 +40,7 @@ from controllers.console.app.error import (
     TriggerNodeLimitExceededError,
 )
 from controllers.console.app.permission_keys import get_app_permission_keys
+from controllers.console.app.test_credentials import test_credential_errors
 from controllers.console.app.wraps import get_app_model, with_session
 from controllers.console.error import PaidPlanRequiredError
 from controllers.console.wraps import (
@@ -97,9 +98,15 @@ from services.app_generate_service import AppGenerateService
 from services.app_task_service import AppTaskService
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
 from services.errors.app import TriggerNodeLimitExceededError as TriggerNodeLimitExceededServiceError
-from services.errors.evaluation import EvaluationEntitlementUnavailableError, EvaluationPlanRequiredError
+from services.errors.evaluation import (
+    EvaluationDisabledError,
+    EvaluationEntitlementUnavailableError,
+    EvaluationPlanRequiredError,
+)
 from services.errors.llm import InvokeRateLimitError
+from services.errors.workflow_service import WorkflowDraftInitializationBusyError
 from services.trigger.debug_service import TriggerDebugEvent
+from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
 from services.workflow_ref_service import WorkflowRefService
 from services.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError, WorkflowService
 from services.workflow_variable_reference_validator import advisory_variable_reference_warning
@@ -720,9 +727,12 @@ class DraftWorkflowApi(Resource):
                 deleted_environment_variable_ids=deleted_environment_variable_ids,
                 preserve_environment_variables=True,
                 graph_only=args_model.is_collaborative,
+                serialize_creation=True,
             )
         except WorkflowHashNotEqualError as caught_error:
             raise DraftWorkflowNotSync() from caught_error
+        except WorkflowDraftInitializationBusyError as exc:
+            raise ServiceUnavailable(str(exc)) from exc
         except VariableError as e:
             raise InvalidArgumentError(description=str(e)) from e
 
@@ -755,6 +765,7 @@ class AdvancedChatDraftWorkflowRunApi(Resource):
     @with_session
     @get_app_model(mode=[AppMode.ADVANCED_CHAT])
     @model_validate(AdvancedChatWorkflowRunPayload)
+    @test_credential_errors
     def post(self, payload: AdvancedChatWorkflowRunPayload, session: Session, current_user: Account, app_model: App):
         """
         Run draft workflow
@@ -810,6 +821,7 @@ class AdvancedChatDraftRunIterationNodeApi(Resource):
     @with_current_user
     @edit_permission_required
     @model_validate(IterationNodeRunPayload)
+    @test_credential_errors
     def post(self, payload: IterationNodeRunPayload, current_user: Account, app_model: App, node_id: str):
         """
         Run draft workflow iteration node
@@ -859,6 +871,7 @@ class WorkflowDraftRunIterationNodeApi(Resource):
     @with_current_user
     @edit_permission_required
     @model_validate(IterationNodeRunPayload)
+    @test_credential_errors
     def post(self, payload: IterationNodeRunPayload, current_user: Account, app_model: App, node_id: str):
         """
         Run draft workflow iteration node
@@ -904,6 +917,7 @@ class AdvancedChatDraftRunLoopNodeApi(Resource):
     @with_current_user
     @edit_permission_required
     @model_validate(LoopNodeRunPayload)
+    @test_credential_errors
     def post(self, args: LoopNodeRunPayload, current_user: Account, app_model: App, node_id: str):
         """
         Run draft workflow loop node
@@ -952,6 +966,7 @@ class WorkflowDraftRunLoopNodeApi(Resource):
     @with_current_user
     @edit_permission_required
     @model_validate(LoopNodeRunPayload)
+    @test_credential_errors
     def post(self, args: LoopNodeRunPayload, current_user: Account, app_model: App, node_id: str):
         """
         Run draft workflow loop node
@@ -1203,6 +1218,7 @@ class DraftWorkflowRunApi(Resource):
     @with_session
     @get_app_model(mode=[AppMode.WORKFLOW])
     @model_validate(DraftWorkflowRunPayload)
+    @test_credential_errors
     def post(self, payload: DraftWorkflowRunPayload, session: Session, current_user: Account, app_model: App):
         """
         Run draft workflow
@@ -1278,6 +1294,7 @@ class DraftWorkflowNodeRunApi(Resource):
     @with_current_user
     @edit_permission_required
     @model_validate(DraftWorkflowNodeRunPayload)
+    @test_credential_errors
     def post(self, payload: DraftWorkflowNodeRunPayload, current_user: Account, app_model: App, node_id: str):
         """
         Run draft workflow node
@@ -1368,6 +1385,10 @@ class PublishedWorkflowApi(Resource):
                     marked_name=args.marked_name or "",
                     marked_comment=args.marked_comment or "",
                 )
+            except WorkflowToolEndUserAuthError as exc:
+                raise BadRequest(str(exc)) from exc
+            except EvaluationDisabledError as exc:
+                raise NotFound() from exc
             except EvaluationPlanRequiredError as exc:
                 raise PaidPlanRequiredError() from exc
             except EvaluationEntitlementUnavailableError as exc:
@@ -1427,6 +1448,8 @@ class EvaluationPublishedWorkflowApi(Resource):
             )
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
+        except EvaluationDisabledError as exc:
+            raise NotFound() from exc
         except EvaluationPlanRequiredError as exc:
             raise PaidPlanRequiredError() from exc
         except EvaluationEntitlementUnavailableError as exc:
@@ -1467,6 +1490,8 @@ class WorkflowKindConvertApi(Resource):
             raise NotFound(str(exc)) from exc
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
+        except EvaluationDisabledError as exc:
+            raise NotFound() from exc
         except EvaluationPlanRequiredError as exc:
             raise PaidPlanRequiredError() from exc
         except EvaluationEntitlementUnavailableError as exc:

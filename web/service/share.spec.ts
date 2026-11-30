@@ -1,4 +1,5 @@
-import type { Parameters as AppParameters } from '@dify/contracts/api/console/installed-apps/types.gen'
+import type { Parameters as AppParameters } from '@dify/contracts/api/console/trial-apps/types.gen'
+import type { WebAppParametersResponse } from '@dify/contracts/api/web/types.gen'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { userInputsFormToPromptVariables } from '@/utils/model-config'
 import { createHttpError } from './http-error'
@@ -47,6 +48,13 @@ const {
   fetchAppMeta,
   fetchAppParams,
   fetchChatList,
+  textToAudioStream,
+  fetchWebSAMLSSOUrl,
+  fetchWebOIDCSSOUrl,
+  fetchWebOAuth2SSOUrl,
+  fetchMembersSAMLSSOUrl,
+  fetchMembersOIDCSSOUrl,
+  fetchMembersOAuth2SSOUrl,
 } = await import('./share')
 
 const publicRequestCalls = () =>
@@ -264,7 +272,7 @@ describe('console message queries and feedback', () => {
     expect(getMock).not.toHaveBeenCalled()
   })
 
-  it('keeps saved-message errors silent and requests more-like-this in blocking mode', async () => {
+  it('reads saved messages and requests more-like-this in blocking mode', async () => {
     request.mockResolvedValueOnce(Response.json({ data: [] }))
     await expect(fetchSavedMessage(AppSourceType.installedApp, 'installed-1')).resolves.toEqual({
       data: [],
@@ -272,7 +280,6 @@ describe('console message queries and feedback', () => {
     expect(new URL(request.mock.calls[0]![0]).pathname).toBe(
       '/console/api/installed-apps/installed-1/saved-messages',
     )
-    expect(request.mock.calls[0]?.[2]?.silent).toBe(true)
     request.mockResolvedValueOnce(Response.json({ answer: 'Another answer' }))
     await expect(
       fetchMoreLikeThis('message-1', AppSourceType.installedApp, 'installed-1'),
@@ -397,6 +404,13 @@ it.each([
     },
   ]
   const parameters: AppParameters = {
+    ...(source === AppSourceType.installedApp
+      ? {
+          connection_revision: null,
+          requires_end_user_connections: false,
+          connection_requirements: [],
+        }
+      : {}),
     opening_statement: null,
     suggested_questions: ['Next question'],
     suggested_questions_after_answer: { enabled: false },
@@ -532,17 +546,49 @@ describe('public app requests through the generated WebApp client', () => {
     expect(getMock).not.toHaveBeenCalled()
   })
 
-  it('keeps saved-message reads silent and resolves empty deletes as success', async () => {
+  it('reads saved messages and resolves empty deletes as success', async () => {
     await fetchSavedMessage(AppSourceType.webApp)
     expect(publicRequestCalls()).toEqual([['/saved-messages', 'GET']])
-    expect(request.mock.calls[0]?.[2]?.silent).toBe(true)
   })
 
-  it('reads app metadata from the current Web App address', async () => {
+  it('reads app metadata and adapts parameters from the current Web App address', async () => {
+    const parameters: WebAppParametersResponse = {
+      account_login_enabled: true,
+      allow_anonymous_end_user_auth: false,
+      annotation_reply: {},
+      connection_requirements: [],
+      connection_revision: null,
+      console_web_url: 'https://console.example.com',
+      file_upload: {},
+      more_like_this: {},
+      opening_statement: null,
+      requires_end_user_connections: false,
+      retriever_resource: {},
+      sensitive_word_avoidance: {},
+      show_thoughts: { enabled: true },
+      speech_to_text: {},
+      suggested_questions: [],
+      suggested_questions_after_answer: {},
+      system_parameters: {
+        audio_file_size_limit: 1,
+        file_size_limit: 2,
+        image_file_size_limit: 3,
+        video_file_size_limit: 4,
+        workflow_file_upload_limit: 5,
+      },
+      text_to_speech: {},
+      user_input_form: [],
+    }
     window.history.replaceState({}, '', '/environment/chat/environment-app')
-    request.mockImplementation(async () => Response.json({ tool_icons: {} }))
+    request
+      .mockResolvedValueOnce(Response.json({ tool_icons: {} }))
+      .mockResolvedValueOnce(Response.json(parameters))
     await fetchAppMeta(AppSourceType.webApp)
-    await fetchAppParams(AppSourceType.webApp)
+    await expect(fetchAppParams(AppSourceType.webApp)).resolves.toMatchObject({
+      account_login_enabled: true,
+      opening_statement: '',
+      show_thoughts: { enabled: true },
+    })
     expect(publicRequestCalls()).toEqual([
       ['/meta', 'GET'],
       ['/parameters', 'GET'],
@@ -554,5 +600,98 @@ describe('public app requests through the generated WebApp client', () => {
       '/api/environment/environment-app/parameters',
     ])
     window.history.replaceState({}, '', '/')
+  })
+})
+
+describe('web app saved messages and trial app limits', () => {
+  beforeEach(() => {
+    request.mockReset().mockImplementation(async () => Response.json({ result: 'success' }))
+  })
+
+  it('saves a web app message through the public contract', async () => {
+    await saveMessage('message-1', AppSourceType.webApp)
+
+    expect(publicRequestCalls()).toEqual([['/saved-messages', 'POST']])
+    expect(await request.mock.calls[0]?.[2]?.request?.json()).toEqual({ message_id: 'message-1' })
+    expect(publicPost).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['fetchConversations', () => fetchConversations(AppSourceType.tryApp, 'trial-1')],
+    ['pinConversation', () => pinConversation(AppSourceType.tryApp, 'trial-1', 'c-1')],
+    ['unpinConversation', () => unpinConversation(AppSourceType.tryApp, 'trial-1', 'c-1')],
+    ['delConversation', () => delConversation(AppSourceType.tryApp, 'trial-1', 'c-1')],
+    ['renameConversation', () => renameConversation(AppSourceType.tryApp, 'trial-1', 'c-1', 'n')],
+    [
+      'generationConversationName',
+      () => generationConversationName(AppSourceType.tryApp, 'trial-1', 'c-1'),
+    ],
+    ['fetchChatList', () => fetchChatList('c-1', AppSourceType.tryApp, 'trial-1')],
+    ['fetchAppMeta', () => fetchAppMeta(AppSourceType.tryApp, 'trial-1')],
+    [
+      'updateFeedback',
+      () =>
+        updateFeedback(
+          { messageId: 'm-1', body: { rating: 'like' } },
+          AppSourceType.tryApp,
+          'trial-1',
+        ),
+    ],
+    ['fetchMoreLikeThis', () => fetchMoreLikeThis('m-1', AppSourceType.tryApp, 'trial-1')],
+    ['saveMessage', () => saveMessage('m-1', AppSourceType.tryApp, 'trial-1')],
+    ['fetchSavedMessage', () => fetchSavedMessage(AppSourceType.tryApp, 'trial-1')],
+    ['removeMessage', () => removeMessage('m-1', AppSourceType.tryApp, 'trial-1')],
+  ])('rejects %s for trial apps without a request', async (_name, call) => {
+    await expect(call()).rejects.toThrow('not available for trial apps')
+    expect(request).not.toHaveBeenCalled()
+  })
+})
+
+describe('textToAudioStream', () => {
+  beforeEach(() => request.mockReset())
+
+  it.each([
+    { source: AppSourceType.webApp, url: '/text-to-audio', isPublicAPI: true },
+    {
+      source: AppSourceType.installedApp,
+      url: '/installed-apps/installed-1/text-to-audio',
+      isPublicAPI: false,
+    },
+  ])('returns the streamed $source audio response as is', async ({ source, url, isPublicAPI }) => {
+    const audio = new Response(new Blob(['audio']), { headers: { 'content-type': 'audio/mpeg' } })
+    request.mockResolvedValueOnce(audio)
+    const body = { streaming: true, message_id: 'message-1' }
+
+    await expect(textToAudioStream(url, source, body)).resolves.toBe(audio)
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      url,
+      { body, method: 'POST' },
+      { isPublicAPI, needAllResponseContent: true },
+    )
+  })
+})
+
+describe('web app SSO login URLs', () => {
+  beforeEach(() => {
+    request.mockReset().mockImplementation(async () => Response.json({ url: 'https://idp' }))
+  })
+
+  it.each([
+    ['SAML', fetchWebSAMLSSOUrl, '/enterprise/sso/saml/login'],
+    ['OIDC', fetchWebOIDCSSOUrl, '/enterprise/sso/oidc/login'],
+    ['OAuth2', fetchWebOAuth2SSOUrl, '/enterprise/sso/oauth2/login'],
+    ['member SAML', fetchMembersSAMLSSOUrl, '/enterprise/sso/members/saml/login'],
+    ['member OIDC', fetchMembersOIDCSSOUrl, '/enterprise/sso/members/oidc/login'],
+    ['member OAuth2', fetchMembersOAuth2SSOUrl, '/enterprise/sso/members/oauth2/login'],
+  ])('requests the %s login URL on the public API', async (_name, fetchUrl, path) => {
+    await expect(fetchUrl('app-code', 'https://dify.test/chat/app?x=1')).resolves.toEqual({
+      url: 'https://idp',
+    })
+
+    const query = new URLSearchParams({
+      app_code: 'app-code',
+      redirect_url: 'https://dify.test/chat/app?x=1',
+    })
+    expect(publicRequestCalls()).toEqual([[`${path}?${query}`, 'GET']])
   })
 })

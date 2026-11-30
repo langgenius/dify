@@ -1978,6 +1978,8 @@ export const zOpenApiErrorCode = z.enum([
   'draft_changed',
   'draft_not_found',
   'dsl_invalid',
+  'end_user_auth_in_trigger_workflow',
+  'end_user_auth_in_workflow_tool',
   'env_variable_not_found',
   'file_extension_blocked',
   'file_too_large',
@@ -2027,6 +2029,7 @@ export const zOpenApiErrorCode = z.enum([
   'skill_request_rejected',
   'skill_version_not_found',
   'skills_disabled',
+  'test_credentials_not_ready',
   'too_many_files',
   'too_many_requests',
   'trigger_workflow_service_mode_unavailable',
@@ -2599,7 +2602,12 @@ export const zSkillVersionListResponse = z.object({
 /**
  * SubjectType
  */
-export const zSubjectType = z.enum(['account', 'external_sso', 'resource_access'])
+export const zSubjectType = z.enum([
+  'account',
+  'external_sso',
+  'knowledge_agent',
+  'resource_access',
+])
 
 /**
  * SupportedAppType
