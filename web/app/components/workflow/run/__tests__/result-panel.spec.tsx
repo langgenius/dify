@@ -107,7 +107,9 @@ describe('ResultPanel', () => {
     expect(screen.getAllByText('2.500s')).toHaveLength(2)
     expect(screen.getAllByText('42 Tokens')).toHaveLength(2)
     expect(
-      screen.getByRole('link', { name: 'workflowDebug.debug.variableInspect.export' }),
+      screen.getByRole('link', {
+        name: 'workflowDebug.debug.variableInspect.export common.operation.opensInNewTab',
+      }),
     ).toHaveAttribute('href', 'https://example.com/output.json')
   })
 

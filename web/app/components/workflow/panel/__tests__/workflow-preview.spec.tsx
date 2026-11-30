@@ -547,7 +547,9 @@ it('loads the approval URL for the live run after it pauses and details are open
   })
   await user.click(screen.getByText('runLog.detail'))
 
-  const approval = await screen.findByRole('link', { name: '/human-input/live-approval-token' })
+  const approval = await screen.findByRole('link', {
+    name: '/human-input/live-approval-token common.operation.opensInNewTab',
+  })
   expect(approval).toHaveAttribute('href', '/human-input/live-approval-token')
   expect(
     screen.getByText('workflowHumanInput.nodes.humanInput.log.reasonContent'),
@@ -645,9 +647,9 @@ it('opens the trace from the partial-success warning', async () => {
     },
   })
   await user.click(screen.getByText('runLog.detail'))
-  await user.click(screen.getByRole('link', { name: /TRACING/ }))
+  await user.click(screen.getByRole('button', { name: /TRACING/ }))
   expect(screen.getByText('Recoverable error')).toBeInTheDocument()
-  expect(screen.queryByRole('link', { name: /TRACING/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /TRACING/ })).not.toBeInTheDocument()
 })
 
 it('loads nested tool traces using the editor app identity and preview run ID', async () => {
@@ -712,8 +714,9 @@ it('shows the test run destination from its execution identity', async () => {
       }),
     },
   })
-  expect(await screen.findByRole('link', { name: 'app.tracing.run.viewTrace' })).toHaveAttribute(
-    'href',
-    'https://traces.example.com/preview-run',
-  )
+  expect(
+    await screen.findByRole('link', {
+      name: 'app.tracing.run.viewTrace common.operation.opensInNewTab',
+    }),
+  ).toHaveAttribute('href', 'https://traces.example.com/preview-run')
 })
