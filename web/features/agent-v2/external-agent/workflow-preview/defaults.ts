@@ -18,6 +18,10 @@ export const externalAgentDefaultOutputs: DeclaredOutputConfig[] = [
   { name: 'text', type: 'string', required: true },
 ]
 
+export function getExternalAgentDeclaredOutputs(outputs: DeclaredOutputConfig[] | undefined) {
+  return outputs?.length ? outputs : externalAgentDefaultOutputs
+}
+
 export function createExternalAgentWorkflowPreviewData(
   agent: ExternalAgentWorkflowPreviewAgent,
 ): ExternalAgentWorkflowPreviewDefaultValue {

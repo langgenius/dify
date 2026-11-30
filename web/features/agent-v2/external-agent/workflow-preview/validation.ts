@@ -4,7 +4,7 @@ import type { ExternalAgentWorkflowPreviewNodeData } from './types'
 import type { NodeOutPutVar } from '@/app/components/workflow/types'
 import { matchNotSystemVars } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import { asRecord } from '../model'
-import { externalAgentDefaultOutputs } from './defaults'
+import { getExternalAgentDeclaredOutputs } from './defaults'
 import {
   getExternalAgentTaskVariableIssues,
   resolveExternalAgentTaskVariable,
@@ -81,11 +81,9 @@ export function getExternalAgentNodeIssues(
     hasUnsupportedExternalOutputs(data.agent_declared_outputs) ||
     data.retry_config?.retry_enabled ||
     data.default_value?.some((value) => {
-      const output = (
-        data.agent_declared_outputs?.length
-          ? data.agent_declared_outputs
-          : externalAgentDefaultOutputs
-      ).find((output) => output.name === value.key)
+      const output = getExternalAgentDeclaredOutputs(data.agent_declared_outputs).find(
+        (output) => output.name === value.key,
+      )
       return !output || containsExternalFileOutput(output)
     })
   )

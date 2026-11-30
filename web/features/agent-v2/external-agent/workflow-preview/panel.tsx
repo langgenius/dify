@@ -23,7 +23,7 @@ import { useWorkflowStore } from '@/app/components/workflow/store'
 import { consoleQuery } from '@/service/console'
 import { toExternalAgentOverview } from '../model'
 import { ExternalAgentField } from './agent-field'
-import { externalAgentDefaultOutputs, externalAgentDefaultWaitLimit } from './defaults'
+import { externalAgentDefaultWaitLimit, getExternalAgentDeclaredOutputs } from './defaults'
 import { ExternalAgentTaskField } from './task-field'
 import { isExternalAgentWorkflowPreviewData } from './types'
 import { useExternalAgentBinding } from './use-agent-binding'
@@ -122,9 +122,7 @@ export function ExternalAgentWorkflowPreviewPanel({
     }
   }, [createInlineAgentBinding, doSyncWorkflowDraft, id, switchToDifyAgent, workflowStore])
   const task = data.agent_task ?? ''
-  const outputs = data.agent_declared_outputs?.length
-    ? data.agent_declared_outputs
-    : externalAgentDefaultOutputs
+  const outputs = getExternalAgentDeclaredOutputs(data.agent_declared_outputs)
   const update = useCallback(
     (patch: PreviewUpdate) => {
       const current = collaborativeWorkflow.getState().nodes.find((node) => node.id === id)
@@ -134,8 +132,8 @@ export function ExternalAgentWorkflowPreviewPanel({
         changes.agent_declared_outputs !== undefined &&
         current.data.error_strategy === ErrorHandleTypeEnum.defaultValue
       ) {
-        const previousOutputs = current.data.agent_declared_outputs ?? externalAgentDefaultOutputs
-        const nextOutputs = changes.agent_declared_outputs
+        const previousOutputs = getExternalAgentDeclaredOutputs(current.data.agent_declared_outputs)
+        const nextOutputs = getExternalAgentDeclaredOutputs(changes.agent_declared_outputs)
         const renamedOutputs =
           previousOutputs.length === nextOutputs.length
             ? previousOutputs.flatMap((output, index) =>
