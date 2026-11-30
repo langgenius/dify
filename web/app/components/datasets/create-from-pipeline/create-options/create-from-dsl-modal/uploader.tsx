@@ -101,7 +101,7 @@ const Uploader: FC<Props> = ({ file, updateFile, className }) => {
                 {t(($) => $['dslUploader.button'], { ns: 'app' })}
                 <button
                   type="button"
-                  className="inline cursor-pointer border-none bg-transparent p-0 ps-1 text-start text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="inline border-none bg-transparent p-0 ps-1 text-start text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
                   onClick={selectHandle}
                 >
                   {t(($) => $['dslUploader.browse'], { ns: 'app' })}

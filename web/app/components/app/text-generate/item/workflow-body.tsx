@@ -18,6 +18,7 @@ type WorkflowBodyProps = {
   depth: number
   hideProcessDetail?: boolean
   isError: boolean
+  humanInputFormDisabled?: boolean
   onSubmitHumanInputForm: (formToken: string, formData: HumanInputFormSubmitData) => Promise<void>
   onSwitchTab: (tab: string) => void
   showResultTabs: boolean
@@ -32,6 +33,7 @@ const WorkflowBody: FC<WorkflowBodyProps> = ({
   depth,
   hideProcessDetail,
   isError,
+  humanInputFormDisabled,
   onSubmitHumanInputForm,
   onSwitchTab,
   showResultTabs,
@@ -70,26 +72,28 @@ const WorkflowBody: FC<WorkflowBodyProps> = ({
         )}
         {showResultTabs && (
           <div className="flex items-center space-x-6 px-1">
-            <div
+            <button
+              type="button"
               className={cn(
-                'cursor-pointer border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary',
+                'border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
                 currentTab === 'RESULT' &&
                   'border-util-colors-blue-brand-blue-brand-600 text-text-primary',
               )}
               onClick={() => onSwitchTab('RESULT')}
             >
               {t(($) => $.result, { ns: 'runLog' })}
-            </div>
-            <div
+            </button>
+            <button
+              type="button"
               className={cn(
-                'cursor-pointer border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary',
+                'border-b-2 border-transparent py-3 system-sm-semibold-uppercase text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
                 currentTab === 'DETAIL' &&
                   'border-util-colors-blue-brand-blue-brand-600 text-text-primary',
               )}
               onClick={() => onSwitchTab('DETAIL')}
             >
               {t(($) => $.detail, { ns: 'runLog' })}
-            </div>
+            </button>
           </div>
         )}
       </div>
@@ -101,6 +105,7 @@ const WorkflowBody: FC<WorkflowBodyProps> = ({
               <div className="px-4 pt-4">
                 <HumanInputFormList
                   humanInputFormDataList={workflowProcessData.humanInputFormDataList}
+                  disabled={humanInputFormDisabled}
                   onHumanInputFormSubmit={onSubmitHumanInputForm}
                 />
               </div>

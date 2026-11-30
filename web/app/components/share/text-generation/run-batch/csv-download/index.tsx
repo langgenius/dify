@@ -32,7 +32,7 @@ const CSVDownload: FC<ICSVDownloadProps> = ({ vars }) => {
               {addQueryContentVars.map((item, i) => (
                 <th
                   key={i}
-                  className="h-9 border-b border-divider-regular ps-3 pe-2 text-start font-[weight:inherit]"
+                  className="h-9 border-b border-divider-regular ps-3 pe-2 font-[weight:inherit]"
                 >
                   {item.name}
                 </th>

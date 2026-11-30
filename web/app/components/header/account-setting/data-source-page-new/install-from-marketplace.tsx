@@ -58,7 +58,7 @@ const InstallFromMarketplace = ({
         <button
           type="button"
           aria-expanded={!collapse}
-          className="flex cursor-pointer items-center gap-1 border-none bg-transparent p-0 text-start system-md-semibold text-text-primary"
+          className="flex items-center gap-1 border-none bg-transparent p-0 text-start system-md-semibold text-text-primary"
           onClick={() => setCollapse(!collapse)}
         >
           <span

@@ -226,11 +226,11 @@ function LogsTableHeader({
     <thead>
       <tr
         className={cn(
-          'h-7 bg-background-section-burn text-start system-xs-medium-uppercase text-text-tertiary',
+          'h-7 bg-background-section-burn system-xs-medium-uppercase text-text-tertiary',
           rowClassName,
         )}
       >
-        <th scope="col" className="rounded-s-lg px-0 text-start">
+        <th scope="col" className="rounded-s-lg px-0">
           <span className="sr-only">{labels.unread}</span>
         </th>
         <TableHead>{labels.title}</TableHead>
@@ -321,9 +321,7 @@ function LogsSkeletonRows() {
 }
 
 function TableHead({ className, ...props }: ThHTMLAttributes<HTMLTableCellElement>) {
-  return (
-    <th scope="col" className={cn('px-3 text-start whitespace-nowrap', className)} {...props} />
-  )
+  return <th scope="col" className={cn('px-3 whitespace-nowrap', className)} {...props} />
 }
 
 function TableCell({ children, className, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {

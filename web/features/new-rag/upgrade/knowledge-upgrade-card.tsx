@@ -2,10 +2,20 @@
 
 import type { KnowledgeUpgrade } from './knowledge-upgrade-context-value'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  KnowledgeCard,
+  KnowledgeCardDescription,
+  KnowledgeCardFooter,
+  KnowledgeCardFooterSeparator,
+  KnowledgeCardFooterText,
+  KnowledgeCardLink,
+  KnowledgeCardStat,
+  KnowledgeCardStatus,
+  KnowledgeCardTags,
+} from '@/app/components/base/knowledge-card'
 import DatasetCardHeader from '@/app/components/datasets/list/dataset-card/components/dataset-card-header'
 import { toast } from '@/app/notifications'
 import Link from '@/next/link'
@@ -97,26 +107,55 @@ export function KnowledgeUpgradeCard({
   const active = isActiveUpgrade(job.status)
   const failed = job.status === 'failed'
   const succeeded = job.status === 'succeeded'
-  const contentOpacity = active || failed ? 'opacity-30' : undefined
   const totalDocuments = job.total_documents || dataset.document_count
   const totalSources = job.total_sources
   const failureMessage = job.last_error_message || job.last_error_code
-  const cardContent = (
+  const documentsProgress = active ? `${job.completed_documents}/${totalDocuments}` : totalDocuments
+  const sourcesProgress = active ? `${job.completed_sources}/${totalSources}` : totalSources
+  const headline = (
     <>
-      <div className={contentOpacity}>
-        <DatasetCardHeader dataset={dataset} />
-      </div>
-      <p
-        className={cn(
-          'line-clamp-2 min-h-10 px-4 py-1 system-xs-regular text-text-tertiary',
-          contentOpacity,
-        )}
-      >
+      <DatasetCardHeader
+        dataset={dataset}
+        nameTitle={succeeded && job.new_control_space_id ? undefined : dataset.name}
+      />
+      <KnowledgeCardDescription>
         {failed
           ? failureMessage || t(($) => $['upgrade.failedDescription'], { ns: 'knowledgeUpgrade' })
           : dataset.description}
-      </p>
-      <div className={cn('flex h-6 min-w-0 gap-1 overflow-hidden px-4 py-1', contentOpacity)}>
+      </KnowledgeCardDescription>
+    </>
+  )
+
+  return (
+    <KnowledgeCard interactive={false} dimmed={active || failed} highlighted={highlighted}>
+      {(active || failed) && (
+        <KnowledgeCardStatus
+          tone={active ? 'accent' : 'destructive'}
+          icon={
+            active ? (
+              <span
+                aria-hidden
+                className="i-ri-loader-2-line size-3 animate-spin motion-reduce:animate-none"
+              />
+            ) : undefined
+          }
+        >
+          {active
+            ? t(($) => $['upgrade.statusUpgrading'], { ns: 'knowledgeUpgrade' })
+            : t(($) => $['upgrade.statusFailed'], { ns: 'knowledgeUpgrade' })}
+        </KnowledgeCardStatus>
+      )}
+      {succeeded && job.new_control_space_id ? (
+        <KnowledgeCardLink
+          render={<Link href={newKnowledgeOverviewPath(job.new_control_space_id)} />}
+          aria-label={dataset.name}
+        >
+          {headline}
+        </KnowledgeCardLink>
+      ) : (
+        headline
+      )}
+      <KnowledgeCardTags className="pointer-events-none gap-1 overflow-hidden px-1 pt-1">
         {dataset.tags.slice(0, 3).map((tag) => (
           <span
             key={tag.id}
@@ -125,58 +164,29 @@ export function KnowledgeUpgradeCard({
             {tag.name}
           </span>
         ))}
-      </div>
-      <div
-        className={cn(
-          'mt-auto flex min-w-0 items-center gap-3 px-4 pt-2 pb-3 system-xs-regular text-text-tertiary',
-          contentOpacity,
-        )}
-      >
-        <span
-          className="flex shrink-0 items-center gap-1 system-xs-medium"
-          aria-label={`${t(($) => $.documents)}: ${active ? `${job.completed_documents}/${totalDocuments}` : totalDocuments}`}
+      </KnowledgeCardTags>
+      <KnowledgeCardFooter>
+        <KnowledgeCardStat
+          icon="i-ri-file-text-fill"
+          aria-label={`${t(($) => $.documents)}: ${documentsProgress}`}
         >
-          <span aria-hidden className="i-ri-file-text-fill size-3 text-text-quaternary" />
-          {active ? `${job.completed_documents}/${totalDocuments}` : totalDocuments}
-        </span>
-        <span
-          className="flex shrink-0 items-center gap-1 system-xs-medium"
-          aria-label={`${t(($) => $.sources)}: ${active ? `${job.completed_sources}/${totalSources}` : totalSources}`}
+          {documentsProgress}
+        </KnowledgeCardStat>
+        <KnowledgeCardStat
+          icon="i-ri-database-2-fill"
+          aria-label={`${t(($) => $.sources)}: ${sourcesProgress}`}
         >
-          <span aria-hidden className="i-ri-database-2-fill size-3 text-text-quaternary" />
-          {active ? `${job.completed_sources}/${totalSources}` : totalSources}
-        </span>
-        <span aria-hidden className="text-divider-deep">
-          /
-        </span>
-        <span className="min-w-0 truncate">
+          {sourcesProgress}
+        </KnowledgeCardStat>
+        <KnowledgeCardFooterSeparator />
+        <KnowledgeCardFooterText>
           {active
             ? t(($) => $['upgrade.migratingDocuments'], { ns: 'knowledgeUpgrade' })
             : failed
               ? t(($) => $['upgrade.justNow'], { ns: 'knowledgeUpgrade' })
               : t(($) => $['upgrade.upgradedJustNow'], { ns: 'knowledgeUpgrade' })}
-        </span>
-      </div>
-      {(active || failed) && (
-        <div
-          className={cn(
-            'absolute inset-e-0 top-0 flex h-5 items-center gap-0.5 rounded-es-lg px-2 system-2xs-medium-uppercase',
-            active
-              ? 'bg-util-colors-indigo-indigo-200 text-util-colors-indigo-indigo-700'
-              : 'bg-util-colors-red-red-100 text-util-colors-red-red-600',
-          )}
-        >
-          {active && (
-            <span
-              aria-hidden
-              className="i-ri-loader-2-line size-3 animate-spin motion-reduce:animate-none"
-            />
-          )}
-          {active
-            ? t(($) => $['upgrade.statusUpgrading'], { ns: 'knowledgeUpgrade' })
-            : t(($) => $['upgrade.statusFailed'], { ns: 'knowledgeUpgrade' })}
-        </div>
-      )}
+        </KnowledgeCardFooterText>
+      </KnowledgeCardFooter>
       {failed && (
         <div className="absolute inset-x-0 bottom-0 flex h-14 items-end justify-end gap-1 bg-linear-to-b from-transparent to-components-card-bg p-2">
           {canRetry && (
@@ -196,29 +206,6 @@ export function KnowledgeUpgradeCard({
           </a>
         </div>
       )}
-    </>
-  )
-
-  return (
-    <li
-      className={cn(
-        "relative isolate flex h-41.5 flex-col overflow-hidden rounded-xl bg-components-card-bg shadow-xs after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] has-[>a:focus-visible]:after:inset-ring-2 has-[>a:focus-visible]:after:inset-ring-state-accent-solid",
-        highlighted
-          ? 'border-2 border-state-accent-solid shadow-[0_0_12px_4px_rgba(21,94,239,0.18)]'
-          : 'border-[0.5px] border-components-card-border',
-      )}
-    >
-      {succeeded && job.new_control_space_id ? (
-        <Link
-          href={newKnowledgeOverviewPath(job.new_control_space_id)}
-          aria-label={dataset.name}
-          className="flex h-full flex-col rounded-xl outline-hidden"
-        >
-          {cardContent}
-        </Link>
-      ) : (
-        cardContent
-      )}
-    </li>
+    </KnowledgeCard>
   )
 }

@@ -180,7 +180,7 @@
   "agentDetail.configure.publishBar.published": "تم النشر",
   "agentDetail.configure.publishBar.publishedAt": "تم النشر {{time}}",
   "agentDetail.configure.publishBar.publishing": "جارٍ النشر…",
-  "agentDetail.configure.publishBar.saved": "تم الحفظ قبل 5 دقائق",
+  "agentDetail.configure.publishBar.saved": "تم الحفظ",
   "agentDetail.configure.publishBar.savedAt": "تم الحفظ {{time}}",
   "agentDetail.configure.publishBar.unpublishedChanges": "تغييرات غير منشورة",
   "agentDetail.configure.publishBar.upToDate": "محدث",

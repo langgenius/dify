@@ -180,7 +180,7 @@
   "agentDetail.configure.publishBar.published": "เผยแพร่แล้ว",
   "agentDetail.configure.publishBar.publishedAt": "เผยแพร่เมื่อ {{time}}",
   "agentDetail.configure.publishBar.publishing": "กำลังเผยแพร่…",
-  "agentDetail.configure.publishBar.saved": "บันทึกเมื่อ 5 นาทีที่แล้ว",
+  "agentDetail.configure.publishBar.saved": "บันทึกแล้ว",
   "agentDetail.configure.publishBar.savedAt": "บันทึกเมื่อ {{time}}",
   "agentDetail.configure.publishBar.unpublishedChanges": "การเปลี่ยนแปลงที่ยังไม่ได้เผยแพร่",
   "agentDetail.configure.publishBar.upToDate": "เป็นเวอร์ชันล่าสุด",

@@ -148,10 +148,7 @@ const OneMoreStep = () => {
                 <PopoverTrigger
                   openOnHover
                   render={
-                    <button
-                      type="button"
-                      className="cursor-pointer rounded-sm text-text-accent-secondary"
-                    >
+                    <button type="button" className="rounded-sm text-text-accent-secondary">
                       {t(($) => $.dontHave, { ns: 'login' })}
                     </button>
                   }

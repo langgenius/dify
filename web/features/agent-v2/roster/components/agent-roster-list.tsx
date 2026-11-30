@@ -341,7 +341,7 @@ function AgentRosterItem({
                 href={`/agents/${agent.id}/${defaultSection}`}
                 aria-labelledby={nameId}
                 aria-describedby={accessibleDescriptionIds || undefined}
-                className={cn(cardClassName, 'cursor-pointer touch-manipulation')}
+                className={cn(cardClassName, 'touch-manipulation')}
               >
                 {cardContent}
               </Link>
