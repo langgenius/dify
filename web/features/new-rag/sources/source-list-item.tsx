@@ -95,7 +95,7 @@ export function SourceRow({
     <tr
       className={cn(
         sourceTableGridClass,
-        'relative rounded-lg border border-divider-subtle p-4 text-start @min-[768px]/knowledge-content:min-h-12.5 @min-[768px]/knowledge-content:rounded-none @min-[768px]/knowledge-content:border-x-0 @min-[768px]/knowledge-content:border-b-0 @min-[768px]/knowledge-content:px-0 @min-[768px]/knowledge-content:py-2',
+        'relative rounded-lg border border-divider-subtle p-4 @min-[768px]/knowledge-content:min-h-12.5 @min-[768px]/knowledge-content:rounded-none @min-[768px]/knowledge-content:border-x-0 @min-[768px]/knowledge-content:border-b-0 @min-[768px]/knowledge-content:px-0 @min-[768px]/knowledge-content:py-2',
         displayStatus === 'disabled' && '[&>td:not(:first-child)]:opacity-60',
       )}
     >
