@@ -1350,6 +1350,9 @@ describe('useWorkflowRunValidation', () => {
       expect(await result.current.publish.handleCheckBeforePublish()).toBe(false)
     })
     expect(result.current.nodes.find((node) => node.id === preview.id)?.data.selected).toBe(true)
+    expect(
+      await screen.findByText(`[${preview.data.title}] agentRoster.external.workflow.unconnected`),
+    ).toBeVisible()
   })
 
   it('blocks a run with disconnected nodes and explains why', async () => {

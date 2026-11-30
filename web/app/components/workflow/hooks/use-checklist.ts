@@ -147,6 +147,30 @@ const resolveNodeValidator = (
   if (data.type === BlockEnum.Agent && !isAgentV2NodeData(data)) return AgentDefault.checkValid
 }
 
+const getExternalAgentValidationMessages = (
+  { issues, variableIssues }: ReturnType<typeof getExternalAgentNodeIssues>,
+  t: ReturnType<typeof useTranslation>['t'],
+) => {
+  const taskLabel = t(($) => $['nodes.agent.task.label'], { ns: 'workflowAgent' })
+  const describeUnsupportedType = (variable: string, type: string) =>
+    t(($) => $['external.workflow.task.unsupportedType'], { ns: 'agentRoster', variable, type })
+  return [
+    ...issues.map((issue) => {
+      switch (issue) {
+        case 'invalidVariable':
+          return t(($) => $['errorMsg.invalidVariable'], { ns: 'workflow' })
+        case 'taskRequired':
+          return t(($) => $['errorMsg.fieldRequired'], { ns: 'workflow', field: taskLabel })
+        case 'taskInputUnsupported':
+          return describeUnsupportedType(taskLabel, 'text/plain')
+        default:
+          return t(($) => $[`external.workflow.${issue}`], { ns: 'agentRoster' })
+      }
+    }),
+    ...variableIssues.map(({ variable, type }) => describeUnsupportedType(variable, type)),
+  ]
+}
+
 const START_NODE_TYPES: BlockEnum[] = [
   BlockEnum.Start,
   BlockEnum.TriggerSchedule,
@@ -493,31 +517,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
           externalCapabilities.data?.input_file_modes,
           agent?.detailFailed,
         )
-        const errorMessages: string[] = issues.map((issue) =>
-          issue === 'invalidVariable'
-            ? t(($) => $['errorMsg.invalidVariable'], { ns: 'workflow' })
-            : issue === 'taskRequired'
-              ? t(($) => $['errorMsg.fieldRequired'], {
-                  ns: 'workflow',
-                  field: t(($) => $['nodes.agent.task.label'], { ns: 'workflowAgent' }),
-                })
-              : issue === 'taskInputUnsupported'
-                ? t(($) => $['external.workflow.task.unsupportedType'], {
-                    ns: 'agentRoster',
-                    variable: t(($) => $['nodes.agent.task.label'], { ns: 'workflowAgent' }),
-                    type: 'text/plain',
-                  })
-                : t(($) => $[`external.workflow.${issue}`], { ns: 'agentRoster' }),
-        )
-        errorMessages.push(
-          ...variableIssues.map((issue) =>
-            t(($) => $['external.workflow.task.unsupportedType'], {
-              ns: 'agentRoster',
-              variable: issue.variable,
-              type: issue.type,
-            }),
-          ),
-        )
+        const errorMessages = getExternalAgentValidationMessages({ issues, variableIssues }, t)
         const unConnected = shouldCheckStartNode && !validNodes.some((item) => item.id === node.id)
         if (errorMessages.length || unConnected)
           list.push({
@@ -1008,31 +1008,33 @@ export const useChecklistBeforePublish = () => {
     for (let i = 0; i < filteredNodes.length; i++) {
       const node = filteredNodes[i]
       if (node && isExternalAgentWorkflowPreviewData(node.data)) {
-        let overview
-        let capabilities
+        let errorMessage: string | undefined
         try {
-          capabilities = await queryClient.query(
+          const capabilities = await queryClient.query(
             consoleQuery.externalAgents.capabilities.get.queryOptions(),
           )
           const agentId = node.data.agent_binding?.agent_id
-          if (agentId)
-            overview = await queryClient.query(
-              consoleQuery.externalAgents.byAgentId.get.queryOptions({
-                input: { params: { agent_id: agentId } },
-                select: toExternalAgentOverview,
-              }),
-            )
+          const overview = agentId
+            ? await queryClient.query(
+                consoleQuery.externalAgents.byAgentId.get.queryOptions({
+                  input: { params: { agent_id: agentId } },
+                  select: toExternalAgentOverview,
+                }),
+              )
+            : undefined
+          const validation = getExternalAgentNodeIssues(
+            node.data,
+            overview,
+            capabilities.enabled,
+            map[node.id]!.availableVars,
+            capabilities.input_file_modes,
+          )
+          errorMessage = getExternalAgentValidationMessages(validation, t)[0]
         } catch {
-          return false
+          errorMessage = t(($) => $['external.workflow.detailUnavailable'], { ns: 'agentRoster' })
         }
-        const { issues, variableIssues } = getExternalAgentNodeIssues(
-          node.data,
-          overview,
-          capabilities.enabled,
-          map[node.id]!.availableVars,
-          capabilities.input_file_modes,
-        )
-        if (issues.length || variableIssues.length) {
+        if (errorMessage) {
+          toast.error(`[${node.data.title}] ${errorMessage}`)
           setNodes(
             store
               .getState()
