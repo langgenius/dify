@@ -1,3 +1,4 @@
+import type { GetInstalledAppsByInstalledAppIdConversationsData } from '@dify/contracts/api/console/installed-apps/types.gen'
 import type { WebAppEntryState } from '@/app/components/share/webapp-entry'
 import { page } from 'vite-plus/test/browser'
 import share from '@/i18n/locales/en-US/share.json'
@@ -98,7 +99,22 @@ it('keeps the build link, connection warning and public Console discovery out of
     console: {
       installedApps: {
         byInstalledAppId: {
-          conversations: { get: () => ({ data: [], has_more: false, limit: 100 }) },
+          conversations: {
+            get: ({ query }: Pick<GetInstalledAppsByInstalledAppIdConversationsData, 'query'>) => ({
+              data: [
+                {
+                  id: query?.pinned
+                    ? '019a0000-0000-7000-8000-000000000002'
+                    : '019a0000-0000-7000-8000-000000000003',
+                  name: query?.pinned ? 'Pinned installed conversation' : 'Installed conversation',
+                  inputs: {},
+                  status: 'normal',
+                },
+              ],
+              has_more: false,
+              limit: 100,
+            }),
+          },
         },
       },
     },
@@ -122,8 +138,21 @@ it('keeps the build link, connection warning and public Console discovery out of
     },
   })
   await expect.element(page.getByRole('button', { name: 'Test Account' })).toBeVisible()
+  // Keep the fake API installed until both installed-app history requests have rendered.
+  const history = conversationHistory()
+  await expect
+    .element(history.getByRole('button', { name: 'Pinned installed conversation' }))
+    .toBeVisible()
+  await expect
+    .element(history.getByRole('button', { name: 'Installed conversation' }))
+    .toBeVisible()
   await expect.element(page.getByRole('link', { name: buildAppLabel })).not.toBeInTheDocument()
   await expect.element(page.getByText(unofficialAppWarning)).not.toBeInTheDocument()
+  await expect
+    .poll(
+      () => getFakeApi().console.installedApps.byInstalledAppId.conversations.get.mock.calls.length,
+    )
+    .toBe(2)
   expect(getFakeApi().route('GET', 'public', '/system-features')).not.toHaveBeenCalled()
 })
 

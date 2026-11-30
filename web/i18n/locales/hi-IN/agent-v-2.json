@@ -180,7 +180,7 @@
   "agentDetail.configure.publishBar.published": "प्रकाशित",
   "agentDetail.configure.publishBar.publishedAt": "{{time}} प्रकाशित",
   "agentDetail.configure.publishBar.publishing": "प्रकाशित हो रहा है…",
-  "agentDetail.configure.publishBar.saved": "5 मिनट पहले सहेजा गया",
+  "agentDetail.configure.publishBar.saved": "सहेजा गया",
   "agentDetail.configure.publishBar.savedAt": "{{time}} सहेजा गया",
   "agentDetail.configure.publishBar.unpublishedChanges": "अप्रकाशित परिवर्तन",
   "agentDetail.configure.publishBar.upToDate": "अद्यतित",

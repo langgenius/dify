@@ -8,7 +8,7 @@ import { resolveLoginRedirectTarget } from '@/utils/login-redirect'
 import { basePath } from '@/utils/var'
 import { base } from './fetch'
 import { markErrorHandled } from './handled-error'
-import { isTransientHttpError } from './http-error'
+import { getBootstrapRedirectPath, isTransientHttpError } from './http-error'
 import { refreshAccessTokenOrReLogin } from './refresh-token'
 import { captureRequestGuard } from './request-guard'
 import { resolveWebAppAddress } from './webapp-address'
@@ -252,12 +252,9 @@ export const request = async <T>(url: string, options = {}, otherOptions?: IOthe
       }
       // The init page shows a wrong password at its field.
       if (code === 'init_validate_failed') return Promise.reject(err)
-      if (code === 'not_init_validated') {
-        jumpTo(`${window.location.origin}${basePath}/init`)
-        return Promise.reject(err)
-      }
-      if (code === 'not_setup') {
-        jumpTo(`${window.location.origin}${basePath}/install`)
+      const bootstrapRedirectPath = code ? getBootstrapRedirectPath(code) : undefined
+      if (bootstrapRedirectPath) {
+        jumpTo(`${window.location.origin}${basePath}${bootstrapRedirectPath}`)
         return Promise.reject(err)
       }
 
