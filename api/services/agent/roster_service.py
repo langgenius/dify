@@ -42,7 +42,7 @@ from repositories.agent.agent_runtime_app import (
     find_runtime_resolvable_agent,
     resolve_agent_runtime_app,
 )
-from repositories.agent.agent_version_queries import visible_version_ids, visible_version_operations
+from repositories.agent.agent_version_queries import find_visible_agent_snapshot, visible_version_operations
 from services.agent.agent_app_contracts import AgentReferencingWorkflow
 from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.errors import (
@@ -628,14 +628,8 @@ class AgentRosterService:
     ) -> AgentConfigSnapshot:
         """Resolve a version exposed in the roster history within its complete owner scope."""
         agent = self._get_agent(tenant_id=tenant_id, agent_id=agent_id, roster_only=True)
-        visible_ids = visible_version_ids(tenant_id=tenant_id, agent_id=agent_id, agent=agent)
-        snapshot = self._session.scalar(
-            select(AgentConfigSnapshot).where(
-                AgentConfigSnapshot.tenant_id == tenant_id,
-                AgentConfigSnapshot.agent_id == agent_id,
-                AgentConfigSnapshot.id == str(version_id),
-                AgentConfigSnapshot.id.in_(select(visible_ids.c.current_snapshot_id)),
-            )
+        snapshot = find_visible_agent_snapshot(
+            self._session, tenant_id=tenant_id, agent=agent, version_id=str(version_id)
         )
         if snapshot is None:
             raise AgentVersionNotFoundError()
