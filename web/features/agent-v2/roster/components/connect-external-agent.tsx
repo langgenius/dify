@@ -239,6 +239,7 @@ function ConnectExternalAgentSession({
           initialSettings={settings}
           verification={verification.state}
           executionEnabled={executionEnabled}
+          verificationReady={verification.canVerify}
           onVerify={(values) => {
             setSettings({ ...values, token: '' })
             setError(undefined)

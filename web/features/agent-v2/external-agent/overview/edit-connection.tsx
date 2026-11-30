@@ -210,7 +210,7 @@ function EditConnectionSession({
   const canSubmit =
     saveUnknown ||
     Boolean(verification.evidence) ||
-    (executionEnabled && (hasChanges || allowVerificationWithoutEdits))
+    (executionEnabled && verification.canVerify && (hasChanges || allowVerificationWithoutEdits))
   const scopeRef = useRef(verification.scope)
   scopeRef.current = verification.scope
 

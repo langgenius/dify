@@ -12,7 +12,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
-import { getHttpErrorStatus } from '@/service/http-error'
+import {
+  getHttpErrorStatus,
+  getRequestErrorMessage,
+  isTransientHttpError,
+} from '@/service/http-error'
 
 export type ExternalConnectionSettings = {
   endpoint: string
@@ -23,15 +27,18 @@ export type ExternalConnectionSettings = {
 export type ExternalConnectionVerificationState =
   | { status: 'unverified' | 'verifying' | 'expired' }
   | { status: 'verified'; evidence: ExternalAgentVerificationResponse }
-  | { status: 'failed'; details?: ExternalAgentVerificationFailureDetailsResponse }
+  | {
+      status: 'failed'
+      details?: ExternalAgentVerificationFailureDetailsResponse
+      permissionDenied: boolean
+    }
 
 export function externalAgentErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback
+  return getRequestErrorMessage(error) ?? fallback
 }
 
 export function isUnknownExternalSaveResult(error: unknown): boolean {
-  const status = getHttpErrorStatus(error)
-  return status === undefined || status === 408 || status >= 500
+  return getHttpErrorStatus(error) === undefined || isTransientHttpError(error)
 }
 
 export function useExternalConnectionIdentity() {
@@ -51,6 +58,7 @@ export function useExternalConnectionVerification(
   initialEvidence?: ExternalAgentVerificationResponse,
 ) {
   const { workspaceId, actorId, identityScope } = useExternalConnectionIdentity()
+  const canVerify = Boolean(workspaceId && actorId)
   const scope = `${identityScope}:${edit?.agentId ?? ''}:${edit?.revisionId ?? ''}`
   const [proof, setProof] = useState<
     | {
@@ -107,7 +115,7 @@ export function useExternalConnectionVerification(
     onVerified: (result: ExternalAgentVerificationResponse) => void,
     onConflict?: () => void,
   ) => {
-    if (verification.isPending || !workspaceId || !actorId) return
+    if (verification.isPending || !canVerify) return
     const requestEpoch = ++epochRef.current
     setProof(undefined)
     setExpiredScope(undefined)
@@ -141,8 +149,8 @@ export function useExternalConnectionVerification(
         onError: (error) => {
           if (requestEpoch !== epochRef.current) return
           const status = getHttpErrorStatus(error)
-          if (status === 409) onConflict?.()
-          else if (status !== 401 && status !== 403) setFailureScope(scope)
+          if (status === 409 && onConflict) onConflict()
+          else setFailureScope(scope)
         },
       },
     )
@@ -156,6 +164,7 @@ export function useExternalConnectionVerification(
         : failureScope === scope && verification.error
           ? {
               status: 'failed',
+              permissionDenied: [401, 403].includes(getHttpErrorStatus(verification.error) ?? 0),
               details:
                 isDefinedError(verification.error) &&
                 verification.error.code === 'verification_failed'
@@ -170,6 +179,7 @@ export function useExternalConnectionVerification(
     invalidate,
     scope,
     identityScope,
+    canVerify,
     pending: verification.isPending,
   }
 }

@@ -23,6 +23,7 @@ type ExternalConnectionFormProps = {
   onContinue: () => void
   onInvalidate: () => void
   executionEnabled?: boolean
+  verificationReady: boolean
   hasCredential?: boolean
 }
 
@@ -36,6 +37,7 @@ export function ExternalConnectionForm({
   onContinue,
   onInvalidate,
   executionEnabled = true,
+  verificationReady,
   hasCredential = false,
 }: ExternalConnectionFormProps) {
   const { t } = useTranslation(['agentRoster', 'common'])
@@ -60,7 +62,7 @@ export function ExternalConnectionForm({
           onContinue()
           return
         }
-        if (!executionEnabled || !changed) return
+        if (!executionEnabled || !verificationReady || !changed) return
         onVerify({
           endpoint: values.endpoint.trim(),
           authentication: draft.authentication,
@@ -106,7 +108,7 @@ export function ExternalConnectionForm({
           }}
           variant="primary"
           loading={pending}
-          disabled={!verified && (!executionEnabled || !changed)}
+          disabled={!verified && (!executionEnabled || !verificationReady || !changed)}
           aria-labelledby={submitLabelId}
         >
           <span id={submitLabelId}>

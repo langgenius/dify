@@ -255,6 +255,20 @@ it('rejects expired verification before any Create request', async () => {
   await expect.element(verify()).toBeVisible()
 })
 
+it('shows permission feedback when verifying a connection is forbidden', async () => {
+  requests.verify.mockRejectedValueOnce(
+    apiError({ code: 'forbidden', status: 403, message: 'Forbidden' }),
+  )
+  await setup()
+  await endpoint().fill('https://agents.example.test/contract')
+  await verify().click()
+  await expect
+    .element(dialog().getByRole('alert'))
+    .toMatchTextContent('You do not have access to this external agent.')
+  await expect.element(verify()).toBeEnabled()
+  expect(requests.create).not.toHaveBeenCalled()
+})
+
 it('validates the prefilled and edited name before saving, and keeps verified evidence after an unrelated 400', async () => {
   const proof = createExternalVerification()
   requests.verify.mockResolvedValue({ ...proof, card: { ...proof.card, name: 'X'.repeat(256) } })

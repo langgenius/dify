@@ -18,6 +18,7 @@ export function externalConnectionFailure(
   t: TFunction<['agentRoster', 'common']>,
 ): ExternalConnectionFailure | undefined {
   if (verification.status !== 'failed') return undefined
+  if (verification.permissionDenied) return { message: t(($) => $['external.api.noAccess']) }
   const { reason, subreason, card_errors: cardErrors } = verification.details ?? {}
   if (
     subreason === 'invalid_a2a_endpoint' &&
