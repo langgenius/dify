@@ -1,6 +1,6 @@
-import { getPlatformFromUserAgent } from '../shortcut-platform'
+import { getHotkeyPlatform } from '../hotkey-platform'
 
-describe('getPlatformFromUserAgent', () => {
+describe('getHotkeyPlatform', () => {
   it.each([
     ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'mac'],
     ['Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)', 'mac'],
@@ -14,6 +14,6 @@ describe('getPlatformFromUserAgent', () => {
     ['', null],
     [null, null],
   ])('detects %s as %s', (userAgent, expected) => {
-    expect(getPlatformFromUserAgent(userAgent)).toBe(expected)
+    expect(getHotkeyPlatform(userAgent)).toBe(expected)
   })
 })
