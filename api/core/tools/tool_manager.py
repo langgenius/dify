@@ -73,6 +73,24 @@ class ApiProviderControllerItem(TypedDict):
     controller: ApiToolProviderController
 
 
+class ApiToolBundleDict(TypedDict):
+    """JSON shape of ``ApiToolBundle.model_dump(mode="json")``.
+
+    Invariant: every key is always present, mirroring the model dump;
+    ``operation_id`` is ``None`` for schema operations without one.
+    """
+
+    server_url: str
+    method: str
+    summary: str | None
+    operation_id: str | None
+    parameters: list[dict[str, Any]] | None
+    author: str
+    icon: str | None
+    openapi: dict[str, Any]
+    output_schema: dict[str, object]
+
+
 class ApiProviderUserPayload(TypedDict):
     """User-facing view of one API tool provider.
 
@@ -82,7 +100,7 @@ class ApiProviderUserPayload(TypedDict):
 
     schema_type: str
     schema: str
-    tools: list[dict[str, Any]]
+    tools: list[ApiToolBundleDict]
     icon: EmojiIconDict
     description: str
     credentials: Mapping[str, Any]
@@ -108,6 +126,7 @@ ToolLabelResolver = Callable[[ToolProviderController], list[str]]
 
 
 _credentials_adapter: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
+_api_tool_bundles_adapter: TypeAdapter[list[ApiToolBundleDict]] = TypeAdapter(list[ApiToolBundleDict])
 
 
 class WorkflowToolRuntimeSpec(Protocol):
@@ -996,7 +1015,9 @@ class ToolManager:
         return ApiProviderUserPayload(
             schema_type=schema_type_value,
             schema=provider_obj.schema,
-            tools=[tool.model_dump(mode="json") for tool in provider_obj.tools],
+            tools=_api_tool_bundles_adapter.validate_python(
+                [tool.model_dump(mode="json") for tool in provider_obj.tools]
+            ),
             icon=icon,
             description=provider_obj.description,
             credentials=masked_credentials,

@@ -3,7 +3,7 @@ from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from core.tools.entities.tool_entities import EmojiIconDict
-from core.tools.tool_manager import ApiProviderUserPayload
+from core.tools.tool_manager import ApiProviderUserPayload, ApiToolBundleDict
 from models.tools import MCPToolProvider
 from services.data_migration.dependency_discovery_service import DiscoveredDependency
 from services.data_migration.entities import (
@@ -113,7 +113,19 @@ def test_secret_free_api_tool_export_uses_masking_and_omits_credentials(
         return ApiProviderUserPayload(
             schema_type="openapi",
             schema='{"openapi":"3.0.0"}',
-            tools=[{"operation_id": "forecast"}],
+            tools=[
+                ApiToolBundleDict(
+                    server_url="https://api.example.com",
+                    method="get",
+                    summary="Forecast",
+                    operation_id="forecast",
+                    parameters=[],
+                    author="langgenius",
+                    icon=None,
+                    openapi={"operationId": "forecast"},
+                    output_schema={},
+                )
+            ],
             icon=EmojiIconDict(background="#000000", content="A"),
             description="desc",
             credentials={"api_key": "masked"},
