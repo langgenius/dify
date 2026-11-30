@@ -16,27 +16,17 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
+import { getErrorMessage } from '@/utils/error-message'
 import { fetchSkillArchiveBlob } from '../client'
-import { SkillReferencesList, SkillReferencesListSkeleton } from './skill-metadata'
-
-function invalidateSkillListQueries(queryClient: ReturnType<typeof useQueryClient>) {
-  void queryClient.invalidateQueries({
-    queryKey: consoleQuery.workspaces.current.skills.get.key({ type: 'query' }),
-  })
-  void queryClient.invalidateQueries({
-    queryKey: consoleQuery.workspaces.current.skills.get.key({ type: 'infinite' }),
-  })
-  void queryClient.invalidateQueries({
-    queryKey: consoleQuery.workspaces.current.skills.tags.get.key({ type: 'query' }),
-  })
-}
+import { getSkillErrorCode } from '../error'
+import { SkillReferencesList, SkillReferencesListSkeleton } from '../references'
 
 function SkillDetailDeleteDialog({
   detail,
@@ -50,10 +40,11 @@ function SkillDetailDeleteDialog({
   const { t } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])
   const [confirmDeleteInput, setConfirmDeleteInput] = useState('')
-  const queryClient = useQueryClient()
   const router = useRouter()
   const deleteMutation = useMutation(
-    consoleQuery.workspaces.current.skills.bySkillId.delete.mutationOptions(),
+    consoleQuery.workspaces.current.skills.bySkillId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const referencesQuery = useQuery({
     ...consoleQuery.workspaces.current.skills.bySkillId.references.get.queryOptions({
@@ -92,12 +83,11 @@ function SkillDetailDeleteDialog({
       {
         onSuccess: () => {
           toast.success(t(($) => $['skillManagement.deleteSuccess']))
-          invalidateSkillListQueries(queryClient)
           onOpenChange(false)
           router.push('/skills')
         },
-        onError: () => {
-          toast.error(t(($) => $['skillManagement.deleteFailed']))
+        onError: (error) => {
+          toast.error(getErrorMessage(error) ?? t(($) => $['skillManagement.deleteFailed']))
         },
       },
     )
@@ -208,19 +198,21 @@ export function SkillDetailSidebarActions({
 }) {
   const { t } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])
-  const queryClient = useQueryClient()
   const [deleteOpen, setDeleteOpen] = useState(false)
   const router = useRouter()
   const duplicateMutation = useMutation(
-    consoleQuery.workspaces.current.skills.bySkillId.duplicate.post.mutationOptions(),
+    consoleQuery.workspaces.current.skills.bySkillId.duplicate.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const exportMutation = useMutation({
+    meta: { errorToast: false },
     mutationFn: () => fetchSkillArchiveBlob(detail.id),
     onSuccess: (blob) => {
       downloadBlob({ data: blob, fileName: `${detail.name}.zip` })
     },
-    onError: () => {
-      toast.error(tCommon(($) => $['operation.downloadFailed']))
+    onError: (error) => {
+      toast.error(getErrorMessage(error) ?? tCommon(($) => $['operation.downloadFailed']))
     },
   })
 
@@ -235,11 +227,14 @@ export function SkillDetailSidebarActions({
       },
       {
         onSuccess: (copiedSkill) => {
-          invalidateSkillListQueries(queryClient)
           router.push(`/skills/${copiedSkill.id}?rename=true`)
         },
-        onError: () => {
-          toast.error(t(($) => $['skillManagement.duplicateFailed']))
+        onError: (error) => {
+          toast.error(
+            getSkillErrorCode(error) === 'skill_limit_exceeded'
+              ? t(($) => $['skillManagement.errors.workspaceLimit'])
+              : (getErrorMessage(error) ?? t(($) => $['skillManagement.duplicateFailed'])),
+          )
         },
       },
     )
@@ -252,7 +247,7 @@ export function SkillDetailSidebarActions({
           aria-label={t(($) => $['skillManagement.moreActions'], {
             name: detail.display_name,
           })}
-          className="mt-px flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
+          className="mt-px flex size-6 shrink-0 items-center justify-center rounded-md text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
         >
           <span aria-hidden className="i-ri-more-fill size-4 text-text-tertiary" />
         </MenuTrigger>

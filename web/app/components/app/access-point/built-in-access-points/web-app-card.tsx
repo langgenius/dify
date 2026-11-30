@@ -38,6 +38,7 @@ import {
   useGetUserCanAccessApp,
 } from '@/service/access-control/use-app-access-control'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { useAccessPointStatusLabel } from '../shared/use-access-point-status-label'
 import { getBuiltInAccessUrls, getHiddenStartInputs } from '../shared/utils'
 import {
@@ -66,7 +67,6 @@ type WebAppAccessPointCardProps = {
   canManageAccessPoint: boolean
   highlighted?: boolean
   showAccessControl: boolean
-  onRefreshApp: () => Promise<void>
   onSaveSiteConfig: (params: AppSiteUpdatePayload) => Promise<boolean>
   workflow: PublishedWorkflow
 }
@@ -77,7 +77,6 @@ export function WebAppAccessPointCard({
   canDeploy,
   canManageAccessPoint,
   highlighted,
-  onRefreshApp,
   onSaveSiteConfig,
   showAccessControl,
   workflow,
@@ -95,19 +94,27 @@ export function WebAppAccessPointCard({
   const [showWorkflowLaunch, setShowWorkflowLaunch] = useState(false)
   const toggleSiteMutation = useMutation(
     consoleQuery.apps.byAppId.siteEnable.post.mutationOptions({
+      meta: { errorToast: false },
       scope: {
         id: `app-web-app-toggle:${appInfo.id}`,
       },
-      onError: () => {
-        toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+      onError: (error) => {
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+        )
       },
     }),
   )
   const resetSiteAccessToken = useMutation(
     consoleQuery.apps.byAppId.site.accessTokenReset.post.mutationOptions({
+      meta: { errorToast: false },
       onSuccess: () => setShowRegenerate(false),
-      onError: () => {
-        toast.error(t(($) => $['actionMsg.generatedUnsuccessfully'], { ns: 'common' }))
+      onError: (error) => {
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['actionMsg.generatedUnsuccessfully'], { ns: 'common' }),
+        )
         setShowRegenerate(false)
       },
     }),
@@ -271,7 +278,7 @@ export function WebAppAccessPointCard({
           app={appInfo}
           onClose={() => setShowAccess(false)}
           onConfirm={async () => {
-            await Promise.all([onRefreshApp(), refetchUserCanAccessApp()])
+            await refetchUserCanAccessApp()
             setShowAccess(false)
           }}
         />

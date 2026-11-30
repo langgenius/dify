@@ -86,13 +86,14 @@ from services.entities.dsl_entities import (
 )
 from services.entities.feature_entities import FeatureModel, LimitationModel
 from services.errors.base import NoPermissionError
+from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
 from services.model_provider.service import ModelProviderService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.recommended_app_package_service import RecommendedAppPackageService
 from services.workflow_tool_references import WorkflowToolTarget
 from tasks.remove_app_and_related_data_task import remove_app_and_related_data_task
-from tests.helpers.unit.model_factories import make_account, make_tenant
+from tests.helpers.unit.model_factories import make_account, make_tenant, make_upload_file
 from tests.helpers.unit.rbac_fakes import RBACDomain
 
 CONTEXT = RequestContext("request", "trace", "actor", "workspace")
@@ -137,7 +138,7 @@ class Apps:
 @dataclass
 class Permissions:
     def filter_list(self, params: AppListParams) -> AppListParams:
-        return params.model_copy(update={"accessible_app_ids": ["app"], "include_own_apps": True})
+        return params.model_copy(update={"accessible_app_ids": ["app"]})
 
     def keys_for(self, app_ids: list[str]) -> dict[str, list[str]]:
         return {app_id: ["app.preview"] for app_id in app_ids}
@@ -332,7 +333,6 @@ def test_list_applies_visibility_and_enriches_materialized_records(ports: Ports)
     assert context == CONTEXT
     assert isinstance(filtered, AppListParams)
     assert filtered.accessible_app_ids == ["app"]
-    assert filtered.include_own_apps is True
     assert params.accessible_app_ids is None
     assert result.page == 2
     assert result.data[0].permission_keys == ["app.preview"]
@@ -599,7 +599,9 @@ def test_lifecycle_agent_creation_seeds_workspace_default_model(
         )
 
     context = RequestContext("request", None, account.id, tenant.id)
-    app = AppLifecycleGateway(session_factory=factory).create(
+    app = AppLifecycleGateway(
+        session_factory=factory, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
+    ).create(
         context,
         CreateAppParams(name="Agent", mode=AppMode.AGENT.value),
         AppCreationSettings({"enable_site": False, "enable_api": False}, None),
@@ -711,7 +713,9 @@ def test_lifecycle_runs_after_atomic_creation_and_session_close(
         transfers=Transfers(),
         creators=Creators(),
         tracing=Tracing(),
-        lifecycle=LifecycleProbe(session_factory=factory),
+        lifecycle=LifecycleProbe(
+            session_factory=factory, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
+        ),
     )
     event.listen(sqlite_engine, "checkout", checkout)
     event.listen(sqlite_engine, "checkin", checkin)
@@ -759,7 +763,9 @@ def test_app_deletion_failure_rolls_back_backing_agent_changes(sqlite_engine: En
             ]
         )
     context = RequestContext("request", None, account.id, tenant.id)
-    gateway = AppLifecycleGateway(session_factory=factory)
+    gateway = AppLifecycleGateway(
+        session_factory=factory, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
+    )
     app = gateway.create(
         context,
         CreateAppParams(name="Agent", mode="agent"),
@@ -895,7 +901,9 @@ def test_detail_tool_enrichment_releases_database_before_plugin_io(
         transfers=CopyTransfer(),
         creators=Creators(),
         tracing=Tracing(),
-        lifecycle=LifecycleGateway(session_factory=factory),
+        lifecycle=LifecycleGateway(
+            session_factory=factory, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
+        ),
     )
     monkeypatch.setattr(ToolManager, "get_hardcoded_provider", hardcoded)
     monkeypatch.setattr(PluginInstaller, "check_tools_existence", check_plugins)
@@ -957,13 +965,23 @@ def test_app_mutations_publish_only_after_commit(sqlite_engine: Engine, operatio
             enable_api=False,
         )
         session.add(app)
+        if operation == "icon":
+            session.add(
+                make_upload_file(
+                    file_id="new",
+                    tenant_id=context.active_workspace_id,
+                    created_by=context.account_id,
+                )
+            )
     service = ConsoleAppService(
         apps=ConsoleAppRepository(session_factory=factory),
         access=Access(),
         transfers=Transfers(),
         creators=Creators(),
         tracing=Tracing(),
-        lifecycle=AppLifecycleGateway(session_factory=factory),
+        lifecycle=AppLifecycleGateway(
+            session_factory=factory, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
+        ),
     )
     signals: list[str] = []
     checked_out: set[object] = set()
@@ -1054,7 +1072,9 @@ def test_unpublished_agent_cannot_enable_access_through_console_service(sqlite_e
         transfers=Transfers(),
         creators=Creators(),
         tracing=Tracing(),
-        lifecycle=AppLifecycleGateway(session_factory=factory),
+        lifecycle=AppLifecycleGateway(
+            session_factory=factory, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
+        ),
     )
     signals: list[object] = []
 
@@ -1300,6 +1320,7 @@ def test_export_bundles_the_pinned_workflow_and_its_tool_definition(
             ["productivity"],
         )
         with ZipFile(archive.open(tool["path"])) as nested:
+            assert yaml.safe_load(nested.read("manifest.yaml"))["format_version"] == 2
             assert yaml.safe_load(nested.read("app.yaml"))["app"]["name"] == "Summarizer"
 
 
@@ -1332,6 +1353,7 @@ def test_export_bundles_only_workflows_the_caller_may_export(
     with exported, ZipFile(exported.archive) as archive:
         manifest = yaml.safe_load(archive.read("manifest.yaml"))
         dsl = yaml.safe_load(archive.read("app.yaml"))
+    assert manifest["format_version"] == 2
     assert [tool["provider_id"] for tool in manifest.get("workflow_tools", [])] == (
         [workspaces.provider_id] if bundled else []
     )

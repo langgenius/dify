@@ -5,6 +5,7 @@ from __future__ import annotations
 from flask_restx import Resource
 
 from constants.oauth_bearer import Scope
+from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Example, Kind, endpoint
 from controllers.openapi._files import end_read_transaction, upload
@@ -19,6 +20,7 @@ from controllers.openapi.auth.requirements import (
 )
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject
 from fields.file_fields import FileResponse
+from services.entities.upload_file import FileUploadActor
 
 
 @openapi_ns.route("/apps/<string:app_id>/files")
@@ -36,6 +38,7 @@ class AppFileUploadApi(Resource):
     )
     @endpoint(
         op="upload.console_app.file",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="Upload a file and get a file id for later runs",
         examples=(
@@ -53,4 +56,11 @@ class AppFileUploadApi(Resource):
     )
     def post(self, ctx: Context, app_id: str, *, body: FileUploadPayload):
         end_read_transaction(ctx.session)
-        return FileResponse.model_validate(upload(body.file, ctx.caller), from_attributes=True)
+        return FileResponse.model_validate(
+            upload(
+                body.file,
+                actor=FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role),
+                tenant_id=ctx.workspace.id,
+            ),
+            from_attributes=True,
+        )

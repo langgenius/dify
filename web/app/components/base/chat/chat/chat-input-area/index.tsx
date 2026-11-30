@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import type { Theme } from '../../embedded-chatbot/theme/theme'
 import type { EnableType, OnSend } from '../../types'
 import type { InputForm } from '../type'
@@ -8,7 +8,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { noop } from 'es-toolkit/function'
 import { decode } from 'html-entities'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Textarea from 'react-textarea-autosize'
 import FeatureBar from '@/app/components/base/features/new-feature-panel/feature-bar'
@@ -17,6 +17,7 @@ import { useFile } from '@/app/components/base/file-uploader/hooks'
 import { FileContextProvider, useFileStore } from '@/app/components/base/file-uploader/store'
 import VoiceInput from '@/app/components/base/voice-input'
 import { toast } from '@/app/notifications'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { TransferMethod } from '@/types/app'
 import { useCheckInputsForms } from '../check-input-forms-hooks'
 import { useTextAreaHeight } from './hooks'
@@ -48,6 +49,8 @@ type ChatInputAreaProps = {
   theme?: Theme | null
   isResponding?: boolean
   disabled?: boolean
+  disabledInputAction?: ReactNode
+  inputRef?: RefObject<HTMLTextAreaElement | null>
   sendButtonLabel?: string
   sendButtonLoading?: boolean
   footerNotice?: ReactNode
@@ -68,7 +71,7 @@ const ChatInputArea = ({
   inputLabel,
   showFeatureBar,
   showFileUpload,
-  featureBarReadonly = readonly,
+  featureBarReadonly,
   featureBarDisabled,
   onFeatureBarClick,
   visionConfig = { enabled: false },
@@ -81,6 +84,8 @@ const ChatInputArea = ({
   theme,
   isResponding,
   disabled,
+  disabledInputAction,
+  inputRef,
   sendButtonLabel,
   sendButtonLoading,
   footerNotice,
@@ -92,6 +97,7 @@ const ChatInputArea = ({
   const textareaId = useId()
 
   const { t } = useTranslation(['appDebug', 'common'])
+  const describeRequestError = useRequestErrorDescriber()
   const {
     wrapperRef,
     textareaRef,
@@ -102,7 +108,9 @@ const ChatInputArea = ({
   } = useTextAreaHeight()
   const [query, setQuery] = useState('')
   const canSend = !disabled && !readonly && !!query.trim()
+  const isFeatureBarReadonly = featureBarReadonly ?? readonly
   const [showVoiceInput, setShowVoiceInput] = useState(false)
+  if ((disabled || readonly) && showVoiceInput) setShowVoiceInput(false)
   const filesStore = useFileStore()
   const {
     handleDragFileEnter,
@@ -123,7 +131,6 @@ const ChatInputArea = ({
   }, [])
   useEffect(() => clearCompositionEndTimer, [clearCompositionEndTimer])
   const queryRef = useRef('')
-  const voiceInputRef = useRef<HTMLDivElement>(null)
   const voiceInputReturnFocusRef = useRef<HTMLElement | null>(null)
   const voiceInputCompletedRef = useRef(false)
   const handleQueryChange = useCallback(
@@ -186,6 +193,7 @@ const ChatInputArea = ({
     }, 50)
   }
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (disabled) return
     // Determine if this key combo should trigger send:
     // sendOnEnter=true (default): Enter sends, Shift+Enter inserts newline
     // sendOnEnter=false: Shift+Enter sends, Enter inserts newline
@@ -219,6 +227,7 @@ const ChatInputArea = ({
     }
   }
   const handleShowVoiceInput = useCallback(() => {
+    if (disabled || readonly) return
     const textareaElement = textareaRef.current
     if (textareaElement) {
       const activeElement = textareaElement.ownerDocument.activeElement
@@ -229,7 +238,7 @@ const ChatInputArea = ({
     }
     voiceInputCompletedRef.current = false
     setShowVoiceInput(true)
-  }, [textareaRef])
+  }, [disabled, readonly, textareaRef])
   const handleVoiceInputStartError = useCallback(
     (error: unknown) => {
       toast.error(
@@ -242,54 +251,47 @@ const ChatInputArea = ({
     },
     [t],
   )
-  const handleVoiceInputError = useCallback(() => {
-    toast.error(t(($) => $['api.actionFailed'], { ns: 'common' }))
-  }, [t])
+  const handleVoiceInputError = useCallback(
+    (error?: unknown) => {
+      toast.error(
+        describeRequestError(
+          error,
+          t(($) => $['api.actionFailed'], { ns: 'common' }),
+        ),
+      )
+    },
+    [t, describeRequestError],
+  )
   const handleHideVoiceInput = useCallback(() => {
-    const textareaElement = textareaRef.current
-    const documentElement = textareaElement?.ownerDocument
-    const activeElement = documentElement?.activeElement
-    const shouldRestoreFocus =
-      !!documentElement &&
-      (activeElement === documentElement.body ||
-        !!(activeElement && voiceInputRef.current?.contains(activeElement)))
+    setShowVoiceInput(false)
+  }, [])
+  useLayoutEffect(() => {
     const returnFocusElement = voiceInputReturnFocusRef.current
+    if (showVoiceInput || !returnFocusElement) return
+
     const voiceInputCompleted = voiceInputCompletedRef.current
     voiceInputReturnFocusRef.current = null
     voiceInputCompletedRef.current = false
-    setShowVoiceInput(false)
-    if (voiceInputCompleted || !shouldRestoreFocus || !documentElement) return
+    const textareaElement = textareaRef.current
+    if (!textareaElement) return
+    const activeElement = textareaElement.ownerDocument.activeElement
+    if (activeElement !== textareaElement.ownerDocument.body && activeElement !== textareaElement)
+      return
 
-    queueMicrotask(() => {
-      const currentActiveElement = documentElement.activeElement
-      if (currentActiveElement !== documentElement.body && currentActiveElement !== activeElement)
-        return
-
-      const elementToFocus = returnFocusElement?.isConnected ? returnFocusElement : textareaElement
-      elementToFocus?.focus({ preventScroll: true })
-    })
-  }, [textareaRef])
-  const handleVoiceInputConverted = (text: string) => {
-    voiceInputCompletedRef.current = true
-    handleQueryChange(text)
-    queueMicrotask(() => {
-      const textareaElement = textareaRef.current
-      if (!textareaElement) return
-
-      const activeElement = textareaElement.ownerDocument.activeElement
-      if (
-        activeElement &&
-        activeElement !== textareaElement.ownerDocument.body &&
-        activeElement !== textareaElement &&
-        !voiceInputRef.current?.contains(activeElement)
-      ) {
-        return
-      }
-
+    if (voiceInputCompleted) {
       textareaElement.focus({ preventScroll: true })
       const caretPosition = textareaElement.value.length
       textareaElement.setSelectionRange(caretPosition, caretPosition)
-    })
+      return
+    }
+    if (activeElement === textareaElement) return
+
+    const elementToFocus = returnFocusElement.isConnected ? returnFocusElement : textareaElement
+    elementToFocus.focus({ preventScroll: true })
+  }, [showVoiceInput, textareaRef])
+  const handleVoiceInputConverted = (text: string) => {
+    voiceInputCompletedRef.current = true
+    handleQueryChange(text)
   }
   const operation = (
     <Operation
@@ -301,7 +303,8 @@ const ChatInputArea = ({
       onSend={handleSend}
       sendButtonLabel={sendButtonLabel}
       sendButtonLoading={sendButtonLoading}
-      disabled={!canSend}
+      disabled={disabled}
+      sendDisabled={!canSend}
       theme={theme}
     />
   )
@@ -319,7 +322,7 @@ const ChatInputArea = ({
         )}
       >
         <div className="px-2.25 pt-2.25">
-          <FileListInChatInput fileConfig={visionConfig!} />
+          <FileListInChatInput fileConfig={visionConfig!} disabled={disabled} />
         </div>
         <div className="relative max-h-39.5 overflow-x-hidden overflow-y-auto px-2.25">
           <div ref={wrapperRef} className="flex items-center justify-between">
@@ -339,6 +342,7 @@ const ChatInputArea = ({
                 id={textareaId}
                 ref={(ref) => {
                   textareaRef.current = ref ?? undefined
+                  if (inputRef) inputRef.current = ref
                 }}
                 className={cn(
                   'w-full resize-none bg-transparent p-1 body-lg-regular leading-6 text-text-primary outline-hidden',
@@ -351,22 +355,24 @@ const ChatInputArea = ({
                           ($) =>
                             $[readonly ? 'chat.inputDisabledPlaceholder' : 'chat.inputPlaceholder'],
                           { ns: 'common', botName: botName ?? '' },
-                        ) || '',
+                        ),
                       )
                 }
                 // oxlint-disable-next-line jsx-a11y/no-autofocus -- Existing chat behavior focuses the composer as soon as it opens.
-                autoFocus={autoFocus}
+                autoFocus={autoFocus && !disabled}
                 minRows={1}
                 value={query}
-                onChange={(e) => handleQueryChange(e.target.value)}
+                onChange={(e) => {
+                  if (!disabled) handleQueryChange(e.target.value)
+                }}
                 onKeyDown={handleKeyDown}
                 onCompositionStart={handleCompositionStart}
                 onCompositionEnd={handleCompositionEnd}
-                onPaste={handleClipboardPasteFile}
-                onDragEnter={handleDragFileEnter}
-                onDragLeave={handleDragFileLeave}
-                onDragOver={handleDragFileOver}
-                onDrop={handleDropFile}
+                onPaste={disabled ? undefined : handleClipboardPasteFile}
+                onDragEnter={disabled ? undefined : handleDragFileEnter}
+                onDragLeave={disabled ? undefined : handleDragFileLeave}
+                onDragOver={disabled ? undefined : handleDragFileOver}
+                onDrop={disabled ? undefined : handleDropFile}
                 readOnly={readonly}
                 disabled={disabled}
               />
@@ -377,7 +383,6 @@ const ChatInputArea = ({
         {showVoiceInput && speechToTextTarget && (
           <div className="px-2.25">
             <VoiceInput
-              ref={voiceInputRef}
               target={speechToTextTarget}
               onCancel={handleHideVoiceInput}
               onBeforeTranscribe={onBeforeSpeechToText}
@@ -388,9 +393,12 @@ const ChatInputArea = ({
           </div>
         )}
         {isMultipleLine && <div className="px-2.25">{operation}</div>}
+        {disabled && disabledInputAction ? (
+          <div className="pointer-events-auto absolute inset-0">{disabledInputAction}</div>
+        ) : null}
       </div>
       {shouldShowFooterNotice && (
-        <div className="m-1 mt-0 -translate-y-2 rounded-b-[10px] border-r border-b border-l border-components-panel-border-subtle bg-util-colors-indigo-indigo-50 px-2.5 py-2 pt-4">
+        <div className="m-1 mt-0 -translate-y-2 rounded-b-[10px] border-s border-e border-b border-components-panel-border-subtle bg-util-colors-indigo-indigo-50 px-2.5 py-2 pt-4">
           <div className="flex items-center gap-1">
             <div
               id={footerNoticeLabelId}
@@ -402,7 +410,8 @@ const ChatInputArea = ({
               <Infotip>
                 <InfotipTrigger
                   aria-labelledby={footerNoticeLabelId}
-                  className="ml-auto size-5 rounded-md text-text-accent hover:bg-state-base-hover hover:text-text-accent"
+                  // oxlint-disable-next-line shadcn/no-restyle -- The footer notice keeps its 20px hover surface on the accent banner.
+                  className="ms-auto size-5 rounded-md text-text-accent hover:bg-state-base-hover hover:text-text-accent"
                   iconVariant="information"
                 />
                 <InfotipContent aria-labelledby={footerNoticeLabelId} className="max-w-80">
@@ -418,8 +427,10 @@ const ChatInputArea = ({
           <FeatureBar
             showFileUpload={showFileUpload}
             disabled={featureBarDisabled}
-            onFeatureBarClick={featureBarReadonly ? noop : onFeatureBarClick}
-            hideEditEntrance={featureBarReadonly}
+            onFeatureBarClick={
+              featureBarDisabled || isFeatureBarReadonly ? noop : onFeatureBarClick
+            }
+            hideEditEntrance={isFeatureBarReadonly}
           />
         </div>
       )}

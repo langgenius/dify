@@ -114,11 +114,43 @@ const zConversationNotFoundError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zConversationVariableNotFoundError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('conversation_variable_not_found'),
+      status: z.literal(404),
+    }),
+  ))()
+
+const zConversationVariableTypeMismatchError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('conversation_variable_type_mismatch'),
+      status: z.literal(400),
+    }),
+  ))()
+
+const zDatasetConcurrentUpdateError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('dataset_concurrent_update'),
+      status: z.literal(409),
+    }),
+  ))()
+
 const zDatasetNameDuplicateError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
       code: z.literal('dataset_name_duplicate'),
       status: z.literal(409),
+    }),
+  ))()
+
+const zDatasetNotInitializedError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('dataset_not_initialized'),
+      status: z.literal(400),
     }),
   ))()
 
@@ -569,9 +601,33 @@ export const post8Errors = {
   workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
 }
 
-export const put2Errors = { not_chat_app: { status: 400, data: zNotChatAppError } }
+export const put2Errors = {
+  app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+  app_api_disabled: { status: 403, data: zAppApiDisabledError },
+  app_not_found: { status: 403, data: zAppNotFoundError },
+  conversation_not_found: { status: 404, data: zConversationNotFoundError },
+  conversation_variable_not_found: { status: 404, data: zConversationVariableNotFoundError },
+  conversation_variable_type_mismatch: {
+    status: 400,
+    data: zConversationVariableTypeMismatchError,
+  },
+  forbidden: { status: 403, data: zForbiddenError },
+  not_chat_app: { status: 400, data: zNotChatAppError },
+  workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+  workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
+}
 
-export const get5Errors = { not_chat_app: { status: 400, data: zNotChatAppError } }
+export const get5Errors = {
+  app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+  app_api_disabled: { status: 403, data: zAppApiDisabledError },
+  app_not_found: { status: 403, data: zAppNotFoundError },
+  conversation_not_found: { status: 404, data: zConversationNotFoundError },
+  conversation_variable_not_found: { status: 404, data: zConversationVariableNotFoundError },
+  forbidden: { status: 403, data: zForbiddenError },
+  not_chat_app: { status: 400, data: zNotChatAppError },
+  workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+  workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
+}
 
 export const delete2Errors = {
   app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
@@ -607,25 +663,33 @@ export const post9Errors = {
 export const post13Errors = {
   file_too_large: { status: 413, data: zFileTooLargeError },
   filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+  model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   no_file_uploaded: { status: 400, data: zNoFileUploadedError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   too_many_files: { status: 400, data: zTooManyFilesError },
 }
 
 export const post14Errors = {
   file_too_large: { status: 413, data: zFileTooLargeError },
   filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+  model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   no_file_uploaded: { status: 400, data: zNoFileUploadedError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   too_many_files: { status: 400, data: zTooManyFilesError },
 }
 
 export const post15Errors = {
+  model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
 }
 
 export const post16Errors = {
+  model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
 }
 
 export const patch2Errors = { invalid_action: { status: 400, data: zInvalidActionError } }
@@ -635,6 +699,7 @@ export const post19Errors = {
 }
 
 export const post20Errors = {
+  invalid_action: { status: 400, data: zInvalidActionError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
 }
 
@@ -649,7 +714,9 @@ export const post21Errors = {
 export const post22Errors = {
   file_too_large: { status: 413, data: zFileTooLargeError },
   filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+  model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   too_many_files: { status: 400, data: zTooManyFilesError },
   unsupported_file_type: { status: 415, data: zUnsupportedFileTypeError },
 }
@@ -657,17 +724,23 @@ export const post22Errors = {
 export const post23Errors = {
   file_too_large: { status: 413, data: zFileTooLargeError },
   filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+  model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   too_many_files: { status: 400, data: zTooManyFilesError },
   unsupported_file_type: { status: 415, data: zUnsupportedFileTypeError },
 }
 
 export const post24Errors = {
+  model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
 }
 
 export const post25Errors = {
+  model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
 }
 
 export const delete6Errors = {
@@ -679,13 +752,16 @@ export const get13Errors = { invalid_metadata: { status: 400, data: zInvalidMeta
 export const patch4Errors = {
   file_too_large: { status: 413, data: zFileTooLargeError },
   filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+  model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   too_many_files: { status: 400, data: zTooManyFilesError },
   unsupported_file_type: { status: 415, data: zUnsupportedFileTypeError },
 }
 
 export const post26Errors = {
   completion_request_error: { status: 400, data: zCompletionRequestError },
+  dataset_not_initialized: { status: 400, data: zDatasetNotInitializedError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
@@ -695,9 +771,14 @@ export const post30Errors = { pipeline_run_error: { status: 500, data: zPipeline
 
 export const post31Errors = {
   completion_request_error: { status: 400, data: zCompletionRequestError },
+  dataset_not_initialized: { status: 400, data: zDatasetNotInitializedError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+}
+
+export const patch6Errors = {
+  dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError },
 }
 
 export const post32Errors = {
@@ -938,6 +1019,16 @@ export const get38Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
+export const delete12Errors = {
+  knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
+  knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
+  knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
+  knowledge_fs_invalid_request: { status: 400, data: zKnowledgeFsInvalidRequestError },
+  knowledge_fs_operation_unavailable: { status: 503, data: zKnowledgeFsOperationUnavailableError },
+  knowledge_fs_resource_not_found: { status: 404, data: zKnowledgeFsResourceNotFoundError },
+  knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
+}
+
 export const get39Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
@@ -1005,7 +1096,7 @@ export const post42Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const delete12Errors = {
+export const delete13Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },
@@ -1282,7 +1373,7 @@ export const post56Errors = {
   knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
 }
 
-export const delete13Errors = {
+export const delete14Errors = {
   knowledge_fs_access_denied: { status: 403, data: zKnowledgeFsAccessDeniedError },
   knowledge_fs_conflict: { status: 409, data: zKnowledgeFsConflictError },
   knowledge_fs_invalid_credential: { status: 401, data: zKnowledgeFsInvalidCredentialError },

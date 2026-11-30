@@ -561,7 +561,7 @@ function DocumentsTable({
         role="region"
         tabIndex={-1}
       >
-        <table className="w-full table-fixed border-collapse text-start lg:table-auto">
+        <table className="w-full table-fixed border-collapse lg:table-auto">
           <DocumentsTableHeader />
           <tbody>
             {visibleDocuments.map((document) => (

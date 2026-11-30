@@ -8,8 +8,9 @@ import type {
   Var,
   Variable,
 } from '@/app/components/workflow/types'
+import type { StreamRequest } from '@/service/event-stream'
 import type { NodeTracing } from '@/types/workflow'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { unionBy } from 'es-toolkit/compat'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
@@ -31,6 +32,7 @@ import Assigner from '@/app/components/workflow/nodes/assigner/default'
 import CodeDefault from '@/app/components/workflow/nodes/code/default'
 import DocumentExtractorDefault from '@/app/components/workflow/nodes/document-extractor/default'
 import HTTPDefault from '@/app/components/workflow/nodes/http/default'
+import HumanInputV2Default from '@/app/components/workflow/nodes/human-input-v2/default'
 import HumanInputDefault from '@/app/components/workflow/nodes/human-input/default'
 import IfElseDefault from '@/app/components/workflow/nodes/if-else/default'
 import IterationDefault from '@/app/components/workflow/nodes/iteration/default'
@@ -51,31 +53,91 @@ import {
   VarType,
   WorkflowRunningStatus,
 } from '@/app/components/workflow/types'
+import { getNodeCatalogType } from '@/app/components/workflow/utils'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
-import { ssePost } from '@/service/base'
 import { consoleClient, consoleQuery } from '@/service/console'
-import { useInvalidateLastRun } from '@/service/use-workflow'
+import { streamEvents } from '@/service/event-stream'
+import { markErrorHandled } from '@/service/handled-error'
 import { fetchNodeInspectVars, singleNodeRun } from '@/service/workflow'
+import { lastRunQueryKey } from '@/service/workflow-queries'
 import useInspectVarsCrud from '../../../hooks/use-inspect-vars-crud'
 import { useNodeDataUpdate } from '../../../hooks/use-node-data-update'
 import { useWorkflow } from '../../../hooks/use-workflow'
 import useMatchSchemaType from '../components/variable/use-match-schema-type'
 
-// Iteration and loop runs use the SSE event callbacks that the JSON client does not expose.
-function getContainerNodeRunUrl(
+/** A failure this hook already toasted, so the run's catch does not report it again. */
+const handledError = (message: string) => {
+  const error = new Error(message)
+  markErrorHandled(error)
+  return error
+}
+
+// Iteration and loop runs report their progress as an event stream.
+function getContainerNodeRunRequest(
   resource: EditorResource,
   type: 'iteration' | 'loop',
   nodeId: string,
-) {
+  inputs: Record<string, unknown>,
+): StreamRequest {
+  const body = { inputs }
   switch (resource.kind) {
-    case 'app':
-      return `apps/${resource.appId}/${resource.mode === 'advanced-chat' ? 'advanced-chat/' : ''}workflows/draft/${type}/nodes/${nodeId}/run`
-    case 'knowledge-pipeline':
-      return `rag/pipelines/${resource.pipelineId}/workflows/draft/${type}/nodes/${nodeId}/run`
-    case 'snippet':
-      return `snippets/${resource.snippetId}/workflows/draft/${type}/nodes/${nodeId}/run`
+    case 'app': {
+      const params = { app_id: resource.appId, node_id: nodeId }
+      if (resource.mode === 'advanced-chat')
+        return type === 'iteration'
+          ? (options) =>
+              consoleClient.apps.byAppId.advancedChat.workflows.draft.iteration.nodes.byNodeId.run.post(
+                { params, body },
+                options,
+              )
+          : (options) =>
+              consoleClient.apps.byAppId.advancedChat.workflows.draft.loop.nodes.byNodeId.run.post(
+                { params, body },
+                options,
+              )
+      return type === 'iteration'
+        ? (options) =>
+            consoleClient.apps.byAppId.workflows.draft.iteration.nodes.byNodeId.run.post(
+              { params, body },
+              options,
+            )
+        : (options) =>
+            consoleClient.apps.byAppId.workflows.draft.loop.nodes.byNodeId.run.post(
+              { params, body },
+              options,
+            )
+    }
+    case 'knowledge-pipeline': {
+      const params = { pipeline_id: resource.pipelineId, node_id: nodeId }
+      return type === 'iteration'
+        ? (options) =>
+            consoleClient.rag.pipelines.byPipelineId.workflows.draft.iteration.nodes.byNodeId.run.post(
+              { params, body },
+              options,
+            )
+        : (options) =>
+            consoleClient.rag.pipelines.byPipelineId.workflows.draft.loop.nodes.byNodeId.run.post(
+              { params, body },
+              options,
+            )
+    }
+    case 'snippet': {
+      const params = { snippet_id: resource.snippetId, node_id: nodeId }
+      return type === 'iteration'
+        ? (options) =>
+            consoleClient.snippets.bySnippetId.workflows.draft.iteration.nodes.byNodeId.run.post(
+              { params, body },
+              options,
+            )
+        : (options) =>
+            consoleClient.snippets.bySnippetId.workflows.draft.loop.nodes.byNodeId.run.post(
+              { params, body },
+              options,
+            )
+    }
   }
 }
 
@@ -114,6 +176,7 @@ const checkValidFns: Partial<Record<BlockEnum, Function>> = {
   [BlockEnum.DocExtractor]: checkDocumentExtractorValid,
   [BlockEnum.Loop]: checkLoopValid,
   [BlockEnum.HumanInput]: checkHumanInputValid,
+  [BlockEnum.HumanInputV2]: HumanInputV2Default.checkValid,
 }
 
 export type Params<T> = {
@@ -246,7 +309,7 @@ const useOneStepRun = <T>({
     return undefined
   }
 
-  const checkValid = checkValidFns[data.type]
+  const checkValid = checkValidFns[getNodeCatalogType(data)]
 
   const [runInputData, setRunInputData] = useState<Record<string, any>>(defaultRunInputData || {})
   const runInputDataRef = useRef(runInputData)
@@ -303,7 +366,11 @@ const useOneStepRun = <T>({
     },
     [workflowStore, store],
   )
-  const invalidLastRun = useInvalidateLastRun(resource, id)
+  const queryClient = useQueryClient()
+  const invalidLastRun = useCallback(
+    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource, id) }),
+    [queryClient, id, resource],
+  )
   const [runResult, doSetRunResult] = useState<NodeTracing | null>(null)
   const { appendNodeInspectVars, invalidateSysVarValues, invalidateConversationVarValues } =
     useInspectVarsCrud()
@@ -343,7 +410,14 @@ const useOneStepRun = <T>({
       }
 
       // run fail may also update the inspect vars when the node set the error default output.
-      const vars = await fetchNodeInspectVars(resource, id)
+      let vars: Awaited<ReturnType<typeof fetchNodeInspectVars>>
+      try {
+        vars = await fetchNodeInspectVars(resource, id)
+      } catch (error) {
+        reportRequestError(error)
+        updateNodeInspectRunningState(id, false)
+        return
+      }
       const { getNodes } = store.getState()
       const nodes = getNodes()
       appendNodeInspectVars(id, vars, nodes)
@@ -461,14 +535,12 @@ const useOneStepRun = <T>({
 
       if (!response) {
         const message = t(($) => $['common.scheduleTriggerRunFailed'], { ns: 'workflow' })
-        toast.error(message)
         throw new Error(message)
       }
 
       if (response?.status === 'error') {
         const message =
           response?.message || t(($) => $['common.scheduleTriggerRunFailed'], { ns: 'workflow' })
-        toast.error(message)
         throw new Error(message)
       }
 
@@ -492,7 +564,13 @@ const useOneStepRun = <T>({
           _singleRunningStatus: NodeRunningStatus.Failed,
         },
       })
-      toast.error(t(($) => $['common.scheduleTriggerRunFailed'], { ns: 'workflow' }))
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(($) => $['common.scheduleTriggerRunFailed'], { ns: 'workflow' }),
+      )
+      // The failure is reported here, so `handleRun` must not report it again.
+      markErrorHandled(error)
       throw error
     }
   }, [resource, id, handleNodeDataUpdate, data, t])
@@ -520,8 +598,6 @@ const useOneStepRun = <T>({
         if (!response) {
           const message =
             response?.message || t(($) => $['common.webhookDebugFailed'], { ns: 'workflow' })
-          toast.error(message)
-          cancelWebhookSingleRun()
           throw new Error(message)
         }
 
@@ -553,8 +629,6 @@ const useOneStepRun = <T>({
         if (response?.status === 'error') {
           const message =
             response.message || t(($) => $['common.webhookDebugFailed'], { ns: 'workflow' })
-          toast.error(message)
-          cancelWebhookSingleRun()
           throw new Error(message)
         }
 
@@ -577,8 +651,13 @@ const useOneStepRun = <T>({
           return null
         if (controller.signal.aborted) return null
 
-        toast.error(t(($) => $['common.webhookDebugRequestFailed'], { ns: 'workflow' }))
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : t(($) => $['common.webhookDebugRequestFailed'], { ns: 'workflow' }),
+        )
         cancelWebhookSingleRun()
+        markErrorHandled(error)
         if (error instanceof Error) throw error
         throw new Error(String(error))
       } finally {
@@ -619,6 +698,7 @@ const useOneStepRun = <T>({
 
         toast.error(requestError instanceof Error ? requestError.message : 'Unknown error')
         cancelPluginSingleRun()
+        markErrorHandled(requestError)
         throw requestError
       }
 
@@ -626,7 +706,7 @@ const useOneStepRun = <T>({
         const message = 'Plugin debug failed'
         toast.error(message)
         cancelPluginSingleRun()
-        throw new Error(message)
+        throw handledError(message)
       }
 
       if (response?.status === 'waiting') {
@@ -657,7 +737,7 @@ const useOneStepRun = <T>({
         const message = response.message || 'Plugin debug failed'
         toast.error(message)
         cancelPluginSingleRun()
-        throw new Error(message)
+        throw handledError(message)
       }
 
       handleNodeDataUpdate({
@@ -803,214 +883,207 @@ const useOneStepRun = <T>({
         setIterationRunResult([])
         let _iterationResult: NodeTracing[] = []
         let _runResult: any = null
-        ssePost(
-          getContainerNodeRunUrl(resource, 'iteration', id),
-          { body: { inputs: submitData } },
-          {
-            onWorkflowStarted: noop,
-            onWorkflowFinished: (params) => {
-              if (isPausedRef.current) return
-              handleNodeDataUpdate({
-                id,
-                data: {
-                  ...data,
-                  _isSingleRun: false,
-                  _singleRunningStatus: NodeRunningStatus.Succeeded,
-                },
-              })
-              const { data: iterationData } = params
-              _runResult.created_by = iterationData.created_by.name
-              setRunResult(_runResult)
-            },
-            onIterationStart: (params) => {
-              const newIterationRunResult = produce(_iterationResult, (draft) => {
-                draft.push({
-                  ...params.data,
-                  status: NodeRunningStatus.Running,
-                })
-              })
-              _iterationResult = newIterationRunResult
-              setIterationRunResult(newIterationRunResult)
-            },
-            onIterationNext: () => {
-              // iteration next trigger time is triggered one more time than iterationTimes
-              if (_iterationResult.length >= iterationTimes!)
-                return _iterationResult.length >= iterationTimes!
-            },
-            onIterationFinish: (params) => {
-              _runResult = params.data
-              setRunResult(_runResult)
-              const iterationRunResult = _iterationResult
-              const currentIndex = iterationRunResult.findIndex(
-                (trace) => trace.id === params.data.id,
-              )
-              const newIterationRunResult = produce(iterationRunResult, (draft) => {
-                if (currentIndex > -1) {
-                  draft[currentIndex] = {
-                    ...draft[currentIndex]!,
-                    ...data,
-                  }
-                }
-              })
-              _iterationResult = newIterationRunResult
-              setIterationRunResult(newIterationRunResult)
-            },
-            onNodeStarted: (params) => {
-              const newIterationRunResult = produce(_iterationResult, (draft) => {
-                draft.push({
-                  ...params.data,
-                  status: NodeRunningStatus.Running,
-                })
-              })
-              _iterationResult = newIterationRunResult
-              setIterationRunResult(newIterationRunResult)
-            },
-            onNodeFinished: (params) => {
-              const iterationRunResult = _iterationResult
-
-              const { data } = params
-              const currentIndex = iterationRunResult.findIndex((trace) => trace.id === data.id)
-              const newIterationRunResult = produce(iterationRunResult, (draft) => {
-                if (currentIndex > -1) {
-                  draft[currentIndex] = {
-                    ...draft[currentIndex],
-                    ...data,
-                  }
-                }
-              })
-              _iterationResult = newIterationRunResult
-              setIterationRunResult(newIterationRunResult)
-            },
-            onNodeRetry: (params) => {
-              const newIterationRunResult = produce(_iterationResult, (draft) => {
-                draft.push(params.data)
-              })
-              _iterationResult = newIterationRunResult
-              setIterationRunResult(newIterationRunResult)
-            },
-            onError: () => {
-              if (isPausedRef.current) return
-              handleNodeDataUpdate({
-                id,
-                data: {
-                  ...data,
-                  _isSingleRun: false,
-                  _singleRunningStatus: NodeRunningStatus.Failed,
-                },
-              })
-            },
+        streamEvents(getContainerNodeRunRequest(resource, 'iteration', id, submitData), {
+          onWorkflowStarted: noop,
+          onWorkflowFinished: (params) => {
+            if (isPausedRef.current) return
+            handleNodeDataUpdate({
+              id,
+              data: {
+                ...data,
+                _isSingleRun: false,
+                _singleRunningStatus: NodeRunningStatus.Succeeded,
+              },
+            })
+            const { data: iterationData } = params
+            _runResult.created_by = iterationData.created_by.name
+            setRunResult(_runResult)
           },
-        )
+          onIterationStart: (params) => {
+            const newIterationRunResult = produce(_iterationResult, (draft) => {
+              draft.push({
+                ...params.data,
+                status: NodeRunningStatus.Running,
+              })
+            })
+            _iterationResult = newIterationRunResult
+            setIterationRunResult(newIterationRunResult)
+          },
+          onIterationNext: () => {
+            // iteration next trigger time is triggered one more time than iterationTimes
+            if (_iterationResult.length >= iterationTimes!)
+              return _iterationResult.length >= iterationTimes!
+          },
+          onIterationFinish: (params) => {
+            _runResult = params.data
+            setRunResult(_runResult)
+            const iterationRunResult = _iterationResult
+            const currentIndex = iterationRunResult.findIndex(
+              (trace) => trace.id === params.data.id,
+            )
+            const newIterationRunResult = produce(iterationRunResult, (draft) => {
+              if (currentIndex > -1) {
+                draft[currentIndex] = {
+                  ...draft[currentIndex]!,
+                  ...data,
+                }
+              }
+            })
+            _iterationResult = newIterationRunResult
+            setIterationRunResult(newIterationRunResult)
+          },
+          onNodeStarted: (params) => {
+            const newIterationRunResult = produce(_iterationResult, (draft) => {
+              draft.push({
+                ...params.data,
+                status: NodeRunningStatus.Running,
+              })
+            })
+            _iterationResult = newIterationRunResult
+            setIterationRunResult(newIterationRunResult)
+          },
+          onNodeFinished: (params) => {
+            const iterationRunResult = _iterationResult
+
+            const { data } = params
+            const currentIndex = iterationRunResult.findIndex((trace) => trace.id === data.id)
+            const newIterationRunResult = produce(iterationRunResult, (draft) => {
+              if (currentIndex > -1) {
+                draft[currentIndex] = {
+                  ...draft[currentIndex],
+                  ...data,
+                }
+              }
+            })
+            _iterationResult = newIterationRunResult
+            setIterationRunResult(newIterationRunResult)
+          },
+          onNodeRetry: (params) => {
+            const newIterationRunResult = produce(_iterationResult, (draft) => {
+              draft.push(params.data)
+            })
+            _iterationResult = newIterationRunResult
+            setIterationRunResult(newIterationRunResult)
+          },
+          onError: () => {
+            if (isPausedRef.current) return
+            handleNodeDataUpdate({
+              id,
+              data: {
+                ...data,
+                _isSingleRun: false,
+                _singleRunningStatus: NodeRunningStatus.Failed,
+              },
+            })
+          },
+        })
       } else if (isLoop) {
         setLoopRunResult([])
         let _loopResult: NodeTracing[] = []
         let _runResult: any = null
-        ssePost(
-          getContainerNodeRunUrl(resource, 'loop', id),
-          { body: { inputs: submitData } },
-          {
-            onWorkflowStarted: noop,
-            onWorkflowFinished: (params) => {
-              if (isPausedRef.current) return
-              handleNodeDataUpdate({
-                id,
-                data: {
-                  ...data,
-                  _isSingleRun: false,
-                  _singleRunningStatus: NodeRunningStatus.Succeeded,
-                },
-              })
-              const { data: loopData } = params
-              _runResult.created_by = loopData.created_by.name
-              setRunResult(_runResult)
-            },
-            onLoopStart: (params) => {
-              const newLoopRunResult = produce(_loopResult, (draft) => {
-                draft.push({
-                  ...params.data,
-                  status: NodeRunningStatus.Running,
-                })
-              })
-              _loopResult = newLoopRunResult
-              setLoopRunResult(newLoopRunResult)
-            },
-            onLoopNext: () => {
-              // loop next trigger time is triggered one more time than loopTimes
-              if (_loopResult.length >= loopTimes!) return _loopResult.length >= loopTimes!
-            },
-            onLoopFinish: (params) => {
-              _runResult = params.data
-              setRunResult(_runResult)
-
-              const loopRunResult = _loopResult
-              const currentIndex = loopRunResult.findIndex((trace) => trace.id === params.data.id)
-              const newLoopRunResult = produce(loopRunResult, (draft) => {
-                if (currentIndex > -1) {
-                  draft[currentIndex] = {
-                    ...draft[currentIndex]!,
-                    ...data,
-                  }
-                }
-              })
-              _loopResult = newLoopRunResult
-              setLoopRunResult(newLoopRunResult)
-            },
-            onNodeStarted: (params) => {
-              const newLoopRunResult = produce(_loopResult, (draft) => {
-                draft.push({
-                  ...params.data,
-                  status: NodeRunningStatus.Running,
-                })
-              })
-              _loopResult = newLoopRunResult
-              setLoopRunResult(newLoopRunResult)
-            },
-            onNodeFinished: (params) => {
-              const loopRunResult = _loopResult
-
-              const { data } = params
-              const currentIndex = loopRunResult.findIndex((trace) => trace.id === data.id)
-              const newLoopRunResult = produce(loopRunResult, (draft) => {
-                if (currentIndex > -1) {
-                  draft[currentIndex] = {
-                    ...draft[currentIndex],
-                    ...data,
-                  }
-                }
-              })
-              _loopResult = newLoopRunResult
-              setLoopRunResult(newLoopRunResult)
-            },
-            onNodeRetry: (params) => {
-              const newLoopRunResult = produce(_loopResult, (draft) => {
-                draft.push(params.data)
-              })
-              _loopResult = newLoopRunResult
-              setLoopRunResult(newLoopRunResult)
-            },
-            onError: () => {
-              if (isPausedRef.current) return
-              handleNodeDataUpdate({
-                id,
-                data: {
-                  ...data,
-                  _isSingleRun: false,
-                  _singleRunningStatus: NodeRunningStatus.Failed,
-                },
-              })
-              trackEvent('workflow_run_failed', {
-                workflow_id: flowId,
-                node_id: id,
-                reason: res.error,
-                node_type: data?.type,
-              })
-            },
+        streamEvents(getContainerNodeRunRequest(resource, 'loop', id, submitData), {
+          onWorkflowStarted: noop,
+          onWorkflowFinished: (params) => {
+            if (isPausedRef.current) return
+            handleNodeDataUpdate({
+              id,
+              data: {
+                ...data,
+                _isSingleRun: false,
+                _singleRunningStatus: NodeRunningStatus.Succeeded,
+              },
+            })
+            const { data: loopData } = params
+            _runResult.created_by = loopData.created_by.name
+            setRunResult(_runResult)
           },
-        )
+          onLoopStart: (params) => {
+            const newLoopRunResult = produce(_loopResult, (draft) => {
+              draft.push({
+                ...params.data,
+                status: NodeRunningStatus.Running,
+              })
+            })
+            _loopResult = newLoopRunResult
+            setLoopRunResult(newLoopRunResult)
+          },
+          onLoopNext: () => {
+            // loop next trigger time is triggered one more time than loopTimes
+            if (_loopResult.length >= loopTimes!) return _loopResult.length >= loopTimes!
+          },
+          onLoopFinish: (params) => {
+            _runResult = params.data
+            setRunResult(_runResult)
+
+            const loopRunResult = _loopResult
+            const currentIndex = loopRunResult.findIndex((trace) => trace.id === params.data.id)
+            const newLoopRunResult = produce(loopRunResult, (draft) => {
+              if (currentIndex > -1) {
+                draft[currentIndex] = {
+                  ...draft[currentIndex]!,
+                  ...data,
+                }
+              }
+            })
+            _loopResult = newLoopRunResult
+            setLoopRunResult(newLoopRunResult)
+          },
+          onNodeStarted: (params) => {
+            const newLoopRunResult = produce(_loopResult, (draft) => {
+              draft.push({
+                ...params.data,
+                status: NodeRunningStatus.Running,
+              })
+            })
+            _loopResult = newLoopRunResult
+            setLoopRunResult(newLoopRunResult)
+          },
+          onNodeFinished: (params) => {
+            const loopRunResult = _loopResult
+
+            const { data } = params
+            const currentIndex = loopRunResult.findIndex((trace) => trace.id === data.id)
+            const newLoopRunResult = produce(loopRunResult, (draft) => {
+              if (currentIndex > -1) {
+                draft[currentIndex] = {
+                  ...draft[currentIndex],
+                  ...data,
+                }
+              }
+            })
+            _loopResult = newLoopRunResult
+            setLoopRunResult(newLoopRunResult)
+          },
+          onNodeRetry: (params) => {
+            const newLoopRunResult = produce(_loopResult, (draft) => {
+              draft.push(params.data)
+            })
+            _loopResult = newLoopRunResult
+            setLoopRunResult(newLoopRunResult)
+          },
+          onError: () => {
+            if (isPausedRef.current) return
+            handleNodeDataUpdate({
+              id,
+              data: {
+                ...data,
+                _isSingleRun: false,
+                _singleRunningStatus: NodeRunningStatus.Failed,
+              },
+            })
+            trackEvent('workflow_run_failed', {
+              workflow_id: flowId,
+              node_id: id,
+              reason: res.error,
+              node_type: data?.type,
+            })
+          },
+        })
       }
       if (res && res.error) throw new Error(res.error)
     } catch (e: any) {
       console.error(e)
+      reportRequestError(e)
       hasError = true
       invalidLastRun()
       if (!isIteration && !isLoop) {

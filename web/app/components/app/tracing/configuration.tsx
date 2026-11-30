@@ -8,7 +8,14 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { noop, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  noop,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
 import { useTranslation } from 'react-i18next'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
@@ -17,7 +24,7 @@ import { consoleQuery } from '@/service/console'
 import { traceCapabilitiesQueryOptions } from './capabilities'
 import { ConfigPopup } from './config-popup'
 import { configurableProviders, tracingProviders } from './providers'
-import { tracingQueryParamName, tracingQueryParser } from './query-params'
+import { tracingSearchParams } from './query-params'
 import { usesAgentTracePipeline } from './resource'
 import { TracingIcon } from './tracing-icon'
 
@@ -30,7 +37,7 @@ type TracingConfigurationProps = {
 
 export function TracingConfiguration({ resource, readOnly }: TracingConfigurationProps) {
   const { t } = useTranslation(['app', 'common'])
-  const [destination, setDestination] = useQueryState(tracingQueryParamName, tracingQueryParser)
+  const [destination, setDestination] = useQueryState('tracing', tracingSearchParams.tracing)
   const statusQuery = useQuery(
     resource.kind === 'agent'
       ? consoleQuery.agent.byAgentId.trace.get.queryOptions({
@@ -65,17 +72,23 @@ export function TracingConfiguration({ resource, readOnly }: TracingConfiguratio
       const response = configQueries[index]?.data
       return [
         provider,
-        response?.has_not_configured ? null : (response?.tracing_config ?? null),
+        response && !response.has_not_configured && response.tracing_config ? response : null,
       ] as const
     }),
   )
   const resourceId = resource.kind === 'agent' ? resource.agentId : resource.appId
   const scope = { id: `tracing:${resource.kind}:${resourceId}` }
   const updateAppTrace = useMutation(
-    consoleQuery.apps.byAppId.trace.post.mutationOptions({ context: { silent: true }, scope }),
+    consoleQuery.apps.byAppId.trace.post.mutationOptions({
+      meta: { errorToast: false },
+      scope,
+    }),
   )
   const updateAgentTrace = useMutation(
-    consoleQuery.agent.byAgentId.trace.post.mutationOptions({ context: { silent: true }, scope }),
+    consoleQuery.agent.byAgentId.trace.post.mutationOptions({
+      meta: { errorToast: false },
+      scope,
+    }),
   )
   const updateTracingStatus = resource.kind === 'agent' ? updateAgentTrace : updateAppTrace
   const isCurrentMutation =
@@ -89,7 +102,7 @@ export function TracingConfiguration({ resource, readOnly }: TracingConfiguratio
     providers.find((provider) => provider === tracingStatus?.tracing_provider) ?? null
   const queryClient = useQueryClient()
   // The popup's selected provider card shows these; start the request once the user aims at the trigger.
-  const { data: agentTracingEnabled } = useQuery({
+  const { data: agentTracingEnabled } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: (features) => features.agent_tracing_api_collection_enabled,
   })
@@ -187,7 +200,7 @@ export function TracingConfiguration({ resource, readOnly }: TracingConfiguratio
               {' · '}
             </span>
             {inUseProviderIconClassName && (
-              <span aria-hidden className="flex items-center pr-2 pl-1">
+              <span aria-hidden className="flex items-center ps-1 pe-2">
                 <span className={cn(inUseProviderIconClassName, 'h-5')} />
               </span>
             )}
@@ -204,7 +217,7 @@ export function TracingConfiguration({ resource, readOnly }: TracingConfiguratio
                 {t(($) => $[`${I18N_PREFIX}.${enabled ? 'enabled' : 'disabled'}`], { ns: 'app' })}
               </span>
             </span>
-            <Separator decorative orientation="vertical" className="ml-1 h-3.5" />
+            <Separator decorative orientation="vertical" className="ms-1 h-3.5" />
             <span aria-hidden className="flex size-6 items-center justify-center rounded-md">
               <span className="i-ri-equalizer-2-line size-4 text-text-tertiary" />
             </span>

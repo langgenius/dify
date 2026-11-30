@@ -10,7 +10,7 @@ import userEvent from '@testing-library/user-event'
 import { PluginSource } from '@/app/components/plugins/types'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
-import { ModalContextProvider } from '@/context/modal-context-provider'
+import { consoleQuery } from '@/service/console'
 import { normalizeInstalledPluginDetail } from '@/service/use-plugins'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
@@ -42,17 +42,17 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.models.modelTypes.byModelType.get': api.models,
       'workspaces.current.modelProviders.summary.get': async () => ({ data: [], plugins: {} }),
       'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
+      'workspaces.current.plugin.permission.fetch.get': async () => ({
+        install_permission: 'everyone',
+        debug_permission: 'everyone',
+      }),
+      'workspaces.current.plugin.autoUpgrade.fetch.get': api.autoUpgrade,
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.upload.github.post': api.upload,
       'workspaces.current.plugin.upgrade.github.post': api.upgrade,
       'workspaces.current.plugin.upgrade.marketplace.post': api.marketplaceUpgrade,
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
-      'workspaces.current.plugin.permission.fetch.get': async () => ({
-        install_permission: 'everyone',
-        debug_permission: 'everyone',
-      }),
-      'workspaces.current.plugin.autoUpgrade.fetch.get': api.autoUpgrade,
     }),
   }
 })
@@ -106,8 +106,9 @@ const releases = [
     ],
   },
 ]
+let queryClient: ReturnType<typeof createConsoleQueryClient>
 const render = createNuqsTestRenderer((ui: ReactElement, enableMarketplace: boolean = true) => {
-  const queryClient = createConsoleQueryClient()
+  queryClient = createConsoleQueryClient()
   seedModelProviderQueries(queryClient)
   return renderWithConsoleQuery(ui, {
     queryClient,
@@ -118,10 +119,10 @@ const render = createNuqsTestRenderer((ui: ReactElement, enableMarketplace: bool
 function setup(props: Partial<ComponentProps<typeof DetailHeader>> = {}, enableMarketplace = true) {
   const onUpdate = vi.fn<() => void | Promise<void>>()
   render(
-    <ModalContextProvider>
+    <>
       <DetailHeader detail={detail} onUpdate={onUpdate} {...props} />
       <AppToaster timeout={0} />
-    </ModalContextProvider>,
+    </>,
     enableMarketplace,
   )
   return { user: userEvent.setup(), onUpdate }
@@ -199,7 +200,16 @@ it('updates the selected GitHub package, refreshes model catalogs, and keeps the
     within(dialog).getByRole('button', { name: 'plugin.installModal.installing' }),
   ).toHaveAttribute('aria-disabled', 'true')
   expect(dialog).toBeInTheDocument()
-  await waitFor(() => expect(api.models).toHaveBeenCalledWith({ params: { model_type: 'llm' } }))
+  // No model picker is on screen, so the model catalog is marked stale instead of refetched.
+  await waitFor(() =>
+    expect(
+      queryClient.getQueryState(
+        consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryKey({
+          input: { params: { model_type: 'llm' } },
+        }),
+      )?.isInvalidated,
+    ).toBe(true),
+  )
   await act(async () => refresh.resolve())
   await waitFor(() => expect(dialog).not.toBeInTheDocument())
   expect(
@@ -254,10 +264,9 @@ it.each([
   { strategy: 'latest', mode: 'partial', listed: false, warning: false },
   { strategy: 'latest', mode: 'exclude', listed: true, warning: false },
   { strategy: 'latest', mode: 'exclude', listed: false, warning: true },
-  { strategy: 'latest', mode: 'all', listed: false, warning: false, marketplace: false },
 ] as const)(
   'warns before downgrading only when this plugin is eligible for automatic updates: %j',
-  async ({ strategy, mode, listed, warning, ...options }) => {
+  async ({ strategy, mode, listed, warning }) => {
     api.autoUpgrade.mockResolvedValue({
       category: 'model',
       auto_upgrade: {
@@ -268,10 +277,7 @@ it.each([
         exclude_plugins: listed ? [detail.plugin_id] : ['other-plugin'],
       },
     })
-    const { user } = setup(
-      { detail: { ...detail, source: PluginSource.marketplace } },
-      'marketplace' in options ? options.marketplace : true,
-    )
+    const { user } = setup({ detail: { ...detail, source: PluginSource.marketplace } })
     await user.click(screen.getByRole('button', { name: '1.0.0' }))
     await user.click(await screen.findByRole('menuitem', { name: /^0\.5\.0/ }))
     const dialog = await screen.findByRole(warning ? 'alertdialog' : 'dialog', {
@@ -296,6 +302,12 @@ it.each([
     expect(api.marketplaceUpgrade).not.toHaveBeenCalled()
   },
 )
+
+it('does not offer version switching when Marketplace is disabled', () => {
+  setup({ detail: { ...detail, source: PluginSource.marketplace } }, false)
+
+  expect(screen.getByRole('button', { name: '1.0.0' })).toBeDisabled()
+})
 
 it('uses the newly selected target after cancelling a downgrade', async () => {
   api.autoUpgrade.mockResolvedValue({

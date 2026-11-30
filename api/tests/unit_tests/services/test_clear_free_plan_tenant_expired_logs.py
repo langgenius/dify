@@ -12,12 +12,12 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from enums import CloudPlan, DeploymentEdition
+from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.file import FileTransferMethod, FileType
 from models.account import Tenant
 from models.enums import (
     ConversationFromSource,
-    CreatorUserRole,
     FeedbackFromSource,
     FeedbackRating,
     MessageChainType,
@@ -484,12 +484,12 @@ def test_process_tenant_processes_and_persists_all_batches(
     ]
     run_repo.delete_runs_by_ids.return_value = 1
     monkeypatch.setattr(
-        service_module.DifyAPIRepositoryFactory,
+        service_module.WorkflowRepositoryFactory,
         "create_api_workflow_node_execution_repository",
         lambda _session_maker: node_repo,
     )
     monkeypatch.setattr(
-        service_module.DifyAPIRepositoryFactory,
+        service_module.WorkflowRepositoryFactory,
         "create_api_workflow_run_repository",
         lambda _session_maker: run_repo,
     )
@@ -545,14 +545,14 @@ def test_process_with_tenant_ids_filters_by_plan_and_logs_errors(
     _configure_process_boundaries(monkeypatch, sqlite_engine)
     monkeypatch.setattr(service_module.click, "echo", MagicMock())
 
-    def fake_get_info(tenant_id: str) -> dict[str, dict[str, str]]:
+    def fake_get_workspace_plan(tenant_id: str) -> CloudPlan:
         if tenant_id == "tenant-sandbox":
-            return {"subscription": {"plan": CloudPlan.SANDBOX}}
+            return CloudPlan.SANDBOX
         if tenant_id == "tenant-fail":
             raise RuntimeError("billing failure")
-        return {"subscription": {"plan": "team"}}
+        return CloudPlan.TEAM
 
-    monkeypatch.setattr(service_module.BillingService, "get_info", staticmethod(fake_get_info))
+    monkeypatch.setattr(service_module.FeatureService, "get_workspace_plan", staticmethod(fake_get_workspace_plan))
     process_tenant = MagicMock(side_effect=RuntimeError("cleanup failure"))
     monkeypatch.setattr(ClearFreePlanTenantExpiredLogs, "process_tenant", process_tenant)
 
@@ -739,12 +739,12 @@ def test_process_tenant_repo_loops_break_on_empty_second_batch(
         return run_repo
 
     monkeypatch.setattr(
-        service_module.DifyAPIRepositoryFactory,
+        service_module.WorkflowRepositoryFactory,
         "create_api_workflow_node_execution_repository",
         create_node_repo,
     )
     monkeypatch.setattr(
-        service_module.DifyAPIRepositoryFactory,
+        service_module.WorkflowRepositoryFactory,
         "create_api_workflow_run_repository",
         create_run_repo,
     )

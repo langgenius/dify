@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { useDocumentContext } from '../../context'
 
 type UseChildSegmentDataOptions = {
@@ -20,7 +21,6 @@ type UseChildSegmentDataOptions = {
   currChunkId: string
   isFullDocMode: boolean
   onCloseChildSegmentDetail: () => void
-  refreshChunkListDataWithDetailChanged: () => void
   updateSegmentInCache: (
     segmentId: string,
     updater: (seg: SegmentResponse) => SegmentResponse,
@@ -54,7 +54,6 @@ export const useChildSegmentData = (
     currChunkId,
     isFullDocMode,
     onCloseChildSegmentDetail,
-    refreshChunkListDataWithDetailChanged,
     updateSegmentInCache,
   } = options
   const { t } = useTranslation(['common', 'datasetDocuments'])
@@ -127,7 +126,9 @@ export const useChildSegmentData = (
   )
   // Mutations
   const { mutateAsync: deleteChildSegment } = useMutation(
-    consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.byChildChunkId.delete.mutationOptions(),
+    consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.byChildChunkId.delete.mutationOptions(
+      { meta: { errorToast: false } },
+    ),
   )
   const { mutateAsync: updateChildSegment } = useMutation(
     consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.byChildChunkId.patch.mutationOptions(),
@@ -146,31 +147,25 @@ export const useChildSegmentData = (
         {
           onSuccess: () => {
             toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
+            // The full-document child list refreshes with the invalidation fallback.
             if (parentMode === 'paragraph') {
               // Update parent segment's child_chunks in cache
               updateSegmentInCache(segmentIdParam, (seg) => ({
                 ...seg,
                 child_chunks: seg.child_chunks?.filter((chunk) => chunk.id !== childChunkId),
               }))
-            } else {
-              resetChildList()
             }
           },
-          onError: () => {
-            toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+          onError: (error) => {
+            toast.error(
+              getErrorMessage(error) ??
+                t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+            )
           },
         },
       )
     },
-    [
-      datasetId,
-      documentId,
-      parentMode,
-      deleteChildSegment,
-      updateSegmentInCache,
-      resetChildList,
-      t,
-    ],
+    [datasetId, documentId, parentMode, deleteChildSegment, updateSegmentInCache, t],
   )
   const handleUpdateChildChunk = useCallback(
     async (segmentIdParam: string, childChunkId: string, content: string) => {
@@ -210,7 +205,6 @@ export const useChildSegmentData = (
                     : childSeg,
                 ),
               }))
-              refreshChunkListDataWithDetailChanged()
             } else {
               updateChildSegmentInCache(childChunkId, (chunk) => ({
                 ...chunk,
@@ -236,30 +230,21 @@ export const useChildSegmentData = (
       onCloseChildSegmentDetail,
       updateSegmentInCache,
       updateChildSegmentInCache,
-      refreshChunkListDataWithDetailChanged,
       t,
     ],
   )
+  // The segment lists, including the full-document child list, refresh with the invalidation
+  // fallback.
   const onSaveNewChildChunk = useCallback(
     (newChildChunk?: ChildChunkResponse) => {
-      if (parentMode === 'paragraph') {
-        // Update parent segment's child_chunks in cache
-        updateSegmentInCache(currChunkId, (seg) => ({
-          ...seg,
-          child_chunks: [...(seg.child_chunks || []), newChildChunk!],
-        }))
-        refreshChunkListDataWithDetailChanged()
-      } else {
-        resetChildList()
-      }
+      if (parentMode !== 'paragraph') return
+      // Update parent segment's child_chunks in cache
+      updateSegmentInCache(currChunkId, (seg) => ({
+        ...seg,
+        child_chunks: [...(seg.child_chunks || []), newChildChunk!],
+      }))
     },
-    [
-      parentMode,
-      currChunkId,
-      updateSegmentInCache,
-      refreshChunkListDataWithDetailChanged,
-      resetChildList,
-    ],
+    [parentMode, currChunkId, updateSegmentInCache],
   )
   const viewNewlyAddedChildChunk = useCallback(() => {
     const totalPages = childChunkListData?.total_pages || 0

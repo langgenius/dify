@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Generator, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal, Protocol, cast, overload, override
@@ -59,7 +60,7 @@ from graphon.model_runtime.entities.llm_entities import (
     LLMUsage,
 )
 from graphon.model_runtime.entities.message_entities import PromptMessage, PromptMessageTool
-from graphon.model_runtime.entities.model_entities import AIModelEntity
+from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelFeature
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from graphon.nodes.llm.runtime_protocols import (
     LLMPollingCapableProtocol,
@@ -78,6 +79,8 @@ from graphon.nodes.tool_runtime_entities import (
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from models.dataset import SegmentAttachmentBinding
 from models.model import UploadFile
+from services.file_adapters import build_file_service
+from services.file_service import UploadFileCreator
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 
 from .human_input_adapter import (
@@ -126,9 +129,15 @@ if TYPE_CHECKING:
     from core.tools.workflow_as_tool.tool import WorkflowTool
     from graphon.nodes.llm.file_saver import LLMFileSaver
     from graphon.nodes.tool.entities import ToolNodeData
+    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 
 _file_access_controller = DatabaseFileAccessController()
+
+
+def build_knowledge_index_files() -> UploadFileCreator:
+    """Build the upload capability used by knowledge index nodes."""
+    return build_file_service(session_factory=session_factory.get_session_maker())
 
 
 def resolve_dify_run_context(run_context: Mapping[str, Any] | DifyRunContext) -> DifyRunContext:
@@ -215,6 +224,15 @@ class DifyPreparedLLM(LLMProtocol):
 
     @override
     def get_model_schema(self) -> AIModelEntity:
+        model_schema = self._get_provider_model_schema()
+        if model_schema.features is None or ModelFeature.STRUCTURED_OUTPUT in model_schema.features:
+            return model_schema
+        # Graphon checks this adapter's capabilities before invocation. Dify can
+        # supply structured output through a schema prompt without native support.
+        # Copy the schema so provider metadata still selects the correct path.
+        return model_schema.model_copy(update={"features": [*model_schema.features, ModelFeature.STRUCTURED_OUTPUT]})
+
+    def _get_provider_model_schema(self) -> AIModelEntity:
         model_schema = cast(LargeLanguageModel, self._model_instance.model_type_instance).get_model_schema(
             self._model_instance.model_name,
             self._model_instance.credentials,
@@ -302,7 +320,7 @@ class DifyPreparedLLM(LLMProtocol):
     ) -> LLMResultWithStructuredOutput | Generator[LLMResultChunkWithStructuredOutput]:
         return invoke_llm_with_structured_output(
             provider=self.provider,
-            model_schema=self.get_model_schema(),
+            model_schema=self._get_provider_model_schema(),
             model_instance=self._model_instance,
             prompt_messages=prompt_messages,
             json_schema=json_schema,
@@ -323,6 +341,11 @@ class DifyPreparedLLM(LLMProtocol):
 class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
     """Prepared workflow LLM adapter that exposes Graphon's polling protocol."""
 
+    @override
+    def get_model_schema(self) -> AIModelEntity:
+        # Polling passes the schema directly to the plugin and has no prompt fallback.
+        return self._get_provider_model_schema()
+
     def __init__(self, model_instance: ModelInstance, request_metadata: Mapping[str, object] | None = None) -> None:
         super().__init__(model_instance, request_metadata=request_metadata)
         model_type_instance = cast(LargeLanguageModel, model_instance.model_type_instance)
@@ -336,20 +359,30 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
         if reservation is not None:
             QuotaManagedModelInstance.release_quota_safely(reservation)
 
-    def _settle_polling_quota(self, polling_result: LLMPollingResult) -> LLMPollingResult:
+    def _finalize_polling_result(self, polling_result: LLMPollingResult) -> LLMPollingResult:
+        """Settle terminal usage before moderating successful output, including immediate success.
+
+        RUNNING results remain unchanged. Rejected successful output is never
+        delivered, but already consumed quota remains committed. Non-quota models
+        use the same policy, and backend failures propagate without approval.
+        """
         reservation = self._polling_quota_reservation
-        if reservation is None or polling_result.status == LLMPollingStatus.RUNNING:
+        if polling_result.status == LLMPollingStatus.RUNNING:
             return polling_result
 
         try:
             if polling_result.status == LLMPollingStatus.SUCCEEDED:
                 if polling_result.result is None:
                     raise ValueError("A successful LLM polling result must include a model result.")
-                reservation.commit(polling_result.result.usage)
-            else:
+                if reservation is not None:
+                    reservation.commit(polling_result.result.usage)
+                if self._model_instance.moderation is not None:
+                    self._model_instance.moderation.check_result(polling_result.result)
+            elif reservation is not None:
                 reservation.release()
         except Exception:
-            QuotaManagedModelInstance.release_quota_safely(reservation)
+            if reservation is not None:
+                QuotaManagedModelInstance.release_quota_safely(reservation)
             raise
         finally:
             self._polling_quota_reservation = None
@@ -366,7 +399,16 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
         stop: Sequence[str] | None,
         json_schema: Mapping[str, Any] | None,
     ) -> LLMPollingResult:
+        """Check assembly-bound input policy before reserving quota or submitting a polling task.
+
+        Previous task resources are finalized first. Rejected input submits no
+        new task and creates no new reservation; terminal output is checked after
+        accounting and before delivery. Submission and moderation failures propagate.
+        """
         self.finalize_llm_polling()
+
+        if self._model_instance.moderation is not None:
+            self._model_instance.moderation.check_inputs(prompt_messages)
 
         if isinstance(self._model_instance, QuotaManagedModelInstance):
             self._polling_quota_reservation = self._model_instance._reserve_quota_for_request(self._request_metadata)
@@ -382,7 +424,7 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
                 stop=stop,
                 json_schema=dict(json_schema) if json_schema is not None else None,
             )
-            return self._settle_polling_quota(polling_result)
+            return self._finalize_polling_result(polling_result)
         except Exception:
             self.finalize_llm_polling()
             raise
@@ -393,6 +435,12 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
         *,
         plugin_state: Mapping[str, JsonValue],
     ) -> LLMPollingResult:
+        """Poll an existing task and deliver only approved successful results after quota settlement.
+
+        RUNNING results pass through unchanged. Polling and moderation failures
+        propagate, releasing only outstanding quota rather than refunding a
+        successful model invocation whose output was rejected.
+        """
         try:
             polling_result = self._polling_runtime.check_llm_polling(
                 provider=self.provider,
@@ -400,7 +448,7 @@ class DifyPreparedPollingLLM(DifyPreparedLLM, LLMPollingCapableProtocol):
                 credentials=self._model_instance.credentials,
                 plugin_state=dict(plugin_state),
             )
-            return self._settle_polling_quota(polling_result)
+            return self._finalize_polling_result(polling_result)
         except Exception:
             self.finalize_llm_polling()
             raise
@@ -532,14 +580,21 @@ class DifyToolNodeRuntime(ToolNodeRuntimeProtocol):
     def __init__(
         self,
         run_context: Mapping[str, Any] | DifyRunContext,
+        *,
+        knowledge_retrieval: KnowledgeRetriever,
         session_maker: sessionmaker[Session] | None = None,
         execution_driver: WorkflowRunDriver | None = None,
         workflow_tools: Mapping[str, WorkflowTool] | None = None,
+        graph: Mapping[str, Any] | None = None,
+        workflow_id: str | None = None,
     ) -> None:
         self._run_context = resolve_dify_run_context(run_context)
         self._file_reference_factory = DifyFileReferenceFactory(self._run_context)
         self._session_maker = session_maker
+        self._graph = deepcopy(graph) if graph is not None else None
+        self._workflow_id = workflow_id
         self._execution_driver = execution_driver
+        self._knowledge_retrieval = knowledge_retrieval
         self._workflow_tools = workflow_tools if workflow_tools is not None else {}
 
     @property
@@ -559,27 +614,51 @@ class DifyToolNodeRuntime(ToolNodeRuntimeProtocol):
         variable_pool,
         node_execution_id: str | None = None,
     ) -> ToolRuntimeHandle:
-        try:
-            tool_runtime = ToolManager.get_workflow_tool_runtime(
-                self._run_context.tenant_id,
-                self._run_context.app_id,
-                node_id,
-                self._build_tool_runtime_spec(node_data),
-                self._run_context.user_id,
-                self._run_context.invoke_from,
-                variable_pool,
+        source = node_data.get("credential_source", "workspace")
+        if source == "workspace":
+            try:
+                tool_runtime = ToolManager.get_workflow_tool_runtime(
+                    self._run_context.tenant_id,
+                    self._run_context.app_id,
+                    node_id,
+                    self._build_tool_runtime_spec(node_data),
+                    self._run_context.user_id,
+                    self._run_context.invoke_from,
+                    variable_pool,
+                    execution_driver=self._execution_driver,
+                    knowledge_retrieval=self._knowledge_retrieval,
+                    workflow_tool_definition=(
+                        self._workflow_tools.get(node_data.provider_id)
+                        if self._is_workflow_tool_provider(node_data)
+                        else None
+                    ),
+                )
+            except ToolNodeError:
+                raise
+            except Exception as exc:
+                raise ToolRuntimeResolutionError(str(exc)) from exc
+        else:
+            from extensions.application_services.end_user_connections import get_tool_runtime
+
+            if source not in ("end_user", "reuse_node") or self._graph is None or self._workflow_id is None:
+                raise ToolRuntimeResolutionError("Tool authentication requires its execution graph.")
+            tool_runtime = get_tool_runtime(
+                run_context=self._run_context,
+                workflow_id=self._workflow_id,
+                graph=self._graph,
+                node_id=node_id,
+                spec=self._build_tool_runtime_spec(node_data),
+                variable_pool=variable_pool,
                 execution_driver=self._execution_driver,
                 workflow_tool_definition=(
                     self._workflow_tools.get(node_data.provider_id)
                     if self._is_workflow_tool_provider(node_data)
                     else None
                 ),
+                knowledge_retrieval=self._knowledge_retrieval,
             )
-            tool_runtime.runtime.dify_run_context = self._run_context
-        except ToolNodeError:
-            raise
-        except Exception as exc:
-            raise ToolRuntimeResolutionError(str(exc)) from exc
+
+        tool_runtime.runtime.dify_run_context = self._run_context
 
         conversation_id = (
             None if variable_pool is None else get_system_text(variable_pool, SystemVariableKey.CONVERSATION_ID)

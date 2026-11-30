@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import services.human_input_service as human_input_service_module
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
-from core.app.entities.app_invoke_entities import InvokeFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
 from core.repositories.human_input_repository import (
     HumanInputFormRecord,
@@ -168,7 +168,7 @@ def test_enqueue_resume_dispatches_task_for_workflow(
     workflow_run_repo = MagicMock()
     workflow_run_repo.get_workflow_run_by_id_without_tenant.return_value = workflow_run
     mocker.patch(
-        "services.human_input_service.DifyAPIRepositoryFactory.create_api_workflow_run_repository",
+        "services.human_input_service.WorkflowRepositoryFactory.create_api_workflow_run_repository",
         return_value=workflow_run_repo,
     )
 
@@ -212,7 +212,7 @@ def test_enqueue_resume_dispatches_task_for_advanced_chat(
     workflow_run_repo = MagicMock()
     workflow_run_repo.get_workflow_run_by_id_without_tenant.return_value = workflow_run
     mocker.patch(
-        "services.human_input_service.DifyAPIRepositoryFactory.create_api_workflow_run_repository",
+        "services.human_input_service.WorkflowRepositoryFactory.create_api_workflow_run_repository",
         return_value=workflow_run_repo,
     )
 
@@ -239,7 +239,7 @@ def test_enqueue_resume_skips_unsupported_app_mode(
     workflow_run_repo = MagicMock()
     workflow_run_repo.get_workflow_run_by_id_without_tenant.return_value = workflow_run
     mocker.patch(
-        "services.human_input_service.DifyAPIRepositoryFactory.create_api_workflow_run_repository",
+        "services.human_input_service.WorkflowRepositoryFactory.create_api_workflow_run_repository",
         return_value=workflow_run_repo,
     )
 
@@ -277,6 +277,7 @@ def _build_resumption_context_state(*, options: list[str], workflow_run_id: str)
         workflow_id="workflow-id",
     )
     generate_entity = WorkflowAppGenerateEntity(
+        user_from=UserFrom.ACCOUNT,
         task_id="task-id",
         app_config=app_config,
         inputs={},
@@ -322,7 +323,7 @@ def test_resolve_form_inputs_uses_runtime_select_options(
     workflow_run_repo = MagicMock()
     workflow_run_repo.get_workflow_pause.return_value = pause
     mocker.patch(
-        "services.human_input_service.DifyAPIRepositoryFactory.create_api_workflow_run_repository",
+        "services.human_input_service.WorkflowRepositoryFactory.create_api_workflow_run_repository",
         return_value=workflow_run_repo,
     )
     service = HumanInputService(unbound_session_factory)
@@ -718,7 +719,7 @@ def test_enqueue_resume_workflow_not_found(
     workflow_run_repo = MagicMock()
     workflow_run_repo.get_workflow_run_by_id_without_tenant.return_value = None
     mocker.patch(
-        "services.human_input_service.DifyAPIRepositoryFactory.create_api_workflow_run_repository",
+        "services.human_input_service.WorkflowRepositoryFactory.create_api_workflow_run_repository",
         return_value=workflow_run_repo,
     )
 
@@ -739,7 +740,7 @@ def test_enqueue_resume_app_not_found(
     workflow_run_repo = MagicMock()
     workflow_run_repo.get_workflow_run_by_id_without_tenant.return_value = workflow_run
     mocker.patch(
-        "services.human_input_service.DifyAPIRepositoryFactory.create_api_workflow_run_repository",
+        "services.human_input_service.WorkflowRepositoryFactory.create_api_workflow_run_repository",
         return_value=workflow_run_repo,
     )
     resume_task = mocker.patch("services.human_input_service.resume_app_execution")

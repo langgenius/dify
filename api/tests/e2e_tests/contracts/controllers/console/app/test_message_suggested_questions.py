@@ -8,6 +8,7 @@ from http import HTTPStatus
 from uuid import uuid4
 
 import pytest
+from dify_trace_sdk.testing import RecordingEgress
 from flask import Flask
 from sqlalchemy import Connection, Engine, delete, event, func, select, text, update
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
@@ -40,16 +41,16 @@ from models.agent_config_entities import AgentSoulConfig
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, AppModelConfig, Conversation, DifySetup, Message
 from models.provider import Provider, TenantDefaultModel
-from repositories.app.agent_app_repository import AgentAppRepository
+from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
 from repositories.message_repository import MessageRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
+from services.agent.agent_app_service import AgentAppAccessService
 from services.agent.roster_package_exporter import RosterAgentPackageExporter
-from services.app.agent_app_service import AgentAppAccessService
-from services.app_tracing_config_gateway import OpsTraceManagerGateway
 from services.app_tracing_config_service import AppTracingConfigService
 from services.entities.message_entities import MessageAccount
+from services.evaluation_service import EvaluationService
 from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
 from services.message_suggested_questions_queries import SuggestedQuestionsQuery
 from services.message_suggested_questions_service import (
@@ -60,6 +61,7 @@ from services.recommended_app_package_service import RecommendedAppPackageServic
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_message
 from tests.helpers.unit.rbac_fakes import RBACDomain
+from tests.helpers.unit.services.tracing_ports import deployment_provider_configs, untraced_scopes
 
 
 @dataclass
@@ -187,7 +189,7 @@ def harness(
         rbac_members=rbac_domain.rbac.members,
         tracing_configs=AppTracingConfigService(
             configs=SQLAlchemyAppTracingConfigRepository(session_factory=sqlite_session_factory),
-            provider=OpsTraceManagerGateway(),
+            provider=deployment_provider_configs(RecordingEgress([], grpc_target=None)),
         ),
         oauth=_build_oauth_server_service(database_client=sqlite_session_factory, redis=redis),
         recommended_packages=RecommendedAppPackageService(
@@ -203,8 +205,17 @@ def harness(
     )
     services = _Services(
         app_services,
-        _Agents(AgentAppAccessService(references=AgentAppRepository(session_factory=sqlite_session_factory))),
-        MessageSuggestedQuestionsService(queries=queries, generator=SuggestedQuestionsGenerator()),
+        _Agents(
+            AgentAppAccessService(
+                store=AgentAppRepository(
+                    session_factory=sqlite_session_factory,
+                    stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+                )
+            )
+        ),
+        MessageSuggestedQuestionsService(
+            queries=queries, generator=SuggestedQuestionsGenerator(trace_scopes=untraced_scopes())
+        ),
         rbac_domain.rbac,
     )
     flask_app.extensions["application_services"] = services

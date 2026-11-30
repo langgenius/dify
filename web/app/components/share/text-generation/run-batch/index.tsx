@@ -5,20 +5,18 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { RiLoader2Line, RiPlayLargeLine } from '@remixicon/react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import useBreakpoints, { MediaType } from '@/hooks/use-breakpoints'
 import CSVDownload from './csv-download'
 import CSVReader from './csv-reader'
 
 type IRunBatchProps = {
   vars: { name: string }[]
   onSend: (data: string[][]) => void
+  disabled?: boolean
   isAllFinished: boolean
 }
 
-const RunBatch: FC<IRunBatchProps> = ({ vars, onSend, isAllFinished }) => {
+const RunBatch: FC<IRunBatchProps> = ({ vars, onSend, isAllFinished, disabled = false }) => {
   const { t } = useTranslation(['share'])
-  const media = useBreakpoints()
-  const isPC = media === MediaType.pc
 
   const [csvData, setCsvData] = React.useState<string[][]>([])
   const [isParsed, setIsParsed] = React.useState(false)
@@ -29,7 +27,7 @@ const RunBatch: FC<IRunBatchProps> = ({ vars, onSend, isAllFinished }) => {
   }
 
   const handleSend = () => {
-    onSend(csvData)
+    if (!disabled) onSend(csvData)
   }
   const Icon = isAllFinished ? RiPlayLargeLine : RiLoader2Line
   return (
@@ -39,9 +37,9 @@ const RunBatch: FC<IRunBatchProps> = ({ vars, onSend, isAllFinished }) => {
       <div className="flex justify-end">
         <Button
           variant="primary"
-          className={cn('mt-4 pr-4 pl-3', !isPC && 'grow')}
+          className="mt-4 ps-3 pe-4 max-md:grow"
           onClick={handleSend}
-          disabled={!isParsed || !isAllFinished}
+          disabled={disabled || !isParsed || !isAllFinished}
         >
           <Icon
             className={cn(!isAllFinished && 'animate-spin', 'size-4 shrink-0')}

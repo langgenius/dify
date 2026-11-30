@@ -14,6 +14,7 @@ import { ChunkingMode } from '@/models/datasets'
 import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { segmentImportStatus } from '@/types/dataset'
+import { getErrorMessage } from '@/utils/error-message'
 import { formatNumber } from '@/utils/format'
 import { useDocumentContext } from '../../context'
 
@@ -51,7 +52,6 @@ type UseSegmentListDataReturn = {
   resetList: () => void
   viewNewlyAddedChunk: () => void
   invalidSegmentList: () => void
-  markOtherStatusListsStale: () => void
   updateSegmentInCache: (
     segmentId: string,
     updater: (seg: SegmentResponse) => SegmentResponse,
@@ -112,16 +112,6 @@ export const useSegmentListData = (
       }),
     })
   }, [queryClient, datasetId, documentId])
-  // After an optimistic edit, the lists under the other status filters are stale; the current
-  // list already shows the change, so it is not refetched.
-  const markOtherStatusListsStale = useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
-        input: { params: { dataset_id: datasetId, document_id: documentId } },
-      }),
-      refetchType: 'none',
-    })
-  }, [queryClient, datasetId, documentId])
   // Scroll to bottom when needed
   useEffect(() => {
     if (segmentListRef.current && needScrollToBottom.current) {
@@ -148,11 +138,6 @@ export const useSegmentListData = (
     clearSelection()
     invalidSegmentList()
   }, [clearSelection, invalidSegmentList])
-  // A toggled segment leaves a filtered list, so that list is refetched.
-  const refreshChunkListWithStatusChanged = useCallback(() => {
-    if (selectedStatus === 'all') markOtherStatusListsStale()
-    else invalidSegmentList()
-  }, [selectedStatus, markOtherStatusListsStale, invalidSegmentList])
   // Optimistic update helper using React Query's setQueryData
   const updateSegmentInCache = useCallback(
     (segmentId: string, updater: (seg: SegmentResponse) => SegmentResponse) => {
@@ -181,10 +166,14 @@ export const useSegmentListData = (
   )
   // Mutations
   const { mutateAsync: switchSegments } = useMutation(
-    consoleQuery.datasets.byDatasetId.documents.byDocumentId.segment.byAction.patch.mutationOptions(),
+    consoleQuery.datasets.byDatasetId.documents.byDocumentId.segment.byAction.patch.mutationOptions(
+      { meta: { errorToast: false } },
+    ),
   )
   const { mutateAsync: deleteSegment } = useMutation(
-    consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.delete.mutationOptions(),
+    consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const { mutateAsync: updateSegment } = useMutation(
     consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.patch.mutationOptions(),
@@ -206,24 +195,19 @@ export const useSegmentListData = (
             // A single segment is toggled from its switch, which already shows the result.
             if (!segId)
               toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
+            // Shown at once; the invalidation fallback then refetches the lists.
             updateSegmentsInCache(targetIds, (seg) => ({ ...seg, enabled: enable }))
-            refreshChunkListWithStatusChanged()
           },
-          onError: () => {
-            toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+          onError: (error) => {
+            toast.error(
+              getErrorMessage(error) ??
+                t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+            )
           },
         },
       )
     },
-    [
-      datasetId,
-      documentId,
-      selectedSegmentIds,
-      switchSegments,
-      t,
-      updateSegmentsInCache,
-      refreshChunkListWithStatusChanged,
-    ],
+    [datasetId, documentId, selectedSegmentIds, switchSegments, t, updateSegmentsInCache],
   )
   const onDelete = useCallback(
     async (segId?: string) => {
@@ -236,16 +220,18 @@ export const useSegmentListData = (
         {
           onSuccess: () => {
             toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
-            resetList()
-            if (!segId) clearSelection()
+            clearSelection()
           },
-          onError: () => {
-            toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+          onError: (error) => {
+            toast.error(
+              getErrorMessage(error) ??
+                t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+            )
           },
         },
       )
     },
-    [datasetId, documentId, selectedSegmentIds, deleteSegment, resetList, clearSelection, t],
+    [datasetId, documentId, selectedSegmentIds, deleteSegment, clearSelection, t],
   )
   const handleUpdateSegment = useCallback(
     async (
@@ -312,7 +298,6 @@ export const useSegmentListData = (
               updated_at: res.data.updated_at,
               child_chunks: res.data.child_chunks,
             }))
-            markOtherStatusListsStale()
             eventEmitter?.emit('update-segment-success')
           },
           onSettled() {
@@ -329,7 +314,6 @@ export const useSegmentListData = (
       eventEmitter,
       onCloseSegmentDetail,
       updateSegmentInCache,
-      markOtherStatusListsStale,
       t,
     ],
   )
@@ -372,7 +356,6 @@ export const useSegmentListData = (
     resetList,
     viewNewlyAddedChunk,
     invalidSegmentList,
-    markOtherStatusListsStale,
     updateSegmentInCache,
   }
 }

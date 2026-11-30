@@ -1,6 +1,6 @@
 import type { TextGenerationTranslate } from '../../types'
 import type { WorkflowProcess } from '@/app/components/base/chat/types'
-import type { IOtherOptions } from '@/service/base'
+import type { StreamCallbacks } from '@/service/event-stream'
 import type { HumanInputFormData, NodeTracing } from '@/types/workflow'
 import { act } from '@testing-library/react'
 import {
@@ -25,19 +25,23 @@ import {
   upsertWorkflowNode,
 } from '../workflow-stream-handlers'
 
-const sseGetMock = vi.fn()
+const sseGetMock = vi.hoisted(() => vi.fn())
 
 type TraceOverrides = Omit<Partial<NodeTracing>, 'execution_metadata'> & {
   execution_metadata?: Partial<NonNullable<NodeTracing['execution_metadata']>>
 }
 
-vi.mock('@/service/base', async () => {
-  const actual = await vi.importActual<typeof import('@/service/base')>('@/service/base')
-  return {
-    ...actual,
-    sseGet: (...args: Parameters<typeof actual.sseGet>) => sseGetMock(...args),
-  }
+const streams = await vi.hoisted(async () => {
+  const { createStreamRecorder } = await import('@/test/stream-recorder')
+  return createStreamRecorder({ post: vi.fn(), get: sseGetMock })
 })
+vi.mock('@/service/event-stream', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/event-stream')>()),
+  streamEvents: streams.streamEvents,
+}))
+vi.mock('@/service/workflow-events', () => ({
+  workflowRunEventsRequest: streams.workflowRunEventsRequest,
+}))
 
 const createTrace = (overrides: TraceOverrides = {}): NodeTracing => {
   const { execution_metadata, ...restOverrides } = overrides
@@ -181,48 +185,51 @@ describe('workflow state transformations', () => {
     expect(second.resultText).toBe('Hello world')
   })
 
-  it('updates pending forms by identity and retains submitted form metadata separately', () => {
-    let process = upsertWorkflowNode(undefined, createTrace())!
-    process = updateHumanInputRequired(process, createHumanInput())
-    process = updateHumanInputRequired(process, createHumanInput({ expiration_time: 300 }))
-    process = updateHumanInputRequired(
-      process,
-      createHumanInput({ node_id: 'node-2', form_id: 'form-2' }),
-    )
-    expect(process.tracing[0]?.status).toBe(NodeRunningStatus.Paused)
-    expect(process.humanInputFormDataList?.map((form) => form.node_id)).toEqual([
-      'node-1',
-      'node-2',
-    ])
-    expect(process.humanInputFormDataList?.[0]?.expiration_time).toBe(300)
-    process = updateHumanInputTimeout(process, {
-      form_id: 'form-2',
-      node_id: 'node-2',
-      node_title: 'Node',
-      expiration_time: 400,
-    })
-    expect(process.humanInputFormDataList?.[1]?.expiration_time).toBe(400)
-    process = updateHumanInputFilled(process, {
-      form_id: 'form-1',
-      action_id: 'submit',
-      action_text: 'Submit',
-      node_id: 'node-1',
-      node_title: 'Node',
-      rendered_content: 'Done',
-    })
-    expect(process.humanInputFormDataList?.map((form) => form.node_id)).toEqual(['node-2'])
-    expect(process.humanInputFilledFormDataList).toEqual([
-      expect.objectContaining({
-        node_id: 'node-1',
+  it.each(['node-1', 'node-2'])(
+    'keeps pending forms independent when another form belongs to %s',
+    (secondNodeId) => {
+      let process = upsertWorkflowNode(undefined, createTrace())!
+      process = updateHumanInputRequired(process, createHumanInput())
+      process = updateHumanInputRequired(process, createHumanInput({ expiration_time: 300 }))
+      process = updateHumanInputRequired(
+        process,
+        createHumanInput({ node_id: secondNodeId, form_id: 'form-2' }),
+      )
+      expect(process.tracing[0]?.status).toBe(NodeRunningStatus.Paused)
+      expect(process.humanInputFormDataList?.map((form) => form.form_id)).toEqual([
+        'form-1',
+        'form-2',
+      ])
+      expect(process.humanInputFormDataList?.[0]?.expiration_time).toBe(300)
+      process = updateHumanInputTimeout(process, {
+        form_id: 'form-2',
+        node_id: secondNodeId,
+        node_title: 'Node',
+        expiration_time: 400,
+      })
+      expect(process.humanInputFormDataList?.[1]?.expiration_time).toBe(400)
+      process = updateHumanInputFilled(process, {
+        form_id: 'form-1',
+        action_id: 'submit',
         action_text: 'Submit',
-        form_content: 'content',
-        inputs: [],
-      }),
-    ])
-    const paused = applyWorkflowPaused(process)
-    expect(paused.status).toBe(WorkflowRunningStatus.Paused)
-    expect(paused.expand).toBe(false)
-  })
+        node_id: 'node-1',
+        node_title: 'Node',
+        rendered_content: 'Done',
+      })
+      expect(process.humanInputFormDataList?.map((form) => form.form_id)).toEqual(['form-2'])
+      expect(process.humanInputFilledFormDataList).toEqual([
+        expect.objectContaining({
+          node_id: 'node-1',
+          action_text: 'Submit',
+          form_content: 'content',
+          inputs: [],
+        }),
+      ])
+      const paused = applyWorkflowPaused(process)
+      expect(paused.status).toBe(WorkflowRunningStatus.Paused)
+      expect(paused.expand).toBe(false)
+    },
+  )
 })
 
 describe('createWorkflowStreamHandlers', () => {
@@ -301,7 +308,7 @@ describe('createWorkflowStreamHandlers', () => {
     const setup = setupHandlers({ isPublicAPI: true })
     const handlers = setup.handlers as Required<
       Pick<
-        IOtherOptions,
+        StreamCallbacks,
         | 'onWorkflowStarted'
         | 'onTextChunk'
         | 'onHumanInputRequired'
@@ -533,7 +540,7 @@ describe('createWorkflowStreamHandlers', () => {
       isTimedOut: () => true,
     })
     const timeoutHandlers = timeoutSetup.handlers as Required<
-      Pick<IOtherOptions, 'onWorkflowFinished'>
+      Pick<StreamCallbacks, 'onWorkflowFinished'>
     >
 
     act(() => {
@@ -579,7 +586,7 @@ describe('createWorkflowStreamHandlers', () => {
   it('should handle workflow failures', () => {
     const failureSetup = setupHandlers()
     const failureHandlers = failureSetup.handlers as Required<
-      Pick<IOtherOptions, 'onWorkflowStarted' | 'onWorkflowFinished'>
+      Pick<StreamCallbacks, 'onWorkflowStarted' | 'onWorkflowFinished'>
     >
 
     act(() => {
@@ -629,7 +636,7 @@ describe('createWorkflowStreamHandlers', () => {
   it('should localize a KnowledgeFS workflow admission failure before notifying the user', () => {
     const failureSetup = setupHandlers()
     const failureHandlers = failureSetup.handlers as Required<
-      Pick<IOtherOptions, 'onWorkflowFinished'>
+      Pick<StreamCallbacks, 'onWorkflowFinished'>
     >
 
     act(() => {
@@ -705,7 +712,7 @@ describe('createWorkflowStreamHandlers', () => {
       t: withSelectorKey((key: string) => key) as TextGenerationTranslate,
       taskId: 5,
     }) as Required<
-      Pick<IOtherOptions, 'onWorkflowStarted' | 'onWorkflowFinished' | 'onTextReplace'>
+      Pick<StreamCallbacks, 'onWorkflowStarted' | 'onWorkflowFinished' | 'onTextReplace'>
     >
 
     act(() => {
@@ -762,7 +769,7 @@ describe('createWorkflowStreamHandlers', () => {
 
     const noOutputSetup = setupHandlers()
     const noOutputHandlers = noOutputSetup.handlers as Required<
-      Pick<IOtherOptions, 'onWorkflowStarted' | 'onWorkflowFinished' | 'onTextReplace'>
+      Pick<StreamCallbacks, 'onWorkflowStarted' | 'onWorkflowFinished' | 'onTextReplace'>
     >
 
     act(() => {
@@ -806,7 +813,7 @@ describe('createWorkflowStreamHandlers', () => {
 
     const objectOutputSetup = setupHandlers()
     const objectOutputHandlers = objectOutputSetup.handlers as Required<
-      Pick<IOtherOptions, 'onWorkflowStarted' | 'onWorkflowFinished'>
+      Pick<StreamCallbacks, 'onWorkflowStarted' | 'onWorkflowFinished'>
     >
 
     act(() => {
@@ -860,7 +867,7 @@ describe('createWorkflowStreamHandlers', () => {
   it('preserves plain text workflow outputs', () => {
     const stringOutputSetup = setupHandlers()
     const stringOutputHandlers = stringOutputSetup.handlers as Required<
-      Pick<IOtherOptions, 'onWorkflowFinished'>
+      Pick<StreamCallbacks, 'onWorkflowFinished'>
     >
 
     act(() => {

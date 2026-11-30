@@ -9,12 +9,16 @@ from botocore.exceptions import ClientError
 from sqlalchemy.orm import Session
 
 from core.workflow.node_execution_process_data import WORKFLOW_TOOL_ROOT_APP_ID_KEY
-from extensions.storage.clickzetta_volume.clickzetta_volume_storage import ClickZettaVolumeStorage
+from extensions.storage.clickzetta_volume.clickzetta_volume_storage import (
+    ClickZettaVolumeConfig,
+    ClickZettaVolumeStorage,
+)
 from extensions.storage.huawei_obs_storage import HuaweiObsStorage
 from extensions.storage.storage_type import StorageType
 from graphon.entities.pause_reason import PauseReasonType
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.file import FileTransferMethod, FileType
+from graphon.variables.types import SegmentType
 from models.enums import (
     ConversationFromSource,
     CreatorUserRole,
@@ -25,6 +29,7 @@ from models.enums import (
 from models.model import AppMode, Conversation, EndUser, Message, MessageFile, UploadFile
 from models.tools import ToolFile
 from models.workflow import (
+    WorkflowDraftVariableFile,
     WorkflowNodeExecutionModel,
     WorkflowNodeExecutionOffload,
     WorkflowNodeExecutionTriggeredFrom,
@@ -395,7 +400,7 @@ def test_pause_files_and_reasons_are_removed_only_after_storage_success(
 
 
 @pytest.mark.parametrize("fails", [False, True])
-def test_end_user_files_are_cleaned_before_owner_records(
+def test_end_user_tool_files_are_cleaned_before_owner_records_but_uploads_wait_for_liveness_check(
     sqlite_session: Session, storage: MagicMock, fails: bool
 ) -> None:
     user = _end_user(sqlite_session)
@@ -426,7 +431,7 @@ def test_end_user_files_are_cleaned_before_owner_records(
         cleanup.cleanup_app_storage("tenant-1", "app-1")
     sqlite_session.expire_all()
     assert (sqlite_session.get(ToolFile, tool_id) is not None) == fails
-    assert (sqlite_session.get(UploadFile, file_id) is not None) == fails
+    assert sqlite_session.get(UploadFile, file_id) is not None
     assert sqlite_session.get(EndUser, user.id) is not None
 
 
@@ -557,3 +562,159 @@ def test_tool_with_conflicting_conversation_owner_is_retained(sqlite_session: Se
     cleanup.cleanup_app_storage("tenant-1", "app-1")
     storage.delete.assert_not_called()
     assert sqlite_session.get(ToolFile, tool.id) is not None
+
+
+@pytest.mark.parametrize("message_owner", ["app-1", "app-2", None])
+def test_message_reference_protection_for_tools_and_uploads(
+    sqlite_session: Session, deleted_keys: list[str], message_owner: str | None
+) -> None:
+    user = _end_user(sqlite_session)
+    tool = ToolFile(
+        tenant_id="tenant-1",
+        user_id=user.id,
+        conversation_id=None,
+        file_key="tools/reference.json",
+        mimetype="application/json",
+    )
+    sqlite_session.add(tool)
+    file_id, offload_id = _offload(sqlite_session, "app-2", "uploads/reference.json")
+    offload = sqlite_session.get(WorkflowNodeExecutionOffload, offload_id)
+    assert offload is not None
+    sqlite_session.delete(offload)
+    upload = sqlite_session.get(UploadFile, file_id)
+    assert upload is not None
+    upload.created_by_role = CreatorUserRole.END_USER
+    upload.created_by = user.id
+    message_id = "orphan-message"
+    if message_owner is not None:
+        message = Message(
+            app_id=message_owner,
+            conversation_id="conversation",
+            _inputs={},
+            query="q",
+            message={},
+            message_unit_price=Decimal(0),
+            answer="a",
+            answer_unit_price=Decimal(0),
+            currency="USD",
+            from_source=ConversationFromSource.API,
+        )
+        sqlite_session.add(message)
+        sqlite_session.flush()
+        message_id = message.id
+    tool_id = tool.id
+    for record_id, method in ((tool_id, FileTransferMethod.TOOL_FILE), (file_id, FileTransferMethod.LOCAL_FILE)):
+        sqlite_session.add(
+            MessageFile(
+                message_id=message_id,
+                type=FileType.DOCUMENT,
+                transfer_method=method,
+                upload_file_id=record_id,
+                created_by_role=CreatorUserRole.END_USER,
+                created_by=user.id,
+            )
+        )
+    sqlite_session.commit()
+    for _ in range(2):
+        cleanup.cleanup_app_storage("tenant-1", "app-1")
+    retained = message_owner != "app-1"
+    sqlite_session.expire_all()
+    assert (sqlite_session.get(ToolFile, tool_id) is not None) == retained
+    assert sqlite_session.get(UploadFile, file_id) is not None
+    assert sorted(deleted_keys) == ([] if retained else ["tools/reference.json"])
+
+
+@pytest.mark.parametrize("reference", ["offload", "draft", "foreign_tenant"])
+def test_end_user_upload_reference_and_tenant_protection(
+    sqlite_session: Session, deleted_keys: list[str], reference: str
+) -> None:
+    user = _end_user(sqlite_session)
+    file_id, offload_id = _offload(sqlite_session, "app-2", "uploads/protected.json")
+    upload = sqlite_session.get(UploadFile, file_id)
+    assert upload is not None
+    upload.created_by_role = CreatorUserRole.END_USER
+    upload.created_by = user.id
+    if reference != "offload":
+        offload = sqlite_session.get(WorkflowNodeExecutionOffload, offload_id)
+        assert offload is not None
+        sqlite_session.delete(offload)
+    if reference == "draft":
+        sqlite_session.add(
+            WorkflowDraftVariableFile(
+                tenant_id="tenant-1",
+                app_id="app-2",
+                user_id="account-1",
+                upload_file_id=file_id,
+                size=1,
+                length=None,
+                value_type=SegmentType.STRING,
+            )
+        )
+    elif reference == "foreign_tenant":
+        upload.tenant_id = "tenant-2"
+    sqlite_session.commit()
+    for _ in range(2):
+        cleanup.cleanup_app_storage("tenant-1", "app-1")
+    sqlite_session.expire_all()
+    assert sqlite_session.get(UploadFile, file_id) is not None
+    assert deleted_keys == []
+
+
+def test_clickzetta_failed_delete_preserves_retry_references(
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    file_id, offload_id = _offload(sqlite_session, "app-1", "owned.json")
+    config = ClickZettaVolumeConfig(
+        username="test-user",
+        password="test-password",
+        instance="test-instance",
+        volume_type="user",
+        dify_prefix="dify",
+        permission_check=False,
+    )
+    monkeypatch.setattr(ClickZettaVolumeStorage, "_init_connection", lambda _storage: None)
+    monkeypatch.setattr(ClickZettaVolumeStorage, "_init_permission_manager", lambda _storage: None)
+    backend = ClickZettaVolumeStorage(config)
+
+    def fail_execute(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("backend unavailable")
+
+    monkeypatch.setattr(backend, "_execute_sql", fail_execute)
+    monkeypatch.setattr(cleanup, "storage", backend)
+    with pytest.raises(RuntimeError, match="backend unavailable"):
+        cleanup.cleanup_app_storage("tenant-1", "app-1")
+    sqlite_session.expire_all()
+    assert sqlite_session.get(UploadFile, file_id) is not None
+    assert sqlite_session.get(WorkflowNodeExecutionOffload, offload_id) is not None
+
+
+def test_app_upload_cleanup_retains_snippet_owned_image(
+    sqlite_session: Session,
+    storage: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from models.snippet import CustomizedSnippet
+
+    user = _end_user(sqlite_session)
+    file_id, offload_id = _offload(sqlite_session, "app-1", "upload_files/shared.png")
+    offload = sqlite_session.get_one(WorkflowNodeExecutionOffload, offload_id)
+    sqlite_session.delete(offload)
+    upload = sqlite_session.get_one(UploadFile, file_id)
+    upload.created_by_role = CreatorUserRole.END_USER
+    upload.created_by = user.id
+    sqlite_session.add(
+        CustomizedSnippet(
+            tenant_id="tenant-1",
+            name="Shared image",
+            created_by="account-1",
+            icon_info={"icon_type": "image", "icon": file_id},
+        )
+    )
+    sqlite_session.commit()
+    monkeypatch.setattr(cleanup, "delete_upload_blob", storage.delete)
+    cleanup.cleanup_app_uploads("tenant-1", "app-1")
+    cleanup.cleanup_app_uploads("tenant-1", "app-1")
+    sqlite_session.expire_all()
+    assert sqlite_session.get(UploadFile, file_id) is not None
+    storage.delete.assert_not_called()

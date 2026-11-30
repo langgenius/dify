@@ -1,6 +1,7 @@
 'use client'
 
 import type { KnowledgeFsBadCaseResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import type { QueryClient } from '@tanstack/react-query'
 import type { GoldenQuestionDraft } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -12,17 +13,26 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { newKnowledgeRetrievalTestPath } from '../routes'
 import { useKnowledgeSpace, useKnowledgeSpacePermission } from '../space/context'
 import { GoldenQuestionDialog } from './golden-question-dialog'
 import {
   formatQualityUpdatedAt,
   goldenQuestionPayload,
-  goldenQuestionQueriesKey,
   qualityPageSize,
   visibleQualityTags,
 } from './quality-model'
 import { QualityRowMenuTrigger } from './quality-row-menu-trigger'
+
+// A rejected update may still have dismissed the case; the caller confirmed it did.
+const refreshBadCases = (queryClient: QueryClient, knowledgeSpaceId: string) =>
+  queryClient.invalidateQueries({
+    queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.get.key({
+      input: { params: { control_space_id: knowledgeSpaceId } },
+      type: 'infinite',
+    }),
+  })
 
 function BadCaseReason({
   question,
@@ -92,10 +102,22 @@ function BadCasePromotionDialog({
   const [submitting, setSubmitting] = useState(false)
   const promotedGoldenQuestionIdsRef = useRef(new Map<string, string>())
   const createGoldenMutation = useMutation(
-    consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.post.mutationOptions(),
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const deleteGoldenMutation = useMutation(
-    consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.byQuestionId.delete.mutationOptions(),
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.byQuestionId.delete.mutationOptions(
+      {
+        // Only rolls back a failed promotion; the dialog shows the original failure.
+        meta: { errorToast: false },
+      },
+    ),
+  )
+  const { mutateAsync: updateBadCase } = useMutation(
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.byBadCaseId.patch.mutationOptions(
+      { meta: { errorToast: false } },
+    ),
   )
 
   const close = () => {
@@ -111,7 +133,7 @@ function BadCasePromotionDialog({
     tags: string[] = badCase.tags,
   ) => {
     try {
-      await consoleClient.knowledgeFs.spaces.byControlSpaceId.quality.badCases.byBadCaseId.patch({
+      await updateBadCase({
         body: {
           expected_revision: badCase.revision,
           status: 'dismissed',
@@ -122,6 +144,8 @@ function BadCasePromotionDialog({
     } catch (mutationError) {
       const refreshed = await getBadCase(badCase.id).catch(() => undefined)
       if (refreshed?.status !== 'dismissed') throw mutationError
+      // The policy refreshes the list after a successful update; this one failed.
+      await refreshBadCases(queryClient, knowledgeSpaceId)
     }
   }
 
@@ -157,21 +181,10 @@ function BadCasePromotionDialog({
         }
         throw mutationError
       }
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: goldenQuestionQueriesKey(knowledgeSpaceId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.get.key({
-            input: { params: { control_space_id: knowledgeSpaceId } },
-            type: 'infinite',
-          }),
-        }),
-      ])
       toast.success(t(($) => $['qualityPage.promotedToast'], { ns: 'knowledgeQuality' }))
       close()
-    } catch {
-      setError(t(($) => $.unknownError, { ns: 'dataset' }))
+    } catch (error) {
+      setError(getErrorMessage(error) ?? t(($) => $.unknownError, { ns: 'dataset' }))
     } finally {
       setSubmitting(false)
     }
@@ -216,6 +229,11 @@ function BadCaseRow({
   const queryClient = useQueryClient()
   const router = useRouter()
   const [pending, setPending] = useState(false)
+  const { mutateAsync: updateBadCase } = useMutation(
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.byBadCaseId.patch.mutationOptions(
+      { meta: { errorToast: false } },
+    ),
+  )
 
   const getBadCase = () =>
     consoleClient.knowledgeFs.spaces.byControlSpaceId.quality.badCases.byBadCaseId.get({
@@ -234,8 +252,8 @@ function BadCaseRow({
           : { trace: reference.trace_id },
       )
       router.push(`${newKnowledgeRetrievalTestPath(knowledgeSpaceId)}?${search.toString()}`)
-    } catch {
-      toast.error(t(($) => $.unknownError, { ns: 'dataset' }))
+    } catch (error) {
+      toast.error(getErrorMessage(error) ?? t(($) => $.unknownError, { ns: 'dataset' }))
       setPending(false)
     }
   }
@@ -244,7 +262,7 @@ function BadCaseRow({
     try {
       const badCase = await getBadCase()
       try {
-        await consoleClient.knowledgeFs.spaces.byControlSpaceId.quality.badCases.byBadCaseId.patch({
+        await updateBadCase({
           body: {
             expected_revision: badCase.revision,
             status: 'dismissed',
@@ -255,31 +273,27 @@ function BadCaseRow({
       } catch (mutationError) {
         const refreshed = await getBadCase().catch(() => undefined)
         if (refreshed?.status !== 'dismissed') throw mutationError
+        // The row leaves with the refetch; the policy refreshes after a successful update.
+        await refreshBadCases(queryClient, knowledgeSpaceId)
       }
-      await queryClient.invalidateQueries({
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.get.key({
-          input: { params: { control_space_id: knowledgeSpaceId } },
-          type: 'infinite',
-        }),
-      })
-    } catch {
-      toast.error(t(($) => $.unknownError, { ns: 'dataset' }))
+    } catch (error) {
+      toast.error(getErrorMessage(error) ?? t(($) => $.unknownError, { ns: 'dataset' }))
       setPending(false)
     }
   }
 
   return (
     <tr className="h-12 border-t border-divider-subtle">
-      <th scope="row" className="truncate pr-3 text-left system-sm-medium text-text-primary">
+      <th scope="row" className="truncate pe-3 system-sm-medium text-text-primary">
         {item.question}
       </th>
-      <td className="pr-3">
+      <td className="pe-3">
         <BadCaseStatus status={item.status} />
       </td>
-      <td className="pr-3 system-xs-regular text-text-secondary">
+      <td className="pe-3 system-xs-regular text-text-secondary">
         <BadCaseReason question={item.question} reason={item.reason} tags={item.tags} />
       </td>
-      <td className="pr-3 system-xs-regular text-text-secondary">
+      <td className="pe-3 system-xs-regular text-text-secondary">
         {formatQualityUpdatedAt(item.updated_at, i18n.language)}
       </td>
       <td>
@@ -390,7 +404,7 @@ export function BadCasesPanel() {
         <div className="mt-2.5 w-full overflow-x-auto pt-3">
           <table
             aria-label={t(($) => $['qualityPage.badCasesTab'], { ns: 'knowledgeQuality' })}
-            className="w-full min-w-202 table-fixed border-collapse text-left"
+            className="w-full min-w-202 table-fixed border-collapse"
           >
             <colgroup>
               <col />
@@ -401,16 +415,16 @@ export function BadCasesPanel() {
             </colgroup>
             <thead>
               <tr className="h-9 text-[11px] leading-4 font-medium text-text-tertiary">
-                <th scope="col" className="pr-3 font-medium">
+                <th scope="col" className="pe-3 font-medium">
                   {t(($) => $['qualityPage.question'], { ns: 'knowledgeSpace' })}
                 </th>
-                <th scope="col" className="pr-3 font-medium">
+                <th scope="col" className="pe-3 font-medium">
                   {t(($) => $['qualityPage.statusLabel'], { ns: 'knowledgeQuality' })}
                 </th>
-                <th scope="col" className="pr-3 font-medium">
+                <th scope="col" className="pe-3 font-medium">
                   {t(($) => $['qualityPage.reason'], { ns: 'knowledgeQuality' })}
                 </th>
-                <th scope="col" className="pr-3 font-medium">
+                <th scope="col" className="pe-3 font-medium">
                   {t(($) => $['qualityPage.updated'], { ns: 'knowledgeQuality' })}
                 </th>
                 <td />

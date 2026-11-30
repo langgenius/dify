@@ -13,9 +13,12 @@ import { useTranslation } from 'react-i18next'
 import { useChatContext } from '@/app/components/base/chat/chat/context'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { Markdown } from '@/app/components/base/markdown'
+import { useOptionalWebAppConnections } from '@/app/components/share/connections/use-connections'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { useParams } from '@/next/navigation'
 import { fetchTextGenerationMessage } from '@/service/debug'
+import { prepareHumanInputFormSubmission } from '@/service/human-input-submission'
 import {
   AppSourceType,
   fetchMoreLikeThis,
@@ -39,6 +42,7 @@ type IGenerationItemProps = {
   className?: string
   isError: boolean
   onRetry: () => void
+  prepareHumanInputSubmission?: () => Promise<boolean>
   content: any
   messageId?: string | null
   conversationId?: string
@@ -50,7 +54,7 @@ type IGenerationItemProps = {
   feedback?: FeedbackType
   onFeedback?: (feedback: FeedbackType) => void
   onSave?: (messageId: string) => void
-  isMobile?: boolean
+  isBelowMd?: boolean
   appSourceType: AppSourceType
   installedAppId?: string
   taskId?: string
@@ -69,6 +73,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
   className,
   isError,
   onRetry,
+  prepareHumanInputSubmission,
   content,
   messageId,
   isLoading,
@@ -79,7 +84,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
   onFeedback,
   onSave,
   depth = 1,
-  isMobile,
+  isBelowMd,
   appSourceType,
   installedAppId,
   taskId,
@@ -93,6 +98,8 @@ const GenerationItem: FC<IGenerationItemProps> = ({
 }) => {
   const { t } = useTranslation(['appDebug', 'common', 'share'])
   const params = useParams()
+  const connections = useOptionalWebAppConnections()
+  const connectionsReady = appSourceType !== AppSourceType.webApp || (connections?.canRun ?? true)
   const isTop = depth === 1
   const [completionRes, setCompletionRes] = useState('')
   const [childMessageId, setChildMessageId] = useState<string | null>(null)
@@ -103,11 +110,16 @@ const GenerationItem: FC<IGenerationItemProps> = ({
 
   const handleFeedback = async (childFeedback: FeedbackType) => {
     if (!childMessageId) return
-    await updateFeedback(
-      { messageId: childMessageId, body: { rating: childFeedback.rating } },
-      appSourceType,
-      installedAppId,
-    )
+    try {
+      await updateFeedback(
+        { messageId: childMessageId, body: { rating: childFeedback.rating } },
+        appSourceType,
+        installedAppId,
+      )
+    } catch (error) {
+      reportRequestError(error)
+      return
+    }
     setChildFeedback(childFeedback)
   }
 
@@ -124,7 +136,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
     feedback: childFeedback,
     onSave,
     isShowTextToSpeech,
-    isMobile,
+    isBelowMd,
     appSourceType,
     installedAppId,
     controlClearMoreLikeThis,
@@ -140,13 +152,18 @@ const GenerationItem: FC<IGenerationItemProps> = ({
       return
     }
     startQuerying()
-    const res: any = await fetchMoreLikeThis(messageId, appSourceType, installedAppId)
-    setCompletionRes(res.answer)
-    setChildFeedback({
-      rating: null,
-    })
-    setChildMessageId(res.id)
-    stopQuerying()
+    try {
+      const res: any = await fetchMoreLikeThis(messageId, appSourceType, installedAppId)
+      setCompletionRes(res.answer)
+      setChildFeedback({
+        rating: null,
+      })
+      setChildMessageId(res.id)
+    } catch (error) {
+      reportRequestError(error)
+    } finally {
+      stopQuerying()
+    }
   }
 
   useEffect(() => {
@@ -167,10 +184,16 @@ const GenerationItem: FC<IGenerationItemProps> = ({
 
   const handleOpenLog = async () => {
     if (!onOpenLog) return
-    const data = await fetchTextGenerationMessage({
-      appId: params.appId as string,
-      messageId: messageId!,
-    })
+    let data: Awaited<ReturnType<typeof fetchTextGenerationMessage>>
+    try {
+      data = await fetchTextGenerationMessage({
+        appId: params.appId as string,
+        messageId: messageId!,
+      })
+    } catch (error) {
+      reportRequestError(error)
+      return
+    }
     const promptLog = buildPromptLogItem(data)
     onOpenLog({
       id: promptLog.id,
@@ -192,11 +215,27 @@ const GenerationItem: FC<IGenerationItemProps> = ({
   }, [workflowProcessData])
   const handleSubmitHumanInputForm = useCallback(
     async (formToken: string, formData: HumanInputFormSubmitData) => {
-      if (appSourceType === AppSourceType.installedApp)
-        await submitHumanInputFormService(formToken, formData)
-      else await submitHumanInputForm(formToken, formData)
+      if (!connectionsReady) return
+      const { form_version: formVersion, ...submission } = formData
+      if (appSourceType === AppSourceType.installedApp) {
+        try {
+          await submitHumanInputFormService(formToken, submission, formVersion)
+        } catch (error) {
+          reportRequestError(error)
+          throw error
+        }
+      } else {
+        try {
+          if (appSourceType === AppSourceType.webApp && prepareHumanInputSubmission)
+            await prepareHumanInputFormSubmission(prepareHumanInputSubmission)
+          await submitHumanInputForm(formToken, submission, formVersion)
+        } catch (error) {
+          reportRequestError(error)
+          throw error
+        }
+      }
     },
-    [appSourceType],
+    [appSourceType, connectionsReady, prepareHumanInputSubmission],
   )
 
   return (
@@ -227,6 +266,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
                 depth={depth}
                 hideProcessDetail={hideProcessDetail}
                 isError={isError}
+                humanInputFormDisabled={!connectionsReady}
                 onSubmitHumanInputForm={handleSubmitHumanInputForm}
                 onSwitchTab={switchTab}
                 showResultTabs={showResultTabs}
@@ -237,11 +277,11 @@ const GenerationItem: FC<IGenerationItemProps> = ({
               {!workflowProcessData && taskId && (
                 <div
                   className={cn(
-                    'sticky top-0 left-0 flex w-full items-center rounded-t-2xl bg-components-actionbar-bg p-4 pb-3 system-2xs-medium-uppercase text-text-accent-secondary',
+                    'sticky inset-s-0 top-0 flex w-full items-center rounded-t-2xl bg-components-actionbar-bg p-4 pb-3 system-2xs-medium-uppercase text-text-accent-secondary',
                     isError && 'text-text-destructive',
                   )}
                 >
-                  <RiPlayList2Line className="mr-1 size-3" />
+                  <RiPlayList2Line className="me-1 size-3" />
                   <span>{t(($) => $['generation.execution'], { ns: 'share' })}</span>
                   <span className="px-1">·</span>
                   <span>{getGenerationTaskLabel(taskId, depth)}</span>
@@ -262,10 +302,10 @@ const GenerationItem: FC<IGenerationItemProps> = ({
             <div
               className={cn(
                 'relative mt-1 h-4 px-4 system-xs-regular text-text-quaternary',
-                isMobile &&
+                isBelowMd &&
                   (childMessageId || isQuerying) &&
                   depth < MAX_GENERATION_DEPTH &&
-                  'pl-10',
+                  'ps-10',
               )}
             >
               {!isWorkflow && (
@@ -274,7 +314,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
                 </span>
               )}
               {/* action buttons */}
-              <div className="absolute right-2 bottom-1 flex items-center">
+              <div className="absolute inset-e-2 bottom-1 flex items-center">
                 <GenerationActionGroups
                   appSourceType={appSourceType}
                   content={content}
@@ -304,14 +344,14 @@ const GenerationItem: FC<IGenerationItemProps> = ({
               <div
                 className={cn(
                   'absolute -top-8 flex h-8.25 w-4 justify-center',
-                  isMobile ? 'left-4.25' : 'left-[50%] translate-x-[-50%]',
+                  isBelowMd ? 'inset-s-4.25' : 'inset-s-[50%] translate-x-[-50%]',
                 )}
               >
                 <div className="h-full w-0.5 bg-divider-regular"></div>
                 <div
                   className={cn(
-                    'absolute left-0 flex h-4 w-4 items-center justify-center rounded-2xl border-[0.5px] border-divider-subtle bg-util-colors-blue-blue-500 shadow-xs',
-                    isMobile ? 'top-[3.5px]' : 'top-2',
+                    'absolute inset-s-0 flex h-4 w-4 items-center justify-center rounded-2xl border-[0.5px] border-divider-subtle bg-util-colors-blue-blue-500 shadow-xs',
+                    isBelowMd ? 'top-[3.5px]' : 'top-2',
                   )}
                 >
                   <RiSparklingFill className="size-3 text-text-primary-on-surface" />

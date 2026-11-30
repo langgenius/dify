@@ -14,11 +14,12 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { toast } from '@/app/notifications'
-import { MARKETPLACE_API_PREFIX } from '@/config'
+import { getMarketplaceTemplateIconUrl } from '@/features/marketplace/api'
 import {
   fetchMarketplaceTemplateDSL,
   useMarketplaceTemplateDetail,
 } from '@/service/marketplace-templates'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 
 type ImportFromMarketplaceTemplateModalProps = {
   templateId: string
@@ -32,6 +33,7 @@ const ImportFromMarketplaceTemplateModal = ({
   onConfirm,
 }: ImportFromMarketplaceTemplateModalProps) => {
   const { t } = useTranslation(['app', 'common'])
+  const describeRequestError = useRequestErrorDescriber()
   const { data, isLoading, isError } = useMarketplaceTemplateDetail(templateId)
   const template = data?.data
   const [importing, setImporting] = useState(false)
@@ -64,13 +66,18 @@ const ImportFromMarketplaceTemplateModal = ({
     try {
       const dsl = await fetchMarketplaceTemplateDSL(templateId)
       onConfirm(dsl)
-    } catch {
-      toast.error(t(($) => $['marketplace.template.importFailed'], { ns: 'app' }))
+    } catch (error) {
+      toast.error(
+        describeRequestError(
+          error,
+          t(($) => $['marketplace.template.importFailed'], { ns: 'app' }),
+        ),
+      )
     } finally {
       setImporting(false)
       isImportingRef.current = false
     }
-  }, [templateId, onConfirm, t])
+  }, [templateId, onConfirm, t, describeRequestError])
 
   return (
     <Dialog
@@ -111,7 +118,7 @@ const ImportFromMarketplaceTemplateModal = ({
                     icon_type: template.icon_file_key ? 'image' : 'emoji',
                     icon: template.icon || 'page_facing_up',
                     icon_url: template.icon_file_key
-                      ? `${MARKETPLACE_API_PREFIX}/templates/${template.id}/icon`
+                      ? getMarketplaceTemplateIconUrl(template.id)
                       : undefined,
                     icon_background: template.icon_file_key ? undefined : template.icon_background,
                   }}

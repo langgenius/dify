@@ -6,7 +6,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
-from core.app.entities.app_invoke_entities import InvokeFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.repositories.human_input_repository import HumanInputFormRepository, HumanInputFormRepositoryImpl
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
@@ -16,6 +16,7 @@ from core.workflow.nodes.human_input.callback import (
 from core.workflow.nodes.human_input.entities import HumanInputNodeData, UserActionConfig
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.system_variables import build_system_variables
+from enums.creator import CreatorUserRole
 from graphon.engine import Engine
 from graphon.engine.command import InMemoryChannel
 from graphon.enums import WorkflowType
@@ -30,11 +31,12 @@ from graphon.runtime import RuntimeState, VariablePool
 from libs.datetime_utils import naive_utc_now
 from models import Account
 from models.account import AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient
 from models.model import App, AppMode, IconType
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
+from services.file_adapters import build_file_service
 from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
 from services.workflow_run_index import WorkflowRunIndex
 from tests.workflow_test_utils import build_test_graph_init_params
@@ -137,6 +139,7 @@ def _build_generate_entity(
         workflow_id=workflow_id,
     )
     return WorkflowAppGenerateEntity(
+        user_from=UserFrom.ACCOUNT,
         task_id=str(uuid.uuid4()),
         app_config=app_config,
         inputs={},
@@ -260,6 +263,7 @@ class TestHumanInputResumeNodeExecutionIntegration:
         )
         node_execution_repo = SQLAlchemyWorkflowNodeExecutionRepository(
             session_factory=session_factory,
+            files=build_file_service(session_factory=session_factory),
             tenant_id=self.tenant.id,
             user=self.account,
             app_id=self.app.id,
@@ -277,6 +281,7 @@ class TestHumanInputResumeNodeExecutionIntegration:
             ),
             workflow_execution_repository=execution_repo,
             workflow_node_execution_repository=node_execution_repo,
+            trace_scope=None,
         )
         persistence.set_node_run_indices(run_index.indices)
         persistence.set_node_execution_history(history)

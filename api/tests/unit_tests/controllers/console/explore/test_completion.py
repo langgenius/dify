@@ -12,6 +12,7 @@ import services.installed_app_generation_service as completion_service_module
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeError
 from models import App, AppMode, Conversation, InstalledApp, Tenant
+from models.enums import ConversationFromSource
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
 from services.account_errors import AccountNotFoundError
 from services.app_generate_service import AppGenerateService
@@ -25,6 +26,7 @@ from tests.unit_tests.controllers.console.explore.test_installed_app_admission i
     _Harness,
     _set_app_mode,
 )
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 _installed_app_completion_all__ = ["harness"]
 
@@ -438,7 +440,10 @@ class TestInstalledAppCompletionCases:
             installed_apps=_InstalledAppCompletionInstalledappservices(
                 generation=InstalledAppGenerationService(
                     usage=SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory),
-                    runtime=AppGenerateServiceRuntime(session_factory=sqlite_session_factory),
+                    runtime=AppGenerateServiceRuntime(
+                        session_factory=sqlite_session_factory,
+                        app_generation=AppGenerateService(knowledge_retrieval=make_knowledge_retriever()),
+                    ),
                 )
             )
         )
@@ -815,7 +820,9 @@ class TestCompletionCases:
                         id=conversation_id,
                         app_id=str(uuid4()) if rejection == "other_app" else harness.target_app.id,
                         from_account_id=str(uuid4()) if rejection == "other_account" else harness.account.id,
-                        from_source="api" if rejection == "api" else "console",
+                        from_source=ConversationFromSource.API
+                        if rejection == "api"
+                        else ConversationFromSource.CONSOLE,
                         mode=AppMode.CHAT,
                         name="Existing conversation",
                         _inputs={},
@@ -827,7 +834,10 @@ class TestCompletionCases:
             installed_apps=_CompletionInstalledAppServices(
                 generation=InstalledAppGenerationService(
                     usage=SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory),
-                    runtime=AppGenerateServiceRuntime(session_factory=sqlite_session_factory),
+                    runtime=AppGenerateServiceRuntime(
+                        session_factory=sqlite_session_factory,
+                        app_generation=AppGenerateService(knowledge_retrieval=make_knowledge_retriever()),
+                    ),
                 )
             )
         )

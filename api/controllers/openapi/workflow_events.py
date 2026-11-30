@@ -16,17 +16,15 @@ from pydantic import BaseModel, Field
 from werkzeug.exceptions import NotFound, UnprocessableEntity
 
 from constants.oauth_bearer import Scope
+from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.fields import EventStreamResponse
-from controllers.common.rbac import PlainApp, RBACCheck, RBACPermission
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Example, Kind, endpoint
-from controllers.openapi._errors import RunNotFound
-from controllers.openapi.app_workflow import require_uuid
+from controllers.openapi._errors import RunNotFound, require_uuid
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import (
     CheckAppAccess,
     CheckAppApiEnabled,
-    CheckRBACPermission,
     CheckScope,
     CheckSubject,
     CheckWorkspaceMember,
@@ -42,7 +40,7 @@ from core.app.entities.task_entities import StreamEvent
 from core.db.session_factory import session_factory
 from core.workflow.human_input_policy import HumanInputSurface
 from models.model import AppMode
-from repositories.factory import DifyAPIRepositoryFactory
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.workflow_event_snapshot_service import build_workflow_event_stream
 
 
@@ -55,6 +53,7 @@ class WorkflowEventsQuery(BaseModel):
 class OpenApiWorkflowEventsApi(Resource):
     @endpoint(
         op="get.run.event",
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.SSE,
         summary="Stream the events of a workflow run",
         examples=(
@@ -72,7 +71,6 @@ class OpenApiWorkflowEventsApi(Resource):
             CheckAppApiEnabled(),
             CheckWorkspaceMember(),
             CheckScope(Scope.APPS_RUN),
-            CheckRBACPermission(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp())),
             CheckAppAccess(),
         ),
         query=WorkflowEventsQuery,
@@ -92,7 +90,7 @@ class OpenApiWorkflowEventsApi(Resource):
         # The event stream outlives `ctx.session`, so this route needs a maker of its
         # own — the guard's, not a fresh one bound straight to the engine.
         session_maker = session_factory.get_session_maker()
-        repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
+        repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
         workflow_run = repo.get_workflow_run_by_id_and_tenant_id(
             tenant_id=app_model.tenant_id,
             run_id=require_uuid(run_id, not_found=RunNotFound),

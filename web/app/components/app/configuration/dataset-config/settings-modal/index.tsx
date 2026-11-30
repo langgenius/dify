@@ -10,7 +10,7 @@ import { RiCloseLine } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
 import { isEqual } from 'es-toolkit/predicate'
 import { useQueryState } from 'nuqs'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
 import {
@@ -32,6 +32,7 @@ import { useDocLink } from '@/context/i18n'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
 import { updateDatasetSetting } from '@/service/datasets'
+import { getErrorMessage } from '@/utils/error-message'
 import { RetrievalChangeTip, RetrievalSection } from './retrieval-section'
 
 type SettingsModalProps = {
@@ -85,9 +86,11 @@ const SettingsModal: FC<SettingsModalProps> = ({
   const [selectedMemberIDs, setSelectedMemberIDs] = useState<string[]>(
     currentDataset.partial_member_list || [],
   )
-  const [memberList, setMemberList] = useState<AccountWithRoleResponse[]>([])
-  const { data: membersData } = useQuery(
-    consoleQuery.workspaces.current.members.get.queryOptions({ input: {} }),
+  const { data: memberList = [] } = useQuery(
+    consoleQuery.workspaces.current.members.get.queryOptions({
+      input: {},
+      select: (data): AccountWithRoleResponse[] => data.accounts ?? [],
+    }),
   )
 
   const [indexMethod, setIndexMethod] = useState(currentDataset.indexing_technique ?? undefined)
@@ -189,17 +192,14 @@ const SettingsModal: FC<SettingsModalProps> = ({
         indexing_technique: indexMethod ?? null,
         retrieval_model_dict: retrievalConfig,
       })
-    } catch {
-      toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+    } catch (error) {
+      toast.error(
+        getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+      )
     } finally {
       setLoading(false)
     }
   }
-
-  useEffect(() => {
-    if (!membersData?.accounts) setMemberList([])
-    else setMemberList(membersData.accounts)
-  }, [membersData])
 
   const showMultiModalTip = useMemo(() => {
     return checkShowMultiModalTip({
@@ -234,17 +234,19 @@ const SettingsModal: FC<SettingsModalProps> = ({
       }}
       ref={ref}
     >
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-divider-regular pr-5 pl-6">
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-divider-regular ps-6 pe-5">
         <div className="flex flex-col text-base font-semibold text-text-primary">
           <div className="leading-6">{t(($) => $.title, { ns: 'datasetSettings' })}</div>
         </div>
         <div className="flex items-center">
-          <div
+          <button
+            type="button"
+            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             onClick={onCancel}
-            className="flex size-6 cursor-pointer items-center justify-center"
+            className="flex size-6 items-center justify-center focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
           >
             <RiCloseLine className="size-4 text-text-tertiary" />
-          </div>
+          </button>
         </div>
       </div>
       {/* Body */}
@@ -260,7 +262,7 @@ const SettingsModal: FC<SettingsModalProps> = ({
             value={localeCurrentDataset.name}
             onValueChange={(value) => handleValueChange('name', value)}
             className="block h-9"
-            placeholder={t(($) => $['form.namePlaceholder'], { ns: 'datasetSettings' }) || ''}
+            placeholder={t(($) => $['form.namePlaceholder'], { ns: 'datasetSettings' })}
           />
         </div>
         <div className={cn(rowClass)}>
@@ -275,7 +277,7 @@ const SettingsModal: FC<SettingsModalProps> = ({
               value={localeCurrentDataset.description || ''}
               onValueChange={(value) => handleValueChange('description', value)}
               className="resize-none"
-              placeholder={t(($) => $['form.descPlaceholder'], { ns: 'datasetSettings' }) || ''}
+              placeholder={t(($) => $['form.descPlaceholder'], { ns: 'datasetSettings' })}
             />
           </div>
         </div>
@@ -337,7 +339,7 @@ const SettingsModal: FC<SettingsModalProps> = ({
                 {t(($) => $['form.embeddingModelTip'], { ns: 'datasetSettings' })}
                 <button
                   type="button"
-                  className="cursor-pointer border-none bg-transparent p-0 text-left text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="border-none bg-transparent p-0 text-start text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
                   onClick={() => setSettingsDestination('provider')}
                 >
                   {t(($) => $['form.embeddingModelTipLink'], { ns: 'datasetSettings' })}
@@ -381,7 +383,7 @@ const SettingsModal: FC<SettingsModalProps> = ({
       />
 
       <div className="sticky bottom-0 z-5 flex w-full justify-end border-t border-divider-regular bg-background-section px-6 py-4">
-        <Button onClick={onCancel} className="mr-2">
+        <Button onClick={onCancel} className="me-2">
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </Button>
         <Button variant="primary" disabled={loading} onClick={handleSave}>

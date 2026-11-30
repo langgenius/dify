@@ -1,5 +1,4 @@
 from datetime import UTC, datetime
-from unittest.mock import Mock
 
 import pytest
 from sqlalchemy.orm import Session
@@ -8,6 +7,7 @@ from core.workflow.nodes.agent_v2.validators import (
     WorkflowAgentNodeValidationError,
     WorkflowAgentNodeValidator,
 )
+from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from models.agent import (
     Agent,
@@ -19,7 +19,6 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, WorkflowNodeJobConfig
-from models.enums import CreatorUserRole
 from models.model import UploadFile
 from models.workflow import Workflow
 from tests.helpers.unit.model_factories import make_workflow
@@ -137,16 +136,13 @@ def _tool_graph(tool_data: dict) -> dict:
     }
 
 
-def test_historical_agent_version_two_is_not_validated_as_dify_agent() -> None:
+def test_historical_agent_version_two_is_not_validated_as_dify_agent(unbound_session: Session) -> None:
     graph = {
         "nodes": [{"id": "legacy-agent", "data": {"type": "agent", "version": "2"}}],
         "edges": [],
     }
-    session = Mock()
 
-    WorkflowAgentNodeValidator.validate_published_workflow(session=session, workflow=_workflow(graph))
-
-    session.scalar.assert_not_called()
+    WorkflowAgentNodeValidator.validate_published_workflow(session=unbound_session, workflow=_workflow(graph))
 
 
 def _persist_validation_scope(
@@ -295,7 +291,7 @@ def test_draft_validation_allows_non_upstream_previous_output_ref(sqlite_session
     )
 
 
-def test_draft_validation_allows_missing_agent_soul_model():
+def test_draft_validation_allows_missing_agent_soul_model(sqlite_session: Session) -> None:
     node_job = WorkflowNodeJobConfig.model_validate({})
     snapshot = AgentConfigSnapshot(
         id="snapshot-1",
@@ -304,11 +300,10 @@ def test_draft_validation_allows_missing_agent_soul_model():
         version=1,
         config_snapshot=AgentSoulConfig(),
     )
-    session = Mock()
-    session.scalar.side_effect = [_binding(node_job), _agent(), snapshot]
+    _persist_validation_scope(sqlite_session, node_job=node_job, snapshot=snapshot)
 
     WorkflowAgentNodeValidator.validate_draft_workflow(
-        session=session,
+        session=sqlite_session,
         workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
     )
 
@@ -682,14 +677,14 @@ def test_publish_validation_rejects_missing_or_out_of_scope_knowledge_datasets(
 
     captured = {}
 
-    def fake_get_datasets_by_ids(ids, tenant_id, *, session):
-        captured["ids"] = ids
+    def fake_get_datasets_by_ids(_session, *, tenant_id, dataset_ids, **_kwargs):
+        captured["ids"] = dataset_ids
         captured["tenant_id"] = tenant_id
         return [], 0
 
-    import services.knowledge.dataset_service as dataset_service_module
+    import services.agent.knowledge_datasets as knowledge_datasets_module
 
-    monkeypatch.setattr(dataset_service_module.DatasetService, "get_datasets_by_ids", fake_get_datasets_by_ids)
+    monkeypatch.setattr(knowledge_datasets_module, "list_datasets_by_ids", fake_get_datasets_by_ids)
 
     with pytest.raises(WorkflowAgentNodeValidationError, match=dataset_id):
         WorkflowAgentNodeValidator.validate_published_workflow(

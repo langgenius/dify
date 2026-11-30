@@ -1,13 +1,21 @@
 import ssl
+import threading
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from importlib import import_module
+from queue import Empty
 from types import SimpleNamespace
+from typing import TypedDict
 from unittest.mock import MagicMock, Mock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
+from celery import Celery
 from celery.contrib.testing.app import TestApp, setup_default_app
+from celery.exceptions import Retry
+from kombu.simple import SimpleQueue
 
+from configs.feature import CeleryScheduleTasksConfig, LoggingConfig
 from dify_app import DifyApp
 from enums import DeploymentEdition
 from extensions.ext_celery import (
@@ -15,11 +23,212 @@ from extensions.ext_celery import (
     get_celery_broker_transport_options,
     init_app,
 )
+from schedule.collect_agent_sandbox_usage import collect_agent_sandbox_usage
 from services.knowledge_fs.background_contract import OPERATION_QUEUES, OPERATION_TASK
 from services.knowledge_fs.lifecycle_readiness import KnowledgeFSLifecycleWorkerReadiness
-from tests.helpers.unit.config_override import apply_config_overrides
+from tasks.application_trace_task import export_application_trace
+from tasks.trace_delivery_task import deliver_trace_event, retry_trace_export
+from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
 
 """Tests for Celery SSL configuration."""
+
+
+class _CeleryTaskAnnotation(TypedDict, total=False):
+    """Test-side shape of one CELERY_TASK_ANNOTATIONS entry: task name to Task option overrides."""
+
+    rate_limit: str | float | None
+    queue: str | None
+
+
+@pytest.mark.parametrize(
+    ("backend", "shared"),
+    [
+        pytest.param("redis", True, id="redis-backend-is-shared"),
+        pytest.param("disabled", False, id="other-backends-stay-per-thread"),
+    ],
+)
+def test_result_backend_is_built_once_per_process_only_for_redis(backend: str, shared: bool) -> None:
+    """The gevent pool runs each task in a new greenlet; a per-thread backend is rebuilt for every task."""
+    with (
+        setup_default_app(TestApp()),
+        config_overrides_context(
+            CELERY_BROKER_URL="redis://localhost:6379/1" if backend == "redis" else "memory://",
+            CELERY_BACKEND=backend,
+            DISABLE_TELEMETRY=True,
+        ),
+    ):
+        celery_app = init_app(DifyApp(__name__))
+        # A worker builds its backend once while it starts, before any task runs.
+        backend_at_startup = celery_app.backend
+        backends_seen_in_other_threads: list[object] = []
+
+        def read_backend() -> None:
+            backends_seen_in_other_threads.append(celery_app.backend)
+
+        threads = [threading.Thread(target=read_backend) for _ in range(3)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        assert len(backends_seen_in_other_threads) == 3
+        reused = [seen is backend_at_startup for seen in backends_seen_in_other_threads]
+        assert reused == [shared, shared, shared]
+
+
+@pytest.mark.parametrize(
+    ("configured", "iana_name"),
+    [
+        ("utc", "UTC"),
+        ("asia/shanghai", "Asia/Shanghai"),
+    ],
+)
+def test_init_app_uses_validated_logging_timezone(configured: str, iana_name: str) -> None:
+    logging_config = LoggingConfig(LOG_TZ=configured)
+    assert logging_config.LOG_TZ is not None
+
+    with (
+        setup_default_app(TestApp()),
+        config_overrides_context(
+            CELERY_BROKER_URL="memory://",
+            CELERY_BACKEND="disabled",
+            DISABLE_TELEMETRY=True,
+            LOG_TZ=logging_config.LOG_TZ,
+        ),
+    ):
+        celery_app = init_app(DifyApp(__name__))
+        try:
+            expected_timezone = ZoneInfo(iana_name)
+            for instant in (
+                datetime(2026, 1, 15, 12, tzinfo=UTC),
+                datetime(2026, 7, 15, 12, tzinfo=UTC),
+            ):
+                assert (
+                    instant.astimezone(celery_app.conf.timezone).utcoffset()
+                    == instant.astimezone(expected_timezone).utcoffset()
+                )
+        finally:
+            celery_app.close()
+
+
+@pytest.mark.parametrize(
+    ("enabled", "override_minutes", "expected_minutes"),
+    [(False, None, 60), (True, None, 60), (True, 17, 17)],
+)
+def test_guest_connection_cleanup_schedule_and_worker_queue(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool, override_minutes: int | None, expected_minutes: int
+) -> None:
+    """Check that opt-in Beat uses the hourly default or a supplied override on the retention queue."""
+    monkeypatch.delenv("GUEST_CONNECTION_CLEANUP_INTERVAL_MINUTES", raising=False)
+    interval = (
+        CeleryScheduleTasksConfig().GUEST_CONNECTION_CLEANUP_INTERVAL_MINUTES
+        if override_minutes is None
+        else override_minutes
+    )
+    module = "tasks.guest_connection_cleanup_task"
+    task_name = f"{module}.cleanup_guest_connections"
+    import_module(module)
+    with (
+        setup_default_app(TestApp()),
+        config_overrides_context(
+            CELERY_BROKER_URL="memory://",
+            CELERY_BACKEND="disabled",
+            ENABLE_GUEST_CONNECTION_CLEANUP_TASK=enabled,
+            GUEST_CONNECTION_CLEANUP_INTERVAL_MINUTES=interval,
+            DISABLE_TELEMETRY=True,
+        ),
+        init_app(DifyApp(__name__)) as celery_app,
+    ):
+        assert module in celery_app.conf.imports
+        assert celery_app.tasks[task_name].queue == "retention"
+        schedule = celery_app.conf.beat_schedule
+        if enabled:
+            assert schedule["guest_connection_cleanup"] == {
+                "task": task_name,
+                "schedule": timedelta(minutes=expected_minutes),
+                "options": {"expires": expected_minutes * 60},
+            }
+        else:
+            assert "guest_connection_cleanup" not in schedule
+
+
+@pytest.fixture
+def tracing_celery(request: pytest.FixtureRequest) -> Iterator[Celery]:
+    with (
+        setup_default_app(TestApp()),
+        config_overrides_context(
+            CELERY_BROKER_URL="memory://",
+            CELERY_BACKEND="disabled",
+            OPS_TRACE_QUEUE=request.param,
+            OPS_AGENT_TRACE_ENABLED=True,
+            ENABLE_APPLICATION_TRACE_RECONCILE_TASK=True,
+            ENABLE_TRACE_PAYLOAD_SWEEP_TASK=True,
+            DISABLE_TELEMETRY=True,
+        ),
+    ):
+        app = init_app(DifyApp(__name__))
+        try:
+            yield app
+        finally:
+            app.close()
+
+
+@pytest.mark.parametrize("tracing_celery", ["ops_trace_v2", "ops_trace", "tracing-upgrade"], indirect=True)
+def test_tracing_dispatch_and_beat_use_configured_queue(tracing_celery: Celery) -> None:
+    queue = tracing_celery.conf.task_routes["tasks.trace_delivery_task.*"]["queue"]
+    calls = {
+        deliver_trace_event.name: ({"event": "{}"},),
+        retry_trace_export.name: ("trace_payloads/job.json",),
+        export_application_trace.name: ("run-1",),
+        tracing_celery.conf.beat_schedule["sweep_trace_payloads"]["task"]: (),
+        tracing_celery.conf.beat_schedule["reconcile_application_traces"]["task"]: (),
+        collect_agent_sandbox_usage.name: (),
+    }
+    with tracing_celery.connection_for_write() as connection:
+        if queue != "ops_trace":
+            tracing_celery.send_task("tasks.ops_trace_task.process_trace_tasks", args=({},), queue="ops_trace")
+        for name, args in calls.items():
+            tracing_celery.tasks[name].apply_async(args=args)
+        with SimpleQueue(connection.channel(), queue) as inbox:
+            for name, args in calls.items():
+                message = inbox.get(block=False)
+                assert message.headers["task"] == name
+                assert message.payload[0] == list(args)
+                message.ack()
+            with pytest.raises(Empty):
+                inbox.get(block=False)
+        if queue != "ops_trace":
+            with SimpleQueue(connection.channel(), "ops_trace") as legacy:
+                message = legacy.get(block=False)
+                assert message.headers["task"] == "tasks.ops_trace_task.process_trace_tasks"
+                message.ack()
+
+
+@pytest.mark.parametrize("tracing_celery", ["ops_trace"], indirect=True)
+def test_redelivery_stays_on_original_queue_during_switchback(tracing_celery: Celery) -> None:
+    task = tracing_celery.tasks["tasks.trace_delivery_task.deliver_trace_event"]
+    task.push_request(
+        id="trace-redelivery",
+        args=({"event": "{}"},),
+        kwargs={},
+        retries=0,
+        called_directly=False,
+        delivery_info={"exchange": "", "routing_key": "ops_trace_v2"},
+    )
+    try:
+        with pytest.raises(Retry):
+            task.retry(countdown=5)
+        with tracing_celery.connection_for_read() as connection:
+            with SimpleQueue(connection.channel(), "ops_trace_v2") as original:
+                message = original.get(block=False)
+                assert message.headers["task"] == task.name
+                assert message.headers["retries"] == 1
+                message.ack()
+            with SimpleQueue(connection.channel(), "ops_trace") as restored:
+                with pytest.raises(Empty):
+                    restored.get(block=False)
+    finally:
+        task.pop_request()
 
 
 class TestCelerySslCases:
@@ -34,7 +243,7 @@ class TestCelerySslCases:
     class TestCelerySSLConfiguration:
         """Test suite for Celery SSL configuration."""
 
-        def test_get_celery_broker_transport_options_includes_global_keyprefix_for_redis(self):
+        def test_get_celery_broker_transport_options_includes_global_keyprefix_for_redis(self) -> None:
             mock_config = MagicMock()
             mock_config.CELERY_USE_SENTINEL = False
             mock_config.REDIS_KEY_PREFIX = "enterprise-a"
@@ -46,7 +255,7 @@ class TestCelerySslCases:
 
             assert result["global_keyprefix"] == "enterprise-a:"
 
-        def test_get_celery_broker_transport_options_omits_global_keyprefix_when_prefix_empty(self):
+        def test_get_celery_broker_transport_options_omits_global_keyprefix_when_prefix_empty(self) -> None:
             mock_config = MagicMock()
             mock_config.CELERY_USE_SENTINEL = False
             mock_config.REDIS_KEY_PREFIX = "   "
@@ -58,7 +267,7 @@ class TestCelerySslCases:
 
             assert "global_keyprefix" not in result
 
-        def test_get_celery_broker_transport_options_keeps_sentinel_and_adds_global_keyprefix(self):
+        def test_get_celery_broker_transport_options_keeps_sentinel_and_adds_global_keyprefix(self) -> None:
             mock_config = MagicMock()
             mock_config.CELERY_USE_SENTINEL = True
             mock_config.CELERY_SENTINEL_MASTER_NAME = "mymaster"
@@ -75,7 +284,7 @@ class TestCelerySslCases:
             assert result["sentinel_kwargs"]["password"] == "secret"
             assert result["global_keyprefix"] == "enterprise-a:"
 
-        def test_get_celery_ssl_options_when_ssl_disabled(self):
+        def test_get_celery_ssl_options_when_ssl_disabled(self) -> None:
             """Test SSL options when BROKER_USE_SSL is False."""
             from configs import DifyConfig
 
@@ -87,7 +296,7 @@ class TestCelerySslCases:
                 result = get_celery_ssl_options()
                 assert result is None
 
-        def test_get_celery_ssl_options_when_broker_not_redis(self):
+        def test_get_celery_ssl_options_when_broker_not_redis(self) -> None:
             """Test SSL options when broker is not Redis."""
             mock_config = MagicMock()
             mock_config.CELERY_BROKER_URL = "amqp://localhost:5672"
@@ -98,7 +307,7 @@ class TestCelerySslCases:
                 result = get_celery_ssl_options()
                 assert result is None
 
-        def test_get_celery_ssl_options_with_cert_none(self):
+        def test_get_celery_ssl_options_with_cert_none(self) -> None:
             """Test SSL options with CERT_NONE requirement."""
             mock_config = MagicMock()
             mock_config.CELERY_BROKER_URL = "redis://localhost:6379/0"
@@ -117,7 +326,7 @@ class TestCelerySslCases:
                 assert result["ssl_certfile"] is None
                 assert result["ssl_keyfile"] is None
 
-        def test_get_celery_ssl_options_with_cert_required(self):
+        def test_get_celery_ssl_options_with_cert_required(self) -> None:
             """Test SSL options with CERT_REQUIRED and certificates."""
             mock_config = MagicMock()
             mock_config.CELERY_BROKER_URL = "rediss://localhost:6380/0"
@@ -136,7 +345,7 @@ class TestCelerySslCases:
                 assert result["ssl_certfile"] == "/path/to/client.crt"
                 assert result["ssl_keyfile"] == "/path/to/client.key"
 
-        def test_get_celery_ssl_options_with_cert_optional(self):
+        def test_get_celery_ssl_options_with_cert_optional(self) -> None:
             """Test SSL options with CERT_OPTIONAL requirement."""
             mock_config = MagicMock()
             mock_config.CELERY_BROKER_URL = "redis://localhost:6379/0"
@@ -153,7 +362,7 @@ class TestCelerySslCases:
                 assert result["ssl_cert_reqs"] == ssl.CERT_OPTIONAL
                 assert result["ssl_ca_certs"] == "/path/to/ca.crt"
 
-        def test_get_celery_ssl_options_with_invalid_cert_reqs(self):
+        def test_get_celery_ssl_options_with_invalid_cert_reqs(self) -> None:
             """Test SSL options with invalid cert requirement defaults to CERT_NONE."""
             mock_config = MagicMock()
             mock_config.CELERY_BROKER_URL = "redis://localhost:6379/0"
@@ -169,7 +378,7 @@ class TestCelerySslCases:
                 assert result is not None
                 assert result["ssl_cert_reqs"] == ssl.CERT_NONE  # Should default to CERT_NONE
 
-        def test_celery_init_applies_ssl_to_broker_and_backend(self):
+        def test_celery_init_applies_ssl_to_broker_and_backend(self) -> None:
             """Test that SSL options are applied to both broker and backend when using Redis."""
             mock_config = MagicMock()
             mock_config.HUMAN_INPUT_TIMEOUT_TASK_INTERVAL = 1
@@ -229,7 +438,7 @@ class TestCelerySslCases:
                 assert "redis_backend_use_ssl" in celery_app.conf
                 assert celery_app.conf["redis_backend_use_ssl"] is not None
 
-        def test_celery_init_registers_required_agent_and_conversation_tasks(self):
+        def test_celery_init_registers_required_agent_and_conversation_tasks(self) -> None:
             mock_config = MagicMock()
             mock_config.BROKER_USE_SSL = False
             mock_config.REDIS_KEY_PREFIX = "enterprise-a"
@@ -241,10 +450,11 @@ class TestCelerySslCases:
             mock_config.LOG_FORMAT = "%(message)s"
             mock_config.LOG_TZ = "UTC"
             mock_config.LOG_FILE = None
-            mock_config.CELERY_TASK_ANNOTATIONS = {}
+            mock_config.CELERY_TASK_ANNOTATIONS = dict[str, _CeleryTaskAnnotation]()
 
             mock_config.CELERY_BEAT_SCHEDULER_TIME = 1
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False
+            mock_config.ENABLE_EVALUATION_RUN_RECONCILER = True
             mock_config.ENABLE_CONVERSATION_CLEANUP_TASK = True
             mock_config.CONVERSATION_CLEANUP_TASK_INTERVAL = 5
             mock_config.ENABLE_CLEAN_EMBEDDING_CACHE_TASK = False
@@ -296,6 +506,9 @@ class TestCelerySslCases:
             assert archive_deletion.retry_kwargs["max_retries"] == 5
             assert celery_app.conf["beat_schedule"]["conversation_cleanup_sweeper"]["task"] == (
                 "tasks.delete_conversation_task.sweep_deleted_conversations"
+            )
+            assert celery_app.conf["beat_schedule"]["evaluation-run-reconciler"]["task"] == (
+                "tasks.evaluation_task.reconcile_stale_evaluation_runs"
             )
 
 

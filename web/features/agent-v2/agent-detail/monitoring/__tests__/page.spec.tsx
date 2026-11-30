@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   logSourcesQueryFn: vi.fn(),
 }))
 
-vi.mock('echarts-for-react/esm/core', () => ({
+vi.mock('echarts-for-react/lib/core', () => ({
   default: () => <div data-testid="agent-monitoring-chart" />,
 }))
 

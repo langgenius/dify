@@ -22,12 +22,13 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
-import { consoleClient, consoleQuery } from '@/service/console'
+import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { knowledgeFsRequestFailureMessageKey } from '../knowledge-fs-task-error'
 import { useKnowledgeSpacePermission } from '../space/context'
 import { SourceEditDialog } from './source-edit-dialog'
@@ -77,6 +78,20 @@ export function SourceActions({
   const canToggle = canManageSources && !initializing && !initialWorkflowId
   const syncAction = displayStatus === 'error' ? 'retry' : 'sync'
   const sourceUri = getOpenableSourceUri(source.uri)
+  const spaceApi = consoleQuery.knowledgeFs.spaces.byControlSpaceId
+  const noErrorToast = { meta: { errorToast: false as const } }
+  const { mutateAsync: requestSync } = useMutation(
+    spaceApi.sources.bySourceId.sync.post.mutationOptions(noErrorToast),
+  )
+  const { mutateAsync: requestWorkflowRetry } = useMutation(
+    spaceApi.sourceWorkflows.byRunId.retry.post.mutationOptions(noErrorToast),
+  )
+  const { mutateAsync: requestSourcePatch } = useMutation(
+    spaceApi.sources.bySourceId.patch.mutationOptions(noErrorToast),
+  )
+  const { mutateAsync: requestSourceDelete } = useMutation(
+    spaceApi.sources.bySourceId.delete.mutationOptions(noErrorToast),
+  )
 
   const runAction = async <Result,>(
     action: SourceAction,
@@ -93,7 +108,11 @@ export function SourceActions({
         result = await mutation()
       } catch (error) {
         const messageKey = await knowledgeFsRequestFailureMessageKey(error)
-        toast.error(messageKey ? tError(($) => $[messageKey]) : t(($) => $.sourcesErrorDescription))
+        toast.error(
+          messageKey
+            ? tError(($) => $[messageKey])
+            : (getErrorMessage(error) ?? t(($) => $.sourcesErrorDescription)),
+        )
         try {
           await queryClient.invalidateQueries({
             queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key(),
@@ -134,13 +153,10 @@ export function SourceActions({
     runAction(
       'sync',
       () =>
-        consoleClient.knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.sync.post(
-          {
-            headers: { 'Idempotency-Key': createIdempotencyKey() },
-            params: { control_space_id: knowledgeSpaceId, source_id: source.id },
-          },
-          { context: { silent: true } },
-        ),
+        requestSync({
+          headers: { 'Idempotency-Key': createIdempotencyKey() },
+          params: { control_space_id: knowledgeSpaceId, source_id: source.id },
+        }),
       applyAcceptedWorkflow,
       ensureModelSetupReady,
     )
@@ -153,10 +169,9 @@ export function SourceActions({
     return runAction(
       'sync',
       () =>
-        consoleClient.knowledgeFs.spaces.byControlSpaceId.sourceWorkflows.byRunId.retry.post(
-          { params: { control_space_id: knowledgeSpaceId, run_id: retryWorkflowId } },
-          { context: { silent: true } },
-        ),
+        requestWorkflowRetry({
+          params: { control_space_id: knowledgeSpaceId, run_id: retryWorkflowId },
+        }),
       applyAcceptedWorkflow,
       ensureModelSetupReady,
     )
@@ -167,7 +182,7 @@ export function SourceActions({
       'toggle',
       async () =>
         sourceFromApi(
-          await consoleClient.knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.patch({
+          await requestSourcePatch({
             body: {
               ...(source.version === undefined ? {} : { expectedVersion: source.version }),
               status: source.status === 'disabled' ? 'active' : 'disabled',
@@ -194,7 +209,7 @@ export function SourceActions({
       'edit',
       async () =>
         sourceFromApi(
-          await consoleClient.knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.patch({
+          await requestSourcePatch({
             body: values,
             params: { control_space_id: knowledgeSpaceId, source_id: source.id },
           }),
@@ -208,7 +223,7 @@ export function SourceActions({
       'remove',
       async () => {
         if (source.version === undefined) throw new Error('Source version is required')
-        return consoleClient.knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.delete({
+        return requestSourceDelete({
           body: { expectedRevision: source.version },
           headers: { 'Idempotency-Key': createIdempotencyKey() },
           params: { control_space_id: knowledgeSpaceId, source_id: source.id },

@@ -2,6 +2,7 @@ import type { Dependency, PackageDependency, Plugin } from '../../../types'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createPluginDeclarationFixture, createPluginEntity } from '@/test/fixtures/plugin'
@@ -29,10 +30,10 @@ const {
   installedPlugins: vi.fn(),
   upgrade: vi.fn(),
 }))
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  postMarketplace: marketplace,
-}))
+vi.mock('@/service/marketplace', async (importOriginal) => {
+  const { withMarketplaceResponses } = await import('@/test/marketplace-service')
+  return withMarketplaceResponses(await importOriginal(), { pluginsByVersions: marketplace })
+})
 vi.mock('@/service/plugins', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/plugins')>()),
   checkTaskStatus: checkTask,
@@ -44,19 +45,20 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.plugin.permission.fetch.get': async () => ({
-        install_permission: PermissionType.everyone,
-        debug_permission: PermissionType.everyone,
-      }),
+      'workspaces.current.plugin.upload.github.post': uploadGithub,
+    }),
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.plugin.list.installations.ids.post': installedPlugins,
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
       'workspaces.current.plugin.install.marketplace.post': installRequest,
       'workspaces.current.plugin.upload.github.post': uploadGithub,
       'workspaces.current.plugin.install.github.post': installGithub,
       'workspaces.current.plugin.install.pkg.post': installPackage,
       'workspaces.current.plugin.upgrade.marketplace.post': upgrade,
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.plugin.list.installations.ids.post': installedPlugins,
+      'workspaces.current.plugin.permission.fetch.get': async () => ({
+        install_permission: PermissionType.everyone,
+        debug_permission: PermissionType.everyone,
+      }),
     }),
   }
 })
@@ -126,6 +128,20 @@ const renderInstall = (
   )
   return { onInstalled, onClose }
 }
+
+it('waits for marketplace metadata before rendering imported plugin icons', async () => {
+  const metadata = createDeferred<{ data: { list: { plugin: Plugin }[] } }>()
+  marketplace.mockReturnValue(metadata.promise)
+  renderInstall([dependencies[0]!])
+
+  expect(screen.queryByRole('presentation')).not.toBeInTheDocument()
+
+  metadata.resolve({ data: { list: [{ plugin: plugins[0]! }] } })
+
+  const icon = await screen.findByRole('presentation')
+  expect(icon).toHaveAttribute('src', `${MARKETPLACE_API_PREFIX}/plugins/test/finished/icon`)
+  expect(icon).toBeVisible()
+})
 
 it('aggregates finished, failed and running installs and polls only the unfinished task', async () => {
   const user = userEvent.setup()
@@ -218,6 +234,46 @@ it('installs only selected plugins and refreshes the catalog after immediate suc
   })
   expect(refresh).toHaveBeenCalledWith(undefined, true)
   expect(checkTask).not.toHaveBeenCalled()
+})
+
+it('keeps rows locked until the installed check settles, then selects every plugin', async () => {
+  const installed = createDeferred<{ plugins: [] }>()
+  installedPlugins.mockReturnValue(installed.promise)
+  renderInstall()
+  const finished = await screen.findByRole('checkbox', { name: 'finished' })
+  expect(finished).toHaveAttribute('aria-disabled', 'true')
+  installed.resolve({ plugins: [] })
+  await waitFor(() => expect(finished).toBeChecked())
+  for (const name of ['failed', 'running'])
+    expect(screen.getByRole('checkbox', { name })).toBeChecked()
+})
+
+it('reports selected plugins in bundle order whatever order they were ticked in', async () => {
+  const user = userEvent.setup()
+  const install = installRequest.mockResolvedValue({ all_installed: true, task_id: '' })
+  const { onInstalled } = renderInstall()
+  const button = await screen.findByRole('button', { name: 'plugin.installModal.install' })
+  await waitFor(() => expect(button).toBeEnabled())
+  await user.click(screen.getByRole('checkbox', { name: 'common.operation.deSelectAll' }))
+  await user.click(screen.getByRole('checkbox', { name: 'running' }))
+  await user.click(screen.getByRole('checkbox', { name: 'finished' }))
+  expect(screen.getByRole('checkbox', { name: 'common.operation.selectAll' })).toHaveAttribute(
+    'data-indeterminate',
+  )
+  await user.click(button)
+  await waitFor(() => expect(onInstalled).toHaveBeenCalledOnce())
+  expect(install.mock.calls.map(([input]) => input.body.plugin_unique_identifiers)).toEqual([
+    [plugins[0]!.latest_package_identifier],
+    [plugins[2]!.latest_package_identifier],
+  ])
+  expect(onInstalled).toHaveBeenCalledWith(
+    [expect.objectContaining({ name: 'finished' }), expect.objectContaining({ name: 'running' })],
+    [
+      { success: true, isFromMarketPlace: true },
+      { success: true, isFromMarketPlace: true },
+    ],
+    expect.any(Array),
+  )
 })
 
 it.each(['common.operation.cancel', 'common.operation.close'])(

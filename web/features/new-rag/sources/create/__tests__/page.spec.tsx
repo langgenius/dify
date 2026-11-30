@@ -2,13 +2,15 @@ import type { DatasourceProviderAuthListResponse } from '@dify/contracts/api/con
 import type { KnowledgeFsProductPermission } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { RagPipelineDatasourceProviderResponse as DataSourceItem } from '@dify/contracts/api/console/rag/types.gen'
 import type { ReactElement } from 'react'
-import type { NewKnowledgeSourceDraft } from '../../setup/source-draft'
 import type { SourceConnection, SourceProvider } from '../../source-models'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createHttpError } from '@/service/http-error'
+import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
 import { newKnowledgeSourceDraftStorageKey } from '../../setup/source-draft'
 import { AddSourcePage } from '../page'
@@ -39,73 +41,8 @@ const connectFirecrawlButtonName = 'knowledgeSources.connectProvider:{"provider"
 
 vi.mock('@/next/navigation', () => ({ useRouter: () => routerMock }))
 
-vi.mock('../connected-source-workflow', () => ({
-  ConnectedSourceWorkflow: ({
-    draft,
-    onDraftChange,
-    onExit,
-  }: {
-    draft: Exclude<NewKnowledgeSourceDraft, { sourceType: 'websiteCrawl' }>
-    onDraftChange: (draft: NewKnowledgeSourceDraft) => void
-    onExit: () => void
-  }) => {
-    const providers =
-      draft.sourceType === 'onlineDocuments'
-        ? ['Notion', 'Google Docs', 'Confluence']
-        : ['Google Drive', 'OneDrive', 'Amazon S3']
-    return (
-      <section data-testid="connected-source-setup">
-        <fieldset>
-          <legend>knowledgeSpace.providerLabel</legend>
-          {providers.map((provider) => (
-            <label key={provider}>
-              <input
-                type="radio"
-                name="connected-source-provider"
-                checked={draft.provider === provider}
-                onChange={() => onDraftChange({ ...draft, provider } as NewKnowledgeSourceDraft)}
-              />
-              {provider}
-            </label>
-          ))}
-        </fieldset>
-        <label>
-          knowledgeSources.sourceName
-          <input
-            aria-label="knowledgeSources.sourceName"
-            value={draft.sourceName}
-            onChange={(event) => onDraftChange({ ...draft, sourceName: event.target.value })}
-          />
-        </label>
-        <label>
-          knowledgeSources.syncPolicy
-          <select
-            aria-label="knowledgeSources.syncPolicy"
-            value={draft.syncPolicy}
-            onChange={(event) =>
-              onDraftChange({
-                ...draft,
-                syncPolicy: event.target.value as NewKnowledgeSourceDraft['syncPolicy'],
-              })
-            }
-          >
-            <option value="daily">knowledgeSources.syncPolicyDaily</option>
-            <option value="manual">knowledgeSources.syncPolicyManual</option>
-          </select>
-        </label>
-        <p role="status">knowledgeSpace.notionNotConnected</p>
-        <button type="button" onClick={onExit}>
-          knowledgeSources.cancelAddSource
-        </button>
-        <button type="button" disabled>
-          knowledgeSpace.addSource
-        </button>
-      </section>
-    )
-  },
-}))
-
 const toastInfoMock = vi.hoisted(() => vi.fn())
+const toastErrorMock = vi.hoisted(() => vi.fn())
 const providerApiResponse = vi.hoisted(() => (provider: SourceProvider) => ({
   auth_kinds: provider.authKinds,
   available: provider.available,
@@ -139,7 +76,7 @@ const connectionApiResponse = vi.hoisted(() => (connection: SourceConnection) =>
 }))
 
 vi.mock('@/app/notifications', () => ({
-  toast: { info: toastInfoMock },
+  toast: { error: toastErrorMock, info: toastInfoMock },
 }))
 
 type ServerResource<T> = { data: T; error: unknown; pending: boolean }
@@ -186,18 +123,44 @@ const clientMock = vi.hoisted(() => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
+  const { createConsoleQuery } = await import('@/service/console/query-policies')
   const { withConsoleClientResponses, withConsoleResponses } =
     await import('@/test/console/service-responses')
   const space = 'knowledgeFs.spaces.byControlSpaceId'
+  const consoleClient = withConsoleClientResponses(actual.consoleClient, {
+    [`${space}.sources.bySourceId.delete`]: async () => ({ status: 'accepted' }),
+    [`${space}.sources.bySourceId.pages.get`]: async () => ({
+      next_cursor: null,
+      workspaces: [],
+    }),
+    [`${space}.sources.bySourceId.files.get`]: async () => ({ buckets: [] }),
+    [`${space}.sources.post`]: async (input: {
+      body: { connectionId: string; name: string; uri: string; metadata: Record<string, unknown> }
+    }) => ({
+      connection_id: input.body.connectionId,
+      created_at: '2026-07-20T10:00:00Z',
+      credential_configured: true,
+      id: `preview-${input.body.connectionId}`,
+      knowledge_space_id: 'space-1',
+      metadata: input.body.metadata,
+      name: input.body.name,
+      permission_scope: [],
+      status: 'disabled',
+      type: 'connector',
+      updated_at: '2026-07-20T10:00:00Z',
+      uri: input.body.uri,
+      version: 1,
+    }),
+    [`${space}.sourceConnections.byConnectionId.refresh.post`]: async (input: never) =>
+      connectionApiResponse(await clientMock.refreshConnection(input)),
+    [`${space}.sourceConnections.post`]: async (input: never) =>
+      connectionApiResponse(await clientMock.createConnection(input)),
+  })
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      [`${space}.sourceConnections.byConnectionId.refresh.post`]: async (input: never) =>
-        connectionApiResponse(await clientMock.refreshConnection(input)),
-      [`${space}.sourceConnections.post`]: async (input: never) =>
-        connectionApiResponse(await clientMock.createConnection(input)),
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+    consoleClient,
+    consoleQuery: withConsoleResponses(createConsoleQuery(consoleClient), {
+      'auth.plugin.datasource.list.get': async () => respond(server.datasourceAuth, (data) => data),
       'auth.plugin.datasource.defaultList.get': async (input: never) => {
         await server.listDatasourceAuth(input)
         return respond(server.datasourceAuth, (data) => data)
@@ -467,6 +430,87 @@ const connection = (
   version,
 })
 
+// Installed integration identities are data fixtures; provider discovery and the workflow stay real.
+const connectedPlugins: DataSourceItem[] = (
+  [
+    ['Notion', 'notion', 'notion_datasource', 'online_document'],
+    ['Confluence', 'confluence', 'confluence_datasource', 'online_document'],
+    ['Google Drive', 'google_drive', 'google_drive', 'online_drive'],
+    ['OneDrive', 'onedrive', 'onedrive_datasource', 'online_drive'],
+  ] as const
+).map(([label, provider, packageName, providerType]) => ({
+  ...firecrawlDatasourcePlugin,
+  plugin_id: `langgenius/${packageName}`,
+  provider,
+  plugin_unique_identifier: `langgenius/${packageName}:1.0.0@local`,
+  declaration: {
+    ...firecrawlDatasourcePlugin.declaration,
+    provider_type: providerType,
+    identity: {
+      ...firecrawlDatasourcePlugin.declaration.identity,
+      name: provider,
+      label: { en_US: label },
+    },
+    datasources: [
+      {
+        identity: {
+          author: 'langgenius',
+          name: provider,
+          provider,
+          label: { en_US: label, zh_Hans: label },
+        },
+        description: { en_US: label, zh_Hans: label },
+        parameters: [],
+      },
+    ],
+  },
+}))
+const connectedProviders: SourceProvider[] = connectedPlugins.map((plugin) => ({
+  authKinds: ['endpoint'],
+  available: true,
+  capabilities: [
+    plugin.declaration.provider_type === 'online_document' ? 'online-document' : 'online-drive',
+  ],
+  configuration: ['credentialId', 'pluginId', 'provider', 'datasource', 'providerKind'].map(
+    (name) => ({ name, required: true, secret: false, type: 'string' }),
+  ),
+  displayName: plugin.declaration.identity.label.en_US!,
+  id: plugin.provider,
+}))
+function enableConnectedSources() {
+  server.datasourceAuth.data = {
+    result: connectedPlugins.map((plugin) => ({
+      ...firecrawlDatasourceAuth,
+      name: plugin.provider,
+      provider: plugin.provider,
+      plugin_id: plugin.plugin_id,
+      plugin_unique_identifier: plugin.plugin_unique_identifier,
+      credentials_list: [
+        { ...firecrawlDatasourceAuth.credentials_list[0]!, id: `credential-${plugin.provider}` },
+      ],
+    })),
+  }
+  server.connections.data = [
+    {
+      items: connectedPlugins.map((plugin) => ({
+        ...connection('active'),
+        id: `connection-${plugin.provider}`,
+        providerId: plugin.provider,
+        configuration: {
+          credentialId: `credential-${plugin.provider}`,
+          pluginId: plugin.plugin_id,
+          provider: plugin.provider,
+          datasource: plugin.provider,
+          providerKind:
+            plugin.declaration.provider_type === 'online_document'
+              ? 'online-document'
+              : 'online-drive',
+        },
+      })),
+    },
+  ]
+}
+
 function createDeferred<T>() {
   let resolve!: (value: T) => void
   const promise = new Promise<T>((resolvePromise) => {
@@ -480,14 +524,27 @@ const connectionsKey = () =>
 
 let currentQueryClient: ReturnType<typeof renderWithConsoleQuery>['queryClient'] | undefined
 
+// Like the app, refresh a mutation's domain after it succeeds. Mirror the app's cache-level
+// error toasts for specs that count the failure's messages.
+function createPageQueryClient(errorToasts: boolean) {
+  const invalidation = createMutationInvalidation()
+  return createConsoleQueryClient({
+    invalidation,
+    ...(errorToasts && {
+      caches: createErrorToastCaches({ onMutationSuccess: invalidation.onMutationSuccess }),
+    }),
+  })
+}
+
 /** Renders inside the space shell's context; by default waits until every settled request lands. */
-async function renderPage(ui: ReactElement, { settle = true } = {}) {
+async function renderPage(ui: ReactElement, { errorToasts = false, settle = true } = {}) {
   const view = renderWithConsoleQuery(
     <KnowledgeSpaceTestProvider
       space={createKnowledgeSpaceFixture({ permission_keys: knowledgeSpacePermissionState.keys })}
     >
       {ui}
     </KnowledgeSpaceTestProvider>,
+    { queryClient: createPageQueryClient(errorToasts) },
   )
   currentQueryClient = view.queryClient
   if (settle) await waitFor(() => expect(view.queryClient.isFetching()).toBe(0))
@@ -506,9 +563,18 @@ describe('AddSourcePage', () => {
     globalThis.sessionStorage.clear()
     clientMock.createConnection.mockReset()
     clientMock.refreshConnection.mockReset()
-    server.providers = { data: { items: [firecrawlProvider] }, error: null, pending: false }
+    toastErrorMock.mockReset()
+    server.providers = {
+      data: { items: [firecrawlProvider, ...connectedProviders] },
+      error: null,
+      pending: false,
+    }
     server.datasourceAuth = { data: { result: [] }, error: null, pending: false }
-    server.datasourcePlugins = { data: [firecrawlDatasourcePlugin], error: null, pending: false }
+    server.datasourcePlugins = {
+      data: [firecrawlDatasourcePlugin, ...connectedPlugins],
+      error: null,
+      pending: false,
+    }
     server.connections = { data: [{ items: [] }], error: null, nextPageError: null, pending: false }
   })
 
@@ -545,20 +611,6 @@ describe('AddSourcePage', () => {
       { params: { control_space_id: 'space-1' }, query: { cursor: 'page-1', limit: 200 } },
     ])
   })
-  it.each(['onlineDocuments', 'onlineDrive'])(
-    'does not request website provider data for the %s state',
-    async (initialSourceType) => {
-      await renderPage(
-        <AddSourcePage initialSourceType={initialSourceType} knowledgeSpaceId="space-1" />,
-      )
-
-      expect(server.listProviders).not.toHaveBeenCalled()
-      expect(server.listConnections).not.toHaveBeenCalled()
-      expect(screen.queryByRole('status', { name: 'common.loading' })).not.toBeInTheDocument()
-      expect(screen.getByTestId('connected-source-setup')).toBeInTheDocument()
-    },
-  )
-
   it('stops automatic connection pagination after a cursor error', async () => {
     server.connections.data = [{ items: [] }, { items: [] }]
     server.connections.nextPageError = new Error('next page failed')
@@ -568,6 +620,37 @@ describe('AddSourcePage', () => {
     expect(await screen.findByText('knowledgeSpace.providerLoadFailed')).toBeInTheDocument()
     expect(server.listConnections).toHaveBeenCalledTimes(2)
   })
+  it.each([
+    ['web', undefined],
+    [
+      'connected',
+      {
+        provider: 'Google Docs',
+        sourceName: 'Shared product docs',
+        sourceType: 'onlineDocuments',
+        syncPolicy: 'daily',
+      },
+    ],
+  ] as const)(
+    'shows the translated error code when a %s connection page fails',
+    async (_, initialSourceDraft) => {
+      if (initialSourceDraft) enableConnectedSources()
+      server.connections.data = [{ items: [] }, { items: [] }]
+      server.connections.nextPageError = createHttpError(new Response(null, { status: 503 }), {
+        code: 'knowledge_fs_space_not_found',
+        message: 'Server says why',
+      })
+
+      await renderPage(
+        <AddSourcePage initialSourceDraft={initialSourceDraft} knowledgeSpaceId="space-1" />,
+      )
+
+      expect(
+        await screen.findByText('requestErrors.code.knowledge_fs_space_not_found'),
+      ).toBeInTheDocument()
+      expect(screen.queryByText('knowledgeSpace.providerLoadFailed')).not.toBeInTheDocument()
+    },
+  )
   it('finds the provider connection on a later loaded page', async () => {
     server.connections.data = [{ items: [] }, { items: [connection('active')] }]
 
@@ -711,6 +794,7 @@ describe('AddSourcePage', () => {
   })
 
   it('restores online document configuration and keeps Add disabled until a resource is selected', async () => {
+    enableConnectedSources()
     await renderPage(
       <AddSourcePage
         initialSourceDraft={{
@@ -724,7 +808,7 @@ describe('AddSourcePage', () => {
     )
 
     expect(screen.getByRole('radio', { name: 'Google Docs' })).toBeChecked()
-    expect(screen.getByRole('textbox', { name: 'knowledgeSources.sourceName' })).toHaveValue(
+    expect(await screen.findByRole('textbox', { name: /knowledgeSources.sourceName/ })).toHaveValue(
       'Shared product docs',
     )
     expect(screen.getByRole('combobox', { name: 'knowledgeSources.syncPolicy' })).toHaveTextContent(
@@ -1231,6 +1315,23 @@ describe('AddSourcePage', () => {
     expect(screen.getByLabelText('Endpoint')).toHaveValue('https://crawl.example.com')
   })
 
+  it('shows a rejected connection once, with the translated reason next to the connect button', async () => {
+    const user = userEvent.setup()
+    const message = 'The Firecrawl API key is invalid'
+    clientMock.createConnection.mockRejectedValue(
+      createHttpError(new Response(null, { status: 400 }), { code: 'invalid_input', message }),
+    )
+
+    await renderPage(<AddSourcePage knowledgeSpaceId="space-1" />, { errorToasts: true })
+    await user.click(screen.getByRole('button', { name: /^knowledgeSources\.configureProvider/ }))
+    await user.type(screen.getByLabelText(/Api Key/), 'invalid-key')
+    await user.type(screen.getByLabelText('Endpoint'), 'https://crawl.example.com')
+    await user.click(screen.getByRole('button', { name: connectFirecrawlButtonName }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('requestErrors.code.invalid_input')
+    expect(toastErrorMock).not.toHaveBeenCalled()
+  })
+
   it('reconciles a response-lost create before showing an error', async () => {
     const user = userEvent.setup()
     clientMock.createConnection.mockImplementation(async () => {
@@ -1364,6 +1465,21 @@ describe('AddSourcePage', () => {
     await screen.findByText(/knowledgeSources\.providerConnected/)
   })
 
+  it('shows a failed connection refresh once, with the translated reason next to the retry button', async () => {
+    const user = userEvent.setup()
+    const message = 'The Firecrawl credential was revoked'
+    server.connections.data = [{ items: [connection('error')] }]
+    clientMock.refreshConnection.mockRejectedValue(
+      createHttpError(new Response(null, { status: 400 }), { code: 'invalid_input', message }),
+    )
+
+    await renderPage(<AddSourcePage knowledgeSpaceId="space-1" />, { errorToasts: true })
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('requestErrors.code.invalid_input')
+    expect(toastErrorMock).not.toHaveBeenCalled()
+  })
+
   it('reconciles a refresh version race and retries with the server version', async () => {
     const user = userEvent.setup()
     server.connections.data = [{ items: [connection('error')] }]
@@ -1473,6 +1589,23 @@ describe('AddSourcePage', () => {
     )
     expect(screen.queryByText('knowledgeSpace.providerLoadFailed')).not.toBeInTheDocument()
   })
+  it('shows the translated error code when provisioning reconciliation fails', async () => {
+    const user = userEvent.setup()
+    server.connections.data = [{ items: [connection('provisioning')] }]
+
+    await renderPage(<AddSourcePage knowledgeSpaceId="space-1" />)
+    server.connections.error = createHttpError(new Response(null, { status: 503 }), {
+      code: 'knowledge_fs_space_not_found',
+      message: 'Server says why',
+    })
+    await user.click(
+      screen.getByRole('button', { name: 'knowledgeSources.refreshConnectionStatus' }),
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'requestErrors.code.knowledge_fs_space_not_found',
+    )
+  })
   it('shows a retryable error when provisioning reconciliation finds no connection', async () => {
     const user = userEvent.setup()
     server.connections.data = [{ items: [connection('provisioning')] }]
@@ -1492,6 +1625,7 @@ describe('AddSourcePage', () => {
   })
 
   it('keeps source types selectable and preserves each connected-source draft', async () => {
+    enableConnectedSources()
     const user = userEvent.setup()
     await renderPage(<AddSourcePage knowledgeSpaceId="space-1" />)
 
@@ -1508,18 +1642,20 @@ describe('AddSourcePage', () => {
     await user.click(onlineDocuments)
     expect(onlineDocuments).toBeChecked()
     expect(screen.getByRole('group', { name: 'knowledgeSpace.providerLabel' })).toBeVisible()
-    expect(screen.getByRole('textbox', { name: 'knowledgeSources.sourceName' })).toBeEnabled()
+    expect(
+      await screen.findByRole('textbox', { name: /knowledgeSources.sourceName/ }),
+    ).toBeEnabled()
     expect(screen.getByRole('combobox', { name: 'knowledgeSources.syncPolicy' })).toBeEnabled()
-    expect(screen.getByRole('status')).toHaveTextContent('knowledgeSpace.notionNotConnected')
+    await user.clear(screen.getByRole('textbox', { name: /knowledgeSources.sourceName/ }))
     await user.type(
-      screen.getByRole('textbox', { name: 'knowledgeSources.sourceName' }),
+      screen.getByRole('textbox', { name: /knowledgeSources.sourceName/ }),
       'Product docs',
     )
 
     await user.click(screen.getByRole('radio', { name: 'knowledgeSpace.onlineDrive' }))
     expect(screen.getByRole('radio', { name: 'Google Drive' })).toBeChecked()
     await user.click(onlineDocuments)
-    expect(screen.getByRole('textbox', { name: 'knowledgeSources.sourceName' })).toHaveValue(
+    expect(screen.getByRole('textbox', { name: /knowledgeSources.sourceName/ })).toHaveValue(
       'Product docs',
     )
   })
@@ -1528,9 +1664,12 @@ describe('AddSourcePage', () => {
     await renderPage(<AddSourcePage initialSourceType="onlineDrive" knowledgeSpaceId="space-1" />)
 
     expect(screen.getByRole('radio', { name: 'knowledgeSpace.onlineDrive' })).toBeChecked()
-    expect(screen.getByTestId('connected-source-setup')).toBeVisible()
-    expect(screen.getByRole('textbox', { name: 'knowledgeSources.sourceName' })).toBeEnabled()
-    expect(screen.getByRole('status')).toHaveTextContent('knowledgeSpace.notionNotConnected')
+    expect(screen.getByRole('radio', { name: 'Google Drive' })).toBeChecked()
+    expect(
+      await screen.findByText(
+        'knowledgeSources.providerNotConfigured:{\"provider\":\"Google Drive\"}',
+      ),
+    ).toBeInTheDocument()
   })
 
   it.each([

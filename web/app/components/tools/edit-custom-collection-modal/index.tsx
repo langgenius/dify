@@ -29,6 +29,7 @@ import {
 } from '@/app/components/base/icon-picker'
 import LabelSelector from '@/app/components/tools/labels/selector'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { parseParamsSchema } from '@/service/tools'
 import { AuthHeaderPrefix, AuthType } from '../types'
 import ConfigCredentials from './config-credentials'
@@ -126,7 +127,8 @@ const EditCustomCollectionModal: FC<Props> = ({
         })
         setCustomCollection(newCollection)
         setParamsSchemas(parameters_schema)
-      } catch {
+      } catch (error) {
+        reportRequestError(error)
         const customCollection = getCustomCollection()
         const newCollection = produce(customCollection, (draft) => {
           draft.schema_type = ''
@@ -223,13 +225,13 @@ const EditCustomCollectionModal: FC<Props> = ({
           <DrawerViewport className={dialogClassName}>
             <DrawerPopup
               className={cn(
-                'data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-160 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)] data-[swipe-direction=right]:rounded-xl data-[swipe-direction=right]:border-r-[0.5px] data-[swipe-direction=right]:border-divider-subtle',
+                'data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-160 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)] data-[swipe-direction=right]:rounded-xl data-[swipe-direction=right]:ring-divider-subtle',
                 isAdd && !positionLeft
                   ? 'data-[swipe-direction=right]:right-[max(0.5rem,calc(50%-320px))]'
                   : 'data-[swipe-direction=right]:right-2',
               )}
             >
-              <DrawerContent className="flex min-h-0 flex-1 flex-col p-0 pb-0">
+              <DrawerContent>
                 <div className="shrink-0 border-b border-divider-regular py-4">
                   <div className="flex h-6 items-center justify-between ps-6 pe-5">
                     <DrawerTitle className="min-w-0 truncate system-xl-semibold text-text-primary">
@@ -410,7 +412,7 @@ const EditCustomCollectionModal: FC<Props> = ({
                         </div>
                         <button
                           type="button"
-                          className="flex h-9 w-full cursor-pointer items-center justify-between rounded-lg border-0 bg-components-input-bg-normal px-2.5 text-start outline-hidden focus-visible:ring-1 focus-visible:ring-components-input-border-active"
+                          className="flex h-9 w-full items-center justify-between rounded-lg border-0 bg-components-input-bg-normal px-2.5 text-start outline-hidden focus-visible:ring-1 focus-visible:ring-components-input-border-active"
                           onClick={() => setCredentialsModalShow(true)}
                         >
                           <div className="system-xs-regular text-text-primary">
@@ -451,10 +453,9 @@ const EditCustomCollectionModal: FC<Props> = ({
                             setCustomCollection(newCollection)
                           }}
                           className="h-10 grow"
-                          placeholder={
-                            t(($) => $['createTool.privacyPolicyPlaceholder'], { ns: 'tools' }) ||
-                            ''
-                          }
+                          placeholder={t(($) => $['createTool.privacyPolicyPlaceholder'], {
+                            ns: 'tools',
+                          })}
                         />
                       </div>
 
@@ -475,11 +476,9 @@ const EditCustomCollectionModal: FC<Props> = ({
                             setCustomCollection(newCollection)
                           }}
                           className="h-10 grow"
-                          placeholder={
-                            t(($) => $['createTool.customDisclaimerPlaceholder'], {
-                              ns: 'tools',
-                            }) || ''
-                          }
+                          placeholder={t(($) => $['createTool.customDisclaimerPlaceholder'], {
+                            ns: 'tools',
+                          })}
                         />
                       </div>
                     </div>

@@ -29,17 +29,18 @@ from controllers.console.wraps import (
     with_current_tenant_id,
     with_current_user,
 )
-from extensions.ext_database import db
+from core.logging.context import get_request_id, get_trace_id
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import dump_response
 from libs.login import login_required
+from machinery.context import RequestContext
 from models.account import Account
 from models.dataset import Pipeline
-from repositories.knowledge.dataset_read_repository import get_pipeline_dataset
+from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset
 from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo, PipelineTemplateInfoEntity
-from services.errors.base import NoPermissionError
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
-from services.knowledge.dataset_service import DatasetService
+from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
 from services.rag_pipeline.rag_pipeline import RagPipelineService
 
 logger: logging.Logger = logging.getLogger(__name__)
@@ -169,17 +170,19 @@ class CustomizedPipelineTemplateApi(Resource):
     @enterprise_license_required
     @with_current_user
     @with_current_tenant_id
+    @with_session
     @model_validate(CustomizedPipelineTemplatePayload)
     def patch(
         self,
         req_data: CustomizedPipelineTemplatePayload,
+        session: Session,
         current_tenant_id: str,
         current_user: Account,
         template_id: str,
     ) -> tuple[str, int]:
         pipeline_template_info = PipelineTemplateInfoEntity.model_validate(req_data.model_dump())
         RagPipelineService.update_customized_pipeline_template(
-            template_id, pipeline_template_info, current_user, current_tenant_id, session=db.session()
+            template_id, pipeline_template_info, current_user, current_tenant_id, session=session
         )
         return "", 204
 
@@ -189,8 +192,9 @@ class CustomizedPipelineTemplateApi(Resource):
     @account_initialization_required
     @enterprise_license_required
     @with_current_tenant_id
-    def delete(self, current_tenant_id: str, template_id: str) -> tuple[str, int]:
-        RagPipelineService.delete_customized_pipeline_template(template_id, current_tenant_id, session=db.session())
+    @with_session
+    def delete(self, session: Session, current_tenant_id: str, template_id: str) -> tuple[str, int]:
+        RagPipelineService.delete_customized_pipeline_template(template_id, current_tenant_id, session=session)
         return "", 204
 
     @setup_required
@@ -225,14 +229,15 @@ class PublishCustomizedPipelineTemplateApi(Resource):
     @with_current_user
     @get_rag_pipeline
     @rbac_permission_required(RBACCheck(RBACPermission.DATASET_PIPELINE_RELEASE, DatasetByPipeline()))
+    @with_session
     @model_validate(CustomizedPipelineTemplatePayload)
     def post(
         self,
         req_data: CustomizedPipelineTemplatePayload,
+        session: Session,
         current_user: Account,
         pipeline: Pipeline,
     ) -> tuple[str, int]:
-        session = db.session()
         dataset = get_pipeline_dataset(pipeline, session=session)
         if dataset is None:
             raise NotFound("Dataset not found")
@@ -241,9 +246,19 @@ class PublishCustomizedPipelineTemplateApi(Resource):
             if not current_user.is_dataset_editor:
                 raise Forbidden()
             try:
-                DatasetService.check_dataset_permission(dataset, current_user, session)
-            except NoPermissionError as exc:
+                application_services().knowledge.datasets.require_accessible(
+                    RequestContext(
+                        request_id=get_request_id(),
+                        trace_id=get_trace_id(),
+                        account_id=current_user.id,
+                        active_workspace_id=pipeline.tenant_id,
+                    ),
+                    dataset.id,
+                )
+            except DatasetAccessDeniedError as exc:
                 raise Forbidden(str(exc)) from exc
+            except DatasetNotFoundError as exc:
+                raise NotFound(str(exc)) from exc
 
         try:
             RagPipelineService.publish_customized_pipeline_template(

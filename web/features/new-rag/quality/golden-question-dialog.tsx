@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 
 type DialogMode = 'create' | 'edit' | 'promote'
 type MatchPolicy = GoldenQuestionDraft['matchPolicy']
@@ -63,7 +64,15 @@ export function GoldenQuestionDialog({
   sessionKey,
 }: GoldenQuestionDialogProps) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      // A pending save keeps the dialog open, so its failure has somewhere to show.
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && pending) return
+        onOpenChange(nextOpen)
+      }}
+      disablePointerDismissal
+    >
       <DialogPortal>
         <DialogBackdrop className="bg-[rgba(16,24,40,0.2)]" />
         <DialogViewport className="flex items-center justify-center overflow-hidden p-4">
@@ -96,6 +105,7 @@ function GoldenQuestionDialogSession({
 }: Omit<GoldenQuestionDialogProps, 'open' | 'sessionKey'>) {
   const { i18n, t } = useTranslation(['dataset', 'knowledgeQuality', 'knowledgeSpace'])
   const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const [question, setQuestion] = useState(initialValue.question)
   const [annotation, setAnnotation] = useState(initialValue.annotation)
   const [evidenceQuery, setEvidenceQuery] = useState('')
@@ -106,7 +116,7 @@ function GoldenQuestionDialogSession({
   const [matchPolicy, setMatchPolicy] = useState(initialValue.matchPolicy)
   const [tags, setTags] = useState(initialValue.tags.join(', '))
   const [questionInvalid, setQuestionInvalid] = useState(false)
-  const [matchError, setMatchError] = useState<'unavailable' | 'unknown'>()
+  const [matchError, setMatchError] = useState<{ error: unknown }>()
   const mergeEvidenceOptions = (options: readonly GoldenQuestionEvidenceOption[]) => {
     setMatchedEvidenceByNodeId((current) => {
       const next = new Map(current)
@@ -119,7 +129,12 @@ function GoldenQuestionDialogSession({
   )
   for (const [nodeId, option] of matchedEvidenceByNodeId) evidenceByNodeId.set(nodeId, option)
   const matchMutation = useMutation(
-    consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.evidenceMatches.post.mutationOptions(),
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.evidenceMatches.post.mutationOptions(
+      {
+        // The evidence search field shows the failure itself.
+        meta: { errorToast: false },
+      },
+    ),
   )
   const title =
     mode === 'create'
@@ -159,7 +174,7 @@ function GoldenQuestionDialogSession({
       mergeEvidenceOptions(result.candidates)
       setEvidenceQuery('')
     } catch (error) {
-      setMatchError(getHttpErrorStatus(error) === 503 ? 'unavailable' : 'unknown')
+      setMatchError({ error })
     }
   }
 
@@ -177,6 +192,7 @@ function GoldenQuestionDialogSession({
       <div className="relative z-1 flex shrink-0 items-center justify-between bg-components-panel-bg px-6 pt-6 pb-5">
         <DialogTitle>{title}</DialogTitle>
         <DialogClose
+          disabled={pending}
           render={
             <IconButton
               size="lg"
@@ -189,16 +205,15 @@ function GoldenQuestionDialogSession({
         />
       </div>
       <form
-        className="flex min-h-0 flex-col gap-5 overflow-y-auto overscroll-contain px-6 pb-6"
+        className="relative flex min-h-0 flex-col gap-5 overflow-y-auto overscroll-contain px-6 pb-6"
         onSubmit={handleSubmit}
       >
         <Field name="question" disabled={pending} invalid={questionInvalid}>
           <FieldLabel>
             {t(($) => $['qualityPage.question'], { ns: 'knowledgeSpace' })}
-            <span className="ml-0.5 text-text-destructive">*</span>
+            <span className="ms-0.5 text-text-destructive">*</span>
           </FieldLabel>
           <Textarea
-            aria-invalid={questionInvalid}
             className="h-22 resize-y"
             placeholder={t(($) => $['qualityPage.questionPlaceholder'], { ns: 'knowledgeQuality' })}
             value={question}
@@ -208,17 +223,16 @@ function GoldenQuestionDialogSession({
             }}
           />
           {questionInvalid && (
-            <FieldError match className="py-0.5 body-xs-regular text-text-destructive">
+            <FieldError match>
               {t(($) => $['qualityPage.questionRequired'], { ns: 'knowledgeQuality' })}
             </FieldError>
           )}
         </Field>
-        <Field name="annotation" disabled={pending} invalid={Boolean(error)}>
+        <Field name="annotation" disabled={pending}>
           <FieldLabel>
             {t(($) => $['qualityPage.annotation'], { ns: 'knowledgeQuality' })}
           </FieldLabel>
           <Textarea
-            aria-invalid={Boolean(error)}
             className={mode === 'edit' ? 'h-22 min-h-22 resize-y' : 'h-16 min-h-16 resize-y'}
             placeholder={t(($) => $['qualityPage.annotationPlaceholder'], {
               ns: 'knowledgeQuality',
@@ -226,7 +240,6 @@ function GoldenQuestionDialogSession({
             value={annotation}
             onValueChange={setAnnotation}
           />
-          {error && <FieldError match>{error}</FieldError>}
         </Field>
         <div className="grid min-w-0 gap-4">
           <Field name="expectedEvidenceIds" disabled={pending}>
@@ -292,7 +305,7 @@ function GoldenQuestionDialogSession({
               </div>
             )}
           </Field>
-          <Field name="evidenceSearch" disabled={pending}>
+          <Field name="evidenceSearch" disabled={pending} invalid={Boolean(matchError)}>
             <FieldLabel>
               {t(($) => $['qualityPage.findEvidence'], { ns: 'knowledgeQuality' })}
             </FieldLabel>
@@ -324,9 +337,12 @@ function GoldenQuestionDialogSession({
             </div>
             {matchError && (
               <FieldError match>
-                {matchError === 'unavailable'
+                {getHttpErrorStatus(matchError.error) === 503
                   ? t(($) => $['qualityPage.noEvidenceMatch'], { ns: 'knowledgeQuality' })
-                  : t(($) => $.unknownError, { ns: 'dataset' })}
+                  : describeRequestError(
+                      matchError.error,
+                      t(($) => $.unknownError, { ns: 'dataset' }),
+                    )}
               </FieldError>
             )}
             {matchMutation.isSuccess && searchCandidates.length === 0 && (
@@ -338,7 +354,7 @@ function GoldenQuestionDialogSession({
           {searchCandidates.length > 0 && (
             <Field name="evidenceSearchResults" disabled={pending}>
               <Fieldset
-                className="flex max-h-52 flex-col gap-2 overflow-y-auto rounded-lg border border-divider-subtle p-2"
+                className="relative flex max-h-52 flex-col gap-2 overflow-y-auto rounded-lg border border-divider-subtle p-2"
                 render={
                   <CheckboxGroup
                     disabled={pending}
@@ -423,6 +439,11 @@ function GoldenQuestionDialogSession({
             onValueChange={setTags}
           />
         </Field>
+        {error && (
+          <p role="alert" className="system-xs-regular text-text-destructive">
+            {error}
+          </p>
+        )}
         <div className="flex justify-end gap-2">
           <Button type="button" disabled={pending} onClick={() => onOpenChange(false)}>
             {t(($) => $['qualityPage.cancel'], { ns: 'knowledgeQuality' })}

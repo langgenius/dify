@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Features } from '@/app/components/base/features/types'
-import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
+import type { TestEditorResource } from '@/app/components/workflow/editor-resource/__tests__/fixture-resource'
 import type { Shape } from '@/app/components/workflow/store'
 import type { Node } from '@/app/components/workflow/types'
 import { act } from '@testing-library/react'
@@ -39,7 +39,7 @@ let workflowStore: ReturnType<typeof renderWorkflowCanvasHook>['store']
 const toNodes = (nodes: { id: string; data: Record<string, unknown> }[]) =>
   nodes.map(({ id, data }) => createNode({ id, data }))
 
-const renderHook = <R,>(callback: () => R, { resource }: { resource: EditorResource }) => {
+const renderHook = <R,>(callback: () => R, { resource }: { resource: TestEditorResource }) => {
   const featuresStore = createFeaturesStore({ features })
   const rendered = renderWorkflowCanvasHook(callback, {
     resource,
@@ -102,6 +102,26 @@ describe('useWorkflowStartRunByCanEdit', () => {
     expect(mockHandleRun).not.toHaveBeenCalled()
     expect(workflowStore.getState().showDebugAndPreviewPanel).toBe(false)
     expect(workflowStore.getState().showInputsPanel).toBe(false)
+  })
+
+  it('opens connection setup instead of auto-running when an EndUser tool needs test credentials', async () => {
+    canvasNodes = toNodes([
+      { id: 'start', data: { type: BlockEnum.Start, variables: [] } },
+      {
+        id: 'tool',
+        data: { type: BlockEnum.Tool, credential_source: 'end_user', provider_id: 'provider' },
+      },
+    ])
+    const { result } = renderHook(() => useWorkflowStartRunByCanEdit(true), {
+      resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+    })
+
+    await act(async () => result.current.handleWorkflowStartRunInWorkflow())
+
+    expect(mockDoSyncWorkflowDraft).not.toHaveBeenCalled()
+    expect(mockHandleRun).not.toHaveBeenCalled()
+    expect(workflowStore.getState().showDebugAndPreviewPanel).toBe(true)
+    expect(workflowStore.getState().showInputsPanel).toBe(true)
   })
 
   it('should open the input panel instead of running immediately when start inputs are required', async () => {

@@ -2,10 +2,11 @@ import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.entities.agent_strategy import AgentStrategyInfo
 from core.app.entities.app_invoke_entities import (
@@ -44,20 +45,24 @@ from core.app.entities.queue_entities import (
 )
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.credit_usage import CreditUsageAppType
-from core.rag.entities import RetrievalSourceMetadata
-from core.repositories.factory import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from core.repositories.human_input_repository import HumanInputFormRecord
+from core.workflow.agent_log_events import NodeRunAgentLogEvent
 from core.workflow.node_factory import (
     DifyGraphInitContext,
     DifyNodeFactory,
     get_default_root_node_id,
     resolve_workflow_node_class,
 )
-from core.workflow.nodes.agent.events import NodeRunAgentLogEvent
+from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.nodes.human_input.boundary import resolve_human_input_node_id
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired, PauseReason
+from core.workflow.nodes.human_input_v2.events import (
+    NodeRunHumanInputV2FormFilledEvent,
+    NodeRunHumanInputV2FormTimeoutEvent,
+)
+from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from core.workflow.system_variables import (
     build_bootstrap_variables,
     default_system_variables,
@@ -107,8 +112,13 @@ from graphon.runtime import RuntimeState, VariablePool
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader, load_into_variable_pool
 from graphon.variables.factory import build_segment
 from models.workflow import Workflow
+from services.knowledge.entities.citation import RetrievalSourceMetadata
+from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_node_variables import load_additional_node_variables
-from tasks.mail_human_input_delivery_task import dispatch_human_input_email_task
+from tasks.mail_human_input_delivery_task import dispatch_human_input_form_delivery_task
+
+if TYPE_CHECKING:
+    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
 
@@ -201,12 +211,14 @@ class WorkflowBasedAppRunner:
         self,
         *,
         queue_manager: AppQueueManager,
+        knowledge_retrieval: "KnowledgeRetriever",
         variable_loader: VariableLoader = DUMMY_VARIABLE_LOADER,
         app_id: str,
         graph_engine_layers: Sequence[Layer] = (),
         execution_driver: WorkflowRunDriver | None = None,
     ):
         self._queue_manager = queue_manager
+        self._knowledge_retrieval = knowledge_retrieval
         self._variable_loader = variable_loader
         self._app_id = app_id
         self._graph_engine_layers = graph_engine_layers
@@ -234,6 +246,8 @@ class WorkflowBasedAppRunner:
         root_node_id: str | None = None,
         app_type: CreditUsageAppType | None = None,
         trace_session_id: str | None = None,
+        connection_context: ConnectionExecutionContext | None = None,
+        capture_agent_evaluation_trace: bool = False,
     ) -> Graph:
         """
         Init graph
@@ -242,6 +256,7 @@ class WorkflowBasedAppRunner:
 
         # Create explicit graph init context for Graph.init.
         run_context = build_dify_run_context(
+            connection_context=connection_context,
             tenant_id=tenant_id or "",
             app_id=self._app_id,
             user_id=user_id,
@@ -249,8 +264,11 @@ class WorkflowBasedAppRunner:
             invoke_from=invoke_from,
             app_type=app_type,
             trace_session_id=trace_session_id,
+            capture_agent_evaluation_trace=capture_agent_evaluation_trace,
         )
         graph_init_context = DifyGraphInitContext(
+            knowledge_retrieval=self._knowledge_retrieval,
+            knowledge_index_files=build_knowledge_index_files(),
             execution_driver=self._execution_driver,
             workflow_id=workflow_id,
             graph_config=graph_config,
@@ -426,6 +444,8 @@ class WorkflowBasedAppRunner:
             trace_session_id=trace_session_id,
         )
         graph_init_context = DifyGraphInitContext(
+            knowledge_retrieval=self._knowledge_retrieval,
+            knowledge_index_files=build_knowledge_index_files(),
             execution_driver=self._execution_driver,
             workflow_id=workflow.id,
             graph_config=graph_config,
@@ -587,9 +607,10 @@ class WorkflowBasedAppRunner:
         node_run_index: int = 1,
         node_execution_snapshots: tuple[NodeExecutionSnapshot, ...] = (),
         pause_reasons: Sequence[PauseReason] = (),
+        human_input_v2_forms: Mapping[str, PreparedForm] | None = None,
     ) -> None:
         """
-        Handle event
+        Project ordered engine events without reinterpreting Graphon's failure strategy or terminal cause.
         :param workflow_entry: workflow entry
         :param event: event
         """
@@ -602,12 +623,13 @@ class WorkflowBasedAppRunner:
         loop_id = node_metadata.get(WorkflowNodeExecutionMetadataKey.LOOP_ID.value)
         match event:
             case NodeRunHumanInputFormFilledEvent():
+                form_id = event.form_id if isinstance(event, NodeRunHumanInputV2FormFilledEvent) else event.id
                 self._publish_event(
                     QueueHumanInputFormFilledEvent(
-                        form_id=event.id,
+                        form_id=form_id,
                         node_id=resolve_human_input_node_id(
                             node_id=event.node_id,
-                            form_id=event.id,
+                            form_id=form_id,
                             variable_pool=workflow_entry.graph_engine.runtime_state.variable_pool,
                         ),
                         node_type=event.node_type,
@@ -619,12 +641,13 @@ class WorkflowBasedAppRunner:
                     )
                 )
             case NodeRunHumanInputFormTimeoutEvent():
+                form_id = event.form_id if isinstance(event, NodeRunHumanInputV2FormTimeoutEvent) else event.id
                 self._publish_event(
                     QueueHumanInputFormTimeoutEvent(
-                        form_id=event.id,
+                        form_id=form_id,
                         node_id=resolve_human_input_node_id(
                             node_id=event.node_id,
-                            form_id=event.id,
+                            form_id=form_id,
                             variable_pool=workflow_entry.graph_engine.runtime_state.variable_pool,
                         ),
                         node_type=event.node_type,
@@ -644,7 +667,10 @@ class WorkflowBasedAppRunner:
                 )
             case GraphRunFailedEvent():
                 self._publish_event(
-                    QueueWorkflowFailedEvent(error=event.error, exceptions_count=event.exceptions_count)
+                    QueueWorkflowFailedEvent(
+                        error=event.error,
+                        exceptions_count=event.exceptions_count,
+                    )
                 )
             case GraphRunAbortedEvent():
                 self._publish_event(
@@ -657,12 +683,24 @@ class WorkflowBasedAppRunner:
                 paused_nodes = list(
                     dict.fromkeys(reason.node_id for reason in pause_reasons if isinstance(reason, HumanInputRequired))
                 )
-                self._enqueue_human_input_notifications(pause_reasons)
+                forms = {
+                    reason.form_id: (human_input_v2_forms or {})[reason.form_id]
+                    for reason in pause_reasons
+                    if isinstance(reason, HumanInputRequired) and reason.form_version == "2"
+                }
+                self._enqueue_human_input_v1_notifications(
+                    [
+                        reason
+                        for reason in pause_reasons
+                        if isinstance(reason, HumanInputRequired) and reason.form_version == "1"
+                    ]
+                )
                 self._publish_event(
                     QueueWorkflowPausedEvent(
                         reasons=list(pause_reasons),
                         outputs=event.outputs,
                         paused_nodes=paused_nodes,
+                        human_input_v2_forms=forms,
                     )
                 )
             case NodeRunRetryEvent():
@@ -910,19 +948,17 @@ class WorkflowBasedAppRunner:
                     )
                 )
 
-    def _enqueue_human_input_notifications(self, reasons: Sequence[object]) -> None:
+    def _enqueue_human_input_v1_notifications(self, reasons: Sequence[HumanInputRequired]) -> None:
         for reason in reasons:
-            if not isinstance(reason, HumanInputRequired):
-                continue
             if not reason.form_id:
                 continue
             try:
-                dispatch_human_input_email_task.apply_async(
+                dispatch_human_input_form_delivery_task.apply_async(
                     kwargs={"form_id": reason.form_id, "node_title": reason.node_title},
                     queue="mail",
                 )
             except Exception:  # pragma: no cover - defensive logging
-                logger.exception("Failed to enqueue human input email task for form %s", reason.form_id)
+                logger.exception("Failed to enqueue human input form delivery task for form %s", reason.form_id)
 
     def _publish_event(self, event: AppQueueEvent):
         self._queue_manager.publish(event, PublishFrom.APPLICATION_MANAGER)

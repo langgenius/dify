@@ -12,14 +12,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
+import { useQuery } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AUTO_UPDATE_STRATEGY } from '@/app/components/plugins/reference-setting-modal/auto-update-setting/types'
 import { toast } from '@/app/notifications'
-import {
-  useMutationPluginAutoUpgradeSettings,
-  usePluginAutoUpgradeSettings,
-} from '@/service/use-plugins'
+import { consoleQuery } from '@/service/console'
+import { useMutationPluginAutoUpgradeSettings } from '@/service/use-plugins'
 import { UpdateSettingDialogForm } from './update-setting-dialog-form'
 
 type Props = {
@@ -34,12 +33,17 @@ export function UpdateSettingDialog({ category }: Props) {
     error,
     isFetching,
     isLoading,
-  } = usePluginAutoUpgradeSettings(category)
+  } = useQuery(
+    consoleQuery.workspaces.current.plugin.autoUpgrade.fetch.get.queryOptions({
+      input: { query: { category } },
+    }),
+  )
   const { mutate: saveAutoUpgrade, isPending: isSavePending } =
     useMutationPluginAutoUpgradeSettings({
       category,
       onSuccess: () => {
         toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
+        actionsRef.current?.close()
       },
     })
   const savedAutoUpgrade = autoUpgradeSetting?.auto_upgrade
@@ -62,11 +66,16 @@ export function UpdateSettingDialog({ category }: Props) {
     : ''
   const handleSave = (autoUpgrade: AutoUpdateConfig) => {
     saveAutoUpgrade(autoUpgrade)
-    actionsRef.current?.close()
   }
 
   return (
-    <Dialog actionsRef={actionsRef}>
+    <Dialog
+      actionsRef={actionsRef}
+      disablePointerDismissal
+      onOpenChange={(open, details) => {
+        if (!open && isSavePending && details.reason !== 'imperative-action') details.cancel()
+      }}
+    >
       <DialogTrigger
         render={
           <Button variant="secondary" className="h-8 system-sm-medium">
@@ -80,12 +89,15 @@ export function UpdateSettingDialog({ category }: Props) {
           </Button>
         }
       />
-      <DialogContent className="max-w-[calc(100vw-32px)]">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>
             {t(($) => $['autoUpdate.autoUpdateSettings'], { ns: 'plugin' })}
           </DialogTitle>
-          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+          <DialogHeaderCloseButton
+            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+            disabled={isSavePending}
+          />
         </DialogHeader>
         {isSettingsLoading && (
           <DialogBody>

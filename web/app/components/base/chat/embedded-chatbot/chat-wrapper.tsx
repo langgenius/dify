@@ -1,5 +1,4 @@
 import type { FileEntity } from '../../file-uploader/types'
-import type { HumanInputFormSubmitData } from '../chat/answer/human-input-content/type'
 import type { ChatConfig, ChatItem, ChatItemInTree, OnSend } from '../types'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -11,27 +10,32 @@ import AnswerIcon from '@/app/components/base/answer-icon'
 import AppIcon from '@/app/components/base/app-icon'
 import SuggestedQuestions from '@/app/components/base/chat/chat/answer/suggested-questions'
 import InputsForm from '@/app/components/base/chat/embedded-chatbot/inputs-form'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import LogoAvatar from '@/app/components/base/logo/logo-embedded-chat-avatar'
 import { Markdown } from '@/app/components/base/markdown'
+import ConnectionLoadState from '@/app/components/share/connections/connection-load-state'
+import { useOptionalWebAppConnections } from '@/app/components/share/connections/use-connections'
+import WebAppConnectionSetup from '@/app/components/share/connections/webapp-connection-setup'
 import { InputVarType } from '@/app/components/workflow/types'
 import {
   AppSourceType,
+  chatMessagesSender,
   fetchSuggestedQuestions,
-  getUrl,
   stopChatMessageResponding,
-  submitHumanInputForm,
 } from '@/service/share'
-import { submitHumanInputForm as submitHumanInputFormService } from '@/service/workflow'
 import { TransferMethod } from '@/types/app'
 import { getAvatarInitial } from '@/utils/avatar'
 import Chat from '../chat'
 import { useChat } from '../chat/hooks'
+import { getChatRunConnectionFields, useChatHumanInputSubmission } from '../submission'
 import { getLastAnswer, isValidGeneratedAnswer } from '../utils'
 import { useEmbeddedChatbotContext } from './context'
 import { isDify } from './utils'
 
 const ChatWrapper = () => {
   const { t } = useTranslation(['share'])
+  const connections = useOptionalWebAppConnections()
+  const [connectionSetupComplete, setConnectionSetupComplete] = useState(false)
   const {
     appData,
     appParams,
@@ -43,7 +47,7 @@ const ChatWrapper = () => {
     newConversationInputs,
     newConversationInputsRef,
     handleNewConversationCompleted,
-    isMobile,
+    isBelowSm,
     isInstalledApp,
     appId,
     appMeta,
@@ -58,6 +62,8 @@ const ChatWrapper = () => {
     initUserVariables,
     appSourceType,
   } = useEmbeddedChatbotContext()
+
+  const connectionsReady = isInstalledApp || (connections?.canRun ?? true)
 
   // Read sendOnEnter from URL params (e.g., ?sendOnEnter=false)
   const sendOnEnter = useMemo(() => {
@@ -217,6 +223,12 @@ const ChatWrapper = () => {
 
   const doSend: OnSend = useCallback(
     (message, files, isRegenerate = false, parentAnswer: ChatItem | null = null) => {
+      const connectionFields = getChatRunConnectionFields(
+        connections,
+        currentConversationId,
+        connectionSetupComplete,
+      )
+      if (connectionFields === null) return false
       if (!currentConversationId) setHasSent(true)
       const data: any = {
         query: message,
@@ -224,8 +236,9 @@ const ChatWrapper = () => {
         inputs: currentConversationId ? currentConversationInputs : newConversationInputs,
         conversation_id: currentConversationId,
         parent_message_id: (isRegenerate ? parentAnswer?.id : getLastAnswer(chatList)?.id) || null,
+        ...connectionFields,
       }
-      handleSend(getUrl('chat-messages', appSourceType, appId || ''), data, {
+      const accepted = handleSend(chatMessagesSender(appSourceType, appId || ''), data, {
         onGetSuggestedQuestions: (responseItemId) =>
           fetchSuggestedQuestions(responseItemId, appSourceType, appId),
         onConversationComplete: currentConversationId ? undefined : handleNewConversationCompleted,
@@ -233,8 +246,11 @@ const ChatWrapper = () => {
       })
       if (appSourceType === AppSourceType.webApp && appData?.mode)
         trackWebAppEvent('webapp_run', { app_mode: appData.mode })
+      return accepted
     },
     [
+      connections,
+      connectionSetupComplete,
       currentConversationId,
       currentConversationInputs,
       newConversationInputs,
@@ -313,9 +329,9 @@ const ChatWrapper = () => {
   const descriptionNode = useMemo(() => {
     if (!description || currentConversationId || hasSent) return null
     return (
-      <div className={cn('flex flex-col items-center px-4 pt-6', isMobile && 'pt-4')}>
+      <div className={cn('flex flex-col items-center px-4 pt-6', isBelowSm && 'pt-4')}>
         <div className="w-full max-w-2xl rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-md">
-          <div className={cn('p-6', isMobile && 'p-4')}>
+          <div className={cn('p-6', isBelowSm && 'p-4')}>
             <div
               ref={descRef}
               className={cn(
@@ -352,28 +368,24 @@ const ChatWrapper = () => {
         </div>
       </div>
     )
-  }, [description, isMobile, currentConversationId, hasSent, descExpanded, showDescToggle, t])
+  }, [description, isBelowSm, currentConversationId, hasSent, descExpanded, showDescToggle, t])
 
   const chatNode = useMemo(() => {
     if (allInputsHidden || !inputsForms.length) return null
-    if (isMobile) {
+    if (isBelowSm) {
       if (!currentConversationId)
         return <InputsForm collapsed={collapsed} setCollapsed={setCollapsed} />
       return <div className="mb-4"></div>
     } else {
       return <InputsForm collapsed={collapsed} setCollapsed={setCollapsed} />
     }
-  }, [inputsForms.length, isMobile, currentConversationId, collapsed, allInputsHidden])
+  }, [inputsForms.length, isBelowSm, currentConversationId, collapsed, allInputsHidden])
 
-  const handleSubmitHumanInputForm = useCallback(
-    async (formToken: string, formData: HumanInputFormSubmitData) => {
-      if (!(await prepareHumanInputSubmission())) return
-
-      if (isInstalledApp) await submitHumanInputFormService(formToken, formData)
-      else await submitHumanInputForm(formToken, formData)
-    },
-    [isInstalledApp, prepareHumanInputSubmission],
-  )
+  const handleSubmitHumanInputForm = useChatHumanInputSubmission({
+    connectionsReady,
+    isInstalledApp,
+    prepare: prepareHumanInputSubmission,
+  })
 
   const welcome = useMemo(() => {
     const welcomeMessage = chatList.find((item) => item.isOpeningStatement)
@@ -387,7 +399,7 @@ const ChatWrapper = () => {
         <div
           className={cn(
             'flex items-center justify-center px-4 py-12',
-            isMobile ? 'min-h-[30vh] py-0' : 'h-[50vh]',
+            isBelowSm ? 'min-h-[30vh] py-0' : 'h-[50vh]',
           )}
         >
           <div className="flex max-w-180 grow gap-4">
@@ -404,7 +416,7 @@ const ChatWrapper = () => {
       <div
         className={cn(
           'flex min-h-[50vh] flex-col items-center justify-center gap-3 py-12',
-          isMobile ? 'min-h-[30vh] py-0' : 'h-[50vh]',
+          isBelowSm ? 'min-h-[30vh] py-0' : 'h-[50vh]',
         )}
       >
         <AppIcon size="xl" icon={appData?.site} />
@@ -424,7 +436,7 @@ const ChatWrapper = () => {
     inputsForms.length,
     allInputsHidden,
     appData?.site,
-    isMobile,
+    isBelowSm,
   ])
 
   const answerIcon = isDify() ? (
@@ -444,6 +456,35 @@ const ChatWrapper = () => {
         ? { type: 'app' as const, appId, appSourceType }
         : undefined
 
+  const isStartingConversation = !currentConversationId && !connectionSetupComplete
+  if (isStartingConversation && connections?.status === 'loading')
+    return <LoadingPlaceholder className="h-full" />
+
+  if (isStartingConversation && connections?.status === 'error' && !connections.services.length)
+    return (
+      <div className="mx-auto w-full max-w-150 p-6">
+        <ConnectionLoadState error onRetry={connections.retry} />
+      </div>
+    )
+
+  if (
+    isStartingConversation &&
+    connections &&
+    connections.services.length > 0 &&
+    (connections.status === 'ready' ||
+      connections.status === 'error' ||
+      connections.status === 'sign-in-required')
+  )
+    return (
+      <div className="flex h-full flex-col gap-6 overflow-y-auto p-6">
+        {descriptionNode}
+        <WebAppConnectionSetup
+          className="mx-auto w-full max-w-150"
+          onStart={() => setConnectionSetupComplete(true)}
+        />
+      </div>
+    )
+
   return (
     <Chat
       isTryApp={isTryApp}
@@ -456,13 +497,14 @@ const ChatWrapper = () => {
         'mx-auto w-full max-w-full px-4',
         messageList.length && 'pt-4',
       )}
-      chatFooterClassName={cn('pb-4', !isMobile && 'rounded-b-2xl')}
-      chatFooterInnerClassName={cn('mx-auto w-full max-w-full px-4', isMobile && 'px-2')}
+      chatFooterClassName={cn('pb-4', !isBelowSm && 'rounded-b-2xl')}
+      chatFooterInnerClassName={cn('mx-auto w-full max-w-full px-4', isBelowSm && 'px-2')}
       onSend={doSend}
       inputs={currentConversationId ? (currentConversationInputs as any) : newConversationInputs}
       inputsForm={inputsForms}
       onRegenerate={doRegenerate}
       onStopResponding={handleStop}
+      humanInputFormDisabled={!connectionsReady}
       onHumanInputFormSubmit={handleSubmitHumanInputForm}
       chatNode={
         <>
@@ -479,7 +521,7 @@ const ChatWrapper = () => {
       hideProcessDetail
       theme={theme}
       switchSibling={doSwitchSibling}
-      inputDisabled={inputDisabled}
+      inputDisabled={inputDisabled || Boolean(connections && !connections.canRun)}
       sendOnEnter={sendOnEnter}
       questionIcon={
         initUserVariables?.avatar_url ? (

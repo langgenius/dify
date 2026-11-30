@@ -1,5 +1,6 @@
 import type { GetBillingSubscriptionData } from '@dify/contracts/api/console/billing/types.gen'
 import type { CloudPlan } from '@dify/contracts/api/console/features/types.gen'
+import { ORPCError } from '@orpc/client'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ALL_PLANS } from '@/app/components/billing/config'
@@ -100,6 +101,25 @@ describe('Cloud plan payment flow', () => {
     },
   )
 
+  it('explains a failed checkout and keeps the user on the plan', async () => {
+    const user = userEvent.setup()
+    const startUrl = window.location.href
+    mockGetSubscription.mockRejectedValueOnce(
+      new ORPCError('billing_request_in_progress', {
+        defined: true,
+        status: 429,
+        message: 'Backend text',
+      }),
+    )
+    renderPlan()
+    const button = screen.getByRole('button', { name: 'billing.plansCommon.startBuilding' })
+    await user.click(button)
+    expect(await screen.findByText('billing.errors.requestInProgress')).toBeInTheDocument()
+    expect(screen.queryByText('Backend text')).not.toBeInTheDocument()
+    expect(window.location.href).toBe(startUrl)
+    expect(button).toBeEnabled()
+  })
+
   it.each([
     { currentPlan: 'sandbox', plan: 'sandbox', label: 'currentPlan' },
     { currentPlan: 'professional', plan: 'sandbox', label: 'startForFree' },
@@ -136,10 +156,13 @@ describe('Cloud plan payment flow', () => {
 
   it('closes the pending portal and reports its URL request failure', async () => {
     const user = userEvent.setup()
-    mockGetInvoices.mockRejectedValueOnce(new Error('Billing unavailable'))
+    mockGetInvoices.mockRejectedValueOnce(
+      new ORPCError('billing_unavailable', { defined: true, status: 503, message: 'Backend text' }),
+    )
     renderPlan({ currentPlan: 'professional', plan: 'professional' })
     await user.click(screen.getByRole('button', { name: 'billing.plansCommon.currentPlan' }))
-    expect(await screen.findByText('Billing unavailable')).toBeInTheDocument()
+    expect(await screen.findByText('billing.errors.unavailable')).toBeInTheDocument()
+    expect(screen.queryByText('Backend text')).not.toBeInTheDocument()
     expect(popup.close).toHaveBeenCalledOnce()
     expect(popup.location.href).toBe('')
   })

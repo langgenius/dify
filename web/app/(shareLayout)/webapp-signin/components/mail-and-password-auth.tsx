@@ -2,9 +2,12 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import {
+  PasswordField,
+  PasswordFieldInput,
+  PasswordFieldToggle,
+} from '@langgenius/dify-ui/password-field'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -12,6 +15,7 @@ import {
   resolveWebAppLoginRedirect,
 } from '@/app/(shareLayout)/webapp-signin/login-redirect'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { emailRegex } from '@/config'
 import { useWebAppStore } from '@/context/web-app-context'
 import Link from '@/next/link'
@@ -32,7 +36,6 @@ export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAut
   const { t } = useTranslation(['login'])
   const router = useRouter()
   const searchParams = useSearchParams()
-  const [showPassword, setShowPassword] = useState(false)
   const emailFromLink = decodeURIComponent(searchParams.get('email') || '')
   const [isLoading, setIsLoading] = useState(false)
   const redirectUrl = searchParams.get('redirect_url')
@@ -58,24 +61,16 @@ export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAut
         remember_me: true,
       }
 
-      const res = await webAppLogin({
-        url: '/login',
-        body: loginData,
-      })
-      if (res.result === 'success') {
-        if (res?.data?.access_token) {
-          setWebAppAccessToken(res.data.access_token)
-        }
+      // Failed logins reject: `authentication_failed` gets its own message, other request errors the server's.
+      const res = await webAppLogin(loginData)
+      setWebAppAccessToken(res.data.access_token)
 
-        const { access_token } = await fetchAccessToken({
-          appCode: loginRedirect.appCode,
-          userId: embeddedUserId || undefined,
-        })
-        setWebAppPassport(loginRedirect.address, access_token)
-        navigateAfterWebAppLogin(loginRedirect, router.replace, basePath)
-      } else {
-        toast.error(res.data)
-      }
+      const { access_token } = await fetchAccessToken({
+        appCode: loginRedirect.appCode,
+        userId: embeddedUserId || undefined,
+      })
+      setWebAppPassport(loginRedirect.address, access_token, 'authenticated')
+      navigateAfterWebAppLogin(loginRedirect, router.replace, basePath)
     } catch (error: unknown) {
       const authenticationError = error as { code?: unknown; message?: unknown }
       if (
@@ -83,6 +78,7 @@ export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAut
         typeof authenticationError.message === 'string'
       )
         toast.error(authenticationError.message)
+      else reportRequestError(error)
     } finally {
       setIsLoading(false)
     }
@@ -115,7 +111,7 @@ export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAut
             inputMode="email"
             autoComplete="email"
             spellCheck={false}
-            placeholder={t(($) => $.emailPlaceholder, { ns: 'login' }) || ''}
+            placeholder={t(($) => $.emailPlaceholder, { ns: 'login' })}
           />
         </div>
         <FieldError />
@@ -134,37 +130,27 @@ export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAut
           <FieldLabel className="py-0 text-sm leading-5 font-semibold text-text-secondary">
             {t(($) => $.password, { ns: 'login' })}
           </FieldLabel>
-          <Link
-            href={`/webapp-reset-password?${searchParams.toString()}`}
-            className={`system-xs-regular ${isEmailSetup ? 'text-components-button-secondary-accent-text' : 'pointer-events-none text-components-button-secondary-accent-text-disabled'}`}
-            tabIndex={isEmailSetup ? 0 : -1}
-            aria-disabled={!isEmailSetup}
-          >
-            {t(($) => $.forget, { ns: 'login' })}
-          </Link>
-        </div>
-        <InputGroup className="mt-1">
-          <InputGroupInput
-            id="password"
-            type={showPassword ? 'text' : 'password'}
-            autoComplete="current-password"
-            spellCheck={false}
-            placeholder={t(($) => $.passwordPlaceholder, { ns: 'login' }) || ''}
-          />
-          <InputGroupAddon align="inline-end">
-            <IconButton
-              type="button"
-              size="lg"
-              variant="ghost"
-              aria-label={t(($) => $[showPassword ? 'hidePassword' : 'showPassword'], {
-                ns: 'login',
-              })}
-              onClick={() => setShowPassword(!showPassword)}
+          {isEmailSetup ? (
+            <Link
+              href={`/webapp-reset-password?${searchParams.toString()}`}
+              className="system-xs-regular text-text-accent hover:underline"
             >
-              <span aria-hidden="true">{showPassword ? '👀' : '😝'}</span>
-            </IconButton>
-          </InputGroupAddon>
-        </InputGroup>
+              {t(($) => $.forget, { ns: 'login' })}
+            </Link>
+          ) : (
+            <span className="system-xs-regular text-components-button-secondary-accent-text-disabled">
+              {t(($) => $.forget, { ns: 'login' })}
+            </span>
+          )}
+        </div>
+        <PasswordField className="mt-1">
+          <PasswordFieldInput
+            id="password"
+            autoComplete="current-password"
+            placeholder={t(($) => $.passwordPlaceholder, { ns: 'login' })}
+          />
+          <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+        </PasswordField>
         <FieldError />
       </Field>
 

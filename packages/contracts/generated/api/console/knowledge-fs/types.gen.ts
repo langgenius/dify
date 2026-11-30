@@ -18,9 +18,79 @@ export type ErrorResponse = {
   status: number
 }
 
+export type KnowledgeAgentMineResponse = {
+  agent_access_enabled: boolean
+  available: boolean
+  blocked_knowledge_base_ids: Array<string>
+  grants: Array<KnowledgeAgentGrantResponse>
+  mcp_url: string
+}
+
+export type KnowledgeAgentAuthorizationResponse = {
+  agent_access_enabled: boolean
+  blocked_knowledge_base_ids: Array<string>
+  client: KnowledgeAgentAuthorizationClientResponse
+  scopes: Array<string>
+  workspace: KnowledgeAgentAuthorizationWorkspaceResponse
+}
+
+export type KnowledgeAgentAuthorizationPayload = {
+  approve: boolean
+  client_id?: string | null
+  code_challenge?: string | null
+  code_challenge_method?: string | null
+  knowledge_base_ids?: Array<string>
+  redirect_uri?: string | null
+  resource?: string | null
+  response_type?: string | null
+  scope?: string | null
+  state?: string | null
+}
+
+export type KnowledgeAgentAuthorizationDecisionResponse = {
+  redirect_to: string
+}
+
+export type KnowledgeAgentGrantUpdatePayload = {
+  knowledge_base_ids: Array<string>
+}
+
+export type KnowledgeAgentGrantResponse = {
+  account?: KnowledgeAgentGrantAccountResponse | null
+  client_name?: string | null
+  created_at: string
+  expires_at?: string | null
+  id: string
+  kind: KnowledgeAgentGrantKind
+  knowledge_base_ids: Array<string>
+  last_used_at?: string | null
+  name: string
+  scopes: Array<string>
+  token_hint?: string | null
+}
+
+export type KnowledgeAgentTokenPayload = {
+  expires_in_days?: number | null
+  knowledge_base_ids: Array<string>
+  name: string
+}
+
+export type KnowledgeAgentTokenCreatedResponse = {
+  grant: KnowledgeAgentGrantResponse
+  token: string
+}
+
+export type KnowledgeAgentWorkspaceResponse = {
+  agent_access_enabled: boolean
+  grants: Array<KnowledgeAgentGrantResponse>
+}
+
+export type KnowledgeAgentWorkspacePayload = {
+  enabled: boolean
+}
+
 export type KnowledgeFsFeaturesResponse = {
   agent_enabled: boolean
-  enabled: boolean
   upload_enabled: boolean
 }
 
@@ -36,26 +106,31 @@ export type KnowledgeFsAdmittedQueryRequest = {
 
 export type KnowledgeFsInvalidRequestError = ErrorResponse & {
   code: 'knowledge_fs_invalid_request'
+  details?: KnowledgeFsPublicFailureResponse
   status: 400
 }
 
 export type KnowledgeFsAccessDeniedError = ErrorResponse & {
   code: 'knowledge_fs_access_denied'
+  details?: KnowledgeFsPublicFailureResponse
   status: 403
 }
 
 export type KnowledgeFsRequestRejectedError = ErrorResponse & {
   code: 'knowledge_fs_request_rejected'
+  details?: KnowledgeFsPublicFailureResponse
   status: 422
 }
 
 export type KnowledgeFsOperationUnavailableError = ErrorResponse & {
   code: 'knowledge_fs_operation_unavailable'
+  details?: KnowledgeFsPublicFailureResponse
   status: 503
 }
 
 export type KnowledgeFsUpstreamUnavailableError = ErrorResponse & {
   code: 'knowledge_fs_upstream_unavailable'
+  details?: KnowledgeFsPublicFailureResponse
   status: 503
 }
 
@@ -76,6 +151,7 @@ export type KnowledgeFsInitialSourcePreviewResponse = {
   documents?: Array<KnowledgeFsInitialSourcePreviewDocumentResponse>
   files?: Array<KnowledgeFsInitialSourcePreviewFileResponse>
   kind: 'online_document' | 'online_drive' | 'website_crawl'
+  next_cursor?: string | null
   next_page_parameters?: {
     [key: string]: JsonValue
   } | null
@@ -144,11 +220,13 @@ export type KnowledgeFsSpaceCreateResponse = {
 
 export type KnowledgeFsConflictError = ErrorResponse & {
   code: 'knowledge_fs_conflict'
+  details?: KnowledgeFsPublicFailureResponse
   status: 409
 }
 
 export type KnowledgeFsSpaceNotFoundError = ErrorResponse & {
   code: 'knowledge_fs_space_not_found'
+  details?: KnowledgeFsPublicFailureResponse
   status: 404
 }
 
@@ -176,6 +254,7 @@ export type KnowledgeFsSpaceUpdatePayload = {
 
 export type KnowledgeFsResourceNotFoundError = ErrorResponse & {
   code: 'knowledge_fs_resource_not_found'
+  details?: KnowledgeFsPublicFailureResponse
   status: 404
 }
 
@@ -273,11 +352,13 @@ export type KnowledgeFsDocumentCreateAcceptedResponse =
 
 export type KnowledgeFsRequestTooLargeError = ErrorResponse & {
   code: 'knowledge_fs_request_too_large'
+  details?: KnowledgeFsPublicFailureResponse
   status: 413
 }
 
 export type KnowledgeFsRateLimitExceededError = ErrorResponse & {
   code: 'knowledge_fs_rate_limit_exceeded'
+  details?: KnowledgeFsPublicFailureResponse
   status: 429
 }
 
@@ -423,6 +504,7 @@ export type KnowledgeFsDocumentChunkResponse = {
 export type KnowledgeFsExternalAccessResponse = {
   agent_enabled: boolean
   mcp_enabled: boolean
+  personal_agent_enabled?: boolean
   revision: number
   service_api_enabled: boolean
   workflow_enabled: boolean
@@ -431,8 +513,23 @@ export type KnowledgeFsExternalAccessResponse = {
 export type KnowledgeFsExternalAccessPayload = {
   agent_enabled: boolean
   mcp_enabled?: boolean
+  personal_agent_enabled?: boolean | null
   service_api_enabled: boolean
   workflow_enabled: boolean
+}
+
+export type FileScanPolicyResponse = {
+  enabled: boolean
+  on_unavailable: string
+  on_unscannable: string
+  provider_id?: string | null
+}
+
+export type FileScanPolicyPayload = {
+  enabled: boolean
+  on_unavailable?: FileScanFallbackAction
+  on_unscannable?: FileScanFallbackAction
+  provider_id?: string | null
 }
 
 export type KnowledgeFsGoldenQuestionListResponse = {
@@ -918,6 +1015,8 @@ export type KnowledgeFsSourceWorkflowResponse = {
     | 'DOCUMENT_PARSER_UNAVAILABLE'
     | 'DOCUMENT_PARSER_UNSUPPORTED_TYPE'
     | 'DOCUMENT_PDF_RENDER_FAILED'
+    | 'DOCUMENT_SEMANTIC_GROUNDING_FAILED'
+    | 'DOCUMENT_SOURCE_NOT_FOUND'
     | 'DURABLE_DELETION_IDEMPOTENCY_CONFLICT'
     | 'EMBEDDING_DIMENSION_INVALID'
     | 'EMBEDDING_DIMENSION_UNSUPPORTED'
@@ -1183,6 +1282,8 @@ export type KnowledgeFsSourceCredentialTestResponse = {
     | 'DOCUMENT_PARSER_UNAVAILABLE'
     | 'DOCUMENT_PARSER_UNSUPPORTED_TYPE'
     | 'DOCUMENT_PDF_RENDER_FAILED'
+    | 'DOCUMENT_SEMANTIC_GROUNDING_FAILED'
+    | 'DOCUMENT_SOURCE_NOT_FOUND'
     | 'DURABLE_DELETION_IDEMPOTENCY_CONFLICT'
     | 'EMBEDDING_DIMENSION_INVALID'
     | 'EMBEDDING_DIMENSION_UNSUPPORTED'
@@ -1291,6 +1392,67 @@ export type KnowledgeFsSpaceTagsReplacePayload = {
   tag_ids?: Array<string>
 }
 
+export type KnowledgeFsTidyFindingListResponse = {
+  documents?: {
+    [key: string]: KnowledgeFsTidyDocumentCardResponse
+  }
+  items: Array<KnowledgeFsTidyFindingResponse>
+  nextCursor: string | null
+}
+
+export type KnowledgeFsTidyActionPayload = {
+  action: TidyActionName
+  also?: Array<KnowledgeFsTidyFurtherAction> | null
+  documentId?: string | null
+  expectedRevision: number
+  replacement?: string | null
+}
+
+export type KnowledgeFsTidyFindingResponse = {
+  actionId: string | null
+  createdAt: string
+  id: string
+  kind: TidyFindingKind
+  left: KnowledgeFsTidyEvidenceResponse
+  reason: string
+  revision: number
+  right: KnowledgeFsTidyEvidenceResponse
+  similarity: number | null
+  stale?: boolean
+  status: TidyFindingStatus
+}
+
+export type KnowledgeFsTidyRetryResponse = {
+  resumed: number
+}
+
+export type KnowledgeFsTidyScanListResponse = {
+  items: Array<KnowledgeFsTidyScanResponse>
+  nextCursor: string | null
+}
+
+export type KnowledgeFsTidySettingsResponse = {
+  conflicts: boolean
+  enabled: boolean
+  lastError: TidySettingsError | null
+  revision: number
+  updatedAt: string
+}
+
+export type KnowledgeFsTidySettingsPayload = {
+  acknowledgeTokenUsage?: boolean
+  conflicts?: boolean | null
+  enabled: boolean
+  expectedRevision: number
+}
+
+export type KnowledgeFsTidySummaryResponse = {
+  current?: KnowledgeFsTidyCurrentScanResponse | null
+  documents: KnowledgeFsTidyDocumentProgressResponse
+  findings: Array<KnowledgeFsTidyFindingCountResponse>
+  modelCalls: number
+}
+
 export type KnowledgeFsTraceListResponse = {
   data: Array<KnowledgeFsTraceResponse>
   next_cursor?: string | null
@@ -1388,16 +1550,170 @@ export type KnowledgeFsjwkResponse = {
   use: 'sig'
 }
 
+export type KnowledgeAgentAuthorizationClientResponse = {
+  kind: KnowledgeAgentClientKind
+  name: string
+  redirect_host: string
+}
+
+export type KnowledgeAgentAuthorizationWorkspaceResponse = {
+  id: string
+  name: string
+}
+
+export type KnowledgeAgentGrantAccountResponse = {
+  email: string
+  id: string
+  name: string
+}
+
+export type KnowledgeAgentGrantKind = 'oauth' | 'personal'
+
 export type KnowledgeFsQueryImageReference = {
   uploadFileId: string
+}
+
+export type KnowledgeFsPublicFailureResponse = {
+  action?:
+    | 'configure_model'
+    | 'configure_parser'
+    | 'configure_source'
+    | 'contact_admin'
+    | 'retry'
+    | 'reupload'
+    | null
+  category:
+    | 'authorization'
+    | 'canceled'
+    | 'configuration'
+    | 'conflict'
+    | 'dependency'
+    | 'internal'
+    | 'not_found'
+    | 'rate_limit'
+    | 'timeout'
+    | 'validation'
+  code:
+    | 'DOCUMENT_COMPILATION_FAILED'
+    | 'DOCUMENT_COMPILATION_LEASE_LOST'
+    | 'DOCUMENT_COMPILATION_PROFILE_CHANGED'
+    | 'DOCUMENT_COMPILATION_RETRYABLE'
+    | 'DOCUMENT_COUNT_QUOTA_EXCEEDED'
+    | 'DOCUMENT_COUNT_QUOTA_UNAVAILABLE'
+    | 'DOCUMENT_DISABLED'
+    | 'DOCUMENT_PARSER_INPUT_INVALID'
+    | 'DOCUMENT_PARSER_NOT_CONFIGURED'
+    | 'DOCUMENT_PARSER_RATE_LIMITED'
+    | 'DOCUMENT_PARSER_RESPONSE_INVALID'
+    | 'DOCUMENT_PARSER_TIMEOUT'
+    | 'DOCUMENT_PARSER_UNAVAILABLE'
+    | 'DOCUMENT_PARSER_UNSUPPORTED_TYPE'
+    | 'DOCUMENT_PDF_RENDER_FAILED'
+    | 'DOCUMENT_SEMANTIC_GROUNDING_FAILED'
+    | 'DOCUMENT_SOURCE_NOT_FOUND'
+    | 'DURABLE_DELETION_IDEMPOTENCY_CONFLICT'
+    | 'EMBEDDING_DIMENSION_INVALID'
+    | 'EMBEDDING_DIMENSION_UNSUPPORTED'
+    | 'EXECUTION_ATTEMPTS_EXHAUSTED'
+    | 'KNOWLEDGE_FS_ACCESS_DENIED'
+    | 'KNOWLEDGE_FS_CONFLICT'
+    | 'KNOWLEDGE_FS_INTERNAL_ERROR'
+    | 'KNOWLEDGE_FS_INVALID_REQUEST'
+    | 'KNOWLEDGE_FS_NOT_FOUND'
+    | 'KNOWLEDGE_FS_RATE_LIMITED'
+    | 'KNOWLEDGE_FS_TIMEOUT'
+    | 'KNOWLEDGE_FS_UNAVAILABLE'
+    | 'KNOWLEDGE_SPACE_MANIFEST_NOT_FOUND'
+    | 'KNOWLEDGE_SPACE_MODEL_CONFIGURATION_REQUIRED'
+    | 'KNOWLEDGE_SPACE_SETTINGS_COMPILATION_IN_PROGRESS'
+    | 'KNOWLEDGE_SPACE_SETTINGS_MIGRATION_REQUIRED'
+    | 'KNOWLEDGE_SPACE_SETTINGS_REVISION_CONFLICT'
+    | 'LOGICAL_DOCUMENT_CAS_CONFLICT'
+    | 'MODEL_CAPABILITY_MISMATCH'
+    | 'MODEL_CONFIGURATION_STALE'
+    | 'MODEL_CREDENTIAL_INVALID'
+    | 'MODEL_CREDENTIAL_VALIDATION_UNAVAILABLE'
+    | 'MODEL_IDENTITY_MISMATCH'
+    | 'MODEL_PREFLIGHT_CANCELED'
+    | 'MODEL_PREFLIGHT_FAILED'
+    | 'MODEL_PREFLIGHT_TIMEOUT'
+    | 'MODEL_PREFLIGHT_UNAVAILABLE'
+    | 'MODEL_PROFILE_ACTIVATION_INCOMPLETE'
+    | 'MODEL_PROFILE_ACTIVATION_PERMISSION_REQUIRED'
+    | 'MODEL_RUNTIME_CONTEXT_LIMIT'
+    | 'MODEL_RUNTIME_FAILED'
+    | 'MODEL_RUNTIME_OUTPUT_LIMIT'
+    | 'MODEL_RUNTIME_RESPONSE_INVALID'
+    | 'MODEL_RUNTIME_TIMEOUT'
+    | 'MODEL_RUNTIME_UNAVAILABLE'
+    | 'MODEL_SELECTION_NOT_FOUND'
+    | 'RESEARCH_TASK_CAPABILITY_REVOKED'
+    | 'RESEARCH_TASK_DISPATCH_DEAD'
+    | 'RESEARCH_TASK_EXECUTION_ATTEMPTS_EXHAUSTED'
+    | 'RESEARCH_TASK_FAILED'
+    | 'RESEARCH_TASK_PERMISSION_SNAPSHOT_INVALID'
+    | 'RESEARCH_TASK_RUNTIME_SNAPSHOT_INVALID'
+    | 'RETRIEVAL_DELETION_IN_PROGRESS'
+    | 'RETRIEVAL_EXECUTION_LEASE_LOST'
+    | 'SOURCE_BULK_ACTION_FAILED'
+    | 'SOURCE_CONNECTION_UNAVAILABLE'
+    | 'SOURCE_CRAWL_PAGE_NOT_FOUND'
+    | 'SOURCE_CRAWL_PROVIDER_UNAVAILABLE'
+    | 'SOURCE_CRAWL_RESULT_LIMIT_EXCEEDED'
+    | 'SOURCE_CREDENTIAL_CONFIG_INVALID'
+    | 'SOURCE_CREDENTIAL_MUTATION_FAILED'
+    | 'SOURCE_CREDENTIAL_TEST_FAILED'
+    | 'SOURCE_CREDENTIAL_UNAVAILABLE'
+    | 'SOURCE_DOCUMENT_COMPILATION_FAILED'
+    | 'SOURCE_DOCUMENT_MATERIALIZATION_FAILED'
+    | 'SOURCE_DOCUMENT_REPLACEMENT_SAGA_REQUIRED'
+    | 'SOURCE_IMPORT_PARTIAL_FAILURE'
+    | 'SOURCE_ONLINE_DOCUMENT_CONFIG_INVALID'
+    | 'SOURCE_ONLINE_DOCUMENT_IMPORT_FAILED'
+    | 'SOURCE_ONLINE_DOCUMENT_PAGE_FETCH_FAILED'
+    | 'SOURCE_ONLINE_DOCUMENT_REQUEST_FAILED'
+    | 'SOURCE_ONLINE_DOCUMENT_UNAVAILABLE'
+    | 'SOURCE_ONLINE_DRIVE_CONFIG_INVALID'
+    | 'SOURCE_ONLINE_DRIVE_FILE_DOWNLOAD_FAILED'
+    | 'SOURCE_ONLINE_DRIVE_IMPORT_FAILED'
+    | 'SOURCE_ONLINE_DRIVE_REQUEST_FAILED'
+    | 'SOURCE_ONLINE_DRIVE_UNAVAILABLE'
+    | 'SOURCE_OPERATION_FAILED'
+    | 'SOURCE_PROVIDER_REJECTED'
+    | 'SOURCE_PROVIDER_TIMEOUT'
+    | 'SOURCE_PROVIDER_UNAVAILABLE'
+    | 'SOURCE_SECRET_INTEGRITY_FAILED'
+    | 'SOURCE_SECRET_REF_CONFLICT'
+    | 'SOURCE_SYNC_FAILED'
+    | 'SOURCE_SYNC_SELECTION_MISMATCH'
+    | 'SOURCE_VERSION_CONFLICT'
+    | 'SOURCE_WEBSITE_CRAWL_CONFIG_INVALID'
+    | 'SOURCE_WEBSITE_CRAWL_FAILED'
+    | 'SOURCE_WORKFLOW_CONTENT_MISSING'
+    | 'SOURCE_WORKFLOW_CONTENT_TOO_LARGE'
+    | 'SOURCE_WORKFLOW_EXTERNAL_TIMEOUT'
+    | 'SOURCE_WORKFLOW_FAILED'
+    | 'UPLOAD_INITIALIZATION_FAILED'
+    | 'UPLOAD_INTEGRITY_MISMATCH'
+    | 'VECTOR_SPACE_QUOTA_EXCEEDED'
+    | 'VECTOR_SPACE_QUOTA_UNAVAILABLE'
+  message: string
+  parameters?: {
+    [key: string]: string | number | number | boolean
+  } | null
+  retryPolicy: 'after_configuration' | 'automatic' | 'manual' | 'never'
+  stage?: string | null
+  traceId?: string | null
 }
 
 export type JsonValue = unknown
 
 export type KnowledgeFsInitialSourcePreviewDocumentResponse = {
+  has_children?: boolean | null
   last_edited_time?: string | null
   name: string
   page_id: string
+  parent_id?: string | null
   provider_item_id: string
   type: string
   workspace_id: string
@@ -1545,137 +1861,6 @@ export type KnowledgeFsTechnicalSummary = {
 export type KnowledgeFsAppSpaceJoinType = 'agent' | 'workflow'
 
 export type KnowledgeFsAppSpaceJoinStatus = 'active' | 'revoked'
-
-export type KnowledgeFsPublicFailureResponse = {
-  action?:
-    | 'configure_model'
-    | 'configure_parser'
-    | 'configure_source'
-    | 'contact_admin'
-    | 'retry'
-    | 'reupload'
-    | null
-  category:
-    | 'authorization'
-    | 'canceled'
-    | 'configuration'
-    | 'conflict'
-    | 'dependency'
-    | 'internal'
-    | 'not_found'
-    | 'rate_limit'
-    | 'timeout'
-    | 'validation'
-  code:
-    | 'DOCUMENT_COMPILATION_FAILED'
-    | 'DOCUMENT_COMPILATION_LEASE_LOST'
-    | 'DOCUMENT_COMPILATION_PROFILE_CHANGED'
-    | 'DOCUMENT_COMPILATION_RETRYABLE'
-    | 'DOCUMENT_COUNT_QUOTA_EXCEEDED'
-    | 'DOCUMENT_COUNT_QUOTA_UNAVAILABLE'
-    | 'DOCUMENT_DISABLED'
-    | 'DOCUMENT_PARSER_INPUT_INVALID'
-    | 'DOCUMENT_PARSER_NOT_CONFIGURED'
-    | 'DOCUMENT_PARSER_RATE_LIMITED'
-    | 'DOCUMENT_PARSER_RESPONSE_INVALID'
-    | 'DOCUMENT_PARSER_TIMEOUT'
-    | 'DOCUMENT_PARSER_UNAVAILABLE'
-    | 'DOCUMENT_PARSER_UNSUPPORTED_TYPE'
-    | 'DOCUMENT_PDF_RENDER_FAILED'
-    | 'DURABLE_DELETION_IDEMPOTENCY_CONFLICT'
-    | 'EMBEDDING_DIMENSION_INVALID'
-    | 'EMBEDDING_DIMENSION_UNSUPPORTED'
-    | 'EXECUTION_ATTEMPTS_EXHAUSTED'
-    | 'KNOWLEDGE_FS_ACCESS_DENIED'
-    | 'KNOWLEDGE_FS_CONFLICT'
-    | 'KNOWLEDGE_FS_INTERNAL_ERROR'
-    | 'KNOWLEDGE_FS_INVALID_REQUEST'
-    | 'KNOWLEDGE_FS_NOT_FOUND'
-    | 'KNOWLEDGE_FS_RATE_LIMITED'
-    | 'KNOWLEDGE_FS_TIMEOUT'
-    | 'KNOWLEDGE_FS_UNAVAILABLE'
-    | 'KNOWLEDGE_SPACE_MANIFEST_NOT_FOUND'
-    | 'KNOWLEDGE_SPACE_MODEL_CONFIGURATION_REQUIRED'
-    | 'KNOWLEDGE_SPACE_SETTINGS_COMPILATION_IN_PROGRESS'
-    | 'KNOWLEDGE_SPACE_SETTINGS_MIGRATION_REQUIRED'
-    | 'KNOWLEDGE_SPACE_SETTINGS_REVISION_CONFLICT'
-    | 'LOGICAL_DOCUMENT_CAS_CONFLICT'
-    | 'MODEL_CAPABILITY_MISMATCH'
-    | 'MODEL_CONFIGURATION_STALE'
-    | 'MODEL_CREDENTIAL_INVALID'
-    | 'MODEL_CREDENTIAL_VALIDATION_UNAVAILABLE'
-    | 'MODEL_IDENTITY_MISMATCH'
-    | 'MODEL_PREFLIGHT_CANCELED'
-    | 'MODEL_PREFLIGHT_FAILED'
-    | 'MODEL_PREFLIGHT_TIMEOUT'
-    | 'MODEL_PREFLIGHT_UNAVAILABLE'
-    | 'MODEL_PROFILE_ACTIVATION_INCOMPLETE'
-    | 'MODEL_PROFILE_ACTIVATION_PERMISSION_REQUIRED'
-    | 'MODEL_RUNTIME_CONTEXT_LIMIT'
-    | 'MODEL_RUNTIME_FAILED'
-    | 'MODEL_RUNTIME_OUTPUT_LIMIT'
-    | 'MODEL_RUNTIME_RESPONSE_INVALID'
-    | 'MODEL_RUNTIME_TIMEOUT'
-    | 'MODEL_RUNTIME_UNAVAILABLE'
-    | 'MODEL_SELECTION_NOT_FOUND'
-    | 'RESEARCH_TASK_CAPABILITY_REVOKED'
-    | 'RESEARCH_TASK_DISPATCH_DEAD'
-    | 'RESEARCH_TASK_EXECUTION_ATTEMPTS_EXHAUSTED'
-    | 'RESEARCH_TASK_FAILED'
-    | 'RESEARCH_TASK_PERMISSION_SNAPSHOT_INVALID'
-    | 'RESEARCH_TASK_RUNTIME_SNAPSHOT_INVALID'
-    | 'RETRIEVAL_DELETION_IN_PROGRESS'
-    | 'RETRIEVAL_EXECUTION_LEASE_LOST'
-    | 'SOURCE_BULK_ACTION_FAILED'
-    | 'SOURCE_CONNECTION_UNAVAILABLE'
-    | 'SOURCE_CRAWL_PAGE_NOT_FOUND'
-    | 'SOURCE_CRAWL_PROVIDER_UNAVAILABLE'
-    | 'SOURCE_CRAWL_RESULT_LIMIT_EXCEEDED'
-    | 'SOURCE_CREDENTIAL_CONFIG_INVALID'
-    | 'SOURCE_CREDENTIAL_MUTATION_FAILED'
-    | 'SOURCE_CREDENTIAL_TEST_FAILED'
-    | 'SOURCE_CREDENTIAL_UNAVAILABLE'
-    | 'SOURCE_DOCUMENT_COMPILATION_FAILED'
-    | 'SOURCE_DOCUMENT_MATERIALIZATION_FAILED'
-    | 'SOURCE_DOCUMENT_REPLACEMENT_SAGA_REQUIRED'
-    | 'SOURCE_IMPORT_PARTIAL_FAILURE'
-    | 'SOURCE_ONLINE_DOCUMENT_CONFIG_INVALID'
-    | 'SOURCE_ONLINE_DOCUMENT_IMPORT_FAILED'
-    | 'SOURCE_ONLINE_DOCUMENT_PAGE_FETCH_FAILED'
-    | 'SOURCE_ONLINE_DOCUMENT_REQUEST_FAILED'
-    | 'SOURCE_ONLINE_DOCUMENT_UNAVAILABLE'
-    | 'SOURCE_ONLINE_DRIVE_CONFIG_INVALID'
-    | 'SOURCE_ONLINE_DRIVE_FILE_DOWNLOAD_FAILED'
-    | 'SOURCE_ONLINE_DRIVE_IMPORT_FAILED'
-    | 'SOURCE_ONLINE_DRIVE_REQUEST_FAILED'
-    | 'SOURCE_ONLINE_DRIVE_UNAVAILABLE'
-    | 'SOURCE_OPERATION_FAILED'
-    | 'SOURCE_PROVIDER_REJECTED'
-    | 'SOURCE_PROVIDER_TIMEOUT'
-    | 'SOURCE_PROVIDER_UNAVAILABLE'
-    | 'SOURCE_SECRET_INTEGRITY_FAILED'
-    | 'SOURCE_SECRET_REF_CONFLICT'
-    | 'SOURCE_SYNC_FAILED'
-    | 'SOURCE_SYNC_SELECTION_MISMATCH'
-    | 'SOURCE_VERSION_CONFLICT'
-    | 'SOURCE_WEBSITE_CRAWL_CONFIG_INVALID'
-    | 'SOURCE_WEBSITE_CRAWL_FAILED'
-    | 'SOURCE_WORKFLOW_CONTENT_MISSING'
-    | 'SOURCE_WORKFLOW_CONTENT_TOO_LARGE'
-    | 'SOURCE_WORKFLOW_EXTERNAL_TIMEOUT'
-    | 'SOURCE_WORKFLOW_FAILED'
-    | 'UPLOAD_INITIALIZATION_FAILED'
-    | 'UPLOAD_INTEGRITY_MISMATCH'
-    | 'VECTOR_SPACE_QUOTA_EXCEEDED'
-    | 'VECTOR_SPACE_QUOTA_UNAVAILABLE'
-  message: string
-  parameters?: {
-    [key: string]: string | number | number | boolean
-  } | null
-  retryPolicy: 'after_configuration' | 'automatic' | 'manual' | 'never'
-  stage?: string | null
-  traceId?: string | null
-}
 
 export type KnowledgeFsBackgroundTaskFailureResponse = {
   document_id: string
@@ -1838,6 +2023,8 @@ export type KnowledgeFsDocumentOutlineNodeResponse = {
   } | null
   toc_source: string
 }
+
+export type FileScanFallbackAction = 'allow' | 'block'
 
 export type KnowledgeFsGoldenQuestionBulkImportRowPayload = {
   evidence: string
@@ -2229,6 +2416,8 @@ export type KnowledgeFsSourceImportFailureResponse = {
     | 'DOCUMENT_PARSER_UNAVAILABLE'
     | 'DOCUMENT_PARSER_UNSUPPORTED_TYPE'
     | 'DOCUMENT_PDF_RENDER_FAILED'
+    | 'DOCUMENT_SEMANTIC_GROUNDING_FAILED'
+    | 'DOCUMENT_SOURCE_NOT_FOUND'
     | 'DURABLE_DELETION_IDEMPOTENCY_CONFLICT'
     | 'EMBEDDING_DIMENSION_INVALID'
     | 'EMBEDDING_DIMENSION_UNSUPPORTED'
@@ -2354,6 +2543,68 @@ export type KnowledgeFsSpaceTagResponse = {
   type?: 'knowledge'
 }
 
+export type KnowledgeFsTidyDocumentCardResponse = {
+  enabled: boolean
+  mimeType: string
+  publishedAt: string
+  sizeBytes: number
+  title: string
+}
+
+export type TidyActionName = 'adopt' | 'disable_document' | 'dismiss' | 'review' | 'undo'
+
+export type KnowledgeFsTidyFurtherAction = {
+  action: TidyFurtherActionName
+  documentId?: string | null
+  expectedRevision: number
+  findingId: string
+}
+
+export type TidyFindingKind = 'conflict' | 'duplicate' | 'similar'
+
+export type KnowledgeFsTidyEvidenceResponse = {
+  chunkId: string
+  documentId: string
+  end: number
+  revision: number
+  start: number
+  text: string
+  title: string
+}
+
+export type TidyFindingStatus = 'disabled' | 'dismissed' | 'open' | 'outdated' | 'reviewed'
+
+export type KnowledgeFsTidyScanResponse = {
+  documentId: string
+  error: string | null
+  modelCalls: number
+  state: TidyScanState
+  title: string
+  windows: number
+}
+
+export type TidySettingsError = 'authorization_failed' | 'model_unavailable' | 'scan_failed'
+
+export type KnowledgeFsTidyCurrentScanResponse = {
+  documentId: string
+  passagesDone: number
+  passagesTotal: number
+  title: string
+}
+
+export type KnowledgeFsTidyDocumentProgressResponse = {
+  complete: number
+  failed: number
+  pending: number
+  scanning: number
+}
+
+export type KnowledgeFsTidyFindingCountResponse = {
+  count: number
+  kind: TidyFindingKind
+  status: TidyFindingStatus
+}
+
 export type KnowledgeFsTraceResponse = {
   completed: boolean
   created_at: string
@@ -2423,6 +2674,8 @@ export type KnowledgeFsUploadSessionPartPayload = {
   etag: string
   partNumber: number
 }
+
+export type KnowledgeAgentClientKind = 'cimd' | 'dcr'
 
 export type KnowledgeFsInitialWebsiteCrawlOptionsPayload = {
   include_subpages?: boolean
@@ -2586,12 +2839,17 @@ export type KnowledgeFsSourceFileResponse = {
 }
 
 export type KnowledgeFsSourcePageResponse = {
+  has_children?: boolean | null
   last_edited_time?: string | null
   page_id: string
   page_name: string
   parent_id?: string | null
   type: string
 }
+
+export type TidyFurtherActionName = 'disable_document' | 'dismiss' | 'review'
+
+export type TidyScanState = 'complete' | 'failed' | 'pending' | 'scanning'
 
 export type KnowledgeFsTraceProfileResponse = {
   embedding_model?: string | null
@@ -2666,6 +2924,187 @@ export type GetKnowledgeFsWellKnownJwksJsonResponses = {
 
 export type GetKnowledgeFsWellKnownJwksJsonResponse =
   GetKnowledgeFsWellKnownJwksJsonResponses[keyof GetKnowledgeFsWellKnownJwksJsonResponses]
+
+export type GetKnowledgeFsAgentAccessData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/knowledge-fs/agent-access'
+}
+
+export type GetKnowledgeFsAgentAccessErrors = {
+  default: ErrorResponse
+}
+
+export type GetKnowledgeFsAgentAccessError =
+  GetKnowledgeFsAgentAccessErrors[keyof GetKnowledgeFsAgentAccessErrors]
+
+export type GetKnowledgeFsAgentAccessResponses = {
+  200: KnowledgeAgentMineResponse
+}
+
+export type GetKnowledgeFsAgentAccessResponse =
+  GetKnowledgeFsAgentAccessResponses[keyof GetKnowledgeFsAgentAccessResponses]
+
+export type GetKnowledgeFsAgentAccessAuthorizeData = {
+  body?: never
+  path?: never
+  query?: {
+    client_id?: string
+    code_challenge?: string
+    code_challenge_method?: string
+    redirect_uri?: string
+    resource?: string
+    response_type?: string
+    scope?: string
+    state?: string
+  }
+  url: '/knowledge-fs/agent-access/authorize'
+}
+
+export type GetKnowledgeFsAgentAccessAuthorizeErrors = {
+  default: ErrorResponse
+}
+
+export type GetKnowledgeFsAgentAccessAuthorizeError =
+  GetKnowledgeFsAgentAccessAuthorizeErrors[keyof GetKnowledgeFsAgentAccessAuthorizeErrors]
+
+export type GetKnowledgeFsAgentAccessAuthorizeResponses = {
+  200: KnowledgeAgentAuthorizationResponse
+}
+
+export type GetKnowledgeFsAgentAccessAuthorizeResponse =
+  GetKnowledgeFsAgentAccessAuthorizeResponses[keyof GetKnowledgeFsAgentAccessAuthorizeResponses]
+
+export type PostKnowledgeFsAgentAccessAuthorizeData = {
+  body: KnowledgeAgentAuthorizationPayload
+  path?: never
+  query?: never
+  url: '/knowledge-fs/agent-access/authorize'
+}
+
+export type PostKnowledgeFsAgentAccessAuthorizeErrors = {
+  default: ErrorResponse
+}
+
+export type PostKnowledgeFsAgentAccessAuthorizeError =
+  PostKnowledgeFsAgentAccessAuthorizeErrors[keyof PostKnowledgeFsAgentAccessAuthorizeErrors]
+
+export type PostKnowledgeFsAgentAccessAuthorizeResponses = {
+  200: KnowledgeAgentAuthorizationDecisionResponse
+}
+
+export type PostKnowledgeFsAgentAccessAuthorizeResponse =
+  PostKnowledgeFsAgentAccessAuthorizeResponses[keyof PostKnowledgeFsAgentAccessAuthorizeResponses]
+
+export type DeleteKnowledgeFsAgentAccessGrantsByGrantIdData = {
+  body?: never
+  path: {
+    grant_id: string
+  }
+  query?: never
+  url: '/knowledge-fs/agent-access/grants/{grant_id}'
+}
+
+export type DeleteKnowledgeFsAgentAccessGrantsByGrantIdErrors = {
+  default: ErrorResponse
+}
+
+export type DeleteKnowledgeFsAgentAccessGrantsByGrantIdError =
+  DeleteKnowledgeFsAgentAccessGrantsByGrantIdErrors[keyof DeleteKnowledgeFsAgentAccessGrantsByGrantIdErrors]
+
+export type DeleteKnowledgeFsAgentAccessGrantsByGrantIdResponses = {
+  204: void
+}
+
+export type DeleteKnowledgeFsAgentAccessGrantsByGrantIdResponse =
+  DeleteKnowledgeFsAgentAccessGrantsByGrantIdResponses[keyof DeleteKnowledgeFsAgentAccessGrantsByGrantIdResponses]
+
+export type PatchKnowledgeFsAgentAccessGrantsByGrantIdData = {
+  body: KnowledgeAgentGrantUpdatePayload
+  path: {
+    grant_id: string
+  }
+  query?: never
+  url: '/knowledge-fs/agent-access/grants/{grant_id}'
+}
+
+export type PatchKnowledgeFsAgentAccessGrantsByGrantIdErrors = {
+  default: ErrorResponse
+}
+
+export type PatchKnowledgeFsAgentAccessGrantsByGrantIdError =
+  PatchKnowledgeFsAgentAccessGrantsByGrantIdErrors[keyof PatchKnowledgeFsAgentAccessGrantsByGrantIdErrors]
+
+export type PatchKnowledgeFsAgentAccessGrantsByGrantIdResponses = {
+  200: KnowledgeAgentGrantResponse
+}
+
+export type PatchKnowledgeFsAgentAccessGrantsByGrantIdResponse =
+  PatchKnowledgeFsAgentAccessGrantsByGrantIdResponses[keyof PatchKnowledgeFsAgentAccessGrantsByGrantIdResponses]
+
+export type PostKnowledgeFsAgentAccessTokensData = {
+  body: KnowledgeAgentTokenPayload
+  path?: never
+  query?: never
+  url: '/knowledge-fs/agent-access/tokens'
+}
+
+export type PostKnowledgeFsAgentAccessTokensErrors = {
+  default: ErrorResponse
+}
+
+export type PostKnowledgeFsAgentAccessTokensError =
+  PostKnowledgeFsAgentAccessTokensErrors[keyof PostKnowledgeFsAgentAccessTokensErrors]
+
+export type PostKnowledgeFsAgentAccessTokensResponses = {
+  201: KnowledgeAgentTokenCreatedResponse
+}
+
+export type PostKnowledgeFsAgentAccessTokensResponse =
+  PostKnowledgeFsAgentAccessTokensResponses[keyof PostKnowledgeFsAgentAccessTokensResponses]
+
+export type GetKnowledgeFsAgentAccessWorkspaceData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/knowledge-fs/agent-access/workspace'
+}
+
+export type GetKnowledgeFsAgentAccessWorkspaceErrors = {
+  default: ErrorResponse
+}
+
+export type GetKnowledgeFsAgentAccessWorkspaceError =
+  GetKnowledgeFsAgentAccessWorkspaceErrors[keyof GetKnowledgeFsAgentAccessWorkspaceErrors]
+
+export type GetKnowledgeFsAgentAccessWorkspaceResponses = {
+  200: KnowledgeAgentWorkspaceResponse
+}
+
+export type GetKnowledgeFsAgentAccessWorkspaceResponse =
+  GetKnowledgeFsAgentAccessWorkspaceResponses[keyof GetKnowledgeFsAgentAccessWorkspaceResponses]
+
+export type PatchKnowledgeFsAgentAccessWorkspaceData = {
+  body: KnowledgeAgentWorkspacePayload
+  path?: never
+  query?: never
+  url: '/knowledge-fs/agent-access/workspace'
+}
+
+export type PatchKnowledgeFsAgentAccessWorkspaceErrors = {
+  default: ErrorResponse
+}
+
+export type PatchKnowledgeFsAgentAccessWorkspaceError =
+  PatchKnowledgeFsAgentAccessWorkspaceErrors[keyof PatchKnowledgeFsAgentAccessWorkspaceErrors]
+
+export type PatchKnowledgeFsAgentAccessWorkspaceResponses = {
+  200: KnowledgeAgentWorkspaceResponse
+}
+
+export type PatchKnowledgeFsAgentAccessWorkspaceResponse =
+  PatchKnowledgeFsAgentAccessWorkspaceResponses[keyof PatchKnowledgeFsAgentAccessWorkspaceResponses]
 
 export type GetKnowledgeFsFeaturesData = {
   body?: never
@@ -3660,6 +4099,52 @@ export type PutKnowledgeFsSpacesByControlSpaceIdExternalAccessResponses = {
 
 export type PutKnowledgeFsSpacesByControlSpaceIdExternalAccessResponse =
   PutKnowledgeFsSpacesByControlSpaceIdExternalAccessResponses[keyof PutKnowledgeFsSpacesByControlSpaceIdExternalAccessResponses]
+
+export type GetKnowledgeFsSpacesByControlSpaceIdFileScanPolicyData = {
+  body?: never
+  path: {
+    control_space_id: string
+  }
+  query?: never
+  url: '/knowledge-fs/spaces/{control_space_id}/file-scan-policy'
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdFileScanPolicyErrors = {
+  default: ErrorResponse
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdFileScanPolicyError =
+  GetKnowledgeFsSpacesByControlSpaceIdFileScanPolicyErrors[keyof GetKnowledgeFsSpacesByControlSpaceIdFileScanPolicyErrors]
+
+export type GetKnowledgeFsSpacesByControlSpaceIdFileScanPolicyResponses = {
+  200: FileScanPolicyResponse
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdFileScanPolicyResponse =
+  GetKnowledgeFsSpacesByControlSpaceIdFileScanPolicyResponses[keyof GetKnowledgeFsSpacesByControlSpaceIdFileScanPolicyResponses]
+
+export type PutKnowledgeFsSpacesByControlSpaceIdFileScanPolicyData = {
+  body: FileScanPolicyPayload
+  path: {
+    control_space_id: string
+  }
+  query?: never
+  url: '/knowledge-fs/spaces/{control_space_id}/file-scan-policy'
+}
+
+export type PutKnowledgeFsSpacesByControlSpaceIdFileScanPolicyErrors = {
+  default: ErrorResponse
+}
+
+export type PutKnowledgeFsSpacesByControlSpaceIdFileScanPolicyError =
+  PutKnowledgeFsSpacesByControlSpaceIdFileScanPolicyErrors[keyof PutKnowledgeFsSpacesByControlSpaceIdFileScanPolicyErrors]
+
+export type PutKnowledgeFsSpacesByControlSpaceIdFileScanPolicyResponses = {
+  200: FileScanPolicyResponse
+}
+
+export type PutKnowledgeFsSpacesByControlSpaceIdFileScanPolicyResponse =
+  PutKnowledgeFsSpacesByControlSpaceIdFileScanPolicyResponses[keyof PutKnowledgeFsSpacesByControlSpaceIdFileScanPolicyResponses]
 
 export type GetKnowledgeFsSpacesByControlSpaceIdGoldenQuestionsData = {
   body?: never
@@ -5707,6 +6192,8 @@ export type GetKnowledgeFsSpacesByControlSpaceIdSourcesBySourceIdPagesData = {
   query?: {
     cursor?: string
     limit?: number
+    parentId?: string
+    view?: string
   }
   url: '/knowledge-fs/spaces/{control_space_id}/sources/{source_id}/pages'
 }
@@ -5929,6 +6416,204 @@ export type PutKnowledgeFsSpacesByControlSpaceIdTagsResponses = {
 
 export type PutKnowledgeFsSpacesByControlSpaceIdTagsResponse =
   PutKnowledgeFsSpacesByControlSpaceIdTagsResponses[keyof PutKnowledgeFsSpacesByControlSpaceIdTagsResponses]
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyFindingsData = {
+  body?: never
+  path: {
+    control_space_id: string
+  }
+  query?: {
+    cursor?: string
+    kind?: 'conflict' | 'duplicate' | 'similar'
+    status?: 'disabled' | 'dismissed' | 'open' | 'outdated' | 'reviewed'
+  }
+  url: '/knowledge-fs/spaces/{control_space_id}/tidy/findings'
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyFindingsErrors = {
+  400: KnowledgeFsInvalidRequestError | ErrorResponse
+  403: KnowledgeFsAccessDeniedError | ErrorResponse
+  404: KnowledgeFsResourceNotFoundError | KnowledgeFsSpaceNotFoundError | ErrorResponse
+  503: KnowledgeFsOperationUnavailableError | KnowledgeFsUpstreamUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyFindingsError =
+  GetKnowledgeFsSpacesByControlSpaceIdTidyFindingsErrors[keyof GetKnowledgeFsSpacesByControlSpaceIdTidyFindingsErrors]
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyFindingsResponses = {
+  200: KnowledgeFsTidyFindingListResponse
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyFindingsResponse =
+  GetKnowledgeFsSpacesByControlSpaceIdTidyFindingsResponses[keyof GetKnowledgeFsSpacesByControlSpaceIdTidyFindingsResponses]
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyFindingsByFindingIdActionsData = {
+  body: KnowledgeFsTidyActionPayload
+  path: {
+    control_space_id: string
+    finding_id: string
+  }
+  query?: never
+  url: '/knowledge-fs/spaces/{control_space_id}/tidy/findings/{finding_id}/actions'
+}
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyFindingsByFindingIdActionsErrors = {
+  400: KnowledgeFsInvalidRequestError | ErrorResponse
+  403: KnowledgeFsAccessDeniedError | ErrorResponse
+  404: KnowledgeFsResourceNotFoundError | KnowledgeFsSpaceNotFoundError | ErrorResponse
+  409: KnowledgeFsConflictError | ErrorResponse
+  503: KnowledgeFsOperationUnavailableError | KnowledgeFsUpstreamUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyFindingsByFindingIdActionsError =
+  PostKnowledgeFsSpacesByControlSpaceIdTidyFindingsByFindingIdActionsErrors[keyof PostKnowledgeFsSpacesByControlSpaceIdTidyFindingsByFindingIdActionsErrors]
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyFindingsByFindingIdActionsResponses = {
+  200: KnowledgeFsTidyFindingResponse
+}
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyFindingsByFindingIdActionsResponse =
+  PostKnowledgeFsSpacesByControlSpaceIdTidyFindingsByFindingIdActionsResponses[keyof PostKnowledgeFsSpacesByControlSpaceIdTidyFindingsByFindingIdActionsResponses]
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyRetryData = {
+  body?: never
+  path: {
+    control_space_id: string
+  }
+  query?: never
+  url: '/knowledge-fs/spaces/{control_space_id}/tidy/retry'
+}
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyRetryErrors = {
+  400: KnowledgeFsInvalidRequestError | ErrorResponse
+  403: KnowledgeFsAccessDeniedError | ErrorResponse
+  404: KnowledgeFsResourceNotFoundError | KnowledgeFsSpaceNotFoundError | ErrorResponse
+  503: KnowledgeFsOperationUnavailableError | KnowledgeFsUpstreamUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyRetryError =
+  PostKnowledgeFsSpacesByControlSpaceIdTidyRetryErrors[keyof PostKnowledgeFsSpacesByControlSpaceIdTidyRetryErrors]
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyRetryResponses = {
+  200: KnowledgeFsTidyRetryResponse
+}
+
+export type PostKnowledgeFsSpacesByControlSpaceIdTidyRetryResponse =
+  PostKnowledgeFsSpacesByControlSpaceIdTidyRetryResponses[keyof PostKnowledgeFsSpacesByControlSpaceIdTidyRetryResponses]
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyScansData = {
+  body?: never
+  path: {
+    control_space_id: string
+  }
+  query?: {
+    cursor?: string
+    state?: 'complete' | 'failed' | 'pending' | 'scanning'
+  }
+  url: '/knowledge-fs/spaces/{control_space_id}/tidy/scans'
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyScansErrors = {
+  400: KnowledgeFsInvalidRequestError | ErrorResponse
+  403: KnowledgeFsAccessDeniedError | ErrorResponse
+  404: KnowledgeFsResourceNotFoundError | KnowledgeFsSpaceNotFoundError | ErrorResponse
+  503: KnowledgeFsOperationUnavailableError | KnowledgeFsUpstreamUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyScansError =
+  GetKnowledgeFsSpacesByControlSpaceIdTidyScansErrors[keyof GetKnowledgeFsSpacesByControlSpaceIdTidyScansErrors]
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyScansResponses = {
+  200: KnowledgeFsTidyScanListResponse
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidyScansResponse =
+  GetKnowledgeFsSpacesByControlSpaceIdTidyScansResponses[keyof GetKnowledgeFsSpacesByControlSpaceIdTidyScansResponses]
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySettingsData = {
+  body?: never
+  path: {
+    control_space_id: string
+  }
+  query?: never
+  url: '/knowledge-fs/spaces/{control_space_id}/tidy/settings'
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySettingsErrors = {
+  400: KnowledgeFsInvalidRequestError | ErrorResponse
+  403: KnowledgeFsAccessDeniedError | ErrorResponse
+  404: KnowledgeFsResourceNotFoundError | KnowledgeFsSpaceNotFoundError | ErrorResponse
+  503: KnowledgeFsOperationUnavailableError | KnowledgeFsUpstreamUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySettingsError =
+  GetKnowledgeFsSpacesByControlSpaceIdTidySettingsErrors[keyof GetKnowledgeFsSpacesByControlSpaceIdTidySettingsErrors]
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySettingsResponses = {
+  200: KnowledgeFsTidySettingsResponse
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySettingsResponse =
+  GetKnowledgeFsSpacesByControlSpaceIdTidySettingsResponses[keyof GetKnowledgeFsSpacesByControlSpaceIdTidySettingsResponses]
+
+export type PatchKnowledgeFsSpacesByControlSpaceIdTidySettingsData = {
+  body: KnowledgeFsTidySettingsPayload
+  path: {
+    control_space_id: string
+  }
+  query?: never
+  url: '/knowledge-fs/spaces/{control_space_id}/tidy/settings'
+}
+
+export type PatchKnowledgeFsSpacesByControlSpaceIdTidySettingsErrors = {
+  400: KnowledgeFsInvalidRequestError | ErrorResponse
+  403: KnowledgeFsAccessDeniedError | ErrorResponse
+  404: KnowledgeFsResourceNotFoundError | KnowledgeFsSpaceNotFoundError | ErrorResponse
+  503: KnowledgeFsOperationUnavailableError | KnowledgeFsUpstreamUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PatchKnowledgeFsSpacesByControlSpaceIdTidySettingsError =
+  PatchKnowledgeFsSpacesByControlSpaceIdTidySettingsErrors[keyof PatchKnowledgeFsSpacesByControlSpaceIdTidySettingsErrors]
+
+export type PatchKnowledgeFsSpacesByControlSpaceIdTidySettingsResponses = {
+  200: KnowledgeFsTidySettingsResponse
+}
+
+export type PatchKnowledgeFsSpacesByControlSpaceIdTidySettingsResponse =
+  PatchKnowledgeFsSpacesByControlSpaceIdTidySettingsResponses[keyof PatchKnowledgeFsSpacesByControlSpaceIdTidySettingsResponses]
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySummaryData = {
+  body?: never
+  path: {
+    control_space_id: string
+  }
+  query?: never
+  url: '/knowledge-fs/spaces/{control_space_id}/tidy/summary'
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySummaryErrors = {
+  400: KnowledgeFsInvalidRequestError | ErrorResponse
+  403: KnowledgeFsAccessDeniedError | ErrorResponse
+  404: KnowledgeFsResourceNotFoundError | KnowledgeFsSpaceNotFoundError | ErrorResponse
+  503: KnowledgeFsOperationUnavailableError | KnowledgeFsUpstreamUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySummaryError =
+  GetKnowledgeFsSpacesByControlSpaceIdTidySummaryErrors[keyof GetKnowledgeFsSpacesByControlSpaceIdTidySummaryErrors]
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySummaryResponses = {
+  200: KnowledgeFsTidySummaryResponse
+}
+
+export type GetKnowledgeFsSpacesByControlSpaceIdTidySummaryResponse =
+  GetKnowledgeFsSpacesByControlSpaceIdTidySummaryResponses[keyof GetKnowledgeFsSpacesByControlSpaceIdTidySummaryResponses]
 
 export type GetKnowledgeFsSpacesByControlSpaceIdTracesData = {
   body?: never

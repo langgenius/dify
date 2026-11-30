@@ -20,7 +20,6 @@ import type {
 import type { ReactElement, ReactNode } from 'react'
 import type { UserProfileWithMeta } from '@/features/account-profile/client'
 import type { DeepPartial } from '@/test/console/system-features'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { noop } from '@tanstack/react-query'
 import { render, renderHook } from '@testing-library/react'
 import { consoleQuery } from '@/service/console'
@@ -30,6 +29,7 @@ import {
   ensureCurrentWorkspaceQuery,
   seedCurrentWorkspaceQuery,
 } from '@/test/console/current-workspace'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { consoleQueryKey } from '@/test/console/operation-hooks'
 import { createQueryClientWrapper } from '@/test/console/query-client'
 import {
@@ -106,8 +106,9 @@ const getCurrentWorkspaceQueryKey = () => {
  * mirrors the behaviour of an in-flight network request without touching the
  * real fetch layer.
  */
-export const createConsoleQueryClient = (): QueryClient =>
-  createTestQueryClient(() => new Promise(() => {}))
+export const createConsoleQueryClient = (
+  options?: Parameters<typeof createTestQueryClient>[1],
+): QueryClient => createTestQueryClient(() => new Promise(() => {}), options)
 
 export const seedSystemFeatures = (
   queryClient: QueryClient,
@@ -135,19 +136,31 @@ export const seedEducationStatus = (
 ): EducationStatusResponse => {
   const data: EducationStatusResponse = {
     allow_refresh: false,
+    can_redeem_discount: false,
     expire_at: null,
     is_student: false,
+    result: false,
     ...overrides,
   }
   queryClient.setQueryData(consoleQuery.account.education.get.queryOptions().queryKey, data)
   return data
 }
 
+// Matches the default Community system features: plan quotas are unlimited outside Cloud.
+const communityFeatures = {
+  members: { size: 0, limit: 0 },
+  apps: { size: 0, limit: 0 },
+  annotation_quota_limit: { size: 0, limit: 0 },
+  documents_upload_quota: { size: 0, limit: 0 },
+  trigger_event: { usage: 0, limit: -1, reset_date: -1 },
+  api_rate_limit: { usage: 0, limit: -1, reset_date: -1 },
+} satisfies DeepPartial<GetFeaturesResponse>
+
 export const seedFeatures = (
   queryClient: QueryClient,
   overrides: DeepPartial<GetFeaturesResponse> = {},
 ): GetFeaturesResponse => {
-  const data = zGetFeaturesResponse.parse(overrides)
+  const data = createFeaturesFixture(overrides)
   queryClient.setQueryData(consoleQuery.features.get.queryKey(), data)
   return data
 }
@@ -157,7 +170,6 @@ export const seedKnowledgeFsFeatures = (
   overrides: Partial<KnowledgeFsFeaturesResponse> = {},
 ): KnowledgeFsFeaturesResponse => {
   const data: KnowledgeFsFeaturesResponse = {
-    enabled: false,
     upload_enabled: false,
     agent_enabled: false,
     ...overrides,
@@ -213,14 +225,20 @@ export type ConsoleQueryTestOptions = {
    */
   systemFeatures?: DeepPartial<GetSystemFeaturesResponse> | null
   /**
-   * Partial overrides for the signed-in KnowledgeFS availability query. When
-   * omitted, every KnowledgeFS surface is seeded as unavailable. Pass `null`
-   * to leave the query unseeded.
+   * Partial overrides for the signed-in KnowledgeFS capability query. When
+   * omitted, every KnowledgeFS capability is seeded as unavailable. Pass `null`
+   * to leave the query unseeded. Product availability is
+   * `features.enable_knowledge_fs`.
    */
   knowledgeFsFeatures?: Partial<KnowledgeFsFeaturesResponse> | null
   accountProfile?: Partial<GetAccountProfileResponse> | null
   accountProfileMeta?: Partial<UserProfileWithMeta['meta']>
-  features?: DeepPartial<GetFeaturesResponse>
+  /**
+   * Partial overrides for the workspace features payload. When omitted, the
+   * cache is seeded with a Community response, matching the Console layout
+   * that hydrates this query. Pass `null` to leave it unseeded.
+   */
+  features?: DeepPartial<GetFeaturesResponse> | null
   educationStatus?: Partial<EducationStatusResponse>
   currentWorkspace?: Partial<GetWorkspacesCurrentSummaryResponse> | null
   trialModels?: readonly string[] | null
@@ -249,6 +267,11 @@ export const createConsoleQueryWrapper = (
     else ensureAccountProfileQuery(queryClient, { timezone: 'UTC' }, options.accountProfileMeta)
   }
   if (options.features) seedFeatures(queryClient, options.features)
+  else if (
+    options.features === undefined &&
+    queryClient.getQueryState(consoleQuery.features.get.queryKey()) === undefined
+  )
+    seedFeatures(queryClient, communityFeatures)
   if (options.knowledgeFsFeatures !== null) {
     const queryKey = getKnowledgeFsFeaturesQueryKey()
     if (options.knowledgeFsFeatures)

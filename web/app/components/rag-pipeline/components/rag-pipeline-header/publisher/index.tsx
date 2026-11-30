@@ -3,7 +3,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { RiArrowDownSLine } from '@remixicon/react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useState } from 'react'
@@ -15,6 +15,7 @@ import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import PublishAsKnowledgePipelineModal from '../../publish-as-knowledge-pipeline-modal'
 import { Popup } from './popup'
 
@@ -26,9 +27,10 @@ const Publisher = () => {
   const canPipelineRelease = useHooksStore((s) => s.accessControl.canReleaseAndVersion)
   const docLink = useDocLink()
   const pipelineId = useAtomValue(knowledgePipelineIdentityAtom).pipelineId
-  const queryClient = useQueryClient()
   const { mutateAsync: publishAsCustomizedPipeline } = useMutation(
-    consoleQuery.rag.pipelines.byPipelineId.customized.publish.post.mutationOptions(),
+    consoleQuery.rag.pipelines.byPipelineId.customized.publish.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const [showPublishAsKnowledgePipelineModal, setShowPublishAsKnowledgePipelineModal] =
     useState(false)
@@ -78,26 +80,17 @@ const Publisher = () => {
             ),
           },
         )
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.rag.pipeline.templates.get.queryKey({
-            input: { query: { type: 'customized' } },
-          }),
-        })
-      } catch {
-        toast.error(t(($) => $['publishTemplate.error.message'], { ns: 'datasetPipeline' }))
+      } catch (error) {
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['publishTemplate.error.message'], { ns: 'datasetPipeline' }),
+        )
       } finally {
         setIsPublishingAsCustomizedPipeline(false)
         hidePublishAsKnowledgePipelineModal()
       }
     },
-    [
-      docLink,
-      hidePublishAsKnowledgePipelineModal,
-      queryClient,
-      pipelineId,
-      publishAsCustomizedPipeline,
-      t,
-    ],
+    [docLink, hidePublishAsKnowledgePipelineModal, pipelineId, publishAsCustomizedPipeline, t],
   )
 
   return (
