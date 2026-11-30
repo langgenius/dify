@@ -69,7 +69,7 @@ it('restores the external agent and its settings from a serialized draft after r
   await panel.getByRole('button', { name: 'Change', exact: true }).click()
   await page.getByRole('button', { name: /Document Review Agent/ }).click()
   const changed = page.getByRole('region', {
-    name: 'Contract Review Agent Node configuration panel',
+    name: 'Document Review Agent Node configuration panel',
     exact: true,
   })
   await expect.element(changed).toBeVisible()
@@ -96,6 +96,7 @@ it('restores the external agent and its settings from a serialized draft after r
         id: 'external-agent',
         data: expect.objectContaining({
           agent_node_kind: 'external_a2a',
+          title: 'Document Review Agent',
           agent_binding: expect.objectContaining({
             agent_id: '44444444-4444-4444-8444-444444444444',
             binding_epoch: expect.any(String),
@@ -173,8 +174,12 @@ it('allows running the newly selected agent after rebinding a node that was wait
   await expect.element(run).toBeDisabled()
   await panel.getByRole('button', { name: 'Change', exact: true }).click()
   await page.getByRole('button', { name: /Document Review Agent/ }).click()
-  await expect.element(run).toBeEnabled()
-  await expect.element(panel.getByRole('button', { name: /Document Review Agent/ })).toBeVisible()
+  const rebound = page.getByRole('region', {
+    name: 'Document Review Agent Node configuration panel',
+    exact: true,
+  })
+  await expect.element(rebound.getByRole('button', { name: /Run this step/i })).toBeEnabled()
+  await expect.element(rebound.getByRole('button', { name: /Document Review Agent/ })).toBeVisible()
 })
 
 it('saves an edited default output, removes only the failure connection, and restores both from the draft', async () => {
