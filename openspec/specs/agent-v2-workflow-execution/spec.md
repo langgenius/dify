@@ -42,6 +42,17 @@ Execution SHALL resolve a binding owned by the workspace, app, Workflow version,
 - **WHEN** a resumed execution identifies a binding and snapshot but the snapshot is no longer available to that binding's Agent
 - **THEN** the node fails rather than substituting the current active snapshot
 
+### Requirement: Keep Workflow Version Bindings Separate
+
+Publishing a Workflow SHALL give the published version its own Agent node bindings. Publishing a subsequent Workflow version SHALL NOT reassign the bindings of an earlier published version to make them belong to the new version. For a roster binding, the owned binding identifies the Agent; the snapshot selection rules above still apply.
+
+#### Scenario: Publish a new version with an inline Agent
+
+- **GIVEN** an existing published Workflow has its own Agent node bindings and the Workflow draft has an inline Agent node
+- **WHEN** the editor publishes that Workflow draft
+- **THEN** the new published version has its own binding for the inline Agent node
+- **AND** the previous published version retains its own bindings
+
 ### Requirement: Scope Session Continuity to the Run Policy
 
 The node SHALL apply the session policy frozen for the run and SHALL retain the persisted binding and configuration generation when resuming a paused execution. If Chatflow session continuation is disabled, the node SHALL NOT inherit the previous message's Agent session.
@@ -55,6 +66,17 @@ The node SHALL apply the session policy frozen for the run and SHALL retain the 
 
 - **WHEN** a new Chatflow run reaches the same Agent node with session continuation disabled
 - **THEN** the node does not reuse the previous message's Agent session or its configuration pin
+
+### Requirement: Isolate Parallel Iteration Sessions
+
+When Workflow Agent sessions are scoped within a continuing Chatflow conversation, parallel iteration items SHALL have separate Agent sessions. Nested parallel scopes SHALL preserve isolation across the full parallel ancestry. Sequential containers alone SHALL NOT split a session.
+
+#### Scenario: Continue through nested iteration items
+
+- **GIVEN** an Agent node is inside a sequential loop inside a parallel iteration
+- **WHEN** the Agent executes in two loop steps of the same parallel item and in a different parallel item
+- **THEN** the loop steps in the same parallel item share a session scope
+- **AND** the different parallel item does not reuse that scope
 
 ### Requirement: Expose Workflow Node Outcomes
 
@@ -74,6 +96,22 @@ The node SHALL expose successful plain-text output as `text` and SHALL validate 
 
 - **WHEN** the backend stream closes before a terminal event arrives
 - **THEN** the node reports a backend stream error instead of a successful completion
+
+### Requirement: Resolve Output Failures Before Selecting a Route
+
+The node SHALL retry the entire Agent attempt while any failed custom output has retry budget. Otherwise terminal strategies take precedence: failure branch, stop, then defaults. Defaults SHALL replace only failed values. A routed result SHALL supply a `switch` equal to a configured route ID. Missing or invalid selections SHALL fail route selection without choosing a successful route.
+
+#### Scenario: Only the successful retry selects a route
+
+- **GIVEN** a routed Agent declares a numeric output with one retry, and routes A and B have downstream connections
+- **WHEN** the first attempt returns a non-numeric value and selects A, and the retry returns a number and selects B
+- **THEN** the node succeeds with the retry's numeric output and follows the connections for B
+- **AND** the connections for A are skipped
+
+#### Scenario: Reject an unknown route ID
+
+- **WHEN** an otherwise successful routed Agent attempt returns a `switch` that is not a configured route ID
+- **THEN** the node reports `output_route_selection_failed` and selects no successful route
 
 ### Requirement: Preserve Local Inline Configuration During Editing
 
@@ -170,3 +208,8 @@ Feature: Agent v2 output routes across workflow surfaces
     And I open the Agent v2 workflow node panel
     Then the Agent output routes and both successful connections should be restored
 ```
+
+## Verification References
+
+- [Workflow publication service tests](../../../api/tests/unit_tests/services/agent/test_workflow_publish_service.py) cover ownership across published versions.
+- [Agent node tests](../../../api/tests/unit_tests/core/workflow/nodes/agent_v2/test_agent_node.py) cover branch scopes, paused execution, streaming, retry, and route selection. The fenced Cucumber scenarios above exercise editor behavior, not Workflow node execution.

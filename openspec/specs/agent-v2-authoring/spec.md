@@ -15,6 +15,13 @@ The editor SHALL preserve changes made after a publication begins as draft edits
 - **WHEN** an editor changes instructions while a publication request is pending
 - **THEN** those changes remain draft edits and are not included in the in-flight publication
 
+#### Scenario: Publication fails with newer edits pending
+
+- **GIVEN** an editor makes further local changes while publication is pending
+- **WHEN** the publication request fails
+- **THEN** the editor reports the failure instead of showing publication success
+- **AND** the newer edits remain in the editor and are eligible for autosave
+
 #### Executable Scenarios
 
 ```gherkin
@@ -391,3 +398,7 @@ Feature: Agent v2 speech-to-text
     And the transcribed fixture phrase "Purple elephant seven" should appear in the Agent v2 input
     And the Agent v2 input should regain focus after transcription
 ```
+
+## Verification References
+
+- [Editor synchronization tests](../../../web/features/agent-v2/agent-editor/__tests__/use-agent-configure-sync.spec.tsx) cover autosave after publication success and failure. For a concurrent save that has already reached the server, see the publication conflict in [Lifecycle](../agent-v2-lifecycle/spec.md).

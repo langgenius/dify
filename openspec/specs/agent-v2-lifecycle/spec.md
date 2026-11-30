@@ -32,6 +32,12 @@ The system SHALL scope a personal build draft to its workspace, Agent, and accou
 - **WHEN** an authorized editor checks out the shared draft while a personal build draft exists and does not request a forced checkout
 - **THEN** the system returns the existing personal draft without replacing its edits
 
+#### Scenario: Explicitly replace the caller's personal draft
+
+- **GIVEN** the caller already has a personal build draft
+- **WHEN** the caller explicitly forces checkout of the shared draft and checkout succeeds
+- **THEN** the caller's personal draft reflects the shared configuration instead of the prior personal edits
+
 #### Executable Scenarios
 
 ```gherkin
@@ -169,7 +175,8 @@ The system SHALL apply a valid personal build draft to the Agent's shared draft 
 #### Scenario: Reject a stale apply
 
 - **WHEN** the personal build draft changes after apply starts but before the system commits it
-- **THEN** the system rejects the stale apply without replacing the shared draft
+- **THEN** the system returns `409 agent_version_conflict_error` without replacing the shared draft
+- **AND** the newer personal edits are retained
 
 ### Requirement: Publish the Shared Draft
 
@@ -179,6 +186,12 @@ The system SHALL publish from the shared draft, not from a personal build draft,
 
 - **WHEN** an authorized editor publishes an Agent with a valid shared draft and a personal build draft containing different edits
 - **THEN** the system creates a version from the shared configuration and makes it the active snapshot
+
+#### Scenario: Reject publication when a concurrent shared save wins
+
+- **WHEN** a concurrent save changes the shared draft after the server has read it for publication and before that publication commits
+- **THEN** publication returns `409 agent_version_conflict_error` without activating a new snapshot
+- **AND** the newer shared draft is retained
 
 #### Executable Scenarios
 
@@ -298,6 +311,16 @@ Feature: Agent V2 version restoration
 - **WHEN** an editor requests restoration using a version identifier belonging to another Agent
 - **THEN** the system rejects the request without changing the target Agent's shared draft
 
+### Requirement: Confirm and Reconcile Version Restoration in the Editor
+
+The editor SHALL show a selected historical version read-only and SHALL require confirmation before restoring it. After a successful restore the editor SHALL load the refreshed shared draft before returning to editable mode. If the draft differs from the active snapshot, the editor SHALL show that changes are unpublished.
+
+#### Scenario: Saving pending editor changes blocks restoration
+
+- **GIVEN** an editor has opened the confirmation for a historical version and the editor must save pending changes before restoring
+- **WHEN** the editor confirms and the pending save fails
+- **THEN** the editor does not send the restore request, keeps the confirmation open, and does not switch to the restored draft
+
 ### Requirement: Manage Roster Agent Identity
 
 Authorized editors SHALL be able to create, copy, and delete Roster Agents. A copy SHALL have its own identity so editing it does not change the source Agent.
@@ -345,3 +368,9 @@ Feature: Agent v2 roster lifecycle
     When I delete the configured Agent v2 from the Agent Roster
     Then the deleted Agent v2 should stay absent after refreshing the roster
 ```
+
+## Verification References
+
+- [Build draft API tests](../../../api/tests/unit_tests/controllers/console/agent/test_agent_build_session.py) cover account-scoped reads, forced checkout, and a concurrent save during apply.
+- [Version API tests](../../../api/tests/unit_tests/controllers/console/agent/test_agent_versions.py) cover authorization, version ownership, and restoration without activation. [Version panel tests](../../../web/features/agent-v2/agent-editor/preview/__tests__/versions-panel.spec.tsx) cover the confirmation, draft refresh, and failed pre-restore save.
+- [Console Agent API tests](../../../api/tests/unit_tests/controllers/console/agent/test_api_access.py) cover the server-side publication conflict. This is distinct from the editor retaining newer local edits in [Authoring](../agent-v2-authoring/spec.md).

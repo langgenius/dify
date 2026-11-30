@@ -13,7 +13,12 @@ The system SHALL present the access options available for a published Agent and 
 #### Scenario: View Service API access without management permission
 
 - **WHEN** a user who can view a published Agent's Access Point lacks access management permission
-- **THEN** the user cannot create Service API keys or change whether Service API access is enabled
+- **THEN** the user cannot create or delete Service API keys or change whether Service API access is enabled
+
+#### Scenario: Access an Agent outside the caller's workspace
+
+- **WHEN** a caller uses Console Service API access management to read or change access for an Agent outside their current workspace
+- **THEN** the system reports the Agent as not found and does not change its access settings
 
 #### Executable Scenarios
 
@@ -195,3 +200,7 @@ Feature: Agent v2 Access Point
     When I send the Agent v2 Backend service API minimal request
     Then the Agent v2 Backend service API request should succeed with the normal E2E marker
 ```
+
+## Verification References
+
+- [Console Agent API tests](../../../api/tests/unit_tests/controllers/console/agent/test_api_access.py) cover read-only access, unpublished Agents, and workspace isolation for the Service API toggle. [Conversation Runtime](../agent-v2-conversation-runtime/spec.md) defines snapshot selection once a request is admitted.
