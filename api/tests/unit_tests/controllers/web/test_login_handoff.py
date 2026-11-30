@@ -19,9 +19,8 @@ from werkzeug.test import TestResponse
 from controllers.console import bp as console_bp
 from controllers.console import wraps
 from controllers.console.auth import login as console_login
-from controllers.web import account, account_admission, passport
+from controllers.web import account_admission
 from controllers.web import bp as web_bp
-from controllers.web import wraps as web_wraps
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_redis import RedisClientWrapper
 from libs.oauth import decode_account_oauth_state
@@ -36,19 +35,35 @@ from services.web_login_handoff_adapters import RedisWebLoginGrantStore
 from services.web_passport_gateways import PassportTokenGateway
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account
-from tests.helpers.unit.web_identity_fakes import ACCOUNT_ID, webapp_login_claims
 from tests.unit_tests.controllers.web.test_web_account_passport_flow import IdentityFlow
 from tests.unit_tests.controllers.web.test_web_account_passport_flow import identity_flow as identity_flow  # noqa: PLC0414 -- Register the shared pytest fixture in this module.
+from tests.unit_tests.web_identity_fakes import ACCOUNT_ID, webapp_login_claims
 
 VERIFIER = "v" * 43
 CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b"=").decode()
 RETURN_URL = "https://apps.example.net/chatbot/app-a?input=a%26b#message"
 
 
-@dataclass
-class _LoginHandoff:
-    """Request and grant state shared across checks in each handoff test."""
+def _json(response: TestResponse) -> dict[str, object]:
+    body = response.get_json()
+    assert isinstance(body, dict)
+    return body
 
+
+def _text(response: TestResponse, name: str) -> str:
+    value = _json(response)[name]
+    assert isinstance(value, str)
+    return value
+
+
+def _cookie_value(client: FlaskClient, name: str, *, domain: str) -> str:
+    cookie = client.get_cookie(name, domain=domain)
+    assert cookie is not None
+    return cookie.value
+
+
+@dataclass(frozen=True)
+class LoginHandoff:
     app: Flask
     services: ApplicationServices
     app_sessions: PassportWebAppSessionGateway
@@ -58,36 +73,13 @@ class _LoginHandoff:
     commands: MagicMock
 
 
-def _json(response: TestResponse) -> dict[str, object]:
-    """Read an object from the JSON response checked by a handoff test."""
-    value = response.get_json()
-    assert isinstance(value, dict)
-    return value
-
-
-def _json_text(response: TestResponse, field: str) -> str:
-    """Read a required string field from the response body."""
-    value = _json(response)[field]
-    assert isinstance(value, str)
-    return value
-
-
-def _cookie_value(client: FlaskClient, name: str, *, domain: str) -> str:
-    """Read the value of an expected cookie for the given origin."""
-    cookie = client.get_cookie(name, domain=domain)
-    assert cookie is not None
-    return cookie.value
-
-
 @pytest.fixture
 def handoff(
     identity_flow: IdentityFlow,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     redis_transport: tuple[RedisClientWrapper, MagicMock],
-    account_application_services: ApplicationServices,
-) -> _LoginHandoff:
-    """Configure the web and console handlers with a shared login grant store."""
+) -> LoginHandoff:
     signer = identity_flow.signer
     apply_config_overrides(
         monkeypatch,
@@ -122,52 +114,33 @@ def handoff(
     with sqlite_session_factory.begin() as session:
         session.add(make_account(account_id=ACCOUNT_ID, email="portal@example.net", status=AccountStatus.UNINITIALIZED))
     accounts = SQLAlchemyAccountRepository(sqlite_session_factory)
-    identity = WebIdentityService(accounts=accounts, allow_console_login=True, allow_webapp_login=False)
     clock = [datetime.now(UTC)]
-    web_login_handoff = WebLoginHandoffService(
+    handoff_service = WebLoginHandoffService(
         grants=RedisWebLoginGrantStore(redis=redis),
         onboarding=accounts,
         apps=WebPassportRepository(session_factory=sqlite_session_factory, generate_session_id=lambda: str(uuid4())),
-        identities=identity,
+        identities=WebIdentityService(accounts=accounts, allow_console_login=True, allow_webapp_login=False),
         tokens=PassportTokenGateway(passport=signer),
         enabled=True,
         app_web_url="https://apps.example.net",
         console_web_url="https://console.example.com",
         now=lambda: clock[0],
     )
-    passport_services = identity_flow.services
-    services = replace(
-        account_application_services,
-        web_identity=passport_services.web_identity,
-        web_passport=passport_services.web_passport,
-        web_login_handoff=web_login_handoff,
-    )
-    monkeypatch.setattr(console_login, "application_services", lambda: services)
-    monkeypatch.setattr(account, "application_services", lambda: services)
-    monkeypatch.setattr(passport, "application_services", lambda: services)
-    monkeypatch.setattr(web_wraps, "application_services", lambda: services)
-    monkeypatch.setattr(services.consumer, "_identities", identity)
+    services = replace(identity_flow.services, web_login_handoff=handoff_service)
     monkeypatch.setattr(wraps, "_is_setup_completed", lambda: True)
     app = Flask("login-handoff")
+    app.extensions["application_services"] = services
     app.register_blueprint(console_bp)
     app.register_blueprint(web_bp)
     login = signer.issue(
         {"sub": "Console API Passport", "user_id": ACCOUNT_ID, "exp": int((clock[0] + timedelta(hours=1)).timestamp())}
     )
-    return _LoginHandoff(
-        app=app,
-        services=services,
-        app_sessions=passport_services.app_sessions,
-        signer=signer,
-        login=login,
-        clock=clock,
-        commands=commands,
-    )
+    return LoginHandoff(app, services, identity_flow.app_sessions, signer, login, clock, commands)
 
 
 @pytest.mark.parametrize("return_url", [RETURN_URL, "/chatbot/app-a?input=a%26b#message"])
 def test_existing_console_session_crosses_sites_and_reuses_passport(
-    handoff: _LoginHandoff, return_url: str, sqlite_session: Session
+    handoff: LoginHandoff, return_url: str, sqlite_session: Session
 ) -> None:
     client = handoff.app.test_client()
     client.set_cookie("__Host-access_token", handoff.login, domain="console.example.com", secure=True)
@@ -179,7 +152,7 @@ def test_existing_console_session_crosses_sites_and_reuses_passport(
     assert response.status_code == 200
     assert _json(response)["logged_in"] is True
     assert sqlite_session.get_one(Account, ACCOUNT_ID).be_end_user_at == handoff.clock[0].replace(tzinfo=None)
-    target = urlsplit(_json_text(response, "redirect_url"))
+    target = urlsplit(_text(response, "redirect_url"))
     assert (target.netloc, target.path) == ("apps.example.net", "/webapp-signin")
     query = parse_qs(target.query)
     assert query["redirect_url"] == [RETURN_URL]
@@ -190,7 +163,7 @@ def test_existing_console_session_crosses_sites_and_reuses_passport(
     )
     assert response.status_code == 200
     assert response.headers["Cache-Control"] == "no-store"
-    claims = handoff.signer.verify(_json_text(response, "access_token"))
+    claims = handoff.signer.verify(_text(response, "access_token"))
     assert claims["token_source"] == "webapp_account"
     assert ACCOUNT_ID not in claims.values()
     assert set(_json(response)) == {"access_token"}
@@ -213,7 +186,7 @@ def test_existing_console_session_crosses_sites_and_reuses_passport(
         headers={"X-App-Code": "app-b"},
     )
     assert response.status_code == 200
-    assert handoff.signer.verify(_json_text(response, "access_token"))["app_code"] == "app-b"
+    assert handoff.signer.verify(_text(response, "access_token"))["app_code"] == "app-b"
     replay = client.post(
         "/api/passport", base_url="https://apps.example.net", headers={"X-App-Code": "app-a"}, json=payload
     )
@@ -222,7 +195,7 @@ def test_existing_console_session_crosses_sites_and_reuses_passport(
 
 
 @pytest.mark.parametrize("credential", ["missing", "console-cookie", "bearer", "console-token", "expired", "tampered"])
-def test_account_passport_renewal_requires_webapp_cookie(handoff: _LoginHandoff, credential: str) -> None:
+def test_account_passport_renewal_requires_webapp_cookie(handoff: LoginHandoff, credential: str) -> None:
     client = handoff.app.test_client()
     proof = handoff.signer.issue(webapp_login_claims())
     headers = {"X-App-Code": "app-a"}
@@ -242,7 +215,7 @@ def test_account_passport_renewal_requires_webapp_cookie(handoff: _LoginHandoff,
 
 
 def test_webapp_login_and_logout_preserve_console_cookies_on_same_host(
-    handoff: _LoginHandoff, monkeypatch: pytest.MonkeyPatch
+    handoff: LoginHandoff, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from controllers.web import login
 
@@ -275,19 +248,19 @@ def test_webapp_login_and_logout_preserve_console_cookies_on_same_host(
 @pytest.mark.parametrize("mode", ["console", "end_user"])
 @pytest.mark.parametrize("credential", ["matching-cookie", "missing", "other-account", "bearer", "console-cookie"])
 def test_login_status_checks_cookie_even_without_end_user_mode(
-    handoff: _LoginHandoff,
+    handoff: LoginHandoff,
     monkeypatch: pytest.MonkeyPatch,
     account_application_services: ApplicationServices,
     mode: str,
     credential: str,
 ) -> None:
-    from controllers.web import login
-
     service = account_application_services.web_authentication
     monkeypatch.setattr(service._tokens, "_identities", handoff.services.web_identity)
     monkeypatch.setattr(service, "_app_sessions", handoff.app_sessions)
     monkeypatch.setattr(service, "_private_app_access_enabled", False)
-    monkeypatch.setattr(login, "application_services", lambda: account_application_services)
+    monkeypatch.setitem(
+        handoff.app.extensions, "application_services", replace(handoff.services, web_authentication=service)
+    )
     proof = handoff.signer.issue(webapp_login_claims())
     app_passport = handoff.services.web_passport.issue_for_account(app_code="app-a", access_token=proof).access_token
     headers = {"X-App-Passport": app_passport}
@@ -315,7 +288,7 @@ def test_login_status_checks_cookie_even_without_end_user_mode(
         assert _json(response)["logged_in"] is (credential in {"matching-cookie", "other-account"})
 
 
-def test_no_console_session_reports_logged_out(handoff: _LoginHandoff) -> None:
+def test_no_console_session_reports_logged_out(handoff: LoginHandoff) -> None:
     response = handoff.app.test_client().get(
         "/console/api/login",
         base_url="https://console.example.com",
@@ -335,7 +308,7 @@ def test_no_console_session_reports_logged_out(handoff: _LoginHandoff) -> None:
     ],
 )
 def test_personal_portal_login_reuses_console_session_without_app_handoff(
-    handoff: _LoginHandoff, target: str | None, expected: str, sqlite_session: Session
+    handoff: LoginHandoff, target: str | None, expected: str, sqlite_session: Session
 ) -> None:
     client = handoff.app.test_client()
     client.set_cookie("__Host-access_token", handoff.login, domain="console.example.com", secure=True)
@@ -359,7 +332,7 @@ def test_personal_portal_login_reuses_console_session_without_app_handoff(
 
 @pytest.mark.parametrize("credential", ["missing", "tampered", "expired", "webapp-proof"])
 def test_personal_portal_login_rejects_invalid_console_identity(
-    handoff: _LoginHandoff, credential: str, sqlite_session: Session
+    handoff: LoginHandoff, credential: str, sqlite_session: Session
 ) -> None:
     client = handoff.app.test_client()
     if credential != "missing":
@@ -380,9 +353,8 @@ def test_personal_portal_login_rejects_invalid_console_identity(
     ("target", "pkce"), [(None, False), ("/connections/langgenius%2Fgoogle%2Fgmail?view=apps#details", True)]
 )
 def test_personal_portal_login_refreshes_without_workspace(
-    handoff: _LoginHandoff, target: str | None, pkce: bool, sqlite_session: Session, mocker: MockerFixture
+    handoff: LoginHandoff, target: str | None, pkce: bool, sqlite_session: Session, mocker: MockerFixture
 ) -> None:
-    """Refresh Console credentials before returning the requested portal handoff."""
     from services.entities.account_entities import AccountSessionTokens
     from services.entities.account_login_entities import LoginMode
 
@@ -414,7 +386,7 @@ def test_personal_portal_login_falls_back_to_configured_console_base_path(monkey
     assert console_login._personal_portal_target("/my-apps") == "https://console.example.com/dify/my-apps"
 
 
-def test_portal_handoff_writes_only_a_host_scoped_webapp_cookie(handoff: _LoginHandoff) -> None:
+def test_portal_handoff_writes_only_a_host_scoped_webapp_cookie(handoff: LoginHandoff) -> None:
     client = handoff.app.test_client()
     console_origin = "https://console.example.com"
     webapp_origin = "https://apps.example.net"
@@ -477,7 +449,7 @@ def test_portal_handoff_writes_only_a_host_scoped_webapp_cookie(handoff: _LoginH
 
 @pytest.mark.parametrize(("failure", "status"), [("expired", 400), ("account-closed", 401)])
 def test_unusable_portal_grant_never_sets_a_cookie(
-    handoff: _LoginHandoff, sqlite_session: Session, failure: str, status: int
+    handoff: LoginHandoff, sqlite_session: Session, failure: str, status: int
 ) -> None:
     code = handoff.services.web_login_handoff.authorize_portal(access_token=handoff.login, code_challenge=CHALLENGE)
     if failure == "expired":
@@ -495,7 +467,7 @@ def test_unusable_portal_grant_never_sets_a_cookie(
     assert not response.headers.getlist("Set-Cookie")
 
 
-def test_portal_handoff_does_not_accept_an_app_code_or_foreign_target(handoff: _LoginHandoff) -> None:
+def test_portal_handoff_does_not_accept_an_app_code_or_foreign_target(handoff: LoginHandoff) -> None:
     client = handoff.app.test_client()
     webapp_origin = "https://apps.example.net"
     service = handoff.services.web_login_handoff
@@ -532,7 +504,7 @@ def test_portal_handoff_does_not_accept_an_app_code_or_foreign_target(handoff: _
         {"mode": "console"},
     ],
 )
-def test_personal_portal_login_rejects_ambiguous_context(handoff: _LoginHandoff, query: dict[str, str]) -> None:
+def test_personal_portal_login_rejects_ambiguous_context(handoff: LoginHandoff, query: dict[str, str]) -> None:
     response = handoff.app.test_client().get(
         "/console/api/login",
         base_url="https://console.example.com",
@@ -543,7 +515,7 @@ def test_personal_portal_login_rejects_ambiguous_context(handoff: _LoginHandoff,
 
 @pytest.mark.parametrize("target", ["https://evil.example/connections", "/signin", "/connections/../apps"])
 def test_personal_portal_login_rejects_unsafe_redirect_before_issuing_cookie(
-    handoff: _LoginHandoff, target: str
+    handoff: LoginHandoff, target: str
 ) -> None:
     client = handoff.app.test_client()
     client.set_cookie("__Host-access_token", handoff.login, domain="console.example.com", secure=True)
@@ -554,7 +526,7 @@ def test_personal_portal_login_rejects_unsafe_redirect_before_issuing_cookie(
     assert response.headers.getlist("Set-Cookie") == []
 
 
-def test_wrong_proof_or_app_does_not_consume_grant(handoff: _LoginHandoff) -> None:
+def test_wrong_proof_or_app_does_not_consume_grant(handoff: LoginHandoff) -> None:
     service = handoff.services.web_login_handoff
     target = service.authorize(
         WebLoginTarget(app_code="app-a", redirect_url=RETURN_URL, code_challenge=CHALLENGE), handoff.login
@@ -566,7 +538,7 @@ def test_wrong_proof_or_app_does_not_consume_grant(handoff: _LoginHandoff) -> No
     assert service.redeem(app_code="app-a", code=code, code_verifier=VERIFIER)
 
 
-def test_expired_code_is_rejected(handoff: _LoginHandoff) -> None:
+def test_expired_code_is_rejected(handoff: LoginHandoff) -> None:
     service = handoff.services.web_login_handoff
     target = WebLoginTarget(app_code="app-a", redirect_url=RETURN_URL, code_challenge=CHALLENGE)
     code = parse_qs(urlsplit(service.authorize(target, handoff.login)).query)["login_code"][0]
@@ -575,7 +547,7 @@ def test_expired_code_is_rejected(handoff: _LoginHandoff) -> None:
         service.redeem(app_code="app-a", code=code, code_verifier=VERIFIER)
 
 
-def test_account_switch_rejects_previous_account_passport(handoff: _LoginHandoff) -> None:
+def test_account_switch_rejects_previous_account_passport(handoff: LoginHandoff) -> None:
     login_token = handoff.signer.issue(webapp_login_claims())
     token = handoff.services.web_passport.issue_for_account(app_code="app-a", access_token=login_token).access_token
     sessions = handoff.app_sessions
@@ -583,8 +555,7 @@ def test_account_switch_rejects_previous_account_passport(handoff: _LoginHandoff
     assert not sessions.verify(token=token, app_code="app-a", user_id=None, account_id=str(uuid4()))
 
 
-def test_silent_login_refreshes_without_workspace(handoff: _LoginHandoff, mocker: MockerFixture) -> None:
-    """Refresh an End User session even when the account has no workspace."""
+def test_silent_login_refreshes_without_workspace(handoff: LoginHandoff, mocker: MockerFixture) -> None:
     from services.entities.account_entities import AccountSessionTokens
     from services.entities.account_login_entities import LoginMode
 
@@ -607,9 +578,8 @@ def test_silent_login_refreshes_without_workspace(handoff: _LoginHandoff, mocker
 
 
 def test_oauth_returns_through_webapp_signin_with_pkce_handoff(
-    handoff: _LoginHandoff, monkeypatch: pytest.MonkeyPatch
+    handoff: LoginHandoff, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from controllers.console.auth import oauth
     from services.entities.account_entities import AccountSessionTokens
     from services.entities.account_oauth_entities import OAuthSignInResult
     from tests.unit_tests.controllers.console.auth.test_oauth import FakeOAuthService
@@ -621,9 +591,9 @@ def test_oauth_returns_through_webapp_signin_with_pkce_handoff(
             oauth_new_user=False,
         )
     )
-    monkeypatch.setattr(handoff.services.accounts.oauth, "start_authorization", service.start_authorization)
-    monkeypatch.setattr(handoff.services.accounts.oauth, "complete_authorization", service.complete_authorization)
-    monkeypatch.setattr(oauth, "application_services", lambda: handoff.services)
+    oauth_service = handoff.services.accounts.oauth
+    monkeypatch.setattr(oauth_service, "start_authorization", service.start_authorization)
+    monkeypatch.setattr(oauth_service, "complete_authorization", service.complete_authorization)
     client = handoff.app.test_client()
     resume_query = {
         "is_end_user": "1",
@@ -660,7 +630,7 @@ def test_oauth_returns_through_webapp_signin_with_pkce_handoff(
         "/console/api/login", base_url="https://console.example.com", query_string={**session_query, "mode": "end_user"}
     )
     assert response.status_code == 200
-    target = urlsplit(_json_text(response, "redirect_url"))
+    target = urlsplit(_text(response, "redirect_url"))
     assert target.netloc == "apps.example.net"
     assert target.path == "/webapp-signin"
     query = parse_qs(target.query)
@@ -682,7 +652,7 @@ def test_oauth_returns_through_webapp_signin_with_pkce_handoff(
     [("", None), (".example.com", "/connections/langgenius%2Fgithub?sort=recent#details")],
 )
 def test_oauth_personal_portal_handoff_authenticates_profile_on_web_origin(
-    handoff: _LoginHandoff,
+    handoff: LoginHandoff,
     account_application_services: ApplicationServices,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
@@ -713,6 +683,11 @@ def test_oauth_personal_portal_handoff_authenticates_profile_on_web_origin(
         account_application_services.accounts.oauth, "complete_authorization", service.complete_authorization
     )
     monkeypatch.setattr(oauth, "application_services", lambda: account_application_services)
+    monkeypatch.setitem(
+        handoff.app.extensions,
+        "application_services",
+        replace(handoff.services, accounts=account_application_services.accounts),
+    )
     monkeypatch.setattr(account_admission, "application_services", lambda: account_application_services)
     client = handoff.app.test_client()
     response = client.get(
@@ -771,7 +746,7 @@ def test_oauth_personal_portal_handoff_authenticates_profile_on_web_origin(
 
 @pytest.mark.parametrize("failed_command", ["SET", "GET", "GETDEL"])
 def test_handoff_storage_failure_has_documented_retryable_error(
-    handoff: _LoginHandoff, failed_command: str, sqlite_session: Session
+    handoff: LoginHandoff, failed_command: str, sqlite_session: Session
 ) -> None:
     service = handoff.services.web_login_handoff
     target = WebLoginTarget(app_code="app-a", redirect_url=RETURN_URL, code_challenge=CHALLENGE)
@@ -808,9 +783,8 @@ def test_handoff_storage_failure_has_documented_retryable_error(
 @pytest.mark.parametrize("modes", [("end_user", "end_user"), ("console", "end_user"), ("end_user", "console")])
 @pytest.mark.parametrize("reverse_callbacks", [False, True])
 def test_concurrent_oauth_attempts_keep_separate_state_and_share_account_session(
-    handoff: _LoginHandoff, monkeypatch: pytest.MonkeyPatch, modes: tuple[str, str], reverse_callbacks: bool
+    handoff: LoginHandoff, monkeypatch: pytest.MonkeyPatch, modes: tuple[str, str], reverse_callbacks: bool
 ) -> None:
-    from controllers.console.auth import oauth
     from services.entities.account_entities import AccountSessionTokens
     from services.entities.account_oauth_entities import OAuthSignInResult
     from tests.unit_tests.controllers.console.auth.test_oauth import FakeOAuthService
@@ -821,9 +795,9 @@ def test_concurrent_oauth_attempts_keep_separate_state_and_share_account_session
             tokens=AccountSessionTokens(handoff.login, "refresh", "csrf"), oauth_new_user=False
         )
     )
-    monkeypatch.setattr(handoff.services.accounts.oauth, "start_authorization", service.start_authorization)
-    monkeypatch.setattr(handoff.services.accounts.oauth, "complete_authorization", service.complete_authorization)
-    monkeypatch.setattr(oauth, "application_services", lambda: handoff.services)
+    oauth_service = handoff.services.accounts.oauth
+    monkeypatch.setattr(oauth_service, "start_authorization", service.start_authorization)
+    monkeypatch.setattr(oauth_service, "complete_authorization", service.complete_authorization)
     client = handoff.app.test_client()
     attempts: list[tuple[str, str, str]] = []
     for index, mode in enumerate(modes):

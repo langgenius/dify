@@ -153,9 +153,8 @@ def real_execution_gate(
     monkeypatch: pytest.MonkeyPatch,
     mocker: MockerFixture,
     config_overrides: Callable[..., None],
-    account_application_services: ApplicationServices,
+    application_service_graph: ApplicationServices,
 ) -> None:
-    """Run published workflows through the preflight and selection services under test."""
     workflow_service = WorkflowService(session_maker=harness.sessions)
     monkeypatch.setattr("services.app_generate_service.WorkflowService", lambda: workflow_service)
     providers = TestProviders(harness.auth, plugin_provider(harness.context.tenant_id))
@@ -173,16 +172,19 @@ def real_execution_gate(
     preflight = ConnectionPreflightService(
         connections=harness.repository, checks=harness.service, requirements=requirements
     )
-    services = replace(
-        account_application_services,
-        end_user_connection_execution=ConnectionExecutionService(preflight=preflight),
-        connection_selections=ConnectionSelectionService(
-            store=harness.repository,
-            requirements=requirements,
-            revisions=PluginConnectionRevisions(providers=providers, snapshots=harness.repository),
+    monkeypatch.setattr(
+        ext_application_services,
+        "application_services",
+        lambda: replace(
+            application_service_graph,
+            end_user_connection_execution=ConnectionExecutionService(preflight=preflight),
+            connection_selections=ConnectionSelectionService(
+                store=harness.repository,
+                requirements=requirements,
+                revisions=PluginConnectionRevisions(providers=providers, snapshots=harness.repository),
+            ),
         ),
     )
-    monkeypatch.setattr(ext_application_services, "application_services", lambda: services)
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, PUBSUB_REDIS_CHANNEL_TYPE="streams")
     rate_limit = mocker.patch("services.app_generate_service.RateLimit")
     rate_limit.gen_request_key.return_value = "request"

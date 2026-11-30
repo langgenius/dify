@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from importlib import import_module
+from unittest.mock import MagicMock, patch
 
 import jwt
 import pytest
@@ -31,6 +32,7 @@ from controllers.web.error import (
     WebAppAuthRequiredError,
     WebAppNotFoundError,
 )
+from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
 from core.plugin.impl.exc import PluginDaemonBadRequestError
 from enums import WebAppAccessMode
 from extensions.ext_application_services import ApplicationServices
@@ -44,8 +46,6 @@ from services.app_definition_query_service import (
     AppDefinitionNotPublishedError,
     AppDefinitionQueryService,
     AppDefinitionUnavailableError,
-    AppParameterConfig,
-    WebAppParameterConfig,
 )
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.webapp_access_query_service import (
@@ -114,22 +114,19 @@ class TestAppParameterApi:
         )
         calls: list[tuple[str, str]] = []
 
-        def get_web_parameter_config(app_id: str, tenant_id: str) -> WebAppParameterConfig:
-            """Return the published parameter configuration for the requested app."""
+        def get_web_parameters(app_id: str, tenant_id: str) -> dict[str, object]:
             calls.append((app_id, tenant_id))
-            return WebAppParameterConfig(
-                parameters=AppParameterConfig(features_dict={"opening_statement": "Hello"}, user_input_form=[]),
-                default_language="en-US",
-                workflow_id=None,
-                requires_end_user_connections=False,
-                connection_requirements=(),
-                graph=None,
-            )
+            return {
+                **get_parameters_from_feature_dict(features_dict={"opening_statement": "Hello"}, user_input_form=[]),
+                "connection_revision": None,
+                "requires_end_user_connections": False,
+                "connection_requirements": [],
+            }
 
         monkeypatch.setattr(
-            real_application_services.app_definitions._definitions,
-            "get_web_parameter_config",
-            get_web_parameter_config,
+            real_application_services.app_definitions,
+            "get_web_parameters",
+            get_web_parameters,
         )
         app_model = _make_app()
 
@@ -625,37 +622,21 @@ def asset_harness(sqlite_session_factory: sessionmaker[Session], monkeypatch: py
     return make_oauth_harness(sqlite_session_factory, monkeypatch)
 
 
-@dataclass
-class _AssetReader:
-    """Return package bytes while recording which assets the App requests."""
-
-    content: bytes = b"\x89PNG\r\n\x1a\n\x00\xff"
-    calls: list[tuple[str, str, str]] = field(default_factory=list)
-    error: Exception | None = None
-
-    def __call__(self, tenant_id: str, identifier: str, file_name: str) -> bytes:
-        """Record the requested asset and return the fixture content or raise its configured error."""
-        self.calls.append((tenant_id, identifier, file_name))
-        if self.error is not None:
-            raise self.error
-        return self.content
-
-
 @pytest.fixture
-def asset_reader() -> _AssetReader:
-    """Give each test a fresh reader with known response bytes."""
-    return _AssetReader()
+def asset_reader() -> Iterator[MagicMock]:
+    from core.plugin.plugin_service import PluginService
+
+    with patch.object(PluginService, "extract_asset", return_value=b"\x89PNG\r\n\x1a\n\x00\xff") as read:
+        yield read
 
 
 @pytest.fixture
 def asset_client(
     asset_harness: OAuthHarness,
-    asset_reader: _AssetReader,
+    asset_reader: MagicMock,
     monkeypatch: pytest.MonkeyPatch,
-    account_application_services: ApplicationServices,
+    application_service_graph: ApplicationServices,
 ) -> Iterator[FlaskClient]:
-    """Create a WebApp client with a controlled package asset reader."""
-
     def identity() -> tuple[App, EndUser]:
         with asset_harness.base.sessions() as session:
             app = session.get(App, asset_harness.base.context.app_id)
@@ -675,9 +656,8 @@ def asset_client(
         ),
     )
     monkeypatch.setattr(wraps, "decode_jwt_token", identity)
-    services = replace(account_application_services, app_definitions=definitions)
-    monkeypatch.setattr(app_controller, "application_services", lambda: services)
     app = Flask(__name__)
+    app.extensions["application_services"] = replace(application_service_graph, app_definitions=definitions)
     app.config["TESTING"] = True
     app.register_blueprint(bp)
     with app.test_client() as asset_client:
@@ -685,34 +665,34 @@ def asset_client(
 
 
 def test_asset_returns_package_bytes(
-    asset_client: FlaskClient, asset_harness: OAuthHarness, asset_reader: _AssetReader
+    asset_client: FlaskClient, asset_harness: OAuthHarness, asset_reader: MagicMock
 ) -> None:
     identifier = asset_harness.providers.controller.plugin_unique_identifier
     response = asset_client.get(
         "/api/connections/asset", query_string={"plugin_unique_identifier": identifier, "file_name": "images/setup.png"}
     )
     assert response.status_code == 200
-    assert response.data == asset_reader.content
+    assert response.data == asset_reader.return_value
     assert response.mimetype == "application/octet-stream"
     assert response.headers["Cache-Control"] == "no-store"
-    assert asset_reader.calls == [(asset_harness.base.context.tenant_id, identifier, "images/setup.png")]
+    asset_reader.assert_called_once_with(asset_harness.base.context.tenant_id, identifier, "images/setup.png")
     assert asset_harness.base.auth.calls == []
 
 
 @pytest.mark.parametrize("identifier", ["vendor/other:1.0.0@" + "a" * 64, "vendor/calendar:0.0.1@" + "b" * 64])
 def test_asset_rejects_plugins_outside_current_requirements(
-    asset_client: FlaskClient, asset_reader: _AssetReader, identifier: str
+    asset_client: FlaskClient, asset_reader: MagicMock, identifier: str
 ) -> None:
     response = asset_client.get(
         "/api/connections/asset", query_string={"plugin_unique_identifier": identifier, "file_name": "setup.png"}
     )
     assert response.status_code == 400
     assert response.get_json()["code"] == "app_unavailable"
-    assert asset_reader.calls == []
+    asset_reader.assert_not_called()
 
 
 def test_asset_rejects_removed_requirements(
-    asset_client: FlaskClient, asset_harness: OAuthHarness, asset_reader: _AssetReader
+    asset_client: FlaskClient, asset_harness: OAuthHarness, asset_reader: MagicMock
 ) -> None:
     with asset_harness.base.sessions.begin() as session:
         workflow = session.get(Workflow, asset_harness.base.workflow_id)
@@ -727,14 +707,14 @@ def test_asset_rejects_removed_requirements(
     )
     assert response.status_code == 400
     assert response.get_json()["code"] == "app_unavailable"
-    assert asset_reader.calls == []
+    asset_reader.assert_not_called()
 
 
 @pytest.mark.parametrize(
     "file_name", ["", "../secret", "images/../../secret", "/secret", "./setup.png", "a//b", "a/", "a\\b", "a\x00b"]
 )
 def test_asset_rejects_invalid_paths(
-    asset_client: FlaskClient, asset_harness: OAuthHarness, asset_reader: _AssetReader, file_name: str
+    asset_client: FlaskClient, asset_harness: OAuthHarness, asset_reader: MagicMock, file_name: str
 ) -> None:
     response = asset_client.get(
         "/api/connections/asset",
@@ -745,24 +725,24 @@ def test_asset_rejects_invalid_paths(
     )
     assert response.status_code == 400
     assert response.get_json()["code"] == "invalid_param"
-    assert asset_reader.calls == []
+    asset_reader.assert_not_called()
 
 
 @pytest.mark.parametrize("query", [{}, {"plugin_unique_identifier": "plugin"}, {"file_name": "setup.png"}])
 def test_asset_requires_identifier_and_filename(
-    asset_client: FlaskClient, asset_reader: _AssetReader, query: dict[str, str]
+    asset_client: FlaskClient, asset_reader: MagicMock, query: dict[str, str]
 ) -> None:
     response = asset_client.get("/api/connections/asset", query_string=query)
     assert response.status_code == 400
     assert response.get_json()["code"] == "invalid_param"
-    assert asset_reader.calls == []
+    asset_reader.assert_not_called()
 
 
 @pytest.mark.parametrize("error", [ValueError("asset missing"), PluginDaemonBadRequestError("asset missing")])
 def test_asset_maps_package_lookup_failure(
-    asset_client: FlaskClient, asset_harness: OAuthHarness, asset_reader: _AssetReader, error: Exception
+    asset_client: FlaskClient, asset_harness: OAuthHarness, asset_reader: MagicMock, error: Exception
 ) -> None:
-    asset_reader.error = error
+    asset_reader.side_effect = error
     response = asset_client.get(
         "/api/connections/asset",
         query_string={
@@ -794,7 +774,7 @@ def test_guest_can_read_assets_when_personal_connection_creation_requires_login(
 
 
 def test_asset_requires_web_passport(
-    asset_client: FlaskClient, asset_reader: _AssetReader, monkeypatch: pytest.MonkeyPatch
+    asset_client: FlaskClient, asset_reader: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def reject_identity() -> tuple[App, EndUser]:
         raise Unauthorized()
@@ -804,4 +784,4 @@ def test_asset_requires_web_passport(
         "/api/connections/asset", query_string={"plugin_unique_identifier": "plugin", "file_name": "x"}
     )
     assert response.status_code == 401
-    assert asset_reader.calls == []
+    asset_reader.assert_not_called()

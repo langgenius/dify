@@ -23,7 +23,6 @@ from repositories.web_passport_repository import WebPassportRepository
 from services.consumer_service import (
     ConsumerAppNotFoundError,
     ConsumerAppsQuery,
-    ConsumerAppView,
     ConsumerIdentity,
 )
 from services.end_user_connections.entities import AccountConnectionContext
@@ -175,7 +174,7 @@ def test_favorites_and_recent_are_account_scoped_and_recheck_access(
     now = datetime(2026, 10, 30, 10)
     for moment in (now, now - timedelta(days=1), now + timedelta(hours=1)):
         harness.record_usage(moment)
-    for view in ConsumerAppView:
+    for view in ("recent", "favorites", "shared"):
         result = harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=view))
         assert [app.id for app in result.data] == [app_id]
         assert result.data[0].is_favorite
@@ -186,12 +185,12 @@ def test_favorites_and_recent_are_account_scoped_and_recheck_access(
         )
     other = ConsumerIdentity(str(uuid4()))
     assert not harness.service.list_apps(other, ConsumerAppsQuery()).data
-    assert not harness.service.list_apps(other, ConsumerAppsQuery(view=ConsumerAppView.FAVORITES)).data
+    assert not harness.service.list_apps(other, ConsumerAppsQuery(view="favorites")).data
     with base.sessions() as session:
         assert session.scalar(sa.select(sa.func.count()).select_from(AppStar)) == 0
         assert session.scalar(sa.select(sa.func.count()).select_from(AccountWebApp)) == 1
     harness.access.denied.add(app_id)
-    for view in ConsumerAppView:
+    for view in ("recent", "favorites", "shared"):
         assert not harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=view)).data
     with pytest.raises(ConsumerAppNotFoundError):
         harness.service.set_favorite(harness.identity, app_id, enabled=True)
@@ -211,7 +210,7 @@ def test_unpublished_app_cannot_be_favorited_or_listed(harness: ConsumerHarness,
         session.execute(sa.delete(AgentConfigRevision).where(AgentConfigRevision.tenant_id == app.tenant_id))
     with pytest.raises(ConsumerAppNotFoundError):
         harness.service.set_favorite(harness.identity, base.context.app_id, enabled=True)
-    for view in ConsumerAppView:
+    for view in ("recent", "favorites", "shared"):
         assert not harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=view)).data
 
 
@@ -222,7 +221,7 @@ def test_consumer_apps_exclude_non_webapp_modes(harness: ConsumerHarness, mode: 
     with base.sessions.begin() as session:
         session.add(new_consumer_run(base, created_at=datetime(2026, 10, 30)))
         session.execute(sa.update(App).where(App.id == base.context.app_id).values(mode=mode))
-    for view in ConsumerAppView:
+    for view in ("recent", "favorites", "shared"):
         assert not harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=view)).data
     with pytest.raises(ConsumerAppNotFoundError):
         harness.service.set_favorite(harness.identity, base.context.app_id, enabled=True)
@@ -251,9 +250,9 @@ def test_removal_before_first_usage_preserves_ordering_for_all_webapp_modes(
     assert not restored.is_favorite
     harness.service.set_favorite(harness.identity, base.context.app_id, enabled=True)
     harness.service.remove_app(harness.identity, base.context.app_id)
-    for view in (ConsumerAppView.RECENT, ConsumerAppView.FAVORITES):
+    for view in ("recent", "favorites"):
         assert not harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=view)).data
-    assert harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=ConsumerAppView.SHARED)).data
+    assert harness.service.list_apps(harness.identity, ConsumerAppsQuery(view="shared")).data
 
 
 @pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.COMPLETION, AppMode.AGENT_CHAT, AppMode.AGENT])
@@ -264,7 +263,7 @@ def test_non_workflow_apps_ignore_stale_workflow_connection_requirements(
     publish_consumer_app(base, mode)
     with base.sessions.begin() as session:
         session.execute(sa.update(App).where(App.id == base.context.app_id).values(workflow_id=base.workflow_id))
-    result = harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=ConsumerAppView.SHARED))
+    result = harness.service.list_apps(harness.identity, ConsumerAppsQuery(view="shared"))
     assert result.data[0].mode == mode
     assert result.data[0].connection_status is None
 
@@ -310,7 +309,7 @@ def test_consumer_apps_report_not_configured_until_all_required_nodes_are_saved(
             for node_id in ("tool-1", "tool-2")
         )
 
-    missing = harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=ConsumerAppView.SHARED))
+    missing = harness.service.list_apps(harness.identity, ConsumerAppsQuery(view="shared"))
     assert missing.data[0].connection_status == "not_configured"
 
     connection = base.service.create_api_key(base.context, base.command())
@@ -326,7 +325,7 @@ def test_consumer_apps_report_not_configured_until_all_required_nodes_are_saved(
                 connection_id=connection.id,
             )
         )
-    partial = harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=ConsumerAppView.SHARED))
+    partial = harness.service.list_apps(harness.identity, ConsumerAppsQuery(view="shared"))
     assert partial.data[0].connection_status == "not_configured"
 
     with base.sessions.begin() as session:
@@ -341,7 +340,7 @@ def test_consumer_apps_report_not_configured_until_all_required_nodes_are_saved(
                 connection_id=connection.id,
             )
         )
-    configured = harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=ConsumerAppView.SHARED))
+    configured = harness.service.list_apps(harness.identity, ConsumerAppsQuery(view="shared"))
     assert configured.data[0].connection_status is None
 
 
@@ -355,7 +354,7 @@ def test_consumer_apps_without_end_user_requirement_have_no_connection_status(ha
         graph["nodes"][0]["data"]["end_user_auth"] = None
         workflow.graph = json.dumps(graph)
 
-    result = harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=ConsumerAppView.SHARED))
+    result = harness.service.list_apps(harness.identity, ConsumerAppsQuery(view="shared"))
 
     assert result.data[0].connection_status is None
 
@@ -366,7 +365,7 @@ def test_passport_without_execution_is_not_recent_and_log_deletion_removes_recen
     base = harness.oauth.base
     harness.service.set_favorite(harness.identity, base.context.app_id, enabled=True)
     assert not harness.service.list_apps(harness.identity, ConsumerAppsQuery()).data
-    favorites = harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=ConsumerAppView.FAVORITES))
+    favorites = harness.service.list_apps(harness.identity, ConsumerAppsQuery(view="favorites"))
     assert favorites.data[0].last_used_at is None
     with base.sessions.begin() as session:
         run = new_consumer_run(base, created_at=datetime(2026, 10, 30))
@@ -379,9 +378,7 @@ def test_passport_without_execution_is_not_recent_and_log_deletion_removes_recen
         session.execute(sa.delete(WorkflowRun).where(WorkflowRun.id == run_id))
     assert harness.service.list_apps(harness.identity, ConsumerAppsQuery()).data[0].last_used_at == run.created_at
     assert (
-        harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=ConsumerAppView.FAVORITES))
-        .data[0]
-        .last_used_at
+        harness.service.list_apps(harness.identity, ConsumerAppsQuery(view="favorites")).data[0].last_used_at
         == run.created_at
     )
 
@@ -558,9 +555,7 @@ def test_recent_pagination_fills_pages_after_denials_and_handles_equal_timestamp
     with pytest.raises(ValueError, match="cursor"):
         harness.service.list_apps(ConsumerIdentity(str(uuid4())), ConsumerAppsQuery(cursor=first.next_cursor))
     with pytest.raises(ValueError, match="cursor"):
-        harness.service.list_apps(
-            harness.identity, ConsumerAppsQuery(view=ConsumerAppView.FAVORITES, cursor=first.next_cursor)
-        )
+        harness.service.list_apps(harness.identity, ConsumerAppsQuery(view="favorites", cursor=first.next_cursor))
 
 
 def test_connections_paginate_across_tenants_without_merging_provider_names(harness: ConsumerHarness) -> None:

@@ -12,7 +12,7 @@ from models.account_webapp import AccountWebApp
 from models.end_user_connection import EndUserConnection
 from models.model import App, AppStar, EndUser
 from models.workflow import WorkflowRun
-from services.consumer_service import ConsumerAppsQuery, ConsumerAppView, ConsumerIdentity
+from services.consumer_service import ConsumerAppsQuery, ConsumerIdentity
 from tests.helpers.consumer import ConsumerHarness, make_consumer_harness, new_consumer_run
 
 
@@ -28,18 +28,10 @@ def test_console_stars_are_not_webapp_favorites(harness: ConsumerHarness) -> Non
             tenant_id=base.context.tenant_id, account_id=harness.identity.account_id, app_id=base.context.app_id
         )
         session.add(star)
-    assert not harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=ConsumerAppView.FAVORITES)).data
-    assert (
-        not harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=ConsumerAppView.SHARED))
-        .data[0]
-        .is_favorite
-    )
+    assert not harness.service.list_apps(harness.identity, ConsumerAppsQuery(view="favorites")).data
+    assert not harness.service.list_apps(harness.identity, ConsumerAppsQuery(view="shared")).data[0].is_favorite
     harness.service.set_favorite(harness.identity, base.context.app_id, enabled=True)
-    assert (
-        harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=ConsumerAppView.FAVORITES))
-        .data[0]
-        .is_favorite
-    )
+    assert harness.service.list_apps(harness.identity, ConsumerAppsQuery(view="favorites")).data[0].is_favorite
     assert not harness.service.list_apps(harness.identity, ConsumerAppsQuery()).data
     harness.service.set_favorite(harness.identity, base.context.app_id, enabled=False)
     with base.sessions() as session:
@@ -66,9 +58,9 @@ def test_removal_retains_data_and_new_usage_restores_without_restoring_favorite(
         session.flush()
         run_id = run.id
     harness.service.remove_app(harness.identity, base.context.app_id)
-    for view in (ConsumerAppView.RECENT, ConsumerAppView.FAVORITES):
+    for view in ("recent", "favorites"):
         assert not harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=view)).data
-    assert harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=ConsumerAppView.SHARED)).data
+    assert harness.service.list_apps(harness.identity, ConsumerAppsQuery(view="shared")).data
     with base.sessions() as session:
         assert session.get(WorkflowRun, run_id) is not None
         assert session.get(EndUser, base.context.end_user_id) is not None
@@ -124,11 +116,7 @@ def test_explicit_favorite_restores_a_removed_entry_without_fabricating_usage(
     harness.service.set_favorite(harness.identity, base.context.app_id, enabled=True)
     harness.service.set_favorite(harness.identity, base.context.app_id, enabled=True)
     assert not harness.service.list_apps(harness.identity, ConsumerAppsQuery()).data
-    assert (
-        harness.service.list_apps(harness.identity, ConsumerAppsQuery(view=ConsumerAppView.FAVORITES))
-        .data[0]
-        .is_favorite
-    )
+    assert harness.service.list_apps(harness.identity, ConsumerAppsQuery(view="favorites")).data[0].is_favorite
     with base.sessions() as session:
         state = session.scalar(sa.select(AccountWebApp))
         assert state is not None

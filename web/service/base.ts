@@ -76,6 +76,7 @@ export type IOtherOptions = {
   bodyStringify?: boolean
   needAllResponseContent?: boolean
   deleteContentType?: boolean
+  /** Lets the caller handle a regular 401 without triggering Console session recovery. */
   handleUnauthorizedLocally?: boolean
 
   /** If true, behaves like standard fetch: no URL prefix, returns raw Response */

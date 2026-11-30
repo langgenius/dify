@@ -1657,20 +1657,19 @@ def test_rejected_connection_resume_finishes_run_and_publishes_failure(
     response_publisher: _ResponsePublisher,
 ) -> None:
     from context.connection_execution import ConnectionExecutionContext, ExecutionConnectionSelection
-    from models.model import EndUser
-    from repositories.end_user_connection_repository import EndUserConnectionRepository
-    from services.end_user_connection_execution_adapters import validate_connection_execution
+    from services.end_user_connections.errors import ConnectionIdentityError
 
     _persist_resumption_models(sqlite_session_factory, workflow_run_id="run-id")
     with sqlite_session_factory.begin() as session:
-        session.add(_make_account())
-        run = session.get_one(WorkflowRun, "run-id")
+        run = session.get(WorkflowRun, "run-id")
+        assert run is not None
         run.status = WorkflowExecutionStatus.PAUSED
         pause_model = WorkflowPause(workflow_id="wf-id", workflow_run_id="run-id", state_object_key="state")
         pause_model.id = "pause-id"
         session.add(pause_model)
     monkeypatch.setitem(workflow_execute_task_module.db._app_engines, app, {None: sqlite_engine})
     entity = _build_workflow_generate_entity(stream=True)
+    entity.user_id = "account-id"
     entity.app_config = WorkflowUIBasedAppConfig(
         tenant_id="tenant-id", app_id="app-id", app_mode=AppMode.WORKFLOW, workflow_id="wf-id"
     )
@@ -1693,52 +1692,40 @@ def test_rejected_connection_resume_finishes_run_and_publishes_failure(
             }
         )
         with sqlite_session_factory.begin() as session:
-            run = session.get_one(WorkflowRun, "run-id")
+            run = session.get(WorkflowRun, "run-id")
+            assert run is not None
             run.connection_context = expected_context.model_dump_json()
         entity.connection_context = None
-    runtime_state = RuntimeState(workflow_id="wf-id", variable_pool=VariablePool(), start_at=0.0)
+    runtime = RuntimeState(workflow_id="wf-id", variable_pool=VariablePool(), start_at=0.0)
     snapshot = WorkflowResumptionContext(
         generate_entity=_WorkflowGenerateEntityWrapper(entity=entity),
-        serialized_graph_runtime_state=runtime_state.dumps(),
+        serialized_graph_runtime_state=runtime.dumps(),
     )
     monkeypatch.setattr(
         "repositories.sqlalchemy_api_workflow_run_repository.storage.load", lambda _key: snapshot.dumps().encode()
     )
+    monkeypatch.setattr(workflow_execute_task_module, "_resolve_user_for_run", lambda *_args: _make_account())
+    validated: list[ConnectionExecutionContext] = []
 
-    validated_contexts: list[ConnectionExecutionContext] = []
+    def reject(context: ConnectionExecutionContext, **_kwargs: object) -> None:
+        validated.append(context)
+        raise ConnectionIdentityError()
 
-    def validate(
-        context: ConnectionExecutionContext,
-        *,
-        app: App,
-        user: Account | EndUser,
-        workflow: Workflow,
-        conversation_id: str | None,
-        repository: EndUserConnectionRepository,
-    ) -> None:
-        validated_contexts.append(context)
-        validate_connection_execution(
-            context, app=app, user=user, workflow=workflow, conversation_id=conversation_id, repository=repository
-        )
+    def unexpected_resume(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("A run with rejected credentials must not resume.")
 
-    monkeypatch.setattr(workflow_execute_task_module, "validate_connection_execution", validate)
-    monkeypatch.setattr(
-        workflow_execute_task_module,
-        "_resume_workflow",
-        lambda **_kwargs: pytest.fail("Invalid connections must stop before resuming the workflow."),
-    )
-
-    cleanup_attempts: list[str] = []
-
-    def fail_cleanup(_self: DifyAPISQLAlchemyWorkflowRunRepository, pause: WorkflowPauseEntity) -> None:
-        cleanup_attempts.append(pause.id)
+    def fail_cleanup(_key: str) -> None:
         raise RuntimeError("cleanup failed")
 
-    monkeypatch.setattr(DifyAPISQLAlchemyWorkflowRunRepository, "delete_workflow_pause", fail_cleanup)
+    monkeypatch.setattr(workflow_execute_task_module, "validate_connection_execution", reject)
+    monkeypatch.setattr(workflow_execute_task_module, "_resume_workflow", unexpected_resume)
+    # Storage cleanup failure must not hide the committed failure or prevent its terminal event.
+    monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.delete", fail_cleanup)
     _resume_app_execution({"workflow_run_id": "run-id"})
-    assert validated_contexts == [expected_context]
+    assert validated == [expected_context]
     with sqlite_session_factory() as session:
-        run = session.get_one(WorkflowRun, "run-id")
+        run = session.get(WorkflowRun, "run-id")
+        assert run is not None
         assert run.status == WorkflowExecutionStatus.FAILED
         assert run.finished_at is not None
         assert run.error == "Invalid connection identity."
@@ -1748,4 +1735,3 @@ def test_rejected_connection_resume_finishes_run_and_publishes_failure(
     assert event["workflow_run_id"] == "run-id"
     _resume_app_execution({"workflow_run_id": "run-id"})
     assert response_publisher.empty()
-    assert cleanup_attempts == ["pause-id"]

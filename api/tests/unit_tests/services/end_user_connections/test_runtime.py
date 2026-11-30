@@ -20,6 +20,7 @@ from core.tools.tool_manager import ToolManager
 from core.tools.utils.system_encryption import encrypt_system_params
 from core.workflow.node_runtime import DifyToolNodeRuntime
 from extensions import ext_application_services
+from extensions.ext_application_services import ApplicationServices
 from graphon.nodes.tool.entities import ToolNodeData
 from graphon.nodes.tool.exc import ToolRuntimeResolutionError
 from graphon.runtime import VariablePool
@@ -40,7 +41,7 @@ from tests.helpers.end_user_oauth import OAuthHarness, make_oauth_harness
 def harness(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
-    connection_application_services: ext_application_services.ApplicationServices,
+    application_service_graph: ApplicationServices,
 ) -> OAuthHarness:
     harness = make_oauth_harness(sqlite_session_factory, monkeypatch)
     service = ConnectionRuntimeService(
@@ -49,8 +50,11 @@ def harness(
     monkeypatch.setattr(adapters.session_factory, "get_session_maker", lambda: harness.base.sessions)
     monkeypatch.setattr(ToolManager, "get_builtin_provider", lambda *_args: harness.providers.controller)
     monkeypatch.setattr(adapters, "PluginApiKeyCredentialGateway", lambda **_kwargs: harness.providers)
-    services = replace(connection_application_services, end_user_connection_runtime=service)
-    monkeypatch.setattr(ext_application_services, "application_services", lambda: services)
+    monkeypatch.setattr(
+        ext_application_services,
+        "application_services",
+        lambda: replace(application_service_graph, end_user_connection_runtime=service),
+    )
     return harness
 
 
@@ -503,7 +507,7 @@ def test_deleted_connection_uses_normal_tool_node_failure(harness: OAuthHarness)
             run_context={"_dify": context(harness, {"tool-1": selected.id})},
             call_depth=0,
         ),
-        runtime_state=RuntimeState(workflow_id=harness.base.workflow_id, variable_pool=VariablePool(), start_at=0),
+        runtime_state=RuntimeState(variable_pool=VariablePool(), start_at=0, workflow_id=harness.base.workflow_id),
     )
     node = factory.create_node({"id": "tool-1", "data": node_data()})
     node.bind_execution_id("node-execution")

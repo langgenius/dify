@@ -7,7 +7,7 @@ import pytest
 from flask import Flask
 
 from clients.plugin.auth_entities import CredentialCheckResult
-from constants.end_user_connections import ConnectionCredentialStatus, CredentialCheckStatus, OAuthClientSource
+from constants.end_user_connections import ConnectionCredentialStatus, OAuthClientSource
 from extensions.ext_redis import RedisClientWrapper
 from services.end_user_connection_oauth_adapters import RedisOAuthRefreshSingleFlight
 from services.end_user_connections.contracts import ConnectionCheckView
@@ -33,9 +33,7 @@ def test_redis_singleflight_shares_only_inflight_outcomes(
         view=ConnectionCheckView(
             connection_id="connection",
             credential_status=ConnectionCredentialStatus.CONNECTED,
-            check=CredentialCheckResult(
-                status=CredentialCheckStatus.VALID, reason_code=None, retryable=False, checked_at=1
-            ),
+            check=CredentialCheckResult(status="valid", reason_code=None, retryable=False, checked_at=1),
         ),
         revision=2,
         client=ConnectionOAuthClient(

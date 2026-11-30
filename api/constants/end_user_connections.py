@@ -11,6 +11,8 @@ class ConnectionCredentialType(StrEnum):
 
 
 class CredentialCheckStatus(StrEnum):
+    """Outcome of a single provider check, separate from stored credential state."""
+
     VALID = "valid"
     INVALID = "invalid"
     TEMPORARILY_UNAVAILABLE = "temporarily_unavailable"

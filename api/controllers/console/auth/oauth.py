@@ -288,7 +288,7 @@ class OAuthCallback(Resource):
             nonce = request.cookies.get(state_cookie)
             if state.provider != provider or not nonce or not secrets.compare_digest(state.nonce, nonce):
                 raise ValueError("OAuth state does not match this browser.")
-            mode = state.mode
+            mode = LoginMode(state.mode)
             oauth_state = state.context
         else:
             # Do not downgrade an active protected attempt to the legacy Console flow.

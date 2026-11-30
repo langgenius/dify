@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import replace
 
 import pytest
 from flask import Flask
@@ -11,15 +11,9 @@ from controllers.console.app.workflow import (
     IterationNodeRunPayload,
     LoopNodeRunPayload,
 )
-from services.workflow_test_credentials import WorkflowTestCredentialService
+from extensions.ext_application_services import ApplicationServices
 from tests.helpers.unit.controllers.error_body import raised_error
-from tests.helpers.unit.controllers.knowledge_fs_controller_fakes import narrowed
 from tests.helpers.workflow_test_credentials import SCOPE, BuilderCredentialHarness, tool_node
-
-
-@dataclass(frozen=True)
-class _CredentialServices:
-    workflow_test_credentials: WorkflowTestCredentialService
 
 
 def test_run_error_includes_actionable_readiness(app: Flask) -> None:
@@ -60,7 +54,9 @@ def test_run_payloads_keep_the_existing_inputs_without_a_draft_hash() -> None:
         assert "draft_hash" not in model.model_fields
 
 
-def test_full_preflight_requires_no_body_and_reports_unready_nodes(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_full_preflight_requires_no_body_and_reports_unready_nodes(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
+) -> None:
     from werkzeug.local import LocalProxy
 
     from controllers.console import wraps
@@ -87,10 +83,11 @@ def test_full_preflight_requires_no_body_and_reports_unready_nodes(app: Flask, m
     monkeypatch.setattr(login, "check_csrf_token", lambda *_: None)
     monkeypatch.setattr(wraps, "current_account_with_tenant", lambda: (account, SCOPE.tenant_id))
     monkeypatch.setattr(controller, "current_account_with_tenant", lambda: (account, SCOPE.tenant_id))
-    services = _CredentialServices(workflow_test_credentials=harness.service)
+    services = replace(application_service_graph, workflow_test_credentials=harness.service)
     monkeypatch.setattr(controller, "application_services", lambda: services)
     with app.test_request_context("/preflight", method="POST"):
-        result = narrowed(controller.TestCredentialPreflightApi().post(app_id=SCOPE.app_id), dict)
+        result: object = controller.TestCredentialPreflightApi().post(app_id=SCOPE.app_id)
+    assert isinstance(result, dict)
     assert result["ready"] is False
     assert len(result["credentials"]) == 2
     assert "draft_hash" not in result

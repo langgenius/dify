@@ -237,9 +237,9 @@ def test_revision_tracks_authentication_content_and_ignores_presentation_changes
     changed = deepcopy(graph)
     data = changed["nodes"][0]["data"]
     assert isinstance(data, dict)
-    end_user_auth = data["end_user_auth"]
-    assert isinstance(end_user_auth, dict)
-    end_user_auth["purpose"] = "Different access purpose"
+    auth = data["end_user_auth"]
+    assert isinstance(auth, dict)
+    auth["purpose"] = "Different access purpose"
     assert revisions.resolve("tenant", "app", changed)[0] != before
 
 

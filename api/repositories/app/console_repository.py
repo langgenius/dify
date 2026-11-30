@@ -63,7 +63,6 @@ from services.consumer_service import (
     ConsumerApp,
     ConsumerAppNotFoundError,
     ConsumerAppsQuery,
-    ConsumerAppView,
     ConsumerIdentity,
 )
 from services.entities.app_entities import (
@@ -156,7 +155,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
         Personal state is owner-scoped; callers must still enforce access policy.
         Only supported modes with an active Site and publication can be returned.
         """
-        return (
+        stmt = (
             select(App, Site.code, AccountWebApp.favorited_at, AccountWebApp.last_used_at, AccountWebApp.removed_at)
             .join(Site, Site.app_id == App.id)
             .join(
@@ -178,20 +177,19 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
                 published_app_filter(),
             )
         )
+        return stmt
 
     @staticmethod
-    def _consumer_app(identity: ConsumerIdentity, row: Row[ConsumerAppRow], view: ConsumerAppView) -> ConsumerApp:
-        """Materialize a candidate row selected by the active Site query."""
+    def _consumer_app(identity: ConsumerIdentity, row: Row[ConsumerAppRow], view: str) -> ConsumerApp:
         app, code, favorited_at, last_used, removed_at = row
-        assert code is not None
-        timestamp = (
-            last_used if view is ConsumerAppView.RECENT else favorited_at if view is ConsumerAppView.FAVORITES else None
-        )
+        if not code:
+            raise ValueError("A published consumer WebApp must have a site code.")
+        timestamp = last_used if view == "recent" else favorited_at if view == "favorites" else None
         continuation = base64.urlsafe_b64encode(
             json.dumps(
                 [
                     identity.account_id,
-                    view.value,
+                    view,
                     timestamp.isoformat() if timestamp is not None else None,
                     app.id,
                 ]
@@ -220,12 +218,12 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
         limit: int,
         shared_ids: Sequence[str] | None,
     ) -> tuple[ConsumerApp, ...]:
-        stmt = self._consumer_query(identity, require_relation=query.view is not ConsumerAppView.SHARED)
+        stmt = self._consumer_query(identity, require_relation=query.view != "shared")
         timestamp = None
-        if query.view is ConsumerAppView.RECENT:
+        if query.view == "recent":
             timestamp = stmt.selected_columns.last_used_at
             stmt = stmt.where(timestamp.is_not(None), AccountWebApp.removed_at.is_(None))
-        elif query.view is ConsumerAppView.FAVORITES:
+        elif query.view == "favorites":
             stmt = stmt.where(AccountWebApp.favorited_at.is_not(None), AccountWebApp.removed_at.is_(None))
             timestamp = AccountWebApp.favorited_at
         else:
@@ -256,7 +254,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
             return ()
         with self._session_factory() as session:
             return tuple(
-                self._consumer_app(identity, row, ConsumerAppView.SHARED)
+                self._consumer_app(identity, row, "shared")
                 for row in session.execute(
                     self._consumer_query(identity, require_relation=False).where(App.id.in_(app_ids)).order_by(App.id)
                 )

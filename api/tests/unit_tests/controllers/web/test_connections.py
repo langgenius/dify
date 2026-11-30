@@ -25,10 +25,8 @@ def harness(sqlite_session_factory: sessionmaker[Session]) -> ConnectionHarness:
 
 @pytest.fixture
 def client(
-    harness: ConnectionHarness, monkeypatch: pytest.MonkeyPatch, account_application_services: ApplicationServices
+    harness: ConnectionHarness, monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
 ) -> Iterator[FlaskClient]:
-    """Create a client that exercises the harness's connection management service."""
-
     def identity() -> tuple[App, EndUser]:
         with harness.sessions() as session:
             app = session.get(App, harness.context.app_id)
@@ -38,8 +36,11 @@ def client(
             return app, user
 
     monkeypatch.setattr(wraps, "decode_jwt_token", identity)
-    services = replace(account_application_services, end_user_connections=harness.service)
-    monkeypatch.setattr(connections, "application_services", lambda: services)
+    monkeypatch.setattr(
+        connections,
+        "application_services",
+        lambda: replace(application_service_graph, end_user_connections=harness.service),
+    )
     app = Flask(__name__)
     app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
     app.register_blueprint(bp)

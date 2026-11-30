@@ -5807,23 +5807,11 @@ export default interface Resources {
     'code.compliance_document_not_found': 'The compliance document was not found.'
     'code.compliance_download_forbidden': "Your current plan doesn't allow downloading this compliance document."
     'code.compliance_rate_limit': 'Too many compliance report downloads. Try again later.'
-    'code.connection_claim_preflight_failed': "Couldn't verify the resources to transfer. Nothing was transferred."
-    'code.connection_claim_unavailable': 'Guest data transfer is temporarily unavailable. Try again.'
-    'code.connection_configuration_invalid': "This connection isn't compatible with the tool's configuration."
-    'code.connection_conflict': 'The connection changed during the operation. Refresh and try again.'
-    'code.connection_credentials_invalid': 'The credentials for this provider are invalid.'
-    'code.connection_credentials_unavailable': 'The connection credentials are temporarily unavailable.'
-    'code.connection_not_found': 'The connection was not found.'
-    'code.connection_oauth_failed': 'OAuth authorization failed. Start the authorization again.'
-    'code.connection_reauthorization_required': 'The OAuth client changed or is unavailable. Start the authorization again.'
-    'code.connection_required': 'Select a connection for each required tool before running.'
-    'code.connection_revision_changed': 'The connection requirements changed. Refresh and confirm again.'
     'code.conversation_completed': 'This conversation has ended. Start a new conversation.'
     'code.conversation_cursor_not_found': 'The conversation list changed. Refresh it and try again.'
     'code.conversation_first_message_not_found': 'The conversation has no message to generate a name from.'
     'code.conversation_name_required': 'Enter a name, because automatic naming is turned off.'
     'code.conversation_not_found': 'The conversation was not found.'
-    'code.credential_check_unavailable': 'Credential validation is temporarily unavailable.'
     'code.current_password_incorrect': 'The current password is incorrect.'
     'code.current_workspace_archived': 'The current workspace has been archived.'
     'code.dataset_name_duplicate': 'A knowledge base with this name already exists. Choose another name.'
@@ -5845,8 +5833,6 @@ export default interface Resources {
     'code.email_password_reset_limit': 'Too many failed password reset attempts. Try again in 24 hours.'
     'code.email_register_limit': 'Too many failed sign-up attempts. Try again in 24 hours.'
     'code.email_send_ip_limit': 'Too many emails have been sent from this IP address. Try again later.'
-    'code.end_user_busy': 'The WebApp user is being updated. Try again.'
-    'code.end_user_login_required': 'Sign in to use personal connections.'
     'code.evaluation_max_concurrent_runs': '{{limit}} evaluation runs are already running, the most allowed at once. Wait for one to finish or cancel one, then try again.'
     'code.expired': 'This form has expired.'
     'code.file_extension_blocked': 'This file type is blocked for security reasons.'
@@ -5924,7 +5910,6 @@ export default interface Resources {
     'code.roster_agent_package_import_failed': "The Agent package couldn't be imported."
     'code.roster_agent_package_resource_unavailable': "The Agent package's resources couldn't be stored. Try again later."
     'code.speech_to_text_disabled': 'Speech to text is turned off.'
-    'code.test_credentials_not_ready': "The credentials required for the test run aren't ready."
     'code.trace_config_already_exists': 'A tracing configuration already exists for this provider.'
     'code.trace_config_not_found': 'The tracing configuration was not found.'
     'code.tracing_already_accepted': "An accepted trace can't be exported again."
@@ -5950,8 +5935,6 @@ export default interface Resources {
     'code.upload_token_required': 'An upload link is required.'
     'code.web_app_access_unavailable': 'The app access service is unavailable. Try again later.'
     'code.web_form_rate_limit_exceeded': 'Too many form requests. Try again later.'
-    'code.web_login_unavailable': 'WebApp sign-in is temporarily unavailable. Try again.'
-    'code.webapp_resources_changed': 'WebApp resources changed before the run started. Refresh and try again.'
     'code.workflow_not_active': 'The workflow for this form is no longer running.'
     'code.workflow_paused_in_blocking_mode': "The workflow paused for human input, which the blocking response mode doesn't support."
     'code.workspace_im_override_not_allowed': 'Workspace IM overrides require centrally managed bindings.'

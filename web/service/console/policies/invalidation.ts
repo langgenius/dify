@@ -114,8 +114,21 @@ const isPreviewRun = (variables: unknown) =>
 
 const namedPolicies: ConsolePolicies = {
   login: { post: skip },
-  // These reload the page once they succeed.
-  workspaces: { activate: { post: skip }, info: { post: skip }, switch: { post: skip } },
+  workspaces: {
+    // The first workspace updates the account profile and makes workspace-scoped reads available.
+    activate: {
+      post: {
+        mutationOptions: {
+          meta: {
+            alsoInvalidate: ['account.profile', 'workspaces.get', 'workspaces.current', 'features'],
+          },
+        },
+      },
+    },
+    // Both reload the page once they succeed.
+    info: { post: skip },
+    switch: { post: skip },
+  },
   logout: { post: skip },
   refreshToken: { post: skip },
   emailCodeLogin: { post: skip, validity: { post: skip } },

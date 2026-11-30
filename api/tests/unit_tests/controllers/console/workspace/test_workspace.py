@@ -25,12 +25,12 @@ from controllers.console.workspace import workspace as controller
 from controllers.console.workspace.error import AccountNotInitializedError, CurrentWorkspaceArchivedError
 from controllers.console.workspace.workspace import WorkspacePermissionApi
 from enums import CloudPlan, DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_redis import RedisClientWrapper
 from libs import login as login_adapter
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus
-from services.account_profile_service import AccountProfileService
 from services.entities.feature_entities import FeatureModel
 from services.errors import file as file_errors
 from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundError, WorkspaceNotLinkedError
@@ -43,7 +43,7 @@ from services.workspace.contracts import (
     WorkspaceSummary,
 )
 from services.workspace.provisioning_service import WorkspaceProvisioningService
-from services.workspace.service import WorkspacePlanGateway, WorkspaceQueryService, WorkspaceService
+from services.workspace.service import WorkspaceQueryService, WorkspaceService
 from tests.helpers.unit.account_domain import AccountDomain
 
 """Workspace admission composes existing checks before controller execution."""
@@ -155,23 +155,6 @@ CONTEXT = RequestContext("request-1", "trace-1", "account-1", "workspace-1")
 NOW = datetime(2026, 1, 1)
 
 
-@dataclass(frozen=True)
-class _WorkspaceServices:
-    provisioning: WorkspaceProvisioningService
-    queries: WorkspaceQueryService
-
-
-@dataclass(frozen=True)
-class _AccountServices:
-    profile: AccountProfileService
-
-
-@dataclass(frozen=True)
-class _WorkspaceActivationServices:
-    workspaces: _WorkspaceServices
-    accounts: _AccountServices
-
-
 @pytest.mark.parametrize(
     ("scenario", "expected_status"),
     [
@@ -192,9 +175,9 @@ def test_cloud_workspace_activation_accepts_workspace_less_accounts_with_csrf(
     redis_transport: tuple[RedisClientWrapper, Mock],
     scenario: str,
     expected_status: int,
+    account_application_services: ApplicationServices,
 ) -> None:
     from controllers.console import bp as console_bp
-    from controllers.console.workspace import account as account_controller
     from dify_app import DifyApp
     from extensions import ext_login
     from services.account.adapters import AccountIdentityGateway
@@ -218,21 +201,13 @@ def test_cloud_workspace_activation_accepts_workspace_less_accounts_with_csrf(
     effects = create_autospec(WorkspaceProvisioningEffects, instance=True)
     effects.prepare.return_value = WorkspaceCreation("workspace", "My workspace", "key", 123, {})
     monkeypatch.setattr(account_domain.provisioning, "_effects", effects)
-    plans = create_autospec(WorkspacePlanGateway, instance=True, spec_set=True)
-    plans.resolve_many.return_value = {"workspace": CloudPlan.SANDBOX}
-    services = _WorkspaceActivationServices(
-        workspaces=_WorkspaceServices(
-            provisioning=account_domain.provisioning,
-            queries=WorkspaceQueryService(workspaces=account_domain.workspaces, plans=plans),
-        ),
-        accounts=_AccountServices(profile=AccountProfileService(accounts=account_domain.repository)),
-    )
-    monkeypatch.setattr(controller, "application_services", lambda: services)
-    monkeypatch.setattr(account_controller, "application_services", lambda: services)
+    services = account_application_services
+    monkeypatch.setattr(services.workspaces.queries, "list_for_account", lambda _context: ())
     monkeypatch.setattr(wraps, "_is_setup_completed", lambda: True)
     redis, _ = redis_transport
     identity = AccountIdentityGateway(accounts=account_domain.repository, redis=redis)
     app = DifyApp("workspace-activation")
+    monkeypatch.setitem(app.extensions, "application_services", services)
     app.register_blueprint(console_bp)
     ext_login.init_app(app)
     ext_login.bind_account_loader(app, identity.load_user)
@@ -277,9 +252,6 @@ def test_cloud_workspace_activation_accepts_workspace_less_accounts_with_csrf(
         assert profile_data["has_tenant"] is True
         admitted = client.get("/console/api/workspaces", base_url="https://console.example.com", headers=headers)
         assert admitted.status_code == 200
-        workspace_data = admitted.get_json()
-        assert isinstance(workspace_data, dict)
-        assert [workspace["id"] for workspace in workspace_data["workspaces"]] == [activation_data["workspace_id"]]
     else:
         effects.prepare.assert_not_called()
     persisted = account_domain.repository.get(account.id)

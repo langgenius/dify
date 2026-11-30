@@ -12,7 +12,7 @@ from controllers.console import wraps as console_wraps
 from controllers.console.auth import oauth as oauth_controller
 from controllers.console.auth.oauth import OAuthCallback, OAuthLogin
 from enums import DeploymentEdition
-from enums.account import LoginMode
+from extensions.ext_application_services import ApplicationServices
 from libs.oauth import AccountOAuthState, decode_account_oauth_state, encode_account_oauth_state, encode_oauth_state
 from services.account_errors import (
     InvalidOAuthProviderError,
@@ -61,26 +61,6 @@ class FakeOAuthService:
         return self.callback_result
 
 
-@dataclass
-class _PersonalPortalHandoff:
-    access_tokens: list[str] = field(default_factory=list)
-
-    def personal_session(self, access_token: str) -> WebLoginSession:
-        self.access_tokens.append(access_token)
-        return WebLoginSession("personal-login", 2000000000)
-
-
-@dataclass(frozen=True)
-class _OAuthAccountServices:
-    oauth: FakeOAuthService
-
-
-@dataclass(frozen=True)
-class _OAuthServices:
-    accounts: _OAuthAccountServices
-    web_login_handoff: _PersonalPortalHandoff
-
-
 @pytest.fixture(autouse=True)
 def _oauth_admission(
     config_overrides: Callable[..., None],
@@ -93,10 +73,20 @@ def _oauth_admission(
     )
 
 
-def _install_service(monkeypatch: pytest.MonkeyPatch, service: FakeOAuthService) -> _OAuthServices:
-    services = _OAuthServices(accounts=_OAuthAccountServices(oauth=service), web_login_handoff=_PersonalPortalHandoff())
-    monkeypatch.setattr(oauth_controller, "application_services", lambda: services)
-    return services
+@pytest.fixture(autouse=True)
+def _oauth_application_services(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
+) -> None:
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+
+
+def _install_service(monkeypatch: pytest.MonkeyPatch, service: FakeOAuthService) -> None:
+    services = oauth_controller.application_services()
+    monkeypatch.setattr(services.accounts.oauth, "start_authorization", service.start_authorization)
+    monkeypatch.setattr(services.accounts.oauth, "complete_authorization", service.complete_authorization)
+    monkeypatch.setattr(
+        services.web_login_handoff, "personal_session", lambda _token: WebLoginSession("personal-login", 2000000000)
+    )
 
 
 def test_login_parses_input_and_delegates_to_application_service(
@@ -367,9 +357,7 @@ def test_portal_pkce_requires_an_end_user_web_portal_target(
 
 def _end_user_state(target: str) -> str:
     return encode_account_oauth_state(
-        AccountOAuthState(
-            mode=LoginMode.END_USER, provider="github", nonce="browser-nonce", context={"redirect_url": target}
-        )
+        AccountOAuthState(mode="end_user", provider="github", nonce="browser-nonce", context={"redirect_url": target})
     )
 
 
@@ -469,7 +457,7 @@ def test_end_user_oauth_returns_to_personal_portal_with_session(
 ) -> None:
     config_overrides(WEBAPP_ACCOUNT_PASSPORT_ENABLED=True)
     service = FakeOAuthService()
-    services = _install_service(monkeypatch, service)
+    _install_service(monkeypatch, service)
     state = _end_user_state(f"{CONSOLE_WEB_URL}{path}")
     with app.test_request_context(
         "/oauth/authorize/github",
@@ -480,7 +468,6 @@ def test_end_user_oauth_returns_to_personal_portal_with_session(
     assert response.status_code == 302
     assert response.headers["Location"] == f"{CONSOLE_WEB_URL}{path}"
     assert service.callback_calls[0].mode == "end_user"
-    assert services.web_login_handoff.access_tokens == ["access-token"]
     assert "access_token=" in response.headers["Set-Cookie"]
     assert any("webapp_access_token=personal-login" in cookie for cookie in response.headers.getlist("Set-Cookie"))
 

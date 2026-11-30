@@ -13,8 +13,6 @@ from services.installed_app_access_service import InstalledAppRef
 
 
 class InstalledAppListMode(StrEnum):
-    """App types accepted by the installed-app list filter, plus its unfiltered mode."""
-
     COMPLETION = "completion"
     CHAT = "chat"
     ADVANCED_CHAT = "advanced-chat"

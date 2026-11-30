@@ -348,12 +348,12 @@ class AppScopedEndUserServices:
 
 @dataclass(frozen=True, slots=True)
 class ApplicationServices:
+    consumer: ConsumerService
     moderation: ModerationService
     annotation_commands: AnnotationCommandService
     annotation_imports: AnnotationImportService
     annotation_queries: AnnotationQuery
     annotation_reply: AnnotationReplyService
-    consumer: ConsumerService
     rbac: RBACServices
     agent_apps: AgentAppServices
     workflow_composer: WorkflowComposerGateway
@@ -533,7 +533,6 @@ def build_application_services(
     initialization_password: str,
     redis: RedisClientWrapper,
 ) -> ApplicationServices:
-    """Assemble application services for the supplied deployment, database, and Redis clients."""
     installation_state = InstallationStateRepository(session_factory=database_client)
     app_definition_repository = AppDefinitionQueryRepository(session_factory=database_client)
     app_definitions = AppDefinitionQueryService(
@@ -644,7 +643,7 @@ def build_application_services(
     web_identity = WebIdentityService(
         accounts=accounts,
         allow_console_login=dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
-        allow_webapp_login=webapp_auth_enabled,
+        allow_webapp_login=deployment_edition == DeploymentEdition.ENTERPRISE,
     )
     web_passport_repository = WebPassportRepository(
         session_factory=database_client, generate_session_id=lambda: str(uuid4())
@@ -712,11 +711,6 @@ def build_application_services(
         trigger_builders=triggers.builders,
         trigger_providers=trigger_providers,
     )
-    end_user_connections = build_end_user_connections(database_client=database_client)
-    end_user_connection_oauth = build_end_user_connection_oauth(database_client=database_client)
-    end_user_connection_preflight = build_end_user_connection_preflight(
-        database_client=database_client, connections=end_user_connections
-    )
     conversations = ConversationRepository(session_factory=database_client)
     conversation_names = ConversationNameService(
         conversations=conversations,
@@ -735,11 +729,12 @@ def build_application_services(
     annotations = AnnotationRepository(session_factory=database_client)
     messages = MessageRepository(session_factory=database_client)
     workflow_comment_repository = WorkflowCommentRepository(session_factory=database_client)
-    suggested_questions = SuggestedQuestionsQuery(
-        session_factory=database_client,
-        repository=messages,
+    suggested_questions = SuggestedQuestionsQuery(session_factory=database_client, repository=messages)
+    end_user_connections = build_end_user_connections(database_client=database_client)
+    end_user_connection_oauth = build_end_user_connection_oauth(database_client=database_client)
+    end_user_connection_preflight = build_end_user_connection_preflight(
+        database_client=database_client, connections=end_user_connections
     )
-
     web_passport = WebPassportService(
         passports=web_passport_repository,
         auth=DeploymentWebPassportAuthGateway(
@@ -764,6 +759,14 @@ def build_application_services(
         webapp_auth_enabled=webapp_auth_enabled,
     )
     return ApplicationServices(
+        consumer=build_consumer_service(
+            database_client=database_client,
+            access=installed_apps.access,
+            shared_apps_enabled=webapp_auth_enabled,
+            management=end_user_connections,
+            identities=web_identity,
+            tokens=web_passport_tokens,
+        ),
         moderation=build_moderation_service(database_client=database_client),
         annotation_commands=AnnotationCommandService(
             annotations=annotations,
@@ -791,14 +794,6 @@ def build_application_services(
             enable_task=enable_annotation_reply_task.delay,
             disable_task=disable_annotation_reply_task.delay,
         ),
-        consumer=build_consumer_service(
-            database_client=database_client,
-            access=installed_apps.access,
-            shared_apps_enabled=webapp_auth_enabled,
-            management=end_user_connections,
-            identities=web_identity,
-            tokens=web_passport_tokens,
-        ),
         rbac=rbac,
         conversation_names=conversation_names,
         conversation_commands=conversation_commands,
@@ -806,6 +801,7 @@ def build_application_services(
         accounts=account_services,
         apps=apps,
         credential_queries=credential_queries,
+        workflow_composer=WorkflowComposerGateway(session_factory=database_client),
         workflow_test_credentials=WorkflowTestCredentialService(
             drafts=AppDefinitionQueryRepository(session_factory=database_client),
             access=BuilderTestAccessGateway(
@@ -821,11 +817,10 @@ def build_application_services(
             ),
             planner=DraftTestCredentialPlanner(),
             credentials=WorkspaceTestCredentialGateway(
-                queries=credential_queries,
+                queries=CredentialQueryRepository(session_factory=database_client),
                 auth=PluginCredentialAuthClient(),
             ),
         ),
-        workflow_composer=WorkflowComposerGateway(session_factory=database_client),
         agent_apps=build_agent_app_services(
             database_client=database_client,
             rbac_members=rbac.members,
@@ -907,7 +902,7 @@ def build_application_services(
             app_access=webapp_access,
             app_sessions=web_app_sessions,
             audit=LoggingWebAuthenticationAuditGateway(logger=logging.getLogger("controllers.web.login")),
-            private_app_access_enabled=deployment_edition == DeploymentEdition.ENTERPRISE,
+            private_app_access_enabled=webapp_auth_enabled,
         ),
         installed_apps=installed_apps,
         web_app_runtime=WebAppRuntimeQueryService(
@@ -1004,8 +999,8 @@ def build_application_services(
             states=SQLAlchemyStepByStepTourStateRepository(session_factory=database_client),
             enabled=dify_config.ENABLE_STEP_BY_STEP_TOUR,
             rollout_started_at=dify_config.STEP_BY_STEP_TOUR_ROLLOUT_STARTED_AT,
-            require_workspace_creation=SystemFeatureService.requires_explicit_first_workspace_creation(
-                deployment_edition
+            require_workspace_creation=SystemFeatureService.requires_first_workspace_activation(
+                deployment_edition=deployment_edition
             ),
         ),
         recommended_app_queries=recommended_app_queries,

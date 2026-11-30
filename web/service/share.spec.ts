@@ -538,7 +538,7 @@ describe('public app requests through the generated WebApp client', () => {
 
   it('reads app metadata from the current Web App address', async () => {
     window.history.replaceState({}, '', '/environment/chat/environment-app')
-    request.mockImplementation(async () => Response.json({ tool_icons: {} }))
+    request.mockResolvedValueOnce(Response.json({ tool_icons: {} }))
     await fetchAppMeta(AppSourceType.webApp)
     expect(publicRequestCalls()).toEqual([['/meta', 'GET']])
     expect(

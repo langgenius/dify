@@ -33,8 +33,8 @@ rename_harness = rename_tests.harness
 
 @dataclass(frozen=True)
 class _Services:
-    web_identity: WebIdentityService
     conversation_queries: ConversationQueryService
+    web_identity: WebIdentityService
 
 
 @dataclass(frozen=True)
@@ -66,12 +66,12 @@ def harness(rename_harness: RenameHarness) -> _Harness:
         return restored
 
     rename_harness.app.extensions["application_services"] = _Services(
-        web_identity=rename_harness.web_identity,
         conversation_queries=ConversationQueryService(
             files=MessageFileResolver(),
             conversations=ConversationRepository(session_factory=rename_harness.repository_factory),
             restore_inputs=restore,
         ),
+        web_identity=rename_harness.web_identity,
     )
     rename_harness.api.add_resource(ConversationListApi, "/conversations")
     return _Harness(rename_harness, restored_inputs)

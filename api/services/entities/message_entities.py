@@ -17,9 +17,10 @@ class MessageAccount:
 
 @dataclass(frozen=True, slots=True)
 class MessageEndUser:
+    """A normalized API caller; only Web admission opts into guest history transfers."""
+
     end_user_id: str
-    # Web App history can be transferred from a guest to an account without rewriting senders.
-    follows_conversation_owner: bool = False
+    is_web_app: bool = False
 
 
 type MessageActor = MessageAccount | MessageEndUser

@@ -50,8 +50,8 @@ _INPUTS: dict[str, JsonValue] = {"text": "", "list": [], "zero": 0, "flag": Fals
 
 @dataclass
 class _Services:
-    web_identity: WebIdentityService
     conversation_names: ConversationNameService
+    web_identity: WebIdentityService
 
 
 @dataclass(frozen=True)
@@ -63,8 +63,8 @@ class _Harness:
     factory: sessionmaker[Session]
     repository_factory: sessionmaker[Session]
     api: ExternalApi
-    passport: str
     web_identity: WebIdentityService
+    passport: str
     admission_sessions: list[Session]
     repository_sessions: list[Session]
     provider_sessions: list[Session]
@@ -162,16 +162,16 @@ def harness(
     db.init_app(app)
     event.listen(db.session.session_factory, "after_begin", track_provider)
     web_identity = WebIdentityService(
-        accounts=SQLAlchemyAccountRepository(sqlite_session_factory),
+        accounts=SQLAlchemyAccountRepository(session_factory=sqlite_session_factory),
         allow_console_login=False,
         allow_webapp_login=False,
     )
     app.extensions["application_services"] = _Services(
-        web_identity,
-        ConversationNameService(
+        conversation_names=ConversationNameService(
             conversations=ConversationRepository(session_factory=repository_factory),
             generate_name=DefaultModelConversationNameGenerator(trace_scopes=untraced_scopes()),
         ),
+        web_identity=web_identity,
     )
     api = ExternalApi(app)
     api.add_resource(ConversationRenameApi, "/conversations/<uuid:c_id>/name")
@@ -183,8 +183,8 @@ def harness(
         sqlite_session_factory,
         repository_factory,
         api,
-        passport,
         web_identity,
+        passport,
         admission_sessions,
         repository_sessions,
         provider_sessions,

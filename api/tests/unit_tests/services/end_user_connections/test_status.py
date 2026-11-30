@@ -77,11 +77,13 @@ def selection(record: ConnectionAccessRecord, target: ToolConnectionTarget) -> N
     return NodeConnectionSelection(workflow_id=target.workflow_id, node_id=target.node_id, connection_id=record.id)
 
 
-def checked(record: ConnectionAccessRecord, status: CredentialCheckStatus) -> ConnectionCheckSnapshot:
+def checked(record: ConnectionAccessRecord, status: str) -> ConnectionCheckSnapshot:
     return ConnectionCheckSnapshot(
         connection_id=record.id,
         revision=record.revision,
-        result=CredentialCheckResult(status=status, checked_at=1792540800, reason_code=None, retryable=False),
+        result=CredentialCheckResult(
+            status=CredentialCheckStatus(status), checked_at=1792540800, reason_code=None, retryable=False
+        ),
     )
 
 
@@ -102,22 +104,18 @@ def test_disconnected_selections_do_not_expose_or_fall_back_to_connections(
         "wrong-record": replace(record, id="another-connection"),
     }
     status = resolve_node_connection_status(
-        context,
-        selection=selected,
-        target=target,
-        record=candidates[case],
-        check=checked(record, CredentialCheckStatus.INVALID),
+        context, selection=selected, target=target, record=candidates[case], check=checked(record, "invalid")
     )
     assert status == NodeConnectionStatus.DISCONNECTED
 
 
-@pytest.mark.parametrize("check_status", [CredentialCheckStatus.VALID, CredentialCheckStatus.UNSUPPORTED])
+@pytest.mark.parametrize("check_status", ["valid", "unsupported"])
 def test_connected_requires_compatible_selection_and_a_completed_check(
     context: WebConnectionContext,
     target: ToolConnectionTarget,
     selection: NodeConnectionSelection,
     record: ConnectionAccessRecord,
-    check_status: CredentialCheckStatus,
+    check_status: str,
 ) -> None:
     check = checked(record, check_status)
     status = resolve_node_connection_status(context, selection=selection, target=target, record=record, check=check)
@@ -138,19 +136,19 @@ def test_definite_remote_invalidity_is_projected_without_mutating_the_record(
         oauth_client=record.oauth_client if credential_type == "oauth2" else None,
     )
     status = resolve_node_connection_status(
-        context, selection=selection, target=target, record=record, check=checked(record, CredentialCheckStatus.INVALID)
+        context, selection=selection, target=target, record=record, check=checked(record, "invalid")
     )
     assert status == NodeConnectionStatus.INVALID
     assert record.credential_status == ConnectionCredentialStatus.CONNECTED
 
 
-@pytest.mark.parametrize("check_status", [None, CredentialCheckStatus.TEMPORARILY_UNAVAILABLE])
+@pytest.mark.parametrize("check_status", [None, "temporarily_unavailable"])
 def test_missing_or_transient_check_is_not_invalidity_or_readiness(
     context: WebConnectionContext,
     target: ToolConnectionTarget,
     selection: NodeConnectionSelection,
     record: ConnectionAccessRecord,
-    check_status: CredentialCheckStatus | None,
+    check_status: str | None,
 ) -> None:
     check = checked(record, check_status) if check_status is not None else None
     with pytest.raises(ConnectionCheckUnavailableError):
@@ -165,15 +163,7 @@ def test_missing_or_transient_check_is_not_invalidity_or_readiness(
         (ConnectionCredentialStatus.RECONNECT_REQUIRED, NodeConnectionStatus.RECONNECT_REQUIRED),
     ],
 )
-@pytest.mark.parametrize(
-    "check_status",
-    [
-        None,
-        CredentialCheckStatus.VALID,
-        CredentialCheckStatus.UNSUPPORTED,
-        CredentialCheckStatus.TEMPORARILY_UNAVAILABLE,
-    ],
-)
+@pytest.mark.parametrize("check_status", [None, "valid", "unsupported", "temporarily_unavailable"])
 def test_projection_does_not_revive_a_stored_credential_before_lifecycle_repair(
     context: WebConnectionContext,
     target: ToolConnectionTarget,
@@ -181,7 +171,7 @@ def test_projection_does_not_revive_a_stored_credential_before_lifecycle_repair(
     record: ConnectionAccessRecord,
     credential_status: ConnectionCredentialStatus,
     node_status: NodeConnectionStatus,
-    check_status: CredentialCheckStatus | None,
+    check_status: str | None,
 ) -> None:
     record = replace(record, credential_status=credential_status)
     status = resolve_node_connection_status(
@@ -219,7 +209,7 @@ def test_client_change_in_one_app_does_not_change_another_apps_state(
         selection=selection,
         target=replace(target, app_id=app_b_context.app_id),
         record=record,
-        check=checked(record, CredentialCheckStatus.VALID),
+        check=checked(record, "valid"),
     )
     assert app_a == NodeConnectionStatus.RECONNECT_REQUIRED
     assert app_b == NodeConnectionStatus.CONNECTED
@@ -234,7 +224,7 @@ def test_check_cannot_be_reused_after_another_connection_or_credential_revision(
     record: ConnectionAccessRecord,
     mismatch: str,
 ) -> None:
-    check = checked(record, CredentialCheckStatus.VALID)
+    check = checked(record, "valid")
     check = replace(check, connection_id="other") if mismatch == "connection" else replace(check, revision=2)
     with pytest.raises(ConnectionConflictError):
         resolve_node_connection_status(context, selection=selection, target=target, record=record, check=check)
@@ -261,5 +251,5 @@ def test_wrong_provider_is_a_configuration_error_not_credential_invalidity(
             selection=selection,
             target=replace(target, provider="vendor/other/other"),
             record=record,
-            check=checked(record, CredentialCheckStatus.VALID),
+            check=checked(record, "valid"),
         )

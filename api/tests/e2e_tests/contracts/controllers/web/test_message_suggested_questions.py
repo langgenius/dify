@@ -49,8 +49,8 @@ from tests.helpers.unit.services.tracing_ports import untraced_scopes
 
 @dataclass
 class _Services:
-    web_identity: WebIdentityService
     message_suggested_questions: MessageSuggestedQuestions
+    web_identity: WebIdentityService
 
 
 @dataclass(frozen=True)
@@ -164,13 +164,13 @@ def harness(
         session_factory=read_factory, repository=MessageRepository(session_factory=read_factory)
     )
     services = _Services(
-        WebIdentityService(
-            accounts=SQLAlchemyAccountRepository(admission_factory),
+        message_suggested_questions=MessageSuggestedQuestionsService(
+            queries=queries, generator=SuggestedQuestionsGenerator(trace_scopes=untraced_scopes())
+        ),
+        web_identity=WebIdentityService(
+            accounts=SQLAlchemyAccountRepository(session_factory=admission_factory),
             allow_console_login=False,
             allow_webapp_login=False,
-        ),
-        MessageSuggestedQuestionsService(
-            queries=queries, generator=SuggestedQuestionsGenerator(trace_scopes=untraced_scopes())
         ),
     )
     app.extensions["application_services"] = services
@@ -297,7 +297,7 @@ def test_non_chat_app_is_rejected_before_shared_capability(harness: _Harness, mo
     [
         ("agent_version", 404, "app_not_found", "App not found"),
         ("message", 404, "not_found", "Message not found"),
-        ("conversation", 404, "not_found", "Message not found"),
+        ("conversation", 404, "not_found", "Conversation not found"),
         ("disabled", 403, "app_suggested_questions_after_answer_disabled", "disabled"),
     ],
 )
@@ -413,15 +413,8 @@ def test_admission_rejects_end_user_from_another_owner(
     harness.assert_closed()
 
 
-@pytest.mark.parametrize(
-    ("model", "field_name"),
-    [
-        (Message, "app_id"),
-        (Conversation, "app_id"),
-        (Conversation, "from_end_user_id"),
-        (Conversation, "from_source"),
-    ],
-)
+@pytest.mark.parametrize("model", [Message, Conversation])
+@pytest.mark.parametrize("field_name", ["app_id", "from_end_user_id", "from_source"])
 def test_real_runtime_rejects_message_or_conversation_outside_actor_scope(
     harness: _Harness,
     model: type[Message] | type[Conversation],
@@ -433,7 +426,7 @@ def test_real_runtime_rejects_message_or_conversation_outside_actor_scope(
         session.execute(update(model).where(model.id == record_id).values({field_name: value}))
     response = harness.get()
     assert response.status_code == HTTPStatus.NOT_FOUND
-    assert response.get_json()["message"] == "Message not found"
+    assert response.get_json()["message"] == ("Message not found" if model is Message else "Conversation not found")
     harness.assert_closed()
 
 

@@ -11,8 +11,8 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from configs import dify_config
+from constants.account_auth import LoginMode
 from core.helper.http_client_pooling import get_pooled_http_client
-from enums.account import LoginMode
 
 logger = logging.getLogger(__name__)
 

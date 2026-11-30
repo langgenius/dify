@@ -12,13 +12,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Final, Literal, Protocol
+from typing import Final, Literal, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from constants.end_user_connections import ConnectionCredentialType
-from libs.enum_schema import inline_enum_schema
 from services.end_user_connections.entities import AccountConnectionContext
 from services.end_user_connections.errors import ConnectionNotFoundError
 from services.end_user_connections.management import ConnectionService
@@ -74,7 +73,7 @@ class ConsumerAppView(StrEnum):
 class ConsumerAppsQuery(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
-    view: Annotated[ConsumerAppView, inline_enum_schema(ConsumerAppView)] = ConsumerAppView.RECENT
+    view: ConsumerAppView = ConsumerAppView.RECENT
     name: str | None = Field(default=None, max_length=255)
     cursor: str | None = Field(default=None, max_length=2048)
     limit: int = Field(default=20, ge=1, le=100)

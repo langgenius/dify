@@ -8,8 +8,7 @@ from typing import Any, override
 from sqlalchemy.orm import Session, sessionmaker
 
 from clients.plugin.auth import PluginCredentialAuthClient
-from clients.plugin.auth_entities import CredentialCheckResult, OAuthRevokeResult, OAuthRevokeStatus
-from constants.end_user_connections import CredentialCheckStatus
+from clients.plugin.auth_entities import CredentialCheckResult, OAuthRevokeResult
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl.oauth import OAuthHandler
@@ -45,14 +44,12 @@ PLUGIN_UNIQUE_IDENTIFIER = "vendor/calendar:1.0.0@" + "a" * 64
 
 class ScriptedAuth(PluginCredentialAuthClient):
     def __init__(self) -> None:
-        self.result = CredentialCheckResult(
-            status=CredentialCheckStatus.VALID, reason_code=None, retryable=False, checked_at=1792540800
-        )
+        self.result = CredentialCheckResult(status="valid", reason_code=None, retryable=False, checked_at=1792540800)
         self.on_check: Callable[[], None] | None = None
         self.calls: list[tuple[str, str, str, dict[str, Any]]] = []
         self.credential_types: list[CredentialType] = []
         self.check_error: Exception | None = None
-        self.revoke_result = OAuthRevokeResult(status=OAuthRevokeStatus.REVOKED, reason_code=None, retryable=False)
+        self.revoke_result = OAuthRevokeResult(status="revoked", reason_code=None, retryable=False)
         self.on_revoke: Callable[[], None] | None = None
         self.revocation_artifacts: list[str] = []
         self.check_artifacts: list[str | None] = []

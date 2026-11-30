@@ -32,12 +32,14 @@ def harness(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.M
 
 @pytest.fixture
 def client(
-    harness: ConsumerHarness, monkeypatch: pytest.MonkeyPatch, account_application_services: ApplicationServices
+    harness: ConsumerHarness, monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
 ) -> Iterator[FlaskClient]:
-    """Create an authenticated client for the harness's consumer service."""
-    services = replace(account_application_services, consumer=harness.service)
-    monkeypatch.setattr(me, "application_services", lambda: services)
-    monkeypatch.setattr(account_admission, "application_services", lambda: services)
+    monkeypatch.setattr(
+        me, "application_services", lambda: replace(application_service_graph, consumer=harness.service)
+    )
+    monkeypatch.setattr(
+        account_admission, "application_services", lambda: replace(application_service_graph, consumer=harness.service)
+    )
     app = Flask(__name__)
     app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
     app.register_blueprint(bp)

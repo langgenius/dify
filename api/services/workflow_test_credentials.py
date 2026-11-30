@@ -8,12 +8,11 @@ refresh lifecycle, independently of the production EndUser Client choice.
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Annotated, Any, Protocol
+from typing import Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from constants.end_user_connections import CredentialCheckStatus
-from libs.enum_schema import inline_enum_schema
 
 
 @dataclass(frozen=True)
@@ -47,7 +46,7 @@ class TestCredentialCheck(BaseModel):
 
     reason_code: str | None
     retryable: bool
-    status: Annotated[CredentialCheckStatus, inline_enum_schema(CredentialCheckStatus, sort_values=True)]
+    status: CredentialCheckStatus
 
 
 class TestCredentialStatus(StrEnum):
@@ -66,7 +65,7 @@ class TestCredentialState(BaseModel):
     credential_id: str | None
     node_id: str
     node_ids: tuple[str, ...]
-    status: Annotated[TestCredentialStatus, inline_enum_schema(TestCredentialStatus)]
+    status: TestCredentialStatus
 
 
 class TestCredentialReadiness(BaseModel):
@@ -140,6 +139,15 @@ class TestCredentialGateway(Protocol):
     def resolve(self, scope: BuilderScope, requirement: TestCredentialRequirement) -> ResolvedTestCredential: ...
 
 
+def _check_failure(status: CredentialCheckStatus) -> TestCredentialStatus | None:
+    """Translate an unsuccessful provider check; valid and unsupported checks are admissible."""
+    if status is CredentialCheckStatus.INVALID:
+        return TestCredentialStatus.INVALID
+    if status is CredentialCheckStatus.TEMPORARILY_UNAVAILABLE:
+        return TestCredentialStatus.TEMPORARILY_UNAVAILABLE
+    return None
+
+
 class WorkflowTestCredentialService:
     def __init__(
         self,
@@ -183,8 +191,8 @@ class WorkflowTestCredentialService:
         if requirement.credential_id is None:
             raise TestCredentialUnavailableError(TestCredentialStatus.DISCONNECTED)
         resolved = self._credentials.resolve(scope, requirement)
-        if resolved.check.status not in {CredentialCheckStatus.VALID, CredentialCheckStatus.UNSUPPORTED}:
-            raise TestCredentialUnavailableError(TestCredentialStatus(resolved.check.status))
+        if (failure := _check_failure(resolved.check.status)) is not None:
+            raise TestCredentialUnavailableError(failure)
         return resolved
 
     def _state(self, scope: BuilderScope, requirement: TestCredentialRequirement) -> TestCredentialState:
@@ -195,12 +203,8 @@ class WorkflowTestCredentialService:
             try:
                 resolved = self._credentials.resolve(scope, requirement)
                 check = resolved.check
-                status = (
-                    TestCredentialStatus.CONNECTED
-                    if check.status in {CredentialCheckStatus.VALID, CredentialCheckStatus.UNSUPPORTED}
-                    else TestCredentialStatus(check.status)
-                )
-                if check.status is CredentialCheckStatus.INVALID and check.reason_code in {
+                status = _check_failure(check.status) or TestCredentialStatus.CONNECTED
+                if status is TestCredentialStatus.INVALID and check.reason_code in {
                     "credential_expired",
                     "credential_revoked",
                 }:

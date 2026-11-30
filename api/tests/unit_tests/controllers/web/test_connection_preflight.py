@@ -9,8 +9,7 @@ from flask import Flask
 from flask.testing import FlaskClient
 from sqlalchemy.orm import Session, sessionmaker
 
-from clients.plugin.auth_entities import AuthReasonCode, CredentialCheckResult
-from constants.end_user_connections import CredentialCheckStatus
+from clients.plugin.auth_entities import CredentialCheckResult
 from controllers.web import app as app_controller
 from controllers.web import bp, connection_preflight, wraps
 from extensions.ext_application_services import ApplicationServices
@@ -31,10 +30,8 @@ def harness(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.M
 
 @pytest.fixture
 def client(
-    harness: OAuthHarness, monkeypatch: pytest.MonkeyPatch, account_application_services: ApplicationServices
+    harness: OAuthHarness, monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
 ) -> Iterator[FlaskClient]:
-    """Create a client with preflight and app definitions from the same published workflow."""
-
     def identity() -> tuple[App, EndUser]:
         with harness.base.sessions() as session:
             app = session.get(App, harness.base.context.app_id)
@@ -54,6 +51,11 @@ def client(
         ),
     )
     monkeypatch.setattr(wraps, "decode_jwt_token", identity)
+    monkeypatch.setattr(
+        connection_preflight,
+        "application_services",
+        lambda: replace(application_service_graph, end_user_connection_preflight=service),
+    )
 
     def plugin_readme(tenant_id: str, identifier: str, language: str) -> str:
         assert tenant_id == harness.base.context.tenant_id
@@ -68,9 +70,9 @@ def client(
         builtin_icon_url_prefix="",
         connection_revisions=PluginConnectionRevisions(providers=harness.providers, snapshots=harness.base.repository),
     )
-    services = replace(account_application_services, end_user_connection_preflight=service, app_definitions=definitions)
-    monkeypatch.setattr(connection_preflight, "application_services", lambda: services)
-    monkeypatch.setattr(app_controller, "application_services", lambda: services)
+    monkeypatch.setattr(
+        app_controller, "application_services", lambda: replace(application_service_graph, app_definitions=definitions)
+    )
     app = Flask(__name__)
     app.config["TESTING"] = True
     app.register_blueprint(bp)
@@ -171,10 +173,7 @@ def test_invalid_or_unversioned_selections_fail_safely(client: FlaskClient, payl
 def test_temporary_check_failure_has_unknown_effective_state(client: FlaskClient, harness: OAuthHarness) -> None:
     connection = harness.base.service.create_api_key(harness.base.context, harness.base.command())
     harness.base.auth.result = CredentialCheckResult(
-        status=CredentialCheckStatus.TEMPORARILY_UNAVAILABLE,
-        reason_code=AuthReasonCode.PROVIDER_TIMEOUT,
-        retryable=True,
-        checked_at=1,
+        status="temporarily_unavailable", reason_code="provider_timeout", retryable=True, checked_at=1
     )
     response = client.post(
         "/api/connections/preflight",

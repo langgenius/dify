@@ -28,12 +28,11 @@ from tests.helpers.end_user_oauth import make_oauth_harness
 def harness(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
-    account_application_services: ApplicationServices,
+    application_service_graph: ApplicationServices,
 ) -> ConversationHarness:
-    """Route configuration requests through the conversation and connection services under test."""
     harness = make_conversation_harness(make_oauth_harness(sqlite_session_factory, monkeypatch))
     services = replace(
-        account_application_services,
+        application_service_graph,
         end_user_connection_execution=harness.execution,
         connection_selections=harness.service,
         end_user_connections=harness.oauth.base.service,

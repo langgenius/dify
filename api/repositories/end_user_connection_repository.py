@@ -92,6 +92,13 @@ def _after_timestamp_and_id(
     return sa.and_(timestamp_column >= timestamp, sa.or_(timestamp_column > timestamp, id_column > row_id))
 
 
+def _affected_rows(result: object) -> int:
+    """Read the count of a row mutation or fail before treating it as successful."""
+    if not isinstance(result, CursorResult):
+        raise RuntimeError("Connection mutation did not return a row count.")
+    return result.rowcount
+
+
 def _activity_at_least(now: datetime) -> sa.ColumnElement[datetime]:
     """Preserve monotonic activity even when requests commit out of clock order."""
     activity = EndUserConnection.last_active_at
@@ -125,8 +132,7 @@ class EndUserConnectionRepository:
                         .where(*scope, selection.id.in_(selection_ids))
                         .execution_options(synchronize_session=False)
                     )
-                    assert isinstance(result, CursorResult)
-                    deleted += result.rowcount
+                    deleted += _affected_rows(result)
         return deleted
 
     def inactive_guests(
@@ -615,22 +621,22 @@ class EndUserConnectionRepository:
         ]
         if tenant_id is not None:
             scope.append(EndUserConnection.tenant_id == tenant_id)
-        result = session.execute(
-            sa.update(EndUserConnection)
-            .where(*scope)
-            .values(
-                {
-                    "status": ConnectionCredentialStatus.RECONNECT_REQUIRED,
-                    "encrypted_credentials": "",
-                    "expires_at": None,
-                    "revision": EndUserConnection.revision + 1,
-                    "updated_at": naive_utc_now(),
-                }
+        changed = _affected_rows(
+            session.execute(
+                sa.update(EndUserConnection)
+                .where(*scope)
+                .values(
+                    {
+                        "status": ConnectionCredentialStatus.RECONNECT_REQUIRED,
+                        "encrypted_credentials": "",
+                        "expires_at": None,
+                        "revision": EndUserConnection.revision + 1,
+                        "updated_at": naive_utc_now(),
+                    }
+                )
+                .execution_options(synchronize_session=False)
             )
-            .execution_options(synchronize_session=False)
         )
-        assert isinstance(result, CursorResult)
-        changed = result.rowcount
         # Lock grants before live choices, matching Run acceptance. Correlated
         # deletes also avoid loading every grant or expanding large ID lists.
         if changed:
@@ -739,20 +745,21 @@ class EndUserConnectionRepository:
         Background expiry takes that fence before deleting. Expiry winners are
         already absent here; pending OAuth revocations never belong to an Account.
         """
-        result = session.execute(
-            sa.update(EndUserConnection)
-            .where(EndUserConnection.tenant_id == guest.tenant_id, *cls._owner(guest.owner))
-            .values(
-                {
-                    "account_id": account.account_id,
-                    "end_user_id": None,
-                    "revision": EndUserConnection.revision + 1,
-                    "updated_at": naive_utc_now(),
-                }
+        transferred = _affected_rows(
+            session.execute(
+                sa.update(EndUserConnection)
+                .where(EndUserConnection.tenant_id == guest.tenant_id, *cls._owner(guest.owner))
+                .values(
+                    {
+                        "account_id": account.account_id,
+                        "end_user_id": None,
+                        "revision": EndUserConnection.revision + 1,
+                        "updated_at": naive_utc_now(),
+                    }
+                )
             )
         )
-        assert isinstance(result, CursorResult)
-        return result.rowcount
+        return transferred
 
     @classmethod
     def transfer_guest_defaults(

@@ -4,7 +4,7 @@ from dataclasses import asdict
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Table, event, select, update
+from sqlalchemy import Table, event, inspect, select, update
 from sqlalchemy.dialects import mysql, postgresql, sqlite
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
@@ -50,9 +50,7 @@ def test_replacements_preserve_row_identity_and_allow_idempotent_saves(
 
 @pytest.mark.parametrize("owner_field", ["tenant_id", "app_id"])
 def test_conflicting_owner_is_not_overwritten(
-    sqlite_session_factory: sessionmaker[Session],
-    data: InstalledConnectionData,
-    owner_field: str,
+    sqlite_session_factory: sessionmaker[Session], data: InstalledConnectionData, owner_field: str
 ) -> None:
     repository = SQLAlchemyInstalledConnectionRepository(session_factory=sqlite_session_factory)
     graph = repository.graph(data.scope)
@@ -66,10 +64,7 @@ def test_conflicting_owner_is_not_overwritten(
         connections="{}",
     )
     foreign_owner = str(uuid4())
-    if owner_field == "tenant_id":
-        saved.tenant_id = foreign_owner
-    else:
-        saved.app_id = foreign_owner
+    setattr(saved, owner_field, foreign_owner)
     with sqlite_session_factory.begin() as session:
         session.add(saved)
     with pytest.raises(ConnectionIdentityError):
@@ -77,15 +72,13 @@ def test_conflicting_owner_is_not_overwritten(
     with sqlite_session_factory() as session:
         unchanged = session.get(InstalledAppConnectionConfiguration, saved.id)
         assert unchanged is not None
-        assert (unchanged.tenant_id if owner_field == "tenant_id" else unchanged.app_id) == foreign_owner
+        assert inspect(unchanged).attrs[owner_field].value == foreign_owner
         assert unchanged.connections == "{}"
 
 
 @pytest.mark.parametrize("change", ["publication", "graph"])
 def test_protection_uses_current_projection_not_stale_orm_identity(
-    sqlite_session_factory: sessionmaker[Session],
-    data: InstalledConnectionData,
-    change: str,
+    sqlite_session_factory: sessionmaker[Session], data: InstalledConnectionData, change: str
 ) -> None:
     repository = SQLAlchemyInstalledConnectionRepository(session_factory=sqlite_session_factory)
     graph = repository.graph(data.scope)
@@ -170,9 +163,7 @@ def test_first_save_insert_preserves_conflicting_row(dialect: Dialect, data: Ins
 
 @pytest.mark.parametrize("failure", ["configuration", "outer_transaction"])
 def test_initialization_does_not_commit_conversation_or_message(
-    sqlite_session_factory: sessionmaker[Session],
-    data: InstalledConnectionData,
-    failure: str,
+    sqlite_session_factory: sessionmaker[Session], data: InstalledConnectionData, failure: str
 ) -> None:
     execution = data.execution
     if failure == "configuration":

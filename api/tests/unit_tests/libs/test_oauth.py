@@ -1,12 +1,12 @@
 import urllib.parse
 from collections.abc import Callable
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
 from itsdangerous import TimestampSigner
 
-from enums.account import LoginMode
 from libs.oauth import (
     AccountOAuthState,
     GitHubOAuth,
@@ -443,10 +443,7 @@ def test_account_oauth_state_is_signed_and_expires(
     now = 1000
     monkeypatch.setattr(TimestampSigner, "get_timestamp", lambda _self: now)
     original = AccountOAuthState(
-        mode=LoginMode.END_USER,
-        provider="github",
-        nonce="nonce",
-        context={"redirect_url": "/chatbot/code?q=a%26b#result"},
+        mode="end_user", provider="github", nonce="nonce", context={"redirect_url": "/chatbot/code?q=a%26b#result"}
     )
     state = encode_account_oauth_state(original)
     assert decode_account_oauth_state(state) == original
@@ -461,4 +458,4 @@ def test_account_oauth_state_is_signed_and_expires(
 def test_provider_authorization_preserves_protected_state(provider: type[OAuth]) -> None:
     oauth = provider(client_id="client", client_secret="secret", redirect_uri="https://api.example.com/callback")
     url = oauth.get_authorization_url(state="end_user.signed-context", redirect_url="/ignored-legacy-target")
-    assert urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["state"] == ["end_user.signed-context"]
+    assert parse_qs(urlsplit(url).query)["state"] == ["end_user.signed-context"]

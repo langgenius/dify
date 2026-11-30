@@ -1,9 +1,9 @@
 """Member-scoped selection, published requirements, and secret-free execution contracts."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import Never, TypedDict
+from typing import Never
 from unittest.mock import create_autospec
 from uuid import UUID, uuid4
 
@@ -16,7 +16,6 @@ from clients.plugin.auth import PluginCredentialAuthClient
 from clients.plugin.errors import PluginNotImplementedError
 from constants.end_user_connections import CredentialCheckStatus
 from context.connection_execution import ConnectionExecutionContext, WorkspaceConnectionScope
-from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.plugin.entities.oauth import OAuthSchema
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.__base.tool import Tool
@@ -35,7 +34,6 @@ from services.app_definition_query_service import AppDefinitionQueryService
 from services.end_user_connections.errors import (
     ConnectionCheckUnavailableError,
     ConnectionConfigurationError,
-    ConnectionError,
     ConnectionIdentityError,
     ConnectionInvalidCredentialsError,
     ConnectionNotFoundError,
@@ -47,34 +45,24 @@ from services.errors.conversation import ConversationNotExistsError
 from services.installed_app_access_service import InstalledAppAccessService
 from services.installed_app_connections import InstalledAppConnectionService, InstalledConnectionConfiguration
 from services.workflow_test_credential_adapters import WorkspaceTestCredentialGateway
-from services.workflow_test_credentials import BuilderScope, ResolvedTestCredential
+from services.workflow_test_credentials import BuilderScope, ResolvedTestCredential, TestCredentialRequirement
 from services.workflow_test_credentials import TestCredentialCheck as CredentialCheck
-from services.workflow_test_credentials import TestCredentialRequirement as CredentialRequirement
 from services.workflow_test_credentials import TestCredentialStatus as CredentialStatus
 from services.workflow_test_credentials import TestCredentialUnavailableError as Unavailable
 from tests.helpers.end_user_api_key import PLUGIN_UNIQUE_IDENTIFIER, plugin_provider
 from tests.helpers.workflow_test_credentials import tool_node
 
 
-@dataclass(slots=True)
+@dataclass
 class _CredentialGateway:
-    resolve_credential: Callable[[BuilderScope, CredentialRequirement], ResolvedTestCredential]
+    evaluate: Callable[[BuilderScope, TestCredentialRequirement], ResolvedTestCredential]
 
-    def resolve(self, scope: BuilderScope, requirement: CredentialRequirement) -> ResolvedTestCredential:
-        """Run the test-selected credential check for the supplied scope and requirement."""
-        return self.resolve_credential(scope, requirement)
-
-
-class _WorkflowGraph(TypedDict):
-    nodes: list[dict[str, object]]
-    edges: list[dict[str, object]]
+    def resolve(self, scope: BuilderScope, requirement: TestCredentialRequirement) -> ResolvedTestCredential:
+        return self.evaluate(scope, requirement)
 
 
-type _CheckedService = tuple[InstalledAppConnectionService, CredentialType, dict[str, str]]
-
-
-@dataclass(frozen=True, slots=True)
-class _InstalledAppHarness:
+@dataclass(frozen=True)
+class _Harness:
     service: InstalledAppConnectionService
     store: SQLAlchemyInstalledConnectionRepository
     scope: WorkspaceConnectionScope
@@ -85,7 +73,7 @@ class _InstalledAppHarness:
     credential: BuiltinToolProvider
     hidden: BuiltinToolProvider
     elsewhere: BuiltinToolProvider
-    graph: _WorkflowGraph
+    graph: dict[str, list[dict[str, object]]]
     revision: str
     sessions: sessionmaker[Session]
     definitions: AppDefinitionQueryService
@@ -93,14 +81,17 @@ class _InstalledAppHarness:
     access: InstalledAppAccessService
 
 
+type _CheckedService = tuple[InstalledAppConnectionService, CredentialType, dict[str, str]]
+
+
 @pytest.fixture
-def harness(sqlite_session_factory: sessionmaker[Session]) -> _InstalledAppHarness:
+def harness(sqlite_session_factory: sessionmaker[Session]) -> _Harness:
     account = Account(name="Member", email="member@example.com")
     other = Account(name="Other", email="other@example.com")
     tenant = Tenant(name="Workspace")
     foreign = Tenant(name="Other workspace")
     app = App(tenant_id=tenant.id, name="App", mode=AppMode.ADVANCED_CHAT, enable_site=True, enable_api=True)
-    graph: _WorkflowGraph = {
+    graph: dict[str, list[dict[str, object]]] = {
         "nodes": [
             tool_node("root", str(uuid4())),
             tool_node(
@@ -177,7 +168,7 @@ def harness(sqlite_session_factory: sessionmaker[Session]) -> _InstalledAppHarne
     revision = str(uuid4())
     definitions.get_web_parameters.return_value = {"connection_revision": revision}
     gateway = _CredentialGateway(
-        resolve_credential=lambda *_: ResolvedTestCredential(
+        evaluate=lambda *_: ResolvedTestCredential(
             credential.id,
             "oauth2",
             {"token": "runtime-secret"},
@@ -190,7 +181,7 @@ def harness(sqlite_session_factory: sessionmaker[Session]) -> _InstalledAppHarne
         definitions=definitions,
         credentials=gateway,
     )
-    return _InstalledAppHarness(
+    return _Harness(
         service=service,
         store=store,
         scope=scope,
@@ -211,19 +202,18 @@ def harness(sqlite_session_factory: sessionmaker[Session]) -> _InstalledAppHarne
 
 
 def command(
-    harness: _InstalledAppHarness, selections: dict[str, str | None] | None = None, conversation_id: str | None = None
+    harness: _Harness, selections: Mapping[str, str | None] | None = None, conversation_id: str | UUID | None = None
 ) -> SaveConnectionConfigurationInput:
-    choices = {"root": harness.credential.id} if selections is None else selections
-    return SaveConnectionConfigurationInput(
-        connection_revision=harness.revision,
-        connections={
-            node_id: UUID(credential) if credential is not None else None for node_id, credential in choices.items()
-        },
-        conversation_id=conversation_id,
+    return SaveConnectionConfigurationInput.model_validate(
+        {
+            "connection_revision": harness.revision,
+            "connections": {"root": harness.credential.id} if selections is None else selections,
+            "conversation_id": conversation_id,
+        }
     )
 
 
-def conversation(harness: _InstalledAppHarness, *, account_id: str | None = None) -> Conversation:
+def conversation(harness: _Harness, *, account_id: str | None = None) -> Conversation:
     row = Conversation(
         app_id=harness.app.id,
         mode=AppMode.ADVANCED_CHAT,
@@ -239,7 +229,7 @@ def conversation(harness: _InstalledAppHarness, *, account_id: str | None = None
     return row
 
 
-def test_lists_only_visible_workspace_credentials_without_secrets(harness: _InstalledAppHarness) -> None:
+def test_lists_only_visible_workspace_credentials_without_secrets(harness: _Harness) -> None:
     page = harness.service.list_connections(harness.scope, provider=None, cursor=None, limit=1)
     assert [item.id for item in page.data] == [harness.credential.id]
     assert not page.has_more
@@ -249,18 +239,19 @@ def test_lists_only_visible_workspace_credentials_without_secrets(harness: _Inst
 
 
 @pytest.mark.parametrize("selection", ["hidden", "elsewhere", "missing"])
-def test_saving_foreign_or_invisible_credentials_is_rejected(harness: _InstalledAppHarness, selection: str) -> None:
-    identifier = {"hidden": harness.hidden.id, "elsewhere": harness.elsewhere.id, "missing": str(uuid4())}[selection]
+def test_saving_foreign_or_invisible_credentials_is_rejected(harness: _Harness, selection: str) -> None:
+    identifiers = {"hidden": harness.hidden.id, "elsewhere": harness.elsewhere.id, "missing": str(uuid4())}
+    identifier = identifiers[selection]
     with pytest.raises(ConnectionNotFoundError):
         harness.service.save_configuration(harness.scope, command(harness, {"root": identifier}))
 
 
-def test_configuration_is_per_member_and_explicit_empty_clears_it(harness: _InstalledAppHarness) -> None:
+def test_configuration_is_per_member_and_explicit_empty_clears_it(harness: _Harness) -> None:
     assert harness.service.configuration(harness.scope, None).reauthorization_required
     result = harness.service.save_configuration(harness.scope, command(harness))
-    connection = result.connections["root"]
-    assert connection is not None
-    assert connection.id == harness.credential.id
+    selected = result.connections["root"]
+    assert selected is not None
+    assert selected.id == harness.credential.id
     assert not result.reauthorization_required
     other_scope = harness.scope.model_copy(update={"account_id": harness.other.id})
     assert harness.service.configuration(other_scope, None).connections == {}
@@ -268,7 +259,7 @@ def test_configuration_is_per_member_and_explicit_empty_clears_it(harness: _Inst
     assert harness.service.configuration(harness.scope, None).connections == {}
 
 
-def test_preflight_and_run_never_use_test_credentials_or_workspace_defaults(harness: _InstalledAppHarness) -> None:
+def test_preflight_and_run_never_use_test_credentials_or_workspace_defaults(harness: _Harness) -> None:
     result = harness.service.preflight(harness.scope, command(harness, {}))
     assert not result.ready
     assert result.connections[0].status == "disconnected"
@@ -296,13 +287,13 @@ def test_preflight_and_run_never_use_test_credentials_or_workspace_defaults(harn
     ],
 )
 def test_preflight_uses_webapp_status_vocabulary(
-    harness: _InstalledAppHarness, status: str, reason: str | None, expected: str | None
+    harness: _Harness, status: str, reason: str | None, expected: str | None
 ) -> None:
-    harness.gateway.resolve_credential = lambda *_: ResolvedTestCredential(
+    harness.gateway.evaluate = lambda *_: ResolvedTestCredential(
         harness.credential.id,
         "oauth2",
         {"token": "secret"},
-        CredentialCheck.model_validate({"status": status, "reason_code": reason, "retryable": False}),
+        CredentialCheck(status=CredentialCheckStatus(status), reason_code=reason, retryable=False),
     )
     result = harness.service.preflight(harness.scope, command(harness))
     assert result.connections[0].status == expected
@@ -312,17 +303,15 @@ def test_preflight_uses_webapp_status_vocabulary(
 
 @pytest.fixture(params=[CredentialType.API_KEY, CredentialType.OAUTH2])
 def checked_service(
-    harness: _InstalledAppHarness, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> _CheckedService:
-    credential_type = request.param
-    root_data = harness.graph["nodes"][0]["data"]
-    assert isinstance(root_data, dict)
-    auth = root_data["end_user_auth"]
+    credential_type = CredentialType(request.param)
+    root = harness.graph["nodes"][0]["data"]
+    assert isinstance(root, dict)
+    auth = root["end_user_auth"]
     assert isinstance(auth, dict)
-    auth.update(
-        allowed_credential_types=[credential_type.value],
-        oauth_client_type="default" if credential_type == CredentialType.OAUTH2 else None,
-    )
+    auth["allowed_credential_types"] = [credential_type.value]
+    auth["oauth_client_type"] = "default" if credential_type == CredentialType.OAUTH2 else None
     with harness.sessions.begin() as session:
         session.execute(
             update(BuiltinToolProvider)
@@ -342,7 +331,9 @@ def checked_service(
         assert kwargs["credential_id"] == harness.credential.id
         assert kwargs["tenant_id"] == harness.scope.tenant_id
         assert kwargs["user_id"] == harness.scope.account_id
-        return provider.get_tool("read").fork_tool_runtime(
+        tool = provider.get_tool("read")
+        assert tool is not None
+        return tool.fork_tool_runtime(
             runtime=ToolRuntime(
                 tenant_id=harness.scope.tenant_id,
                 credential_id=harness.credential.id,
@@ -377,7 +368,7 @@ def checked_service(
     ],
 )
 def test_preflight_dispatches_runtime_credentials_to_provider(
-    harness: _InstalledAppHarness,
+    harness: _Harness,
     checked_service: _CheckedService,
     monkeypatch: pytest.MonkeyPatch,
     status: str,
@@ -424,7 +415,7 @@ def test_preflight_dispatches_runtime_credentials_to_provider(
 
 @pytest.mark.parametrize("failure", ["timeout", "malformed", "http_error", "unimplemented"])
 def test_preflight_handles_provider_check_failures_like_end_user(
-    harness: _InstalledAppHarness, checked_service: _CheckedService, monkeypatch: pytest.MonkeyPatch, failure: str
+    harness: _Harness, checked_service: _CheckedService, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
     service, _, _ = checked_service
     requests: list[httpx.Request] = []
@@ -456,14 +447,12 @@ def test_preflight_handles_provider_check_failures_like_end_user(
     assert "secret" not in result.model_dump_json()
 
 
-@pytest.mark.parametrize(
-    "status", [CredentialStatus.DISCONNECTED, CredentialStatus.INCOMPATIBLE, CredentialStatus.TEMPORARILY_UNAVAILABLE]
-)
-def test_preflight_preserves_gateway_failures(harness: _InstalledAppHarness, status: CredentialStatus) -> None:
+@pytest.mark.parametrize("status", ["disconnected", "incompatible", "temporarily_unavailable"])
+def test_preflight_preserves_gateway_failures(harness: _Harness, status: str) -> None:
     def fail(*_args: object) -> Never:
-        raise Unavailable(status)
+        raise Unavailable(CredentialStatus(status))
 
-    harness.gateway.resolve_credential = fail
+    harness.gateway.evaluate = fail
     result = harness.service.preflight(harness.scope, command(harness))
     assert not result.ready
     assert result.connections[0].status == {"incompatible": "invalid", "temporarily_unavailable": None}.get(
@@ -479,7 +468,7 @@ def test_preflight_preserves_gateway_failures(harness: _InstalledAppHarness, sta
 
 
 def test_unsupported_check_does_not_bypass_permission_revalidation(
-    harness: _InstalledAppHarness, checked_service: _CheckedService, monkeypatch: pytest.MonkeyPatch
+    harness: _Harness, checked_service: _CheckedService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     service, _, _ = checked_service
 
@@ -506,7 +495,7 @@ def test_unsupported_check_does_not_bypass_permission_revalidation(
 
 
 def test_unimplemented_runtime_resolution_is_not_an_unsupported_check(
-    harness: _InstalledAppHarness, checked_service: _CheckedService, monkeypatch: pytest.MonkeyPatch
+    harness: _Harness, checked_service: _CheckedService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     service, _, _ = checked_service
 
@@ -517,11 +506,10 @@ def test_unimplemented_runtime_resolution_is_not_an_unsupported_check(
     result = service.preflight(harness.scope, command(harness))
 
     assert not result.ready
-    state = result.connections[0]
-    assert state.status is None
-    assert state.check is not None
-    assert state.check.status == "temporarily_unavailable"
-    assert state.check.reason_code == "provider_unavailable"
+    assert result.connections[0].status is None
+    assert result.connections[0].check is not None
+    assert result.connections[0].check.status == "temporarily_unavailable"
+    assert result.connections[0].check.reason_code == "provider_unavailable"
 
 
 @pytest.mark.parametrize(
@@ -534,7 +522,7 @@ def test_unimplemented_runtime_resolution_is_not_an_unsupported_check(
     ],
 )
 def test_run_and_runtime_reject_failed_provider_checks_like_end_user(
-    harness: _InstalledAppHarness, status: str, reason: str, expected_error: type[ConnectionError]
+    harness: _Harness, status: str, reason: str | None, expected_error: type[Exception]
 ) -> None:
     execution = harness.service.prepare(
         harness.scope,
@@ -542,11 +530,11 @@ def test_run_and_runtime_reject_failed_provider_checks_like_end_user(
         args={"connection_revision": harness.revision, "connections": {"root": harness.credential.id}},
     )
     assert execution is not None
-    harness.gateway.resolve_credential = lambda *_: ResolvedTestCredential(
+    harness.gateway.evaluate = lambda *_: ResolvedTestCredential(
         harness.credential.id,
         "oauth2",
         {"token": "secret"},
-        CredentialCheck.model_validate({"status": status, "reason_code": reason, "retryable": False}),
+        CredentialCheck(status=CredentialCheckStatus(status), reason_code=reason, retryable=False),
     )
     with pytest.raises(expected_error):
         harness.service.prepare(
@@ -559,12 +547,12 @@ def test_run_and_runtime_reject_failed_provider_checks_like_end_user(
 
 
 @pytest.mark.parametrize("status", ["valid", "unsupported"])
-def test_run_and_runtime_accept_provider_checks_like_end_user(harness: _InstalledAppHarness, status: str) -> None:
-    harness.gateway.resolve_credential = lambda *_: ResolvedTestCredential(
+def test_run_and_runtime_accept_provider_checks_like_end_user(harness: _Harness, status: str) -> None:
+    harness.gateway.evaluate = lambda *_: ResolvedTestCredential(
         harness.credential.id,
         "oauth2",
         {"token": "secret"},
-        CredentialCheck.model_validate({"status": status, "reason_code": None, "retryable": False}),
+        CredentialCheck(status=CredentialCheckStatus(status), reason_code=None, retryable=False),
     )
     execution = harness.service.prepare(
         harness.scope,
@@ -577,7 +565,7 @@ def test_run_and_runtime_accept_provider_checks_like_end_user(harness: _Installe
     assert resolved.credentials == {"token": "secret"}
 
 
-def test_revision_changes_require_confirmation_and_unknown_nodes_fail(harness: _InstalledAppHarness) -> None:
+def test_revision_changes_require_confirmation_and_unknown_nodes_fail(harness: _Harness) -> None:
     with pytest.raises(ConnectionRevisionChangedError):
         harness.service.preflight(
             harness.scope, command(harness).model_copy(update={"connection_revision": str(uuid4())})
@@ -586,7 +574,7 @@ def test_revision_changes_require_confirmation_and_unknown_nodes_fail(harness: _
         harness.service.preflight(harness.scope, command(harness, {"reuse": harness.credential.id}))
 
 
-def test_execution_context_roundtrip_and_conversation_choices(harness: _InstalledAppHarness) -> None:
+def test_execution_context_roundtrip_and_conversation_choices(harness: _Harness) -> None:
     execution = harness.service.prepare(
         harness.scope,
         workflow_id=harness.workflow.id,
@@ -620,9 +608,7 @@ def test_execution_context_roundtrip_and_conversation_choices(harness: _Installe
     assert resolved.credential_id == harness.credential.id
 
 
-def test_conversation_owner_cannot_be_spoofed_and_empty_does_not_inherit_defaults(
-    harness: _InstalledAppHarness,
-) -> None:
+def test_conversation_owner_cannot_be_spoofed_and_empty_does_not_inherit_defaults(harness: _Harness) -> None:
     row = conversation(harness, account_id=harness.other.id)
     with pytest.raises(ConversationNotExistsError):
         harness.service.configuration(harness.scope, row.id)
@@ -632,7 +618,7 @@ def test_conversation_owner_cannot_be_spoofed_and_empty_does_not_inherit_default
 
 
 @pytest.mark.parametrize("change", ["member", "account", "app", "installation", "publication", "workspace"])
-def test_entry_and_worker_revalidate_owner_chain(harness: _InstalledAppHarness, change: str) -> None:
+def test_entry_and_worker_revalidate_owner_chain(harness: _Harness, change: str) -> None:
     execution = harness.service.prepare(
         harness.scope,
         workflow_id=harness.workflow.id,
@@ -658,7 +644,7 @@ def test_entry_and_worker_revalidate_owner_chain(harness: _InstalledAppHarness, 
         harness.service.resolve(execution, account_id=harness.account.id, node_id="root", graph=harness.graph)
 
 
-def test_scope_and_credential_permissions_are_rechecked_after_external_io(harness: _InstalledAppHarness) -> None:
+def test_scope_and_credential_permissions_are_rechecked_after_external_io(harness: _Harness) -> None:
     def revoke(*_args: object) -> ResolvedTestCredential:
         with harness.sessions.begin() as session:
             session.execute(delete(TenantAccountJoin).where(TenantAccountJoin.account_id == harness.account.id))
@@ -669,12 +655,12 @@ def test_scope_and_credential_permissions_are_rechecked_after_external_io(harnes
             CredentialCheck(status=CredentialCheckStatus.VALID, reason_code=None, retryable=False),
         )
 
-    harness.gateway.resolve_credential = revoke
+    harness.gateway.evaluate = revoke
     with pytest.raises(ConnectionIdentityError):
         harness.service.preflight(harness.scope, command(harness))
 
 
-def test_saved_credentials_are_revalidated_and_revision_is_not_readiness(harness: _InstalledAppHarness) -> None:
+def test_saved_credentials_are_revalidated_and_revision_is_not_readiness(harness: _Harness) -> None:
     harness.service.save_configuration(harness.scope, command(harness))
     with harness.sessions.begin() as session:
         session.execute(
@@ -686,11 +672,12 @@ def test_saved_credentials_are_revalidated_and_revision_is_not_readiness(harness
     assert result.connections == {"root": None}
     assert not result.reauthorization_required
     with harness.sessions() as session:
-        stored = session.scalars(select(InstalledAppConnectionConfiguration)).one()
+        stored = session.scalar(select(InstalledAppConnectionConfiguration))
+        assert stored is not None
         assert "token" not in stored.connections
 
 
-def test_store_save_rejects_cross_provider_and_stale_graph(harness: _InstalledAppHarness) -> None:
+def test_store_save_rejects_cross_provider_and_stale_graph(harness: _Harness) -> None:
     graph = harness.store.graph(harness.scope)
     with harness.sessions.begin() as session:
         session.execute(
@@ -714,8 +701,9 @@ def test_store_save_rejects_cross_provider_and_stale_graph(harness: _InstalledAp
         )
 
 
-def test_worker_rejects_installed_end_user_run_without_execution_context(harness: _InstalledAppHarness) -> None:
+def test_worker_rejects_installed_end_user_run_without_execution_context(harness: _Harness) -> None:
     from core.app.entities.app_invoke_entities import InvokeFrom
+    from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
     from tasks.app_generate.workflow_execute_task import AppExecutionParams, _AppRunner
 
     payload = AppExecutionParams.new(
@@ -726,18 +714,14 @@ def test_worker_rejects_installed_end_user_run_without_execution_context(harness
         invoke_from=InvokeFrom.EXPLORE,
     )
     runner = _AppRunner(harness.sessions, payload)
-    pause_state = PauseStateLayerConfig(session_factory=harness.sessions, state_owner_user_id=harness.account.id)
+    pause = PauseStateLayerConfig(harness.sessions, harness.account.id)
     with harness.sessions() as session, pytest.raises(ConnectionRequiredError):
         runner._run_app(
-            app=harness.app,
-            workflow=harness.workflow,
-            user=harness.account,
-            pause_state_config=pause_state,
-            session=session,
+            app=harness.app, workflow=harness.workflow, user=harness.account, pause_state_config=pause, session=session
         )
 
 
-def test_missing_connection_payload_is_configuration_error_not_login_failure(harness: _InstalledAppHarness) -> None:
+def test_missing_connection_payload_is_configuration_error_not_login_failure(harness: _Harness) -> None:
     from services.end_user_connection_execution_adapters import prepare_installed_connection_execution
 
     with pytest.raises(ConnectionConfigurationError):

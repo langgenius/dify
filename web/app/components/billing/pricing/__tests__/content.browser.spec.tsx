@@ -16,7 +16,7 @@ vi.unmock('react-i18next')
 
 const fake = setupFakeApi(() => ({
   console: {
-    features: { get: async () => createFeaturesFixture() },
+    features: { get: () => createFeaturesFixture() },
     account: {
       education: {
         get: () => ({

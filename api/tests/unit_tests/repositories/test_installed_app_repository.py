@@ -580,7 +580,7 @@ def test_candidates_filter_exact_mode_without_relaxing_publication_or_workspace_
             installation = _installation(app_id=app.id)
             session.add(installation)
             session.flush()
-            if app_mode != AppMode.AGENT and mode in (InstalledAppListMode.ALL, app_mode):
+            if app_mode != AppMode.AGENT and mode in ("all", app_mode):
                 expected.add(installation.id)
             unpublished = _app_with_publication(session, mode=app_mode, published=False)
             session.add(_installation(app_id=unpublished.id))

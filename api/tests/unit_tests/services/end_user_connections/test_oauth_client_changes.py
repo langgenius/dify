@@ -8,13 +8,10 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 from click.testing import CliRunner
-from flask import Flask
-from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from commands import plugin as plugin_commands
 from constants.end_user_connections import ConnectionCredentialStatus, OAuthClientSource
-from extensions.ext_database import db
 from models.end_user_connection import (
     AppConnection,
     EndUserConnection,
@@ -42,14 +39,11 @@ class ClientCipher:
 
 
 @pytest.fixture
-def harness(
-    app: Flask,
-    sqlite_engine: Engine,
-    sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
-) -> OAuthHarness:
+def harness(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> OAuthHarness:
     harness = make_oauth_harness(sqlite_session_factory, monkeypatch)
-    monkeypatch.setitem(db._app_engines, app, {None: sqlite_engine})
+    monkeypatch.setattr(
+        type(builtin_tools_manage_service.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"])
+    )
     monkeypatch.setattr(
         builtin_tools_manage_service.ToolManager, "get_builtin_provider", lambda *_args: harness.providers.controller
     )

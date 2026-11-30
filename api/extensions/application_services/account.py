@@ -136,7 +136,6 @@ def _build_account_oauth_service(
     invitation_tokens: InvitationTokenStore,
     activation_accounts: AccountActivationRepository,
 ) -> AccountOAuthService:
-    """Wire OAuth to the supplied account stores and the edition's registration policy."""
     providers: dict[str, OAuthProviderGateway] = {}
     if dify_config.GITHUB_CLIENT_ID and dify_config.GITHUB_CLIENT_SECRET:
         providers["github"] = DifyOAuthProviderGateway(
@@ -157,10 +156,11 @@ def _build_account_oauth_service(
             ),
         )
 
-    policy = DeploymentOAuthPolicyGateway(
-        billing_enabled=deployment_edition == DeploymentEdition.CLOUD,
+    billing_enabled = SystemFeatureService.has_account_billing(deployment_edition=deployment_edition)
+    defer_workspace_creation = SystemFeatureService.requires_first_workspace_activation(
+        deployment_edition=deployment_edition
     )
-    defer_workspace_creation = SystemFeatureService.requires_explicit_first_workspace_creation(deployment_edition)
+    policy = DeploymentOAuthPolicyGateway(billing_enabled=billing_enabled)
     return AccountOAuthService(
         providers=providers,
         accounts=accounts,
@@ -194,8 +194,11 @@ def build_account_services(
     invitation_tokens: RedisInvitationTokenStore,
     activation_accounts: SQLAlchemyAccountActivationRepository,
 ) -> AccountServices:
-    """Assemble the account services against the supplied stores and deployment capabilities."""
-    defer_workspace_creation = SystemFeatureService.requires_explicit_first_workspace_creation(deployment_edition)
+    billing_enabled = SystemFeatureService.has_account_billing(deployment_edition=deployment_edition)
+    defer_workspace_creation = SystemFeatureService.requires_first_workspace_activation(
+        deployment_edition=deployment_edition
+    )
+    turnstile_enabled = SystemFeatureService.uses_console_signin_turnstile(deployment_edition=deployment_edition)
     lifecycle = AccountService(
         security=RedisConsoleAuthSecurityGateway(redis=redis),
         accounts=accounts,
@@ -210,10 +213,10 @@ def build_account_services(
         accounts=activation_accounts,
         workspace_policy=DeploymentWorkspaceInvitePolicy(),
         eligibility=BillingAccountActivationEligibility(
-            enabled=deployment_edition == DeploymentEdition.CLOUD,
+            enabled=billing_enabled,
         ),
         membership_cache=BillingWorkspaceMembershipCache(
-            enabled=deployment_edition == DeploymentEdition.CLOUD,
+            enabled=billing_enabled,
         ),
         member_access_sync=RBACWorkspaceMemberAccessSync(
             enabled=dify_config.RBAC_ENABLED,
@@ -240,7 +243,7 @@ def build_account_services(
                 accounts=activation_accounts,
             ),
             policies=DeploymentConsoleAuthPolicyGateway(
-                billing_enabled=deployment_edition == DeploymentEdition.CLOUD,
+                billing_enabled=billing_enabled,
             ),
             security=RedisConsoleAuthSecurityGateway(redis=redis),
             passwords=passwords,
@@ -254,10 +257,8 @@ def build_account_services(
             reset_password_emails=RedisResetPasswordEmailGateway(redis=redis),
             audit=LoggingConsoleAuthAuditGateway(),
             now=naive_utc_now,
-            turnstile_enabled=deployment_edition == DeploymentEdition.CLOUD,
-            turnstile_verify_required=(
-                deployment_edition == DeploymentEdition.CLOUD and dify_config.TURNSTILE_EMAIL_CODE_VERIFY_REQUIRED
-            ),
+            turnstile_enabled=turnstile_enabled,
+            turnstile_verify_required=(turnstile_enabled and dify_config.TURNSTILE_EMAIL_CODE_VERIFY_REQUIRED),
             defer_workspace_creation=defer_workspace_creation,
         ),
         avatar=AccountAvatarService(
@@ -278,7 +279,7 @@ def build_account_services(
                 verification_lockout_duration=dify_config.CHANGE_EMAIL_LOCKOUT_DURATION,
             ),
             email_policy=BillingAccountEmailPolicyGateway(
-                billing_enabled=deployment_edition == DeploymentEdition.CLOUD,
+                billing_enabled=billing_enabled,
             ),
         ),
         email_registration=AccountEmailRegistrationService(
@@ -301,7 +302,7 @@ def build_account_services(
                 verification_lockout_duration=dify_config.EMAIL_REGISTER_LOCKOUT_DURATION,
             ),
             account_policy=BillingAccountRegistrationPolicyGateway(
-                enabled=deployment_edition == DeploymentEdition.CLOUD,
+                enabled=billing_enabled,
             ),
             registration=AccountLifecycleRegistrationGateway(
                 accounts=lifecycle, defer_workspace_creation=defer_workspace_creation

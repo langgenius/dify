@@ -53,7 +53,7 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { ORPCError } from '@orpc/client'
-import { formatForDisplay, matchesKeyboardEvent, useHotkey } from '@tanstack/react-hotkeys'
+import { matchesKeyboardEvent, useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
 import { parseAsBoolean, useQueryState } from 'nuqs'
@@ -176,6 +176,7 @@ export function SkillFileTree({
   selectedPath: string | undefined
   skillId: string
 }) {
+  const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['skill', 'common'])
   const { t: tApp } = useTranslation(['app'])
   const { t: tCommon } = useTranslation(['common', 'navigation'])

@@ -3,7 +3,6 @@
 from collections.abc import Mapping
 from typing import Any
 
-from constants.end_user_connections import CredentialCheckStatus
 from services.workflow_test_credential_adapters import DraftTestCredentialPlanner
 from services.workflow_test_credentials import (
     BuilderScope,
@@ -51,7 +50,7 @@ class BuilderCredentialHarness:
         self.available = True
         self.draft_available = True
         self.calls: list[str] = []
-        self.check = TestCredentialCheck(status=CredentialCheckStatus.VALID, reason_code=None, retryable=False)
+        self.check = TestCredentialCheck(status="valid", reason_code=None, retryable=False)
         self.failure: TestCredentialUnavailableError | None = None
         self.service = WorkflowTestCredentialService(
             access=self,

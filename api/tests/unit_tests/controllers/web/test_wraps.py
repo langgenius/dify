@@ -41,7 +41,7 @@ from services.web_authentication_adapters import PassportWebAppSessionGateway
 from services.web_passport_gateways import PassportTokenGateway
 from services.web_passport_service import WebPassportService
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.helpers.unit.web_identity_fakes import web_identities
+from tests.unit_tests.web_identity_fakes import web_identities
 
 """Public bootstrap admission with real SQL repositories and the canonical hook."""
 
@@ -163,10 +163,10 @@ def _harness(
             passports=passport_repo,
             auth=auth,
             tokens=tokens,
-            identities=base_services.web_identity,
-            account_passports_enabled=False,
             now=lambda: datetime.now(UTC),
             access_token_expire_minutes=60,
+            identities=base_services.web_identity,
+            account_passports_enabled=False,
         ),
         app_definitions=AppDefinitionQueryService(
             definitions=definitions,
@@ -446,9 +446,8 @@ class TestWrapsCases:
 
     @staticmethod
     def test_decode_jwt_token_uses_shared_session_factory(
-        sqlite_session: Session, account_application_services: ApplicationServices
+        sqlite_session: Session, application_service_graph: ApplicationServices
     ) -> None:
-        """Find the current End User through the session factory shared with the fixture."""
         from controllers.web import wraps
         from models.enums import EndUserType
         from models.model import AppMode, CustomizeTokenStrategy, Site
@@ -485,9 +484,9 @@ class TestWrapsCases:
         sqlite_session.add_all((site, end_user))
         sqlite_session.commit()
 
-        services = replace(account_application_services, web_identity=web_identities())
+        app = Flask(__name__)
+        app.extensions["application_services"] = replace(application_service_graph, web_identity=web_identities())
         with (
-            mock.patch.object(wraps, "application_services", return_value=services),
             mock.patch.object(wraps, "extract_webapp_passport", return_value="jwt-token"),
             mock.patch.object(wraps, "PassportService") as mock_passport_service,
             mock.patch.object(
@@ -503,7 +502,7 @@ class TestWrapsCases:
                 "end_user_id": end_user.id,
             }
 
-            with Flask(__name__).test_request_context("/", headers={"X-App-Code": "app-code"}):
+            with app.test_request_context("/", headers={"X-App-Code": "app-code"}):
                 result_app, result_end_user = wraps.decode_jwt_token()
 
         assert result_app.id == app_model.id
@@ -514,10 +513,9 @@ class TestWrapsCases:
     def test_post_missing_app_is_canonical_but_other_not_found_keeps_its_owner(
         sqlite_session: Session,
         monkeypatch: pytest.MonkeyPatch,
-        account_application_services: ApplicationServices,
         missing: str,
+        application_service_graph: ApplicationServices,
     ) -> None:
-        """Use the app access error for missing apps and preserve other 404 responses."""
         from controllers.common.app_access_error import register_app_access_error_metadata
         from controllers.web import wraps
         from libs.external_api import ExternalApi
@@ -578,9 +576,8 @@ class TestWrapsCases:
 
         api.add_resource(ProtectedResource, "/chat-messages")
         app.register_blueprint(bp)
-        services = replace(account_application_services, web_identity=web_identities())
+        app.extensions["application_services"] = replace(application_service_graph, web_identity=web_identities())
         with (
-            mock.patch.object(wraps, "application_services", return_value=services),
             mock.patch.object(wraps, "extract_webapp_passport", return_value="fixture-passport"),
             mock.patch.object(wraps, "PassportService") as passport,
             mock.patch.object(wraps.SystemFeatureService, "is_webapp_auth_enabled", return_value=False),

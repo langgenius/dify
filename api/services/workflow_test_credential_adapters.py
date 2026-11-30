@@ -94,19 +94,17 @@ class DraftTestCredentialPlanner:
         return tuple(roots[key] for key in sorted(roots))
 
 
-class WorkspaceTestCredentialQuery(Protocol):
-    """List tool credentials visible to the admitted Builder in the active workspace."""
+class BuilderToolCredentialQuery(Protocol):
+    """List tool credentials visible to the admitted Builder, without broadening that scope."""
 
-    def list_tools(self, *, workspace_id: str, provider: str, actor_id: str) -> Sequence[ToolCredentialRecord]:
-        """Return loaded records for the named provider using the Builder's current access."""
-        ...
+    def list_tools(self, *, workspace_id: str, provider: str, actor_id: str) -> Sequence[ToolCredentialRecord]: ...
 
 
 class WorkspaceTestCredentialGateway:
     def __init__(
         self,
         *,
-        queries: WorkspaceTestCredentialQuery,
+        queries: BuilderToolCredentialQuery,
         auth: PluginCredentialAuthClient,
         invoke_from: InvokeFrom = InvokeFrom.DEBUGGER,
     ) -> None:

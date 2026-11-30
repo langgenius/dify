@@ -16,7 +16,6 @@ from controllers.web import web_ns
 from controllers.web.error import WebAppAuthAccessDeniedError, WebAppNotFoundError
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
-from libs.enum_schema import inline_enum_schema
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import dump_response
@@ -65,7 +64,7 @@ class ConnectionClaimSuccessResponse(ResponseModel):
 
 class ConnectionClaimErrorCode(StrEnum):
     APP_NOT_FOUND = "app_not_found"
-    CLAIM_UNAVAILABLE = "connection_claim_unavailable"
+    CONNECTION_CLAIM_UNAVAILABLE = "connection_claim_unavailable"
     CONNECTION_CONFLICT = "connection_conflict"
     END_USER_BUSY = "end_user_busy"
     END_USER_LOGIN_REQUIRED = "end_user_login_required"
@@ -75,7 +74,7 @@ class ConnectionClaimErrorCode(StrEnum):
 
 
 class ConnectionClaimErrorResponse(ResponseModel):
-    code: Annotated[ConnectionClaimErrorCode, inline_enum_schema(ConnectionClaimErrorCode)]
+    code: ConnectionClaimErrorCode
     message: str
     status: int
 
@@ -143,7 +142,7 @@ def claim_error_response(failure: ConnectionClaimFailure) -> ConnectionClaimErro
         )
     if isinstance(error, ConnectionClaimUnavailableError):
         return ConnectionClaimErrorResponse(
-            code=ConnectionClaimErrorCode.CLAIM_UNAVAILABLE, status=503, message=str(error)
+            code=ConnectionClaimErrorCode.CONNECTION_CLAIM_UNAVAILABLE, status=503, message=str(error)
         )
     raise error
 
@@ -162,7 +161,8 @@ register_response_schema_models(
 class ConnectionClaimApi(Resource):
     @web_ns.doc(
         description="Claim up to 50 anonymous browser Passports across Web Apps for one authenticated Account. "
-        "Submit Guest Passports in passports with the Account Web login cookie established by /api/passport. "
+        "Submit Guest Passports in passports, with one Account Web login proof "
+        "in its HttpOnly cookie or Authorization. "
         "Complete the login handoff through /api/passport before asking the user to confirm Claim. "
         "Validate every source Passport and Account App admission before any transfer or identity creation. "
         "Preflight failures return 400 connection_claim_preflight_failed with details.failures indexed by input. "

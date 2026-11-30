@@ -23,11 +23,6 @@ class _EnterprisePluginInstallationPermission(BaseModel):
 class SystemFeatureService:
     """Resolve deployment-wide policies without exposing the public response DTO internally."""
 
-    @staticmethod
-    def requires_explicit_first_workspace_creation(deployment_edition: DeploymentEdition) -> bool:
-        """Return whether accounts must create their first workspace explicitly."""
-        return deployment_edition == DeploymentEdition.CLOUD
-
     @classmethod
     def get_public_system_features(cls) -> feature_entities.SystemFeatureModel:
         """Build the shared public snapshot, including the Agent tracing deployment gate."""
@@ -85,6 +80,21 @@ class SystemFeatureService:
         """Return whether deployment-level WebApp authentication integration is enabled."""
         edition = deployment_edition if deployment_edition is not None else dify_config.DEPLOYMENT_EDITION
         return edition == DeploymentEdition.ENTERPRISE
+
+    @staticmethod
+    def has_account_billing(*, deployment_edition: DeploymentEdition) -> bool:
+        """Return whether account and workspace lifecycle operations use hosted billing."""
+        return deployment_edition == DeploymentEdition.CLOUD
+
+    @staticmethod
+    def requires_first_workspace_activation(*, deployment_edition: DeploymentEdition) -> bool:
+        """Return whether Builder workspace creation is deferred until explicit activation."""
+        return deployment_edition == DeploymentEdition.CLOUD
+
+    @staticmethod
+    def uses_console_signin_turnstile(*, deployment_edition: DeploymentEdition) -> bool:
+        """Return whether Console sign-in uses the hosted Turnstile integration."""
+        return deployment_edition == DeploymentEdition.CLOUD
 
     @classmethod
     def get_license_status(cls) -> feature_entities.LicenseStatus:

@@ -193,7 +193,7 @@ class SQLAlchemyInstalledAppRepository(InstalledAppAccessStore, InstalledAppUsag
         if name and (normalized_name := name.strip()):
             escaped_name = escape_like_pattern(normalized_name)
             statement = statement.where(App.name.ilike(f"%{escaped_name}%", escape="\\"))
-        if mode is not InstalledAppListMode.ALL:
+        if mode != InstalledAppListMode.ALL:
             statement = statement.where(App.mode == mode.value)
         if cursor is not None:
             statement = statement.where(_installed_app_cursor_filter(cursor))

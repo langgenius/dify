@@ -36,21 +36,21 @@ def test_single_node_ignores_unconfigured_unrelated_node() -> None:
 @pytest.mark.parametrize(
     ("status", "reason", "expected"),
     [
-        (CredentialCheckStatus.VALID, None, "connected"),
-        (CredentialCheckStatus.UNSUPPORTED, None, "connected"),
-        (CredentialCheckStatus.TEMPORARILY_UNAVAILABLE, "provider_timeout", "temporarily_unavailable"),
-        (CredentialCheckStatus.INVALID, "credential_invalid", "invalid"),
-        (CredentialCheckStatus.INVALID, "credential_expired", "reconnect_required"),
+        ("valid", None, "connected"),
+        ("unsupported", None, "connected"),
+        ("temporarily_unavailable", "provider_timeout", "temporarily_unavailable"),
+        ("invalid", "credential_invalid", "invalid"),
+        ("invalid", "credential_expired", "reconnect_required"),
     ],
 )
 def test_readiness_preserves_provider_outcomes(
-    status: CredentialCheckStatus,
+    status: str,
     reason: str | None,
     expected: str,
 ) -> None:
     harness = BuilderCredentialHarness({"nodes": [tool_node("a")]})
     harness.check = CredentialCheck(
-        status=status, reason_code=reason, retryable=status is CredentialCheckStatus.TEMPORARILY_UNAVAILABLE
+        status=CredentialCheckStatus(status), reason_code=reason, retryable=status == "temporarily_unavailable"
     )
     if expected == "connected":
         assert harness.service.require_ready(SCOPE, graph=harness.graph, node_id=None) is None

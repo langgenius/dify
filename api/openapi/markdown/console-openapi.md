@@ -14609,9 +14609,8 @@ Preconditions: no Account, workspace, or app identity is required. URL
 settings are trusted deployment configuration, never request headers.
 Postconditions: return the WebApp frontend base URL with its base path
 intact, using the Console URL when APP_WEB_URL is unset. An empty URL
-means the same-origin root. Report the deployment setting that admits
-End User Account login. Issue no credentials and change no state.
-Feature-query failures propagate unchanged.
+means the same-origin root. Issue no credentials and change no state;
+feature-query failures propagate unchanged.
 
 #### Responses
 
@@ -19799,7 +19798,7 @@ creation failures propagate without returning an ID or credential secrets.
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/trigger-provider/{provider}/subscriptions/builder/build/{subscription_builder_id}
-**Build a subscription instance for a trigger provider**
+**Build the admitted workspace draft; keep provider rejection details out of the response**
 
 #### Parameters
 
@@ -24560,6 +24559,12 @@ Audio size exceeded. {message}
 | ---- | ---- | ----------- | -------- |
 | text | string | Transcribed text from audio | Yes |
 
+#### AuthReasonCode
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AuthReasonCode | string |  |  |
+
 #### AuthenticationFailedError
 
 Invalid email or password.
@@ -25596,7 +25601,7 @@ Frozen form definition and effective expiration in UTC epoch seconds.
 
 #### ConsoleSystemFeatureResponse
 
-Extend public bootstrap with the Console WebApp destination and login availability.
+Extend public bootstrap with the Console-only WebApp frontend address.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
@@ -25620,7 +25625,6 @@ Extend public bootstrap with the Console WebApp destination and login availabili
 | rbac_enabled | boolean |  | Yes |
 | sso_enforced_for_signin | boolean |  | Yes |
 | sso_enforced_for_signin_protocol | [SSOProtocol](#ssoprotocol) |  | Yes |
-| webapp_account_login_enabled | boolean | Whether the WebApp Account login flow is enabled for this deployment. | Yes |
 | webapp_auth | [WebAppAuthModel](#webappauthmodel) |  | Yes |
 | webapp_url | string | WebApp frontend base URL, preserving its deployment base path. Falls back to the Console frontend URL; an empty string means the same-origin root. | Yes |
 
@@ -26006,9 +26010,17 @@ Payload for creating a new snippet.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | checked_at | integer |  | Yes |
-| reason_code | string, <br>**Available values:** "credential_expired", "credential_invalid", "credential_revoked", "provider_network_error", "provider_rate_limited", "provider_timeout", "provider_unavailable" |  | Yes |
+| reason_code | [AuthReasonCode](#authreasoncode) |  | Yes |
 | retryable | boolean |  | Yes |
-| status | string, <br>**Available values:** "invalid", "temporarily_unavailable", "unsupported", "valid" | *Enum:* `"invalid"`, `"temporarily_unavailable"`, `"unsupported"`, `"valid"` | Yes |
+| status | [CredentialCheckStatus](#credentialcheckstatus) |  | Yes |
+
+#### CredentialCheckStatus
+
+Outcome of a single provider check, separate from stored credential state.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CredentialCheckStatus | string | Outcome of a single provider check, separate from stored credential state. |  |
 
 #### CredentialCheckUnavailableError
 
@@ -29592,6 +29604,12 @@ Sandbox inspector is unavailable.
 | name | string |  | Yes |
 | use_icon_as_answer_icon | boolean |  | Yes |
 
+#### InstalledAppListMode
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| InstalledAppListMode | string |  |  |
+
 #### InstalledAppListResponse
 
 | Name | Type | Description | Required |
@@ -29670,7 +29688,7 @@ The app is not available in this app library.
 | app_id | string | App ID to filter by | No |
 | cursor | string | Opaque cursor returned by the previous page | No |
 | limit | integer, <br>**Default:** 20 | Number of installed apps to return | No |
-| mode | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "all", "channel", "chat", "completion", "workflow", <br>**Default:** all | App mode filter, using the same values as Studio<br>*Enum:* `"advanced-chat"`, `"agent"`, `"agent-chat"`, `"all"`, `"channel"`, `"chat"`, `"completion"`, `"workflow"` | No |
+| mode | [InstalledAppListMode](#installedapplistmode) | App mode filter, using the same values as Studio | No |
 | name | string | App name to search for | No |
 | sort_by | string, <br>**Available values:** "earliest_created", "last_modified", "recently_created" | Sort by app modification or creation time, using the same values as Studio. When omitted, pinned apps come first, then recently used apps. Restart pagination when changing sort order. | No |
 
@@ -38646,7 +38664,7 @@ Tag type
 | ---- | ---- | ----------- | -------- |
 | reason_code | string |  | Yes |
 | retryable | boolean |  | Yes |
-| status | string, <br>**Available values:** "invalid", "temporarily_unavailable", "unsupported", "valid" | *Enum:* `"invalid"`, `"temporarily_unavailable"`, `"unsupported"`, `"valid"` | Yes |
+| status | [CredentialCheckStatus](#credentialcheckstatus) |  | Yes |
 
 #### TestCredentialPreflightResponse
 
@@ -38670,7 +38688,13 @@ Tag type
 | credential_id | string |  | Yes |
 | node_id | string |  | Yes |
 | node_ids | [ string ] |  | Yes |
-| status | string, <br>**Available values:** "connected", "disconnected", "incompatible", "invalid", "reconnect_required", "temporarily_unavailable" | *Enum:* `"connected"`, `"disconnected"`, `"incompatible"`, `"invalid"`, `"reconnect_required"`, `"temporarily_unavailable"` | Yes |
+| status | [TestCredentialStatus](#testcredentialstatus) |  | Yes |
+
+#### TestCredentialStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| TestCredentialStatus | string |  |  |
 
 #### TestCredentialsNotReadyError
 

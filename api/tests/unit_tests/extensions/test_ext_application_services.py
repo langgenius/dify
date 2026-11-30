@@ -2198,17 +2198,17 @@ def test_account_passport_exchange_is_controlled_by_configuration_in_every_editi
     monkeypatch.setattr(
         EnterpriseService.WebAppAuth,
         "get_app_access_mode_by_id",
-        lambda _app_id: WebAppSettings(accessMode="public"),
+        lambda *_args, **_kwargs: WebAppSettings(accessMode="public"),
     )
     account = Account(name="Consumer", email="consumer@example.com")
     sqlite_session.add(account)
     app_model = App(tenant_id=str(uuid4()), name="Rollout", mode=AppMode.CHAT, enable_site=True, enable_api=False)
     sqlite_session.add(app_model)
     sqlite_session.flush()
-    configuration = AppModelConfig(app_id=app_model.id)
-    configuration.id = str(uuid4())
-    app_model.app_model_config_id = configuration.id
-    sqlite_session.add(configuration)
+    config = AppModelConfig(app_id=app_model.id)
+    sqlite_session.add(config)
+    sqlite_session.flush()
+    app_model.app_model_config_id = config.id
     sqlite_session.add(
         Site(
             app_id=app_model.id,

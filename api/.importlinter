@@ -1431,8 +1431,8 @@ forbidden_modules =
     werkzeug
 allow_indirect_imports = True
 
-[importlinter:contract:agent-config-assets-read-contracts]
-name = Agent config asset reads use detached contracts without ORM or infrastructure
+[importlinter:contract:agent-config-assets-store-contracts]
+name = Agent config asset storage contracts use detached data without ORM or infrastructure
 type = forbidden
 source_modules =
     services.agent.config_assets_store
@@ -1446,6 +1446,20 @@ forbidden_modules =
     repositories
     sqlalchemy
     werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:agent-config-assets-persistence-boundary]
+name = Agent config asset orchestration delegates SQL and transactions to its store
+type = forbidden
+source_modules =
+    services.agent.config_service
+forbidden_modules =
+    extensions.ext_database
+    models.agent
+    models.model
+    models.tools
+    repositories
+    sqlalchemy
 allow_indirect_imports = True
 
 [importlinter:contract:inner-agent-config-controllers]
@@ -1534,24 +1548,6 @@ forbidden_modules =
     sqlalchemy
     werkzeug
 
-[importlinter:contract:annotation-application-boundary]
-name = Annotation application services and contracts are framework and persistence neutral
-type = forbidden
-source_modules =
-    services.annotation_query
-    services.annotation_command_service
-    services.annotation_import_service
-    services.annotation_reply_service
-forbidden_modules =
-    controllers
-    extensions
-    flask
-    models
-    repositories
-    sqlalchemy
-    tasks
-    werkzeug
-
 [importlinter:contract:workflow-test-credential-service]
 name = Builder test credential use cases are framework and persistence neutral
 type = forbidden
@@ -1579,6 +1575,24 @@ forbidden_modules =
     models
     sqlalchemy
 allow_indirect_imports = True
+
+[importlinter:contract:annotation-application-boundary]
+name = Annotation application services and contracts are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.annotation_query
+    services.annotation_command_service
+    services.annotation_import_service
+    services.annotation_reply_service
+forbidden_modules =
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
 
 [importlinter:contract:tracing-application-boundary]
 name = Trace pipeline and Agent trace collection services and contracts are framework and persistence neutral
