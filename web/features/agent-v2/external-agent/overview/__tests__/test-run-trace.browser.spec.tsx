@@ -125,7 +125,24 @@ it('discards old trace pages and reloads from offset zero after a snapshot confl
   expect(api.trace.mock.calls[2]![0].query.revision).toBeUndefined()
 })
 
-it('keeps trace loading visible and hides a failed query without showing Retry or an empty-trace result', async () => {
+it('stops polling once multiple trace pages have been loaded', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  api.trace
+    .mockResolvedValueOnce({ ...trace([step('first', 'First step')], 1), state: 'collecting' })
+    .mockResolvedValueOnce({ ...trace([step('next', 'Next step')]), state: 'collecting' })
+  const rendered = await renderTestPanel(testOverview(true))
+  onTestFinished(() => rendered.queryClient.clear())
+  await openTrace()
+  await panel().getByRole('button', { name: 'Load More', exact: true }).click()
+  await expect.element(panel().getByRole('button', { name: /Next step/ })).toBeVisible()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(api.trace).toHaveBeenCalledTimes(2)
+})
+
+it('keeps trace loading visible and reports an unavailable trace without retrying a head conflict', async () => {
   const pending = createDeferred<ExternalTraceResponse>()
   api.trace.mockReturnValue(pending.promise)
   const rendered = await renderTestPanel(testOverview(true))
@@ -134,12 +151,11 @@ it('keeps trace loading visible and hides a failed query without showing Retry o
   await expect
     .element(panel().getByText('Waiting for the agent response', { exact: true }))
     .toBeVisible()
-  pending.reject(
-    new ORPCError('INTERNAL_SERVER_ERROR', { status: 500, message: 'Trace query failed.' }),
-  )
+  pending.reject(new ORPCError('CONFLICT', { status: 409, message: 'Trace revision changed.' }))
   await expect
-    .element(panel().getByText('Waiting for the agent response', { exact: true }))
-    .not.toBeInTheDocument()
+    .element(panel().getByText('Trace data is unavailable.', { exact: true }))
+    .toBeVisible()
+  expect(api.trace).toHaveBeenCalledTimes(1)
   await expect.element(panel().getByRole('alert')).not.toBeInTheDocument()
   await expect
     .element(panel().getByRole('button', { name: 'Retry', exact: true }))

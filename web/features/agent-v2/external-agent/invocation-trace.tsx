@@ -5,7 +5,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
@@ -108,23 +108,32 @@ function TraceSession({ invocationId }: { invocationId: string }) {
       page.next_offset === null ? undefined : { offset: page.next_offset, revision: page.revision },
     meta: { errorToast: false },
     refetchOnWindowFocus: false,
-    refetchInterval: (query) =>
-      query.state.error || query.state.data?.pages[0]?.state !== 'collecting' ? false : 2_000,
+    refetchInterval: ({ state }) =>
+      !state.error && state.data?.pages.length === 1 && state.data.pages[0]?.state === 'collecting'
+        ? 2_000
+        : false,
   })
   const trace = useInfiniteQuery(options)
-  const conflict = getHttpErrorStatus(trace.error) === 409
-  useEffect(() => {
-    if (conflict) void client.resetQueries({ queryKey: options.queryKey, exact: true })
-  }, [client, conflict, options.queryKey])
-  if (trace.error) return null
-  const first = trace.data?.pages[0]
+  async function loadMore() {
+    const next = await trace.fetchNextPage()
+    // Pagination revisions can expire as new steps arrive. Restart from the current head once.
+    if (getHttpErrorStatus(next.error) === 409)
+      await client.resetQueries({ queryKey: options.queryKey, exact: true })
+  }
+
   if (trace.isPending)
     return (
       <p className="py-0.5 body-xs-regular text-text-tertiary">
         {t(($) => $['external.overview.testRun.waitingResult'])}
       </p>
     )
-  if (!first) return null
+  const first = trace.data?.pages[0]
+  if (!first)
+    return (
+      <p className="py-0.5 body-xs-regular text-text-tertiary">
+        {t(($) => $['external.overview.testRun.traceUnavailable'])}
+      </p>
+    )
   const steps = trace.data?.pages.flatMap((page) => page.steps) ?? []
   const keys = new Set(steps.map((step) => step.key))
   const children = new Map<string, ExternalTraceStepResponse[]>()
@@ -179,12 +188,18 @@ function TraceSession({ invocationId }: { invocationId: string }) {
           {diagnostic}
         </p>
       ))}
+      {trace.error && (
+        <p className="py-0.5 body-xs-regular text-text-tertiary">
+          {t(($) => $['external.overview.testRun.traceUnavailable'])}
+        </p>
+      )}
       {trace.hasNextPage && (
         <Button
           size="small"
           loading={trace.isFetchingNextPage}
+          disabled={trace.isRefetching}
           onClick={() => {
-            void trace.fetchNextPage()
+            void loadMore()
           }}
         >
           {t(($) => $['common.loadMore'], { ns: 'workflow' })}
@@ -196,14 +211,10 @@ function TraceSession({ invocationId }: { invocationId: string }) {
 
 export function ExternalAgentInvocationTrace({
   invocationId,
-  enabled,
 }: {
   invocationId: string | undefined
-  enabled: boolean
 }) {
-  return invocationId && enabled ? (
-    <TraceSession key={invocationId} invocationId={invocationId} />
-  ) : null
+  return invocationId ? <TraceSession key={invocationId} invocationId={invocationId} /> : null
 }
 
 export function ExternalAgentInvocationTraceDetails({ invocationId }: { invocationId: string }) {
@@ -225,7 +236,7 @@ export function ExternalAgentInvocationTraceDetails({ invocationId }: { invocati
       <CollapsiblePanel>
         {open && (
           <div className="pt-2">
-            <ExternalAgentInvocationTrace invocationId={invocationId} enabled />
+            <ExternalAgentInvocationTrace invocationId={invocationId} />
           </div>
         )}
       </CollapsiblePanel>

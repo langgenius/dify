@@ -169,11 +169,9 @@ export function TestAgentResults({
         </TabsPanel>
         <TabsPanel value="tracing" className="space-y-1 pt-2">
           {run.tracing ? (
-            <ExternalAgentInvocationTrace
-              key={run.currentInvocationId}
-              invocationId={run.currentInvocationId}
-              enabled={tab === 'tracing'}
-            />
+            tab === 'tracing' && (
+              <ExternalAgentInvocationTrace invocationId={run.currentInvocationId} />
+            )
           ) : (
             <p className="py-0.5 body-xs-regular text-text-tertiary">
               {t(($) => $['external.overview.testRun.tracingOff'])}
