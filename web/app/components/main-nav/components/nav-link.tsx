@@ -1,10 +1,17 @@
 'use client'
 
 import type { ComponentProps, ReactNode } from 'react'
-import type { MainNavItem } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useStudioListHref } from '@/app/components/apps/list-navigation-state'
 import Link from '@/next/link'
+
+export type MainNavItem = {
+  href: string
+  label: string
+  active: (pathname: string) => boolean
+  icon: string
+  activeIcon: string
+}
 
 const NavIcon = ({ icon, className }: { icon: string; className?: string }) => (
   <span aria-hidden className={cn(icon, 'h-5 w-5 shrink-0', className)} />

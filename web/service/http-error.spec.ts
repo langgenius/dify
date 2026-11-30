@@ -4,7 +4,6 @@ import { toast } from '@/app/notifications'
 // oxlint-disable-next-line no-restricted-imports -- Exercise the HTTP transport and auth recovery together.
 import { request } from './base'
 import { consoleClient } from './console'
-import { getHttpErrorHeaders, httpErrorFromResponse } from './http-error'
 
 const refresh = vi.hoisted(() => vi.fn())
 vi.mock('./refresh-token', () => ({ refreshAccessTokenOrReLogin: refresh }))
@@ -66,33 +65,6 @@ describe('HTTP failure contract', () => {
       expect(error.data).toEqual(body)
     },
   )
-
-  it('strips sensitive credential headers from the error cause while keeping metadata headers', async () => {
-    const error = await httpErrorFromResponse(
-      Response.json(
-        { code: 'unauthorized', message: 'Invalid Authorization token.' },
-        {
-          status: 401,
-          headers: {
-            'Content-Type': 'application/json',
-            'Set-Cookie': 'CF_Authorization=secret-jwt; Path=/; HttpOnly',
-            Authorization: 'Bearer secret-token',
-            'Proxy-Authorization': 'Basic secret',
-            'X-Trace-Id': 'trace-123',
-          },
-        },
-      ),
-    )
-
-    expect(error).toBeInstanceOf(ORPCError)
-    const headers = getHttpErrorHeaders(error)
-    expect(headers).toBeInstanceOf(Headers)
-    expect(headers?.get('set-cookie')).toBeNull()
-    expect(headers?.get('authorization')).toBeNull()
-    expect(headers?.get('proxy-authorization')).toBeNull()
-    expect(headers?.get('content-type')).toBe('application/json')
-    expect(headers?.get('x-trace-id')).toBe('trace-123')
-  })
 
   it.each(['', '<html>Bad gateway</html>', '{invalid', 'null', '[]'])(
     'handles a non-contract response body: %s',

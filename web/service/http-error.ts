@@ -57,24 +57,6 @@ export function getRequestErrorMessage(error: unknown): string | undefined {
   return error instanceof ORPCError ? getHttpErrorBodyMessage(error.data) : undefined
 }
 
-const REDACTED_ERROR_RESPONSE_HEADERS = [
-  'set-cookie',
-  'authorization',
-  'proxy-authorization',
-] as const
-
-function cloneErrorResponseHeaders(source: Headers): Headers {
-  const headers = new Headers(source)
-  for (const name of REDACTED_ERROR_RESPONSE_HEADERS) headers.delete(name)
-  return headers
-}
-
-export function getHttpErrorHeaders(error: unknown): Headers | undefined {
-  if (!(error instanceof ORPCError)) return undefined
-  const cause = asRecord(error.cause)
-  return cause?.headers instanceof Headers ? cause.headers : undefined
-}
-
 /** Decode the backend envelope without declaring it as a validated contract error. */
 export function createHttpError(
   response: Pick<Response, 'status' | 'statusText' | 'headers'>,
@@ -89,7 +71,7 @@ export function createHttpError(
       nonEmptyString(response.statusText) ??
       `HTTP ${response.status}`,
     data,
-    cause: { headers: cloneErrorResponseHeaders(response.headers) },
+    cause: { headers: new Headers(response.headers) },
   })
 }
 

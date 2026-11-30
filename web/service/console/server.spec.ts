@@ -134,24 +134,19 @@ describe('server console oRPC client', () => {
     },
   )
 
-  it('logs unexpected server errors to console.error without leaking set-cookie headers', async () => {
+  it('logs unexpected server errors to console.error', async () => {
     const { ORPCError } = await import('@orpc/client')
-    const { getHttpErrorHeaders } = await import('@/service/http-error')
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue(
-        Response.json(
-          { code: 'internal_server_error', message: 'Backend failed' },
-          {
-            status: 500,
-            headers: {
-              'set-cookie': 'CF_Authorization=secret-jwt; Path=/; HttpOnly',
-              'x-trace-id': 'trace-500',
-            },
-          },
+      vi
+        .fn()
+        .mockResolvedValue(
+          Response.json(
+            { code: 'internal_server_error', message: 'Backend failed' },
+            { status: 500 },
+          ),
         ),
-      ),
     )
     await import('./server')
     const { consoleClient } = await import('@/service/console')
@@ -159,10 +154,7 @@ describe('server console oRPC client', () => {
     const error = await consoleClient.systemFeatures.get().catch((error: unknown) => error)
 
     expect(error).toBeInstanceOf(ORPCError)
-    expect(consoleError).toHaveBeenCalledOnce()
-    const headers = getHttpErrorHeaders(consoleError.mock.calls[0]?.[0])
-    expect(headers?.get('set-cookie')).toBeNull()
-    expect(headers?.get('x-trace-id')).toBe('trace-500')
+    expect(consoleError).toHaveBeenCalledWith(error)
   })
 
   it('should resolve server console API URLs only from configured or absolute prefixes', async () => {

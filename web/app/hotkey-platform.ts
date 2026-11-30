@@ -1,7 +1,7 @@
 import type { HotkeyPlatform } from '@tanstack/react-hotkeys'
 import Bowser from 'bowser'
 
-export function getPlatformFromUserAgent(userAgent: string | null): HotkeyPlatform | null {
+export function getHotkeyPlatform(userAgent: string | null): HotkeyPlatform | null {
   if (!userAgent) return null
   const { name } = Bowser.getParser(userAgent).getOS()
   if (name === 'macOS' || name === 'iOS') return 'mac'
