@@ -15,6 +15,7 @@ import httpx
 from pydantic import JsonValue
 
 from dify_agent.agent_stub.shell_env import ShellAgentStubTokenFactory
+from dify_agent.agent_stub.tunnel.types import ASGIApp, AgentStubChannelMode
 from dify_agent.runtime_backend import RuntimeBackendProfile, RuntimeLease
 
 if TYPE_CHECKING:
@@ -39,6 +40,8 @@ class Services:
     inner_api_key: str = field(default="", repr=False)
     runtime_backend_profile: RuntimeBackendProfile | None = None
     shell_redact_patterns: list[str] = field(default_factory=list)
+    agent_stub_channel_mode: AgentStubChannelMode = "auto"
+    embedded_agent_stub_app: ASGIApp | None = None
     agent_stub_api_base_url: str | None = None
     agent_stub_token_factory: ShellAgentStubTokenFactory | None = None
     knowledge_session_store: KnowledgeFsSessionStore | None = None

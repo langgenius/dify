@@ -15,6 +15,7 @@ class _BlockingCommands:
     wait_started: asyncio.Event = field(default_factory=asyncio.Event)
     wait_forever: asyncio.Event = field(default_factory=asyncio.Event)
     deletes: list[tuple[str, bool]] = field(default_factory=list)
+    seen_tunnel_ids: list[str | None] = field(default_factory=list)
 
     async def run(
         self,
@@ -24,12 +25,14 @@ class _BlockingCommands:
         env: dict[str, str] | None,
         timeout: float,
         mode: ShellExecutionMode = "pty",
+        tunnel_id: str | None = None,
     ):
         assert script == "long-running"
         assert cwd == "/workspace"
         assert env == {"HOME": "/home/agent"}
         assert timeout > 0
         assert mode == "stdio"
+        self.seen_tunnel_ids.append(tunnel_id)
         return ShellCommandResult(
             job_id="job-1",
             status="running",
@@ -76,6 +79,7 @@ async def test_cancellation_deletes_job_returned_before_blocking_wait() -> None:
             timeout=60.0,
             max_output_bytes=4096,
             mode="stdio",
+            tunnel_id="tun-1",
         )
     )
     try:
@@ -90,4 +94,5 @@ async def test_cancellation_deletes_job_returned_before_blocking_wait() -> None:
         with suppress(asyncio.CancelledError):
             await asyncio.wait_for(task, timeout=1)
 
+    assert commands.seen_tunnel_ids == ["tun-1"]
     assert commands.deletes == [("job-1", True)]

@@ -28,6 +28,7 @@ async def execute_complete_with_commands(
     timeout: float,
     max_output_bytes: int,
     mode: ShellExecutionMode,
+    tunnel_id: str | None = None,
 ) -> CompleteShellCommandResult:
     """Run a command to completion with bounded output and deterministic cleanup."""
 
@@ -44,6 +45,7 @@ async def execute_complete_with_commands(
             env=env,
             timeout=_remaining_time(deadline),
             mode=mode,
+            tunnel_id=tunnel_id,
         )
         job_id = result.job_id
         while True:

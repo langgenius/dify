@@ -42,8 +42,9 @@ class _Client:
         env: Mapping[str, str] | None = None,
         timeout: float = 10.0,
         mode: JobMode = JobMode.PTY,
+        tunnel_id: str | None = None,
     ) -> JobResult:
-        del timeout
+        del timeout, tunnel_id
         commands = tuple(
             tuple(shlex.split(line)) for line in script.splitlines() if line.strip() and line.strip() != "set -eu"
         )

@@ -38,6 +38,8 @@ class _Commands:
     calls: list[tuple[str, str | None, dict[str, str] | None, float]] = field(default_factory=list)
     deletes: list[str] = field(default_factory=list)
 
+    tunnel_ids: list[str | None] = field(default_factory=list)
+
     async def run(
         self,
         script: str,
@@ -46,9 +48,11 @@ class _Commands:
         env=None,
         timeout: float,
         mode: ShellExecutionMode = "pty",
+        tunnel_id: str | None = None,
     ) -> ShellCommandResult:
         assert mode == "stdio"
         self.calls.append((script, cwd, env, timeout))
+        self.tunnel_ids.append(tunnel_id)
         output = self.outputs.pop(0)
         exit_code = self.exit_codes.pop(0) if self.exit_codes else 0
         return ShellCommandResult(
@@ -94,9 +98,11 @@ class _ProviderErrorCommands(_Commands):
         env=None,
         timeout: float,
         mode: ShellExecutionMode = "pty",
+        tunnel_id: str | None = None,
     ) -> ShellCommandResult:
         assert mode == "stdio"
         self.calls.append((script, cwd, env, timeout))
+        self.tunnel_ids.append(tunnel_id)
         if self.phase == "run":
             raise ShellProviderError("shell provider failed", code=self.error_code)
         return ShellCommandResult(
@@ -127,9 +133,11 @@ class _LocalCommands(_Commands):
         env=None,
         timeout: float,
         mode: ShellExecutionMode = "pty",
+        tunnel_id: str | None = None,
     ) -> ShellCommandResult:
         assert mode == "stdio"
         self.calls.append((script, cwd, env, timeout))
+        self.tunnel_ids.append(tunnel_id)
         process = await asyncio.create_subprocess_shell(
             script,
             cwd=cwd,

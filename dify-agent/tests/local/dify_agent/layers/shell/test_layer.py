@@ -108,6 +108,7 @@ class RunCall:
     env: Mapping[str, str] | None
     timeout: float
     mode: ShellExecutionMode = "pty"
+    tunnel_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -170,8 +171,11 @@ class FakeCommands:
         env: dict[str, str] | None = None,
         timeout: float,
         mode: ShellExecutionMode = "pty",
+        tunnel_id: str | None = None,
     ):
-        self.run_calls.append(RunCall(script=script, cwd=cwd, env=env, timeout=timeout, mode=mode))
+        self.run_calls.append(
+            RunCall(script=script, cwd=cwd, env=env, timeout=timeout, mode=mode, tunnel_id=tunnel_id)
+        )
         if self.run_handler is None:
             raise AssertionError("Unexpected run() call")
         return self.run_handler(script, cwd, env, timeout)

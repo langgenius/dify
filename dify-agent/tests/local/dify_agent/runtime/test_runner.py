@@ -317,7 +317,8 @@ class Commands:
         self.block_tail = False
         self.bootstrap_failures = 0
 
-    async def run(self, script, *, cwd=None, env=None, timeout=10, mode="pty"):
+    async def run(self, script, *, cwd=None, env=None, timeout=10, mode="pty", tunnel_id=None):
+        del tunnel_id
         self.scripts.append(script)
         if mode == "stdio":
             failed = self.bootstrap_failures > 0
