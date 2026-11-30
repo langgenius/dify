@@ -327,7 +327,9 @@ it('keeps a Console permission failure out of external Agent authentication feed
   await verify.click()
   await expect.poll(() => fake.console.externalAgents.verify.post.mock.calls.length).toBe(1)
   await expect.element(verify).toBeEnabled()
-  await expect.element(dialog.getByRole('alert')).not.toBeInTheDocument()
+  await expect
+    .element(dialog.getByRole('alert'))
+    .toMatchTextContent('You do not have access to this external agent.')
   await expect
     .element(dialog.getByRole('combobox', { name: 'Authentication', exact: true }))
     .not.toHaveAttribute('aria-invalid', 'true')
