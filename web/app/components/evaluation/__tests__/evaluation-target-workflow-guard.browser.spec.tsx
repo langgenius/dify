@@ -4,13 +4,31 @@ import { render } from 'vitest-browser-react'
 import common from '@/i18n/locales/en-US/common.json'
 import evaluation from '@/i18n/locales/en-US/evaluation.json'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { setupFakeApi } from '@/test/fake-api'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
 import { createTestQueryClient } from '@/test/query-client'
+import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import EvaluationTargetWorkflowGuard from '../evaluation-target-workflow-guard'
 
 const TARGET_ID = '5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d'
 vi.unmock('react-i18next')
+
+const api = vi.hoisted(() => ({
+  appPublishedWorkflow: vi.fn(),
+  snippetPublishedWorkflow: vi.fn(),
+}))
+
+// boundary: Published App and Snippet workflows are loaded through generated Console queries.
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.workflows.publish.get': api.appPublishedWorkflow,
+      'snippets.bySnippetId.workflows.publish.get': api.snippetPublishedWorkflow,
+    }),
+  }
+})
 
 const startWorkflow = createWorkflowResponseFixture({
   graph: { nodes: [{ id: 'start-1', data: { type: 'start', variables: [] } }], edges: [] },
@@ -19,14 +37,13 @@ const triggerWorkflow = createWorkflowResponseFixture({
   graph: { nodes: [{ id: 'webhook-1', data: { type: 'trigger-webhook' } }], edges: [] },
 })
 
-const fake = setupFakeApi(() => ({
-  console: {
-    apps: { byAppId: { workflows: { publish: { get: async () => startWorkflow } } } },
-    snippets: { bySnippetId: { workflows: { publish: { get: async () => startWorkflow } } } },
-  },
-}))
+beforeEach(() => {
+  api.appPublishedWorkflow.mockReset().mockResolvedValue(startWorkflow)
+  api.snippetPublishedWorkflow.mockReset().mockResolvedValue(startWorkflow)
+})
 
 async function renderGuard(resourceType: 'apps' | 'snippets') {
+  onTestFinished(guardUnexpectedFetch())
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
@@ -47,7 +64,7 @@ async function renderGuard(resourceType: 'apps' | 'snippets') {
 }
 
 it('blocks a published trigger workflow before showing app evaluation controls', async () => {
-  fake.console.apps.byAppId.workflows.publish.get.mockResolvedValue(triggerWorkflow)
+  api.appPublishedWorkflow.mockResolvedValue(triggerWorkflow)
   const screen = await renderGuard('apps')
 
   await expect
@@ -61,7 +78,7 @@ it('blocks a published trigger workflow before showing app evaluation controls',
 })
 
 it('blocks a published trigger workflow before showing snippet evaluation controls', async () => {
-  fake.console.snippets.bySnippetId.workflows.publish.get.mockResolvedValue(triggerWorkflow)
+  api.snippetPublishedWorkflow.mockResolvedValue(triggerWorkflow)
   const screen = await renderGuard('snippets')
 
   await expect
