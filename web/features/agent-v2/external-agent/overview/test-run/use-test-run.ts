@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { consoleClient, consoleQuery } from '@/service/console'
-import { getHttpErrorStatus } from '@/service/http-error'
+import { getHttpErrorStatus, isTransientHttpError } from '@/service/http-error'
 
 export type TestAgentRunOutcome = 'succeeded' | 'failed'
 export type TestAgentResultTab = 'result' | 'tracing'
@@ -33,6 +33,8 @@ export type TestAgentRun = {
   }
 }
 const isTerminal = (state: string) => ['succeeded', 'failed', 'ended', 'stopped'].includes(state)
+const canRetryStatusRead = (error: unknown) =>
+  getHttpErrorStatus(error) === undefined || isTransientHttpError(error)
 const message = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback
 
@@ -129,17 +131,15 @@ export function useTestAgentRun({
       meta: { errorToast: false },
       refetchOnMount: false,
       refetchOnWindowFocus: false,
-      refetchInterval: (query) =>
-        query.state.error ||
-        !query.state.data ||
-        !['waiting', 'retry_pending'].includes(query.state.data.state)
-          ? false
-          : 1_500,
+      refetchInterval: ({ state }) => {
+        if (!state.data || !['waiting', 'retry_pending'].includes(state.data.state)) return false
+        if (!state.error) return 1_500
+        return canRetryStatusRead(state.error) ? 5_000 : false
+      },
     },
   )
   const resultQuery = useQuery(resultOptions)
-  const readStatus = getHttpErrorStatus(resultQuery.error)
-  const invalid = readStatus !== undefined && [401, 403, 404, 409, 410].includes(readStatus)
+  const invalid = resultQuery.error !== null && !canRetryStatusRead(resultQuery.error)
   const result =
     activeRequest &&
     !invalid &&
@@ -176,8 +176,7 @@ export function useTestAgentRun({
       )
         return
       if (event.action.type === 'error') {
-        const status = getHttpErrorStatus(event.action.error)
-        if (status !== undefined && [401, 403, 404, 409, 410].includes(status)) {
+        if (!canRetryStatusRead(event.action.error)) {
           requestRef.current = null
           setRequest(null)
           setFailure(
