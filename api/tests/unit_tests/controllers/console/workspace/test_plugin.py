@@ -1379,7 +1379,6 @@ class TestPluginChangeAutoUpgradeApi:
         assert result["success"] is False
 
 
-@pytest.mark.usefixtures("sqlite_session_factory")
 class TestPluginFetchAutoUpgradeApi:
     def test_returns_saved_strategy_for_tenant_and_category(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginFetchAutoUpgradeApi()
@@ -1405,6 +1404,7 @@ class TestPluginFetchAutoUpgradeApi:
         with app.test_request_context(f"/?category={TenantPluginAutoUpgradeCategory.TOOL.value}"):
             result = method(
                 api,
+                sqlite_session,
                 ParserAutoUpgradeFetch.model_validate({"category": TenantPluginAutoUpgradeCategory.TOOL.value}),
                 "t1",
             )
@@ -1412,7 +1412,7 @@ class TestPluginFetchAutoUpgradeApi:
         assert result["category"] == TenantPluginAutoUpgradeCategory.TOOL
         assert result["auto_upgrade"]["upgrade_time_of_day"] == 1
 
-    def test_returns_disabled_settings_when_strategy_is_missing(self, app: Flask) -> None:
+    def test_returns_disabled_settings_when_strategy_is_missing(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginFetchAutoUpgradeApi()
         method = unwrap(api.get)
 
@@ -1425,6 +1425,7 @@ class TestPluginFetchAutoUpgradeApi:
         ):
             result = method(
                 api,
+                sqlite_session,
                 ParserAutoUpgradeFetch.model_validate({"category": TenantPluginAutoUpgradeCategory.MODEL.value}),
                 "t1",
             )
