@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import override
 from unittest.mock import MagicMock, patch
 
@@ -88,7 +88,7 @@ class _DeclaredSchemaRuntime(PluginModelRuntime):
 
     @override
     def get_model_schema(
-        self, *, provider: str, model_type: ModelType, model: str, credentials: dict[str, object]
+        self, *, provider: str, model_type: ModelType, model: str, credentials: Mapping[str, object]
     ) -> AIModelEntity | None:
         return self.model_schema
 

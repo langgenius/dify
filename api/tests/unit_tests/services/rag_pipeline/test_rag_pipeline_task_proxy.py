@@ -3,7 +3,6 @@ import logging
 from collections.abc import Iterator
 from datetime import datetime
 from queue import Empty
-from typing import cast
 from unittest.mock import MagicMock, Mock, call, patch
 from uuid import uuid4
 
@@ -11,11 +10,9 @@ import pytest
 from celery import Celery
 from kombu.simple import SimpleQueue
 from pytest_mock import MockerFixture
-from redis import Redis
 from sqlalchemy.orm import Session
 
 from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
-from core.rag.pipeline import queue
 from core.rag.pipeline.queue import TenantIsolatedTaskQueue
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_redis import RedisClientWrapper
@@ -23,10 +20,25 @@ from extensions.storage.storage_type import StorageType
 from models.enums import CreatorUserRole
 from models.model import UploadFile
 from services.rag_pipeline.rag_pipeline_task_proxy import RagPipelineTaskPayload, RagPipelineTaskProxy
-from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
+from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.redis_commands import RedisCommandEmulator
 
 _PIPELINE_QUEUES = ("pipeline", "priority_pipeline")
+
+
+def _parse_payload(raw_kwargs: object) -> RagPipelineTaskPayload:
+    """Validate and narrow a published Celery task kwargs mapping into ``RagPipelineTaskPayload``."""
+    assert isinstance(raw_kwargs, dict)
+    file_id = raw_kwargs.get("rag_pipeline_invoke_entities_file_id")
+    tenant_id = raw_kwargs.get("tenant_id")
+    assert isinstance(file_id, str)
+    assert isinstance(tenant_id, str)
+    payload: RagPipelineTaskPayload = {
+        "rag_pipeline_invoke_entities_file_id": file_id,
+        "tenant_id": tenant_id,
+    }
+    assert raw_kwargs == payload
+    return payload
 
 
 def _drain(queue_name: str, celery_app: Celery) -> list[tuple[str, RagPipelineTaskPayload]]:
@@ -38,7 +50,7 @@ def _drain(queue_name: str, celery_app: Celery) -> list[tuple[str, RagPipelineTa
                 message = messages.get(block=False)
             except Empty:
                 return published
-            published.append((message.headers["task"], cast(RagPipelineTaskPayload, message.payload[1])))
+            published.append((message.headers["task"], _parse_payload(message.payload[1])))
             message.ack()
 
 
@@ -62,14 +74,11 @@ def celery_app() -> Iterator[Celery]:
 
 
 @pytest.fixture
-def tenant_queue(monkeypatch: pytest.MonkeyPatch) -> Iterator[TenantIsolatedTaskQueue]:
+def tenant_queue(redis_transport: tuple[RedisClientWrapper, MagicMock]) -> TenantIsolatedTaskQueue:
     """Expose the real tenant queue whose Redis list is served from memory."""
-    apply_config_overrides(monkeypatch, REDIS_KEY_PREFIX="")
-    with Redis() as client, patch.object(client, "execute_command", side_effect=RedisCommandEmulator()):
-        redis = RedisClientWrapper()
-        redis.initialize(client)
-        monkeypatch.setattr(queue, "redis_client", redis)
-        yield TenantIsolatedTaskQueue("tenant-1", "pipeline")
+    redis, commands = redis_transport
+    commands.side_effect = RedisCommandEmulator()
+    return TenantIsolatedTaskQueue("tenant-1", "pipeline", redis_client=redis)
 
 
 class TestRagPipelineTaskProxyCases:

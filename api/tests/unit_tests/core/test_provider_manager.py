@@ -140,9 +140,11 @@ class _DeclaredProviderRuntime(PluginModelRuntime):
     def __init__(self, declarations: Sequence[PluginModelProviderDeclaration]) -> None:
         super().__init__(tenant_id="tenant-id", user_id=None, client=PluginModelClient(), plugin_service=PluginService)
         self.declarations = declarations
+        self.fetch_count = 0
 
     @override
     def fetch_model_providers(self) -> Sequence[PluginModelProviderDeclaration]:
+        self.fetch_count += 1
         for declaration in self.declarations:
             self.bind_provider_schema(declaration)
         return self.declarations
@@ -1283,50 +1285,54 @@ def test_get_configurations_resolves_system_preference_with_quota_and_custom_fal
 
 
 def test_get_configurations_reuses_cached_result_for_same_tenant(
-    mock_provider_entity: ProviderEntity, sqlite_session_factory: sessionmaker[Session]
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    manager = _build_provider_manager(sqlite_session_factory)
+    runtime = _DeclaredProviderRuntime(
+        [_build_plugin_provider_declaration(PluginInstallationSource.Marketplace, provider_name="openai")]
+    )
+    manager = ProviderManager(model_runtime=runtime, session_maker=sqlite_session_factory)
+    records = ProviderCatalogRecords(
+        providers={"openai": []},
+        provider_models={"openai": []},
+        preferred_model_providers={},
+        provider_model_settings={},
+        load_balancing_configs={},
+        provider_model_credentials={},
+        provider_credentials={},
+    )
 
-    with (
-        patch.object(manager, "_get_all_providers", return_value={"openai": []}) as mock_get_all_providers,
-        patch.object(manager, "_get_all_provider_models", return_value={"openai": []}),
-        patch.object(manager, "_get_all_preferred_model_providers", return_value={}),
-        patch.object(manager, "_get_all_provider_model_settings", return_value={}),
-        patch.object(manager, "_get_all_provider_load_balancing_configs", return_value={}),
-        patch.object(manager, "_get_all_provider_model_credentials", return_value={}),
-        patch.object(manager, "_get_all_provider_credentials", return_value={}),
-        patch.object(manager._model_runtime, "fetch_model_providers", return_value=[mock_provider_entity]),
-    ):
-        first = manager.get_configurations("tenant-id")
-        second = manager.get_configurations("tenant-id")
+    first = manager.get_configurations("tenant-id", records=records)
+    second = manager.get_configurations("tenant-id", records=records)
 
     assert first is second
-    mock_get_all_providers.assert_called_once_with("tenant-id")
+    assert runtime.fetch_count == 1
     assert first["openai"]._bound_model_runtime is manager._model_runtime
 
 
 def test_clear_configurations_cache_rebuilds_requested_tenant(
-    mock_provider_entity: ProviderEntity, sqlite_session_factory: sessionmaker[Session]
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    manager = _build_provider_manager(sqlite_session_factory)
+    runtime = _DeclaredProviderRuntime(
+        [_build_plugin_provider_declaration(PluginInstallationSource.Marketplace, provider_name="openai")]
+    )
+    manager = ProviderManager(model_runtime=runtime, session_maker=sqlite_session_factory)
+    records = ProviderCatalogRecords(
+        providers={"openai": []},
+        provider_models={"openai": []},
+        preferred_model_providers={},
+        provider_model_settings={},
+        load_balancing_configs={},
+        provider_model_credentials={},
+        provider_credentials={},
+    )
 
-    with (
-        patch.object(manager, "_get_all_providers", return_value={"openai": []}) as mock_get_all_providers,
-        patch.object(manager, "_get_all_provider_models", return_value={"openai": []}),
-        patch.object(manager, "_get_all_preferred_model_providers", return_value={}),
-        patch.object(manager, "_get_all_provider_model_settings", return_value={}),
-        patch.object(manager, "_get_all_provider_load_balancing_configs", return_value={}),
-        patch.object(manager, "_get_all_provider_model_credentials", return_value={}),
-        patch.object(manager, "_get_all_provider_credentials", return_value={}),
-        patch.object(manager._model_runtime, "fetch_model_providers", return_value=[mock_provider_entity]),
-    ):
-        first = manager.get_configurations("tenant-id")
-        manager.clear_configurations_cache("tenant-id")
-        second = manager.get_configurations("tenant-id")
+    first = manager.get_configurations("tenant-id", records=records)
+    manager.clear_configurations_cache("tenant-id")
+    second = manager.get_configurations("tenant-id", records=records)
 
     assert first is not second
     assert first["openai"] is not second["openai"]
-    assert mock_get_all_providers.call_count == 2
+    assert runtime.fetch_count == 2
     assert first["openai"]._bound_model_runtime is manager._model_runtime
     assert second["openai"]._bound_model_runtime is manager._model_runtime
 
