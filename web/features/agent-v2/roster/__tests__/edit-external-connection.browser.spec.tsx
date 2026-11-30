@@ -587,3 +587,23 @@ it('discards an ordinary edit session and loads the latest saved connection on r
   await expect.element(verify()).toBeDisabled()
   expect(requests.detail).toHaveBeenCalledTimes(2)
 })
+
+it('can discard an unresolved save and load the latest connection without replaying it', async () => {
+  requests.save.mockRejectedValueOnce(new ORPCError('INTERNAL_SERVER_ERROR', { status: 500 }))
+  await setup()
+  await endpoint().fill('https://my-change.example.test/agent')
+  await verify().click()
+  await dialog().getByRole('button', { name: 'Save changes', exact: true }).click()
+  await expect
+    .element(dialog().getByRole('button', { name: 'Check save status', exact: true }))
+    .toBeVisible()
+
+  current = createExternalAgentDetail({
+    connection: { ...current.connection, endpoint: 'https://already-saved.example.test/agent' },
+  })
+  await dialog().getByRole('button', { name: 'Discard and start over', exact: true }).click()
+
+  await expect.element(endpoint()).toHaveValue('https://already-saved.example.test/agent')
+  await expect.element(verify()).toBeDisabled()
+  expect(requests.save).toHaveBeenCalledOnce()
+})

@@ -75,6 +75,7 @@ function EditConnectionDialog({ overview }: { overview: ExternalAgentOverview })
   const endpointRef = useRef<HTMLInputElement>(null)
   const sessionRef = useRef<{ pending: boolean }>(null)
   const [recovery, setRecovery] = useState<EditRecovery>()
+  const [session, setSession] = useState(0)
   const save = useMutation(
     consoleQuery.externalAgents.byAgentId.connection.put.mutationOptions({
       meta: { errorToast: false },
@@ -103,6 +104,13 @@ function EditConnectionDialog({ overview }: { overview: ExternalAgentOverview })
     )
   }
 
+  function discardRecovery() {
+    if (save.isPending) return
+    setRecovery(undefined)
+    save.reset()
+    setSession((current) => current + 1)
+  }
+
   return (
     <Dialog
       disablePointerDismissal
@@ -124,12 +132,14 @@ function EditConnectionDialog({ overview }: { overview: ExternalAgentOverview })
       </DialogTrigger>
       <DialogContent className="w-150" initialFocus={endpointRef}>
         <EditConnectionSession
+          key={session}
           overview={overview}
           endpointRef={endpointRef}
           sessionRef={sessionRef}
           saving={save.isPending}
           recovery={recovery}
           onSave={submit}
+          onDiscard={discardRecovery}
         />
       </DialogContent>
     </Dialog>
@@ -143,6 +153,7 @@ function EditConnectionSession({
   saving,
   recovery,
   onSave,
+  onDiscard,
 }: {
   overview: ExternalAgentOverview
   endpointRef: RefObject<HTMLInputElement | null>
@@ -150,6 +161,7 @@ function EditConnectionSession({
   saving: boolean
   recovery: EditRecovery | undefined
   onSave: (attempt: EditRecovery, onRejected: (failure: unknown) => void) => void
+  onDiscard: () => void
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
@@ -470,6 +482,11 @@ function EditConnectionSession({
                 ? t(($) => $['operation.close'], { ns: 'common' })
                 : t(($) => $['operation.cancel'], { ns: 'common' })}
             </DialogClose>
+            {saveUnknown && (
+              <Button type="button" variant="secondary" disabled={pending} onClick={onDiscard}>
+                {t(($) => $['external.api.discardAndStartOver'])}
+              </Button>
+            )}
             <Button
               type="submit"
               onClick={(event) => {
