@@ -38,8 +38,8 @@ from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFr
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, ProviderEntity
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
-from models import Account, CreatorUserRole, UploadFile
-from models.enums import ConversationFromSource
+from models import Account, UploadFile
+from models.enums import ConversationFromSource, CreatorUserRole
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, AppModelConfig, Conversation, Message
 from models.provider import ProviderType
