@@ -142,7 +142,7 @@ export function ImportSkillDialogForm({
                       type="button"
                       disabled={importing}
                       aria-describedby={invalidFile ? `${descriptionId} ${errorId}` : descriptionId}
-                      className="cursor-pointer rounded-sm text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-not-allowed"
+                      className="rounded-sm text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-not-allowed"
                       onClick={() => inputRef.current?.click()}
                     />
                   ),

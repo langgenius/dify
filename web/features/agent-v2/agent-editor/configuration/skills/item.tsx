@@ -124,7 +124,7 @@ export function AgentSkillItem({
           type="button"
           aria-label={skill.name}
           disabled={skill.isMissing}
-          className="flex h-full w-full min-w-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-start outline-hidden select-none focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid disabled:cursor-default"
+          className="flex h-full w-full min-w-0 items-center gap-1 rounded-lg px-2 py-1 text-start outline-hidden select-none focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid disabled:cursor-default"
           onClick={handleOpenPreview}
         >
           <span

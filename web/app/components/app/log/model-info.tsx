@@ -60,7 +60,7 @@ const ModelInfo: FC<Props> = ({ model }) => {
               <button type="button" className="group block border-none bg-transparent p-0">
                 <div
                   className={cn(
-                    'cursor-pointer rounded-e-lg bg-components-button-tertiary-bg p-2 hover:bg-components-button-tertiary-bg-hover',
+                    'rounded-e-lg bg-components-button-tertiary-bg p-2 hover:bg-components-button-tertiary-bg-hover',
                     'group-data-popup-open:bg-components-button-tertiary-bg-hover',
                   )}
                 >

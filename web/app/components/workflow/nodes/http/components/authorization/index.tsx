@@ -277,7 +277,7 @@ export function AuthorizationDialog({
 
   return (
     <Dialog actionsRef={actionsRef} disablePointerDismissal>
-      <DialogTrigger className="flex h-6 cursor-pointer items-center space-x-1 rounded-md px-2 hover:bg-state-base-hover">
+      <DialogTrigger className="flex h-6 items-center space-x-1 rounded-md px-2 hover:bg-state-base-hover">
         <span
           aria-hidden
           className="i-custom-vender-line-general-settings-01 size-3 text-text-tertiary"

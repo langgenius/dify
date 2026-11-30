@@ -103,7 +103,7 @@ const CategoryMarketplacePanel = ({
         <button
           type="button"
           aria-expanded={!collapsed}
-          className="flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-start system-md-semibold text-text-primary"
+          className="flex items-center gap-1 border-0 bg-transparent p-0 text-start system-md-semibold text-text-primary"
           onClick={() => setCollapsed((value) => !value)}
         >
           <span

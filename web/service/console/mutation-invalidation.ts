@@ -43,7 +43,42 @@ function consolePathKey(path: string): QueryKey {
   return [[ROOT, ...path.split('.')]]
 }
 
+/** A record a successful delete removed: its procedure path prefix and the ids it was sent. */
+type DeletedEntity = { prefix: string[]; params: Record<string, unknown> }
+
 type Participant = { domain: string; targets: string[] }
+
+/**
+ * The record a `by<Id>.delete` mutation removes, such as `apps.byAppId` with its `app_id`.
+ * Deletes under a collection (`annotations.delete`) or without path params remove no single record.
+ */
+function deletedEntityOf(mutation: AnyMutation): DeletedEntity | undefined {
+  const path = procedurePathOf(mutation)
+  if (!path || path.length < 2 || path.at(-1) !== 'delete') return undefined
+  if (!/^by[A-Z]/.test(path.at(-2) ?? '')) return undefined
+  const variables = mutation.state.variables
+  const params =
+    typeof variables === 'object' && variables !== null
+      ? (variables as { params?: unknown }).params
+      : undefined
+  if (typeof params !== 'object' || params === null || !Object.keys(params).length) return undefined
+  return { prefix: path.slice(0, -1), params: params as Record<string, unknown> }
+}
+
+/** Whether a console query reads the deleted record: under its path, sent the same ids. */
+function readsDeletedEntity(query: Query, entity: DeletedEntity) {
+  const [head, options] = query.queryKey
+  if (!Array.isArray(head) || head[0] !== ROOT) return false
+  if (!entity.prefix.every((segment, index) => head[index + 1] === segment)) return false
+  const input = (options as { input?: { params?: Record<string, unknown> } } | undefined)?.input
+  const params = input?.params
+  if (!params) return false
+  return Object.entries(entity.params).every(([key, value]) => params[key] === value)
+}
+
+const isRefreshed = (query: Query) => query.meta?.invalidateAfterWrites !== false
+
+type DeferredRefresh = { targets: Set<string>; deleted: DeletedEntity[] }
 
 /**
  * The domain a pending write holds back, or `undefined` for a read: a path ending in `get`,
@@ -92,6 +127,9 @@ function participantOf(mutation: AnyMutation): Participant | undefined {
  *   download URL, are only marked stale, never cancelled. A policy that writes into the cache
  *   cancels those reads first.
  * - A query that sets `meta.invalidateAfterWrites: false` is never refreshed by it.
+ * - After a `by<Id>.delete`, the deleted record's own queries are not refreshed, since they
+ *   can only answer 404; unobserved ones are dropped from the cache. A mounted reader, such as
+ *   the delete dialog that is closing, keeps what it showed.
  * - While another mutation of the same domain is pending, it only records what to refresh;
  *   the last one to finish refreshes everything. A refetch therefore never lands on a
  *   sibling's optimistic value (TkDodo's `isMutating({ mutationKey }) === 1` guard).
@@ -100,7 +138,7 @@ function participantOf(mutation: AnyMutation): Participant | undefined {
  */
 export function createMutationInvalidation() {
   const succeeded = new WeakSet<AnyMutation>()
-  const deferred = new Map<string, Set<string>>()
+  const deferred = new Map<string, DeferredRefresh>()
 
   return {
     /** For `MutationCache.onSuccess`: the request succeeded, before any callback runs. */
@@ -119,11 +157,20 @@ export function createMutationInvalidation() {
 
         // A callback that throws after the request succeeded still refreshes.
         const participant = participantOf(mutation)
-        if (participant && succeeded.has(mutation)) {
-          const entry = deferred.get(domain) ?? new Set()
-          for (const target of participant.targets) entry.add(target)
-          deferred.set(domain, entry)
+        const entry = deferred.get(domain) ?? { targets: new Set<string>(), deleted: [] }
+        if (succeeded.has(mutation)) {
+          // Opted-out deletes still remove a record no sibling's refresh should read again.
+          const deleted = deletedEntityOf(mutation)
+          if (deleted) {
+            entry.deleted.push(deleted)
+            client.removeQueries({
+              predicate: (query) =>
+                query.getObserversCount() === 0 && readsDeletedEntity(query, deleted),
+            })
+          }
+          if (participant) for (const target of participant.targets) entry.targets.add(target)
         }
+        if (entry.targets.size || entry.deleted.length) deferred.set(domain, entry)
 
         // The last pending write of the domain, opted out or not, flushes what the others left.
         const siblingPending = mutationCache
@@ -131,26 +178,31 @@ export function createMutationInvalidation() {
           .some((other) => other !== mutation && writeDomainOf(other) === domain)
         if (siblingPending) return
 
-        const entry = deferred.get(domain)
+        const pending = deferred.get(domain)
         deferred.delete(domain)
-        for (const target of entry ?? []) void refresh(client, consolePathKey(target))
+        if (!pending) return
+        const isRefreshedAfter = (query: Query) =>
+          isRefreshed(query) &&
+          !pending.deleted.some((deleted) => readsDeletedEntity(query, deleted))
+        for (const target of pending.targets)
+          void refresh(client, consolePathKey(target), isRefreshedAfter)
       })
     },
   }
 }
 
-const isRefreshed = (query: Query) => query.meta?.invalidateAfterWrites !== false
-
 // An observed first load: `invalidateQueries` would join it, since TanStack restarts a running
 // read only when the query already has data.
 const isObservedFirstLoad = (query: Query) =>
-  isRefreshed(query) &&
-  query.isActive() &&
-  query.state.fetchStatus === 'fetching' &&
-  query.state.data === undefined
+  query.isActive() && query.state.fetchStatus === 'fetching' && query.state.data === undefined
 
-async function refresh(client: QueryClient, queryKey: QueryKey) {
-  if (client.isFetching({ queryKey, predicate: isObservedFirstLoad }))
-    await client.cancelQueries({ queryKey, predicate: isObservedFirstLoad })
-  return client.invalidateQueries({ queryKey, refetchType: 'active', predicate: isRefreshed })
+async function refresh(
+  client: QueryClient,
+  queryKey: QueryKey,
+  predicate: (query: Query) => boolean,
+) {
+  const isRestartedFirstLoad = (query: Query) => predicate(query) && isObservedFirstLoad(query)
+  if (client.isFetching({ queryKey, predicate: isRestartedFirstLoad }))
+    await client.cancelQueries({ queryKey, predicate: isRestartedFirstLoad })
+  return client.invalidateQueries({ queryKey, refetchType: 'active', predicate })
 }

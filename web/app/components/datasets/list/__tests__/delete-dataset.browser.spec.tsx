@@ -178,7 +178,7 @@ describe('Classic dataset deletion', () => {
     await screen.getByRole('button', { name: 'common.operation.cancel' }).click()
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     await expect
-      .element(screen.getByRole('button', { name: 'common.operation.more' }))
+      .element(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
       .toHaveFocus()
     fake.console.datasets.byDatasetId.useCheck.get.mockResolvedValueOnce({ is_using: true })
     await open('Alpha')

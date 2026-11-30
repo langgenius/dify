@@ -27,8 +27,14 @@ const ImageUploader = () => {
         <Tooltip disabled={files.length === 0}>
           <TooltipTrigger
             render={
-              <div
-                className="group flex cursor-pointer items-center gap-x-2"
+              <button
+                type="button"
+                aria-label={t(($) => $['imageUploader.tooltip'], {
+                  ns: 'datasetHitTesting',
+                  size: fileUploadConfig.imageFileSizeLimit,
+                  batchCount: fileUploadConfig.imageFileBatchLimit,
+                })}
+                className="group flex items-center gap-x-2 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
                 onClick={selectHandle}
               />
             }

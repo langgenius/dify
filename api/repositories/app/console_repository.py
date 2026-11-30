@@ -7,24 +7,30 @@ existing use cases that still need attached models.
 
 from __future__ import annotations
 
+import base64
+import json
 import logging
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Any, Protocol, cast, override
+from uuid import UUID
 
 import sqlalchemy as sa
 from pydantic import TypeAdapter
 from sqlalchemy import delete, select
+from sqlalchemy.engine import Row
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.trigger import TRIGGER_NODE_TYPES
 from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
+from core.app.public_runtime import published_app_filter
 from libs.datetime_utils import naive_utc_now
 from libs.pagination import PaginatedResult, paginate_query
 from machinery.context import AppRequestContext, RequestContext
-from models.account import Account, Tenant
+from models.account import Account, AccountStatus, Tenant
+from models.account_webapp import AccountWebApp
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
     Agent,
@@ -35,14 +41,15 @@ from models.agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
-from models.enums import AppStatus, TagType
+from models.enums import AppStatus, EndUserType, TagType
 from models.evaluation import EvaluationTargetType
-from models.model import App, AppMode, AppModelConfig, AppStar, IconType, Tag, TagBinding
+from models.model import App, AppMode, AppModelConfig, AppStar, EndUser, IconType, Site, Tag, TagBinding
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.app.response import app_record, app_summary
 from repositories.app_definition_query_repository import load_app_parameter_config
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.tag_repository import TagRepository
 from services.agent.errors import (
     AgentAccessNotReadyError,
@@ -52,6 +59,13 @@ from services.app.console_service import ConsoleAppNotFoundError, ConsoleApps
 from services.app.query_service import AppDescription, DiscoveryApps, RelatedApps
 from services.app_creation_records import create_installed_app_record, create_site_record
 from services.app_tracing_config_service import AppTraceSettings
+from services.consumer_service import (
+    CONSUMER_APP_MODES,
+    ConsumerApp,
+    ConsumerAppNotFoundError,
+    ConsumerAppsQuery,
+    ConsumerIdentity,
+)
 from services.entities.app_entities import (
     RECENT_APP_MODES,
     SUPPORTED_APP_TYPES,
@@ -81,6 +95,8 @@ from services.errors.base import NoPermissionError
 from services.openapi.visibility import apply_openapi_gate
 
 logger = logging.getLogger(__name__)
+
+type ConsumerAppRow = tuple[App, str | None, datetime | None, datetime | None, datetime | None]
 
 _app_trace_settings_adapter = TypeAdapter(AppTraceSettings)
 
@@ -132,6 +148,247 @@ def console_app_actor(session: Session, context: RequestContext) -> Account:
 class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
+
+    @staticmethod
+    def _consumer_query(identity: ConsumerIdentity, *, require_relation: bool) -> sa.Select[ConsumerAppRow]:
+        """Build published WebApp candidates for an admitted Account without executing SQL.
+
+        Personal state is owner-scoped; callers must still enforce access policy.
+        Only supported modes with an active Site and publication can be returned.
+        """
+        stmt = (
+            select(App, Site.code, AccountWebApp.favorited_at, AccountWebApp.last_used_at, AccountWebApp.removed_at)
+            .join(Site, Site.app_id == App.id)
+            .join(
+                AccountWebApp,
+                sa.and_(
+                    AccountWebApp.tenant_id == App.tenant_id,
+                    AccountWebApp.app_id == App.id,
+                    AccountWebApp.account_id == identity.account_id,
+                ),
+                isouter=not require_relation,
+            )
+            .where(
+                App.status == AppStatus.NORMAL,
+                App.mode.in_(CONSUMER_APP_MODES),
+                App.enable_site.is_(True),
+                Site.status == AppStatus.NORMAL,
+                Site.code.is_not(None),
+                Site.code != "",
+                published_app_filter(),
+            )
+        )
+        return stmt
+
+    @staticmethod
+    def _consumer_app(identity: ConsumerIdentity, row: Row[ConsumerAppRow], view: str) -> ConsumerApp:
+        app, code, favorited_at, last_used, removed_at = row
+        if not code:
+            raise ValueError("A published consumer WebApp must have a site code.")
+        timestamp = last_used if view == "recent" else favorited_at if view == "favorites" else None
+        continuation = base64.urlsafe_b64encode(
+            json.dumps(
+                [
+                    identity.account_id,
+                    view,
+                    timestamp.isoformat() if timestamp is not None else None,
+                    app.id,
+                ]
+            ).encode()
+        ).decode()
+        return ConsumerApp(
+            id=app.id,
+            name=app.name,
+            description=app.description,
+            mode=app.mode,
+            icon_type=app.icon_type,
+            icon=app.icon,
+            icon_background=app.icon_background,
+            app_code=code,
+            is_favorite=favorited_at is not None and removed_at is None,
+            last_used_at=last_used,
+            continuation=continuation,
+        )
+
+    def candidates(
+        self,
+        identity: ConsumerIdentity,
+        query: ConsumerAppsQuery,
+        *,
+        after: str | None,
+        limit: int,
+        shared_ids: Sequence[str] | None,
+    ) -> tuple[ConsumerApp, ...]:
+        stmt = self._consumer_query(identity, require_relation=query.view != "shared")
+        timestamp = None
+        if query.view == "recent":
+            timestamp = stmt.selected_columns.last_used_at
+            stmt = stmt.where(timestamp.is_not(None), AccountWebApp.removed_at.is_(None))
+        elif query.view == "favorites":
+            stmt = stmt.where(AccountWebApp.favorited_at.is_not(None), AccountWebApp.removed_at.is_(None))
+            timestamp = AccountWebApp.favorited_at
+        else:
+            stmt = stmt.where(App.id.in_(shared_ids or ()))
+        if query.name:
+            stmt = stmt.where(App.name.icontains(query.name, autoescape=True))
+        if after is not None:
+            try:
+                owner, view, time_value, app_id = json.loads(base64.b64decode(after, altchars=b"-_", validate=True))
+                if owner != identity.account_id or view != query.view:
+                    raise ValueError
+                app_id = str(UUID(app_id))
+                if timestamp is None:
+                    stmt = stmt.where(App.id > app_id)
+                else:
+                    moment = datetime.fromisoformat(time_value)
+                    stmt = stmt.where(sa.or_(timestamp < moment, sa.and_(timestamp == moment, App.id > app_id)))
+            except (ValueError, TypeError):
+                raise ValueError("Invalid consumer App cursor.") from None
+        if timestamp is not None:
+            stmt = stmt.order_by(timestamp.desc())
+        stmt = stmt.order_by(App.id).limit(limit)
+        with self._session_factory() as session:
+            return tuple(self._consumer_app(identity, row, query.view) for row in session.execute(stmt))
+
+    def by_ids(self, identity: ConsumerIdentity, app_ids: Sequence[str]) -> tuple[ConsumerApp, ...]:
+        if not app_ids:
+            return ()
+        with self._session_factory() as session:
+            return tuple(
+                self._consumer_app(identity, row, "shared")
+                for row in session.execute(
+                    self._consumer_query(identity, require_relation=False).where(App.id.in_(app_ids)).order_by(App.id)
+                )
+            )
+
+    @staticmethod
+    def _active_consumer_account(session: Session, identity: ConsumerIdentity) -> bool:
+        return (
+            session.scalar(
+                select(Account.id).where(
+                    Account.id == identity.account_id,
+                    Account.status.in_((AccountStatus.ACTIVE, AccountStatus.UNINITIALIZED)),
+                )
+            )
+            is not None
+        )
+
+    @staticmethod
+    def _locked_webapp_state(
+        session: Session, identity: ConsumerIdentity, *, tenant_id: str, app_id: str
+    ) -> AccountWebApp:
+        scope = (
+            AccountWebApp.account_id == identity.account_id,
+            AccountWebApp.tenant_id == tenant_id,
+            AccountWebApp.app_id == app_id,
+        )
+        # Avoid locking a missing row: concurrent MySQL inserts would share a gap lock.
+        if session.scalar(select(AccountWebApp.id).where(*scope)) is None:
+            try:
+                with session.begin_nested():
+                    session.add(AccountWebApp(account_id=identity.account_id, tenant_id=tenant_id, app_id=app_id))
+                    session.flush()
+            except IntegrityError:
+                # A concurrent first use or favorite may have created the relation.
+                state = session.scalar(select(AccountWebApp).where(*scope).with_for_update())
+                if state is None:
+                    raise
+                return state
+        state = session.scalar(select(AccountWebApp).where(*scope).with_for_update())
+        if state is None:
+            raise ConsumerAppNotFoundError()
+        return state
+
+    def favorite(self, identity: ConsumerIdentity, app_id: str, *, enabled: bool) -> None:
+        with self._session_factory.begin() as session:
+            if not self._active_consumer_account(session, identity):
+                raise ConsumerAppNotFoundError()
+            if not enabled:
+                session.execute(
+                    sa.update(AccountWebApp)
+                    .where(
+                        AccountWebApp.account_id == identity.account_id,
+                        AccountWebApp.app_id == app_id,
+                        AccountWebApp.tenant_id == select(App.tenant_id).where(App.id == app_id).scalar_subquery(),
+                    )
+                    .values(favorited_at=None)
+                )
+                return
+            row = session.execute(
+                self._consumer_query(identity, require_relation=False).where(App.id == app_id)
+            ).first()
+            if row is None:
+                raise ConsumerAppNotFoundError()
+            app = row[0]
+            state = self._locked_webapp_state(session, identity, tenant_id=app.tenant_id, app_id=app.id)
+            if state.favorited_at is None:
+                state.favorited_at = naive_utc_now()
+            state.removed_at = None
+
+    def record_consumer_usage(
+        self, identity: ConsumerIdentity, *, tenant_id: str, app_id: str, end_user_id: str, used_at: datetime
+    ) -> None:
+        """Persist accepted supported WebApp use for the complete Browser owner chain.
+
+        Invalid owners and modes are no-ops. A bounded transaction preserves the
+        latest App use and explicit removal ordering.
+        """
+        with self._session_factory.begin() as session:
+            if not self._active_consumer_account(session, identity):
+                return
+            exists = session.scalar(
+                select(EndUser.id)
+                .join(App, sa.and_(App.id == EndUser.app_id, App.tenant_id == EndUser.tenant_id))
+                .where(
+                    EndUser.id == end_user_id,
+                    EndUser.account_id == identity.account_id,
+                    EndUser.tenant_id == tenant_id,
+                    EndUser.app_id == app_id,
+                    EndUser.type == EndUserType.BROWSER,
+                    App.mode.in_(CONSUMER_APP_MODES),
+                )
+            )
+            if exists is None:
+                return
+            state = self._locked_webapp_state(session, identity, tenant_id=tenant_id, app_id=app_id)
+            if state.last_used_at is None or state.last_used_at < used_at:
+                state.last_used_at = used_at
+            # A request accepted before removal must not resurrect a hidden entry.
+            if state.removed_at is not None and used_at > state.removed_at:
+                state.removed_at = None
+
+    def remove(self, identity: ConsumerIdentity, app_id: str) -> None:
+        """Hide an active Account's personal entry without deleting execution data.
+
+        An owned supported Browser identity can seed a removal before first use.
+        Unknown Apps are no-ops; inactive Accounts raise ConsumerAppNotFoundError.
+        """
+        removed_at = naive_utc_now()
+        with self._session_factory.begin() as session:
+            if not self._active_consumer_account(session, identity):
+                raise ConsumerAppNotFoundError()
+            tenant_id = session.scalar(
+                select(AccountWebApp.tenant_id)
+                .join(App, sa.and_(App.id == AccountWebApp.app_id, App.tenant_id == AccountWebApp.tenant_id))
+                .where(AccountWebApp.account_id == identity.account_id, AccountWebApp.app_id == app_id)
+            )
+            if tenant_id is None:
+                tenant_id = session.scalar(
+                    select(EndUser.tenant_id)
+                    .join(App, sa.and_(App.id == EndUser.app_id, App.tenant_id == EndUser.tenant_id))
+                    .where(
+                        EndUser.account_id == identity.account_id,
+                        EndUser.app_id == app_id,
+                        EndUser.type == EndUserType.BROWSER,
+                        App.mode.in_(CONSUMER_APP_MODES),
+                    )
+                )
+            if tenant_id is None:
+                return
+            # Preserve removal even when the first accepted usage write is still in flight.
+            state = self._locked_webapp_state(session, identity, tenant_id=tenant_id, app_id=app_id)
+            state.removed_at = removed_at
+            state.favorited_at = None
 
     def get_agent_binding(self, workspace_id: str, app_id: str) -> AppAgentBinding | None:
         with self._session_factory() as session:
@@ -776,6 +1033,12 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
 
         session.add(app)
         session.flush()
+        if app.icon_type == IconType.IMAGE and app.icon:
+            lock_and_validate_owned_upload_files_in_session(
+                session,
+                tenant_id=tenant_id,
+                upload_file_ids=(app.icon,),
+            )
 
         if settings.model_config:
             app_model_config = AppModelConfig(
@@ -887,6 +1150,8 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
         :param args: request args
         :return: App instance
         """
+        app = cls._lock_app_for_update(app, session=session)
+        previous_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
         app.name = args["name"]
         app.description = args["description"]
         icon_type = args.get("icon_type")
@@ -894,6 +1159,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
 
         app.icon_type = resolved_icon_type
         app.icon = args["icon"]
+        cls._lock_new_image_icon(app, previous_icon_id=previous_icon_id, session=session)
         app.icon_background = args["icon_background"]
         app.use_icon_as_answer_icon = args.get("use_icon_as_answer_icon", False)
         app.max_active_requests = args.get("max_active_requests")
@@ -920,10 +1186,13 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
     @classmethod
     def update_app_fields(cls, app: App, changes: AppFieldChanges, *, account_id: str, session: Session) -> App:
         """Write only the fields in `changes`; the others keep their stored values."""
+        app = cls._lock_app_for_update(app, session=session)
+        previous_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
         app.name = changes.get("name", app.name)
         app.description = changes.get("description", app.description)
         app.icon_type = changes.get("icon_type", app.icon_type)
         app.icon = changes.get("icon", app.icon)
+        cls._lock_new_image_icon(app, previous_icon_id=previous_icon_id, session=session)
         app.icon_background = changes.get("icon_background", app.icon_background)
         app.use_icon_as_answer_icon = changes.get("use_icon_as_answer_icon", app.use_icon_as_answer_icon)
         app.max_active_requests = changes.get("max_active_requests", app.max_active_requests)
@@ -985,10 +1254,13 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
         :param icon_type: new icon type
         :return: App instance
         """
+        app = cls._lock_app_for_update(app, session=session)
+        previous_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
         app.icon = icon
         app.icon_background = icon_background
         if icon_type is not None:
             app.icon_type = icon_type if isinstance(icon_type, IconType) else IconType(icon_type)
+        cls._lock_new_image_icon(app, previous_icon_id=previous_icon_id, session=session)
         app.updated_by = account_id
         app.updated_at = naive_utc_now()
         cls._sync_backing_agent_identity(
@@ -1003,6 +1275,29 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
         session.commit()
 
         return app
+
+    @staticmethod
+    def _lock_app_for_update(app: App, *, session: Session) -> App:
+        locked = session.scalar(
+            select(App)
+            .where(App.id == app.id, App.tenant_id == app.tenant_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if locked is None:
+            raise ConsoleAppNotFoundError("App not found")
+        return locked
+
+    @staticmethod
+    def _lock_new_image_icon(app: App, *, previous_icon_id: str | None, session: Session) -> None:
+        current_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
+        if not current_icon_id or current_icon_id == previous_icon_id:
+            return
+        lock_and_validate_owned_upload_files_in_session(
+            session,
+            tenant_id=app.tenant_id,
+            upload_file_ids=(current_icon_id,),
+        )
 
     @staticmethod
     def is_agent_app_access_ready(app: App, *, session: Session) -> bool:
