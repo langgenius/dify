@@ -6,6 +6,7 @@ from typing import Any, Literal, TypedDict
 from flask import request, send_file
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, RootModel
+from sqlalchemy.orm import Session
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import Forbidden
 
@@ -19,6 +20,7 @@ from controllers.common.schema import (
     register_response_schema_models,
     register_schema_models,
 )
+from controllers.common.session import with_session
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace import plugin_permission_required
@@ -1267,6 +1269,14 @@ class PluginChangeAutoUpgradeApi(Resource):
         return jsonable_encoder({"success": True})
 
 
+def _read_auto_upgrade_settings(
+    tenant_id: str, category: TenantPluginAutoUpgradeCategory, *, session: Session
+) -> AutoUpgradeSettingsResponse:
+    """Read the tenant's strategy for category, or return defaults without writing."""
+    strategy = PluginAutoUpgradeService.get_strategy(tenant_id, category, session=session)
+    return _auto_upgrade_settings_to_dict(strategy) if strategy else _missing_auto_upgrade_settings(tenant_id)
+
+
 @console_ns.route("/workspaces/current/plugin/auto-upgrade/fetch")
 class PluginFetchAutoUpgradeApi(Resource):
     @console_ns.doc(params=query_params_from_model(ParserAutoUpgradeFetch))
@@ -1276,11 +1286,9 @@ class PluginFetchAutoUpgradeApi(Resource):
     @account_initialization_required
     @with_current_tenant_id
     @model_validate(ParserAutoUpgradeFetch)
-    def get(self, req_data: ParserAutoUpgradeFetch, tenant_id: str):
-        auto_upgrade = PluginAutoUpgradeService.get_strategy(tenant_id, req_data.category, session=db.session())
-        auto_upgrade_dict = (
-            _auto_upgrade_settings_to_dict(auto_upgrade) if auto_upgrade else _missing_auto_upgrade_settings(tenant_id)
-        )
+    @with_session(write=False)
+    def get(self, session: Session, req_data: ParserAutoUpgradeFetch, tenant_id: str):
+        auto_upgrade_dict = _read_auto_upgrade_settings(tenant_id, req_data.category, session=session)
 
         return jsonable_encoder(
             {
