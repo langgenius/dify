@@ -4,7 +4,7 @@ import { toast } from '@/app/notifications'
 // oxlint-disable-next-line no-restricted-imports -- Exercise the HTTP transport and auth recovery together.
 import { request } from './base'
 import { consoleClient } from './console'
-import { httpErrorFromResponse } from './http-error'
+import { getHttpErrorHeaders, httpErrorFromResponse } from './http-error'
 
 const refresh = vi.hoisted(() => vi.fn())
 vi.mock('./refresh-token', () => ({ refreshAccessTokenOrReLogin: refresh }))
@@ -85,7 +85,7 @@ describe('HTTP failure contract', () => {
     )
 
     expect(error).toBeInstanceOf(ORPCError)
-    const headers = (error.cause as { headers?: Headers }).headers
+    const headers = getHttpErrorHeaders(error)
     expect(headers).toBeInstanceOf(Headers)
     expect(headers?.get('set-cookie')).toBeNull()
     expect(headers?.get('authorization')).toBeNull()

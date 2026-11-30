@@ -136,6 +136,7 @@ describe('server console oRPC client', () => {
 
   it('logs unexpected server errors to console.error without leaking set-cookie headers', async () => {
     const { ORPCError } = await import('@orpc/client')
+    const { getHttpErrorHeaders } = await import('@/service/http-error')
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.stubGlobal(
       'fetch',
@@ -159,9 +160,9 @@ describe('server console oRPC client', () => {
 
     expect(error).toBeInstanceOf(ORPCError)
     expect(consoleError).toHaveBeenCalledOnce()
-    const logged = consoleError.mock.calls[0]?.[0] as { cause?: { headers?: Headers } }
-    expect(logged.cause?.headers?.get('set-cookie')).toBeNull()
-    expect(logged.cause?.headers?.get('x-trace-id')).toBe('trace-500')
+    const headers = getHttpErrorHeaders(consoleError.mock.calls[0]?.[0])
+    expect(headers?.get('set-cookie')).toBeNull()
+    expect(headers?.get('x-trace-id')).toBe('trace-500')
   })
 
   it('should resolve server console API URLs only from configured or absolute prefixes', async () => {

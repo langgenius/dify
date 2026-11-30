@@ -7,7 +7,12 @@ import { cache } from 'react'
 import { API_PREFIX, CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from '@/config'
 import { SERVER_CONSOLE_API_PREFIX } from '@/config/server'
 import { cookies, headers } from '@/next/headers'
-import { httpErrorFromResponse, isHttpErrorStatus, isUnauthorizedError } from '@/service/http-error'
+import {
+  getBootstrapRedirectPath,
+  httpErrorFromResponse,
+  isHttpErrorStatus,
+  isUnauthorizedError,
+} from '@/service/http-error'
 import { reportClientError } from '../client-error'
 import { createConsoleContractLink } from './contract-loader'
 import { validateDefinedErrors } from './defined-errors'
@@ -62,11 +67,9 @@ export const getServerConsoleRequestHeaders = async () => {
   return requestHeaders
 }
 
-const EXPECTED_SERVER_CONTROL_FLOW_CODES = new Set(['not_setup', 'not_init_validated'])
-
 function isExpectedServerControlFlowError(error: unknown): boolean {
   if (isUnauthorizedError(error)) return true
-  return error instanceof ORPCError && EXPECTED_SERVER_CONTROL_FLOW_CODES.has(error.code)
+  return error instanceof ORPCError && getBootstrapRedirectPath(error.code) !== undefined
 }
 
 function createServerConsoleOpenAPILink(
