@@ -28,18 +28,22 @@ export function ExternalAgentOverviewPage({ agentId }: { agentId: string }) {
     }),
   )
   const status = getHttpErrorStatus(detail.error)
+  const denied = !canRead || status === 403
   const missing = status === 404 || status === 410
   useEffect(() => {
     if (missing) router.replace('/agents?agent_type=external')
   }, [missing, router])
-  useDocumentTitle(detail.data?.asset.name ?? t(($) => $['external.overview.title']))
+  useDocumentTitle(
+    (denied || missing ? undefined : detail.data?.asset.name) ??
+      t(($) => $['external.overview.title']),
+  )
   if (missing) return null
-  if (!canRead || !detail.data) {
+  if (denied || !detail.data) {
     if (workspaceLoading || (canRead && detail.isPending))
       return <LoadingPlaceholder className="flex-1" />
     return (
       <ExternalAgentRequestState
-        forbidden={!canRead}
+        forbidden={denied}
         error={detail.error}
         retry={() => void detail.refetch()}
         retrying={detail.isFetching}

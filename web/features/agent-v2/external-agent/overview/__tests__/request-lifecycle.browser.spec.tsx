@@ -89,6 +89,30 @@ it('keeps the loaded overview and its page session after a background detail rea
   )
 })
 
+it('clears the cached overview and ends its page session on a definitive access denial', async () => {
+  const { queryClient, unmount } = await renderOverview()
+  onTestFinished(unmount)
+  const heading = page.getByRole('heading', { name: detail.asset.name })
+  await expect.element(heading).toBeVisible()
+
+  api.console.externalAgents.byAgentId.get.mockRejectedValueOnce(
+    apiError({ status: 403, message: 'Access denied' }),
+  )
+  await queryClient.refetchQueries({
+    queryKey: consoleQuery.externalAgents.byAgentId.get.key({
+      input: { params: { agent_id: detail.asset.id } },
+    }),
+  })
+
+  await expect
+    .element(page.getByRole('alert'))
+    .toHaveTextContent('You do not have access to this external agent.')
+  await expect.element(heading).not.toBeInTheDocument()
+  await vi.waitFor(() =>
+    expect(api.console.externalAgentTests.leavePage.post).toHaveBeenCalledOnce(),
+  )
+})
+
 it('can retry a first-load detail failure', async () => {
   const backend = api.console.externalAgents.byAgentId.get
   backend.mockImplementationOnce(() => {
