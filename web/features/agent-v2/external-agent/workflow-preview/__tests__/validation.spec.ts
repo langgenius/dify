@@ -27,6 +27,20 @@ describe('external workflow validation', () => {
     }
     const overview = toExternalAgentOverview(createExternalAgentDetail({ asset }))
     expect(getExternalAgentNodeIssues(node, overview, true, [], ['text/plain']).issues).toEqual([])
+    expect(getExternalAgentNodeIssues(node, undefined, undefined, [], undefined).issues).toEqual([])
+    expect(getExternalAgentNodeIssues(node, undefined, true, [], [], true).issues).toEqual([
+      'detailUnavailable',
+    ])
+    expect(
+      getExternalAgentNodeIssues(
+        node,
+        { ...overview, inputModes: ['application/pdf'] },
+        true,
+        [],
+        ['application/pdf'],
+      ).issues,
+    ).toEqual(['taskInputUnsupported'])
+
     expect(
       getExternalAgentNodeIssues(
         { ...node, agent_binding: { binding_type: 'roster_agent' } },

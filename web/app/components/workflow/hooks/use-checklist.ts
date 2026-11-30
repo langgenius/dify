@@ -290,8 +290,13 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     [externalAgentIds],
   )
   const combineExternalAgents = useCallback(
-    (queries: { data?: ReturnType<typeof toExternalAgentOverview> }[]) =>
-      Object.fromEntries(queries.map((query, index) => [externalAgentIds[index]!, query.data])),
+    (queries: { data?: ReturnType<typeof toExternalAgentOverview>; isError: boolean }[]) =>
+      Object.fromEntries(
+        queries.map((query, index) => [
+          externalAgentIds[index]!,
+          { overview: query.data, detailFailed: !query.data && query.isError },
+        ]),
+      ),
     [externalAgentIds],
   )
   const externalAgents = useQueries({
@@ -479,13 +484,14 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     for (let i = 0; i < filteredNodes.length; i++) {
       const node = filteredNodes[i]
       if (node && isExternalAgentWorkflowPreviewData(node.data)) {
-        const overview = externalAgents[node.data.agent_binding?.agent_id ?? '']
+        const agent = externalAgents[node.data.agent_binding?.agent_id ?? '']
         const { issues, variableIssues } = getExternalAgentNodeIssues(
           node.data,
-          overview,
-          externalCapabilities.data?.enabled,
+          agent?.overview,
+          externalCapabilities.data?.enabled ?? (externalCapabilities.isError ? false : undefined),
           map[node.id]!.availableVars,
-          externalCapabilities.data?.input_file_modes ?? [],
+          externalCapabilities.data?.input_file_modes,
+          agent?.detailFailed,
         )
         const errorMessages: string[] = issues.map((issue) =>
           issue === 'invalidVariable'
@@ -495,7 +501,13 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
                   ns: 'workflow',
                   field: t(($) => $['nodes.agent.task.label'], { ns: 'workflowAgent' }),
                 })
-              : t(($) => $[`external.workflow.${issue}`], { ns: 'agentRoster' }),
+              : issue === 'taskInputUnsupported'
+                ? t(($) => $['external.workflow.task.unsupportedType'], {
+                    ns: 'agentRoster',
+                    variable: t(($) => $['nodes.agent.task.label'], { ns: 'workflowAgent' }),
+                    type: 'text/plain',
+                  })
+                : t(($) => $[`external.workflow.${issue}`], { ns: 'agentRoster' }),
         )
         errorMessages.push(
           ...variableIssues.map((issue) =>
@@ -782,6 +794,7 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     inlineAgentConfigurationIssues,
     externalAgents,
     externalCapabilities.data,
+    externalCapabilities.isError,
     inlineAgentToolPresentation.toolDisplayNameById,
     resourceKind,
     contactLookup,

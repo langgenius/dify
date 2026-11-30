@@ -3,10 +3,12 @@ import type { ExternalAgentOverview } from '../model'
 import type { ExternalAgentWorkflowPreviewNodeData } from './types'
 import type { NodeOutPutVar } from '@/app/components/workflow/types'
 import { matchNotSystemVars } from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import { VarType } from '@/app/components/workflow/types'
 import { asRecord } from '../model'
 import { getExternalAgentDeclaredOutputs } from './defaults'
 import {
   getExternalAgentTaskVariableIssues,
+  isExternalAgentTaskVariableSupported,
   resolveExternalAgentTaskVariable,
 } from './task-variables'
 
@@ -55,11 +57,13 @@ export function getExternalAgentNodeIssues(
   overview: ExternalAgentOverview | undefined,
   enabled: boolean | undefined,
   availableVars: NodeOutPutVar[],
-  fileModes: readonly string[],
+  fileModes: readonly string[] | undefined,
+  detailFailed = false,
 ) {
   const issues: (
     | 'unconnected'
     | 'taskRequired'
+    | 'taskInputUnsupported'
     | 'disabled'
     | 'unavailable'
     | 'detailUnavailable'
@@ -68,9 +72,14 @@ export function getExternalAgentNodeIssues(
   )[] = []
   if (!data.agent_binding?.agent_id || !data.agent_binding.binding_epoch) issues.push('unconnected')
   if (!data.agent_task?.trim()) issues.push('taskRequired')
-  if (enabled !== true) issues.push('unavailable')
-  if (data.agent_binding?.agent_id && !overview) issues.push('detailUnavailable')
+  if (enabled === false) issues.push('unavailable')
+  if (data.agent_binding?.agent_id && detailFailed) issues.push('detailUnavailable')
   if (overview && !overview.asset.enabled) issues.push('disabled')
+  if (
+    overview &&
+    !isExternalAgentTaskVariableSupported(overview.inputModes, { type: VarType.string }, [])
+  )
+    issues.push('taskInputUnsupported')
   if (
     matchNotSystemVars([data.agent_task ?? '']).some(
       (selector) => !resolveExternalAgentTaskVariable(selector, availableVars),
@@ -90,13 +99,14 @@ export function getExternalAgentNodeIssues(
     issues.push('outputUnsupported')
   return {
     issues,
-    variableIssues: overview
-      ? getExternalAgentTaskVariableIssues(
-          overview.inputModes,
-          data.agent_task ?? '',
-          availableVars,
-          fileModes,
-        )
-      : [],
+    variableIssues:
+      overview && fileModes
+        ? getExternalAgentTaskVariableIssues(
+            overview.inputModes,
+            data.agent_task ?? '',
+            availableVars,
+            fileModes,
+          )
+        : [],
   }
 }
