@@ -203,7 +203,7 @@ function Tool({
       <div className={cn('mb-1 last-of-type:mb-0', className)}>
         <button
           type="button"
-          className="flex h-8 w-full cursor-pointer items-center rounded-lg border-0 bg-transparent ps-3 pe-2 text-start hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden"
+          className="flex h-8 w-full items-center rounded-lg border-0 bg-transparent ps-3 pe-2 text-start hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden"
           onClick={handleWorkflowToolSelect}
         >
           {providerDetails}

@@ -27,6 +27,11 @@ export type EmailDomainSuspendedError = ErrorResponse & {
   status: 400
 }
 
+export type WorkspaceMemberLimitReachedError = ErrorResponse & {
+  code: 'workspace_member_limit_reached'
+  status: 400
+}
+
 export type ErrorResponse = {
   code: string
   details?: {
@@ -55,6 +60,7 @@ export type ActivationCheckResponse = {
 export type ActivationCheckData = {
   account_status?: string | null
   email: string | null
+  is_current_account?: boolean
   requires_setup?: boolean | null
   workspace_id: string | null
   workspace_name: string | null
@@ -68,7 +74,11 @@ export type PostActivateData = {
 }
 
 export type PostActivateErrors = {
-  400: AccountInFreezeError | EmailDomainSuspendedError | ErrorResponse
+  400:
+    | AccountInFreezeError
+    | EmailDomainSuspendedError
+    | WorkspaceMemberLimitReachedError
+    | ErrorResponse
   403: AlreadyActivateError | InvitationAccountMismatchError | ErrorResponse
   default: ErrorResponse
 }

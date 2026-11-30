@@ -321,6 +321,13 @@ def test_workflow_config_contracts_describe_node_defaults_and_unpublished_pipeli
         {"type": "null"},
     ]
 
+    publish = payload["paths"]["/rag/pipelines/{pipeline_id}/workflows/publish"]["post"]
+    conflict_schemas = publish["responses"]["409"]["content"]["application/json"]["schema"]["anyOf"]
+    assert {"$ref": "#/components/schemas/DatasetConcurrentUpdateError"} in conflict_schemas
+    conflict = schemas["DatasetConcurrentUpdateError"]["allOf"][1]
+    assert conflict["properties"]["code"]["const"] == "dataset_concurrent_update"
+    assert conflict["properties"]["status"]["const"] == 409
+
 
 def test_console_segment_mutation_contracts_survive_admission(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.console import bp as console_bp
@@ -638,6 +645,7 @@ def test_service_delete_schemas_omit_unenforced_state_constraints(openapi_json: 
 
     delete_document = paths["/datasets/{dataset_id}/documents/{document_id}"]["delete"]
     assert "document_indexing" not in json.dumps(delete_document["responses"])
+    # The archived guard is enforced on Service API document deletion, so it stays documented.
     assert "archived_document_immutable" in delete_document["responses"]["403"]["description"]
 
 
@@ -1162,3 +1170,22 @@ def test_console_model_provider_summary_exported_schema_is_lightweight(exported_
         "source",
         "version",
     }
+
+
+@pytest.mark.parametrize("surface", ["console", "service"])
+def test_retrieval_attachment_schema_uses_uuid_and_preserves_image_only_query(
+    openapi_json: OpenAPIJSONLoader, surface: str
+) -> None:
+    from controllers.console import bp as console_bp
+    from controllers.service_api import bp as service_bp
+
+    bp, route = (console_bp, "/console/api/openapi.json") if surface == "console" else (service_bp, "/v1/openapi.json")
+    document = json.loads(openapi_json(bp, route, True))
+    schema = document["components"]["schemas"]["HitTestingPayload"]
+    assert "attachment_ids" not in schema.get("required", [])
+    assert "query" in schema["required"]
+    assert schema["properties"]["query"].get("minLength", 0) == 0
+    alternatives = schema["properties"]["attachment_ids"]["anyOf"]
+    assert {variant["type"] for variant in alternatives} == {"array", "null"}
+    items = next(variant["items"] for variant in alternatives if variant["type"] == "array")
+    assert items == {"type": "string", "format": "uuid"}

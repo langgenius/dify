@@ -20,11 +20,11 @@ from controllers.trigger.trigger import trigger_endpoint
 from core.helper.encrypter import encrypt_token
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.utils.http_parser import deserialize_request
-from core.trigger.utils.encryption import TriggerProviderCredentialsCache, TriggerProviderPropertiesCache
-from core.trigger.utils.endpoint import generate_plugin_trigger_endpoint_url
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from models.trigger import TriggerSubscription
+from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
+from services.trigger.credential_encryption import TriggerProviderCredentialsCache, TriggerProviderPropertiesCache
 from services.trigger.trigger_request_service import TriggerHttpRequestCachingService
 from services.workflow.entities import PluginTriggerDispatchData
 from tasks.trigger_processing_tasks import TRIGGER_QUEUE, dispatch_triggered_workflows_async
@@ -247,10 +247,12 @@ def test_events_are_persisted_before_real_task_publication_with_trusted_subscrip
     assert not publication.open_transactions
     assert json.loads(publication.persisted_payload) == {"repository": "dify", "nested": {"count": 0, "empty": []}}
     assert deserialize_request(publication.persisted_request).get_data() == b"persisted-webhook-body"
-    restored = TriggerHttpRequestCachingService.get_request(data.request_id)
+    restored = TriggerHttpRequestCachingService(storage=storage).get_request(data.request_id)
     assert restored.get_data() == b"persisted-webhook-body"
     assert restored.headers["X-Webhook-Signature"] == "signed"
-    assert TriggerHttpRequestCachingService.get_payload(data.request_id) == json.loads(publication.persisted_payload)
+    assert TriggerHttpRequestCachingService(storage=storage).get_payload(data.request_id) == json.loads(
+        publication.persisted_payload
+    )
     messages = runtime.take_messages()
     assert len(messages) == 1
     assert messages[0].headers["task"] == dispatch_triggered_workflows_async.name
@@ -322,21 +324,21 @@ def test_plugin_dispatch_errors_keep_json_response_without_persisting_or_publish
     subscription = _seed(harness, daemon, CredentialType.API_KEY)
     diagnostic = "private-plugin-diagnostic-for-test"
     daemon.response_data = None
-    expected_status = HTTPStatus.BAD_REQUEST
-    expected_body = {
-        "error": "Endpoint processing failed",
-        "message": "Invalid webhook request or plugin response.",
-    }
+    expected_status = HTTPStatus.INTERNAL_SERVER_ERROR
+    expected_body = {"error": "Internal server error"}
     if failure == "rejected":
         daemon.response_code = 1
         daemon.response_message = f"signature rejected: {diagnostic}"
+        expected_status = HTTPStatus.BAD_REQUEST
+        expected_body = {
+            "error": "Endpoint processing failed",
+            "message": "Invalid webhook request or plugin response.",
+        }
     elif failure == "unavailable":
         daemon.response_code = -500
         daemon.response_message = json.dumps(
             {"error_type": "PluginDaemonInternalServerError", "message": f"unavailable: {diagnostic}"}
         )
-        expected_status = HTTPStatus.INTERNAL_SERVER_ERROR
-        expected_body = {"error": "Internal server error"}
     elif failure == "malformed":
         _dispatch(daemon, events=[])
         assert daemon.response_data is not None
@@ -348,14 +350,21 @@ def test_plugin_dispatch_errors_keep_json_response_without_persisting_or_publish
     assert response.status_code == expected_status
     assert response.get_json() == expected_body
     assert diagnostic not in response.get_data(as_text=True)
-    expected_detail = "got empty data from plugin daemon" if failure == "empty" else diagnostic
-    assert any(
-        record.name == "controllers.trigger.trigger"
-        and subscription.endpoint_id in record.getMessage()
-        and record.exc_info
-        and expected_detail in str(record.exc_info[1])
+    trigger_logs = [
+        record
         for record in caplog.records
-    )
+        if record.name == "controllers.trigger.trigger" and subscription.endpoint_id in record.getMessage()
+    ]
+    if failure == "rejected":
+        assert any("plugin code 1" in record.getMessage() for record in trigger_logs)
+        assert diagnostic not in caplog.text
+    else:
+        expected_detail = {
+            "empty": "got empty data from plugin daemon",
+            "malformed": "Invalid response from plugin daemon",
+            "unavailable": diagnostic,
+        }[failure]
+        assert any(record.exc_info and expected_detail in str(record.exc_info[1]) for record in trigger_logs)
     assert runtime.take_messages() == []
     assert runtime.publications == []
     assert not storage.exists("triggers/")

@@ -1,6 +1,7 @@
 import json
 from datetime import datetime
 from decimal import Decimal
+from unittest.mock import create_autospec
 
 import pytest
 from pytest_mock import MockerFixture
@@ -34,14 +35,16 @@ from core.tools.entities.tool_entities import (
     ToolParameter,
     ToolProviderType,
 )
-from core.tools.utils.dataset_retriever.dataset_multi_retriever_tool import DatasetMultiRetrieverTool
+from core.tools.utils.dataset_retriever.dataset_retriever_tool import DatasetRetrieverTool as DatasetQueryTool
 from core.tools.utils.dataset_retriever_tool import DatasetRetrieverTool
+from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
-from graphon.file import FileTransferMethod, FileType
+from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities import LLMUsage, PromptMessageTool
-from models.enums import ConversationFromSource, CreatorUserRole, MessageFileBelongsTo
+from models.enums import ConversationFromSource, MessageFileBelongsTo
 from models.model import AppMode, AppModelConfig, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.tool_fixtures import make_runtime_tool
@@ -143,12 +146,13 @@ def _app_config(
 def _app_generate(
     *,
     app_config: AgentChatAppConfig | None = None,
-    files: list[str] | None = None,
+    files: list[File] | None = None,
 ) -> AgentChatAppGenerateEntity:
-    """Build the real generate entity with only the fields used by these unit tests."""
+    """Given optional valid config and files, return a complete entity without I/O."""
 
-    return AgentChatAppGenerateEntity.model_construct(
+    return AgentChatAppGenerateEntity(
         task_id="task",
+        model_conf=make_model_config(provider="provider", model="model", mode="chat"),
         app_config=app_config or _app_config(),
         inputs={},
         files=files or [],
@@ -194,13 +198,19 @@ def _dataset_tool(name: str) -> DatasetRetrieverTool:
     return DatasetRetrieverTool(
         entity=_tool_entity(name),
         runtime=ToolRuntime(tenant_id="tenant"),
-        retrieval_tool=DatasetMultiRetrieverTool(
+        retrieval_tool=DatasetQueryTool(
             tenant_id="tenant",
-            dataset_ids=[],
+            app_id="app1",
+            user_id="user",
+            user_from=CreatorUserRole.ACCOUNT.value,
+            dataset_id="dataset",
             return_resource=False,
             retriever_from="dev",
-            reranking_provider_name="",
-            reranking_model_name="",
+            knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
+            retrieve_config=DatasetRetrieveConfigEntity(
+                retrieve_strategy=DatasetRetrieveConfigEntity.RetrieveStrategy.SINGLE,
+            ),
+            metadata_inputs={},
         ),
     )
 
@@ -241,6 +251,7 @@ def runner(
 
     return BaseAgentRunner(
         execution_driver=WorkflowRunAgg.run,
+        knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
         session=sqlite_session,
         tenant_id="tenant",
         application_generate_entity=_app_generate(app_config=app_config),
@@ -713,6 +724,7 @@ def test_init_uses_real_session_for_count_and_dependencies(
     mocker: MockerFixture,
     queue_manager: MessageBasedAppQueueManager,
 ) -> None:
+    """Given a real session and complete file model, retain files and initialize agent dependencies."""
     sqlite_session.add_all(
         [
             _thought(thought_id="thought-1", message_id="msg1"),
@@ -743,11 +755,14 @@ def test_init_uses_real_session_for_count_and_dependencies(
         ),
         additional_features=AppAdditionalFeatures(show_retrieve_source=True),
     )
-    app_generate = _app_generate(app_config=app_config, files=["file1"])
+    file = File(type=FileType.IMAGE, transfer_method=FileTransferMethod.LOCAL_FILE, reference="file1")
+    app_generate = _app_generate(app_config=app_config, files=[file])
     message = _message(message_id="msg1")
+    knowledge_retrieval = create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
 
     initialized = BaseAgentRunner(
         execution_driver=WorkflowRunAgg.run,
+        knowledge_retrieval=knowledge_retrieval,
         session=sqlite_session,
         tenant_id="tenant",
         application_generate_entity=app_generate,
@@ -762,8 +777,9 @@ def test_init_uses_real_session_for_count_and_dependencies(
     )
 
     assert initialized.stream_tool_call is True
-    assert initialized.files == ["file1"]
+    assert initialized.files == [file]
     assert initialized.dataset_tools == ["ds_tool"]
     assert initialized.agent_thought_count == 2
     assert initialized.history_prompt_messages == []
-    assert get_dataset_tools.call_args.kwargs["session"] is sqlite_session
+    assert get_dataset_tools.call_args.kwargs["knowledge_retrieval"] is knowledge_retrieval
+    assert "session" not in get_dataset_tools.call_args.kwargs

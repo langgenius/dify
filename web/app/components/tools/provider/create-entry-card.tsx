@@ -30,7 +30,7 @@ const CreateEntryCard = ({
       <button
         type="button"
         title={title}
-        className="group flex h-21 w-full cursor-pointer items-center gap-3 p-4 text-start outline-hidden hover:bg-components-panel-on-panel-item-bg-hover focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
+        className="group flex h-21 w-full items-center gap-3 p-4 text-start outline-hidden hover:bg-components-panel-on-panel-item-bg-hover focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
         onClick={onCreate}
       >
         <div className="flex size-10 shrink-0 items-center justify-center">

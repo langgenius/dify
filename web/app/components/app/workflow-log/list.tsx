@@ -20,7 +20,7 @@ import {
 } from '@langgenius/dify-ui/drawer'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import useTimestamp from '@/hooks/use-timestamp'
@@ -42,21 +42,14 @@ const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, onRefresh }) => {
   const [showDrawer, setShowDrawer] = useState<boolean>(false)
   const [currentLog, setCurrentLog] = useState<WorkflowAppLogPartialResponse | undefined>()
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc')
-  const [localLogs, setLocalLogs] = useState<WorkflowAppLogPartialResponse[]>(logs?.data || [])
-
-  useEffect(() => {
-    if (!logs?.data) {
-      setLocalLogs([])
-      return
-    }
-
-    const sortedLogs = [...logs.data].sort((a, b) => {
-      const result = (a.created_at ?? 0) - (b.created_at ?? 0)
-      return sortOrder === 'asc' ? result : -result
-    })
-
-    setLocalLogs(sortedLogs)
-  }, [logs?.data, sortOrder])
+  const sortedLogs = useMemo(
+    () =>
+      [...(logs?.data ?? [])].sort((a, b) => {
+        const result = (a.created_at ?? 0) - (b.created_at ?? 0)
+        return sortOrder === 'asc' ? result : -result
+      }),
+    [logs?.data, sortOrder],
+  )
 
   const handleSort = () => {
     setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc')
@@ -161,11 +154,11 @@ const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, onRefresh }) => {
               <td className="w-5 rounded-s-lg bg-background-section-burn ps-2 pe-1 whitespace-nowrap"></td>
               <th
                 aria-sort={sortOrder === 'asc' ? 'ascending' : 'descending'}
-                className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap"
+                className="bg-background-section-burn py-1.5 ps-3 font-[weight:inherit] whitespace-nowrap"
               >
                 <button
                   type="button"
-                  className="flex cursor-pointer items-center border-none bg-transparent p-0 text-start hover:text-text-secondary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="flex items-center border-none bg-transparent p-0 text-start hover:text-text-secondary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
                   onClick={handleSort}
                 >
                   {t(($) => $['table.header.startTime'], { ns: 'appLog' })}
@@ -179,32 +172,32 @@ const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, onRefresh }) => {
                   />
                 </button>
               </th>
-              <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+              <th className="bg-background-section-burn py-1.5 ps-3 font-[weight:inherit] whitespace-nowrap">
                 {t(($) => $['table.header.status'], { ns: 'appLog' })}
               </th>
-              <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+              <th className="bg-background-section-burn py-1.5 ps-3 font-[weight:inherit] whitespace-nowrap">
                 {t(($) => $['table.header.runtime'], { ns: 'appLog' })}
               </th>
-              <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+              <th className="bg-background-section-burn py-1.5 ps-3 font-[weight:inherit] whitespace-nowrap">
                 {t(($) => $['table.header.tokens'], { ns: 'appLog' })}
               </th>
               <th
                 className={cn(
-                  'bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap',
+                  'bg-background-section-burn py-1.5 ps-3 font-[weight:inherit] whitespace-nowrap',
                   !isWorkflow ? 'rounded-e-lg' : '',
                 )}
               >
                 {t(($) => $['table.header.user'], { ns: 'appLog' })}
               </th>
               {isWorkflow && (
-                <th className="rounded-e-lg bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+                <th className="rounded-e-lg bg-background-section-burn py-1.5 ps-3 font-[weight:inherit] whitespace-nowrap">
                   {t(($) => $['table.header.triggered_from'], { ns: 'appLog' })}
                 </th>
               )}
             </tr>
           </thead>
           <tbody className="system-sm-regular text-text-secondary">
-            {localLogs.map((log: WorkflowAppLogPartialResponse) => {
+            {sortedLogs.map((log: WorkflowAppLogPartialResponse) => {
               const endUser = log.created_by_end_user
                 ? log.created_by_end_user.session_id
                 : log.created_by_account
@@ -235,7 +228,7 @@ const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, onRefresh }) => {
                   <td className="w-45 p-3 pe-2">
                     <DrawerTrigger
                       data-log-detail-trigger
-                      className="w-full cursor-pointer rounded-sm text-start"
+                      className="w-full rounded-sm text-start"
                       onClick={(event) => {
                         event.stopPropagation()
                         setCurrentLog(log)

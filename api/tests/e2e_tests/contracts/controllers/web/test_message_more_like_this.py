@@ -150,7 +150,9 @@ def harness(
 
     event.listen(admission_factory, "after_begin", track)
     event.listen(query_factory, "after_begin", track_query)
-    passport = PassportService().issue({"app_code": site.code, "app_id": target.id, "end_user_id": end_user.id})
+    passport = PassportService().issue(
+        {"sub": "Web API Passport", "app_code": site.code, "app_id": target.id, "end_user_id": end_user.id}
+    )
     app = Flask(__name__)
     app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
     db.init_app(app)
@@ -394,6 +396,7 @@ def test_incomplete_historical_model_reaches_generic_error_without_exposing_conf
 ) -> None:
     # The persisted model is an object, but it lacks the provider field required
     # by the real completion configuration converter.
+    """Given incomplete saved settings, return a generic error and retain the internal exception."""
     with harness.factory.begin() as session:
         session.execute(
             update(AppModelConfig)
@@ -407,7 +410,7 @@ def test_incomplete_historical_model_reaches_generic_error_without_exposing_conf
     failures = [
         record.exc_info[1]
         for record in caplog.records
-        if record.name == "controllers.web.message" and record.exc_info is not None
+        if record.name == "controllers.web.message" and isinstance(record.exc_info, tuple)
     ]
     assert len(failures) == 1
     assert isinstance(failures[0], KeyError)

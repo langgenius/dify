@@ -26,7 +26,7 @@ const LikedItem = ({ detail, compact }: ILikedItemProps) => {
   return (
     <Link
       className={cn(
-        'group/link-item flex h-8 w-full cursor-pointer items-center justify-between rounded-lg px-2 hover:bg-state-base-hover',
+        'group/link-item flex h-8 w-full items-center justify-between rounded-lg px-2 hover:bg-state-base-hover',
         compact && 'justify-center',
       )}
       href={`/app/${detail?.id}/overview`}

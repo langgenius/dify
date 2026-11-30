@@ -6,25 +6,17 @@ import Loading from '../../base/loading'
 import LoadedItem from './loaded-item'
 
 type Props = Readonly<{
-  checked: boolean
-  onCheckedChange: (plugin: Plugin) => void
+  value: React.ComponentProps<typeof LoadedItem>['value']
   payload?: Plugin
   version: string
   versionInfo: VersionProps
 }>
 
-const MarketPlaceItem: FC<Props> = ({
-  checked,
-  onCheckedChange,
-  payload,
-  version,
-  versionInfo,
-}) => {
+const MarketPlaceItem: FC<Props> = ({ value, payload, version, versionInfo }) => {
   if (!payload) return <Loading />
   return (
     <LoadedItem
-      checked={checked}
-      onCheckedChange={onCheckedChange}
+      value={value}
       payload={{ ...payload, version }}
       isFromMarketPlace
       versionInfo={versionInfo}
