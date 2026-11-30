@@ -281,10 +281,6 @@ describe('ConnectionActions', () => {
         name: 'plugin.auth.connection.setWorkspaceDefault',
       }),
     )
-    await user.click(within(dialog).getByRole('combobox', { name: 'plugin.auth.whoCanUse' }))
-    await user.click(
-      await screen.findByRole('option', { name: 'datasetSettings.form.permissionsOnlyMe' }),
-    )
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.cancel' }))
     await waitFor(() => expect(dialog).not.toBeInTheDocument())
 
@@ -300,9 +296,7 @@ describe('ConnectionActions', () => {
         name: 'plugin.auth.connection.setWorkspaceDefault',
       }),
     ).not.toBeChecked()
-    expect(
-      within(reopened).getByRole('combobox', { name: 'plugin.auth.whoCanUse' }),
-    ).toHaveTextContent('plugin.auth.connection.allWorkspaceMembers')
+    expect(within(reopened).getByText('plugin.auth.connection.allWorkspaceMembers')).toBeVisible()
     expect(within(reopened).getByRole('button', { name: 'common.operation.save' })).toBeEnabled()
     expect(mutationCalls()).toHaveLength(0)
   })

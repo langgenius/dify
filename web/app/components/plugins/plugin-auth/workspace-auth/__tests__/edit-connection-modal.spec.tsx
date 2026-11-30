@@ -130,31 +130,26 @@ describe('EditConnectionModal', () => {
     {
       credential: createCredential(),
       scope: 'plugin.auth.connection.allWorkspaceMembers',
-      changedScope: 'datasetSettings.form.permissionsOnlyMe',
     },
     {
       credential: oauthCredential,
       scope: 'datasetSettings.form.permissionsOnlyMe',
-      changedScope: 'plugin.auth.connection.allWorkspaceMembers',
     },
   ])(
-    'prefills $credential.name and saves a trimmed name without exposing credentials',
-    async ({ credential, scope, changedScope }) => {
+    'shows the saved visibility for $credential.name and renames it without exposing credentials',
+    async ({ credential, scope }) => {
       const user = userEvent.setup()
       const { props } = renderModal({ credential })
       const dialog = screen.getByRole('dialog', { name: 'plugin.auth.connection.save' })
       const nameInput = within(dialog).getByRole('textbox', { name: 'plugin.auth.connection.name' })
       expect(nameInput).toHaveValue(credential.name)
       expect(nameInput).toBeRequired()
-      const scopeInput = within(dialog).getByRole('combobox', { name: 'plugin.auth.whoCanUse' })
-      expect(scopeInput).toHaveTextContent(scope)
+      expect(within(dialog).getByText(scope)).toBeVisible()
+      expect(
+        within(dialog).queryByRole('combobox', { name: 'plugin.auth.whoCanUse' }),
+      ).not.toBeInTheDocument()
       expect(dialog).not.toHaveTextContent(apiSecret)
       expect(dialog).not.toHaveTextContent(oauthSecret)
-
-      await user.click(scopeInput)
-      await user.click(await screen.findByRole('option', { name: changedScope }))
-      expect(scopeInput).toHaveTextContent(changedScope)
-      expect(mocks.consoleCall).not.toHaveBeenCalled()
 
       await user.clear(nameInput)
       await user.type(nameInput, '  Updated connection  ')
@@ -207,151 +202,56 @@ describe('EditConnectionModal', () => {
   })
 
   it.each([
+    createCredential(),
     {
-      credential: createCredential(),
-      selectedScope: 'plugin.auth.connection.allWorkspaceMembers',
-      otherScope: 'datasetSettings.form.permissionsOnlyMe',
+      ...oauthCredential,
+      name: 'Team OAuth connection',
+      visibility: PermissionLevel.allTeamMembers,
     },
-    {
-      credential: oauthCredential,
-      selectedScope: 'datasetSettings.form.permissionsOnlyMe',
-      otherScope: 'plugin.auth.connection.allWorkspaceMembers',
-    },
-  ])(
-    'lets $credential.name change the scope draft through the dropdown',
-    async ({ credential, selectedScope, otherScope }) => {
-      const user = userEvent.setup()
-      const { props } = renderModal({ credential })
-      const scope = screen.getByRole('combobox', { name: 'plugin.auth.whoCanUse' })
-
-      await user.click(scope)
-
-      const listbox = await screen.findByRole('listbox')
-      const current = within(listbox).getByRole('option', { name: selectedScope })
-      const other = within(listbox).getByRole('option', { name: otherScope })
-      expect(current).toHaveAttribute('aria-selected', 'true')
-      expect(other).not.toHaveAttribute('aria-disabled', 'true')
-      await user.click(other)
-
-      await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
-      expect(scope).toHaveTextContent(otherScope)
-      expect(mocks.consoleCall).not.toHaveBeenCalled()
-      expect(props.onOpenChange).not.toHaveBeenCalledWith(false)
-    },
-  )
-
-  it.each([createCredential(), oauthCredential])(
-    'saves $name as the workspace default after updating its name',
-    async (credential) => {
-      const user = userEvent.setup()
-      const { props } = renderModal({ credential })
-      const dialog = screen.getByRole('dialog', { name: 'plugin.auth.connection.save' })
-      const nameInput = within(dialog).getByRole('textbox', { name: 'plugin.auth.connection.name' })
-      const scope = within(dialog).getByRole('combobox', { name: 'plugin.auth.whoCanUse' })
-      await user.click(scope)
-      await user.click(
-        await screen.findByRole('option', { name: 'plugin.auth.connection.allWorkspaceMembers' }),
-      )
-      await user.clear(nameInput)
-      await user.type(nameInput, 'Updated default connection')
-      expect(
-        within(dialog).getByRole('checkbox', {
-          name: 'plugin.auth.connection.setWorkspaceDefault',
-        }),
-      ).not.toBeChecked()
-      await user.click(
-        within(dialog).getByRole('checkbox', {
-          name: 'plugin.auth.connection.setWorkspaceDefault',
-        }),
-      )
-      await user.click(
-        within(dialog).getByRole('button', { name: 'plugin.auth.connection.saveAsDefault' }),
-      )
-
-      await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false))
-      expect(
-        mocks.consoleCall.mock.calls.map(([path, input]) => ({ path, body: input.body })),
-      ).toEqual([
-        {
-          path: updatePath,
-          body: { credential_id: credential.id, name: 'Updated default connection' },
-        },
-        { path: defaultPath, body: { id: credential.id } },
-      ])
-      expect(props.onUpdate).toHaveBeenCalledOnce()
-    },
-  )
-
-  it('hides the default action for Only me and clears it when returning to workspace scope', async () => {
+  ])('saves $name as the workspace default after updating its name', async (credential) => {
     const user = userEvent.setup()
-    renderModal({ credential: oauthCredential })
-    const scope = screen.getByRole('combobox', { name: 'plugin.auth.whoCanUse' })
+    const { props } = renderModal({ credential })
+    const dialog = screen.getByRole('dialog', { name: 'plugin.auth.connection.save' })
+    const nameInput = within(dialog).getByRole('textbox', { name: 'plugin.auth.connection.name' })
+    await user.clear(nameInput)
+    await user.type(nameInput, 'Updated default connection')
     expect(
-      screen.queryByRole('checkbox', { name: 'plugin.auth.connection.setWorkspaceDefault' }),
-    ).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'common.operation.save' })).toBeEnabled()
-
-    await user.click(scope)
-    await user.click(
-      await screen.findByRole('option', { name: 'plugin.auth.connection.allWorkspaceMembers' }),
-    )
-    await user.click(
-      screen.getByRole('checkbox', { name: 'plugin.auth.connection.setWorkspaceDefault' }),
-    )
-    expect(
-      screen.getByRole('button', { name: 'plugin.auth.connection.saveAsDefault' }),
-    ).toBeEnabled()
-
-    await user.click(scope)
-    await user.click(
-      await screen.findByRole('option', { name: 'datasetSettings.form.permissionsOnlyMe' }),
-    )
-    expect(
-      screen.queryByRole('checkbox', { name: 'plugin.auth.connection.setWorkspaceDefault' }),
-    ).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'common.operation.save' })).toBeEnabled()
-
-    await user.click(scope)
-    await user.click(
-      await screen.findByRole('option', { name: 'plugin.auth.connection.allWorkspaceMembers' }),
-    )
-
-    expect(
-      screen.getByRole('checkbox', { name: 'plugin.auth.connection.setWorkspaceDefault' }),
+      within(dialog).getByRole('checkbox', {
+        name: 'plugin.auth.connection.setWorkspaceDefault',
+      }),
     ).not.toBeChecked()
-    expect(screen.getByRole('button', { name: 'common.operation.save' })).toBeEnabled()
-    expect(mocks.consoleCall).not.toHaveBeenCalled()
-  })
-
-  it('does not set a workspace default after a checked connection is switched to Only me', async () => {
-    const user = userEvent.setup()
-    const { props } = renderModal()
     await user.click(
-      screen.getByRole('checkbox', { name: 'plugin.auth.connection.setWorkspaceDefault' }),
+      within(dialog).getByRole('checkbox', {
+        name: 'plugin.auth.connection.setWorkspaceDefault',
+      }),
     )
-    expect(
-      screen.getByRole('button', { name: 'plugin.auth.connection.saveAsDefault' }),
-    ).toBeEnabled()
-    await user.click(screen.getByRole('combobox', { name: 'plugin.auth.whoCanUse' }))
     await user.click(
-      await screen.findByRole('option', { name: 'datasetSettings.form.permissionsOnlyMe' }),
+      within(dialog).getByRole('button', { name: 'plugin.auth.connection.saveAsDefault' }),
     )
-
-    expect(
-      screen.queryByRole('checkbox', { name: 'plugin.auth.connection.setWorkspaceDefault' }),
-    ).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
 
     await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false))
-    expect(mocks.consoleCall).toHaveBeenCalledOnce()
-    expect(mocks.consoleCall).toHaveBeenCalledWith(
-      updatePath,
+    expect(
+      mocks.consoleCall.mock.calls.map(([path, input]) => ({ path, body: input.body })),
+    ).toEqual([
       {
-        params: { provider: pluginPayload.provider },
-        body: { credential_id: 'workspace-api', name: 'Team API connection' },
+        path: updatePath,
+        body: { credential_id: credential.id, name: 'Updated default connection' },
       },
-      expect.anything(),
-    )
+      { path: defaultPath, body: { id: credential.id } },
+    ])
+    expect(props.onUpdate).toHaveBeenCalledOnce()
+  })
+
+  it('does not offer the workspace default action for a private connection', () => {
+    renderModal({ credential: oauthCredential })
+    expect(
+      screen.queryByRole('checkbox', { name: 'plugin.auth.connection.setWorkspaceDefault' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'common.operation.save' })).toBeEnabled()
+
+    expect(
+      screen.queryByRole('button', { name: 'plugin.auth.connection.saveAsDefault' }),
+    ).not.toBeInTheDocument()
   })
 
   it('permits renaming without allowing a default change when credential use is unavailable', async () => {
@@ -455,7 +355,6 @@ describe('EditConnectionModal', () => {
     const { props } = renderModal()
     const dialog = screen.getByRole('dialog', { name: 'plugin.auth.connection.save' })
     const nameInput = within(dialog).getByRole('textbox', { name: 'plugin.auth.connection.name' })
-    const scope = within(dialog).getByRole('combobox', { name: 'plugin.auth.whoCanUse' })
     const checkbox = within(dialog).getByRole('checkbox', {
       name: 'plugin.auth.connection.setWorkspaceDefault',
     })
@@ -468,15 +367,12 @@ describe('EditConnectionModal', () => {
 
     const assertPendingInteractions = async () => {
       expect(nameInput).toBeDisabled()
-      expect(scope).toBeDisabled()
       expect(checkbox).toHaveAttribute('aria-disabled', 'true')
       expect(cancel).toBeDisabled()
       expect(save).toHaveAttribute('aria-disabled', 'true')
       await user.click(save)
       await user.keyboard('{Enter}')
       await user.click(cancel)
-      await user.click(scope)
-      expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
       await user.keyboard('{Escape}')
       expect(dialog).toBeVisible()
       expect(props.onOpenChange).not.toHaveBeenCalledWith(false)

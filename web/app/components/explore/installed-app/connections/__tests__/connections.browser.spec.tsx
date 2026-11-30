@@ -400,8 +400,8 @@ it('defaults new installed-app API keys to Only me and submits that visibility',
   await expect.element(modal.getByRole('button', { name: /permissionsOnlyMe/ })).toBeVisible()
   await modal.getByLabelText(/API Key/).fill('private-secret')
   await modal.getByRole('button', { name: 'common.operation.save' }).click()
-  await expect.poll(() => mocks.create.mock.calls.length).toBe(1)
-  expect(mocks.create).toHaveBeenCalledWith({
+  await expect.element(screen.getByRole('button', { name: 'Run' })).toBeEnabled()
+  expect(mocks.create).toHaveBeenCalledExactlyOnceWith({
     params: { provider: requirement.provider },
     body: {
       credentials: { api_key: 'private-secret' },

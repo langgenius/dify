@@ -227,41 +227,46 @@ describe('end-user account menu', () => {
     expect(getAnonymousWebAppPassport(app)).toBe('anonymous-history')
   })
 
-  it.each([401, 503])('allows retry after logout fails with %s', async (status) => {
-    const user = userEvent.setup()
-    const app = { kind: 'default', code: 'previous-app' } as const
-    setWebAppAccessToken('account-session', 'end_user')
-    setWebAppPassport(app, 'signed-in-passport', 'authenticated')
-    let attempts = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
-      const request = new Request(input, init)
-      if (new URL(request.url).pathname.endsWith('/system-features'))
-        return Promise.resolve(Response.json(systemFeatures))
-      if (new URL(request.url).pathname.endsWith('/logout')) {
-        attempts += 1
-        return Promise.resolve(
-          attempts === 1
-            ? Response.json({ message: 'Logout unavailable', status }, { status })
-            : Response.json({ result: 'success' }),
-        )
-      }
-      return Promise.resolve(Response.json(profile))
-    })
-    const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
-    renderAccountMenu()
+  it.each([401, 503])(
+    'clears signed-in credentials and allows retry after logout fails with %s',
+    async (status) => {
+      const user = userEvent.setup()
+      const app = { kind: 'default', code: 'previous-app' } as const
+      setWebAppAccessToken('account-session', 'end_user')
+      setWebAppPassport(app, 'signed-in-passport', 'authenticated')
+      setWebAppPassport(app, 'anonymous-history', 'anonymous')
+      let attempts = 0
+      vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+        const request = new Request(input, init)
+        if (new URL(request.url).pathname.endsWith('/system-features'))
+          return Promise.resolve(Response.json(systemFeatures))
+        if (new URL(request.url).pathname.endsWith('/logout')) {
+          attempts += 1
+          return Promise.resolve(
+            attempts === 1
+              ? Response.json({ message: 'Logout unavailable', status }, { status })
+              : Response.json({ result: 'success' }),
+          )
+        }
+        return Promise.resolve(Response.json(profile))
+      })
+      const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
+      renderAccountMenu()
 
-    await user.click(await screen.findByRole('button', { name: 'Account for Joel' }))
-    await user.click(screen.getByRole('menuitem', { name: 'Log out' }))
+      await user.click(await screen.findByRole('button', { name: 'Account for Joel' }))
+      await user.click(screen.getByRole('menuitem', { name: 'Log out' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Logout unavailable')
-    expect(getWebAppAccessToken()).toBe('account-session')
-    expect(getAuthenticatedWebAppPassport(app)).toBe('signed-in-passport')
-    expect(replace).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('menuitem', { name: 'Log out' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Logout unavailable')
+      expect(getWebAppAccessToken()).toBe('')
+      expect(getAuthenticatedWebAppPassport(app)).toBe('')
+      expect(getAnonymousWebAppPassport(app)).toBe('anonymous-history')
+      expect(replace).not.toHaveBeenCalled()
+      await user.click(screen.getByRole('menuitem', { name: 'Log out' }))
 
-    await waitFor(() => expect(replace).toHaveBeenCalledOnce())
-    expect(new URL(replace.mock.calls[0]![0]).searchParams.get('switch_account')).toBe('1')
-    expect(attempts).toBe(2)
-    expect(getWebAppAccessToken()).toBe('')
-  })
+      await waitFor(() => expect(replace).toHaveBeenCalledOnce())
+      expect(new URL(replace.mock.calls[0]![0]).searchParams.get('switch_account')).toBe('1')
+      expect(attempts).toBe(2)
+      expect(getWebAppAccessToken()).toBe('')
+    },
+  )
 })
