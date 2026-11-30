@@ -1,4 +1,6 @@
 import json
+import sqlite3
+from contextlib import closing
 from unittest.mock import MagicMock
 
 import dify_vdb_analyticdb.analyticdb_vector_sql as sql_module
@@ -88,7 +90,10 @@ def test_initialize_skips_when_cache_exists(monkeypatch: pytest.MonkeyPatch) -> 
 
 @pytest.mark.usefixtures("setup_mock_redis")
 def test_initialize_runs_when_cache_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With an empty cache, initialization emits schema DDL and marks the configured host as ready."""
+    """A failed cold start stays uncached; a retry makes the collection usable.
+
+    SQLite supplies the bootstrap boundary; collection deletion runs the production SQL.
+    """
     cache: dict[str, int] = {}
 
     def set_cached(key: str, value: int, *, ex: int) -> None:
@@ -96,16 +101,39 @@ def test_initialize_runs_when_cache_is_missing(monkeypatch: pytest.MonkeyPatch) 
         assert ex > 0
         cache[key] = value
 
+    monkeypatch.setattr(sql_module.redis_client, "get", cache.get)
     monkeypatch.setattr(sql_module.redis_client, "set", set_cached)
-    monkeypatch.setattr(sql_module.psycopg2, "connect", MagicMock())
-    pool = MagicMock()
-    monkeypatch.setattr(AnalyticdbVectorBySql, "_create_connection_pool", lambda self: pool)
+    with closing(sqlite3.connect(":memory:")) as connection:
+        pool = MagicMock()
+        pool.getconn.return_value = connection
 
-    AnalyticdbVectorBySql("collection", AnalyticdbVectorBySqlConfig.model_validate(_config_values()))
+        def initialize_database(vector: AnalyticdbVectorBySql) -> None:
+            """Create the collection and publish its pool after commit, propagating database failures."""
+            with connection:
+                connection.execute(f"CREATE TABLE {vector.table_name} (id TEXT PRIMARY KEY)")
+                connection.execute(f"INSERT INTO {vector.table_name} VALUES ('initial-record')")
+            vector.pool = pool
 
-    cursor = pool.getconn.return_value.cursor.return_value
-    assert any("CREATE SCHEMA IF NOT EXISTS dify" in call.args[0] for call in cursor.execute.call_args_list)
-    assert cache["vector_initialize_localhost"] == 1
+        monkeypatch.setattr(AnalyticdbVectorBySql, "_initialize_vector_database", initialize_database)
+        monkeypatch.setattr(AnalyticdbVectorBySql, "_create_connection_pool", lambda self: pool)
+        values = _config_values()
+        values["namespace"] = "main"
+        config = AnalyticdbVectorBySqlConfig.model_validate(values)
+
+        connection.execute("PRAGMA query_only = ON")
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            AnalyticdbVectorBySql("collection", config)
+        assert cache == {}
+
+        connection.execute("PRAGMA query_only = OFF")
+        vector = AnalyticdbVectorBySql("collection", config)
+        assert connection.execute(f"SELECT id FROM {vector.table_name}").fetchall() == [("initial-record",)]
+        assert cache["vector_initialize_localhost"] == 1
+
+        vector.delete()
+
+        with pytest.raises(sqlite3.OperationalError, match="no such table"):
+            connection.execute(f"SELECT id FROM {vector.table_name}")
 
 
 def test_create_connection_pool_uses_psycopg2_pool(monkeypatch: pytest.MonkeyPatch) -> None:
