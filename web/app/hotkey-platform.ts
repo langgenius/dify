@@ -1,9 +1,7 @@
-import type { detectPlatform } from '@tanstack/react-hotkeys'
+import type { HotkeyPlatform } from '@tanstack/react-hotkeys'
 import Bowser from 'bowser'
 
-export type ShortcutPlatform = ReturnType<typeof detectPlatform>
-
-export function getPlatformFromUserAgent(userAgent: string | null): ShortcutPlatform | null {
+export function getHotkeyPlatform(userAgent: string | null): HotkeyPlatform | null {
   if (!userAgent) return null
   const { name } = Bowser.getParser(userAgent).getOS()
   if (name === 'macOS' || name === 'iOS') return 'mac'

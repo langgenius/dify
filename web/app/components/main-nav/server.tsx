@@ -3,9 +3,8 @@ import {
   DETAIL_SIDEBAR_COOKIE_NAME,
   parseDetailSidebarMode,
 } from '@/app/components/detail-sidebar/cookie'
-import { cookies, headers } from '@/next/headers'
+import { cookies } from '@/next/headers'
 import MainNavLayoutClient from './layout'
-import { getPlatformFromUserAgent } from './shortcut-platform'
 
 export default async function MainNavLayout({
   children,
@@ -14,8 +13,7 @@ export default async function MainNavLayout({
   children: ReactNode
   detailSidebar?: ReactNode
 }) {
-  const [requestHeaders, requestCookies] = await Promise.all([headers(), cookies()])
-  const initialPlatform = getPlatformFromUserAgent(requestHeaders.get('user-agent'))
+  const requestCookies = await cookies()
   const initialDetailSidebarMode = parseDetailSidebarMode(
     requestCookies.get(DETAIL_SIDEBAR_COOKIE_NAME)?.value,
   )
@@ -23,7 +21,6 @@ export default async function MainNavLayout({
   return (
     <MainNavLayoutClient
       detailSidebar={detailSidebar}
-      initialPlatform={initialPlatform}
       initialDetailSidebarMode={initialDetailSidebarMode}
     >
       {children}

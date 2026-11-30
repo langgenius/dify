@@ -1,7 +1,7 @@
 'use client'
 
 import type { ReactNode, Ref } from 'react'
-import type { MainNavItem, MainNavProps } from './types'
+import type { MainNavItem } from './components/nav-link'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
@@ -193,7 +193,7 @@ export function MainNavFooter({
   )
 }
 
-export function MainNav({ className, initialPlatform }: MainNavProps) {
+export function MainNav({ className }: { className?: string }) {
   const { data: brandingEnabled } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: (data) => data.branding.enabled,
@@ -207,7 +207,7 @@ export function MainNav({ className, initialPlatform }: MainNavProps) {
         className,
       )}
     >
-      <MainNavPanel headerAction={<MainNavSearchButton initialPlatform={initialPlatform} />} />
+      <MainNavPanel headerAction={<MainNavSearchButton />} />
       <div className="isolate w-60 shrink-0">
         <StepByStepTourMount
           recoveryAnchorRef={brandingEnabled ? undefined : helpMenuTriggerRef}

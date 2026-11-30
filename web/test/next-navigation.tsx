@@ -119,7 +119,11 @@ export function createTestNavigation({
   }
 
   function NavigationProvider({ children }: { children: ReactNode }) {
-    const { pathname, searchParams, params } = useSyncExternalStore(subscribe, () => snapshot)
+    const { pathname, searchParams, params } = useSyncExternalStore(
+      subscribe,
+      () => snapshot,
+      () => snapshot,
+    )
     return (
       <AppRouterContext value={router}>
         <PathnameContext value={pathname}>
