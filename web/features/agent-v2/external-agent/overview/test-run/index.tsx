@@ -67,9 +67,11 @@ function TestAgentSession({
   const examplesId = useId()
   const examplesLabelId = useId()
   // Each skill supplies its own quick-start request, shared with the Skills section.
-  const examples = skills.flatMap((skill) => {
+  const examples = skills.flatMap((skill, position) => {
     const request = skill.examples.find((example) => example.trim())
-    return request ? [{ id: skill.id, name: skill.name, request }] : []
+    return request
+      ? [{ id: `${skill.id}:${skill.name}:${position}`, name: skill.name, request }]
+      : []
   })
   const visibleExamples = showAllExamples ? examples : examples.slice(0, VISIBLE_EXAMPLE_COUNT)
   const remaining = examples.length - VISIBLE_EXAMPLE_COUNT

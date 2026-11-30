@@ -62,6 +62,23 @@ beforeEach(({ onTestFinished }) => {
   api.leave.mockReset().mockResolvedValue({ result: 'success' })
 })
 
+it('keeps examples from different skills when their identifiers are missing', async () => {
+  const overview = testOverview()
+  const rendered = await renderTestPanel({
+    ...overview,
+    skills: [
+      { id: '', name: 'Analyze', description: '', tags: [], examples: ['Analyze this file.'] },
+      { id: '', name: 'Summarize', description: '', tags: [], examples: ['Summarize this file.'] },
+    ],
+  })
+  onTestFinished(() => rendered.queryClient.clear())
+  await page.getByRole('button', { name: 'Test agent', exact: true }).click()
+  await panel().getByRole('button', { name: 'Analyze', exact: true }).click()
+  await expect.element(task()).toHaveValue('Analyze this file.')
+  await panel().getByRole('button', { name: 'Summarize', exact: true }).click()
+  await expect.element(task()).toHaveValue('Summarize this file.')
+})
+
 it.each([
   {
     label: 'unknown',

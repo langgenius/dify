@@ -47,7 +47,7 @@ function AgentSkill({ skill }: { skill: ExternalAgentSkill }) {
               {skill.description}
             </p>
             <ul className="flex flex-wrap gap-1">
-              {skill.tags.map((tag) => (
+              {[...new Set(skill.tags)].map((tag) => (
                 <li
                   key={tag}
                   className="rounded-[5px] border border-divider-deep px-1.25 py-0.75 system-2xs-medium text-text-tertiary"
@@ -87,7 +87,7 @@ function AgentSkill({ skill }: { skill: ExternalAgentSkill }) {
             </CollapsibleTrigger>
             <CollapsiblePanel>
               <ul className="mt-2 space-y-1 rounded-lg bg-background-section p-3 system-sm-regular text-text-secondary">
-                {skill.examples.map((example) => (
+                {[...new Set(skill.examples)].map((example) => (
                   <li key={example}>{example}</li>
                 ))}
               </ul>
@@ -113,8 +113,8 @@ export function ExternalAgentSkills({ skills }: { skills: ExternalAgentOverview[
         </p>
       ) : (
         <div className="divide-y divide-divider-subtle overflow-clip rounded-xl border border-divider-regular">
-          {skills.map((skill) => (
-            <AgentSkill key={skill.id} skill={skill} />
+          {skills.map((skill, position) => (
+            <AgentSkill key={`${skill.id}:${skill.name}:${position}`} skill={skill} />
           ))}
         </div>
       )}
