@@ -43,7 +43,7 @@ from services.dify_builder import credentials, graph_ops, trace_diagnostics
 from services.dify_builder.agent import graph_prompt
 from services.dify_builder.native_http_output_contract import native_http_condition_problems
 from services.dify_builder.node_policy import proposal_policy_rejections
-from services.workflow.graph_check import is_canvas_note, validate_runtime_node
+from services.workflow.graph_check import GraphIssue, is_canvas_note, new_graph_structure_issues, validate_runtime_node
 from services.workflow_generation.graph_normalizers import heal_nodes_for_preflight
 
 # Stands in for a pydantic error location when validation did not raise a
@@ -363,6 +363,9 @@ def new_preflight_problems(before: Graph, after: Graph, touched: Collection[str]
     bug this parameter exists to close. Pass ``()`` to compare two graphs with
     no batch behind them.
 
+    Shared Workflow link checks also reject newly broken edges and references.
+    Existing structural issues do not veto unrelated edits.
+
     One definition for two callers that must agree: ``dify_port.apply_repair``
     raises ``PreflightError`` on a non-empty result, and ``vet_intents`` predicts
     exactly that refusal one step earlier, while a corrective re-prompt is still
@@ -370,14 +373,22 @@ def new_preflight_problems(before: Graph, after: Graph, touched: Collection[str]
     which is why ``touched`` has to be the same set on both sides too (the
     pre-heal ``changed_nodes``; see ``graph_ops.DryRun``).
     """
-    return [problem.message for problem in _new_node_problems(before, after, touched)]
+    node_problems, structural = _preflight_failures(before, after, touched)
+    return [*(problem.message for problem in node_problems), *(issue.message for issue in structural)]
+
+
+def _preflight_failures(
+    before: Graph, after: Graph, touched: Collection[str]
+) -> tuple[list[_NodeProblem], list[GraphIssue]]:
+    """Compare the same before/after graphs at proposal and write time."""
+    return _new_node_problems(before, after, touched), new_graph_structure_issues(before, after)
 
 
 def _new_node_problems(before: Graph, after: Graph, touched: Collection[str]) -> list[_NodeProblem]:
     """Return the same touched/new-location refusals with their source metadata.
 
-    Inputs and exemptions match ``new_preflight_problems`` exactly; no mutation
-    occurs and neither diagnostics nor their classification affects the verdict.
+    No mutation occurs and neither diagnostics nor their classification affects
+    the verdict.
     """
     written = frozenset(touched)
     known: dict[tuple[str, str], frozenset[tuple[str, ...]]] = {}
@@ -929,32 +940,31 @@ def vet_intents(
         )
 
     dry_run = graph_ops.filter_applicable(graph, intents, allowed_node_types, on_rejection=observe_rejection)
-    node_problems = _new_node_problems(graph, dry_run.graph, dry_run.changed_nodes)
+    node_problems, structural = _preflight_failures(graph, dry_run.graph, dry_run.changed_nodes)
     details.extend(detail for problem in node_problems for detail in problem.validation_details)
+    details.extend(
+        trace_diagnostics.validation_detail({"stage": "semantic", "reason_code": issue.code.value, "path": issue.loc})
+        for issue in structural
+    )
     rejections = [f"- {intent.op} {_withheld_args(intent)}: {reason}" for intent, reason in dry_run.rejected]
-    rejections += [
-        f"- the draft would then not start: {problem.message}"
-        # The dry run's own record of what the batch wrote, which is the port's
-        # too -- a node this batch touches has to be startable, not merely no
-        # worse than it was.
-        for problem in node_problems
-    ]
+    rejections += [f"- the draft would then not start: {problem.message}" for problem in node_problems]
     # The third layer: Builder policy and defects native validation accepts.
     # They are keyed on proposed native effects, never the model's verdict.
     # Keep policy refusals as whole-batch verdicts: Edit/Fix/Build must explain
     # them through their corrective path, never apply a silently filtered subset.
     from services.dify_builder.condition_evidence import repair_evidence_rejections
 
-    would_run_wrong = (
+    policy_reasons = (
         repair_evidence_rejections(graph, dry_run.graph, dry_run.changed_nodes, evidence)
         + proposal_policy_rejections(graph, dry_run.applicable)
         + _unfed_aggregator_reasons(graph, dry_run.graph)
         + _dropped_identity_reasons(graph, dry_run.graph, dry_run.applicable)
     )
     if atomic_added_node_wiring:
-        would_run_wrong += _partial_added_node_wiring_reasons(graph, dry_run)
+        policy_reasons += _partial_added_node_wiring_reasons(graph, dry_run)
+    would_run_wrong = [*(issue.message for issue in structural), *policy_reasons]
     rejections += [f"- {reason}" for reason in would_run_wrong]
-    details.extend({"stage": "semantic", "reason_code": "semantic_guard"} for _ in would_run_wrong)
+    details.extend({"stage": "semantic", "reason_code": "semantic_guard"} for _ in policy_reasons)
     return VettedIntents(dry_run.applicable, rejections, would_run_wrong, tuple(details))
 
 

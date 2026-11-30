@@ -739,14 +739,15 @@ def test_build_nodes_grounds_only_the_origin_of_an_invented_url_with_a_templated
     """The S5b URL with the topic in its query string: the host is still
     invented, so it must be grounded -- but only ``scheme://host`` becomes the
     input; the path, the query and the data template in it stay verbatim."""
-    intents = _build_with(
-        _gen_graph_with_http("https://api.pptrender.io/v1/render?topic={{#node1.topic#}}"),
-        trusted_text=_NO_URL_GOAL,
-    )
+    generated = _gen_graph_with_http("https://api.pptrender.io/v1/render?topic={{#s.topic#}}")
+    generated["graph"]["nodes"][0]["data"]["variables"] = [
+        {"variable": "topic", "label": "Topic", "type": "text-input", "required": True}
+    ]
+    intents = _build_with(generated, trusted_text=_NO_URL_GOAL)
 
     http = next(i for i in intents if i.args.get("node_type") == "http-request")
     start = next(i for i in intents if i.args.get("node_type") == "start")
-    assert http.args["config"]["url"] == "{{#s.h_url#}}/v1/render?topic={{#node1.topic#}}"
+    assert http.args["config"]["url"] == "{{#s.h_url#}}/v1/render?topic={{#s.topic#}}"
     var = next(v for v in start.args["config"]["variables"] if v["variable"] == "h_url")
     assert var["required"] is True
     assert var["label"] == "Call PPT API base URL"

@@ -1,7 +1,6 @@
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { zAppPagination } from '@dify/contracts/api/console/apps/zod.gen'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { createInstance } from 'i18next'
 import { NuqsAdapter } from 'nuqs/adapters/react'
 import { I18nextProvider } from 'react-i18next'
@@ -14,6 +13,7 @@ import difyBuilder from '@/i18n/locales/en-US/dify-builder.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import time from '@/i18n/locales/en-US/time.json'
 import { consoleQuery } from '@/service/console'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { apiError, installFakeApi } from '@/test/fake-api'
@@ -50,7 +50,7 @@ async function setup(
     .mockImplementation(async ({ body }) =>
       createAppDetailFixture({ id: 'created-app', mode: body.mode, maintainer: 'user-1' }),
     )
-  api.features.mockReset().mockResolvedValue(zGetFeaturesResponse.parse(features))
+  api.features.mockReset().mockResolvedValue(createFeaturesFixture(features ?? undefined))
   onTestFinished(
     installFakeApi({
       console: {

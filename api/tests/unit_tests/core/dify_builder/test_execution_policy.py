@@ -13,16 +13,16 @@ if TYPE_CHECKING:
 
 
 def fixture(**overrides: object) -> HttpResponseFixtureV1:
-    return execution.HttpResponseFixtureV1(
-        **{
-            "node_id": "http",
-            "source": "user_sample",
-            "status_code": 201,
-            "content_type": "text/plain",
-            "body": "sample",
-            **overrides,
-        }
-    )
+    """Validate raw fixture input, including intentionally invalid overrides."""
+    values: dict[str, object] = {
+        "node_id": "http",
+        "source": "user_sample",
+        "status_code": 201,
+        "content_type": "text/plain",
+        "body": "sample",
+        **overrides,
+    }
+    return HttpResponseFixtureV1.model_validate(values)
 
 
 def test_fixture_strict_integer_and_immutable() -> None:

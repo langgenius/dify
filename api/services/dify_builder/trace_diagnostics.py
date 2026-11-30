@@ -191,7 +191,16 @@ _VALIDATION_REASONS = {
             "native_validation_exception",
         }
     ),
-    "semantic": frozenset({"semantic_guard", "native_http_condition"}),
+    "semantic": frozenset(
+        {
+            "semantic_guard",
+            "native_http_condition",
+            "graph_invalid",
+            "edge_endpoint_missing",
+            "branch_handle_invalid",
+            "reference_missing",
+        }
+    ),
 }
 _VALIDATION_OPS = frozenset({"set_node_config", "create_node", "delete_node", "connect", "insert_between"})
 

@@ -15,7 +15,7 @@ import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { formatForDisplay } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useQuery } from '@tanstack/react-query'
 import { Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -79,6 +79,7 @@ export function KnowledgeSpaceShell({
   children: ReactNode
   knowledgeSpaceId: string
 }) {
+  const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['knowledgeSpace', 'dataset'])
   const { t: tDataset } = useTranslation(['dataset'])
   const { t: tCommon } = useTranslation(['common', 'navigation'])

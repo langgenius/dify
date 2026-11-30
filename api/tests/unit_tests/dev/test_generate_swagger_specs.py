@@ -6,16 +6,25 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
+from types import ModuleType
 
 import pytest
+from flask_restx import Api
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
 from tests.helpers.unit.config_override import apply_config_overrides
 
 
-def _walk_values(value):
+def _mapping(value: object) -> dict[str, object]:
+    """Require a JSON object at the inspected schema location."""
+    assert isinstance(value, dict)
+    return value
+
+
+def _walk_values(value: object) -> Iterator[object]:
     yield value
     match value:
         case dict():
@@ -26,7 +35,7 @@ def _walk_values(value):
                 yield from _walk_values(child)
 
 
-def _load_generate_swagger_specs_module():
+def _load_generate_swagger_specs_module() -> ModuleType:
     api_dir = Path(__file__).resolve().parents[3]
     script_path = api_dir / "dev" / "generate_swagger_specs.py"
 
@@ -40,30 +49,42 @@ def _load_generate_swagger_specs_module():
     return module
 
 
-def _operation_ids(payload):
-    methods = {"delete", "get", "head", "options", "patch", "post", "put", "trace"}
-    for path_item in payload["paths"].values():
-        for method, operation in path_item.items():
-            if method in methods and isinstance(operation, dict) and "operationId" in operation:
+def _operation_ids(payload: dict[str, object]) -> Iterator[object]:
+    for path_item in _mapping(payload["paths"]).values():
+        for method, operation in _mapping(path_item).items():
+            if method in _OPENAPI_METHODS and isinstance(operation, dict) and "operationId" in operation:
                 yield operation["operationId"]
 
 
-def _get_operations(payload):
-    for path_item in payload["paths"].values():
-        operation = path_item.get("get")
+def _get_operations(payload: dict[str, object]) -> Iterator[dict[str, object]]:
+    for path_item in _mapping(payload["paths"]).values():
+        operation = _mapping(path_item).get("get")
         if isinstance(operation, dict):
             yield operation
 
 
-def _response_schema(operation, status="200"):
-    return operation["responses"][status]["content"]["application/json"]["schema"]
+def _response_schema(operation: dict[str, object], status: str = "200") -> dict[str, object]:
+    response = _mapping(_mapping(operation["responses"])[status])
+    content = _mapping(response["content"])
+    return _mapping(_mapping(content["application/json"])["schema"])
 
 
-def _request_schema(operation, content_type="application/json"):
-    return operation["requestBody"]["content"][content_type]["schema"]
+def _system_features_schema(payload: dict[str, object]) -> dict[str, object]:
+    """Follow the public endpoint's reference to the schema exported for this surface."""
+    paths = _mapping(payload["paths"])
+    response = _response_schema(_mapping(_mapping(paths["/system-features"])["get"]))
+    ref = response["$ref"]
+    assert isinstance(ref, str)
+    schemas = _mapping(_mapping(payload["components"])["schemas"])
+    return _mapping(schemas[ref.rsplit("/", 1)[-1]])
 
 
-def _reset_schema_cache(api):
+def _request_schema(operation: dict[str, object], content_type: str = "application/json") -> dict[str, object]:
+    content = _mapping(_mapping(operation["requestBody"])["content"])
+    return _mapping(_mapping(content[content_type])["schema"])
+
+
+def _reset_schema_cache(api: Api) -> None:
     api._schema = None
     api.__dict__.pop("__schema__", None)
 
@@ -86,13 +107,16 @@ _SCHEMA_OBJECT_KEYWORDS = (
 _SCHEMA_LIST_KEYWORDS = ("allOf", "anyOf", "oneOf", "prefixItems")
 
 
-def _iter_subschemas(schema):
+def _iter_subschemas(schema: object) -> Iterator[dict[str, object]]:
+    """Walk every nested schema without treating non-schema values as subschemas."""
     if not isinstance(schema, dict):
         return
     yield schema
     for keyword in _SCHEMA_MAP_KEYWORDS:
-        for child in (schema.get(keyword) or {}).values():
-            yield from _iter_subschemas(child)
+        children = schema.get(keyword)
+        if isinstance(children, dict):
+            for child in children.values():
+                yield from _iter_subschemas(child)
     for keyword in _SCHEMA_OBJECT_KEYWORDS:
         if keyword in schema:
             child = schema[keyword]
@@ -102,59 +126,72 @@ def _iter_subschemas(schema):
             else:
                 yield from _iter_subschemas(child)
     for keyword in _SCHEMA_LIST_KEYWORDS:
-        for child in schema.get(keyword) or []:
-            yield from _iter_subschemas(child)
+        children = schema.get(keyword)
+        if isinstance(children, list):
+            for child in children:
+                yield from _iter_subschemas(child)
 
 
-def _iter_content_schemas(content):
+def _iter_content_schemas(content: object) -> Iterator[object]:
     """Yield unmodified schema roots from an optional OpenAPI content mapping."""
-    for media_type in (content or {}).values():
-        if isinstance(media_type, dict) and "schema" in media_type:
-            yield media_type["schema"]
+    if content is not None:
+        for media_type in _mapping(content).values():
+            if isinstance(media_type, dict) and "schema" in media_type:
+                yield media_type["schema"]
 
 
-def _iter_parameter_schemas(parameter):
-    """Yield unmodified schema roots when the input is an OpenAPI parameter mapping."""
-    if not isinstance(parameter, dict):
-        return
+def _iter_parameter_schemas(parameter: dict[str, object]) -> Iterator[object]:
+    """Yield the schema roots of an OpenAPI parameter or response header."""
     if "schema" in parameter:
         yield parameter["schema"]
     yield from _iter_content_schemas(parameter.get("content"))
 
 
-def _iter_operation_schemas(operation):
-    for parameter in operation.get("parameters") or []:
+def _parameter_mappings(value: object) -> list[dict[str, object]]:
+    """Return only parameter objects from an optional path or operation parameter list."""
+    return [parameter for parameter in value if isinstance(parameter, dict)] if isinstance(value, list) else []
+
+
+def _iter_operation_schemas(operation: dict[str, object]) -> Iterator[object]:
+    """Yield the schema roots embedded in an OpenAPI operation."""
+    for parameter in _parameter_mappings(operation.get("parameters")):
         yield from _iter_parameter_schemas(parameter)
     request_body = operation.get("requestBody")
     if isinstance(request_body, dict):
         yield from _iter_content_schemas(request_body.get("content"))
-    for response in (operation.get("responses") or {}).values():
-        if not isinstance(response, dict):
-            continue
-        yield from _iter_content_schemas(response.get("content"))
-        for header in (response.get("headers") or {}).values():
-            yield from _iter_parameter_schemas(header)
+    responses = operation.get("responses")
+    if isinstance(responses, dict):
+        for response in responses.values():
+            if isinstance(response, dict):
+                yield from _iter_content_schemas(response.get("content"))
+                headers = response.get("headers")
+                if isinstance(headers, dict):
+                    for header in headers.values():
+                        if isinstance(header, dict):
+                            yield from _iter_parameter_schemas(header)
 
 
-def _iter_document_schemas(payload):
+def _iter_document_schemas(payload: dict[str, object]) -> Iterator[object]:
     """Yield schema roots from a document without recursively duplicating their children."""
-    yield from payload["components"]["schemas"].values()
-    for path_item in payload["paths"].values():
-        for parameter in path_item.get("parameters") or []:
+    yield from _mapping(_mapping(payload["components"])["schemas"]).values()
+    for item in _mapping(payload["paths"]).values():
+        path_item = _mapping(item)
+        for parameter in _parameter_mappings(path_item.get("parameters")):
             yield from _iter_parameter_schemas(parameter)
         for method, operation in path_item.items():
             if method in _OPENAPI_METHODS and isinstance(operation, dict):
                 yield from _iter_operation_schemas(operation)
 
 
-def _schema_contract_errors(payload):
+def _schema_contract_errors(payload: dict[str, object]) -> list[str]:
     """Report invalid schemas and broken local contracts without changing the document.
 
     The input has OpenAPI paths and component schemas. Validate each schema tree
     once, then inspect its subschemas for required fields and local references.
     """
-    errors = []
-    known_refs = {f"#/components/schemas/{name}" for name in payload["components"]["schemas"]}
+    errors: list[str] = []
+    schemas = _mapping(_mapping(payload["components"])["schemas"])
+    known_refs = {f"#/components/schemas/{name}" for name in schemas}
     roots = list(_iter_document_schemas(payload))
     # check_schema recursively validates children. Batching roots also avoids
     # constructing the meta-schema validator again for every property and ref.
@@ -165,7 +202,12 @@ def _schema_contract_errors(payload):
     for schema in (child for root in roots for child in _iter_subschemas(root)):
         required = schema.get("required")
         properties = schema.get("properties")
-        if required and isinstance(properties, dict) and not ({"allOf", "anyOf", "oneOf", "$ref"} & schema.keys()):
+        if (
+            isinstance(required, list)
+            and required
+            and isinstance(properties, dict)
+            and not {"allOf", "anyOf", "oneOf", "$ref"}.intersection(schema)
+        ):
             missing = sorted(set(required) - set(properties))
             if missing:
                 errors.append(f"required properties missing from properties: {missing}")
@@ -174,32 +216,43 @@ def _schema_contract_errors(payload):
             errors.append(f"dangling $ref: {ref}")
         discriminator = schema.get("discriminator")
         if isinstance(discriminator, dict):
-            for mapped in (discriminator.get("mapping") or {}).values():
-                if isinstance(mapped, str) and mapped.startswith("#/components/schemas/") and mapped not in known_refs:
-                    errors.append(f"dangling discriminator mapping: {mapped}")
+            mapping = discriminator.get("mapping")
+            if isinstance(mapping, dict):
+                for mapped in mapping.values():
+                    if (
+                        isinstance(mapped, str)
+                        and mapped.startswith("#/components/schemas/")
+                        and mapped not in known_refs
+                    ):
+                        errors.append(f"dangling discriminator mapping: {mapped}")
     return errors
 
 
-def _operation_contract_errors(payload):
-    errors = []
-    for path, path_item in payload["paths"].items():
+def _operation_contract_errors(payload: dict[str, object]) -> list[str]:
+    """Check exported operations, responses, and required path bindings without mutating the spec."""
+    errors: list[str] = []
+    for path, item in _mapping(payload["paths"]).items():
+        path_item = _mapping(item)
         template_parameters = set(re.findall(r"\{([^{}]+)\}", path))
-        path_level_parameters = [p for p in path_item.get("parameters") or [] if isinstance(p, dict)]
-        for method, operation in path_item.items():
-            if method not in _OPENAPI_METHODS or not isinstance(operation, dict):
-                continue
+        path_level_parameters = _parameter_mappings(path_item.get("parameters"))
+        operations = (
+            (method, operation)
+            for method, operation in path_item.items()
+            if method in _OPENAPI_METHODS and isinstance(operation, dict)
+        )
+        for method, operation in operations:
             label = f"{method.upper()} {path}"
             if not operation.get("operationId"):
                 errors.append(f"{label}: missing operationId")
             responses = operation.get("responses")
-            if not responses:
+            if not isinstance(responses, dict) or not responses:
                 errors.append(f"{label}: missing responses")
             else:
                 for status, response in responses.items():
                     if not isinstance(response, dict) or not response.get("description"):
                         errors.append(f"{label} {status}: response is missing a description")
-            parameters = path_level_parameters + [p for p in operation.get("parameters") or [] if isinstance(p, dict)]
-            declared = {p.get("name") for p in parameters if p.get("in") == "path"}
+            parameters = path_level_parameters + _parameter_mappings(operation.get("parameters"))
+            declared = {parameter.get("name") for parameter in parameters if parameter.get("in") == "path"}
             undeclared = sorted(template_parameters - declared)
             if undeclared:
                 errors.append(f"{label}: path parameters not declared: {undeclared}")
@@ -220,7 +273,7 @@ def generated_specs(tmp_path_factory: pytest.TempPathFactory) -> list[Path]:
 
 
 @pytest.mark.timeout(150)  # Two cold, coverage-instrumented CLI exports each have a 60-second limit.
-def test_console_stdout_export_contains_both_surfaces_without_spec_files(tmp_path: Path):
+def test_console_stdout_export_contains_both_surfaces_without_spec_files(tmp_path: Path) -> None:
     script = Path(__file__).resolve().parents[3] / "dev" / "export_console_openapi.py"
     result = subprocess.run(
         [sys.executable, str(script)], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=60
@@ -252,7 +305,7 @@ def test_console_stdout_export_contains_both_surfaces_without_spec_files(tmp_pat
     assert not list(tmp_path.rglob("*.json"))
 
 
-def test_generate_specs_writes_all_openapi_files(generated_specs: list[Path]):
+def test_generate_specs_writes_all_openapi_files(generated_specs: list[Path]) -> None:
     assert [path.name for path in generated_specs] == [
         "console-openapi.json",
         "web-openapi.json",
@@ -281,12 +334,12 @@ def test_generate_specs_writes_all_openapi_files(generated_specs: list[Path]):
     assert "/enterprise/apps/{app_id}/dsl" in inner_payload["paths"]
 
 
-def test_console_only_export_matches_the_full_export():
+def test_console_only_export_matches_the_full_export() -> None:
     module = _load_generate_swagger_specs_module()
     assert module.export_console_spec() == module.export_specs()["console-openapi.json"]
 
 
-def test_generate_specs_match_live_openapi_payloads(tmp_path: Path):
+def test_generate_specs_match_live_openapi_payloads(tmp_path: Path) -> None:
     module = _load_generate_swagger_specs_module()
     app = module.create_spec_app()
     client = app.test_client()
@@ -318,7 +371,7 @@ def test_generate_specs_match_live_openapi_payloads(tmp_path: Path):
 
 
 @pytest.mark.timeout(75)  # Allow one cold, coverage-instrumented export with its own 60-second limit.
-def test_generate_specs_after_controllers_were_imported_with_swagger_disabled(tmp_path: Path):
+def test_generate_specs_after_controllers_were_imported_with_swagger_disabled(tmp_path: Path) -> None:
     api_dir = Path(__file__).resolve().parents[3]
     script = """
 import sys
@@ -360,7 +413,7 @@ assert [path.name for path in written_paths] == [
     assert result.returncode == 0, result.stderr
 
 
-def test_apply_runtime_defaults_forces_swagger_routes_on(monkeypatch):
+def test_apply_runtime_defaults_forces_swagger_routes_on(monkeypatch: pytest.MonkeyPatch) -> None:
     module = _load_generate_swagger_specs_module()
     from configs import dify_config
 
@@ -372,7 +425,9 @@ def test_apply_runtime_defaults_forces_swagger_routes_on(monkeypatch):
     assert dify_config.SWAGGER_UI_ENABLED is True
 
 
-def test_generate_specs_writes_openapi_with_resolvable_references_and_null_defaults(generated_specs: list[Path]):
+def test_generate_specs_writes_openapi_with_resolvable_references_and_null_defaults(
+    generated_specs: list[Path],
+) -> None:
     for path in generated_specs:
         payload = json.loads(path.read_text(encoding="utf-8"))
         schemas = payload["components"]["schemas"]
@@ -406,7 +461,7 @@ def test_generate_specs_writes_openapi_with_resolvable_references_and_null_defau
     assert document_detail["properties"]["tokens"]["default"] is None
 
 
-def test_generate_specs_writes_unique_operation_ids(generated_specs: list[Path]):
+def test_generate_specs_writes_unique_operation_ids(generated_specs: list[Path]) -> None:
     for path in generated_specs:
         payload = json.loads(path.read_text(encoding="utf-8"))
         operation_ids = list(_operation_ids(payload))
@@ -414,15 +469,15 @@ def test_generate_specs_writes_unique_operation_ids(generated_specs: list[Path])
         assert len(operation_ids) == len(set(operation_ids))
 
 
-def test_finalize_openapi_payload_preserves_canonical_operation_id():
+def test_finalize_openapi_payload_preserves_canonical_operation_id() -> None:
     module = _load_generate_swagger_specs_module()
     payload = {
         "paths": {
             "/items/create-by-file": {
-                "post": {"operationId": "create_item", "responses": {"200": {}}},
+                "post": {"operationId": "create_item", "responses": {"200": {"description": "OK"}}},
             },
             "/items/create_by_file": {
-                "post": {"deprecated": True, "operationId": "create_item", "responses": {"200": {}}},
+                "post": {"deprecated": True, "operationId": "create_item", "responses": {"200": {"description": "OK"}}},
             },
         }
     }
@@ -434,7 +489,7 @@ def test_finalize_openapi_payload_preserves_canonical_operation_id():
     assert legacy_operation_id.startswith("create_item_")
 
 
-def test_finalize_openapi_payload_only_marks_explicit_binary_responses():
+def test_finalize_openapi_payload_only_marks_explicit_binary_responses() -> None:
     module = _load_generate_swagger_specs_module()
     payload = {
         "paths": {
@@ -444,13 +499,13 @@ def test_finalize_openapi_payload_only_marks_explicit_binary_responses():
                     "responses": {
                         "200": {
                             "content": {
-                                "application/octet-stream": {},
-                                "application/json; charset=utf-8": {},
-                                "application/problem+json": {},
+                                "application/octet-stream": dict[str, object](),
+                                "application/json; charset=utf-8": dict[str, object](),
+                                "application/problem+json": dict[str, object](),
                                 "text/event-stream; charset=utf-8": {
                                     "schema": {"$ref": "#/components/schemas/BlockingResponse"}
                                 },
-                                "text/plain": {},
+                                "text/plain": dict[str, object](),
                             }
                         }
                     },
@@ -472,7 +527,7 @@ def test_finalize_openapi_payload_only_marks_explicit_binary_responses():
     assert "x-dify-binary-response-media-types" not in operation
 
 
-def test_console_file_and_audio_responses_declare_binary_success_and_json_errors(generated_specs: list[Path]):
+def test_console_file_and_audio_responses_declare_binary_success_and_json_errors(generated_specs: list[Path]) -> None:
     payload = json.loads((generated_specs[0].parent / "console-openapi.json").read_text(encoding="utf-8"))
     audio_media = {"audio/aac", "audio/flac", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/wav", "audio/webm"}
     avatar_path = "/accounts/{account_id}/avatars/{file_id}"
@@ -499,7 +554,7 @@ def test_console_file_and_audio_responses_declare_binary_success_and_json_errors
     assert "content" not in avatar["get"]["responses"]["304"]
 
 
-def test_finalize_openapi_payload_documents_typed_sse_and_json_preflight_errors():
+def test_finalize_openapi_payload_documents_typed_sse_and_json_preflight_errors() -> None:
     module = _load_generate_swagger_specs_module()
     payload = {
         "paths": {
@@ -524,23 +579,25 @@ def test_finalize_openapi_payload_documents_typed_sse_and_json_preflight_errors(
 
     result = module.finalize_openapi_payload(payload)
     result = module.finalize_openapi_payload(result)
-    operation = result["paths"]["/events"]["post"]
+    operation = _mapping(_mapping(_mapping(result["paths"])["/events"])["post"])
+    responses = _mapping(operation["responses"])
 
-    assert operation["responses"]["200"]["content"] == {
+    assert _mapping(responses["200"])["content"] == {
         "text/event-stream": {"schema": {"$ref": "#/components/schemas/EventResponse"}}
     }
-    assert operation["responses"]["400"]["content"] == {
+    assert _mapping(responses["400"])["content"] == {
         "application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}
     }
     assert operation["x-dify-typed-event-stream-response"] == "EventResponse"
 
 
-def test_generate_specs_document_dify_builder_json_reads_and_typed_sse_operations(generated_specs: list[Path]):
+def test_generate_specs_document_dify_builder_json_reads_and_typed_sse_operations(generated_specs: list[Path]) -> None:
     console_path = next(path for path in generated_specs if path.name == "console-openapi.json")
-    payload = json.loads(console_path.read_text(encoding="utf-8"))
-    paths = payload["paths"]
-    operation = paths["/dify-builder/sessions/{session_id}/stream"]["get"]
-    assert operation["responses"]["200"]["content"] == {
+    payload = _mapping(json.loads(console_path.read_text(encoding="utf-8")))
+    paths = _mapping(payload["paths"])
+    operation = _mapping(_mapping(paths["/dify-builder/sessions/{session_id}/stream"])["get"])
+    responses = _mapping(operation["responses"])
+    assert _mapping(responses["200"])["content"] == {
         "text/event-stream": {"schema": {"$ref": "#/components/schemas/DifyBuilderStreamEventResponse"}}
     }
     assert operation["x-dify-typed-event-stream-response"] == "DifyBuilderStreamEventResponse"
@@ -553,39 +610,38 @@ def test_generate_specs_document_dify_builder_json_reads_and_typed_sse_operation
         ("get", "/dify-builder/sessions/{session_id}/conversation"): "DifyBuilderConversationPageResponse",
     }
     for (method, path), response_schema in json_operations.items():
-        operation = paths[path][method]
-        assert operation["responses"]["200"]["content"] == {
-            "application/json": {"schema": {"$ref": f"#/components/schemas/{response_schema}"}}
-        }
+        operation = _mapping(_mapping(paths[path])[method])
+        assert _response_schema(operation) == {"$ref": f"#/components/schemas/{response_schema}"}
         assert "x-dify-typed-event-stream-response" not in operation
 
-    session_schema = payload["components"]["schemas"]["DifyBuilderSessionViewResponse"]
-    assert "conversation" not in session_schema["properties"]
-    assert {"active_interaction", "conversation_last_seq"} <= session_schema["properties"].keys()
-    stream_schema = payload["components"]["schemas"]["DifyBuilderStreamEventResponse"]
-    stream_events = stream_schema["discriminator"]["mapping"]
+    schemas = _mapping(_mapping(payload["components"])["schemas"])
+    session_properties = _mapping(_mapping(schemas["DifyBuilderSessionViewResponse"])["properties"])
+    assert "conversation" not in session_properties
+    assert {"active_interaction", "conversation_last_seq"} <= session_properties.keys()
+    stream_schema = _mapping(schemas["DifyBuilderStreamEventResponse"])
+    stream_events = _mapping(_mapping(stream_schema["discriminator"])["mapping"])
     assert {"session_ready", "session_state", "command_started"} <= stream_events.keys()
     assert stream_events["progress_snapshot"] == "#/components/schemas/DifyBuilderProgressSnapshotEventResponse"
     assert "snapshot" not in stream_events
-    progress_snapshot_schema = payload["components"]["schemas"]["DifyBuilderProgressSnapshotEventData"]
-    assert {"session_id", "operation_id", "at_version", "revision", "reply_language", "execution"} <= set(
-        progress_snapshot_schema["required"]
-    )
-    assert progress_snapshot_schema["properties"]["execution"] == {
+    progress_snapshot_schema = _mapping(schemas["DifyBuilderProgressSnapshotEventData"])
+    required = progress_snapshot_schema["required"]
+    assert isinstance(required, list)
+    assert {"session_id", "operation_id", "at_version", "revision", "reply_language", "execution"} <= set(required)
+    assert _mapping(progress_snapshot_schema["properties"])["execution"] == {
         "$ref": "#/components/schemas/DifyBuilderExecutionProgressResponse"
     }
 
     serialized_request_schemas = json.dumps(
         {
             name: schema
-            for name, schema in payload["components"]["schemas"].items()
-            if name.startswith("DifyBuilderCreate") or name.startswith("DifyBuilderSubmit")
+            for name, schema in schemas.items()
+            if name.startswith(("DifyBuilderCreate", "DifyBuilderSubmit"))
         }
     )
     assert "response_mode" not in serialized_request_schemas
 
 
-def test_system_features_specs_exclude_backend_only_fields(generated_specs: list[Path]):
+def test_system_features_specs_exclude_backend_only_fields(generated_specs: list[Path]) -> None:
     excluded_fields = {
         "enable_collaboration_mode",
         "enable_trial_app",
@@ -598,20 +654,62 @@ def test_system_features_specs_exclude_backend_only_fields(generated_specs: list
         spec_path = next(path for path in generated_specs if path.name == spec_name)
         payload = json.loads(spec_path.read_text(encoding="utf-8"))
         schemas = payload["components"]["schemas"]
-        system_features_schema = schemas["SystemFeatureModel"]
+        system_features_schema = _system_features_schema(payload)
+        properties = _mapping(system_features_schema["properties"])
 
-        assert excluded_fields.isdisjoint(system_features_schema["properties"])
+        assert excluded_fields.isdisjoint(properties)
         assert "PluginManagerModel" not in schemas
 
 
-def test_generate_specs_writes_get_operations_without_request_bodies(generated_specs: list[Path]):
+def test_console_web_url_is_web_bootstrap_only(generated_specs: list[Path]) -> None:
+    for spec_name in ("console-openapi.json", "web-openapi.json"):
+        spec_path = next(path for path in generated_specs if path.name == spec_name)
+        payload = json.loads(spec_path.read_text(encoding="utf-8"))
+        schemas = payload["components"]["schemas"]
+        system_features_schema = _system_features_schema(payload)
+        properties = _mapping(system_features_schema["properties"])
+
+        if spec_name == "web-openapi.json":
+            assert "account_login_url" not in properties
+            required = system_features_schema["required"]
+            assert isinstance(required, list)
+            assert "console_web_url" in required
+            assert _mapping(properties["console_web_url"])["type"] == "string"
+            for field_name in ("account_login_url", "console_web_url"):
+                assert field_name not in schemas["WebAccountProfileResponse"]["properties"]
+            assert "account_login_url" not in schemas["WebAppParametersResponse"]["properties"]
+            assert schemas["WebAppParametersResponse"]["properties"]["console_web_url"]["type"] == "string"
+        else:
+            for field_name in ("account_login_url", "console_web_url"):
+                assert field_name not in properties
+
+
+def test_webapp_url_discovery_is_console_bootstrap_only(generated_specs: list[Path]) -> None:
+    for spec_name in ("console-openapi.json", "web-openapi.json"):
+        spec_path = next(path for path in generated_specs if path.name == spec_name)
+        payload = json.loads(spec_path.read_text(encoding="utf-8"))
+        system_features_schema = _system_features_schema(payload)
+        properties = _mapping(system_features_schema["properties"])
+
+        if spec_name == "console-openapi.json":
+            required = system_features_schema["required"]
+            assert isinstance(required, list)
+            assert "webapp_url" in required
+            webapp_url = _mapping(properties["webapp_url"])
+            assert webapp_url["type"] == "string"
+            assert "default" not in webapp_url
+        else:
+            assert "webapp_url" not in properties
+
+
+def test_generate_specs_writes_get_operations_without_request_bodies(generated_specs: list[Path]) -> None:
     for path in generated_specs:
         payload = json.loads(path.read_text(encoding="utf-8"))
 
         assert all("requestBody" not in operation for operation in _get_operations(payload))
 
 
-def test_generate_specs_include_command_oriented_knowledge_fs_contract(generated_specs: list[Path]):
+def test_generate_specs_include_command_oriented_knowledge_fs_contract(generated_specs: list[Path]) -> None:
     openapi_path = next(path for path in generated_specs if path.name == "openapi-openapi.json")
     payload = json.loads(openapi_path.read_text(encoding="utf-8"))
     paths = payload["paths"]
@@ -681,18 +779,18 @@ def test_generate_specs_include_command_oriented_knowledge_fs_contract(generated
         ),
     ],
 )
-def test_schema_contract_rejects_invalid_nested_schemas(nested_schema, expected_error):
+def test_schema_contract_rejects_invalid_nested_schemas(nested_schema: dict[str, object], expected_error: str) -> None:
     """Nested schema defects must remain detectable when validating roots together."""
-    payload = {
+    payload: dict[str, object] = {
         "components": {"schemas": {"Envelope": {"properties": {"nested": nested_schema}}}},
-        "paths": {},
+        "paths": dict[str, object](),
     }
 
     assert any(expected_error in error for error in _schema_contract_errors(payload))
 
 
 @pytest.mark.timeout(60)  # Validate all five exports under coverage, including the large console schema.
-def test_generate_specs_produce_valid_openapi_contracts(tmp_path: Path):
+def test_generate_specs_produce_valid_openapi_contracts(tmp_path: Path) -> None:
     module = _load_generate_swagger_specs_module()
 
     written_paths = module.generate_specs(tmp_path)
@@ -706,7 +804,7 @@ def test_generate_specs_produce_valid_openapi_contracts(tmp_path: Path):
         assert _operation_contract_errors(payload) == [], path.name
 
 
-def test_generated_request_contracts_accept_and_reject_payloads(tmp_path: Path):
+def test_generated_request_contracts_accept_and_reject_payloads(tmp_path: Path) -> None:
     module = _load_generate_swagger_specs_module()
 
     written_paths = module.generate_specs(tmp_path)
@@ -771,7 +869,7 @@ def test_generated_request_contracts_accept_and_reject_payloads(tmp_path: Path):
         assert list(validator.iter_errors(value)), value
 
 
-def test_generate_specs_writes_web_file_upload_error_codes(generated_specs: list[Path]):
+def test_generate_specs_writes_web_file_upload_error_codes(generated_specs: list[Path]) -> None:
     web_path = next(path for path in generated_specs if path.name == "web-openapi.json")
     payload = json.loads(web_path.read_text(encoding="utf-8"))
 
@@ -779,7 +877,7 @@ def test_generate_specs_writes_web_file_upload_error_codes(generated_specs: list
     assert "`file_extension_blocked`" in upload_bad_request
 
 
-def test_standalone_inline_model_name_includes_list_constraints():
+def test_standalone_inline_model_name_includes_list_constraints() -> None:
     module = _load_generate_swagger_specs_module()
 
     from flask_restx import fields
@@ -796,7 +894,7 @@ def test_standalone_inline_model_name_includes_list_constraints():
         assert module._inline_model_name(first_inline_model) != module._inline_model_name(second_inline_model)
 
 
-def test_generate_specs_is_idempotent(tmp_path: Path):
+def test_generate_specs_is_idempotent(tmp_path: Path) -> None:
     module = _load_generate_swagger_specs_module()
 
     first_paths = module.generate_specs(tmp_path / "first")
@@ -807,7 +905,7 @@ def test_generate_specs_is_idempotent(tmp_path: Path):
         assert first_path.read_text(encoding="utf-8") == second_path.read_text(encoding="utf-8")
 
 
-def test_generate_specs_include_agent_v2_knowledge_set_schema_and_query_enums(generated_specs: list[Path]):
+def test_generate_specs_include_agent_v2_knowledge_set_schema_and_query_enums(generated_specs: list[Path]) -> None:
     console_path = next(path for path in generated_specs if path.name == "console-openapi.json")
     payload = json.loads(console_path.read_text(encoding="utf-8"))
     schemas = payload["components"]["schemas"]
@@ -819,7 +917,7 @@ def test_generate_specs_include_agent_v2_knowledge_set_schema_and_query_enums(ge
     assert schemas["AgentKnowledgeQueryMode"]["enum"] == ["generated_query", "user_query"]
 
 
-def test_generate_specs_include_evaluation_console_contract(generated_specs: list[Path]):
+def test_generate_specs_include_evaluation_console_contract(generated_specs: list[Path]) -> None:
     console_path = next(path for path in generated_specs if path.name == "console-openapi.json")
     payload = json.loads(console_path.read_text(encoding="utf-8"))
     schemas = payload["components"]["schemas"]
@@ -852,7 +950,7 @@ def test_generate_specs_include_evaluation_console_contract(generated_specs: lis
     assert "node_info" in schemas["EvaluationMetric"]["properties"]
 
 
-def test_checked_in_agent_v2_knowledge_openapi_and_generated_contracts_are_in_sync():
+def test_checked_in_agent_v2_knowledge_openapi_and_generated_contracts_are_in_sync() -> None:
     api_dir = Path(__file__).resolve().parents[3]
     repo_root = api_dir.parent
 
