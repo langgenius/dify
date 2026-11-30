@@ -231,7 +231,7 @@ def _bind_db_session(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -
 
 class TestChatAppGenerator:
     def test_generate_requires_query(self, unbound_session: Session) -> None:
-        generator = ChatAppGenerator()
+        generator = _generator()
         with pytest.raises(ValueError, match="query is required"):
             generator.generate(
                 session=unbound_session,
@@ -243,7 +243,7 @@ class TestChatAppGenerator:
             )
 
     def test_generate_rejects_non_string_query(self, unbound_session: Session) -> None:
-        generator = ChatAppGenerator()
+        generator = _generator()
         with pytest.raises(ValueError, match="query must be a string"):
             generator.generate(
                 session=unbound_session,
@@ -255,7 +255,7 @@ class TestChatAppGenerator:
             )
 
     def test_generate_debugger_overrides_model_config(self, sqlite_session: Session) -> None:
-        generator = ChatAppGenerator()
+        generator = _generator()
         app_model = _app()
         app_model.tracing = '{"enabled": true, "tracing_provider": "langfuse"}'
         user = _account()
@@ -376,7 +376,7 @@ class TestChatAppGenerator:
         assert persisted_override.model.name == model_config.model
 
     def test_generate_uses_session_for_annotation_reply(self, unbound_session: Session) -> None:
-        generator = ChatAppGenerator()
+        generator = _generator()
         app_model = _app()
         app_model_config = AppModelConfig(app_id="app-1")
         annotation_reply = {"enabled": False}
@@ -410,7 +410,7 @@ class TestChatAppGenerator:
         assert get_app_config.call_args.kwargs["annotation_reply"] is annotation_reply
 
     def test_generate_rejects_model_config_override_for_non_debugger(self, unbound_session: Session) -> None:
-        generator = ChatAppGenerator()
+        generator = _generator()
         with pytest.raises(ValueError, match="Only in App debug mode can override model config"):
             with (
                 patch.object(ChatAppGenerator, "_get_app_model_config", return_value=AppModelConfig(app_id="app-1")),
@@ -426,7 +426,7 @@ class TestChatAppGenerator:
                 )
 
     def test_generate_worker_handles_exceptions(self) -> None:
-        generator = ChatAppGenerator()
+        generator = _generator()
         queue_manager = DummyQueueManager()
         entity = _generate_entity()
 
@@ -461,7 +461,7 @@ class TestChatAppGenerator:
 
 class TestChatAppRunner:
     def test_run_raises_when_app_missing(self, sqlite_session: Session) -> None:
-        runner = ChatAppRunner()
+        runner = _runner()
         app_generate_entity = _generate_entity()
 
         with pytest.raises(ValueError, match="App not found"):
@@ -475,7 +475,7 @@ class TestChatAppRunner:
 
     def test_run_moderation_error_direct_output(self, sqlite_session: Session) -> None:
         _, conversation, message = _persist_records(sqlite_session)
-        runner = ChatAppRunner()
+        runner = _runner()
         app_generate_entity = _generate_entity()
 
         with (
@@ -495,7 +495,7 @@ class TestChatAppRunner:
 
     def test_run_annotation_reply_short_circuits(self, sqlite_session: Session) -> None:
         _, conversation, message = _persist_records(sqlite_session)
-        runner = ChatAppRunner()
+        runner = _runner()
         app_generate_entity = _generate_entity()
 
         annotation = MessageAnnotation(
@@ -520,7 +520,7 @@ class TestChatAppRunner:
 
     def test_run_closes_explicit_session_before_stream_consumption(self, sqlite_session: Session) -> None:
         _, conversation, message = _persist_records(sqlite_session)
-        runner = ChatAppRunner()
+        runner = _runner()
         app_generate_entity = _generate_entity(model="model-1", stream=True)
         model_config = app_generate_entity.model_conf
 
