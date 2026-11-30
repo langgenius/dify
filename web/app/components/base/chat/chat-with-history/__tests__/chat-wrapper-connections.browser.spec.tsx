@@ -219,6 +219,12 @@ function setupInstalledConnectionApi({ hasSelection = true } = {}) {
     expires_at: null,
     last_active_at: null,
   }
+  const alternateCredential = {
+    ...credential,
+    id: '00000000-0000-4000-8000-000000000022',
+    name: 'Alternate key',
+  }
+  const credentials = [credential, alternateCredential]
   let selectedCredential = hasSelection ? credential : null
   const configuration = () => ({
     connections: { 'tool-node': selectedCredential },
@@ -252,26 +258,28 @@ function setupInstalledConnectionApi({ hasSelection = true } = {}) {
           },
           conversations: { get: () => ({ data: [], has_more: false, limit: 100 }) },
           connections: {
-            get: () => ({ data: [credential], has_more: false, next_cursor: null }),
+            get: () => ({ data: credentials, has_more: false, next_cursor: null }),
             configuration: {
               get: configuration,
               put: ({ body }) => {
                 selectedCredential =
-                  body.connections['tool-node'] === credential.id ? credential : null
+                  credentials.find(({ id }) => id === body.connections['tool-node']) ?? null
                 return configuration()
               },
             },
             preflight: {
               post: ({ body }) => {
-                const ready = body.connections['tool-node'] === credential.id
+                const connection = credentials.find(
+                  ({ id }) => id === body.connections['tool-node'],
+                )
                 return {
                   connection_revision: revision,
-                  ready,
+                  ready: Boolean(connection),
                   connections: [
                     {
                       node_id: 'tool-node',
-                      connection_id: ready ? credential.id : null,
-                      status: ready ? 'connected' : 'disconnected',
+                      connection_id: connection?.id ?? null,
+                      status: connection ? 'connected' : 'disconnected',
                       check: null,
                     },
                   ],
@@ -299,7 +307,7 @@ function setupInstalledConnectionApi({ hasSelection = true } = {}) {
                 credential: {
                   info: {
                     get: () => ({
-                      credentials: [credential],
+                      credentials,
                       supported_credential_types: ['api-key'],
                     }),
                   },
@@ -313,11 +321,11 @@ function setupInstalledConnectionApi({ hasSelection = true } = {}) {
     },
   })
   onTestFinished(fake)
-  return { fake, credential }
+  return { fake, credential, alternateCredential }
 }
 
 it('rechecks and confirms installed app connections when starting another unsent chat', async () => {
-  const { fake } = setupInstalledConnectionApi()
+  const { fake, credential, alternateCredential } = setupInstalledConnectionApi()
   const client = createTestQueryClient()
   seedAccountProfileQuery(client)
   seedSystemFeatures(client, { branding: { enabled: false } })
@@ -357,13 +365,34 @@ it('rechecks and confirms installed app connections when starting another unsent
   const start = screen.getByRole('button', { name: 'share.connections.setup.startUsingApp' })
   const newChat = screen.getByRole('button', { name: 'share.chat.newChat' })
   const input = screen.getByPlaceholder(/common.chat.inputPlaceholder/)
+  const { configuration, preflight: connectionPreflight } =
+    fake.console.installedApps.byInstalledAppId.connections
+  const preflight = connectionPreflight.post
+  const workspaceKey = screen.getByRole('button', { name: /^Workspace key / })
+  const staleSave = hold(configuration.put)
   await expect.element(start).toBeEnabled()
+
+  await workspaceKey.click()
+  await page.getByRole('button', { name: alternateCredential.name }).click()
+  const { body } = await staleSave.arrived
+  expect(body.connections).toEqual({ 'tool-node': alternateCredential.id })
+  const checksBeforeNewChat = preflight.mock.calls.length
   await newChat.click()
+
+  await expect.element(workspaceKey).toBeDisabled()
+  expect(preflight).toHaveBeenCalledTimes(checksBeforeNewChat)
+  staleSave.release()
+
+  const alternateKey = screen.getByRole('button', { name: /^Alternate key / })
+  await expect.element(alternateKey).toBeEnabled()
+  await alternateKey.click()
+  await page.getByRole('button', { name: credential.name }).click()
+  await expect.element(workspaceKey).toBeEnabled()
+  expect(preflight.mock.lastCall?.[0].body.connections).toEqual({ 'tool-node': credential.id })
   await expect.element(start).toBeEnabled()
   await start.click()
   await expect.element(input).toBeEnabled()
 
-  const preflight = fake.console.installedApps.byInstalledAppId.connections.preflight.post
   const previousChecks = preflight.mock.calls.length
   await newChat.click()
 
