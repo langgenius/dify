@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql import Executable, Select
 
 from enums import CloudPlan, DeploymentEdition
-from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.file import FileTransferMethod, FileType
 from models.account import Tenant
