@@ -9,7 +9,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { formatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { OutputTypeSelect } from './type-select'
@@ -24,6 +24,7 @@ const CANCEL_HOTKEY = 'Escape' satisfies HotkeyChord
 const CONFIRM_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 
 function ConfirmHotkeyHint() {
+  const formatForDisplay = useFormatForDisplay()
   const displayKeys = formatForDisplay(CONFIRM_HOTKEY, { parts: true })
 
   return (
@@ -171,7 +172,7 @@ export function OutputEditCard({
       </div>
       {allowDefaultValue && (
         <Collapsible>
-          <CollapsibleTrigger className="group/collapsible flex h-8 min-h-8 w-full touch-manipulation items-center justify-start gap-2 gap-x-0.5 border-y border-divider-subtle pr-2 pl-2.5 text-start system-xs-regular text-text-tertiary select-none hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-inset">
+          <CollapsibleTrigger className="group/collapsible flex h-8 min-h-8 w-full touch-manipulation items-center justify-start gap-2 gap-x-0.5 border-y border-divider-subtle ps-2.5 pe-2 text-start system-xs-regular text-text-tertiary select-none hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-inset">
             <span
               aria-hidden="true"
               className="i-ri-arrow-down-double-line size-3 transition-transform duration-100 ease-out group-data-panel-open/collapsible:rotate-180 motion-reduce:transition-none"

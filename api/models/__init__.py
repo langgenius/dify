@@ -8,6 +8,7 @@ from .account import (
     TenantAccountRole,
     TenantStatus,
 )
+from .account_webapp import AccountWebApp
 from .agent import (
     Agent,
     AgentConfigDraft,
@@ -57,6 +58,7 @@ from .dataset import (
     TidbAuthBinding,
     Whitelist,
 )
+from .end_user_connection import AppConnection, EndUserConnection, SessionConnection
 from .enums import (
     AppTriggerStatus,
     AppTriggerType,
@@ -102,6 +104,14 @@ from .human_input_v2 import (
     IMSyncContactSnapshot,
     IMSyncDirectoryEntryPayload,
     IMSyncIdentitySnapshot,
+)
+from .installed_app_connection import InstalledAppConnectionConfiguration
+from .knowledge_agent import (
+    KnowledgeAgentClient,
+    KnowledgeAgentGrant,
+    KnowledgeAgentGrantSpace,
+    KnowledgeAgentRefreshToken,
+    KnowledgeAgentWorkspaceSetting,
 )
 from .knowledge_fs import (
     AppKnowledgeFSSpaceJoin,
@@ -183,7 +193,6 @@ from .model import (
     Site,
     Tag,
     TagBinding,
-    TenantCreditPool,
     TraceAppConfig,
     TrialApp,
     UploadFile,
@@ -254,6 +263,7 @@ __all__ = [
     "AccountStatus",
     "AccountStepByStepTourState",
     "AccountTrialAppRecord",
+    "AccountWebApp",
     "Agent",
     "AgentConfigDraft",
     "AgentConfigDraftType",
@@ -281,6 +291,7 @@ __all__ = [
     "App",
     "AppAnnotationHitHistory",
     "AppAnnotationSetting",
+    "AppConnection",
     "AppDatasetJoin",
     "AppKnowledgeFSSpaceJoin",
     "AppMCPServer",
@@ -321,6 +332,7 @@ __all__ = [
     "DocumentSegment",
     "Embedding",
     "EndUser",
+    "EndUserConnection",
     "EvaluationConfiguration",
     "EvaluationRun",
     "EvaluationRunItem",
@@ -360,7 +372,13 @@ __all__ = [
     "IMSyncIdentitySnapshot",
     "IconType",
     "InstalledApp",
+    "InstalledAppConnectionConfiguration",
     "InvitationCode",
+    "KnowledgeAgentClient",
+    "KnowledgeAgentGrant",
+    "KnowledgeAgentGrantSpace",
+    "KnowledgeAgentRefreshToken",
+    "KnowledgeAgentWorkspaceSetting",
     "KnowledgeFSApiCredential",
     "KnowledgeFSApiCredentialStatus",
     "KnowledgeFSAppSpaceJoinStatus",
@@ -427,6 +445,7 @@ __all__ = [
     "ResourceAccessTokenRelation",
     "ResourceAccessTokenResourceType",
     "SavedMessage",
+    "SessionConnection",
     "Site",
     "Skill",
     "SkillDraftFile",
@@ -439,7 +458,6 @@ __all__ = [
     "Tenant",
     "TenantAccountJoin",
     "TenantAccountRole",
-    "TenantCreditPool",
     "TenantDefaultModel",
     "TenantPreferredModelProvider",
     "TenantStatus",

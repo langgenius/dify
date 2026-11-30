@@ -103,11 +103,15 @@ class OpenApiErrorCode(StrEnum):
     CREDENTIAL_INVALID = "credential_invalid"
     CREDENTIAL_OAUTH_ONLY = "credential_oauth_only"
     CREDENTIAL_NOT_FOUND = "credential_not_found"
+    MODEL_NOT_FOUND = "model_not_found"
     PLUGIN_SERVICE_UNAVAILABLE = "plugin_service_unavailable"
     DSL_INVALID = "dsl_invalid"
     DRAFT_CHANGED = "draft_changed"
     APP_MODE_MISMATCH = "app_mode_mismatch"
     SERVICE_API_DISABLED = "service_api_disabled"
+    TEST_CREDENTIALS_NOT_READY = "test_credentials_not_ready"
+    END_USER_AUTH_IN_TRIGGER_WORKFLOW = "end_user_auth_in_trigger_workflow"
+    END_USER_AUTH_IN_WORKFLOW_TOOL = "end_user_auth_in_workflow_tool"
     SKILLS_DISABLED = "skills_disabled"
     SKILL_NOT_FOUND = "skill_not_found"
     SKILL_VERSION_NOT_FOUND = "skill_version_not_found"
@@ -115,6 +119,7 @@ class OpenApiErrorCode(StrEnum):
     SKILL_NAME_MISMATCH = "skill_name_mismatch"
     SKILL_PACKAGE_INVALID = "skill_package_invalid"
     SKILL_REQUEST_REJECTED = "skill_request_rejected"
+    MAX_KEYS_EXCEEDED = "max_keys_exceeded"
 
 
 class ErrorDetail(BaseModel):
@@ -519,6 +524,13 @@ class CredentialNotFound(OpenApiError):  # noqa: N818
     hint = "List them with the describe op of the provider."
 
 
+class ModelNotFound(OpenApiError):  # noqa: N818
+    code = 404
+    error_code = OpenApiErrorCode.MODEL_NOT_FOUND
+    description = "No custom model with this name and type for this provider."
+    hint = "Custom models are listed under custom_models of describe.model_provider."
+
+
 class PluginServiceUnavailable(OpenApiError):  # noqa: N818
     code = 503
     error_code = OpenApiErrorCode.PLUGIN_SERVICE_UNAVAILABLE
@@ -549,6 +561,27 @@ class ServiceApiDisabled(OpenApiError):  # noqa: N818
     error_code = OpenApiErrorCode.SERVICE_API_DISABLED
     description = "This app's Service API is turned off."
     hint = "A workspace admin can turn it on; hints holds the op."
+
+
+class TestCredentialsNotReady(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.TEST_CREDENTIALS_NOT_READY
+    description = "Every EndUser tool node needs a ready test credential before a draft test can run."
+    hint = "Choose a test credential for each listed node in the Dify console draft, then retest."
+
+
+class EndUserAuthInTriggerWorkflow(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.END_USER_AUTH_IN_TRIGGER_WORKFLOW
+    description = "EndUser tool credentials cannot be published in a workflow started by a trigger."
+    hint = "Switch those tool nodes to workspace credentials, or drop the trigger before publishing."
+
+
+class EndUserAuthInWorkflowTool(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.END_USER_AUTH_IN_WORKFLOW_TOOL
+    description = "EndUser tool credentials cannot be published while this app is registered as a workflow tool."
+    hint = "Switch those tool nodes to workspace credentials, or stop exposing this app as a workflow tool."
 
 
 class SkillsDisabled(OpenApiError):  # noqa: N818
@@ -605,6 +638,18 @@ class SkillRequestRejected(OpenApiError):  # noqa: N818
     ) -> None:
         super().__init__(message, details=details)
         self.code = status_code
+
+
+class ApiKeyLimitExceeded(OpenApiError):  # noqa: N818
+    code = 400
+    error_code = OpenApiErrorCode.MAX_KEYS_EXCEEDED
+    description = "The API key limit has been reached."
+
+
+class AppApiKeyNotReady(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.AGENT_NOT_PUBLISHED
+    description = "Publish the Agent before enabling Web App or API access."
 
 
 def require_uuid(value: str, *, not_found: type[OpenApiError]) -> str:

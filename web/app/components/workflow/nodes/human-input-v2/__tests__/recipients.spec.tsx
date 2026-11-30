@@ -1,9 +1,10 @@
 import type { HumanInputV2Recipient } from '../types'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { createHttpError } from '@/service/http-error'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import Recipients from '../components/recipients'
 import {
   contact,
@@ -189,10 +190,9 @@ describe('recipient selection through generated queries', () => {
   it.each([true, false])(
     'gates the platform source on authoritative features (%s)',
     async (enabled) => {
-      contactApi.features.mockResolvedValue({
-        ...zGetFeaturesResponse.parse({}),
-        im_centrally_managed: enabled,
-      })
+      contactApi.features.mockResolvedValue(
+        createFeaturesFixture({ im_centrally_managed: enabled }),
+      )
       const user = userEvent.setup()
       renderContactOwner(<Harness />)
       await openPicker(user)
@@ -255,6 +255,21 @@ describe('recipient selection through generated queries', () => {
     await openPicker(user)
     await user.click(await screen.findByRole('button', { name: 'common.operation.retry' }))
     expect(await screen.findByRole('option', { name: /Evan Zhang/ })).toBeVisible()
+  })
+
+  it('shows the load failure over a generic server message', async () => {
+    const user = userEvent.setup()
+    contactApi.options.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 403 }), {
+        code: 'bad_request',
+        message: 'Server says why',
+      }),
+    )
+    renderContactOwner(<Harness />)
+    await openPicker(user)
+    expect(
+      await screen.findByText('workflow.nodes.humanInputV2.recipients.loadError'),
+    ).toBeVisible()
   })
 
   it.each(['one@example.com', 'one@example.com, two@example.com'])(

@@ -60,6 +60,7 @@ from libs.time_parser import get_time_threshold
 from models import Message
 from models.enums import CreatorUserRole, MessageStatus, WorkflowRunTriggeredFrom
 from models.human_input import HumanInputForm, HumanInputFormRecipient
+from models.human_input_v2 import HumanInputForm as HumanInputV2Form
 from models.workflow import (
     WorkflowAppLog,
     WorkflowArchiveLog,
@@ -348,7 +349,14 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
         error: str,
         finished_at: datetime,
     ) -> None:
+        """Stop a locked, owner-scoped run within the caller's transaction.
+
+        Persist the stop marker, reason and finish time together so delayed
+        history cannot overwrite the terminal state. Invalidate any active
+        pause in the same transaction; database failures propagate to the caller.
+        """
         run.status = WorkflowExecutionStatus.STOPPED
+        run.stop_requested_at = finished_at
         run.error = error
         run.finished_at = finished_at
         pause = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run.id).with_for_update())
@@ -1416,7 +1424,7 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
         task_id: str,
         owner: tuple[CreatorUserRole, str] | None,
     ) -> WorkflowRun | None:
-        """Terminate an admitted app's paused task and invalidate its pending forms.
+        """Terminate an admitted app's paused task and invalidate pending v1/v2 forms.
 
         ``owner=None`` preserves app-scoped Workflow API cancellation. Chat
         callers supply the initiating account or end user. The run lock is also
@@ -1474,6 +1482,16 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
                 )
                 .values(status=HumanInputFormStatus.EXPIRED)
             )
+            session.execute(
+                update(HumanInputV2Form)
+                .where(
+                    HumanInputV2Form.tenant_id == tenant_id,
+                    HumanInputV2Form.app_id == app_id,
+                    HumanInputV2Form.workflow_run_id == workflow_run.id,
+                    HumanInputV2Form.status == HumanInputFormStatus.WAITING,
+                )
+                .values(status=HumanInputFormStatus.EXPIRED, updated_at=finished_at)
+            )
             unfinished_nodes = session.scalars(
                 select(WorkflowNodeExecutionModel).where(
                     WorkflowNodeExecutionModel.tenant_id == tenant_id,
@@ -1504,6 +1522,37 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
             except Exception:
                 logger.exception("Failed to delete stopped workflow state, workflow_run_id=%s", workflow_run.id)
         return workflow_run
+
+    @override
+    def fail_workflow_pause(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        workflow_run_id: str,
+        pause_id: str,
+        error: str,
+    ) -> WorkflowRun | None:
+        with self._session_maker(expire_on_commit=False) as session, session.begin():
+            workflow_run = session.scalar(
+                select(WorkflowRun)
+                .options(selectinload(WorkflowRun.pause))
+                .where(
+                    WorkflowRun.tenant_id == tenant_id,
+                    WorkflowRun.app_id == app_id,
+                    WorkflowRun.id == workflow_run_id,
+                )
+                .with_for_update()
+            )
+            if workflow_run is None or workflow_run.status != WorkflowExecutionStatus.PAUSED:
+                return None
+            pause = workflow_run.pause
+            if pause is None or pause.id != pause_id or pause.resumed_at is not None:
+                return None
+            workflow_run.status = WorkflowExecutionStatus.FAILED
+            workflow_run.error = error
+            workflow_run.finished_at = naive_utc_now()
+            return workflow_run
 
     @override
     def resume_workflow_pause(

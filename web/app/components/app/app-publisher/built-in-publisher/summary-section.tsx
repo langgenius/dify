@@ -5,7 +5,7 @@ import type { AppPublisherProps } from '../types'
 import type { PublishWorkflowParams } from '@/types/workflow'
 import { Button } from '@langgenius/dify-ui/button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
-import { formatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useTranslation } from 'react-i18next'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
@@ -63,6 +63,7 @@ export function PublisherSummarySection({
   upgradeHighlightStyle,
   versionInfo,
 }: PublisherSummarySectionProps) {
+  const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['workflow', 'workflowHistory'])
   const hasPublishedVersion = Boolean(publishedAt)
   const publishedTimestamp =
@@ -242,7 +243,7 @@ export function PublisherSummarySection({
           </>
         )}
       </div>
-      <div className="flex items-center gap-1 py-0.5 pr-0.5 pl-1">
+      <div className="flex items-center gap-1 py-0.5 ps-1 pe-0.5">
         <PublisherTimelineMarker position="bottom" />
         <p role="status" className="min-w-0 flex-1 truncate system-xs-regular text-text-tertiary">
           {published ? (
