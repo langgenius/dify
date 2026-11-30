@@ -344,6 +344,23 @@ it('does not render failure diagnostics from metadata on a successful result', a
   await expect.element(resultPanel()).not.toMatchTextContent(maintainerAction)
 })
 
+it('announces a completed test in an existing polite region while the drawer is open', async () => {
+  fake.console.externalAgents.byAgentId.tests.post.mockResolvedValueOnce(testResult('succeeded'))
+  const rendered = await renderTestPanel()
+  onTestFinished(async () => {
+    await rendered.unmount()
+    rendered.queryClient.clear()
+  })
+  await page.getByRole('button', { name: 'Test agent', exact: true }).click()
+  // The live region is deliberately registered before it contains a status.
+  const liveRegion = panel().element().querySelector('[aria-live="polite"][aria-atomic="true"]')
+  expect(liveRegion).toBeEmptyDOMElement()
+  await task().fill('Run a test that completes immediately.')
+  await runButton().click()
+  await expect.poll(() => liveRegion?.textContent).toBe('Agent test finished.')
+  expect(liveRegion).toBeInTheDocument()
+})
+
 it.each([
   { locale: 'zh-Hans', resources: chinese, received: 'Dify 已收到外部 Agent 回复' },
   { locale: 'ja-JP', resources: japanese, received: 'Dify は外部エージェントの応答を受信しました' },

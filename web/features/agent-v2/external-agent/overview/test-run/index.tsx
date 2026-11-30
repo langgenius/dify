@@ -31,7 +31,7 @@ import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { TestAgentAttachments } from './attachments'
 import { getTestFileRules } from './file-limits'
-import { TestAgentResults } from './results'
+import { TestAgentCompletionAnnouncement, TestAgentResults } from './results'
 import { useTestAgentFiles } from './use-test-files'
 import { useTestAgentPageSession, useTestAgentRun } from './use-test-run'
 
@@ -337,6 +337,7 @@ function TestAgentSession({
             <p>{testRun.failure}</p>
           </div>
         )}
+        <TestAgentCompletionAnnouncement status={run?.status} />
         {run && (
           <div className="mt-5 shrink-0">
             <TestAgentResults run={run} tab={tab} onTabChange={setTab} />

@@ -11,6 +11,26 @@ import { TestAgentOutputValue } from './result-output'
 const isTokenCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0
 
+export function TestAgentCompletionAnnouncement({ status }: { status?: TestAgentRun['status'] }) {
+  const { t } = useTranslation(['agentRoster'])
+  const message =
+    status === 'succeeded'
+      ? t(($) => $['external.overview.testRun.finishedToast'])
+      : status === 'failed' || status === 'error'
+        ? t(($) => $['external.overview.testRun.failedToast'])
+        : status === 'stopped'
+          ? t(($) => $['external.overview.testRun.stopped'])
+          : status === 'ended'
+            ? t(($) => $['external.overview.testRun.endedDescription'])
+            : ''
+
+  return (
+    <p aria-live="polite" aria-atomic="true" className="sr-only">
+      {message}
+    </p>
+  )
+}
+
 export function TestAgentResults({
   run,
   tab,
@@ -58,6 +78,7 @@ export function TestAgentResults({
     <div className="flex shrink-0 flex-col gap-4">
       <StatusContainer
         status={failed ? 'failed' : stopping ? 'running' : ended ? 'stopped' : run.status}
+        announceChanges={false}
       >
         <dl className="relative grid grid-cols-3 gap-2">
           <div>
