@@ -28,6 +28,7 @@ import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/wor
 import Link from '@/next/link'
 import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { getHttpErrorStatus } from '@/service/http-error'
 import { ExternalAgentManageMenu } from './manage-menu'
 import { toExternalAgentListItem } from './model'
 import { ExternalAgentRequestState } from './request-state'
@@ -114,10 +115,10 @@ function ExternalAgentSection({ agentId, expand }: { agentId: string; expand: bo
     }),
   )
   const pathname = usePathname()
+  const status = getHttpErrorStatus(detail.error)
+  const unavailable = status === 403 || status === 404 || status === 410
   const agent =
-    canRead && !detail.isError && detail.data
-      ? toExternalAgentListItem(detail.data.asset)
-      : undefined
+    canRead && !unavailable && detail.data ? toExternalAgentListItem(detail.data.asset) : undefined
 
   return (
     <div className="flex min-h-0 flex-1 flex-col pb-2">
