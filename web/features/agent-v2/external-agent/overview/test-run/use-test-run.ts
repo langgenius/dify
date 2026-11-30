@@ -3,21 +3,30 @@ import type {
   ExternalTestStatusResponse,
 } from '@dify/contracts/api/console/external-agents/types.gen'
 import type { ExternalAgentOverview } from '../../model'
-import { hashKey, skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { consoleClient, consoleQuery } from '@/service/console'
-import { getHttpErrorStatus, isTransientHttpError } from '@/service/http-error'
+import {
+  getHttpErrorStatus,
+  getRequestErrorMessage,
+  isTransientHttpError,
+} from '@/service/http-error'
 
 export type TestAgentRunOutcome = 'succeeded' | 'failed'
 export type TestAgentResultTab = 'result' | 'tracing'
-type TestRequest = {
+type TestRequestInput = {
   body: ExternalTestPayload
-  anchorId?: string
-  unknown: boolean
+  identity: string
   tracing: boolean
 }
+type TestRequest = TestRequestInput &
+  (
+    | { phase: 'starting' | 'unknown' | 'rejected'; anchorId?: never }
+    | { phase: 'accepted'; anchorId: string }
+  )
+type TabSelection = { idempotencyKey: string; completed: boolean; value: TestAgentResultTab }
 export type TestAgentRun = {
   result: ExternalTestStatusResponse | undefined
   status: 'running' | 'stopping' | 'stopped' | 'ended' | 'unknown' | 'error' | TestAgentRunOutcome
@@ -35,9 +44,6 @@ export type TestAgentRun = {
 const isTerminal = (state: string) => ['succeeded', 'failed', 'ended', 'stopped'].includes(state)
 const canRetryStatusRead = (error: unknown) =>
   getHttpErrorStatus(error) === undefined || isTransientHttpError(error)
-const message = (error: unknown, fallback: string) =>
-  error instanceof Error && error.message ? error.message : fallback
-
 export function useTestAgentPageSession(overview: ExternalAgentOverview) {
   const [pageSessionId, setPageSessionId] = useState(() => uuid4())
   const mountedRef = useRef(false)
@@ -85,33 +91,22 @@ export function useTestAgentRun({
   const { t } = useTranslation(['agentRoster', 'common'])
   const queryClient = useQueryClient()
   const [request, setRequest] = useState<TestRequest | null>(null)
-  const [failure, setFailure] = useState<string | null>(null)
-  const [tab, setTab] = useState<TestAgentResultTab>('result')
+  const [requestError, setRequestError] = useState<string | null>(null)
+  const [selection, setSelection] = useState<TabSelection | null>(null)
   const requestRef = useRef<TestRequest | null>(null)
-  const submittingRef = useRef(false)
   const completedRef = useRef<string | null>(null)
-  const mountedRef = useRef(false)
   const generation = overview.asset.test_display_generation
   const identity = `${overview.asset.tenant_id}:${overview.asset.id}:${pageSessionId}:${generation}`
-  const identityRef = useRef(identity)
-  const onCompletedRef = useRef(onCompleted)
-  useEffect(() => {
-    identityRef.current = identity
-    onCompletedRef.current = onCompleted
-  }, [identity, onCompleted])
-
-  useEffect(() => {
-    mountedRef.current = true
+  const committedIdentityRef = useRef<string | null>(null)
+  const reportCompletion = useEffectEvent(onCompleted)
+  useLayoutEffect(() => {
+    committedIdentityRef.current = identity
     return () => {
-      mountedRef.current = false
+      committedIdentityRef.current = null
     }
-  }, [])
+  }, [identity])
 
-  const activeRequest =
-    request?.body.expected_generation === generation &&
-    request.body.page_session_id === pageSessionId
-      ? request
-      : null
+  const activeRequest = request?.identity === identity ? request : null
   const anchorId = activeRequest?.anchorId
   const start = useMutation(
     consoleQuery.externalAgents.byAgentId.tests.post.mutationOptions({
@@ -140,6 +135,10 @@ export function useTestAgentRun({
   )
   const resultQuery = useQuery(resultOptions)
   const invalid = resultQuery.error !== null && !canRetryStatusRead(resultQuery.error)
+  const readFailure = invalid
+    ? (getRequestErrorMessage(resultQuery.error) ??
+      t(($) => $['external.overview.testRun.expired']))
+    : null
   const result =
     activeRequest &&
     !invalid &&
@@ -147,69 +146,38 @@ export function useTestAgentRun({
     resultQuery.data.metadata.agent_id === overview.asset.id
       ? resultQuery.data
       : undefined
-  const complete = useCallback(
-    (response: ExternalTestStatusResponse, acceptedAnchor: string) => {
-      if (
-        !isTerminal(response.state) ||
-        response.metadata.test_generation !== generation ||
-        response.metadata.agent_id !== overview.asset.id
-      )
-        return
-      const completion = `${identity}:${acceptedAnchor}`
-      if (completedRef.current === completion) return
-      completedRef.current = completion
-      setFailure(null)
-      setTab('result')
-      if (response.state !== 'stopped')
-        onCompletedRef.current(response.state === 'succeeded' ? 'succeeded' : 'failed')
-    },
-    [generation, identity, overview.asset.id],
-  )
-  const resultQueryHash = hashKey(resultOptions.queryKey)
+  const state = result?.state
+  const completed = Boolean(state && isTerminal(state))
+  const completionKey = completed && anchorId ? `${identity}:${anchorId}` : null
   useEffect(() => {
-    if (!anchorId) return
-    return queryClient.getQueryCache().subscribe((event) => {
-      if (
-        event.type !== 'updated' ||
-        event.query.queryHash !== resultQueryHash ||
-        identity !== identityRef.current
-      )
-        return
-      if (event.action.type === 'error') {
-        if (!canRetryStatusRead(event.action.error)) {
-          requestRef.current = null
-          setRequest(null)
-          setFailure(
-            message(
-              event.action.error,
-              t(($) => $['external.overview.testRun.expired']),
-            ),
-          )
-        }
-      } else if (event.action.type === 'success') {
-        const response = queryClient.getQueryData<ExternalTestStatusResponse>(event.query.queryKey)
-        if (response) complete(response, anchorId)
-      }
-    })
-  }, [anchorId, identity, queryClient, resultQueryHash, complete, t])
+    if (!completionKey || completedRef.current === completionKey) return
+    completedRef.current = completionKey
+    if (state !== 'stopped') reportCompletion(state === 'succeeded' ? 'succeeded' : 'failed')
+  }, [completionKey, state])
 
-  async function submit(snapshot: TestRequest) {
-    if (submittingRef.current) return
-    submittingRef.current = true
-    setFailure(null)
-    const submittedIdentity = identity
+  async function submit(input: TestRequestInput) {
+    if (start.isPending || requestRef.current?.phase === 'starting') return
+    const snapshot: TestRequest = {
+      body: input.body,
+      identity: input.identity,
+      tracing: input.tracing,
+      phase: 'starting',
+    }
+    requestRef.current = snapshot
+    setRequest(snapshot)
+    setRequestError(null)
     try {
       const response = await start.mutateAsync({
         params: { agent_id: overview.asset.id },
         body: snapshot.body,
       })
-      if (
-        !mountedRef.current ||
-        submittedIdentity !== identityRef.current ||
-        requestRef.current !== snapshot
-      )
+      if (snapshot.identity !== committedIdentityRef.current || requestRef.current !== snapshot)
         return
-      const accepted = { ...snapshot, anchorId: response.invocation_id, unknown: false }
+      const accepted: TestRequest = {
+        ...snapshot,
+        anchorId: response.invocation_id,
+        phase: 'accepted',
+      }
       const options = consoleQuery.externalAgents.byAgentId.tests.byInvocationId.get.queryOptions({
         input: { params: { agent_id: overview.asset.id, invocation_id: response.invocation_id } },
       })
@@ -217,39 +185,25 @@ export function useTestAgentRun({
       onAccepted(snapshot.body.input_lease_ids ?? [])
       requestRef.current = accepted
       setRequest(accepted)
-      complete(response, response.invocation_id)
     } catch (error) {
-      if (
-        !mountedRef.current ||
-        submittedIdentity !== identityRef.current ||
-        requestRef.current !== snapshot
-      )
+      if (snapshot.identity !== committedIdentityRef.current || requestRef.current !== snapshot)
         return
       const status = getHttpErrorStatus(error)
       const unknown = status === undefined || status === 408 || status >= 500
-      const next = { ...snapshot, unknown }
+      const next: TestRequest = { ...snapshot, phase: unknown ? 'unknown' : 'rejected' }
       requestRef.current = next
       setRequest(next)
-      setTab('result')
-      setFailure(
-        message(
-          error,
-          t(($) => $['api.actionFailed'], { ns: 'common' }),
-        ),
+      setSelection(null)
+      setRequestError(
+        getRequestErrorMessage(error) ?? t(($) => $['api.actionFailed'], { ns: 'common' }),
       )
     } finally {
-      submittingRef.current = false
+      if (requestRef.current === snapshot) requestRef.current = null
     }
   }
   function startRun(task: string, leaseIds: string[]) {
-    if (
-      submittingRef.current ||
-      !task.trim() ||
-      activeRequest?.unknown ||
-      (result && !isTerminal(result.state))
-    )
-      return
-    const snapshot: TestRequest = {
+    if (!task.trim() || activeRequest?.phase === 'unknown' || (result && !completed)) return
+    void submit({
       body: {
         page_session_id: pageSessionId,
         expected_generation: generation,
@@ -257,35 +211,28 @@ export function useTestAgentRun({
         task_text: task,
         input_lease_ids: leaseIds,
       },
-      unknown: false,
+      identity,
       tracing: overview.tracing,
-    }
-    requestRef.current = snapshot
-    setRequest(snapshot)
-    setTab(overview.tracing ? 'tracing' : 'result')
-    void submit(snapshot)
+    })
   }
   function recoverRequest() {
-    if (activeRequest?.unknown) void submit(activeRequest)
+    if (activeRequest?.phase === 'unknown') void submit(activeRequest)
   }
   function stopRun() {
-    if (!result || isTerminal(result.state) || cancel.isPending) return
-    const cancelIdentity = identity
+    if (!activeRequest || !result || completed || cancel.isPending) return
+    const isCurrent = () =>
+      identity === committedIdentityRef.current && requestRef.current === activeRequest
     cancel.mutate(
       { params: { agent_id: overview.asset.id, invocation_id: result.invocation_id } },
       {
         onError(error) {
-          if (!mountedRef.current || cancelIdentity !== identityRef.current) return
-          setFailure(
-            message(
-              error,
-              t(($) => $['api.actionFailed'], { ns: 'common' }),
-            ),
+          if (!isCurrent()) return
+          setRequestError(
+            getRequestErrorMessage(error) ?? t(($) => $['api.actionFailed'], { ns: 'common' }),
           )
         },
         onSuccess() {
-          if (mountedRef.current && cancelIdentity === identityRef.current)
-            void resultQuery.refetch()
+          if (isCurrent()) void resultQuery.refetch()
         },
       },
     )
@@ -293,44 +240,56 @@ export function useTestAgentRun({
   function resetRun() {
     requestRef.current = null
     setRequest(null)
-    setFailure(null)
+    setRequestError(null)
   }
-  const state = result?.state
-  const status: TestAgentRun['status'] =
-    activeRequest && start.isPending
-      ? 'running'
-      : activeRequest?.unknown || (activeRequest && !anchorId && failure)
-        ? 'error'
-        : state === 'succeeded' || state === 'failed' || state === 'ended' || state === 'stopped'
-          ? state
-          : cancel.isPending || result?.metadata.cancellation_state === 'requested'
-            ? 'stopping'
-            : state === 'waiting' || state === 'retry_pending'
-              ? 'running'
-              : 'unknown'
-  const run: TestAgentRun | null = activeRequest
-    ? {
-        result,
-        status,
-        errorMessage: failure,
-        currentInvocationId: result?.invocation_id,
-        tracing: activeRequest.tracing,
-        fileAccess: result
-          ? {
-              agentId: overview.asset.id,
-              invocationId: result.invocation_id,
-              pageSessionId,
-              generation,
-            }
-          : undefined,
-        elapsedSeconds:
-          typeof result?.statistics?.elapsed_time === 'number' &&
-          Number.isFinite(result.statistics.elapsed_time) &&
-          result.statistics.elapsed_time >= 0
-            ? result.statistics.elapsed_time
-            : null,
-      }
-    : null
+  const isSubmitting = activeRequest?.phase === 'starting'
+  const requestUnknown = activeRequest?.phase === 'unknown'
+  const failure = readFailure ?? (activeRequest && !completed ? requestError : null)
+  const status: TestAgentRun['status'] = isSubmitting
+    ? 'running'
+    : requestUnknown || activeRequest?.phase === 'rejected'
+      ? 'error'
+      : state === 'succeeded' || state === 'failed' || state === 'ended' || state === 'stopped'
+        ? state
+        : cancel.isPending || result?.metadata.cancellation_state === 'requested'
+          ? 'stopping'
+          : state === 'waiting' || state === 'retry_pending'
+            ? 'running'
+            : 'unknown'
+  const run: TestAgentRun | null =
+    activeRequest && !readFailure
+      ? {
+          result,
+          status,
+          errorMessage: requestError && !completed ? requestError : null,
+          currentInvocationId: result?.invocation_id,
+          tracing: activeRequest.tracing,
+          fileAccess: result
+            ? {
+                agentId: overview.asset.id,
+                invocationId: result.invocation_id,
+                pageSessionId,
+                generation,
+              }
+            : undefined,
+          elapsedSeconds:
+            typeof result?.statistics?.elapsed_time === 'number' &&
+            Number.isFinite(result.statistics.elapsed_time) &&
+            result.statistics.elapsed_time >= 0
+              ? result.statistics.elapsed_time
+              : null,
+        }
+      : null
+  const idempotencyKey = activeRequest?.body.idempotency_key
+  const tab =
+    selection?.idempotencyKey === idempotencyKey && selection?.completed === completed
+      ? selection.value
+      : activeRequest?.tracing && (status === 'running' || status === 'stopping')
+        ? 'tracing'
+        : 'result'
+  function setTab(value: TestAgentResultTab) {
+    if (idempotencyKey) setSelection({ idempotencyKey, completed, value })
+  }
   return {
     run,
     tab,
@@ -340,8 +299,8 @@ export function useTestAgentRun({
     resetRun,
     pageSessionId,
     recoverRequest,
-    isSubmitting: start.isPending,
-    requestUnknown: Boolean(activeRequest?.unknown),
+    isSubmitting,
+    requestUnknown,
     failure,
   }
 }

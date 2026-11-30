@@ -186,7 +186,7 @@ it('polls the fixed anchor, cancels its latest retry child, and gives completion
   expect(api.read).toHaveBeenCalledTimes(2)
 })
 
-it('shows a submission gateway error once in Result and recovers the identical request even if execution is later disabled', async () => {
+it('localizes a bare gateway error and recovers the identical request even if execution is later disabled', async () => {
   const rendered = await renderTestPanel(testOverview(true))
   onTestFinished(() => rendered.queryClient.clear())
   api.start
@@ -200,10 +200,11 @@ it('shows a submission gateway error once in Result and recovers the identical r
     .element(
       panel()
         .getByRole('tabpanel', { name: 'Result', exact: true })
-        .getByText('Bad Gateway', { exact: true }),
+        .getByText('Action failed', { exact: true }),
     )
     .toBeVisible()
-  expect(panel().getByText('Bad Gateway', { exact: true }).all()).toHaveLength(1)
+  expect(panel().getByText('Action failed', { exact: true }).all()).toHaveLength(1)
+  await expect.element(panel().getByText('Bad Gateway', { exact: true })).not.toBeInTheDocument()
   await expect.element(panel().getByRole('alert')).not.toBeInTheDocument()
   await expect
     .element(panel().getByRole('button', { name: 'Recover request', exact: true }))
@@ -327,7 +328,10 @@ it('clears an expired result and its trace instead of keeping stale sensitive ou
   const rendered = await renderTestPanel()
   onTestFinished(() => rendered.queryClient.clear())
   api.read.mockRejectedValue(
-    new ORPCError('GONE', { status: 410, message: 'The test result expired.' }),
+    new ORPCError('GONE', {
+      status: 410,
+      data: { message: 'The test result expired.' },
+    }),
   )
   usePollClock()
   await openAndRun()
