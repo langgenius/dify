@@ -109,6 +109,11 @@ export type AccountWithRoleListResponse = {
   accounts: Array<AccountWithRoleResponse>
 }
 
+export type WorkspaceMemberListResponse = {
+  accounts: Array<AccountWithRoleResponse>
+  total?: number | null
+}
+
 export type DefaultModelDataResponse = {
   data?: DefaultModelResponse | null
 }
@@ -2805,6 +2810,11 @@ export type AccountWithRoleListResponseWritable = {
   accounts: Array<AccountWithRoleResponseWritable>
 }
 
+export type WorkspaceMemberListResponseWritable = {
+  accounts: Array<AccountWithRoleResponseWritable>
+  total?: number | null
+}
+
 export type AccountWithRoleResponseWritable = {
   avatar?: string | null
   created_at?: number | null
@@ -3327,12 +3337,16 @@ export type PatchWorkspacesCurrentEndpointsByIdResponse =
 export type GetWorkspacesCurrentMembersData = {
   body?: never
   path?: never
-  query?: never
+  query?: {
+    keyword?: string
+    limit?: number
+    page?: number
+  }
   url: '/workspaces/current/members'
 }
 
 export type GetWorkspacesCurrentMembersResponses = {
-  200: AccountWithRoleListResponse
+  200: WorkspaceMemberListResponse
 }
 
 export type GetWorkspacesCurrentMembersResponse =

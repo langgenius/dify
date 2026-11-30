@@ -114,16 +114,26 @@ export const useFileSupportTypes = () => {
 }
 
 type MemberResponse = {
+  total?: number
   accounts: Member[] | null
 }
 
-export const useMembers = (language?: AccessControlTemplateLanguage) => {
+export const memberPageSize = 50
+
+export const fetchMemberPage = (page: number, limit: number, keyword: string) =>
+  get<MemberResponse>('/workspaces/current/members', { params: { page, limit, keyword } })
+
+export const useMembers = (language?: AccessControlTemplateLanguage, page?: number) => {
   return useQuery<MemberResponse>({
-    queryKey: [...commonQueryKeys.members, language],
+    queryKey:
+      page === undefined
+        ? [...commonQueryKeys.members, language]
+        : [...commonQueryKeys.members, language, page],
     queryFn: () =>
       get<MemberResponse>('/workspaces/current/members', {
         params: {
           language,
+          ...(page === undefined ? {} : { page, limit: memberPageSize }),
         },
       }),
   })

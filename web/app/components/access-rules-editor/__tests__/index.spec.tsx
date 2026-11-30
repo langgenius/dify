@@ -1,7 +1,8 @@
 import type { AccessPolicyWithBindings, ResourceUserAccessSetting } from '@/models/access-control'
 import type { Member } from '@/models/common'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import AccessRulesEditor from '../index'
 
 const mockMembers = vi.hoisted(() => ({
@@ -10,9 +11,9 @@ const mockMembers = vi.hoisted(() => ({
 }))
 const mockMembersQuery = vi.hoisted(() => vi.fn())
 
-vi.mock('@tanstack/react-query', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@tanstack/react-query')>()),
-  useQuery: mockMembersQuery,
+vi.mock('@/service/use-common', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/use-common')>()),
+  fetchMemberPage: mockMembersQuery,
 }))
 
 const createRule = (resourceType: 'app' | 'dataset'): AccessPolicyWithBindings => ({
@@ -90,10 +91,14 @@ describe('AccessRulesEditor', () => {
     vi.clearAllMocks()
     mockMembers.accounts = []
     mockMembers.isLoading = false
-    mockMembersQuery.mockImplementation(() => ({
-      data: { accounts: mockMembers.accounts },
-      isPending: mockMembers.isLoading,
-    }))
+    mockMembersQuery.mockImplementation(async (page: number, limit: number, keyword: string) => {
+      const matches = (mockMembers.accounts ?? []).filter((member) =>
+        [member.name, member.email].some((value) =>
+          value.toLowerCase().includes(keyword.toLowerCase()),
+        ),
+      )
+      return { accounts: matches.slice((page - 1) * limit, page * limit), total: matches.length }
+    })
   })
 
   it('should render loading state before empty or row content', () => {
@@ -525,7 +530,7 @@ describe('AccessRulesEditor', () => {
     const dialog = await screen.findByRole('dialog', {
       name: 'permission.accessRule.addMembersTitle',
     })
-    expect(within(dialog).getByText('Evan')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Evan')).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'common.operation.added' })).toBeDisabled()
     expect(
       within(dialog).queryByRole('button', {
@@ -542,6 +547,38 @@ describe('AccessRulesEditor', () => {
     )
 
     expect(onAddAccessSubject).toHaveBeenCalledWith('account-2', ['default'])
+  })
+
+  it('loads the next page and searches the full roster from page one', async () => {
+    const user = userEvent.setup()
+    mockMembers.accounts = [
+      ...Array.from({ length: 30 }, (_, index) =>
+        createMember({ id: String(index), name: 'Evan', email: 'evan@example.com' }),
+      ),
+      createMember(),
+    ]
+    render(
+      <AccessRulesEditor
+        rules={[]}
+        userAccessSettings={[]}
+        isLoadingRules={false}
+        isLoadingUserAccessSettings={false}
+        automaticIncludeWorkspaceMembers={false}
+        isUpdatingAutomaticIncludeWorkspaceMembers={false}
+        existingAccountIds={[]}
+        updatingAccountId={null}
+        onAddAccessSubject={vi.fn()}
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: 'common.operation.add' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    const more = await dialog.findByRole('button', { name: /loadMore/ })
+    expect(dialog.queryByText('Mia')).not.toBeInTheDocument()
+    await user.click(more)
+    expect(await dialog.findByText('Mia')).toBeInTheDocument()
+    expect(mockMembersQuery).toHaveBeenCalledWith(2, 30, '')
+    await user.type(dialog.getByRole('searchbox'), 'mia@')
+    await vi.waitFor(() => expect(mockMembersQuery).toHaveBeenCalledWith(1, 30, 'mia@'))
   })
 
   it('should select individual rows and all selectable rows on the current page', async () => {

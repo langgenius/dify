@@ -389,6 +389,19 @@ describe('MembersPage', () => {
     expect(screen.getByText(/members\.you/i))!.toBeInTheDocument() // Current user is owner@example.com
   })
 
+  it('shows the workspace total when requesting a later page', async () => {
+    const user = userEvent.setup()
+    vi.mocked(useMembers).mockReturnValue({
+      data: { accounts: [], total: 63 },
+      refetch: mockRefetch,
+    } as unknown as ReturnType<typeof useMembers>)
+    renderMembersPage()
+    expect(screen.getByText('63')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /pagination.next/i }))
+    expect(useMembers).toHaveBeenLastCalledWith(expect.any(String), 2)
+    expect(screen.getByText('63')).toBeInTheDocument()
+  })
+
   it('should show billing information for limited plan', () => {
     deploymentEdition = 'CLOUD'
     memberFeatures = {

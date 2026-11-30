@@ -991,6 +991,11 @@ export const zAccountWithRoleListResponse = z.object({
   accounts: z.array(zAccountWithRoleResponse),
 })
 
+export const zWorkspaceMemberListResponse = z.object({
+  accounts: z.array(zAccountWithRoleResponse),
+  total: z.int().nullish(),
+})
+
 /**
  * MemberInviteSuccessResponse
  */
@@ -3961,6 +3966,11 @@ export const zAccountWithRoleListResponseWritable = z.object({
   accounts: z.array(zAccountWithRoleResponseWritable),
 })
 
+export const zWorkspaceMemberListResponseWritable = z.object({
+  accounts: z.array(zAccountWithRoleResponseWritable),
+  total: z.int().nullish(),
+})
+
 /**
  * Success
  */
@@ -4205,10 +4215,16 @@ export const zPatchWorkspacesCurrentEndpointsByIdPath = z.object({
  */
 export const zPatchWorkspacesCurrentEndpointsByIdResponse = zSuccessResponse
 
+export const zGetWorkspacesCurrentMembersQuery = z.object({
+  keyword: z.string().max(255).optional(),
+  limit: z.int().gte(1).lte(100).optional(),
+  page: z.int().gte(1).lte(2147483647).optional(),
+})
+
 /**
  * Success
  */
-export const zGetWorkspacesCurrentMembersResponse = zAccountWithRoleListResponse
+export const zGetWorkspacesCurrentMembersResponse = zWorkspaceMemberListResponse
 
 export const zPostWorkspacesCurrentMembersInviteEmailBody = zMemberInvitePayload
 

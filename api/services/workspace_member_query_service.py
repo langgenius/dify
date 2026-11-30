@@ -27,6 +27,10 @@ class WorkspaceMemberRecord(NamedTuple):
 class WorkspaceMemberQuery(Protocol):
     def list_for_workspace(self, workspace_id: str) -> Sequence[WorkspaceMemberRecord]: ...
 
+    def member_page(
+        self, workspace_id: str, *, page: int, limit: int, keyword: str
+    ) -> tuple[Sequence[WorkspaceMemberRecord], int]: ...
+
 
 class WorkspaceMemberRoleSubject(NamedTuple):
     account_id: str
@@ -66,9 +70,18 @@ class WorkspaceMemberQueryService:
         self._roles = roles
 
     def list_current(self, context: RequestContext) -> tuple[WorkspaceMemberSummary, ...]:
-        workspace_id = context.active_workspace_id
+        return self._with_roles(context, self._members.list_for_workspace(context.active_workspace_id))
 
-        records = tuple(self._members.list_for_workspace(workspace_id))
+    def list_current_page(
+        self, context: RequestContext, *, page: int, limit: int, keyword: str
+    ) -> tuple[tuple[WorkspaceMemberSummary, ...], int]:
+        records, total = self._members.member_page(context.active_workspace_id, page=page, limit=limit, keyword=keyword)
+        return self._with_roles(context, records), total
+
+    def _with_roles(
+        self, context: RequestContext, records: Sequence[WorkspaceMemberRecord]
+    ) -> tuple[WorkspaceMemberSummary, ...]:
+        workspace_id = context.active_workspace_id
         role_subjects = tuple(
             WorkspaceMemberRoleSubject(account_id=record.id, legacy_role=record.legacy_role) for record in records
         )

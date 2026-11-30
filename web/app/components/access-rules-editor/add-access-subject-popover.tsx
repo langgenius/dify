@@ -5,12 +5,15 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { useDebounce } from 'ahooks'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Loading from '@/app/components/base/loading'
-import { consoleQuery } from '@/service/console'
+import { commonQueryKeys, fetchMemberPage } from '@/service/use-common'
 import { DEFAULT_ACCESS_POLICY_ID } from './constants'
+
+const PAGE_SIZE = 30
 
 type AddAccessSubjectPopoverProps = {
   disabled?: boolean
@@ -32,28 +35,24 @@ function AddAccessSubjectPopoverContent({
 }: AddAccessSubjectPopoverContentProps) {
   const { t } = useTranslation()
   const [searchValue, setSearchValue] = useState('')
+  const keyword = useDebounce(searchValue.trim(), { wait: 200 })
   const {
-    data: membersData,
+    data,
     isPending: isLoading,
     error,
     refetch,
-  } = useQuery(consoleQuery.workspaces.current.members.get.queryOptions())
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+    queryKey: [...commonQueryKeys.members, 'candidates', keyword],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => fetchMemberPage(pageParam, PAGE_SIZE, keyword),
+    getNextPageParam: (last, _, page) =>
+      page * PAGE_SIZE < (last.total ?? 0) ? page + 1 : undefined,
+  })
+  const availableMembers = data?.pages.flatMap((page) => page.accounts ?? []) ?? []
   const existingAccountIdSet = useMemo(() => new Set(existingAccountIds), [existingAccountIds])
-  const availableMembers = useMemo(() => {
-    const normalizedSearchValue = searchValue.trim().toLowerCase()
-
-    return (membersData?.accounts ?? []).filter((member) => {
-      if (!normalizedSearchValue) return true
-
-      const name = member.name || ''
-      const email = member.email || ''
-      return (
-        name.toLowerCase().includes(normalizedSearchValue) ||
-        email.toLowerCase().includes(normalizedSearchValue)
-      )
-    })
-  }, [membersData?.accounts, searchValue])
-
   const addLabel = t(($) => $['operation.add'], { ns: 'common' })
   const addMembersTitle = t(($) => $['accessRule.addMembersTitle'], { ns: 'permission' })
   const addedLabel = t(($) => $['operation.added'], { ns: 'common' })
@@ -160,6 +159,13 @@ function AddAccessSubjectPopoverContent({
               </li>
             )
           })}
+          {hasNextPage && (
+            <li>
+              <Button disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
+                {t(($) => $['common.loadMore'], { ns: 'workflow' })}
+              </Button>
+            </li>
+          )}
         </ul>
       )}
     </PopoverContent>
