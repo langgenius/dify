@@ -1,7 +1,7 @@
 import type { CatalogedRequestErrorCode } from './request-error-codes'
 import { ORPCError } from '@orpc/client'
 
-export const BOOTSTRAP_REDIRECT_PATHS = {
+const BOOTSTRAP_REDIRECT_PATHS = {
   not_setup: '/install',
   not_init_validated: '/init',
 } as const satisfies Partial<Record<CatalogedRequestErrorCode, string>>

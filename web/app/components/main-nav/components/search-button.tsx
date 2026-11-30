@@ -1,9 +1,13 @@
 'use client'
 
-import type { ShortcutPlatform } from '../shortcut-platform'
+import type { HotkeyPlatform } from '@tanstack/react-hotkeys'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Kbd } from '@langgenius/dify-ui/kbd'
-import { detectPlatform, useFormatForDisplay } from '@tanstack/react-hotkeys'
+import {
+  detectPlatform,
+  useDefaultHotkeysOptions,
+  useFormatForDisplay,
+} from '@tanstack/react-hotkeys'
 import { useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { gotoAnythingDialogHandle } from '@/app/components/goto-anything/handles'
@@ -17,16 +21,13 @@ function getPlatformSnapshot() {
   return detectPlatform()
 }
 
-function useDisplayPlatform(initialPlatform: ShortcutPlatform | null) {
+function useDisplayPlatform(initialPlatform: HotkeyPlatform | null) {
   return useSyncExternalStore(noopSubscribe, getPlatformSnapshot, () => initialPlatform)
 }
 
-export function MainNavSearchButton({
-  initialPlatform = null,
-}: {
-  initialPlatform?: ShortcutPlatform | null
-}) {
+export function MainNavSearchButton() {
   const formatForDisplay = useFormatForDisplay()
+  const { platform: initialPlatform = null } = useDefaultHotkeysOptions()
   const { t } = useTranslation(['app'])
   const displayPlatform = useDisplayPlatform(initialPlatform)
   const ariaKeyShortcuts =

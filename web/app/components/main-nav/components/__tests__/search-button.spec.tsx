@@ -1,7 +1,7 @@
 import { act, waitFor, within } from '@testing-library/react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
-import { getPlatformFromUserAgent } from '../../shortcut-platform'
+import { HotkeysProvider } from '@/app/hotkeys-provider'
 import { MainNavSearchButton } from '../search-button'
 
 describe('MainNavSearchButton', () => {
@@ -54,7 +54,11 @@ describe('MainNavSearchButton', () => {
     'hydrates $userAgent on $platform without a mismatch',
     async ({ platform, userAgent, initialLabel, initialShortcut, label, shortcut }) => {
       vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform)
-      const app = <MainNavSearchButton initialPlatform={getPlatformFromUserAgent(userAgent)} />
+      const app = (
+        <HotkeysProvider userAgent={userAgent}>
+          <MainNavSearchButton />
+        </HotkeysProvider>
+      )
       const container = document.createElement('div')
       container.innerHTML = renderToString(app)
       const getSearchButton = () =>

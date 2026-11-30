@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from '@/next'
 import { TooltipProvider } from '@langgenius/dify-ui/tooltip'
-import { detectPlatform, HotkeysProvider } from '@tanstack/react-hotkeys'
 import { HydrationBoundary } from '@tanstack/react-query'
 import { dir } from 'i18next'
 import { Provider as JotaiProvider } from 'jotai/react'
@@ -24,6 +23,7 @@ import { CloudAnalytics } from './components/base/analytics-consent/cloud-analyt
 import { AgentationLoader } from './components/devtools/agentation-loader'
 import { ReactScanLoader } from './components/devtools/react-scan/loader'
 import { I18nServerProvider } from './components/provider/i18n-server'
+import { HotkeysProvider } from './hotkeys-provider'
 import { TanStackQueryProvider } from './query-provider'
 import { QueryStateProvider } from './query-state-provider'
 import '@/service/console/server'
@@ -59,7 +59,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const requestHeaders = await headers()
   const nonce = IS_PROD ? (requestHeaders.get('x-nonce') ?? undefined) : undefined
   const userAgent = requestHeaders.get('user-agent')
-  const hotkeysDefaultOptions = userAgent ? { platform: detectPlatform(userAgent) } : undefined
 
   const errorDocument = getAppAccessErrorDocument(requestHeaders)
   const [locale] = errorDocument
@@ -85,7 +84,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                         <I18nServerProvider>
                           <AppToaster timeout={5000} limit={3} />
                           <SystemFeaturesBootstrapBoundary>
-                            <HotkeysProvider defaultOptions={hotkeysDefaultOptions}>
+                            <HotkeysProvider userAgent={userAgent}>
                               <TooltipProvider delay={300} closeDelay={200}>
                                 <AppAccessBoundary>{children}</AppAccessBoundary>
                               </TooltipProvider>

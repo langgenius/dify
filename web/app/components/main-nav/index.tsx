@@ -193,7 +193,7 @@ export function MainNavFooter({
   )
 }
 
-export function MainNav({ className, initialPlatform }: MainNavProps) {
+export function MainNav({ className }: MainNavProps) {
   const { data: brandingEnabled } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: (data) => data.branding.enabled,
@@ -207,7 +207,7 @@ export function MainNav({ className, initialPlatform }: MainNavProps) {
         className,
       )}
     >
-      <MainNavPanel headerAction={<MainNavSearchButton initialPlatform={initialPlatform} />} />
+      <MainNavPanel headerAction={<MainNavSearchButton />} />
       <div className="isolate w-60 shrink-0">
         <StepByStepTourMount
           recoveryAnchorRef={brandingEnabled ? undefined : helpMenuTriggerRef}
