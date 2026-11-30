@@ -147,7 +147,7 @@ const AuthenticatedApp = ({
         <AppUnavailable className="size-auto" code={403} unknownReason="no permission." />
         <button
           type="button"
-          className="cursor-pointer appearance-none system-sm-regular text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="appearance-none system-sm-regular text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
           onClick={backToHome}
         >
           {t(($) => $['userProfile.logout'], { ns: 'common' })}

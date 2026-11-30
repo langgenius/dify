@@ -53,7 +53,7 @@ const SuggestedAction = ({
           !actionButton && 'opacity-30',
           focusableWhenDisabled && 'focus-visible:ring-2 focus-visible:ring-state-accent-solid',
         )
-      : 'cursor-pointer hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+      : 'hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
     !actionButton && className,
   )
   const content = (
@@ -179,7 +179,7 @@ const SuggestedAction = ({
           'flex w-9 shrink-0 items-center justify-center rounded-e-lg border-s-[0.5px] border-divider-subtle text-text-tertiary outline-hidden transition-colors',
           disabled
             ? 'cursor-not-allowed'
-            : 'cursor-pointer hover:bg-state-base-hover hover:text-text-accent focus-visible:bg-state-base-hover focus-visible:text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+            : 'hover:bg-state-base-hover hover:text-text-accent focus-visible:bg-state-base-hover focus-visible:text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid',
         )}
         onClick={actionButton.onClick}
       >

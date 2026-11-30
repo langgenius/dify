@@ -170,7 +170,7 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
           <button
             type="button"
             className={cn(
-              'flex h-7 cursor-pointer items-center gap-x-1 rounded-md px-1.5 system-xs-medium text-text-accent hover:bg-state-accent-hover',
+              'flex h-7 items-center gap-x-1 rounded-md px-1.5 system-xs-medium text-text-accent hover:bg-state-accent-hover',
             )}
             style={{ userSelect: 'none' }}
           >

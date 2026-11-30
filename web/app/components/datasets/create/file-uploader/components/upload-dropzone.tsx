@@ -69,7 +69,7 @@ const UploadDropzone = ({
               <button
                 id={browseLabelId}
                 type="button"
-                className="font-inherit ms-1 inline cursor-pointer appearance-none border-0 bg-transparent p-0 text-text-accent"
+                className="font-inherit ms-1 inline appearance-none border-0 bg-transparent p-0 text-text-accent"
                 onClick={onSelectFile}
               >
                 {t(($) => $['stepOne.uploader.browse'], { ns: 'datasetCreation' })}

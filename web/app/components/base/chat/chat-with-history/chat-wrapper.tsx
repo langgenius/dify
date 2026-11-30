@@ -571,7 +571,7 @@ const ChatWrapper = () => {
           webAppConnections.status !== 'sign-in-required' ? (
             <DialogTrigger
               handle={connectionDialogHandle}
-              className="size-full cursor-pointer rounded-xl focus-visible:ring-0 focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+              className="size-full rounded-xl focus-visible:ring-0 focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
             >
               <span className="sr-only">
                 {t(($) => $['connections.configure.title'], { ns: 'share' })}

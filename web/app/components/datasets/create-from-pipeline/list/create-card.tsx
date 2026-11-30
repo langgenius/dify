@@ -40,8 +40,9 @@ const CreateCard = () => {
   }, [createEmptyDataset, push, t])
 
   return (
-    <div
-      className="group relative flex h-33 cursor-pointer flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg pb-3 shadow-xs shadow-shadow-shadow-3"
+    <button
+      type="button"
+      className="group relative flex h-33 w-full flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg pb-3 text-start shadow-xs shadow-shadow-shadow-3 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
       onClick={handleCreate}
     >
       <div className="flex items-center gap-x-3 p-4 pb-2">
@@ -55,7 +56,7 @@ const CreateCard = () => {
       <p className="line-clamp-3 px-4 py-1 system-xs-regular text-text-tertiary">
         {t(($) => $['creation.createFromScratch.description'], { ns: 'datasetPipeline' })}
       </p>
-    </div>
+    </button>
   )
 }
 

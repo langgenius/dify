@@ -32,7 +32,6 @@ const rowClassName = (className?: string, disabled = false, hoverable = true) =>
 const buttonClassName = (className?: string, disabled = false, hoverable = true) =>
   cn(
     rowClassName(className, disabled, hoverable),
-    !disabled && 'cursor-pointer',
     'border-0 bg-transparent text-start focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden',
   )
 
