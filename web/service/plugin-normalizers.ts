@@ -65,6 +65,7 @@ export const normalizeI18nObject = (value: unknown, fallback = ''): LocalizedTex
   const zhHans = getObjectString(value, 'zh_Hans') || getObjectString(value, 'zh-Hans') || en
   const ja = getObjectString(value, 'ja_JP') || getObjectString(value, 'ja-JP') || en
   const ptBr = getObjectString(value, 'pt_BR') || getObjectString(value, 'pt-BR') || en
+  const frFr = getObjectString(value, 'fr_FR') || getObjectString(value, 'fr-FR') || en
 
   return {
     'en-US': en,
@@ -72,7 +73,7 @@ export const normalizeI18nObject = (value: unknown, fallback = ''): LocalizedTex
     'zh-Hant': en,
     'pt-BR': ptBr,
     'es-ES': en,
-    'fr-FR': en,
+    'fr-FR': frFr,
     'de-DE': en,
     'ja-JP': ja,
     'ko-KR': en,
@@ -96,6 +97,7 @@ export const normalizeI18nObject = (value: unknown, fallback = ''): LocalizedTex
     zh_Hans: zhHans,
     ja_JP: ja,
     pt_BR: ptBr,
+    fr_FR: frFr,
   }
 }
 

@@ -299,6 +299,7 @@ export const normalizePluginCategoryListLanguage = (locale: string): PluginCateg
     case 'zh_Hans':
     case 'ja_JP':
     case 'pt_BR':
+    case 'fr_FR':
     case 'en_US':
       return locale
     default:

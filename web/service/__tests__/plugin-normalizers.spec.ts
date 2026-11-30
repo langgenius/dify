@@ -65,6 +65,7 @@ describe('normalizeI18nObject', () => {
       'zh-Hans': '简体中文',
       ja_JP: '日本語',
       'pt-BR': 'Português',
+      fr_FR: 'Français',
     })
 
     expect(result.en_US).toBe('English')
@@ -75,7 +76,9 @@ describe('normalizeI18nObject', () => {
     expect(result['ja-JP']).toBe('日本語')
     expect(result.pt_BR).toBe('Português')
     expect(result['pt-BR']).toBe('Português')
-    expect(result['fr-FR']).toBe('English')
+    expect(result.fr_FR).toBe('Français')
+    expect(result['fr-FR']).toBe('Français')
+    expect(result['de-DE']).toBe('English')
 
     for (const locale of supportedLocales) expect(typeof result[locale]).toBe('string')
   })
@@ -92,6 +95,7 @@ describe('normalizeI18nObject', () => {
       zh_Hans: 'Parameter Name',
       ja_JP: 'Parameter Name',
       pt_BR: 'Parameter Name',
+      fr_FR: 'Parameter Name',
     })
     expect(normalizeI18nObject(['ignored'], 'Array Fallback')['en-US']).toBe('Array Fallback')
   })

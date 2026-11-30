@@ -2799,6 +2799,7 @@ export type McpConfiguration = {
 
 export type I18nObject = {
   en_US: string
+  fr_FR?: string | null
   ja_JP?: string | null
   pt_BR?: string | null
   zh_Hans?: string | null
@@ -4001,6 +4002,7 @@ export type PriceConfigResponse = {
 
 export type EndpointProviderConfigI18nResponse = {
   en_US: string
+  fr_FR?: string | null
   ja_JP?: string | null
   pt_BR?: string | null
   zh_Hans?: string | null
@@ -7713,7 +7715,7 @@ export type GetWorkspacesCurrentPluginByCategoryListData = {
     category: string
   }
   query?: {
-    language?: 'en_US' | 'ja_JP' | 'pt_BR' | 'zh_Hans'
+    language?: 'en_US' | 'fr_FR' | 'ja_JP' | 'pt_BR' | 'zh_Hans'
     page?: number
     page_size?: number
     query?: string
