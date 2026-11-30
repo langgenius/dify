@@ -184,17 +184,18 @@ def _assert_validation_422(resp: TestResponse) -> None:
 
 
 @pytest.mark.parametrize(
-    ("model", "payload"),
+    ("model", "payload_json", "invalid_field"),
     [
-        (MemberInvitePayload, {"email": "not-an-email", "role": TenantAccountRole.NORMAL}),
-        (MemberInvitePayload, {"email": "u@example.com", "role": TenantAccountRole.NORMAL, "extra": "x"}),
-        (MemberRoleUpdatePayload, {"role": TenantAccountRole.NORMAL, "extra": "x"}),
+        (MemberInvitePayload, '{"email":"not-an-email","role":"normal"}', "email"),
+        (MemberInvitePayload, '{"email":"u@example.com","role":"normal","extra":"x"}', "extra"),
+        (MemberRoleUpdatePayload, '{"role":"normal","extra":"x"}', "extra"),
     ],
     ids=["invite.bad_email", "invite.extra_field", "role.extra_field"],
 )
-def test_payload_models_reject(model: type[BaseModel], payload: dict[str, object]) -> None:
-    with pytest.raises(ValidationError):
-        model.model_validate(payload)
+def test_payload_models_reject(model: type[BaseModel], payload_json: str, invalid_field: str) -> None:
+    with pytest.raises(ValidationError) as caught:
+        model.model_validate_json(payload_json)
+    assert [error["loc"] for error in caught.value.errors()] == [(invalid_field,)]
 
 
 @pytest.mark.parametrize(
@@ -431,9 +432,10 @@ def test_invitation_quota_race_preserves_error_contract_in_handler(
 
     monkeypatch.setattr(account_domain.invitations, "invite", fail_invitation)
 
+    api = WorkspaceMembersApi()
     with pytest.raises(http_error):
-        WorkspaceMembersApi().post.__handler__(
-            WorkspaceMembersApi(),
+        _handler(api, "post")(
+            api,
             _context(database_session, account_id, workspace_id),
             workspace_id=workspace_id,
             body=_invite_body("new@example.com"),
