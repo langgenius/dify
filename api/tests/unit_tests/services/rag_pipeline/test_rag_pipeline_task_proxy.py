@@ -249,7 +249,11 @@ class TestRagPipelineTaskProxyCases:
         proxy = RagPipelineTaskProxy(
             dataset_tenant_id="tenant-1",
             user_id="user-1",
-            rag_pipeline_invoke_entities=[Mock(model_dump=Mock(return_value={"doc": "data"}))],
+            rag_pipeline_invoke_entities=[
+                RagPipelineTaskProxyTestDataFactory.create_rag_pipeline_invoke_entity(
+                    user_id="user-1", tenant_id="tenant-1"
+                )
+            ],
             celery_app=celery_app,
             task_queue=tenant_queue,
         )
@@ -258,7 +262,8 @@ class TestRagPipelineTaskProxyCases:
             return_value=CloudPlan.SANDBOX,
         )
         mocker.patch(
-            "services.rag_pipeline.rag_pipeline_task_proxy.FileService.upload_text", return_value=Mock(id="file-1")
+            "services.rag_pipeline.rag_pipeline_task_proxy.FileService.upload_text",
+            return_value=RagPipelineTaskProxyTestDataFactory.create_upload_file("file-1"),
         )
 
         proxy.delay()
@@ -280,12 +285,17 @@ class TestRagPipelineTaskProxyCases:
         proxy = RagPipelineTaskProxy(
             dataset_tenant_id="tenant-1",
             user_id="user-1",
-            rag_pipeline_invoke_entities=[Mock(model_dump=Mock(return_value={"doc": "data"}))],
+            rag_pipeline_invoke_entities=[
+                RagPipelineTaskProxyTestDataFactory.create_rag_pipeline_invoke_entity(
+                    user_id="user-1", tenant_id="tenant-1"
+                )
+            ],
             celery_app=celery_app,
             task_queue=tenant_queue,
         )
         mocker.patch(
-            "services.rag_pipeline.rag_pipeline_task_proxy.FileService.upload_text", return_value=Mock(id="file-1")
+            "services.rag_pipeline.rag_pipeline_task_proxy.FileService.upload_text",
+            return_value=RagPipelineTaskProxyTestDataFactory.create_upload_file("file-1"),
         )
 
         proxy.delay()
