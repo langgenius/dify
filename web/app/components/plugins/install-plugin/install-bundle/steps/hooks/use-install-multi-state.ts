@@ -5,10 +5,9 @@ import type {
   GitHubItemAndMarketPlaceDependency,
   PackageDependency,
   Plugin,
-  VersionInfo,
 } from '@/app/components/plugins/types'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
 import { pluginInstallLimit } from '@/app/components/plugins/install-plugin/hooks/use-install-plugin-limit'
 import { toPluginCard } from '@/app/components/plugins/marketplace/plugin-card-adapter'
@@ -17,9 +16,6 @@ import { marketplacePluginsByInfoQueryOptions } from '@/service/plugin-list-quer
 
 type UseInstallMultiStateParams = {
   allPlugins: Dependency[]
-  selectedPlugins: Plugin[]
-  onSelect: (plugin: Plugin, selectedIndex: number, allCanInstallPluginsLength: number) => void
-  onLoadedAllPlugin: (installedInfo: Record<string, VersionInfo>) => void
 }
 
 type MarketplacePluginInfo = {
@@ -81,12 +77,7 @@ function initPluginsFromDependencies(allPlugins: Dependency[]): (Plugin | undefi
   })
 }
 
-export function useInstallMultiState({
-  allPlugins,
-  selectedPlugins,
-  onSelect,
-  onLoadedAllPlugin,
-}: UseInstallMultiStateParams) {
+export function useInstallMultiState({ allPlugins }: UseInstallMultiStateParams) {
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
 
   // Marketplace plugins filtering and index mapping
@@ -199,8 +190,13 @@ export function useInstallMultiState({
 
   // Merge all error sources
   const errorIndexes = useMemo(() => {
-    return [...marketplaceErrorIndexes, ...githubErrorIndexes]
-  }, [marketplaceErrorIndexes, githubErrorIndexes])
+    return [
+      ...new Set([
+        ...marketplaceErrorIndexes,
+        ...githubErrorIndexes.filter((index) => !githubPluginMap.has(index)),
+      ]),
+    ]
+  }, [marketplaceErrorIndexes, githubErrorIndexes, githubPluginMap])
 
   // Check installed status after all data is loaded
   const isLoadedAllData = plugins.filter(Boolean).length + errorIndexes.length === allPlugins.length
@@ -209,12 +205,6 @@ export function useInstallMultiState({
     pluginIds: plugins.filter(Boolean).map((d) => getPluginKey(d)) || [],
     enabled: isLoadedAllData,
   })
-
-  // Notify parent when all plugin data and install info is ready
-  useEffect(() => {
-    if (isLoadedAllData && installedInfo) onLoadedAllPlugin(installedInfo!)
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [isLoadedAllData, installedInfo])
 
   // Callback: handle GitHub plugin fetch success
   const handleGitHubPluginFetched = useCallback((index: number) => {
@@ -243,43 +233,13 @@ export function useInstallMultiState({
     [installedInfo],
   )
 
-  // Callback: handle plugin selection
-  const handleSelect = useCallback(
-    (index: number) => {
-      return () => {
-        const canSelectPlugins = plugins.filter((p) => {
-          const { canInstall } = pluginInstallLimit(p!, systemFeatures)
-          return canInstall
-        })
-        onSelect(plugins[index]!, index, canSelectPlugins.length)
-      }
-    },
-    [onSelect, plugins, systemFeatures],
+  const installableIndexes = useMemo(
+    () =>
+      plugins.flatMap((plugin, index) =>
+        plugin && pluginInstallLimit(plugin, systemFeatures).canInstall ? [index] : [],
+      ),
+    [plugins, systemFeatures],
   )
-
-  // Callback: check if a plugin at given index is selected
-  const isPluginSelected = useCallback(
-    (index: number) => {
-      return !!selectedPlugins.find((p) => p.plugin_id === plugins[index]?.plugin_id)
-    },
-    [selectedPlugins, plugins],
-  )
-
-  // Callback: get all installable plugins with their indexes
-  const getInstallablePlugins = useCallback(() => {
-    const selectedIndexes: number[] = []
-    const installablePlugins: Plugin[] = []
-    allPlugins.forEach((_d, index) => {
-      const p = plugins[index]
-      if (!p) return
-      const { canInstall } = pluginInstallLimit(p, systemFeatures)
-      if (canInstall) {
-        selectedIndexes.push(index)
-        installablePlugins.push(p)
-      }
-    })
-    return { selectedIndexes, installablePlugins }
-  }, [allPlugins, plugins, systemFeatures])
 
   return {
     plugins,
@@ -287,8 +247,7 @@ export function useInstallMultiState({
     handleGitHubPluginFetched,
     handleGitHubPluginFetchError,
     getVersionInfo,
-    handleSelect,
-    isPluginSelected,
-    getInstallablePlugins,
+    installableIndexes,
+    installedInfo: isLoadedAllData ? installedInfo : undefined,
   }
 }

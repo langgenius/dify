@@ -170,7 +170,7 @@ const Popup: FC<PopupProps> = ({ data, showHitInfo = false }) => {
                 !!(data.documentId || data.sources?.[0]?.document_id) ? (
                   <button
                     type="button"
-                    className="cursor-pointer truncate border-none bg-transparent p-0 text-start text-text-tertiary hover:underline"
+                    className="truncate border-none bg-transparent p-0 text-start text-text-tertiary hover:underline"
                     onClick={handleDownloadUploadFile}
                     disabled={isDownloading}
                   >

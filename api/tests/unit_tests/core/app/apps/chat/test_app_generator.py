@@ -36,6 +36,17 @@ from models.enums import ConversationFromSource, ConversationStatus
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, AppModelConfig, Conversation, IconType, Message, MessageAnnotation
 from tests.helpers.unit.core.model_fixtures import make_model_config
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
+
+
+def _generator() -> ChatAppGenerator:
+    return ChatAppGenerator(knowledge_retrieval=make_knowledge_retriever())
+
+
+def _runner() -> ChatAppRunner:
+    return ChatAppRunner(
+        knowledge_retrieval=make_knowledge_retriever(),
+    )
 
 
 class _PersistedModelOverride(BaseModel):

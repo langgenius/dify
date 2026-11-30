@@ -6,11 +6,11 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import override
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, create_autospec, patch
 
 import pytest
 from sqlalchemy import Engine, delete, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.orm.attributes import set_committed_value
 
 from core.workflow.file_reference import build_file_reference
@@ -48,6 +48,9 @@ from models.workflow import (
     WorkflowNodeExecutionTriggeredFrom,
     is_system_variable_editable,
 )
+from services.entities.upload_file import UploadFileRecord
+from services.file_adapters import build_file_service
+from services.file_service import UploadFileCreator
 from services.variable_truncator import TruncationResult
 from services.workflow_draft_variable_service import (
     DraftVariableSaver,
@@ -58,6 +61,10 @@ from services.workflow_draft_variable_service import (
 )
 
 """Simplified unit tests for DraftVarLoader focusing on core functionality."""
+
+
+def _mock_file_creator() -> UploadFileCreator:
+    return create_autospec(UploadFileCreator, instance=True)
 
 
 def _persist_offloaded_variable(
@@ -569,6 +576,7 @@ class TestWorkflowDraftVariableServiceCases:
                 node_type=_workflow_draft_variable_service_BuiltinNodeTypes.START,
                 node_execution_id="test_execution_id",
                 user=mock_user,
+                files=_mock_file_creator(),
             )
             assert (
                 saver._should_variable_be_visible(
@@ -642,6 +650,7 @@ class TestWorkflowDraftVariableServiceCases:
                 node_type=_workflow_draft_variable_service_BuiltinNodeTypes.START,
                 node_execution_id="test_execution_id",
                 user=mock_user,
+                files=_mock_file_creator(),
             )
             for idx, c in enumerate(cases, 1):
                 fail_msg = f"Test case {c.name} failed, index={idx}"
@@ -660,6 +669,7 @@ class TestWorkflowDraftVariableServiceCases:
                 node_type=_workflow_draft_variable_service_BuiltinNodeTypes.START,
                 node_execution_id="exec-1",
                 user=mock_user,
+                files=_mock_file_creator(),
             )
             rebuilt_file = File(
                 file_id="file-1",
@@ -702,6 +712,7 @@ class TestWorkflowDraftVariableServiceCases:
                 node_type=_workflow_draft_variable_service_BuiltinNodeTypes.LLM,
                 node_execution_id="test-execution-id",
                 user=mock_user,
+                files=_mock_file_creator(),
             )
 
         def test_draft_saver_with_small_variables(self, draft_saver: DraftVariableSaver) -> None:
@@ -741,15 +752,6 @@ class TestWorkflowDraftVariableServiceCases:
         def test_try_offload_large_variable_uses_resource_tenant(self, sqlite_session: Session) -> None:
             mock_user = _workflow_draft_variable_service_Account(name="Test Account", email="test@example.com")
             mock_user.id = "test-user-id"
-            saver = DraftVariableSaver(
-                session=sqlite_session,
-                tenant_id="app-tenant-id",
-                app_id="test-app-id",
-                node_id="test-node-id",
-                node_type=_workflow_draft_variable_service_BuiltinNodeTypes.LLM,
-                node_execution_id="test-execution-id",
-                user=mock_user,
-            )
             upload_file = UploadFile(
                 tenant_id="app-tenant-id",
                 storage_type=StorageType.LOCAL,
@@ -765,21 +767,46 @@ class TestWorkflowDraftVariableServiceCases:
             )
             sqlite_session.add(upload_file)
             sqlite_session.commit()
+            file_creator = create_autospec(UploadFileCreator, instance=True)
+            file_creator.upload_file.return_value = UploadFileRecord(
+                id=upload_file.id,
+                tenant_id=upload_file.tenant_id,
+                storage_type=upload_file.storage_type,
+                key=upload_file.key,
+                name=upload_file.name,
+                size=upload_file.size,
+                extension=upload_file.extension,
+                mime_type=upload_file.mime_type,
+                created_by_role=upload_file.created_by_role,
+                created_by=upload_file.created_by,
+                created_at=upload_file.created_at,
+                hash=upload_file.hash,
+                source_url=upload_file.source_url,
+                used=upload_file.used,
+                used_by=upload_file.used_by,
+                used_at=upload_file.used_at,
+            )
+            saver = DraftVariableSaver(
+                session=sqlite_session,
+                tenant_id="app-tenant-id",
+                app_id="test-app-id",
+                node_id="test-node-id",
+                node_type=_workflow_draft_variable_service_BuiltinNodeTypes.LLM,
+                node_execution_id="test-execution-id",
+                user=mock_user,
+                files=file_creator,
+            )
             truncation_result = TruncationResult(result=StringSegment(value="..."), truncated=True)
 
-            with (
-                patch(
-                    "services.workflow_draft_variable_service.VariableTruncator.truncate",
-                    return_value=truncation_result,
-                ),
-                patch("services.workflow_draft_variable_service.FileService") as file_service_class,
+            with patch(
+                "services.workflow_draft_variable_service.VariableTruncator.truncate",
+                return_value=truncation_result,
             ):
-                file_service_class.return_value.upload_file.return_value = upload_file
                 result = saver._try_offload_large_variable("large_var", StringSegment(value="large value"))
 
             assert result is not None
             _, variable_file = result
-            assert file_service_class.return_value.upload_file.call_args.kwargs["tenant_id"] == "app-tenant-id"
+            assert file_creator.upload_file.call_args.kwargs["tenant_id"] == "app-tenant-id"
             assert variable_file.tenant_id == "app-tenant-id"
             sqlite_session.expire_all()
             stored_variable_file = sqlite_session.get(WorkflowDraftVariableFile, variable_file.id)
@@ -805,7 +832,6 @@ class TestWorkflowDraftVariableServiceCases:
             """Start node should persist common `sys.*` variables, not only `sys.files`."""
             mock_user = _workflow_draft_variable_service_Account(name="Test Account", email="test@example.com")
             mock_user.id = "test-user-id"
-
             saver = DraftVariableSaver(
                 session=sqlite_session,
                 tenant_id="test-tenant-id",
@@ -814,6 +840,7 @@ class TestWorkflowDraftVariableServiceCases:
                 node_type=_workflow_draft_variable_service_BuiltinNodeTypes.START,
                 node_execution_id="exec-id",
                 user=mock_user,
+                files=_mock_file_creator(),
             )
 
             outputs = {
@@ -841,7 +868,6 @@ class TestWorkflowDraftVariableServiceCases:
         ) -> None:
             mock_user = _workflow_draft_variable_service_Account(name="Test Account", email="test@example.com")
             mock_user.id = "test-user-id"
-
             saver = DraftVariableSaver(
                 session=sqlite_session,
                 tenant_id="test-tenant-id",
@@ -850,6 +876,7 @@ class TestWorkflowDraftVariableServiceCases:
                 node_type=_workflow_draft_variable_service_BuiltinNodeTypes.START,
                 node_execution_id="exec-id",
                 user=mock_user,
+                files=_mock_file_creator(),
             )
 
             saver.save(
@@ -1550,6 +1577,9 @@ class TestWorkflowDraftVariableServiceSqliteCases:
                         node_type=_workflow_draft_variable_service_sqlite_BuiltinNodeTypes.LLM,  # Use a real node type
                         node_execution_id=node_execution_id,
                         user=account,
+                        files=build_file_service(
+                            session_factory=sessionmaker(bind=self._engine, expire_on_commit=False)
+                        ),
                     )
 
                     # Save the variable - this will trigger offloading due to large size

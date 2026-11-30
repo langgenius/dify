@@ -42,7 +42,7 @@ export default function TemplateCategoryNavigation({
             selectedValues={[category]}
             trackFilter={category !== activeCategory}
             className={cn(
-              'flex h-8 min-w-12 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent px-2.5 system-md-medium whitespace-nowrap text-text-tertiary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+              'flex h-8 min-w-12 shrink-0 items-center justify-center rounded-lg border border-transparent px-2.5 system-md-medium whitespace-nowrap text-text-tertiary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
               pluginTypeStyles.homeItem,
               category === activeCategory && pluginTypeStyles.homeItemActive,
             )}

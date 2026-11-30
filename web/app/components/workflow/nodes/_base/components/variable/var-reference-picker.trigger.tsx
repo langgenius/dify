@@ -288,7 +288,7 @@ const VarReferencePickerTrigger: FC<Props> = ({
             <button
               type="button"
               aria-label={t(($) => $['operation.add'], { ns: 'common' })}
-              className="cursor-pointer rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+              className="rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
               onClick={() => {}}
             >
               <span className="i-ri-add-line size-4 text-text-tertiary" aria-hidden="true" />
@@ -367,7 +367,7 @@ const VarReferencePickerTrigger: FC<Props> = ({
               <button
                 type="button"
                 aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
-                className="group invisible absolute inset-e-1 top-[50%] h-5 translate-y-[-50%] cursor-pointer rounded-md border-none bg-transparent p-1 group-hover/wrap:visible hover:bg-state-base-hover"
+                className="group invisible absolute inset-e-1 top-[50%] h-5 translate-y-[-50%] rounded-md border-none bg-transparent p-1 group-hover/wrap:visible hover:bg-state-base-hover"
                 onClick={handleClearVar}
               >
                 <RiCloseLine

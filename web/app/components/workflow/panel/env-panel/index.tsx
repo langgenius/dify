@@ -828,7 +828,7 @@ const EnvPanel = () => {
           <button
             type="button"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="flex size-6 cursor-pointer items-center justify-center"
+            className="flex size-6 items-center justify-center"
             onClick={() => setShowEnvPanel(false)}
           >
             {/* oxlint-disable-next-line dify/prefer-tailwind-icons */}

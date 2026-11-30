@@ -66,16 +66,17 @@ const ConditionOperator = ({
       >
         <div className="rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-1 shadow-lg">
           {options.map((option) => (
-            <div
+            <button
+              type="button"
               key={option.value}
-              className="flex h-7 cursor-pointer items-center rounded-lg px-3 py-1.5 text-[13px] font-medium text-text-secondary hover:bg-state-base-hover"
+              className="flex h-7 w-full items-center rounded-lg px-3 py-1.5 text-start text-[13px] font-medium text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
               onClick={() => {
                 onSelect(option.value)
                 setOpen(false)
               }}
             >
               {option.label}
-            </div>
+            </button>
           ))}
         </div>
       </PopoverContent>

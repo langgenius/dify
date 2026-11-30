@@ -24,7 +24,7 @@ from models.enums import CreatorUserRole
 from models.model import AppMode, UploadFile
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_config_repository import AgentConfigRepository
-from repositories.file_grant_repository import FileGrantRepository
+from repositories.file.file_grant_repository import FileGrantRepository
 from services.agent.agent_config_contracts import AgentConfigVersionKind
 from services.agent.composer_service import AgentComposerService
 from services.agent.config_service import (
