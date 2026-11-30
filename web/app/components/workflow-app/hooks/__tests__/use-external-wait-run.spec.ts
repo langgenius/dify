@@ -37,7 +37,7 @@ function run(status = 'paused', id = 'run-1'): WorkflowRunDetailResponse {
     id,
     status,
     inputs: {},
-    outputs: status === 'succeeded' ? { answer: 'Real output' } : {},
+    outputs: status === 'succeeded' ? { answer: 'Real output' } : null,
     graph: {},
     total_tokens: null,
   }
@@ -80,6 +80,7 @@ it('reads the same engine run serially through paused/running until terminal, pr
   })
   await act(async () => {})
   expect(store.getState().workflowRunningData?.result.status).toBe('paused')
+  expect(store.getState().workflowRunningData?.result.outputs).toBeUndefined()
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1500)
   })

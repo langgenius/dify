@@ -73,7 +73,10 @@ export function useExternalWaitRun(
           draft.result = {
             ...draft.result,
             status: run.status!,
-            outputs: typeof run.outputs === 'string' ? run.outputs : JSON.stringify(run.outputs),
+            outputs:
+              run.outputs == null || typeof run.outputs === 'string'
+                ? (run.outputs ?? undefined)
+                : JSON.stringify(run.outputs),
             error: run.error ?? undefined,
             elapsed_time: run.elapsed_time ?? undefined,
             total_tokens: run.total_tokens ?? undefined,
