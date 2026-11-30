@@ -833,7 +833,7 @@ def test_build_maps_agent_soul_shell_settings_to_shell_layer(monkeypatch: pytest
     }
 
 
-def test_build_redacts_inline_secret_env_values_from_logged_request(monkeypatch: pytest.MonkeyPatch):
+def test_build_redacts_inline_secret_env_values_from_logged_request(monkeypatch: pytest.MonkeyPatch) -> None:
     apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
     context = _context()
     snapshot = AgentConfigSnapshot(
@@ -853,11 +853,26 @@ def test_build_redacts_inline_secret_env_values_from_logged_request(monkeypatch:
                     {
                         "name": "gh",
                         "install_commands": ["apt-get install -y gh"],
-                        "env": {"secret_refs": [{"name": "GITHUB_TOKEN", "value": "tool-secret-value"}]},
+                        "env": {
+                            "variables": [{"name": "GH_HOST", "value": "github.internal"}],
+                            "secret_refs": [
+                                {"name": "GH_PAT", "value": "ghp-inline-tool-secret"},
+                                {"name": "GITHUB_TOKEN", "value": "tool-secret-value"},
+                            ],
+                        },
                     }
                 ]
             },
-            env={"secret_refs": [{"name": "DEMO_SECRET", "value": "dummy-value-123"}]},
+            env={
+                "variables": [
+                    {"name": "PROJECT_NAME", "value": "demo-project-val"},
+                    {"name": "EMPTY_FLAG", "value": ""},
+                ],
+                "secret_refs": [
+                    {"name": "DATABASE_URL", "value": "postgres://user:pass@db/app"},
+                    {"name": "DEMO_SECRET", "value": "dummy-value-123"},
+                ],
+            },
         ),
     )
     context = replace(context, snapshot=snapshot)
@@ -866,12 +881,40 @@ def test_build_redacts_inline_secret_env_values_from_logged_request(monkeypatch:
 
     dumped = result.request.model_dump(mode="json")
     shell_config = {layer["name"]: layer for layer in dumped["composition"]["layers"]}[DIFY_SHELL_LAYER_ID]["config"]
-    assert shell_config["env"] == [{"name": "DEMO_SECRET", "value": "dummy-value-123"}]
-    assert shell_config["cli_tools"][0]["env"] == [{"name": "GITHUB_TOKEN", "value": "tool-secret-value"}]
+    assert shell_config["env"] == [
+        {"name": "PROJECT_NAME", "value": "demo-project-val"},
+        {"name": "EMPTY_FLAG", "value": ""},
+        {"name": "DATABASE_URL", "value": "postgres://user:pass@db/app"},
+        {"name": "DEMO_SECRET", "value": "dummy-value-123"},
+    ]
+    assert shell_config["cli_tools"][0]["env"] == [
+        {"name": "GH_HOST", "value": "github.internal"},
+        {"name": "GH_PAT", "value": "ghp-inline-tool-secret"},
+        {"name": "GITHUB_TOKEN", "value": "tool-secret-value"},
+    ]
     redacted_layers = {layer["name"]: layer for layer in result.redacted_request["composition"]["layers"]}
     redacted_shell_config = redacted_layers[DIFY_SHELL_LAYER_ID]["config"]
-    assert redacted_shell_config["env"] == [{"name": "DEMO_SECRET", "value": "[REDACTED]"}]
-    assert redacted_shell_config["cli_tools"][0]["env"] == [{"name": "GITHUB_TOKEN", "value": "[REDACTED]"}]
+    assert redacted_shell_config["env"] == [
+        {"name": "PROJECT_NAME", "value": "[REDACTED]"},
+        {"name": "EMPTY_FLAG", "value": "[REDACTED]"},
+        {"name": "DATABASE_URL", "value": "[REDACTED]"},
+        {"name": "DEMO_SECRET", "value": "[REDACTED]"},
+    ]
+    assert redacted_shell_config["cli_tools"][0]["env"] == [
+        {"name": "GH_HOST", "value": "[REDACTED]"},
+        {"name": "GH_PAT", "value": "[REDACTED]"},
+        {"name": "GITHUB_TOKEN", "value": "[REDACTED]"},
+    ]
+    serialized_redacted = json.dumps(result.redacted_request)
+    for plaintext_value in (
+        "demo-project-val",
+        "postgres://user:pass@db/app",
+        "dummy-value-123",
+        "github.internal",
+        "ghp-inline-tool-secret",
+        "tool-secret-value",
+    ):
+        assert plaintext_value not in serialized_redacted
 
 
 def test_build_shell_layer_config_accepts_legacy_fallback_keys():

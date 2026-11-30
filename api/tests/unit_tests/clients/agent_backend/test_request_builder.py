@@ -11,7 +11,7 @@ from dify_agent.layers.execution_context import ApplicationTracingContext, DifyE
 from dify_agent.layers.knowledge import DifyKnowledgeBaseLayerConfig
 from dify_agent.layers.knowledge_fs import DifyKnowledgeFsLayerConfig
 from dify_agent.layers.prompt import Config as PromptConfig
-from dify_agent.layers.shell import DifyShellEnvVarConfig, DifyShellLayerConfig
+from dify_agent.layers.shell import DifyShellCliToolConfig, DifyShellEnvVarConfig, DifyShellLayerConfig
 from dify_agent.layers.user_prompt import DifyUserPromptDownloadConfig, DifyUserPromptImageConfig
 from dify_agent.protocol import (
     DIFY_AGENT_HISTORY_LAYER_ID,
@@ -596,6 +596,136 @@ def test_agent_backend_log_redacts_multimodal_file_transport() -> None:
     assert layer["config"]["files"][0]["url"] == "[REDACTED]"
     assert layer["config"]["files"][1]["base64_data"] == "[REDACTED]"
     assert redacted["metadata"]["source_url"] == "https://example.com/docs"
+
+
+def test_agent_backend_log_redacts_shell_env_values_without_over_redacting_metadata() -> None:
+    run_input = _run_input()
+    run_input.include_shell = True
+    run_input.shell_config = DifyShellLayerConfig(
+        env=[
+            DifyShellEnvVarConfig(name="DATABASE_URL", value="postgres://user:pass@db/app"),
+            DifyShellEnvVarConfig(name="EMPTY_FLAG", value=""),
+        ],
+        cli_tools=[
+            DifyShellCliToolConfig(
+                name="gh",
+                install_commands=["apt-get install -y gh"],
+                env=[
+                    DifyShellEnvVarConfig(name="GH_PAT", value="ghp_tool_secret"),
+                    DifyShellEnvVarConfig(name="EMPTY_TOOL_VAR", value=""),
+                ],
+            )
+        ],
+    )
+    run_input.metadata = {
+        "env": [{"name": "STAGE", "value": "prod", "api_key": "meta-api-key"}],
+        "value": "keep",
+    }
+
+    request = AgentBackendRunRequestBuilder().build_for_workflow_node(run_input)
+    dumped_input = request.model_dump(mode="json")
+
+    redacted_from_model = redact_for_agent_backend_log(request)
+    redacted_from_dict = redact_for_agent_backend_log(dumped_input)
+    assert isinstance(redacted_from_model, dict)
+    assert redacted_from_dict == redacted_from_model
+
+    composition = redacted_from_model["composition"]
+    assert isinstance(composition, dict)
+    redacted_layers = composition["layers"]
+    assert isinstance(redacted_layers, list)
+    redacted_shell = next(
+        layer["config"] for layer in redacted_layers if isinstance(layer, dict) and layer["name"] == DIFY_SHELL_LAYER_ID
+    )
+    assert isinstance(redacted_shell, dict)
+    assert redacted_shell["env"] == [
+        {"name": "DATABASE_URL", "value": "[REDACTED]"},
+        {"name": "EMPTY_FLAG", "value": "[REDACTED]"},
+    ]
+    redacted_cli_tools = redacted_shell["cli_tools"]
+    assert isinstance(redacted_cli_tools, list)
+    assert isinstance(redacted_cli_tools[0], dict)
+    assert redacted_cli_tools[0]["env"] == [
+        {"name": "GH_PAT", "value": "[REDACTED]"},
+        {"name": "EMPTY_TOOL_VAR", "value": "[REDACTED]"},
+    ]
+    assert redacted_from_model["metadata"] == {
+        "env": [{"name": "STAGE", "value": "prod", "api_key": "[REDACTED]"}],
+        "value": "keep",
+    }
+    serialized = json.dumps(redacted_from_model)
+    for secret in ("postgres://user:pass@db/app", "ghp_tool_secret", "meta-api-key"):
+        assert secret not in serialized
+
+    # Original CreateRunRequest and dumped dict inputs must remain unmutated.
+    original_shell = next(layer.config for layer in request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID)
+    assert original_shell["env"] == [
+        {"name": "DATABASE_URL", "value": "postgres://user:pass@db/app"},
+        {"name": "EMPTY_FLAG", "value": ""},
+    ]
+    original_cli_tools = original_shell["cli_tools"]
+    assert isinstance(original_cli_tools, list)
+    assert isinstance(original_cli_tools[0], dict)
+    assert original_cli_tools[0]["env"] == [
+        {"name": "GH_PAT", "value": "ghp_tool_secret"},
+        {"name": "EMPTY_TOOL_VAR", "value": ""},
+    ]
+    assert request.metadata == {
+        "env": [{"name": "STAGE", "value": "prod", "api_key": "meta-api-key"}],
+        "value": "keep",
+    }
+    dumped_shell = next(
+        layer["config"] for layer in dumped_input["composition"]["layers"] if layer["name"] == DIFY_SHELL_LAYER_ID
+    )
+    assert dumped_shell["env"] == [
+        {"name": "DATABASE_URL", "value": "postgres://user:pass@db/app"},
+        {"name": "EMPTY_FLAG", "value": ""},
+    ]
+    assert dumped_shell["cli_tools"][0]["env"] == [
+        {"name": "GH_PAT", "value": "ghp_tool_secret"},
+        {"name": "EMPTY_TOOL_VAR", "value": ""},
+    ]
+    assert dumped_input["metadata"] == {
+        "env": [{"name": "STAGE", "value": "prod", "api_key": "meta-api-key"}],
+        "value": "keep",
+    }
+
+    # Plain dict envelopes with BaseModel configs/entries and nested sensitive keys are normalized recursively.
+    redacted_model_config = redact_for_agent_backend_log(
+        {"name": DIFY_SHELL_LAYER_ID, "config": run_input.shell_config}
+    )
+    assert isinstance(redacted_model_config, dict)
+    model_shell_config = redacted_model_config["config"]
+    assert isinstance(model_shell_config, dict)
+    assert model_shell_config["env"] == [
+        {"name": "DATABASE_URL", "value": "[REDACTED]"},
+        {"name": "EMPTY_FLAG", "value": "[REDACTED]"},
+    ]
+    model_cli_tools = model_shell_config["cli_tools"]
+    assert isinstance(model_cli_tools, list)
+    assert isinstance(model_cli_tools[0], dict)
+    assert model_cli_tools[0]["env"] == [
+        {"name": "GH_PAT", "value": "[REDACTED]"},
+        {"name": "EMPTY_TOOL_VAR", "value": "[REDACTED]"},
+    ]
+    redacted_mixed_entries = redact_for_agent_backend_log(
+        {
+            "name": DIFY_SHELL_LAYER_ID,
+            "config": {
+                "env": [
+                    DifyShellEnvVarConfig(name="DB_DSN", value="dsn-secret"),
+                    {"name": "EXTRA", "value": "raw-val", "token": "nested-token"},
+                ]
+            },
+        }
+    )
+    assert isinstance(redacted_mixed_entries, dict)
+    mixed_shell_config = redacted_mixed_entries["config"]
+    assert isinstance(mixed_shell_config, dict)
+    assert mixed_shell_config["env"] == [
+        {"name": "DB_DSN", "value": "[REDACTED]"},
+        {"name": "EXTRA", "value": "[REDACTED]", "token": "[REDACTED]"},
+    ]
 
 
 def test_agent_app_request_builder_keeps_build_draft_prompt_when_agent_soul_prompt_is_blank() -> None:

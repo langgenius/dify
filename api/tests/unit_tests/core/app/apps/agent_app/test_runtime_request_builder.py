@@ -840,7 +840,7 @@ class TestAgentAppRuntimeRequestBuilder:
             builder.build(_ctx(AgentSoulConfig()))
         assert exc.value.error_code == "agent_model_not_configured"
 
-    def test_build_maps_agent_soul_shell_settings_to_shell_layer(self, monkeypatch: pytest.MonkeyPatch):
+    def test_build_maps_agent_soul_shell_settings_to_shell_layer(self, monkeypatch: pytest.MonkeyPatch) -> None:
         apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
         soul = AgentSoulConfig.model_validate(
             {
@@ -849,8 +849,19 @@ class TestAgentAppRuntimeRequestBuilder:
                     "model_provider": "langgenius/openai/openai",
                     "model": "gpt-4o-mini",
                 },
-                "tools": {"cli_tools": [{"name": "ripgrep", "install_command": "apt-get install -y ripgrep"}]},
-                "env": {"variables": [{"name": "PROJECT_NAME", "value": "demo"}]},
+                "tools": {
+                    "cli_tools": [
+                        {
+                            "name": "ripgrep",
+                            "install_command": "apt-get install -y ripgrep",
+                            "env": {"secret_refs": [{"name": "RG_AUTH", "value": "tool-inline-secret"}]},
+                        }
+                    ]
+                },
+                "env": {
+                    "variables": [{"name": "PROJECT_NAME", "value": "demo"}],
+                    "secret_refs": [{"name": "DATABASE_URL", "value": "postgres://user:pass@db/app"}],
+                },
                 "sandbox": {"provider": "independent", "config": {"cpu": 2}},
             }
         )
@@ -865,8 +876,23 @@ class TestAgentAppRuntimeRequestBuilder:
             "config"
         ]
         assert shell_config["cli_tools"][0]["install_commands"] == ["apt-get install -y ripgrep"]
-        assert shell_config["env"][0] == {"name": "PROJECT_NAME", "value": "demo"}
+        assert shell_config["env"] == [
+            {"name": "PROJECT_NAME", "value": "demo"},
+            {"name": "DATABASE_URL", "value": "postgres://user:pass@db/app"},
+        ]
+        assert shell_config["cli_tools"][0]["env"] == [{"name": "RG_AUTH", "value": "tool-inline-secret"}]
         assert "sandbox" not in shell_config
+        redacted_shell_config = {layer["name"]: layer for layer in result.redacted_request["composition"]["layers"]}[
+            DIFY_SHELL_LAYER_ID
+        ]["config"]
+        assert redacted_shell_config["env"] == [
+            {"name": "PROJECT_NAME", "value": "[REDACTED]"},
+            {"name": "DATABASE_URL", "value": "[REDACTED]"},
+        ]
+        assert redacted_shell_config["cli_tools"][0]["env"] == [{"name": "RG_AUTH", "value": "[REDACTED]"}]
+        serialized_redacted = json.dumps(result.redacted_request)
+        assert "postgres://user:pass@db/app" not in serialized_redacted
+        assert "tool-inline-secret" not in serialized_redacted
         assert result.metadata["agent_tools"] == {
             "dify_tool_count": 0,
             "dify_tool_names": [],
