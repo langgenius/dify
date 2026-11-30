@@ -1,13 +1,13 @@
-import json
 from collections.abc import Generator
 from decimal import Decimal
 from typing import override
-from unittest.mock import ANY, MagicMock, Mock, patch
+from unittest.mock import Mock, patch
 
 import pytest
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import TraceCorrelation, TraceEvent
 from flask import Flask
+from pydantic import BaseModel
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
@@ -20,15 +20,37 @@ from core.app.apps.chat.app_generator import ChatAppGenerator
 from core.app.apps.chat.app_runner import ChatAppRunner
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, InvokeFrom
-from core.app.entities.queue_entities import AppQueueEvent, QueueAnnotationReplyEvent
+from core.app.entities.queue_entities import (
+    AppQueueEvent,
+    QueueAnnotationReplyEvent,
+    QueueLLMChunkEvent,
+    QueueMessageEndEvent,
+)
 from core.moderation.base import ModerationError
 from extensions.tracing import ExecutionTraceScopes, bind_tracing
+from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta
+from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from models import Account
 from models.enums import ConversationFromSource, ConversationStatus
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, AppModelConfig, Conversation, IconType, Message, MessageAnnotation
 from tests.helpers.unit.core.model_fixtures import make_model_config
+
+
+class _PersistedModelOverride(BaseModel):
+    provider: str
+    name: str
+    mode: str
+
+
+class _PersistedRetrieverResource(BaseModel):
+    enabled: bool
+
+
+class _PersistedOverrideModelConfigs(BaseModel):
+    model: _PersistedModelOverride
+    retriever_resource: _PersistedRetrieverResource
 
 
 class _TraceRecorder:
@@ -335,10 +357,12 @@ class TestChatAppGenerator:
         assert persisted_message.model_provider == model_config.provider
         assert persisted_message.model_id == model_config.model
         assert persisted_message.override_model_configs is not None
-        persisted_override = json.loads(persisted_message.override_model_configs)
-        assert persisted_override["retriever_resource"] == {"enabled": True}
-        assert persisted_override["model"]["provider"] == model_config.provider
-        assert persisted_override["model"]["name"] == model_config.model
+        persisted_override = _PersistedOverrideModelConfigs.model_validate_json(
+            persisted_message.override_model_configs
+        )
+        assert persisted_override.retriever_resource.enabled is True
+        assert persisted_override.model.provider == model_config.provider
+        assert persisted_override.model.name == model_config.model
 
     def test_generate_uses_session_for_annotation_reply(self, unbound_session: Session) -> None:
         generator = ChatAppGenerator()
@@ -489,20 +513,30 @@ class TestChatAppRunner:
         app_generate_entity = _generate_entity(model="model-1", stream=True)
         model_config = app_generate_entity.model_conf
 
-        events = []
+        events: list[str] = []
         queue_manager = DummyQueueManager()
-        model_instance = MagicMock()
 
         def record_commit(_session: Session) -> None:
             events.append("commit")
 
-        def invoke_stream() -> Generator[str]:
-            events.append("first-chunk")
-            yield "chunk"
+        class _StubModelInstance:
+            def __init__(self, *, provider_model_bundle: object, model: str) -> None:
+                self.provider_model_bundle = provider_model_bundle
+                self.model = model
 
-        def invoke_llm(**kwargs: object) -> Generator[str]:
-            events.append("invoke")
-            return invoke_stream()
+            def invoke_llm(self, **kwargs: object) -> Generator[LLMResultChunk]:
+                assert not sqlite_session.in_transaction()
+                events.append("invoke")
+                return self._invoke_stream()
+
+            def _invoke_stream(self) -> Generator[LLMResultChunk]:
+                assert not sqlite_session.in_transaction()
+                events.append("first-chunk")
+                yield LLMResultChunk(
+                    model=self.model,
+                    prompt_messages=[],
+                    delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content="chunk")),
+                )
 
         event.listen(sqlite_session, "after_commit", record_commit)
         try:
@@ -511,28 +545,22 @@ class TestChatAppRunner:
                 patch.object(ChatAppRunner, "moderation_for_inputs", return_value=(None, {}, "hi")),
                 patch.object(ChatAppRunner, "query_app_annotations_to_reply", return_value=None),
                 patch.object(ChatAppRunner, "recalc_llm_max_tokens"),
-                patch.object(
-                    ChatAppRunner,
-                    "_handle_invoke_result",
-                    side_effect=lambda invoke_result, **kwargs: list(invoke_result),
-                ) as mock_handle,
-                patch("core.app.apps.chat.app_runner.ModelInstance", return_value=model_instance) as create_model,
+                patch("core.app.apps.chat.app_runner.ModelInstance", _StubModelInstance),
             ):
-                model_instance.invoke_llm.side_effect = invoke_llm
                 runner.run(app_generate_entity, queue_manager, conversation, message, sqlite_session)
         finally:
             event.remove(sqlite_session, "after_commit", record_commit)
 
         assert events == ["commit", "commit", "invoke", "first-chunk"]
-        create_model.assert_called_once_with(
-            provider_model_bundle=model_config.provider_model_bundle, model=model_config.model
-        )
-        mock_handle.assert_called_once_with(
-            invoke_result=ANY,
-            queue_manager=queue_manager,
-            stream=True,
-            message_id="m1",
-            user_id="user-1",
-            tenant_id="tenant-1",
-            app_id="app-1",
-        )
+        assert len(queue_manager.published) == 2
+        chunk_event, chunk_pub_from = queue_manager.published[0]
+        end_event, end_pub_from = queue_manager.published[1]
+        assert isinstance(chunk_event, QueueLLMChunkEvent)
+        assert chunk_pub_from is PublishFrom.APPLICATION_MANAGER
+        assert chunk_event.chunk.model == model_config.model
+        assert chunk_event.chunk.delta.message.content == "chunk"
+        assert isinstance(end_event, QueueMessageEndEvent)
+        assert end_pub_from is PublishFrom.APPLICATION_MANAGER
+        assert end_event.llm_result is not None
+        assert end_event.llm_result.model == model_config.model
+        assert end_event.llm_result.message.content == "chunk"
