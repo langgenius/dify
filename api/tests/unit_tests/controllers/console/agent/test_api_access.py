@@ -139,7 +139,6 @@ from repositories.agent.agent_app_repository import AgentAppRepository
 from services.agent.agent_config_contracts import AgentConfigVersionKind as ConfigServiceVersionKind
 from services.agent.app_composer import AgentAppComposer
 from services.agent.composer_tools import list_workspace_dify_tools
-from services.agent.config_service import AgentConfigService
 from services.agent.console_runtime import AgentConsoleRuntime
 from services.agent.knowledge_spaces import authorize_composer_knowledge
 from services.app_task_service import AppTaskControlService
@@ -1727,7 +1726,7 @@ def test_agent_build_finalize_persists_draft_note_and_keeps_build_history(
             assert context.agent_config_version_id is not None
             assert context.agent_config_version_id == build_draft_id
             assert context.agent_config_version_kind == "build_draft"
-            AgentConfigService(session_factory=harness.sessions).update_note(
+            application_services().agent_apps.config_assets.update_note(
                 tenant_id=context.tenant_id,
                 agent_id=context.agent_id,
                 user_id=context.user_id,

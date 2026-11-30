@@ -1339,6 +1339,51 @@ forbidden_modules =
     werkzeug
 allow_indirect_imports = True
 
+[importlinter:contract:agent-config-assets-store-contracts]
+name = Agent config asset storage contracts use detached data without ORM or infrastructure
+type = forbidden
+source_modules =
+    services.agent.config_assets_store
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    models.agent
+    models.model
+    repositories
+    sqlalchemy
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:agent-config-assets-persistence-boundary]
+name = Agent config asset orchestration delegates SQL and transactions to its store
+type = forbidden
+source_modules =
+    services.agent.config_service
+forbidden_modules =
+    extensions.ext_database
+    models.agent
+    models.model
+    models.tools
+    repositories
+    sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:inner-agent-config-controllers]
+name = Agent config and Knowledge handlers reach persistence through the composition root
+type = forbidden
+source_modules =
+    controllers.inner_api.plugin.agent_config
+    controllers.inner_api.agent.knowledge
+forbidden_modules =
+    extensions.ext_database
+    models.agent
+    models.model
+    repositories
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:console-agent-api-access-boundary]
 name = Agent API access and Sandbox controllers reach persistence through the composition root
 type = forbidden
@@ -1732,6 +1777,18 @@ ignore_imports =
     repositories.agent.agent_app_repository -> services.agent.build_session_store
     repositories.agent.agent_app_repository -> services.agent.app_composer_store
     repositories.agent.agent_app_repository -> services.agent.errors
+
+[importlinter:contract:agent-config-repository-boundary]
+name = Agent config persistence depends on Agent contracts rather than service implementations
+type = forbidden
+source_modules =
+    repositories.agent.agent_config_repository
+forbidden_modules =
+    services.agent
+allow_indirect_imports = True
+ignore_imports =
+    repositories.agent.agent_config_repository -> services.agent.agent_config_contracts
+    repositories.agent.agent_config_repository -> services.agent.config_assets_store
 
 [importlinter:contract:agent-sandbox-repository-boundary]
 name = Agent Sandbox persistence does not call legacy roster or workspace services
