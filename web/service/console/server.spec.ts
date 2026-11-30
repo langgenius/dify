@@ -110,6 +110,60 @@ describe('server console oRPC client', () => {
     })
   })
 
+  it.each([
+    { status: 401, code: 'unauthorized', message: 'Invalid Authorization token.' },
+    { status: 401, code: 'not_setup', message: 'Dify has not been setup.' },
+    { status: 403, code: 'not_init_validated', message: 'Init validation required.' },
+  ])(
+    'does not log expected server control-flow error $code ($status) to console.error',
+    async ({ status, code, message }) => {
+      const { ORPCError } = await import('@orpc/client')
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(Response.json({ code, message }, { status })),
+      )
+      await import('./server')
+      const { consoleClient } = await import('@/service/console')
+
+      const error = await consoleClient.systemFeatures.get().catch((error: unknown) => error)
+
+      expect(error).toBeInstanceOf(ORPCError)
+      expect(error).toMatchObject({ status, code, message })
+      expect(consoleError).not.toHaveBeenCalled()
+    },
+  )
+
+  it('logs unexpected server errors to console.error without leaking set-cookie headers', async () => {
+    const { ORPCError } = await import('@orpc/client')
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        Response.json(
+          { code: 'internal_server_error', message: 'Backend failed' },
+          {
+            status: 500,
+            headers: {
+              'set-cookie': 'CF_Authorization=secret-jwt; Path=/; HttpOnly',
+              'x-trace-id': 'trace-500',
+            },
+          },
+        ),
+      ),
+    )
+    await import('./server')
+    const { consoleClient } = await import('@/service/console')
+
+    const error = await consoleClient.systemFeatures.get().catch((error: unknown) => error)
+
+    expect(error).toBeInstanceOf(ORPCError)
+    expect(consoleError).toHaveBeenCalledOnce()
+    const logged = consoleError.mock.calls[0]?.[0] as { cause?: { headers?: Headers } }
+    expect(logged.cause?.headers?.get('set-cookie')).toBeNull()
+    expect(logged.cause?.headers?.get('x-trace-id')).toBe('trace-500')
+  })
+
   it('should resolve server console API URLs only from configured or absolute prefixes', async () => {
     const { resolveServerConsoleApiPrefix, resolveServerConsoleApiUrl } = await import('./server')
 

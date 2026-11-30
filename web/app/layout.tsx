@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from '@/next'
 import { TooltipProvider } from '@langgenius/dify-ui/tooltip'
+import { detectPlatform, HotkeysProvider } from '@tanstack/react-hotkeys'
 import { HydrationBoundary } from '@tanstack/react-query'
 import { dir } from 'i18next'
 import { Provider as JotaiProvider } from 'jotai/react'
@@ -57,6 +58,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const datasetMap = getDatasetMap()
   const requestHeaders = await headers()
   const nonce = IS_PROD ? (requestHeaders.get('x-nonce') ?? undefined) : undefined
+  const userAgent = requestHeaders.get('user-agent')
+  const hotkeysDefaultOptions = userAgent ? { platform: detectPlatform(userAgent) } : undefined
 
   const errorDocument = getAppAccessErrorDocument(requestHeaders)
   const [locale] = errorDocument
@@ -82,9 +85,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                         <I18nServerProvider>
                           <AppToaster timeout={5000} limit={3} />
                           <SystemFeaturesBootstrapBoundary>
-                            <TooltipProvider delay={300} closeDelay={200}>
-                              <AppAccessBoundary>{children}</AppAccessBoundary>
-                            </TooltipProvider>
+                            <HotkeysProvider defaultOptions={hotkeysDefaultOptions}>
+                              <TooltipProvider delay={300} closeDelay={200}>
+                                <AppAccessBoundary>{children}</AppAccessBoundary>
+                              </TooltipProvider>
+                            </HotkeysProvider>
                           </SystemFeaturesBootstrapBoundary>
                         </I18nServerProvider>
                       </HydrationBoundary>

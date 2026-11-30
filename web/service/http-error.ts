@@ -44,6 +44,14 @@ export function getRequestErrorMessage(error: unknown): string | undefined {
   return error instanceof ORPCError ? getHttpErrorBodyMessage(error.data) : undefined
 }
 
+const REDACTED_ERROR_RESPONSE_HEADERS = ['set-cookie', 'authorization', 'proxy-authorization']
+
+function cloneErrorResponseHeaders(source: Headers) {
+  const headers = new Headers(source)
+  for (const name of REDACTED_ERROR_RESPONSE_HEADERS) headers.delete(name)
+  return headers
+}
+
 /** Decode the backend envelope without declaring it as a validated contract error. */
 export function createHttpError(
   response: Pick<Response, 'status' | 'statusText' | 'headers'>,
@@ -58,7 +66,7 @@ export function createHttpError(
       nonEmptyString(response.statusText) ??
       `HTTP ${response.status}`,
     data,
-    cause: { headers: new Headers(response.headers) },
+    cause: { headers: cloneErrorResponseHeaders(response.headers) },
   })
 }
 
