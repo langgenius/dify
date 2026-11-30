@@ -200,20 +200,19 @@ export function ExternalAgentWorkflowPreviewPanel({
           onChange={(agent_declared_outputs) => update({ agent_declared_outputs })}
         />
       </fieldset>
-      <fieldset disabled={nodesReadOnly}>
-        <ExternalAgentWaitLimit
-          value={{ ...externalAgentDefaultWaitLimit, ...data.external_wait }}
-          onChange={(changes) =>
-            update((current) => ({
-              external_wait: {
-                ...externalAgentDefaultWaitLimit,
-                ...current.external_wait,
-                ...changes,
-              },
-            }))
-          }
-        />
-      </fieldset>
+      <ExternalAgentWaitLimit
+        disabled={nodesReadOnly}
+        value={{ ...externalAgentDefaultWaitLimit, ...data.external_wait }}
+        onChange={(changes) =>
+          update((current) => ({
+            external_wait: {
+              ...externalAgentDefaultWaitLimit,
+              ...current.external_wait,
+              ...changes,
+            },
+          }))
+        }
+      />
     </>
   )
 }

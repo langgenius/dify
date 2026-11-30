@@ -31,9 +31,11 @@ import { useTranslation } from 'react-i18next'
 
 export function ExternalAgentWaitLimit({
   value,
+  disabled,
   onChange,
 }: {
   value: ExternalAgentWorkflowWaitLimit
+  disabled: boolean
   onChange: (changes: Partial<ExternalAgentWorkflowWaitLimit>) => void
 }) {
   const { t } = useTranslation(['agentRoster'])
@@ -75,6 +77,7 @@ export function ExternalAgentWaitLimit({
           </Infotip>
           <Switch
             aria-labelledby={titleId}
+            disabled={disabled}
             checked={value.enabled}
             onCheckedChange={(enabled) => onChange({ enabled })}
             className="ms-auto"
@@ -85,6 +88,7 @@ export function ExternalAgentWaitLimit({
         <div className="mt-2 space-y-1">
           <WaitLimitNumberField
             name="external_agent_wait_limit_minutes"
+            disabled={disabled}
             label={t(($) => $['external.workflow.waitLimit.label'])}
             unit={t(($) => $['external.workflow.waitLimit.unit'])}
             value={value.wait_seconds / 60}
@@ -94,6 +98,7 @@ export function ExternalAgentWaitLimit({
             onValueChange={(minutes) => onChange({ wait_seconds: minutes * 60 })}
           />
           <Select<ExternalAgentTimeoutAction>
+            disabled={disabled}
             items={options}
             value={value.on_timeout}
             onValueChange={(onTimeout) => {
@@ -121,6 +126,7 @@ export function ExternalAgentWaitLimit({
             <>
               <WaitLimitNumberField
                 name="external_agent_max_retries"
+                disabled={disabled}
                 label={t(($) => $['external.workflow.waitLimit.maxRetries'])}
                 unit={t(($) => $['external.workflow.waitLimit.times'])}
                 value={value.additional_retries}
@@ -130,6 +136,7 @@ export function ExternalAgentWaitLimit({
               />
               <WaitLimitNumberField
                 name="external_agent_retry_interval_seconds"
+                disabled={disabled}
                 label={t(($) => $['external.workflow.waitLimit.retryInterval'])}
                 unit={t(($) => $['external.workflow.waitLimit.seconds'])}
                 value={value.retry_interval_seconds}
@@ -156,6 +163,7 @@ function WaitLimitNumberField({
   value,
   sliderMax,
   min,
+  disabled,
   hint,
   onValueChange,
 }: {
@@ -165,6 +173,7 @@ function WaitLimitNumberField({
   value: number
   sliderMax: number
   min: number
+  disabled: boolean
   hint?: string
   onValueChange: (value: number) => void
 }) {
@@ -188,6 +197,7 @@ function WaitLimitNumberField({
       </div>
       <div className="flex w-50 shrink-0 items-center gap-3">
         <Slider<number>
+          disabled={disabled}
           value={value}
           min={min}
           max={sliderMax}
@@ -206,6 +216,7 @@ function WaitLimitNumberField({
         <Field name={name} className="w-20 gap-0">
           <FieldLabel className="sr-only">{label}</FieldLabel>
           <NumberField
+            disabled={disabled}
             value={value}
             min={min}
             max={sliderMax}
