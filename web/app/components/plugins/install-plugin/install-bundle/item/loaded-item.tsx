@@ -1,4 +1,5 @@
 'use client'
+import type { CheckboxProps } from '@langgenius/dify-ui/checkbox'
 import type { FC } from 'react'
 import type { Plugin, VersionProps } from '../../../types'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
@@ -10,7 +11,7 @@ import Version from '../../base/version'
 import usePluginInstallLimit from '../../hooks/use-install-plugin-limit'
 
 type Props = Readonly<{
-  value: string
+  value: NonNullable<CheckboxProps['value']>
   payload: Plugin
   isFromMarketPlace?: boolean
   versionInfo: VersionProps

@@ -10,7 +10,7 @@ import { pluginDeclarationToCardPluginProps } from '../../utils'
 import LoadedItem from './loaded-item'
 
 type Props = Readonly<{
-  value: string
+  value: React.ComponentProps<typeof LoadedItem>['value']
   dependency: GitHubItemAndMarketPlaceDependency
   versionInfo: VersionProps
   onFetchedPayload: (payload: Plugin) => void

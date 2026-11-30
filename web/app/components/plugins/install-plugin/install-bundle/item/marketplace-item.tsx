@@ -6,7 +6,7 @@ import Loading from '../../base/loading'
 import LoadedItem from './loaded-item'
 
 type Props = Readonly<{
-  value: string
+  value: React.ComponentProps<typeof LoadedItem>['value']
   payload?: Plugin
   version: string
   versionInfo: VersionProps
