@@ -29,8 +29,7 @@ from models.tools import ToolFile
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from tests.workflow_test_utils import build_test_graph_init_params, build_test_variable_pool
 
-# One tenant identity shared by the graph init params and the persisted tool-file
-# row, so the factory's tenant filter is exercised instead of bypassed.
+# Shared by the graph init params and the persisted tool-file row (tenant filter).
 _TENANT_ID = "tenant-id"
 
 
@@ -59,7 +58,6 @@ class _StubToolRuntime:
         variable_pool: VariablePool | None,
         node_execution_id: str | None = None,
     ) -> ToolRuntimeHandle:
-        """Capture the node execution id and return a stable runtime handle."""
         self.node_execution_ids.append(node_execution_id)
         return self.runtime_handle
 
@@ -80,7 +78,6 @@ class _StubToolRuntime:
         return LLMUsage.empty_usage()
 
     def build_file_reference(self, *, mapping: Mapping[str, Any]) -> File:
-        """Delegate file mappings through the production Dify runtime boundary."""
         return self._file_runtime.build_file_reference(mapping=mapping)
 
     def resolve_provider_icons(
@@ -97,14 +94,7 @@ def _build_tool_node(
     runtime: _StubToolRuntime | None = None,
     tool_file_store: ToolFileStore | None = None,
 ) -> ToolNode:
-    """Build a node with production file handling and optional dependencies.
-
-    Preconditions: ``runtime`` supplies only non-file tool capabilities, and an
-    optional ``tool_file_store`` implements the production store protocol.
-    Postconditions: the node delegates file handling through the real Dify adapter
-    to the injected store, or the production default when none is supplied. Graph
-    construction and store errors propagate unchanged.
-    """
+    """Build a node with production file handling and optional dependencies."""
     graph_config: dict[str, Any] = {
         "nodes": [
             {
@@ -242,14 +232,6 @@ def test_plain_link_messages_remain_links(tool_node: ToolNode) -> None:
 
 
 def test_image_link_messages_use_tool_file_id_metadata(sqlite_session: Session, tmp_path: Path) -> None:
-    """Resolve tool-file metadata and bytes through an injected real file store.
-
-    Preconditions: ``sqlite_session`` binds the production session factory to the
-    same SQLite database and ``tmp_path`` is writable. Postconditions: the Dify
-    adapter resolves metadata from the persisted row, the injected manager reads
-    the stored bytes, and the temporary storage key is deleted after the test.
-    Failures propagate after cleanup is attempted.
-    """
     backend = OpenDALStorage(scheme="fs", root=str(tmp_path))
     tool_file_store = ToolFileManager(storage_service=backend)
     file_key = f"test-tool-node/{uuid4().hex}/demo.pdf"
@@ -289,8 +271,6 @@ def test_image_link_messages_use_tool_file_id_metadata(sqlite_session: Session, 
         assert len(files_segment.value) == 1
         built_file = files_segment.value[0]
         assert isinstance(built_file, File)
-        # Every field comes from the persisted row through the production manager
-        # and factory, so a prebuilt file or stub could not satisfy these.
         assert built_file.filename == stored_tool_file.name
         assert built_file.extension == ".pdf"
         assert built_file.mime_type == stored_tool_file.mimetype
@@ -312,12 +292,7 @@ def test_image_link_messages_use_tool_file_id_metadata(sqlite_session: Session, 
 
 
 def test_tool_file_from_another_tenant_is_not_reachable(sqlite_session: Session) -> None:
-    """A tool-file row owned by another tenant must not resolve.
-
-    Preconditions: the only ``ToolFile`` row with this id belongs to a different
-    tenant than the workflow. Postconditions: building the reference fails, so a
-    node cannot read another tenant's tool output through a forged id.
-    """
+    """A tool-file row owned by another tenant must not resolve."""
     foreign_tool_file = ToolFile(
         user_id="user-id",
         tenant_id="another-tenant",
@@ -339,13 +314,7 @@ def test_tool_file_from_another_tenant_is_not_reachable(sqlite_session: Session)
 
 
 def test_mapping_missing_transfer_method_is_rejected_at_the_boundary() -> None:
-    """The mapping is validated as a ``ToolFileMapping`` before any lookup.
-
-    Preconditions: the mapping carries a tool-file id but no ``transfer_method``,
-    so it does not describe a tool-produced file. Postconditions: validation
-    fails before the factory is reached, which is what makes the parse step load
-    bearing rather than decorative.
-    """
+    """The mapping is validated as a ``ToolFileMapping`` before any lookup."""
     runtime = _StubToolRuntime(tenant_id=_TENANT_ID)
     with pytest.raises(ValidationError):
         runtime.build_file_reference(mapping={"tool_file_id": "file-id"})
