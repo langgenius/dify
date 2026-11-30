@@ -43,6 +43,20 @@ def find_agent_draft(
     return session.scalar(stmt.order_by(AgentConfigDraft.updated_at.desc()).limit(1))
 
 
+def find_roster_package_draft(session: Session, *, tenant_id: str, agent_id: str) -> AgentConfigDraft | None:
+    """Load the package's normal draft by its shared owner key, without changing it."""
+    return session.scalar(
+        select(AgentConfigDraft)
+        .where(
+            AgentConfigDraft.tenant_id == tenant_id,
+            AgentConfigDraft.agent_id == agent_id,
+            AgentConfigDraft.draft_type == AgentConfigDraftType.DRAFT,
+            AgentConfigDraft.draft_owner_key == "",
+        )
+        .limit(1)
+    )
+
+
 def project_agent_draft_summary(draft: AgentConfigDraft) -> AgentDraftSummary:
     """Project a loaded draft into detached metadata, with audit timestamps in epoch seconds."""
     return AgentDraftSummary(

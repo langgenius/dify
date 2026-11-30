@@ -9,9 +9,13 @@ from celery.canvas import Signature
 
 from configs import dify_config
 from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
-from core.db.session_factory import session_factory
 from core.rag.pipeline.queue import TenantIsolatedTaskQueue
-from enums import CloudPlan, DeploymentEdition
+from enums import (
+    CloudPlan,
+    DeploymentEdition,
+)
+from enums.creator import CreatorUserRole
+from services.entities.upload_file import FileUploadActor
 from services.feature_service import FeatureService
 from services.file_service import FileService
 
@@ -55,11 +59,13 @@ class RagPipelineTaskProxy:
         *,
         celery_app: Celery | None = None,
         task_queue: TenantIsolatedTaskQueue | None = None,
-    ):
+        files: FileService,
+    ) -> None:
         self._dataset_tenant_id = dataset_tenant_id
         self._user_id = user_id
         self._rag_pipeline_invoke_entities = rag_pipeline_invoke_entities
         self._celery_app = celery_app
+        self._files = files
         self._tenant_isolated_task_queue = (
             TenantIsolatedTaskQueue(dataset_tenant_id, "pipeline") if task_queue is None else task_queue
         )
@@ -67,7 +73,7 @@ class RagPipelineTaskProxy:
     def _task_signature(self, task: str, queue: str) -> Signature:
         """Build the signature publishing ``task`` to ``queue``.
         Preconditions:
-            ``task`` names one of the rag pipeline tasks and ``queue`` is the pipeline
+            `task` names one of the rag pipeline tasks and `queue` is the pipeline
             queue that task is configured to consume.
         Postconditions:
             Returns a signature bound to the injected celery application, or to celery's
@@ -85,8 +91,11 @@ class RagPipelineTaskProxy:
         text = [item.model_dump() for item in self._rag_pipeline_invoke_entities]
         # Convert list to proper JSON string
         json_text = json.dumps(text)
-        upload_file = FileService(session_factory.get_session_maker()).upload_text(
-            json_text, self._RAG_PIPELINE_INVOKE_ENTITIES_FILE_NAME, self._user_id, self._dataset_tenant_id
+        upload_file = self._files.upload_text(
+            actor=FileUploadActor(id=self._user_id, creator_role=CreatorUserRole.ACCOUNT),
+            tenant_id=self._dataset_tenant_id,
+            text=json_text,
+            text_name=self._RAG_PIPELINE_INVOKE_ENTITIES_FILE_NAME,
         )
         logger.info(
             "tenant %s upload %d invoke entities", self._dataset_tenant_id, len(self._rag_pipeline_invoke_entities)

@@ -20,6 +20,16 @@ def uuid_value(value: str | uuid.UUID) -> str:
         raise ValueError(f"{value} is not a valid uuid.") from caught_error
 
 
+def normalize_uuid(value: str | uuid.UUID) -> str:
+    if not value:
+        return ""
+
+    try:
+        return uuid_value(value)
+    except ValueError as exc:
+        raise ValueError("must be a valid UUID") from exc
+
+
 def _strict_uuid(value: str | uuid.UUID) -> str:
     """Normalize a non-empty UUID; reject empty or malformed input without side effects."""
     if not value:
@@ -30,6 +40,7 @@ def _strict_uuid(value: str | uuid.UUID) -> str:
         raise ValueError("must be a valid UUID") from exc
 
 
+UUIDStrOrEmpty = Annotated[str, AfterValidator(normalize_uuid)]
 UUIDStr = Annotated[
     str,
     AfterValidator(_strict_uuid),

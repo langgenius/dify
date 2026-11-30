@@ -1,6 +1,6 @@
 from collections.abc import Mapping, Sequence
 from typing import override
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 from sqlalchemy.orm import Session
@@ -31,6 +31,7 @@ from graphon.model_runtime.entities.message_entities import (
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from models.model import AppMode, Conversation, Message
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.core.model_fixtures import make_model_config
 
@@ -126,6 +127,7 @@ def runner(
 
     runner = CotChatAgentRunner(
         execution_driver=WorkflowRunAgg.run,
+        knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
         session=sqlite_session,
         tenant_id="tenant-id",
         application_generate_entity=_generate_entity(),

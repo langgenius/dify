@@ -44,7 +44,7 @@ const VarGroupItem: FC<Props> = ({
   onRemove,
   availableVars,
 }) => {
-  const { t } = useTranslation(['appDebug', 'workflow'])
+  const { t } = useTranslation(['appDebug', 'workflow', 'common'])
 
   const handleAddVariable = useCallback(
     (value: ValueSelector | string, _varKindType: VarKindType, varInfo?: Var) => {
@@ -138,12 +138,14 @@ const VarGroupItem: FC<Props> = ({
               )}
             </div>
             {canRemove && (
-              <div
-                className="ms-0.5 hidden cursor-pointer rounded-md p-1 text-text-tertiary group-hover:block hover:bg-state-destructive-hover hover:text-text-destructive"
+              <button
+                type="button"
+                aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+                className="ms-0.5 hidden rounded-md p-1 text-text-tertiary group-hover:block hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
                 onClick={onRemove}
               >
                 <RiDeleteBinLine className="size-4" />
-              </div>
+              </button>
             )}
           </div>
         ) : (

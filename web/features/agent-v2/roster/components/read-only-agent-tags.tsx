@@ -23,7 +23,7 @@ export function ReadOnlyAgentTags({ agent }: { agent: Pick<AgentAppPartial, 'nam
     <Popover>
       <PopoverTrigger
         aria-label={`${names.join(', ')}: ${agent.name}`}
-        className="pointer-events-auto flex max-w-full cursor-pointer items-center gap-0.5 rounded-lg p-1 hover:bg-state-base-hover data-popup-open:bg-state-base-hover"
+        className="pointer-events-auto flex max-w-full items-center gap-0.5 rounded-lg p-1 hover:bg-state-base-hover data-popup-open:bg-state-base-hover"
       >
         {chips}
         <span aria-hidden className="i-ri-arrow-down-s-line size-3.5 shrink-0 text-text-tertiary" />
