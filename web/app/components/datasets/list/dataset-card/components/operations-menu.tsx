@@ -1,10 +1,11 @@
 import type { DatasetCardItem } from '../types'
-import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
+import { KnowledgeCardActions } from '@/app/components/base/knowledge-card'
 import {
   getStepByStepTourMenuContentProps,
   useStepByStepTourControlledMenu,
@@ -81,36 +82,27 @@ const OperationsMenu = ({
   if (!canShowOperations) return null
 
   return (
-    <div
-      className={cn(
-        'absolute inset-e-2 z-5',
-        dataset.embedding_available ? 'top-2' : 'top-6',
-        open
-          ? 'pointer-events-auto opacity-100'
-          : 'pointer-events-none opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100',
-      )}
-    >
+    <KnowledgeCardActions open={open}>
       <Menu modal={false} open={open} onOpenChange={setOpen}>
         <MenuTrigger
           ref={triggerRef}
-          className={cn(
-            'inline-flex size-9 cursor-pointer items-center justify-center rounded-[10px] border-[0.5px]',
-            'border-components-actionbar-border bg-components-button-secondary-bg p-0 shadow-lg inset-ring-2 shadow-shadow-shadow-5 inset-ring-components-button-secondary-bg',
-            'transition-colors hover:border-components-actionbar-border hover:bg-state-base-hover',
-            'focus-visible:bg-state-base-hover',
-            'data-popup-open:bg-state-base-hover',
-          )}
-          aria-label={t(($) => $['operation.more'], { ns: 'common' })}
-        >
-          <span aria-hidden className="i-ri-more-fill size-5 text-text-tertiary" />
-        </MenuTrigger>
+          render={
+            <IconButton
+              size="lg"
+              aria-label={t(($) => $['operation.moreActionsFor'], {
+                ns: 'common',
+                name: dataset.name,
+              })}
+              className="data-popup-open:bg-state-base-hover"
+            >
+              <span aria-hidden className="i-ri-more-fill size-4.5 text-text-tertiary" />
+            </IconButton>
+          }
+        />
         <MenuContent
           align="end"
-          {...getStepByStepTourMenuContentProps({
-            highlightPart: stepByStepTourHighlightPart,
-            interactionMode: operationsMenu.controlled ? 'presentation' : 'interactive',
-            className: 'min-w-44',
-          })}
+          {...getStepByStepTourMenuContentProps({ highlightPart: stepByStepTourHighlightPart })}
+          className="min-w-44"
         >
           {canUpgrade && (
             <>
@@ -153,7 +145,7 @@ const OperationsMenu = ({
           )}
         </MenuContent>
       </Menu>
-    </div>
+    </KnowledgeCardActions>
   )
 }
 

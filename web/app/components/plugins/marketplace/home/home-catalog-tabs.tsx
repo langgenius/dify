@@ -49,7 +49,7 @@ const HomeCatalogTabs = ({
         aria-label={pluginsLabel}
         aria-current={isPluginsActive ? 'page' : undefined}
         className={cn(
-          'flex h-8 cursor-pointer items-start rounded-lg px-[9px] pt-2 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+          'flex h-8 items-start rounded-lg px-[9px] pt-2 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
           isPluginsActive ? 'body-sm-medium' : 'body-sm-regular',
           isPluginsActive
             ? 'bg-state-base-active text-text-primary'
@@ -63,7 +63,7 @@ const HomeCatalogTabs = ({
         aria-label={templatesLabel}
         aria-current={isTemplatesActive ? 'page' : undefined}
         className={cn(
-          'relative flex h-8 cursor-pointer items-center rounded-[10px] p-2 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+          'relative flex h-8 items-center rounded-[10px] p-2 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
           isTemplatesActive ? 'body-sm-medium' : 'body-sm-regular',
           isTemplatesActive
             ? 'bg-state-base-active text-text-primary'

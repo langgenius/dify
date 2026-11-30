@@ -25,13 +25,13 @@ const ApiAccess = ({ expand, apiEnabled }: ApiAccessProps) => {
               type="button"
               aria-label={!expand ? t(($) => $['appMenus.apiAccess'], { ns: 'common' }) : undefined}
               className={cn(
-                'nokey w-full rounded-lg border-none bg-transparent p-0 text-left',
+                'nokey w-full rounded-lg border-none bg-transparent p-0 text-start',
                 props.className,
               )}
             >
               <div
                 className={cn(
-                  'relative flex h-8 cursor-pointer items-center gap-2 rounded-lg border border-components-panel-border px-3',
+                  'relative flex h-8 items-center gap-2 rounded-lg border border-components-panel-border px-3',
                   !expand && 'w-8 justify-center',
                   state.open ? 'bg-state-base-hover' : 'hover:bg-state-base-hover',
                 )}
@@ -46,7 +46,7 @@ const ApiAccess = ({ expand, apiEnabled }: ApiAccessProps) => {
                   </div>
                 )}
                 <StatusDot
-                  className={cn('shrink-0', !expand && 'absolute -top-px -right-px')}
+                  className={cn('shrink-0', !expand && 'absolute -inset-e-px -top-px')}
                   status={apiEnabled ? 'success' : 'warning'}
                 />
               </div>

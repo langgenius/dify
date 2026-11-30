@@ -31,7 +31,7 @@ function VersionSelector({ versionLen, value, onChange }: VersionSelectorProps) 
     <Menu>
       <MenuTrigger
         disabled={!moreThanOneVersion}
-        className="flex cursor-pointer items-center border-none bg-transparent p-0 system-xs-medium text-text-tertiary data-disabled:cursor-default data-popup-open:text-text-secondary"
+        className="flex items-center border-none bg-transparent p-0 system-xs-medium text-text-tertiary data-disabled:cursor-default data-popup-open:text-text-secondary"
       >
         <div>
           {t(($) => $['generate.version'], { ns: 'appGeneration' })} {value + 1}
@@ -57,7 +57,7 @@ function VersionSelector({ versionLen, value, onChange }: VersionSelectorProps) 
               className="h-7 system-sm-medium text-text-secondary"
               title={option.label}
             >
-              <div className="mr-1 grow truncate px-1">{option.label}</div>
+              <div className="me-1 grow truncate px-1">{option.label}</div>
               <MenuRadioItemIndicator />
             </MenuRadioItem>
           ))}

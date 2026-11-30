@@ -17,7 +17,7 @@ from zoneinfo import available_timezones
 
 from flask import Request, Response, stream_with_context
 from flask_restx import fields
-from pydantic import BaseModel, ConfigDict, TypeAdapter, WithJsonSchema, with_config
+from pydantic import BaseModel, ConfigDict, TypeAdapter, with_config
 from pydantic.functional_validators import AfterValidator
 from typing_extensions import TypedDict
 
@@ -27,6 +27,10 @@ from extensions.ext_redis import redis_client
 from extensions.redis_names import serialize_redis_name
 from graphon.file import helpers as file_helpers
 from graphon.model_runtime.utils.encoders import jsonable_encoder
+from libs import uuid_utils
+
+UUIDStr = uuid_utils.UUIDStr
+uuid_value = uuid_utils.uuid_value
 
 if TYPE_CHECKING:
     from models import Account
@@ -226,7 +230,10 @@ def current_timestamp() -> int:
 
 def email(email):
     # Define a regex pattern for email addresses
-    pattern = r"^[\w\.!#$%&'*+\-/=?^_`{|}~]+@([\w-]+\.)+[\w-]{2,}$"
+    # A local part is a dot-atom: dots may separate atoms but may not lead,
+    # trail, or repeat. Folding `.` into the atom character class allowed all
+    # three malformed forms through.
+    pattern = r"^[\w!#$%&'*+\-/=?^_`{|}~]+(?:\.[\w!#$%&'*+\-/=?^_`{|}~]+)*@([\w-]+\.)+[\w-]{2,}$"
     # Reject trailing newlines as well as other unconsumed input.
     if re.fullmatch(pattern, email) is not None:
         return email
@@ -236,21 +243,6 @@ def email(email):
 
 
 EmailStr = Annotated[str, AfterValidator(email)]
-
-
-def uuid_value(value: str | UUID) -> str:
-    if isinstance(value, UUID):
-        return str(value)
-
-    if value == "":
-        return str(value)
-
-    try:
-        uuid_obj = uuid.UUID(value)
-        return str(uuid_obj)
-    except ValueError as caught_error:
-        error = f"{value} is not a valid uuid."
-        raise ValueError(error) from caught_error
 
 
 def normalize_uuid(value: str | UUID) -> str:
@@ -276,22 +268,6 @@ def parse_uuid_str_or_none(value: str | None) -> str | None:
 
 
 UUIDStrOrEmpty = Annotated[str, AfterValidator(normalize_uuid)]
-
-
-def _strict_uuid(value: str | UUID) -> str:
-    if not value:
-        raise ValueError("must be a non-empty valid UUID")
-    try:
-        return uuid_value(value)
-    except ValueError as exc:
-        raise ValueError("must be a valid UUID") from exc
-
-
-UUIDStr = Annotated[
-    str,
-    AfterValidator(_strict_uuid),
-    WithJsonSchema({"format": "uuid", "type": "string"}),
-]
 
 
 def alphanumeric(value: str):

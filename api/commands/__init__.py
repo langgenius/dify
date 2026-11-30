@@ -30,6 +30,7 @@ from .rbac import (
     migrate_member_roles_to_rbac,
     migrate_only_me_resource_whitelist_scopes_to_automatic_include,
     migrate_resource_whitelist_scopes_to_automatic_include,
+    retry_resource_access,
 )
 from .retention import (
     archive_workflow_runs,
@@ -46,6 +47,7 @@ from .retention import (
 from .storage import clear_orphaned_file_records, file_usage, migrate_oss, remove_orphaned_files_on_storage
 from .system import (
     convert_to_agent_apps,
+    finalize_builder_origin_backfill,
     fix_app_site_missing,
     reset_encrypt_key_pair,
     upgrade_db,
@@ -79,6 +81,7 @@ __all__ = [
     "extract_plugins",
     "extract_unique_plugins",
     "file_usage",
+    "finalize_builder_origin_backfill",
     "fix_app_site_missing",
     "import_migration_data",
     "install_plugins",
@@ -101,6 +104,7 @@ __all__ = [
     "reset_encrypt_key_pair",
     "reset_password",
     "restore_workflow_runs",
+    "retry_resource_access",
     "setup_datasource_oauth_client",
     "setup_system_tool_oauth_client",
     "setup_system_trigger_oauth_client",
