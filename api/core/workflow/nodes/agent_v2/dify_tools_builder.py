@@ -151,10 +151,10 @@ def _list_provider_tool_names(
                     .limit(1)
                 )
             # The controller reads only loaded column attributes and opens its own
-            # sessions, so the detached row is safe to hand over.
+            # sessions from ``session_maker``, so the detached row is safe to hand over.
             if db_provider is None:
                 raise ToolProviderNotFoundError(f"workflow provider {provider_id} not found")
-            workflow_provider = WorkflowToolProviderController.from_db(db_provider)
+            workflow_provider = WorkflowToolProviderController.from_db(db_provider, session_maker=session_maker)
             return [tool.entity.identity.name for tool in workflow_provider.get_tools(tenant_id) or []]
         case ToolProviderType.MCP:
             mcp_provider = ToolManager.get_mcp_provider_controller(tenant_id, provider_id)
