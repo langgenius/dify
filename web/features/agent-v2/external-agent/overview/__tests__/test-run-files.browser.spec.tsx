@@ -3,40 +3,11 @@ import { page } from 'vite-plus/test/browser'
 import { toast } from '@/app/notifications'
 import { createExternalAgentCapabilities } from '@/test/console/external-agents'
 import { createDeferred } from '@/test/deferred'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
-import { renderTestPanel, testOverview, testResult } from './test-run-fixture'
+import { apiError, setupFakeApi } from '@/test/fake-api'
+import { renderTestPanel, testOverview, testResult, waitForTestPageLeave } from './test-run-fixture'
 
 // boundary: this fixture supplies actual translations for the real forms and controls.
 vi.mock('react-i18next', async (importOriginal) => importOriginal())
-const api = vi.hoisted(() => ({
-  upload: vi.fn(),
-  paste: vi.fn(),
-  release: vi.fn(),
-  start: vi.fn(),
-  leave: vi.fn(),
-  capabilities: vi.fn(),
-}))
-// boundary: generated Console responses own remote file leases; no fake upload or interactive child is substituted.
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'externalAgentTests.leavePage.post': api.leave,
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'externalAgents.capabilities.get': api.capabilities,
-      'externalAgents.byAgentId.testFiles.post': api.upload,
-      'externalAgents.byAgentId.testFiles.pasteLink.post': api.paste,
-      'externalAgents.byAgentId.testFiles.byLeaseId.delete': api.release,
-      'externalAgents.byAgentId.tests.post': api.start,
-    }),
-  }
-})
-const panel = () => page.getByRole('dialog', { name: 'Test agent', exact: true })
-const pasteDialog = () => page.getByRole('dialog', { name: 'Paste file link', exact: true })
 const leaseId = '77777777-7777-4777-8777-777777777777'
 const fileLease = (
   overrides: Partial<ExternalTestFileResponse> = {},
@@ -51,24 +22,58 @@ const fileLease = (
   url_expires_at: new Date(Date.now() + 3_600_000).toISOString(),
   ...overrides,
 })
+
+const fake = setupFakeApi({
+  console: {
+    externalAgents: {
+      capabilities: { get: () => createExternalAgentCapabilities() },
+      byAgentId: {
+        testFiles: {
+          post: ({ body: { file } }) =>
+            fileLease({
+              filename: file instanceof File ? file.name : 'blob',
+              media_type: file.type,
+              size: file.size,
+            }),
+          pasteLink: { post: () => fileLease() },
+          byLeaseId: { delete: () => undefined },
+        },
+        tests: { post: () => testResult('succeeded') },
+      },
+    },
+    externalAgentTests: { leavePage: { post: () => ({ result: 'success' as const }) } },
+  },
+})
+const api = {
+  get capabilities() {
+    return fake.console.externalAgents.capabilities.get
+  },
+  get upload() {
+    return fake.console.externalAgents.byAgentId.testFiles.post
+  },
+  get paste() {
+    return fake.console.externalAgents.byAgentId.testFiles.pasteLink.post
+  },
+  get release() {
+    return fake.console.externalAgents.byAgentId.testFiles.byLeaseId.delete
+  },
+  get start() {
+    return fake.console.externalAgents.byAgentId.tests.post
+  },
+  get leave() {
+    return fake.console.externalAgentTests.leavePage.post
+  },
+}
+const panel = () => page.getByRole('dialog', { name: 'Test agent', exact: true })
+const pasteDialog = () => page.getByRole('dialog', { name: 'Paste file link', exact: true })
+waitForTestPageLeave(() => api.leave)
+
 beforeEach(({ onTestFinished }) => {
-  onTestFinished(guardUnexpectedFetch())
   onTestFinished(() => toast.dismiss())
-  api.capabilities.mockReset().mockResolvedValue(createExternalAgentCapabilities())
-  api.upload
-    .mockReset()
-    .mockImplementation(async ({ body }) =>
-      fileLease({ filename: body.file.name, media_type: body.file.type, size: body.file.size }),
-    )
-  api.paste.mockReset().mockResolvedValue(fileLease())
-  api.release.mockReset().mockResolvedValue(undefined)
-  api.start.mockReset().mockResolvedValue(testResult('succeeded'))
-  api.leave.mockReset().mockResolvedValue({ result: 'success' })
 })
 
 it('uses server leases for pasted files, preserves them on panel close and submits only explicit lease IDs', async () => {
   const rendered = await renderTestPanel()
-  onTestFinished(() => rendered.queryClient.clear())
   await page.getByRole('button', { name: 'Test agent', exact: true }).click()
   await expect
     .element(panel().getByRole('button', { name: 'Local Upload', exact: false }))
@@ -127,18 +132,17 @@ it('uses server leases for pasted files, preserves them on panel close and submi
 })
 
 it('uploads a local file, keeps its lease in the page session and submits its ID', async () => {
-  const rendered = await renderTestPanel()
-  onTestFinished(() => rendered.queryClient.clear())
+  await renderTestPanel()
   await page.getByRole('button', { name: 'Test agent', exact: true }).click()
   const file = new File(['Review this text.'], 'notes.txt', { type: 'text/plain' })
   await panel().getByTestId('external-agent-local-file-input').upload(file)
   await expect
     .element(panel().getByRole('button', { name: 'Remove notes.txt', exact: true }))
     .toBeVisible()
-  expect(api.upload).toHaveBeenCalledTimes(1)
+  await expect.poll(() => api.upload.mock.calls.length).toBe(1)
   const input = api.upload.mock.calls[0]![0]
   expect(input.params.agent_id).toBe(testResult().metadata.agent_id)
-  expect(input.body.file.name).toBe(file.name)
+  expect(input.body.file).toMatchObject({ name: file.name })
   expect(input.body.file.type).toBe(file.type)
   expect(input.body.page_session_id).toBeTruthy()
   await panel().getByRole('textbox', { name: 'Task', exact: true }).fill('Read the attachment.')
@@ -154,8 +158,7 @@ it('explains why pending and failed uploads block running, and releases a remove
   const upload = createDeferred<ExternalTestFileResponse>()
   const retry = createDeferred<ExternalTestFileResponse>()
   api.upload.mockReturnValueOnce(upload.promise).mockReturnValueOnce(retry.promise)
-  const rendered = await renderTestPanel()
-  onTestFinished(() => rendered.queryClient.clear())
+  await renderTestPanel()
   await page.getByRole('button', { name: 'Test agent', exact: true }).click()
   await panel().getByRole('textbox', { name: 'Task', exact: true }).fill('Read the attachment.')
   const file = new File(['Review this text.'], 'notes.txt', { type: 'text/plain' })
@@ -172,7 +175,7 @@ it('explains why pending and failed uploads block running, and releases a remove
     .toBeVisible()
   expect(api.start).not.toHaveBeenCalled()
 
-  upload.reject(new Error('Upload failed.'))
+  upload.reject(apiError({ status: 502, message: 'Upload failed.' }))
   await expect.element(panel().getByRole('alert')).toHaveTextContent('Upload failed.')
   await expect.element(run).toHaveAttribute('aria-disabled', 'true')
   await run.hover()
@@ -188,8 +191,10 @@ it('explains why pending and failed uploads block running, and releases a remove
   await panel().getByRole('button', { name: 'Retry notes.txt', exact: true }).click()
   await expect.element(panel().getByRole('alert')).not.toBeInTheDocument()
   await expect.element(run).toHaveAttribute('aria-disabled', 'true')
-  expect(api.upload).toHaveBeenCalledTimes(2)
-  expect(api.upload.mock.calls[1]![0].body).toEqual(api.upload.mock.calls[0]![0].body)
+  await expect.poll(() => api.upload.mock.calls.length).toBe(2)
+  const [initialUpload, retryUpload] = api.upload.mock.calls.map(([request]) => request.body)
+  expect(retryUpload?.page_session_id).toBe(initialUpload?.page_session_id)
+  expect(retryUpload?.file).toMatchObject({ name: file.name, type: file.type, size: file.size })
   await panel().getByRole('button', { name: 'Remove notes.txt', exact: true }).click()
   await expect.element(panel().getByText('notes.txt', { exact: true })).not.toBeInTheDocument()
   await expect.element(run).toBeEnabled()
@@ -204,7 +209,9 @@ it('explains why pending and failed uploads block running, and releases a remove
 
 it('keeps a failed link download across panel close and retries the original link before allowing a test', async () => {
   const retry = createDeferred<ExternalTestFileResponse>()
-  api.paste.mockRejectedValueOnce(new Error('Download failed.')).mockReturnValueOnce(retry.promise)
+  api.paste
+    .mockRejectedValueOnce(apiError({ status: 502, message: 'Download failed.' }))
+    .mockReturnValueOnce(retry.promise)
   const capabilities = createExternalAgentCapabilities()
   api.capabilities.mockResolvedValue({
     ...capabilities,
@@ -218,8 +225,7 @@ it('keeps a failed link download across panel close and retries the original lin
       },
     },
   })
-  const rendered = await renderTestPanel()
-  onTestFinished(() => rendered.queryClient.clear())
+  await renderTestPanel()
   await page.getByRole('button', { name: 'Test agent', exact: true }).click()
   await panel().getByRole('textbox', { name: 'Task', exact: true }).fill('Review the contract.')
   await panel().getByRole('button', { name: 'Paste file link', exact: true }).click()
@@ -286,8 +292,7 @@ it('shows the selected agent file extensions and uses them when the browser omit
       overview.inputModes.includes(type.media_type),
     ),
   })
-  const rendered = await renderTestPanel(overview)
-  onTestFinished(() => rendered.queryClient.clear())
+  await renderTestPanel(overview)
   await page.getByRole('button', { name: 'Test agent', exact: true }).click()
   const supportedTypes = 'Supports Markdown (.md, .markdown), Text (.txt).'
   await expect.element(panel().getByText(supportedTypes, { exact: true })).toBeVisible()
@@ -332,8 +337,7 @@ it('rejects a local file above the effective document size limit before upload',
       },
     },
   })
-  const rendered = await renderTestPanel()
-  onTestFinished(() => rendered.queryClient.clear())
+  await renderTestPanel()
   await page.getByRole('button', { name: 'Test agent', exact: true }).click()
   await panel()
     .getByTestId('external-agent-local-file-input')
@@ -362,8 +366,7 @@ it('rejects HTTP links and enforces the effective file count before preparing an
       },
     },
   })
-  const rendered = await renderTestPanel()
-  onTestFinished(() => rendered.queryClient.clear())
+  await renderTestPanel()
   await page.getByRole('button', { name: 'Test agent', exact: true }).click()
   await panel().getByRole('button', { name: 'Paste file link', exact: true }).click()
   await pasteDialog()

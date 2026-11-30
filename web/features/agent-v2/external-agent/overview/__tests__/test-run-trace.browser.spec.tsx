@@ -5,32 +5,44 @@ import type {
 import { ORPCError } from '@orpc/client'
 import { page } from 'vite-plus/test/browser'
 import { toast } from '@/app/notifications'
+import { createExternalAgentCapabilities } from '@/test/console/external-agents'
 import { createDeferred } from '@/test/deferred'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
-import { renderTestPanel, testOverview, testResult } from './test-run-fixture'
+import { setupFakeApi } from '@/test/fake-api'
+import { renderTestPanel, testOverview, testResult, waitForTestPageLeave } from './test-run-fixture'
 
 // boundary: actual translations are supplied by this rendered feature fixture.
 vi.mock('react-i18next', async (importOriginal) => importOriginal())
-const api = vi.hoisted(() => ({ trace: vi.fn(), raw: vi.fn(), start: vi.fn(), leave: vi.fn() }))
-// boundary: only generated remote Console operations are replaced, preserving real query keys, pagination and Collapsible controls.
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'externalAgentTests.leavePage.post': api.leave,
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'externalAgents.capabilities.get': async () =>
-        (await import('@/test/console/external-agents')).createExternalAgentCapabilities(),
-      'externalAgents.byAgentId.tests.post': api.start,
-      'externalAgentInvocations.byInvocationId.trace.get': api.trace,
-      'externalAgentInvocations.byInvocationId.trace.steps.byStepKey.get': api.raw,
-    }),
-  }
+const fake = setupFakeApi({
+  console: {
+    externalAgents: {
+      capabilities: { get: () => createExternalAgentCapabilities() },
+      byAgentId: { tests: { post: () => testResult('succeeded') } },
+    },
+    externalAgentInvocations: {
+      byInvocationId: {
+        trace: {
+          get: () => trace([]),
+          steps: {
+            byStepKey: {
+              get: () => ({
+                data: { input: 'Raw input from the agent.', output: 'Raw output from the agent.' },
+              }),
+            },
+          },
+        },
+      },
+    },
+    externalAgentTests: { leavePage: { post: () => ({ result: 'success' as const }) } },
+  },
 })
+const api = {
+  get trace() {
+    return fake.console.externalAgentInvocations.byInvocationId.trace.get
+  },
+  get raw() {
+    return fake.console.externalAgentInvocations.byInvocationId.trace.steps.byStepKey.get
+  },
+}
 function step(key: string, name: string, parent: string | null = null): ExternalTraceStepResponse {
   return {
     key,
@@ -75,23 +87,17 @@ async function openTrace() {
   expect(api.trace).not.toHaveBeenCalled()
   await panel().getByRole('tab', { name: 'Tracing', exact: true }).click()
 }
+waitForTestPageLeave(() => fake.console.externalAgentTests.leavePage.post)
+
 beforeEach(({ onTestFinished }) => {
-  onTestFinished(guardUnexpectedFetch())
   onTestFinished(() => toast.dismiss())
-  api.start.mockReset().mockResolvedValue(testResult('succeeded'))
-  api.trace.mockReset()
-  api.raw.mockReset().mockResolvedValue({
-    data: { input: 'Raw input from the agent.', output: 'Raw output from the agent.' },
-  })
-  api.leave.mockReset().mockResolvedValue({ result: 'success' })
 })
 
 it('keeps a fixed trace revision across pages, uses opaque keys for duplicate remote IDs and loads Raw only on expansion', async () => {
   api.trace
     .mockResolvedValueOnce(trace([step('root-key', 'Root step')], 1))
     .mockResolvedValue(trace([step('child-key', 'Child step', 'root-key')]))
-  const rendered = await renderTestPanel(testOverview(true))
-  onTestFinished(() => rendered.queryClient.clear())
+  await renderTestPanel(testOverview(true))
   await openTrace()
   const root = panel().getByRole('button', { name: /Root step/ })
   await expect.element(root).toBeVisible()
@@ -112,8 +118,7 @@ it('discards old trace pages and reloads from offset zero after a snapshot confl
       new ORPCError('CONFLICT', { status: 409, message: 'Trace snapshot changed.' }),
     )
     .mockResolvedValue(trace([step('new-key', 'Current snapshot')], null, 2))
-  const rendered = await renderTestPanel(testOverview(true))
-  onTestFinished(() => rendered.queryClient.clear())
+  await renderTestPanel(testOverview(true))
   await openTrace()
   await expect.element(panel().getByRole('button', { name: /Old snapshot/ })).toBeVisible()
   await panel().getByRole('button', { name: 'Load More', exact: true }).click()
@@ -122,7 +127,7 @@ it('discards old trace pages and reloads from offset zero after a snapshot confl
     .element(panel().getByRole('button', { name: /Old snapshot/ }))
     .not.toBeInTheDocument()
   expect(api.trace.mock.calls[2]![0].query).toMatchObject({ offset: 0 })
-  expect(api.trace.mock.calls[2]![0].query.revision).toBeUndefined()
+  expect(api.trace.mock.calls[2]![0].query?.revision).toBeUndefined()
 })
 
 it('stops polling once multiple trace pages have been loaded', async () => {
@@ -133,8 +138,7 @@ it('stops polling once multiple trace pages have been loaded', async () => {
   api.trace
     .mockResolvedValueOnce({ ...trace([step('first', 'First step')], 1), state: 'collecting' })
     .mockResolvedValueOnce({ ...trace([step('next', 'Next step')]), state: 'collecting' })
-  const rendered = await renderTestPanel(testOverview(true))
-  onTestFinished(() => rendered.queryClient.clear())
+  await renderTestPanel(testOverview(true))
   await openTrace()
   await panel().getByRole('button', { name: 'Load More', exact: true }).click()
   await expect.element(panel().getByRole('button', { name: /Next step/ })).toBeVisible()
@@ -145,8 +149,7 @@ it('stops polling once multiple trace pages have been loaded', async () => {
 it('keeps trace loading visible and reports an unavailable trace without retrying a head conflict', async () => {
   const pending = createDeferred<ExternalTraceResponse>()
   api.trace.mockReturnValue(pending.promise)
-  const rendered = await renderTestPanel(testOverview(true))
-  onTestFinished(() => rendered.queryClient.clear())
+  await renderTestPanel(testOverview(true))
   await openTrace()
   await expect
     .element(panel().getByText('Waiting for the agent response', { exact: true }))
@@ -169,11 +172,10 @@ it('keeps trace loading visible and reports an unavailable trace without retryin
 })
 
 it('keeps Raw loading visible and removes the extra failed-query message and Retry action', async () => {
-  const pending = createDeferred<{ data: unknown }>()
+  const pending = createDeferred<{ data: Record<string, unknown> }>()
   api.trace.mockResolvedValue(trace([step('root-key', 'Root step')]))
   api.raw.mockReturnValue(pending.promise)
-  const rendered = await renderTestPanel(testOverview(true))
-  onTestFinished(() => rendered.queryClient.clear())
+  await renderTestPanel(testOverview(true))
   await openTrace()
   await panel()
     .getByRole('button', { name: /Root step/ })

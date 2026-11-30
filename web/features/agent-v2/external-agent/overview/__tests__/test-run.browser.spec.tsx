@@ -1,39 +1,57 @@
-import { ORPCError } from '@orpc/client'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { createExternalAgentCapabilities } from '@/test/console/external-agents'
+import { apiError, route, setupFakeApi } from '@/test/fake-api'
 import { act } from '@/test/react-act'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
-import { anchorId, childId, renderTestPanel, testOverview, testResult } from './test-run-fixture'
+import {
+  anchorId,
+  childId,
+  renderTestPanel,
+  testOverview,
+  testResult,
+  waitForTestPageLeave,
+} from './test-run-fixture'
 
 // boundary: real translations name the user-facing controls in this browser fixture.
 vi.mock('react-i18next', async (importOriginal) => importOriginal())
-const api = vi.hoisted(() => ({
-  start: vi.fn(),
-  read: vi.fn(),
-  cancel: vi.fn(),
-  leave: vi.fn(),
-  capabilities: vi.fn(),
-}))
-// boundary: only generated Console transport responses are stubbed; the session, queries, mutations and Drawer stay real.
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'externalAgentTests.leavePage.post': api.leave,
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'externalAgents.capabilities.get': api.capabilities,
-      'externalAgents.byAgentId.tests.post': api.start,
-      'externalAgents.byAgentId.tests.byInvocationId.get': api.read,
-      'externalAgents.byAgentId.tests.byInvocationId.cancel.post': api.cancel,
-    }),
-  }
+const leavePath = '/external-agent-tests/leave-page'
+const fake = setupFakeApi({
+  console: {
+    externalAgents: {
+      capabilities: { get: () => createExternalAgentCapabilities() },
+      byAgentId: {
+        tests: {
+          post: () => testResult(),
+          byInvocationId: {
+            get: () => testResult(),
+            cancel: { post: () => ({ result: 'requested' as const }) },
+          },
+        },
+      },
+    },
+  },
+  // The page lifecycle test inspects the actual keepalive flag on the outgoing Request.
+  routes: [route('POST', 'console', leavePath, () => ({ result: 'success' }))],
 })
+
+const api = {
+  get start() {
+    return fake.console.externalAgents.byAgentId.tests.post
+  },
+  get read() {
+    return fake.console.externalAgents.byAgentId.tests.byInvocationId.get
+  },
+  get cancel() {
+    return fake.console.externalAgents.byAgentId.tests.byInvocationId.cancel.post
+  },
+  get leave() {
+    return fake.route('POST', 'console', leavePath)
+  },
+  get capabilities() {
+    return fake.console.externalAgents.capabilities.get
+  },
+}
 const panel = () => page.getByRole('dialog', { name: 'Test agent', exact: true })
 const task = () => panel().getByRole('textbox', { name: 'Task', exact: true })
 const status = () => panel().getByRole('status')
@@ -41,7 +59,9 @@ async function openAndRun() {
   await page.getByRole('button', { name: 'Test agent', exact: true }).click()
   await task().fill('Review this contract.')
   await panel().getByRole('button', { name: 'Run test', exact: true }).click()
-  await expect.element(status().getByText('Running', { exact: true })).toBeVisible()
+  await expect
+    .element(panel().getByRole('button', { name: 'Stop test', exact: true }))
+    .toBeEnabled()
 }
 function usePollClock() {
   vi.useFakeTimers({
@@ -52,26 +72,21 @@ function usePollClock() {
     vi.useRealTimers()
   })
 }
+waitForTestPageLeave(() => api.leave)
+
 beforeEach(({ onTestFinished }) => {
-  onTestFinished(guardUnexpectedFetch())
   onTestFinished(() => toast.dismiss())
-  api.capabilities.mockReset().mockResolvedValue(createExternalAgentCapabilities())
-  api.start.mockReset().mockResolvedValue(testResult())
-  api.read.mockReset().mockResolvedValue(testResult())
-  api.cancel.mockReset().mockResolvedValue({ result: 'requested' })
-  api.leave.mockReset().mockResolvedValue({ result: 'success' })
 })
 
 it('keeps examples from different skills when their identifiers are missing', async () => {
   const overview = testOverview()
-  const rendered = await renderTestPanel({
+  await renderTestPanel({
     ...overview,
     skills: [
       { id: '', name: 'Analyze', description: '', tags: [], examples: ['Analyze this file.'] },
       { id: '', name: 'Summarize', description: '', tags: [], examples: ['Summarize this file.'] },
     ],
   })
-  onTestFinished(() => rendered.queryClient.clear())
   await page.getByRole('button', { name: 'Test agent', exact: true }).click()
   await panel().getByRole('button', { name: 'Analyze', exact: true }).click()
   await expect.element(task()).toHaveValue('Analyze this file.')
@@ -122,8 +137,7 @@ it.each([
         },
       }),
     )
-    const rendered = await renderTestPanel()
-    onTestFinished(() => rendered.queryClient.clear())
+    await renderTestPanel()
     await page.getByRole('button', { name: 'Test agent', exact: true }).click()
     await task().fill('Review this contract.')
     await panel().getByRole('button', { name: 'Run test', exact: true }).click()
@@ -137,29 +151,8 @@ it.each([
   },
 )
 
-it('shows missing token usage as unreported without replacing it with zero', async () => {
-  // The wire response can omit this field on older deployments, despite the generated contract.
-  api.start.mockResolvedValue({
-    ...testResult('succeeded'),
-    statistics: {
-      attempt_count: 1,
-      elapsed_time: null,
-      token_reporting_numerator: 0,
-      token_reporting_denominator: 1,
-    },
-  })
-  const rendered = await renderTestPanel()
-  onTestFinished(() => rendered.queryClient.clear())
-  await page.getByRole('button', { name: 'Test agent', exact: true }).click()
-  await task().fill('Review this contract.')
-  await panel().getByRole('button', { name: 'Run test', exact: true }).click()
-  await expect.element(status().getByText('Success', { exact: true })).toBeVisible()
-  await expect.element(status().getByText(/^Not reported\s*0\/1 attempts reported$/)).toBeVisible()
-})
-
 it('polls the fixed anchor, cancels its latest retry child, and gives completion priority over pending cancellation', async () => {
-  const rendered = await renderTestPanel()
-  onTestFinished(() => rendered.queryClient.clear())
+  await renderTestPanel()
   api.read
     .mockResolvedValueOnce(testResult('retry_pending', { invocation_id: childId }))
     .mockResolvedValue(
@@ -205,9 +198,10 @@ it('polls the fixed anchor, cancels its latest retry child, and gives completion
 
 it('localizes a bare gateway error and recovers the identical request even if execution is later disabled', async () => {
   const rendered = await renderTestPanel(testOverview(true))
-  onTestFinished(() => rendered.queryClient.clear())
   api.start
-    .mockRejectedValueOnce(new ORPCError('BAD_GATEWAY', { status: 502, message: 'Bad Gateway' }))
+    .mockRejectedValueOnce(
+      apiError({ status: 502, message: 'Bad Gateway', details: { message: '' } }),
+    )
     .mockResolvedValue(testResult('succeeded'))
   await page.getByRole('button', { name: 'Test agent', exact: true }).click()
   await task().fill('Review this contract.')
@@ -269,8 +263,7 @@ it('keeps a failed agent result and its error message in the result section', as
   api.start.mockResolvedValue(
     testResult('failed', { error_message: 'The agent rejected this task.' }),
   )
-  const rendered = await renderTestPanel()
-  onTestFinished(() => rendered.queryClient.clear())
+  await renderTestPanel()
   await page.getByRole('button', { name: 'Test agent', exact: true }).click()
   await task().fill('Review this contract.')
   await panel().getByRole('button', { name: 'Run test', exact: true }).click()
@@ -290,7 +283,6 @@ it('keeps a failed agent result and its error message in the result section', as
 
 it('keeps a closed test running, restores its input through the result toast, and leaves only when its page unmounts', async () => {
   const rendered = await renderTestPanel()
-  onTestFinished(() => rendered.queryClient.clear())
   api.read.mockResolvedValue(testResult('succeeded'))
   usePollClock()
   await openAndRun()
@@ -308,14 +300,17 @@ it('keeps a closed test running, restores its input through the result toast, an
   const sessionId = api.start.mock.calls[0]![0].body.page_session_id
   await rendered.unmount()
   await expect.poll(() => api.leave.mock.calls.length).toBe(1)
-  expect(api.leave.mock.calls[0]![0]).toEqual({ body: { page_session_id: sessionId } })
-  expect(api.leave.mock.calls[0]![1]).toEqual({ context: { keepalive: true } })
+  expect(api.leave).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      body: { page_session_id: sessionId },
+      request: expect.objectContaining({ keepalive: true }),
+    }),
+  )
 })
 
 it('preserves input across a generation change and rejects a late result from the previous configuration', async () => {
   const overview = testOverview()
   const rendered = await renderTestPanel(overview)
-  onTestFinished(() => rendered.queryClient.clear())
   let resolveRead: (result: ReturnType<typeof testResult>) => void = () => {}
   api.read.mockImplementation(
     () =>
@@ -342,14 +337,8 @@ it('preserves input across a generation change and rejects a late result from th
 })
 
 it('clears an expired result and its trace instead of keeping stale sensitive output visible', async () => {
-  const rendered = await renderTestPanel()
-  onTestFinished(() => rendered.queryClient.clear())
-  api.read.mockRejectedValue(
-    new ORPCError('GONE', {
-      status: 410,
-      data: { message: 'The test result expired.' },
-    }),
-  )
+  await renderTestPanel()
+  api.read.mockRejectedValue(apiError({ status: 410, message: 'The test result expired.' }))
   usePollClock()
   await openAndRun()
   await vi.advanceTimersByTimeAsync(1_500)

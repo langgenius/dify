@@ -68,10 +68,26 @@ export async function renderTestPanel(overview = testOverview()) {
     </QueryProvider>
   )
   const rendered = await render(ui(overview))
+  onTestFinished(async () => {
+    await rendered.unmount()
+    queryClient.clear()
+  })
   return {
     ...rendered,
     i18n,
     queryClient,
     rerenderOverview: (value: ExternalAgentOverview) => rendered.rerender(ui(value)),
   }
+}
+
+export function waitForTestPageLeave(
+  getLeaveRequest: () => { mock: { calls: readonly unknown[] } },
+) {
+  beforeEach(() => {
+    const leave = getLeaveRequest()
+    onTestFinished(async () => {
+      // React unmount schedules a keepalive request. Keep the fake installed until it arrives.
+      await expect.poll(() => leave.mock.calls.length).toBe(1)
+    })
+  })
 }
