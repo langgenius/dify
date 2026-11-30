@@ -242,9 +242,9 @@ function TestAgentSession({
             failure={files.failure}
             disabled={!executionEnabled || unknownRequest}
             onPaste={(...values) => {
-              const accepted = files.pasteLink(...values)
-              if (accepted) resetRun()
-              return accepted
+              const error = files.pasteLink(...values)
+              if (!error) resetRun()
+              return error
             }}
             onUpload={(selected) => {
               const accepted = files.uploadFiles(selected)

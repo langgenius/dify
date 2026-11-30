@@ -1,3 +1,4 @@
+import type { PopoverActions } from '@langgenius/dify-ui/popover'
 import type { TestFileRules } from './file-limits'
 import type { TestAgentAttachment } from './use-test-files'
 import { Button } from '@langgenius/dify-ui/button'
@@ -26,13 +27,14 @@ export function TestAgentAttachments({
   rules: TestFileRules | null
   failure: string | null
   disabled: boolean
-  onPaste: (url: string) => boolean
+  onPaste: (url: string) => string | null
   onUpload: (files: File[]) => boolean
   onRetry: (id: string) => void
   onRemove: (id: string) => void
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
-  const [linkOpen, setLinkOpen] = useState(false)
+  const [pasteError, setPasteError] = useState<string | null>(null)
+  const linkActionsRef = useRef<PopoverActions>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const supportedTypesId = useId()
   const supportedTypes = rules?.fileTypes
@@ -80,7 +82,12 @@ export function TestAgentAttachments({
           <span aria-hidden className="i-ri-upload-cloud-2-line size-4 shrink-0" />
           {t(($) => $['external.overview.localUpload'])}
         </Button>
-        <Popover open={linkOpen} onOpenChange={setLinkOpen}>
+        <Popover
+          actionsRef={linkActionsRef}
+          onOpenChangeComplete={(open) => {
+            if (!open) setPasteError(null)
+          }}
+        >
           <PopoverTrigger
             render={
               <Button
@@ -103,7 +110,9 @@ export function TestAgentAttachments({
             <Form<{ url: string }>
               className="space-y-3"
               onFormSubmit={(values) => {
-                if (onPaste(values.url.trim())) setLinkOpen(false)
+                const error = onPaste(values.url.trim())
+                setPasteError(error)
+                if (!error) linkActionsRef.current?.close()
               }}
             >
               <Field
@@ -118,6 +127,12 @@ export function TestAgentAttachments({
                 <Input inputMode="url" autoComplete="off" />
                 <FieldError />
               </Field>
+              <p
+                role="alert"
+                className={pasteError ? 'system-xs-regular text-text-destructive' : 'sr-only'}
+              >
+                {pasteError}
+              </p>
               <div className="flex justify-end">
                 <Button type="submit" variant="primary">
                   {t(($) => $['operation.add'], { ns: 'common' })}

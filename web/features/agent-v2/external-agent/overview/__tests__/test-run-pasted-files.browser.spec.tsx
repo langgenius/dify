@@ -70,6 +70,36 @@ beforeEach(({ onTestFinished }) => {
   api.leave.mockReset().mockResolvedValue({ result: 'success' })
 })
 
+it('shows a file count rejection inside the open link form', async () => {
+  const capabilities = createExternalAgentCapabilities()
+  api.capabilities.mockResolvedValue({
+    ...capabilities,
+    limits: {
+      ...capabilities.limits,
+      files: {
+        max_files: 1,
+        max_document_bytes: 1_000,
+        max_image_bytes: 1_000,
+        max_total_bytes: 1_000,
+      },
+    },
+  })
+  const rendered = await renderTestPanel()
+  onTestFinished(() => rendered.queryClient.clear())
+  await page.getByRole('button', { name: 'Test agent', exact: true }).click()
+  await pasteLink()
+  await expect.element(panel().getByText('inferred.pdf', { exact: true })).toBeVisible()
+  await panel().getByRole('button', { name: 'Paste file link', exact: true }).click()
+  const link = pasteDialog().getByRole('textbox', { name: 'File link', exact: true })
+  await link.fill('https://files.example.test/extra.pdf')
+  await pasteDialog().getByRole('button', { name: 'Add', exact: true }).click()
+  await expect
+    .element(pasteDialog().getByRole('alert'))
+    .toHaveTextContent('Choose at most 1 files.')
+  await expect.element(link).toHaveValue('https://files.example.test/extra.pdf')
+  expect(api.paste).toHaveBeenCalledTimes(1)
+})
+
 it.each([
   {
     name: 'unsupported inferred MIME',

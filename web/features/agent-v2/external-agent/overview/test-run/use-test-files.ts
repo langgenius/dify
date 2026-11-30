@@ -199,10 +199,7 @@ export function useTestAgentFiles({
   }
   function pasteLink(url: string) {
     const error = validate(undefined, 0, 1, 0)
-    if (error) {
-      setFailure(error)
-      return false
-    }
+    if (error) return error
     setFailure(null)
     const id = uuid4()
     const filename =
@@ -223,7 +220,7 @@ export function useTestAgentFiles({
       { id, name: filename, pageSessionId, size: 0, state: 'uploading' },
     ])
     void prepare(id, preparation)
-    return true
+    return null
   }
   function uploadFiles(files: File[]) {
     if (!files.length) return false
