@@ -1,8 +1,7 @@
 import type { ExternalMonitoringResponse } from '@dify/contracts/api/console/external-agents/types.gen'
-import { ORPCError } from '@orpc/client'
 import { page } from 'vite-plus/test/browser'
 import { createDeferred } from '@/test/deferred'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
+import { apiError, setupFakeApi } from '@/test/fake-api'
 import {
   agentId,
   appId,
@@ -12,43 +11,33 @@ import {
   response,
 } from './monitoring-fixture'
 
-const api = vi.hoisted(() => ({
-  monitoring:
-    vi.fn<
-      typeof import('@/service/console').consoleClient.externalAgents.byAgentId.monitoring.get
-    >(),
-  getOverview:
-    vi.fn<
-      typeof import('@/service/console').consoleClient.externalAgents.byAgentId.tracingConfig.get
-    >(),
-  getConfig:
-    vi.fn<
-      typeof import('@/service/console').consoleClient.externalAgents.byAgentId.tracingConfig.byProvider.get
-    >(),
-  replace: vi.fn(),
-}))
+vi.unmock('react-i18next')
 
-// boundary: the actual i18n provider supplies labels for all real form and overlay controls.
-vi.mock('react-i18next', async (importOriginal) => importOriginal())
-// boundary: Browser Mode has no application router; redirects are observed at the router boundary.
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  usePathname: () => '/external-agent/22222222-2222-4222-8222-222222222222/monitoring',
-  useRouter: () => ({ replace: api.replace }),
-}))
-// boundary: generated server responses replace HTTP; date conversion, permissions, forms and cache policies stay real.
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'externalAgents.byAgentId.monitoring.get': api.monitoring,
-      'externalAgents.byAgentId.tracingConfig.get': api.getOverview,
-      'externalAgents.byAgentId.tracingConfig.byProvider.get': api.getConfig,
-    }),
-  }
+const fakeApi = setupFakeApi({
+  console: {
+    externalAgents: {
+      byAgentId: {
+        monitoring: { get: () => response() },
+        tracingConfig: {
+          get: () => providerOverview(),
+          byProvider: {
+            get: () => ({ configuration: null }),
+          },
+        },
+      },
+    },
+  },
 })
+
+function api() {
+  const agent = fakeApi.console.externalAgents.byAgentId
+  const providers = agent.tracingConfig.byProvider
+  return {
+    monitoring: agent.monitoring.get,
+    getOverview: agent.tracingConfig.get,
+    getConfig: providers.get,
+  }
+}
 
 async function setup({
   waitForHeading = true,
@@ -58,41 +47,40 @@ async function setup({
   timezone?: string
   waitForHeading?: boolean
 } = {}) {
-  const queryClient = await renderMonitoring(options)
-  onTestFinished(() => queryClient.clear())
+  const { queryClient, router, unmount } = await renderMonitoring(options)
+  onTestFinished(async () => {
+    await unmount()
+    queryClient.clear()
+  })
   if (waitForHeading)
     await expect
       .element(page.getByRole('heading', { name: 'Monitoring', exact: true }))
       .toBeVisible()
+  return router
 }
 function metric(name: RegExp) {
   return page.getByRole('article', { name })
 }
 
 beforeEach(({ onTestFinished }) => {
-  onTestFinished(guardUnexpectedFetch())
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-11-11T04:00:00Z'))
   onTestFinished(() => {
     vi.useRealTimers()
   })
-  api.monitoring.mockReset().mockResolvedValue(response())
-  api.getOverview.mockReset().mockResolvedValue(providerOverview())
-  api.getConfig.mockReset().mockResolvedValue({ configuration: null })
-  api.replace.mockReset()
 })
 
 it.each([404, 410])('returns to the external roster when monitoring answers %i', async (status) => {
-  api.monitoring.mockRejectedValue(new ORPCError('NOT_FOUND', { status }))
-  await setup({ waitForHeading: false })
-  await expect.poll(() => api.replace.mock.calls).toEqual([['/agents?agent_type=external']])
+  api().monitoring.mockRejectedValue(apiError({ status, message: 'Agent unavailable' }))
+  const router = await setup({ waitForHeading: false })
+  await expect.poll(() => router.replace.mock.calls).toEqual([['/agents?agent_type=external']])
   await expect
     .element(page.getByRole('heading', { name: 'Monitoring', exact: true }))
     .not.toBeInTheDocument()
 })
 
 it('keeps Today consistent with the browser calendar while requesting account-timezone App metrics across DST', async () => {
-  api.monitoring.mockImplementation(async ({ query }) =>
+  api().monitoring.mockImplementation(async ({ query }) =>
     response(query.app_id ? metrics({ calls: 9, reported_tokens: 1800 }) : metrics()),
   )
   const calendarDate = (date: Date) =>
@@ -108,7 +96,7 @@ it('keeps Today consistent with the browser calendar while requesting account-ti
   }
   await setup()
   await expect
-    .poll(() => api.monitoring.mock.calls.at(-1)?.[0])
+    .poll(() => api().monitoring.mock.calls.at(-1)?.[0])
     .toEqual({
       params: { agent_id: agentId },
       query: todayWindow,
@@ -140,7 +128,7 @@ it('keeps Today consistent with the browser calendar while requesting account-ti
   await page.getByRole('combobox', { name: 'Apps', exact: true }).click()
   await page.getByRole('option', { name: 'Procurement Contract Review', exact: true }).click()
   await expect
-    .poll(() => api.monitoring.mock.calls.at(-1)?.[0])
+    .poll(() => api().monitoring.mock.calls.at(-1)?.[0])
     .toEqual({
       params: { agent_id: agentId },
       query: {
@@ -167,7 +155,7 @@ it('keeps Today consistent with the browser calendar while requesting account-ti
   await page.getByRole('combobox', { name: 'Time range', exact: true }).click()
   await page.getByRole('option', { name: 'Today', exact: true }).click()
   await expect
-    .poll(() => api.monitoring.mock.calls.at(-1)?.[0])
+    .poll(() => api().monitoring.mock.calls.at(-1)?.[0])
     .toEqual({
       params: { agent_id: agentId },
       query: { ...todayWindow, app_id: appId },
@@ -179,23 +167,23 @@ it('keeps the Apps filter mounted during a new read and clears a removed App', a
   const apps = page.getByRole('combobox', { name: 'Apps', exact: true })
   await apps.click()
   await page.getByRole('option', { name: 'Procurement Contract Review', exact: true }).click()
-  await expect.poll(() => api.monitoring.mock.calls.at(-1)?.[0].query.app_id).toBe(appId)
+  await expect.poll(() => api().monitoring.mock.calls.at(-1)?.[0].query.app_id).toBe(appId)
   await expect.element(metric(/^Calls$/i)).toBeVisible()
 
   const next = createDeferred<ExternalMonitoringResponse>()
-  api.monitoring.mockImplementationOnce(() => next.promise)
+  api().monitoring.mockImplementationOnce(() => next.promise)
   await page.getByRole('combobox', { name: 'Time range', exact: true }).click()
   await page.getByRole('option', { name: 'Last 30 days', exact: true }).click()
   await expect.element(apps).toHaveTextContent('Procurement Contract Review')
 
   next.resolve({ ...response(), apps: [] })
   await expect.element(apps).toHaveTextContent('All apps')
-  await expect.poll(() => api.monitoring.mock.calls.at(-1)?.[0].query.app_id).toBeUndefined()
+  await expect.poll(() => api().monitoring.mock.calls.at(-1)?.[0].query.app_id).toBeUndefined()
 })
 
 it('shows Normal aggregate data without App or provider access and distinguishes unknown, zero and an empty period', async () => {
-  api.monitoring
-    .mockResolvedValueOnce(
+  api()
+    .monitoring.mockResolvedValueOnce(
       response(
         metrics({
           calls: 2,
@@ -249,8 +237,8 @@ it('shows Normal aggregate data without App or provider access and distinguishes
   await expect
     .element(page.getByRole('button', { name: /Tracing app performance/ }))
     .not.toBeInTheDocument()
-  expect(api.getConfig).not.toHaveBeenCalled()
-  expect(api.getOverview).not.toHaveBeenCalled()
+  expect(api().getConfig).not.toHaveBeenCalled()
+  expect(api().getOverview).not.toHaveBeenCalled()
   await page.getByRole('combobox', { name: 'Time range', exact: true }).click()
   await page.getByRole('option', { name: 'Last 7 days', exact: true }).click()
   await expect.element(metric(/^Calls$/i).getByText('0', { exact: true })).toBeVisible()
@@ -271,17 +259,17 @@ it('shows Normal aggregate data without App or provider access and distinguishes
       .element(metric(title).getByText('No calls in this period.', { exact: true }))
       .toBeVisible()
   }
-  expect(api.monitoring.mock.calls.at(-1)?.[0].query).not.toHaveProperty('app_id')
-  expect(api.getConfig).not.toHaveBeenCalled()
-  expect(api.getOverview).not.toHaveBeenCalled()
+  expect(api().monitoring.mock.calls.at(-1)?.[0].query).not.toHaveProperty('app_id')
+  expect(api().getConfig).not.toHaveBeenCalled()
+  expect(api().getOverview).not.toHaveBeenCalled()
   const failedRequest = createDeferred<ExternalMonitoringResponse>()
-  api.monitoring.mockImplementationOnce(() => failedRequest.promise)
+  api().monitoring.mockImplementationOnce(() => failedRequest.promise)
   await page.getByRole('combobox', { name: 'Time range', exact: true }).click()
   await page.getByRole('option', { name: 'Last 30 days', exact: true }).click()
   await expect
     .element(metric(/^Calls$/i).getByText('No calls in this period.', { exact: true }))
     .toBeVisible()
-  failedRequest.reject(new ORPCError('SERVICE_UNAVAILABLE', { status: 503 }))
+  failedRequest.reject(apiError({ status: 503, message: 'Service unavailable' }))
   await expect
     .element(page.getByRole('progressbar', { name: 'Loading', exact: true }).first())
     .not.toBeInTheDocument()

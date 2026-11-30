@@ -16,6 +16,7 @@ import common from '@/i18n/locales/en-US/common.json'
 import time from '@/i18n/locales/en-US/time.json'
 import { createExternalAgentAsset } from '@/test/console/external-agents'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createTestNavigation } from '@/test/next-navigation'
 import { ExternalAgentMonitoringPage } from '../page'
 
 export const agentId = createExternalAgentAsset().id
@@ -85,16 +86,21 @@ export async function renderMonitoring({
     currentWorkspace: { role },
     accountProfile: { timezone },
   })
-  await render(
+  const { NavigationProvider, router } = createTestNavigation({
+    url: `/external-agent/${agentId}/monitoring`,
+  })
+  const view = await render(
     <QueryProvider>
-      <NuqsTestingAdapter hasMemory>
-        <I18nextProvider i18n={i18n}>
-          <div className="flex h-screen min-w-0 flex-col">
-            <ExternalAgentMonitoringPage agentId={agentId} />
-          </div>
-        </I18nextProvider>
-      </NuqsTestingAdapter>
+      <NavigationProvider>
+        <NuqsTestingAdapter hasMemory>
+          <I18nextProvider i18n={i18n}>
+            <div className="flex h-screen min-w-0 flex-col">
+              <ExternalAgentMonitoringPage agentId={agentId} />
+            </div>
+          </I18nextProvider>
+        </NuqsTestingAdapter>
+      </NavigationProvider>
     </QueryProvider>,
   )
-  return queryClient
+  return { queryClient, router, unmount: view.unmount }
 }

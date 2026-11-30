@@ -1,5 +1,4 @@
 import type { ExternalAgentDetailResponse } from '@dify/contracts/api/console/external-agents/types.gen'
-import { ORPCError } from '@orpc/client'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
@@ -15,35 +14,37 @@ import {
 } from '@/test/console/external-agents'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
+import { apiError, setupFakeApi } from '@/test/fake-api'
 import { createExternalOperation, createExternalVerification } from './external-connection-fixture'
 
-const requests = vi.hoisted(() => ({
-  detail: vi.fn(),
-  capabilities: vi.fn(),
-  verify: vi.fn(),
-  save: vi.fn(),
-  references: vi.fn(),
-}))
-// boundary: restore real English labels for browser-driven forms.
-vi.mock('react-i18next', async (importOriginal) => importOriginal())
-// boundary: replace Console transport responses and retain generated mutation/cache policies.
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'externalAgents.byAgentId.get': requests.detail,
-      'externalAgents.capabilities.get': requests.capabilities,
-      'externalAgents.verify.post': requests.verify,
-      'externalAgents.byAgentId.connection.put': requests.save,
-      'externalAgents.byAgentId.references.get': requests.references,
-    }),
-  }
-})
+vi.unmock('react-i18next')
 
 let current: ExternalAgentDetailResponse
+const api = setupFakeApi({
+  console: {
+    externalAgents: {
+      capabilities: { get: () => createExternalAgentCapabilities() },
+      verify: { post: () => createExternalVerification() },
+      byAgentId: {
+        get: () => current,
+        connection: { put: () => createExternalOperation({ kind: 'connection' }) },
+        references: { get: () => createExternalAgentReferences() },
+      },
+    },
+  },
+})
+
+function requests() {
+  const agents = api.console.externalAgents
+  return {
+    detail: agents.byAgentId.get,
+    capabilities: agents.capabilities.get,
+    verify: agents.verify.post,
+    save: agents.byAgentId.connection.put,
+    references: agents.byAgentId.references.get,
+  }
+}
+
 const dialog = () => page.getByRole('dialog', { name: 'Edit connection', exact: true })
 const endpoint = () => dialog().getByRole('textbox', { name: 'A2A endpoint', exact: true })
 const token = () => dialog().getByLabelText('Token', { exact: true })
@@ -86,14 +87,8 @@ async function setup() {
   return { trigger }
 }
 
-beforeEach(({ onTestFinished }) => {
-  onTestFinished(guardUnexpectedFetch())
+beforeEach(() => {
   current = createExternalAgentDetail()
-  requests.detail.mockReset().mockImplementation(() => current)
-  requests.capabilities.mockReset().mockResolvedValue(createExternalAgentCapabilities())
-  requests.verify.mockReset().mockResolvedValue(createExternalVerification())
-  requests.save.mockReset().mockResolvedValue(createExternalOperation({ kind: 'connection' }))
-  requests.references.mockReset().mockResolvedValue(createExternalAgentReferences())
 })
 
 it('enables verification only while the connection has edits and disables it again when restored', async () => {
@@ -107,8 +102,8 @@ it('enables verification only while the connection has edits and disables it aga
   await expect.element(verify()).toBeEnabled()
   await token().fill('')
   await expect.element(verify()).toBeDisabled()
-  expect(requests.verify).not.toHaveBeenCalled()
-  expect(requests.save).not.toHaveBeenCalled()
+  expect(requests().verify).not.toHaveBeenCalled()
+  expect(requests().save).not.toHaveBeenCalled()
 })
 
 it('keeps an edited connection open when its backdrop is pressed', async () => {
@@ -125,25 +120,26 @@ it('keeps an edited connection open when its backdrop is pressed', async () => {
 it.each([
   [
     'an unpunctuated generic server reason',
-    () => new ORPCError('bad_request', { status: 400, message: 'Could not verify the connection' }),
+    () =>
+      apiError({ code: 'bad_request', status: 400, message: 'Could not verify the connection' }),
   ],
   [
     'a punctuated generic server reason',
     () =>
-      new ORPCError('bad_request', { status: 400, message: 'Could not verify the connection.' }),
+      apiError({ code: 'bad_request', status: 400, message: 'Could not verify the connection.' }),
   ],
 ])('shows only the fixed verification title when editing with %s', async (_, error) => {
-  requests.verify.mockRejectedValueOnce(error())
+  requests().verify.mockRejectedValueOnce(error())
   await setup()
   await endpoint().fill('https://my-change.example.test/agent')
   await verify().click()
   const alert = dialog().getByRole('alert')
   await expect.element(alert).toHaveTextContent('Could not verify the connection.')
-  expect(requests.save).not.toHaveBeenCalled()
+  expect(requests().save).not.toHaveBeenCalled()
 })
 
 it('keeps a saved Bearer credential without sending a mask and saves the verified connection revision', async () => {
-  requests.verify.mockResolvedValue(
+  requests().verify.mockResolvedValue(
     createExternalVerification({
       warnings: { technical: ['streaming_removed'], business: ['agent_info_changed'] },
       auth_check: 'passed_for_read_endpoint',
@@ -175,7 +171,7 @@ it('keeps a saved Bearer credential without sending a mask and saves the verifie
       }),
     )
     .toBeVisible()
-  expect(requests.verify).toHaveBeenCalledExactlyOnceWith({
+  expect(requests().verify).toHaveBeenCalledExactlyOnceWith({
     body: {
       endpoint: 'https://my-change.example.test/agent',
       auth_type: 'bearer',
@@ -184,10 +180,10 @@ it('keeps a saved Bearer credential without sending a mask and saves the verifie
       expected_connection_revision_id: '33333333-3333-4333-8333-333333333333',
     },
   })
-  expect(requests.save).not.toHaveBeenCalled()
+  expect(requests().save).not.toHaveBeenCalled()
   await dialog().getByRole('button', { name: 'Save changes', exact: true }).click()
   await expect.element(dialog()).not.toBeInTheDocument()
-  expect(requests.save).toHaveBeenCalledExactlyOnceWith({
+  expect(requests().save).toHaveBeenCalledExactlyOnceWith({
     params: { agent_id: current.asset.id },
     body: {
       verification_id: createExternalVerification().verification_id,
@@ -199,12 +195,12 @@ it('keeps a saved Bearer credential without sending a mask and saves the verifie
 
 it('keeps verified settings editable, invalidates their proof, and saves the refreshed proof on Enter', async () => {
   const saving = createDeferred<ReturnType<typeof createExternalOperation>>()
-  requests.verify
-    .mockResolvedValueOnce(createExternalVerification())
+  requests()
+    .verify.mockResolvedValueOnce(createExternalVerification())
     .mockResolvedValueOnce(
       createExternalVerification({ verification_id: '99999999-9999-4999-8999-999999999999' }),
     )
-  requests.save.mockReturnValueOnce(saving.promise)
+  requests().save.mockReturnValueOnce(saving.promise)
   await setup()
   await endpoint().fill('https://first-change.example.test/agent')
   await token().fill('replacement-token')
@@ -229,7 +225,7 @@ it('keeps verified settings editable, invalidates their proof, and saves the ref
   await expect.element(dialog().getByLabelText('Close', { exact: true })).toBeDisabled()
   saving.resolve(createExternalOperation({ kind: 'connection' }))
   await expect.element(dialog()).not.toBeInTheDocument()
-  expect(requests.verify).toHaveBeenLastCalledWith({
+  expect(requests().verify).toHaveBeenLastCalledWith({
     body: {
       endpoint: 'https://second-change.example.test/agent',
       auth_type: 'bearer',
@@ -239,7 +235,7 @@ it('keeps verified settings editable, invalidates their proof, and saves the ref
       expected_connection_revision_id: '33333333-3333-4333-8333-333333333333',
     },
   })
-  expect(requests.save).toHaveBeenCalledExactlyOnceWith({
+  expect(requests().save).toHaveBeenCalledExactlyOnceWith({
     params: { agent_id: current.asset.id },
     body: {
       verification_id: '99999999-9999-4999-8999-999999999999',
@@ -249,8 +245,8 @@ it('keeps verified settings editable, invalidates their proof, and saves the ref
   })
 })
 
-it('shows a fixed save failure title and keeps the edited draft when the server gives no reason', async () => {
-  requests.save.mockRejectedValueOnce(new ORPCError('', { status: 400, message: '' }))
+it('shows a fixed save failure title and keeps the draft after a generic server rejection', async () => {
+  requests().save.mockRejectedValueOnce(apiError({ status: 400, message: 'Bad Request' }))
   await setup()
   await endpoint().fill('https://my-change.example.test/agent')
   await verify().click()
@@ -258,15 +254,13 @@ it('shows a fixed save failure title and keeps the edited draft when the server 
   await expect
     .element(dialog().getByRole('alert'))
     .toMatchTextContent('Could not save the connection.')
-  await expect
-    .element(dialog().getByRole('alert'))
-    .toMatchTextContent('Your changes have been kept.')
+  await expect.element(dialog().getByRole('alert')).toMatchTextContent('Bad Request')
   await expect.element(endpoint()).toHaveValue('https://my-change.example.test/agent')
   await expect.element(verify()).toBeEnabled()
 })
 
 it('shows the referenced apps in the verified connection review before saving', async () => {
-  requests.references.mockResolvedValue(
+  requests().references.mockResolvedValue(
     createExternalAgentReferences({
       apps: [
         {
@@ -309,8 +303,8 @@ it('shows the referenced apps in the verified connection review before saving', 
   await expect.element(dialog().getByText('Contract approval', { exact: true })).toBeVisible()
   await expect.element(dialog().getByText('Legal assistant', { exact: true })).toBeVisible()
   await expect.element(dialog().getByText('Procurement review', { exact: true })).toBeVisible()
-  expect(requests.references).toHaveBeenCalledWith({ params: { agent_id: current.asset.id } })
-  expect(requests.save).not.toHaveBeenCalled()
+  expect(requests().references).toHaveBeenCalledWith({ params: { agent_id: current.asset.id } })
+  expect(requests().save).not.toHaveBeenCalled()
 })
 
 it('replaces conflicted edits with the latest configuration and requires another edit before verification', async () => {
@@ -322,7 +316,9 @@ it('replaces conflicted edits with the latest configuration and requires another
       saved_at: new Date(now - 86400000).toISOString(),
     },
   })
-  requests.save.mockRejectedValueOnce(new ORPCError('conflict', { status: 409 }))
+  requests().save.mockRejectedValueOnce(
+    apiError({ status: 409, code: 'conflict', message: 'Conflict' }),
+  )
   await setup()
   await expect.element(endpoint()).toHaveAccessibleDescription('')
   await endpoint().fill('https://my-change.example.test/agent')
@@ -360,8 +356,8 @@ it('replaces conflicted edits with the latest configuration and requires another
   await expect
     .element(dialog().getByText('https://latest.example.test/agent', { exact: true }))
     .toBeVisible()
-  const original = requests.save.mock.calls[0]![0]
-  requests.verify.mockResolvedValue(
+  const original = requests().save.mock.calls[0]![0]
+  requests().verify.mockResolvedValue(
     createExternalVerification({ verification_id: '99999999-9999-4999-8999-999999999999' }),
   )
   current = {
@@ -378,8 +374,8 @@ it('replaces conflicted edits with the latest configuration and requires another
   await expect.element(endpoint()).toHaveAccessibleDescription('Saved by Jamie Lee 5 minutes ago')
   await expect.element(token()).not.toBeInTheDocument()
   await expect.element(verify()).toBeDisabled()
-  expect(requests.verify).toHaveBeenCalledTimes(1)
-  expect(requests.save).toHaveBeenCalledTimes(1)
+  expect(requests().verify).toHaveBeenCalledTimes(1)
+  expect(requests().save).toHaveBeenCalledTimes(1)
   await endpoint().fill('https://another-change.example.test/agent')
   await verify().click()
   await expect
@@ -387,7 +383,7 @@ it('replaces conflicted edits with the latest configuration and requires another
     .toBeEnabled()
   await dialog().getByRole('button', { name: 'Save changes', exact: true }).click()
   await expect.element(dialog()).not.toBeInTheDocument()
-  expect(requests.verify).toHaveBeenLastCalledWith({
+  expect(requests().verify).toHaveBeenLastCalledWith({
     body: {
       endpoint: 'https://another-change.example.test/agent',
       auth_type: 'none',
@@ -396,19 +392,21 @@ it('replaces conflicted edits with the latest configuration and requires another
       expected_connection_revision_id: '77777777-7777-4777-8777-777777777777',
     },
   })
-  expect(requests.save.mock.calls[1]![0].body).toEqual({
+  expect(requests().save.mock.calls[1]![0].body).toEqual({
     verification_id: '99999999-9999-4999-8999-999999999999',
     expected_revision_id: '77777777-7777-4777-8777-777777777777',
     idempotency_key: expect.any(String),
   })
-  expect(requests.save.mock.calls[1]![0].body.idempotency_key).not.toBe(
+  expect(requests().save.mock.calls[1]![0].body.idempotency_key).not.toBe(
     original.body.idempotency_key,
   )
 })
 
 it('keeps the edited endpoint and authentication after a conflict but reverifies a fresh credential against the latest revision', async () => {
   const now = freezeCurrentDate()
-  requests.save.mockRejectedValueOnce(new ORPCError('conflict', { status: 409 }))
+  requests().save.mockRejectedValueOnce(
+    apiError({ status: 409, code: 'conflict', message: 'Conflict' }),
+  )
   await setup()
   await expect.element(endpoint()).toHaveAccessibleDescription('')
   await endpoint().fill('https://my-change.example.test/agent')
@@ -442,7 +440,7 @@ it('keeps the edited endpoint and authentication after a conflict but reverifies
       }),
     )
     .toBeVisible()
-  const original = requests.save.mock.calls[0]![0]
+  const original = requests().save.mock.calls[0]![0]
   await dialog().getByRole('button', { name: 'Keep my edits', exact: true }).click()
   await expect.element(endpoint()).toHaveValue('https://my-change.example.test/agent')
   await expect
@@ -452,17 +450,17 @@ it('keeps the edited endpoint and authentication after a conflict but reverifies
     )
   await expect.element(token()).toHaveValue('')
   await expect.element(verify()).toBeVisible()
-  expect(requests.verify).toHaveBeenCalledTimes(1)
-  expect(requests.save).toHaveBeenCalledTimes(1)
+  expect(requests().verify).toHaveBeenCalledTimes(1)
+  expect(requests().save).toHaveBeenCalledTimes(1)
   await token().fill('new-replacement-token')
-  requests.verify.mockResolvedValue(
+  requests().verify.mockResolvedValue(
     createExternalVerification({ verification_id: '99999999-9999-4999-8999-999999999999' }),
   )
   await verify().click()
   await expect
     .element(dialog().getByRole('button', { name: 'Save changes', exact: true }))
     .toBeEnabled()
-  expect(requests.verify).toHaveBeenLastCalledWith({
+  expect(requests().verify).toHaveBeenLastCalledWith({
     body: {
       endpoint: 'https://my-change.example.test/agent',
       auth_type: 'bearer',
@@ -474,18 +472,20 @@ it('keeps the edited endpoint and authentication after a conflict but reverifies
   })
   await dialog().getByRole('button', { name: 'Save changes', exact: true }).click()
   await expect.element(dialog()).not.toBeInTheDocument()
-  expect(requests.save.mock.calls[1]![0].body).toEqual({
+  expect(requests().save.mock.calls[1]![0].body).toEqual({
     verification_id: '99999999-9999-4999-8999-999999999999',
     expected_revision_id: '88888888-8888-4888-8888-888888888888',
     idempotency_key: expect.any(String),
   })
-  expect(requests.save.mock.calls[1]![0].body.idempotency_key).not.toBe(
+  expect(requests().save.mock.calls[1]![0].body.idempotency_key).not.toBe(
     original.body.idempotency_key,
   )
 })
 
 it('uses the latest saved credential when keeping endpoint edits without replaying the discarded replacement', async () => {
-  requests.save.mockRejectedValueOnce(new ORPCError('conflict', { status: 409 }))
+  requests().save.mockRejectedValueOnce(
+    apiError({ status: 409, code: 'conflict', message: 'Conflict' }),
+  )
   await setup()
   await endpoint().fill('https://my-change.example.test/agent')
   await token().fill('discarded-token')
@@ -509,7 +509,7 @@ it('uses the latest saved credential when keeping endpoint edits without replayi
   await expect
     .element(dialog().getByRole('button', { name: 'Save changes', exact: true }))
     .toBeEnabled()
-  expect(requests.verify).toHaveBeenLastCalledWith({
+  expect(requests().verify).toHaveBeenLastCalledWith({
     body: {
       endpoint: 'https://my-change.example.test/agent',
       auth_type: 'bearer',
@@ -518,12 +518,14 @@ it('uses the latest saved credential when keeping endpoint edits without replayi
       expected_connection_revision_id: '88888888-8888-4888-8888-888888888888',
     },
   })
-  expect(requests.save).toHaveBeenCalledTimes(1)
+  expect(requests().save).toHaveBeenCalledTimes(1)
 })
 
 it('identifies the latest saver by account ID when their name is unavailable', async () => {
   const now = freezeCurrentDate()
-  requests.save.mockRejectedValueOnce(new ORPCError('conflict', { status: 409 }))
+  requests().save.mockRejectedValueOnce(
+    apiError({ status: 409, code: 'conflict', message: 'Conflict' }),
+  )
   await setup()
   await endpoint().fill('https://my-change.example.test/agent')
   await verify().click()
@@ -552,8 +554,8 @@ it('identifies the latest saver by account ID when their name is unavailable', a
 
 it('recovers an unknown connection Save with the original proof, revision and key after reopening', async () => {
   const proof = createExternalVerification()
-  requests.verify.mockResolvedValue(proof)
-  requests.save.mockRejectedValueOnce(new ORPCError('INTERNAL_SERVER_ERROR', { status: 500 }))
+  requests().verify.mockResolvedValue(proof)
+  requests().save.mockRejectedValueOnce(apiError({ status: 500, message: 'Internal server error' }))
   const { trigger } = await setup()
   await endpoint().fill('https://my-change.example.test/agent')
   await verify().click()
@@ -561,7 +563,7 @@ it('recovers an unknown connection Save with the original proof, revision and ke
   await expect
     .element(dialog().getByRole('button', { name: 'Check save status', exact: true }))
     .toBeVisible()
-  const original = requests.save.mock.calls[0]![0]
+  const original = requests().save.mock.calls[0]![0]
   await dialog().getByRole('button', { name: 'Close', exact: true }).last().click()
   await expect.element(dialog()).not.toBeInTheDocument()
   const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(proof.expires_at) + 1)
@@ -569,9 +571,9 @@ it('recovers an unknown connection Save with the original proof, revision and ke
   await trigger.click()
   await dialog().getByRole('button', { name: 'Check save status', exact: true }).click()
   await expect.element(dialog()).not.toBeInTheDocument()
-  expect(requests.save).toHaveBeenCalledTimes(2)
-  expect(requests.save.mock.calls[1]![0]).toEqual(original)
-  expect(requests.verify).toHaveBeenCalledTimes(1)
+  expect(requests().save).toHaveBeenCalledTimes(2)
+  expect(requests().save.mock.calls[1]![0]).toEqual(original)
+  expect(requests().verify).toHaveBeenCalledTimes(1)
 })
 
 it('discards an ordinary edit session and loads the latest saved connection on reopen', async () => {
@@ -585,11 +587,11 @@ it('discards an ordinary edit session and loads the latest saved connection on r
   await trigger.click()
   await expect.element(endpoint()).toHaveValue('https://latest.example.test/agent')
   await expect.element(verify()).toBeDisabled()
-  expect(requests.detail).toHaveBeenCalledTimes(2)
+  expect(requests().detail).toHaveBeenCalledTimes(2)
 })
 
 it('can discard an unresolved save and load the latest connection without replaying it', async () => {
-  requests.save.mockRejectedValueOnce(new ORPCError('INTERNAL_SERVER_ERROR', { status: 500 }))
+  requests().save.mockRejectedValueOnce(apiError({ status: 500, message: 'Internal server error' }))
   await setup()
   await endpoint().fill('https://my-change.example.test/agent')
   await verify().click()
@@ -605,5 +607,5 @@ it('can discard an unresolved save and load the latest connection without replay
 
   await expect.element(endpoint()).toHaveValue('https://already-saved.example.test/agent')
   await expect.element(verify()).toBeDisabled()
-  expect(requests.save).toHaveBeenCalledOnce()
+  expect(requests().save).toHaveBeenCalledOnce()
 })

@@ -1,5 +1,4 @@
 import type { ExternalAgentDetailResponse } from '@dify/contracts/api/console/external-agents/types.gen'
-import { ORPCError } from '@orpc/client'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
@@ -8,42 +7,43 @@ import { toExternalAgentOverview } from '@/features/agent-v2/external-agent/mode
 import { EditExternalAgentConnection } from '@/features/agent-v2/external-agent/overview/edit-connection'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import common from '@/i18n/locales/en-US/common.json'
-import { createHttpError } from '@/service/http-error'
 import {
   createExternalAgentCapabilities,
   createExternalAgentDetail,
   createExternalAgentReferences,
 } from '@/test/console/external-agents'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
+import { apiError, setupFakeApi } from '@/test/fake-api'
 import { createExternalOperation, createExternalVerification } from './external-connection-fixture'
 
-const requests = vi.hoisted(() => ({
-  detail: vi.fn(),
-  capabilities: vi.fn(),
-  verify: vi.fn(),
-  save: vi.fn(),
-  references: vi.fn(),
-}))
-// boundary: restore real English labels for browser-driven forms.
-vi.mock('react-i18next', async (importOriginal) => importOriginal())
-// boundary: replace Console transport responses and retain generated mutation/cache policies.
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'externalAgents.byAgentId.get': requests.detail,
-      'externalAgents.capabilities.get': requests.capabilities,
-      'externalAgents.verify.post': requests.verify,
-      'externalAgents.byAgentId.connection.put': requests.save,
-      'externalAgents.byAgentId.references.get': requests.references,
-    }),
-  }
-})
+vi.unmock('react-i18next')
 
 let current: ExternalAgentDetailResponse
+const api = setupFakeApi({
+  console: {
+    externalAgents: {
+      capabilities: { get: () => createExternalAgentCapabilities() },
+      verify: { post: () => createExternalVerification() },
+      byAgentId: {
+        get: () => current,
+        connection: { put: () => createExternalOperation({ kind: 'connection' }) },
+        references: { get: () => createExternalAgentReferences() },
+      },
+    },
+  },
+})
+
+function requests() {
+  const agents = api.console.externalAgents
+  return {
+    detail: agents.byAgentId.get,
+    capabilities: agents.capabilities.get,
+    verify: agents.verify.post,
+    save: agents.byAgentId.connection.put,
+    references: agents.byAgentId.references.get,
+  }
+}
+
 const dialog = () => page.getByRole('dialog', { name: 'Edit connection', exact: true })
 const endpoint = () => dialog().getByRole('textbox', { name: 'A2A endpoint', exact: true })
 const token = () => dialog().getByLabelText('Token', { exact: true })
@@ -97,18 +97,12 @@ async function setup() {
 }
 
 beforeEach(({ onTestFinished }) => {
-  onTestFinished(guardUnexpectedFetch())
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-11-20T10:20:00Z'))
   onTestFinished(() => {
     vi.useRealTimers()
   })
   current = createExternalAgentDetail()
-  requests.detail.mockReset().mockImplementation(() => current)
-  requests.capabilities.mockReset().mockResolvedValue(createExternalAgentCapabilities())
-  requests.verify.mockReset().mockResolvedValue(createExternalVerification())
-  requests.save.mockReset().mockResolvedValue(createExternalOperation({ kind: 'connection' }))
-  requests.references.mockReset().mockResolvedValue(createExternalAgentReferences())
 })
 
 const revision2 = '88888888-8888-4888-8888-888888888888'
@@ -161,7 +155,9 @@ it('shows only changed public properties and omits equal endpoint, authenticatio
       card: { ...originalCard, private_extension: { secret: 'original-private-card-value' } },
     },
   })
-  requests.verify.mockRejectedValueOnce(new ORPCError('conflict', { status: 409 }))
+  requests().verify.mockRejectedValueOnce(
+    apiError({ status: 409, code: 'conflict', message: 'Conflict' }),
+  )
   await setup()
   await token().fill('same-settings-replacement-secret')
   advanceConnection(revision2, 'Jamie Lee', {
@@ -205,7 +201,7 @@ it('shows only changed public properties and omits equal endpoint, authenticatio
       ),
     )
     .toBeVisible()
-  expect(requests.save).not.toHaveBeenCalled()
+  expect(requests().save).not.toHaveBeenCalled()
 })
 
 it('compares the last successful verification with the latest saved service details without exposing credentials or proof', async () => {
@@ -230,8 +226,10 @@ it('compares the last successful verification with the latest saved service deta
     },
     capabilities: { streaming: false, traceability_supported: true },
   })
-  requests.verify.mockResolvedValueOnce(proof)
-  requests.save.mockRejectedValueOnce(new ORPCError('conflict', { status: 409 }))
+  requests().verify.mockResolvedValueOnce(proof)
+  requests().save.mockRejectedValueOnce(
+    apiError({ status: 409, code: 'conflict', message: 'Conflict' }),
+  )
   await setup()
   await endpoint().fill('https://my-change.example.test/agent')
   await token().fill('private-replacement-credential')
@@ -274,8 +272,8 @@ it('compares the last successful verification with the latest saved service deta
   await expect.element(comparison()).not.toMatchTextContent(proof.verification_id)
   await expect.element(comparison()).not.toMatchTextContent(proof.expires_at)
   await expect.element(token()).toHaveValue('')
-  expect(requests.verify).toHaveBeenCalledTimes(1)
-  expect(requests.save).toHaveBeenCalledTimes(1)
+  expect(requests().verify).toHaveBeenCalledTimes(1)
+  expect(requests().save).toHaveBeenCalledTimes(1)
 })
 
 it('rebases an equal Verify conflict without a comparison and lets the user verify and save the latest revision', async () => {
@@ -292,7 +290,9 @@ it('rebases an equal Verify conflict without a comparison and lets the user veri
       capabilities: { streaming: true, extensions: { first: true, second: false } },
     },
   })
-  requests.verify.mockRejectedValueOnce(new ORPCError('conflict', { status: 409 }))
+  requests().verify.mockRejectedValueOnce(
+    apiError({ status: 409, code: 'conflict', message: 'Conflict' }),
+  )
   await setup()
   await endpoint().fill('https://my-change.example.test/agent')
   advanceConnection(revision2, 'New saver', {
@@ -308,7 +308,7 @@ it('rebases an equal Verify conflict without a comparison and lets the user veri
     capabilities: { extensions: { second: false, first: true }, streaming: true },
   })
   await verify().click()
-  await expect.poll(() => requests.detail.mock.calls.length).toBe(2)
+  await expect.poll(() => requests().detail.mock.calls.length).toBe(2)
   await expect.element(verify()).toBeEnabled()
   await expect.element(comparison()).not.toBeInTheDocument()
   await expect
@@ -316,13 +316,13 @@ it('rebases an equal Verify conflict without a comparison and lets the user veri
     .not.toBeInTheDocument()
   await expect.element(endpoint()).toHaveValue('https://my-change.example.test/agent')
   await expect.element(token()).toHaveValue('')
-  expect(requests.verify).toHaveBeenCalledTimes(1)
-  expect(requests.save).not.toHaveBeenCalled()
+  expect(requests().verify).toHaveBeenCalledTimes(1)
+  expect(requests().save).not.toHaveBeenCalled()
   await verify().click()
   await expect
     .element(dialog().getByRole('button', { name: 'Save changes', exact: true }))
     .toBeEnabled()
-  expect(requests.verify.mock.calls[1]![0].body).toEqual({
+  expect(requests().verify.mock.calls[1]![0].body).toEqual({
     endpoint: 'https://my-change.example.test/agent',
     auth_type: 'bearer',
     credential_action: 'keep',
@@ -331,8 +331,8 @@ it('rebases an equal Verify conflict without a comparison and lets the user veri
   })
   await dialog().getByRole('button', { name: 'Save changes', exact: true }).click()
   await expect.element(dialog()).not.toBeInTheDocument()
-  expect(requests.save).toHaveBeenCalledTimes(1)
-  expect(requests.save.mock.calls[0]![0].body.expected_revision_id).toBe(revision2)
+  expect(requests().save).toHaveBeenCalledTimes(1)
+  expect(requests().save.mock.calls[0]![0].body.expected_revision_id).toBe(revision2)
 })
 
 it('invalidates an equal Save conflict proof, retains the token and saves only after fresh verification', async () => {
@@ -340,8 +340,10 @@ it('invalidates an equal Save conflict proof, retains the token and saves only a
   const refreshedProof = createExternalVerification({
     verification_id: '99999999-9999-4999-8999-999999999999',
   })
-  requests.verify.mockResolvedValueOnce(originalProof).mockResolvedValueOnce(refreshedProof)
-  requests.save.mockRejectedValueOnce(new ORPCError('conflict', { status: 409 }))
+  requests().verify.mockResolvedValueOnce(originalProof).mockResolvedValueOnce(refreshedProof)
+  requests().save.mockRejectedValueOnce(
+    apiError({ status: 409, code: 'conflict', message: 'Conflict' }),
+  )
   await setup()
   await endpoint().fill('https://my-change.example.test/agent')
   await token().fill('retained-save-token')
@@ -366,14 +368,14 @@ it('invalidates an equal Save conflict proof, retains the token and saves only a
     .not.toBeInTheDocument()
   await expect.element(endpoint()).toHaveValue('https://my-change.example.test/agent')
   await expect.element(token()).toHaveValue('retained-save-token')
-  expect(requests.verify).toHaveBeenCalledTimes(1)
-  expect(requests.save).toHaveBeenCalledTimes(1)
-  const originalSave = requests.save.mock.calls[0]![0].body
+  expect(requests().verify).toHaveBeenCalledTimes(1)
+  expect(requests().save).toHaveBeenCalledTimes(1)
+  const originalSave = requests().save.mock.calls[0]![0].body
   await verify().click()
   await expect
     .element(dialog().getByRole('button', { name: 'Save changes', exact: true }))
     .toBeEnabled()
-  expect(requests.verify.mock.calls[1]![0].body).toEqual({
+  expect(requests().verify.mock.calls[1]![0].body).toEqual({
     endpoint: 'https://my-change.example.test/agent',
     auth_type: 'bearer',
     credential_action: 'replace',
@@ -381,16 +383,16 @@ it('invalidates an equal Save conflict proof, retains the token and saves only a
     agent_id: current.asset.id,
     expected_connection_revision_id: revision2,
   })
-  expect(requests.save).toHaveBeenCalledTimes(1)
+  expect(requests().save).toHaveBeenCalledTimes(1)
   await dialog().getByRole('button', { name: 'Save changes', exact: true }).click()
   await expect.element(dialog()).not.toBeInTheDocument()
-  expect(requests.save).toHaveBeenCalledTimes(2)
-  expect(requests.save.mock.calls[1]![0].body).toEqual({
+  expect(requests().save).toHaveBeenCalledTimes(2)
+  expect(requests().save.mock.calls[1]![0].body).toEqual({
     verification_id: refreshedProof.verification_id,
     expected_revision_id: revision2,
     idempotency_key: expect.any(String),
   })
-  expect(requests.save.mock.calls[1]![0].body.idempotency_key).not.toBe(
+  expect(requests().save.mock.calls[1]![0].body.idempotency_key).not.toBe(
     originalSave.idempotency_key,
   )
 })
@@ -398,13 +400,14 @@ it('invalidates an equal Save conflict proof, retains the token and saves only a
 it.each(['Use latest configuration', 'Keep my edits'] as const)(
   'recovers a Verify conflict through %s and displays the revision saver audit',
   async (choice) => {
-    requests.verify.mockRejectedValueOnce(
+    requests().verify.mockRejectedValueOnce(
       choice === 'Use latest configuration'
-        ? createHttpError(new Response(null, { status: 409 }), {
+        ? apiError({
+            status: 409,
             code: 'conflict',
             message: 'The connection changed; load its current configuration.',
           })
-        : new ORPCError('conflict', { status: 409, defined: true }),
+        : apiError({ status: 409, code: 'conflict', message: 'Conflict' }),
     )
     await setup()
     await endpoint().fill('https://my-change.example.test/agent')
@@ -426,7 +429,7 @@ it.each(['Use latest configuration', 'Keep my edits'] as const)(
         ),
       )
       .toBeVisible()
-    expect(requests.save).not.toHaveBeenCalled()
+    expect(requests().save).not.toHaveBeenCalled()
     await dialog().getByRole('button', { name: choice, exact: true }).click()
     if (choice === 'Use latest configuration') {
       await expect.element(endpoint()).toHaveValue('https://latest.example.test/agent')
@@ -446,13 +449,13 @@ it.each(['Use latest configuration', 'Keep my edits'] as const)(
       await expect.element(token()).toHaveValue('')
       await token().fill('fresh-replacement-token')
     }
-    expect(requests.verify).toHaveBeenCalledTimes(1)
-    expect(requests.save).not.toHaveBeenCalled()
+    expect(requests().verify).toHaveBeenCalledTimes(1)
+    expect(requests().save).not.toHaveBeenCalled()
     await verify().click()
     await expect
       .element(dialog().getByRole('button', { name: 'Save changes', exact: true }))
       .toBeEnabled()
-    expect(requests.verify).toHaveBeenLastCalledWith({
+    expect(requests().verify).toHaveBeenLastCalledWith({
       body:
         choice === 'Use latest configuration'
           ? {
@@ -473,13 +476,15 @@ it.each(['Use latest configuration', 'Keep my edits'] as const)(
     })
     await dialog().getByRole('button', { name: 'Save changes', exact: true }).click()
     await expect.element(dialog()).not.toBeInTheDocument()
-    expect(requests.save).toHaveBeenCalledTimes(1)
-    expect(requests.save.mock.calls[0]![0].body.expected_revision_id).toBe(revision2)
+    expect(requests().save).toHaveBeenCalledTimes(1)
+    expect(requests().save.mock.calls[0]![0].body.expected_revision_id).toBe(revision2)
   },
 )
 
 it('blocks recovery after a failed latest read and unlocks manual verification when a retry finds equal public configuration', async () => {
-  requests.verify.mockRejectedValueOnce(new ORPCError('conflict', { status: 409 }))
+  requests().verify.mockRejectedValueOnce(
+    apiError({ status: 409, code: 'conflict', message: 'Conflict' }),
+  )
   await setup()
   await endpoint().fill('https://my-change.example.test/agent')
   await token().fill('discard-after-read-failure')
@@ -488,7 +493,7 @@ it('blocks recovery after a failed latest read and unlocks manual verification w
     auth_type: 'bearer',
     has_credential: true,
   })
-  requests.detail.mockRejectedValueOnce(new ORPCError('NOT_FOUND', { status: 404 }))
+  requests().detail.mockRejectedValueOnce(apiError({ status: 404, message: 'Not found' }))
   await verify().click()
   await expect
     .element(
@@ -503,7 +508,7 @@ it('blocks recovery after a failed latest read and unlocks manual verification w
   await expect
     .element(dialog().getByRole('button', { name: 'Keep my edits', exact: true }))
     .toBeDisabled()
-  expect(requests.save).not.toHaveBeenCalled()
+  expect(requests().save).not.toHaveBeenCalled()
   await dialog().getByRole('button', { name: 'Retry', exact: true }).click()
   await expect.element(verify()).toBeEnabled()
   await expect.element(comparison()).not.toBeInTheDocument()
@@ -512,30 +517,32 @@ it('blocks recovery after a failed latest read and unlocks manual verification w
     .not.toBeInTheDocument()
   await expect.element(endpoint()).toHaveValue('https://my-change.example.test/agent')
   await expect.element(token()).toHaveValue('')
-  expect(requests.verify).toHaveBeenCalledTimes(1)
-  expect(requests.save).not.toHaveBeenCalled()
+  expect(requests().verify).toHaveBeenCalledTimes(1)
+  expect(requests().save).not.toHaveBeenCalled()
   await verify().click()
   await expect
     .element(dialog().getByRole('button', { name: 'Save changes', exact: true }))
     .toBeEnabled()
-  expect(requests.verify.mock.calls[1]![0].body.expected_connection_revision_id).toBe(revision2)
-  expect(requests.verify.mock.calls[1]![0].body.credential_action).toBe('keep')
-  expect(requests.verify.mock.calls[1]![0].body).not.toHaveProperty('credential')
-  expect(requests.save).not.toHaveBeenCalled()
+  expect(requests().verify.mock.calls[1]![0].body.expected_connection_revision_id).toBe(revision2)
+  expect(requests().verify.mock.calls[1]![0].body.credential_action).toBe('keep')
+  expect(requests().verify.mock.calls[1]![0].body).not.toHaveProperty('credential')
+  expect(requests().save).not.toHaveBeenCalled()
 })
 
 it('compares the updated base after a second conflict without retaining the previous verification snapshot or saving automatically', async () => {
   const staleCard = { name: 'Previous verification snapshot' }
   const revision2Card = { name: 'Revision two service' }
   const revision3Card = { name: 'Revision three service' }
-  requests.verify.mockResolvedValueOnce(
+  requests().verify.mockResolvedValueOnce(
     createExternalVerification({
       interface_url: 'https://previous-verification.example.test/interface',
       card: staleCard,
       capabilities: { streaming: false },
     }),
   )
-  requests.save.mockRejectedValueOnce(new ORPCError('conflict', { status: 409 }))
+  requests().save.mockRejectedValueOnce(
+    apiError({ status: 409, code: 'conflict', message: 'Conflict' }),
+  )
   await setup()
   await endpoint().fill('https://my-change.example.test/agent')
   await verify().click()
@@ -561,7 +568,9 @@ it('compares the updated base after a second conflict without retaining the prev
     card: revision3Card,
     capabilities: { streaming: false, traceability_supported: true },
   })
-  requests.verify.mockRejectedValueOnce(new ORPCError('conflict', { status: 409 }))
+  requests().verify.mockRejectedValueOnce(
+    apiError({ status: 409, code: 'conflict', message: 'Conflict' }),
+  )
   await verify().click()
   await expectComparisonRow(
     'Interface URL',
@@ -586,10 +595,12 @@ it('compares the updated base after a second conflict without retaining the prev
   await expect
     .element(dialog().getByRole('button', { name: 'Save changes', exact: true }))
     .toBeEnabled()
-  expect(requests.verify).toHaveBeenCalledTimes(3)
-  expect(requests.verify.mock.calls[2]![0].body.expected_connection_revision_id).toBe(revision3)
-  expect(requests.verify.mock.calls[2]![0].body.credential).toBe('fresh-replacement-for-revision3')
-  expect(requests.save).toHaveBeenCalledTimes(1)
+  expect(requests().verify).toHaveBeenCalledTimes(3)
+  expect(requests().verify.mock.calls[2]![0].body.expected_connection_revision_id).toBe(revision3)
+  expect(requests().verify.mock.calls[2]![0].body.credential).toBe(
+    'fresh-replacement-for-revision3',
+  )
+  expect(requests().save).toHaveBeenCalledTimes(1)
 })
 
 it('rebases a recovered Save conflict using the submitted credential comparison without retaining its token', async () => {
@@ -597,10 +608,10 @@ it('rebases a recovered Save conflict using the submitted credential comparison 
     connection: { ...current.connection, auth_type: 'none', has_credential: false },
   })
   const proof = createExternalVerification()
-  requests.verify.mockResolvedValue(proof)
-  requests.save
-    .mockRejectedValueOnce(new ORPCError('INTERNAL_SERVER_ERROR', { status: 500 }))
-    .mockRejectedValueOnce(new ORPCError('conflict', { status: 409 }))
+  requests().verify.mockResolvedValue(proof)
+  requests()
+    .save.mockRejectedValueOnce(apiError({ status: 500, message: 'Internal server error' }))
+    .mockRejectedValueOnce(apiError({ status: 409, code: 'conflict', message: 'Conflict' }))
   const { trigger } = await setup()
   await endpoint().fill('https://my-change.example.test/agent')
   await dialog().getByRole('combobox', { name: 'Authentication', exact: true }).click()
@@ -627,15 +638,15 @@ it('rebases a recovered Save conflict using the submitted credential comparison 
   await dialog().getByRole('button', { name: 'Check save status', exact: true }).click()
   await expect.element(verify()).toBeEnabled()
   await expect.element(comparison()).not.toBeInTheDocument()
-  expect(requests.save.mock.calls[1]![0]).toEqual(requests.save.mock.calls[0]![0])
+  expect(requests().save.mock.calls[1]![0]).toEqual(requests().save.mock.calls[0]![0])
   await verify().click()
   await expect
     .element(dialog().getByRole('button', { name: 'Save changes', exact: true }))
     .toBeEnabled()
-  expect(requests.verify.mock.calls[1]![0].body).toMatchObject({
+  expect(requests().verify.mock.calls[1]![0].body).toMatchObject({
     auth_type: 'bearer',
     credential_action: 'keep',
     expected_connection_revision_id: revision2,
   })
-  expect(requests.verify.mock.calls[1]![0].body).not.toHaveProperty('credential')
+  expect(requests().verify.mock.calls[1]![0].body).not.toHaveProperty('credential')
 })
