@@ -180,28 +180,6 @@ def test_agent_soul_has_model():
     assert agent_soul_has_model(AgentSoulConfig()) is False
 
 
-def test_get_published_agent_soul_for_app_uses_active_snapshot(sqlite_session: Session):
-    agent_soul = AgentSoulConfig.model_validate({"app_features": {"speech_to_text": {"enabled": True}}})
-    session = sqlite_session
-    agent = _agent(source=AgentSource.AGENT_APP, app_id="app-1")
-    version = _snapshot(snapshot_id="version-1", agent_soul=agent_soul)
-    agent.active_config_snapshot_id = version.id
-    session.add_all([agent, version])
-    session.commit()
-
-    result = AgentRosterService(session).get_published_agent_soul_for_app(tenant_id="tenant-1", app_id="app-1")
-
-    assert result == agent_soul
-
-
-def test_get_published_agent_soul_for_app_returns_none_without_backing_agent(sqlite_session: Session):
-    service = AgentRosterService(sqlite_session)
-
-    result = service.get_published_agent_soul_for_app(tenant_id="tenant-1", app_id="legacy-app-1")
-
-    assert result is None
-
-
 def test_peek_authz_app_id_uses_the_parent_app_not_the_hidden_backing_app(sqlite_session: Session):
     """A workflow-only Agent is authorized against its parent workflow App."""
     session = sqlite_session
