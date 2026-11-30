@@ -1,6 +1,4 @@
 import type { ExternalAgentOverview } from '../model'
-import { buttonVariants } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useTranslation } from 'react-i18next'
 
@@ -43,10 +41,7 @@ export function ExternalAgentServiceDetails({
                   href={documentationUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className={cn(
-                    buttonVariants({ variant: 'ghost', size: 'small' }),
-                    'h-auto gap-0.5 p-0 text-start system-xs-medium whitespace-normal',
-                  )}
+                  className="inline-flex items-center gap-0.5 rounded-sm text-start system-xs-medium text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
                 >
                   {t(($) => $['external.overview.viewDocs'])}
                   <span aria-hidden className="i-ri-arrow-right-up-line size-3.5 shrink-0" />

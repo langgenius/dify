@@ -113,6 +113,7 @@ export function toExternalAgentOverview(
   const card = asRecord(connection.card)
   const capabilities = asRecord(connection.capabilities)
   const provider = asRecord(card.provider)
+  const documentationUrl = URL.parse(stringValue(card.documentationUrl))
   const inputModes = stringValues(card.defaultInputModes)
   const outputModes = stringValues(card.defaultOutputModes)
   const skills = Array.isArray(card.skills) ? card.skills : []
@@ -163,6 +164,9 @@ export function toExternalAgentOverview(
     traceabilitySupported: capabilities.traceability_supported === true,
     provider: stringValue(provider.organization),
     version: stringValue(card.version),
-    documentationUrl: typeof card.documentationUrl === 'string' ? card.documentationUrl : null,
+    documentationUrl:
+      documentationUrl?.protocol === 'http:' || documentationUrl?.protocol === 'https:'
+        ? documentationUrl.href
+        : null,
   }
 }
