@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 import pytest
@@ -22,7 +23,6 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, WorkflowNodeJobConfig
 from models.dataset import Dataset
-from models.enums import CreatorUserRole
 from models.model import UploadFile
 from models.workflow import Workflow
 from tests.helpers.unit.model_factories import make_workflow
@@ -680,13 +680,13 @@ def test_publish_validation_rejects_missing_or_out_of_scope_knowledge_datasets(
     snapshot = _snapshot_with_knowledge_dataset(dataset_id)
     _persist_validation_scope(sqlite_session, node_job=node_job, snapshot=snapshot)
 
-    lookups: list[tuple[list[str] | None, str]] = []
+    lookups: list[tuple[list[str], str]] = []
 
     def fake_get_datasets_by_ids(
-        ids: list[str] | None, tenant_id: str, *, session: Session
+        session: Session, *, tenant_id: str, dataset_ids: Sequence[str]
     ) -> tuple[list[Dataset], int]:
         """Record the lookup key and represent an unavailable dataset."""
-        lookups.append((ids, tenant_id))
+        lookups.append((list(dataset_ids), tenant_id))
         return list[Dataset](), 0
 
     import services.agent.knowledge_datasets as knowledge_datasets_module
