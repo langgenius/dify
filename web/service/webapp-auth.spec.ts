@@ -244,6 +244,18 @@ describe('Webapp credentials', () => {
     expect(getWebAppPassport(ordinary)).toBe('')
   })
 
+  it('clears a legacy SSO passport even when another App uses account sign-in', async () => {
+    const accountApp = { kind: 'default', code: 'account-app' } as const
+    startWebAppAccountSession()
+    setWebAppPassport(accountApp, 'account-passport', 'authenticated', 'end_user')
+    setWebAppPassport(ordinary, 'enterprise-passport', 'anonymous')
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ result: 'success' }))
+
+    await webAppLogout(ordinary)
+
+    expect(getWebAppPassport(ordinary)).toBe('')
+  })
+
   it.each(['network', 'HTTP'] as const)(
     'clears account credentials and retains guest history after a %s logout failure',
     async (failure) => {
@@ -253,7 +265,12 @@ describe('Webapp credentials', () => {
       setWebAppAccessToken('account-proof', 'end_user')
       for (const address of scopes) {
         setWebAppPassport(address, `anonymous-${address.kind}-${address.code}`, 'anonymous')
-        setWebAppPassport(address, `account-${address.kind}-${address.code}`, 'authenticated')
+        setWebAppPassport(
+          address,
+          `account-${address.kind}-${address.code}`,
+          'authenticated',
+          'end_user',
+        )
       }
       const revision = getWebAppAuthSessionSnapshot()
       const fetch = vi.spyOn(globalThis, 'fetch')

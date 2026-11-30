@@ -464,7 +464,7 @@ it('requests Console account switching only after WebApp logout succeeds, preser
   expect(webAppClient.parameters.get).toHaveBeenCalledWith(undefined, {
     context: { address: { kind: 'default', code: 'current-app' } },
   })
-  expect(webAppLogout).toHaveBeenCalledWith({ kind: 'default', code: 'current-app' })
+  expect(webAppLogout).toHaveBeenCalledWith(null)
   expect(beginWebAppAccountLogin).not.toHaveBeenCalled()
   expect(assign).not.toHaveBeenCalled()
   expect(webAppClient.migration.claim.post).not.toHaveBeenCalled()
