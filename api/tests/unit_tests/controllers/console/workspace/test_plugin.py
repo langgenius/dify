@@ -31,6 +31,7 @@ from controllers.console.workspace.plugin import (
     PluginAssetApi,
     PluginAutoUpgradeExcludePluginApi,
     PluginCategoryListApi,
+    PluginCategoryListLanguage,
     PluginChangeAutoUpgradeApi,
     PluginChangePermissionApi,
     PluginDebuggingKeyApi,
@@ -525,7 +526,7 @@ class TestPluginCategoryListApi:
                 "t1",
                 query="搜索",
                 tags=["search", "weather"],
-                language="zh_Hans",
+                language=PluginCategoryListLanguage.ZH_HANS,
             )
 
         assert [provider["id"] for provider in result] == ["search-provider"]

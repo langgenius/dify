@@ -36916,11 +36916,21 @@ Plaintext secret values are not allowed in Agent config.
 | updated_at | dateTime |  | Yes |
 | version | string |  | Yes |
 
+#### PluginCategoryListLanguage
+
+Plugin locale used to match the search query against localized plugin labels.
+
+A label that is empty in this locale is matched in en_US instead.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| PluginCategoryListLanguage | string | Plugin locale used to match the search query against localized plugin labels.  A label that is empty in this locale is matched in en_US instead. |  |
+
 #### PluginCategoryListQuery
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| language | string, <br>**Available values:** "en_US", "fr_FR", "ja_JP", "pt_BR", "zh_Hans", <br>**Default:** en_US | Language used for localized label and description search<br>*Enum:* `"en_US"`, `"fr_FR"`, `"ja_JP"`, `"pt_BR"`, `"zh_Hans"` | No |
+| language | [PluginCategoryListLanguage](#plugincategorylistlanguage) | Language used for localized label and description search | No |
 | page | integer, <br>**Default:** 1 | Page number | No |
 | page_size | integer, <br>**Default:** 256 | Page size (1-256) | No |
 | query | string | Case-insensitive search query | No |
