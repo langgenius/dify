@@ -1,13 +1,10 @@
-from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
-from types import SimpleNamespace
 from typing import cast, override
-from unittest.mock import Mock
 
 import pytest
 import yaml
 from sqlalchemy import Engine, Executable, Select, event
-from sqlalchemy.orm import ORMExecuteState, Session
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration
 from core.tools.entities.tool_entities import ApiProviderSchemaType, WorkflowToolParameterConfiguration
@@ -537,29 +534,40 @@ def test_workflow_tool_import_publishes_referenced_app_before_create(
 
 
 def test_ensure_workflow_app_is_published_updates_current_workflow(
-    monkeypatch: pytest.MonkeyPatch,
     database: Database,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    class StubSessionMaker:
-        def begin(self) -> AbstractContextManager[Session]:
-            return nullcontext(database.session)
+    @dataclass(frozen=True)
+    class _PublishedWorkflowRef:
+        id: str
 
-    def make_sessionmaker(_engine: Engine) -> StubSessionMaker:
-        return StubSessionMaker()
+    class _StubWorkflowPublisher:
+        def publish_workflow(
+            self,
+            *,
+            session: Session,
+            app_model: App,
+            account: Account,
+            marked_name: str = "",
+            marked_comment: str = "",
+        ) -> _PublishedWorkflowRef:
+            del session, app_model, account, marked_name, marked_comment
+            return _PublishedWorkflowRef(id="published-workflow")
 
     _, account = _persist_tenant_account(database.session)
     app_id = "00000000-0000-0000-0000-000000000001"
     _persist_app(database.session, app_id=app_id)
-    publish = Mock(return_value=SimpleNamespace(id="published-workflow"))
-    monkeypatch.setattr(import_service, "WorkflowService", Mock(return_value=SimpleNamespace(publish_workflow=publish)))
-    monkeypatch.setattr(import_service, "sessionmaker", make_sessionmaker)
-    MigrationImportService()._ensure_workflow_app_is_published(
+    MigrationImportService(
+        session_factory=sqlite_session_factory,
+        workflow_publisher=_StubWorkflowPublisher(),
+    )._ensure_workflow_app_is_published(
         ImportTarget("tenant-1", "target", "account-1", "owner@example.com"),
         account,
         app_id,
         session=database.session,
     )
 
+    database.session.expire_all()
     updated_app = database.session.get(App, app_id)
     assert updated_app is not None
     assert updated_app.workflow_id == "published-workflow"
