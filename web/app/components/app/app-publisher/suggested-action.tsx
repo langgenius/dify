@@ -15,7 +15,7 @@ type SuggestedActionButton = {
 }
 
 type SuggestedActionProps = PropsWithChildren<
-  Pick<ComponentProps<'button'>, 'aria-description'> & {
+  Pick<ComponentProps<'button'>, 'aria-describedby' | 'aria-description'> & {
     icon?: ReactNode
     link?: string
     disabled?: boolean
@@ -34,6 +34,7 @@ const SuggestedAction = ({
   disabled = false,
   focusableWhenDisabled = false,
   description,
+  'aria-describedby': ariaDescribedBy,
   'aria-description': ariaDescription,
   endIcon,
   actionButton,
@@ -101,7 +102,8 @@ const SuggestedAction = ({
   )
   const accessibilityProps = {
     'aria-labelledby': labelId,
-    'aria-describedby': description && !ariaDescription ? descriptionId : undefined,
+    'aria-describedby':
+      ariaDescribedBy ?? (description && !ariaDescription ? descriptionId : undefined),
     'aria-description': ariaDescription,
   }
 
