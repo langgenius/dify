@@ -43,7 +43,7 @@ from repositories.agent.agent_runtime_app import (
     find_runtime_resolvable_agent,
     resolve_agent_runtime_app,
 )
-from repositories.agent.agent_version_queries import visible_version_ids, visible_version_operations
+from repositories.agent.agent_version_queries import find_visible_agent_snapshot, visible_version_operations
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.agent_app_contracts import AgentReferencingWorkflow
 from services.agent.composer_validator import ComposerConfigValidator
@@ -539,18 +539,6 @@ class AgentRosterService:
         """Return the roster Agent that backs the given Agent App, if any."""
         return get_app_backing_agent(self._session, tenant_id=tenant_id, app_id=app_id)
 
-    def get_published_agent_soul_for_app(self, *, tenant_id: str, app_id: str) -> AgentSoulConfig | None:
-        """Return the active Agent Soul used by a published Agent App runtime."""
-        agent = self.get_app_backing_agent(tenant_id=tenant_id, app_id=app_id)
-        if agent is None:
-            return None
-        version = self._get_version(
-            tenant_id=tenant_id,
-            agent_id=agent.id,
-            version_id=agent.active_config_snapshot_id,
-        )
-        return AgentSoulConfig.model_validate(version.config_snapshot_dict)
-
     def get_agent_app_model(self, *, tenant_id: str, agent_id: str) -> App:
         """Resolve the Agent App hidden behind an app-backed Agent id.
 
@@ -694,14 +682,8 @@ class AgentRosterService:
     ) -> AgentConfigSnapshot:
         """Resolve a version exposed in the roster history within its complete owner scope."""
         agent = self._get_agent(tenant_id=tenant_id, agent_id=agent_id, roster_only=True)
-        visible_ids = visible_version_ids(tenant_id=tenant_id, agent_id=agent_id, agent=agent)
-        snapshot = self._session.scalar(
-            select(AgentConfigSnapshot).where(
-                AgentConfigSnapshot.tenant_id == tenant_id,
-                AgentConfigSnapshot.agent_id == agent_id,
-                AgentConfigSnapshot.id == str(version_id),
-                AgentConfigSnapshot.id.in_(select(visible_ids.c.current_snapshot_id)),
-            )
+        snapshot = find_visible_agent_snapshot(
+            self._session, tenant_id=tenant_id, agent=agent, version_id=str(version_id)
         )
         if snapshot is None:
             raise AgentVersionNotFoundError()

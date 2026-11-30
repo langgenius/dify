@@ -12,7 +12,7 @@ class HitTestingQuery(TypedDict):
 
 
 class ExternalHitTestingRecord(TypedDict):
-    content: str | None
+    content: str
     title: str | None
     score: float | None
     metadata: dict[str, Any] | None
@@ -56,6 +56,7 @@ def validate_hit_testing_input(query: str, attachment_ids: list[str] | None) -> 
 
 
 def external_hit_testing_response(query: str, documents: list[ExternalRetrievalCandidate]) -> HitTestingResponse:
+    """Echo the query and project validated provider records with nullable display fields."""
     return {
         "query": {"content": query},
         "records": [
@@ -63,7 +64,7 @@ def external_hit_testing_response(query: str, documents: list[ExternalRetrievalC
                 "content": document.content,
                 "title": document.title,
                 "score": document.score,
-                "metadata": dict(document.metadata),
+                "metadata": dict(document.metadata) if document.metadata is not None else None,
             }
             for document in documents
         ],

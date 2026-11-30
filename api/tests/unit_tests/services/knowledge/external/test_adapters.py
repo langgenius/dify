@@ -464,9 +464,9 @@ def test_gateway_normalizes_retrieval_request_url(trailing_slashes: str) -> None
         ({}, "records must be a list"),
         ({"records": "invalid"}, "records must be a list"),
         ({"records": [1]}, r"records\[0\] must be an object"),
+        ({"records": [{}]}, r"records\[0\]\.content must be a string"),
         ({"records": [{"content": None}]}, r"records\[0\]\.content must be a string"),
         ({"records": [{"content": 1}]}, r"records\[0\]\.content must be a string"),
-        ({"records": [{"score": None}]}, r"records\[0\]\.score must be a number"),
         (
             {"records": [{"content": "answer", "score": "high"}]},
             r"records\[0\]\.score must be a number",
@@ -478,10 +478,6 @@ def test_gateway_normalizes_retrieval_request_url(trailing_slashes: str) -> None
         (
             {"records": [{"content": "answer", "score": 0.9, "title": 1}]},
             r"records\[0\]\.title must be a string",
-        ),
-        (
-            {"records": [{"content": "answer", "score": 0.9, "metadata": None}]},
-            r"records\[0\]\.metadata must contain JSON values",
         ),
         (
             {"records": [{"content": "answer", "score": 0.9, "metadata": []}]},
@@ -507,7 +503,7 @@ def test_gateway_rejects_malformed_provider_records(payload: object, message: st
             ExternalKnowledgeGateway().retrieve(request)
 
 
-def test_gateway_accepts_missing_provider_fields_with_runtime_safe_defaults() -> None:
+def test_gateway_preserves_missing_and_null_optional_provider_fields() -> None:
     request = ExternalKnowledgeRetrievalRequest(
         endpoint="https://provider.example",
         api_key=None,
@@ -523,24 +519,22 @@ def test_gateway_accepts_missing_provider_fields_with_runtime_safe_defaults() ->
             200,
             json={
                 "records": [
-                    {},
                     {"content": "answer"},
-                    {"score": 0.75},
-                    {"title": "Document"},
-                    {"title": None},
-                    {"metadata": {"source": "legacy"}},
+                    {"content": "answer", "title": None, "score": None, "metadata": None},
+                    {"content": "", "score": 0.75},
+                    {"content": "answer", "title": "Document", "score": 0, "metadata": {}},
+                    {"content": "answer", "metadata": {"source": "legacy"}},
                 ]
             },
         ),
     ):
         records = ExternalKnowledgeGateway().retrieve(request)
-        assert [(record.content, record.score, record.title, dict(record.metadata)) for record in records] == [
-            ("", 0.0, None, {}),
-            ("answer", 0.0, None, {}),
-            ("", 0.75, None, {}),
-            ("", 0.0, "Document", {}),
-            ("", 0.0, None, {}),
-            ("", 0.0, None, {"source": "legacy"}),
+        assert [(record.content, record.score, record.title, record.metadata) for record in records] == [
+            ("answer", None, None, None),
+            ("answer", None, None, None),
+            ("", 0.75, None, None),
+            ("answer", 0.0, "Document", {}),
+            ("answer", None, None, {"source": "legacy"}),
         ]
 
 
@@ -548,7 +542,7 @@ def test_hit_testing_formats_missing_provider_fields(application: ExternalKnowle
     with patch(
         "services.knowledge.external.adapters.ssrf_proxy.post",
         autospec=True,
-        return_value=httpx.Response(200, json={"records": [{}]}),
+        return_value=httpx.Response(200, json={"records": [{"content": "answer"}]}),
     ):
         result = application.hit_testing(
             CONTEXT,
@@ -558,7 +552,7 @@ def test_hit_testing_formats_missing_provider_fields(application: ExternalKnowle
             metadata_filters=None,
         )
 
-    assert result["records"] == [{"content": "", "title": None, "score": 0.0, "metadata": {}}]
+    assert result["records"] == [{"content": "answer", "title": None, "score": None, "metadata": None}]
 
 
 def test_retrieval_failure_does_not_record_query(

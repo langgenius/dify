@@ -8,9 +8,9 @@ import pytest
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.models.document import Document
 from models.dataset import Dataset, ExternalKnowledgeApis, ExternalKnowledgeBindings
 from repositories.knowledge.external_repository import SQLAlchemyExternalKnowledgeRepository
+from repositories.knowledge.retrieval_source_repository import SQLAlchemyRetrievalRepository
 from services.errors.knowledge_retrieval import ExternalKnowledgeRetrievalError
 from services.knowledge.dataset_access import DatasetNotFoundError
 from services.knowledge.entities.external import (
@@ -18,12 +18,15 @@ from services.knowledge.entities.external import (
     ExternalRetrievalCandidate,
     ExternalRetrievalConfig,
 )
+from services.knowledge.entities.retrieval import KnowledgeRetrievalRequest, RetrievalMode
 from services.knowledge.external.adapters import ExternalKnowledgeGateway
 from services.knowledge.external.application import (
     ExternalDatasetRetrievalService,
     ExternalKnowledgeRepository,
     ExternalKnowledgeRetrieval,
 )
+from services.knowledge.retrieval.adapters import DataPostProcessorReranker, DatasetCandidateRetriever
+from services.knowledge.retrieval.candidate_search import CandidateSearch
 from services.knowledge.retrieval.finalization import KnowledgeRetrievalFinalizer
 
 
@@ -138,7 +141,7 @@ def test_runtime_retrieval_applies_settings_and_preserves_query_outside_transact
     assert len(result) == 1
     assert result[0].content == "answer"
     assert result[0].score == 0.9
-    assert result[0].metadata == {}
+    assert result[0].metadata is None
     request.assert_called_once()
     payload = json.loads(request.call_args.kwargs["data"])
     assert payload["query"] == r'查找 "hello" C:\docs\hello'
@@ -178,47 +181,52 @@ def test_runtime_retrieval_missing_fields_map_and_rank_safely(
             ]
         )
 
-    adapter = ExternalDatasetRetrievalService(
-        repository=SQLAlchemyExternalKnowledgeRepository(session_factory=sqlite_session_factory),
-        gateway=ExternalKnowledgeGateway(),
+    dataset = SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory).get_available_dataset(
+        tenant_id="tenant", dataset_id="dataset"
+    )
+    assert dataset is not None
+    search = CandidateSearch(
+        internal_retrieval=DatasetCandidateRetriever(),
+        external_retrieval=ExternalDatasetRetrievalService(
+            repository=SQLAlchemyExternalKnowledgeRepository(session_factory=sqlite_session_factory),
+            gateway=ExternalKnowledgeGateway(),
+        ),
+        reranker=DataPostProcessorReranker(session_factory=sqlite_session_factory),
     )
     with patch(
         "services.knowledge.external.adapters.ssrf_proxy.post",
         autospec=True,
         return_value=httpx.Response(
             200,
-            json={"records": [{}, {"content": "ranked", "score": 0.6, "title": "Ranked"}]},
+            json={"records": [{"content": "unranked", "metadata": None}, {"content": "ranked", "score": 0.6}]},
         ),
     ):
-        records = adapter.retrieve(
-            tenant_id="tenant",
-            dataset_id="dataset",
-            query="question",
-            retrieval_model=None,
-            metadata_filters=None,
+        result = search.search_direct(
+            request=KnowledgeRetrievalRequest(
+                tenant_id="tenant",
+                user_id="actor",
+                user_from="account",
+                app_id="app",
+                dataset_ids=["dataset"],
+                query="question",
+                retrieval_mode=RetrievalMode.DIRECT,
+            ),
+            dataset=dataset,
+            document_filter=None,
+            metadata_condition=None,
         )
-
-    documents: list[Document] = []
-    for record in records:
-        document = Document.model_validate(
-            {
-                "page_content": record.content,
-                "metadata": record.metadata,
-                "provider": "external",
-            }
-        )
-        document.metadata["score"] = record.score
-        documents.append(document)
 
     selected = KnowledgeRetrievalFinalizer(session_factory=sqlite_session_factory).finalize_response(
-        candidates=documents,
+        candidates=result.candidates,
         tenant_id="tenant",
         dataset_ids=["dataset"],
         top_k=2,
         retriever_from="workflow",
     )
-    assert [source.content for source in selected.sources] == ["ranked", ""]
-    assert documents[0].metadata["score"] == 0.0
+    assert [(source.content, source.metadata.score) for source in selected.sources] == [
+        ("ranked", 0.6),
+        ("unranked", 0.0),
+    ]
 
 
 @pytest.mark.parametrize("status", ["missing", "not_external"])

@@ -15,7 +15,7 @@ from models.agent import (
     AgentScope,
 )
 from models.agent_config_entities import AgentSoulConfig
-from repositories.agent.agent_version_queries import visible_version_ids
+from repositories.agent.agent_version_queries import find_visible_agent_snapshot, visible_version_ids
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.version_store import (
     AgentVersionDetail,
@@ -129,15 +129,7 @@ class SQLAlchemyAgentVersionRepository:
         """
         with self._session_factory.begin() as session:
             agent = _agent(session, tenant_id, agent_id)
-            visible_ids = visible_version_ids(tenant_id=tenant_id, agent_id=agent_id, agent=agent)
-            snapshot = session.scalar(
-                select(AgentConfigSnapshot).where(
-                    AgentConfigSnapshot.tenant_id == tenant_id,
-                    AgentConfigSnapshot.agent_id == agent_id,
-                    AgentConfigSnapshot.id == version_id,
-                    AgentConfigSnapshot.id.in_(select(visible_ids.c.current_snapshot_id)),
-                )
-            )
+            snapshot = find_visible_agent_snapshot(session, tenant_id=tenant_id, agent=agent, version_id=version_id)
             if snapshot is None:
                 raise AgentVersionUnavailableError
             draft = session.scalar(

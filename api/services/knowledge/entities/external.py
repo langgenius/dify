@@ -96,12 +96,12 @@ class ExternalKnowledgeRetrievalRequest:
 
 @dataclass(frozen=True, slots=True)
 class ExternalRetrievalCandidate:
-    """Normalized provider data awaiting knowledge retrieval finalization."""
+    """Validated provider record. None denotes an omitted or null optional field."""
 
     content: str
-    score: float
+    score: float | None
     title: str | None
-    metadata: Mapping[str, JsonValue]
+    metadata: Mapping[str, JsonValue] | None
 
 
 class ExternalDatasetCreatePayload(BaseModel):

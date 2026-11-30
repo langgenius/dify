@@ -20,7 +20,7 @@ from services.knowledge.entities.external import (
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.rbac.contracts import RBACResourceType
 
-_METADATA_ADAPTER = TypeAdapter(dict[str, JsonValue])
+_METADATA_ADAPTER = TypeAdapter(dict[str, JsonValue] | None)
 
 
 def _retrieval_url(endpoint: str) -> str:
@@ -119,6 +119,11 @@ class ExternalKnowledgeGateway:
     def execute_external_knowledge_retrieval(
         request: ExternalKnowledgeApiSetting,
     ) -> list[ExternalRetrievalCandidate]:
+        """Send a prepared provider request and return validated records in response order.
+
+        Each record requires string content. Omitted or null optional fields remain None.
+        Transport failures and malformed responses raise ExternalKnowledgeRetrievalError.
+        """
         try:
             response = ExternalKnowledgeGateway.send_retrieval_request(request)
         except Exception as error:
@@ -138,14 +143,14 @@ class ExternalKnowledgeGateway:
                 raise ExternalKnowledgeRetrievalError(
                     f"invalid external knowledge response: records[{index}] must be an object"
                 )
-            content = record.get("content", "")
-            score = record.get("score", 0.0)
+            content = record.get("content")
+            score = record.get("score")
             title = record.get("title")
             if not isinstance(content, str):
                 raise ExternalKnowledgeRetrievalError(
                     f"invalid external knowledge response: records[{index}].content must be a string"
                 )
-            if isinstance(score, bool) or not isinstance(score, int | float):
+            if score is not None and (isinstance(score, bool) or not isinstance(score, int | float)):
                 raise ExternalKnowledgeRetrievalError(
                     f"invalid external knowledge response: records[{index}].score must be a number"
                 )
@@ -154,7 +159,7 @@ class ExternalKnowledgeGateway:
                     f"invalid external knowledge response: records[{index}].title must be a string"
                 )
             try:
-                metadata = _METADATA_ADAPTER.validate_python(record.get("metadata", {}), strict=True)
+                metadata = _METADATA_ADAPTER.validate_python(record.get("metadata"), strict=True)
             except ValidationError as error:
                 raise ExternalKnowledgeRetrievalError(
                     f"invalid external knowledge response: records[{index}].metadata must contain JSON values"
@@ -162,7 +167,7 @@ class ExternalKnowledgeGateway:
             candidates.append(
                 ExternalRetrievalCandidate(
                     content=content,
-                    score=float(score),
+                    score=float(score) if score is not None else None,
                     title=title,
                     metadata=metadata,
                 )

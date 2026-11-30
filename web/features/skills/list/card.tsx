@@ -273,7 +273,7 @@ export function SkillCard({
         href={`/skills/${skill.id}`}
         aria-labelledby={nameId}
         aria-describedby={accessibleDescriptionIds}
-        className="flex h-full min-w-0 cursor-pointer touch-manipulation flex-col rounded-xl outline-hidden"
+        className="flex h-full min-w-0 touch-manipulation flex-col rounded-xl outline-hidden"
       >
         <div className="flex items-center gap-3 px-4 pt-4 pb-2">
           <SkillIcon />

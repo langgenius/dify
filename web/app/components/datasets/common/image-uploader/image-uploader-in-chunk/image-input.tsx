@@ -40,9 +40,13 @@ const ImageUploader = () => {
           <RiUploadCloud2Line className="size-5 text-text-tertiary" />
           <div>
             <span>{t(($) => $['imageUploader.button'], { ns: 'dataset' })}</span>
-            <span className="ms-1 cursor-pointer text-text-accent" onClick={selectHandle}>
+            <button
+              type="button"
+              className="ms-1 text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              onClick={selectHandle}
+            >
               {t(($) => $['imageUploader.browse'], { ns: 'dataset' })}
-            </span>
+            </button>
           </div>
         </div>
         <div className="system-xs-regular">

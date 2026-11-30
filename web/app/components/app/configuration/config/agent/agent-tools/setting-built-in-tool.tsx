@@ -271,7 +271,7 @@ const SettingBuiltInTool: FC<Props> = ({
                     {showBackButton && (
                       <button
                         type="button"
-                        className="mb-2 flex cursor-pointer appearance-none items-center gap-1 border-0 bg-transparent p-0 text-start system-xs-semibold-uppercase text-text-accent-secondary"
+                        className="mb-2 flex appearance-none items-center gap-1 border-0 bg-transparent p-0 text-start system-xs-semibold-uppercase text-text-accent-secondary"
                         onClick={onHide}
                       >
                         <RiArrowLeftLine className="size-4" />

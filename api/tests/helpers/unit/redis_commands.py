@@ -4,6 +4,7 @@ from hashlib import sha1
 from operator import itemgetter
 
 from redis import RedisError
+from redis.lock import Lock
 
 
 def _as_bytes(value: object) -> bytes:
@@ -28,7 +29,10 @@ class RedisCommandEmulator:
             digest, count, raw_key, *values = args
             assert count == 1
             key = str(raw_key)
-            if digest == sha1(adapters._RELEASE_INVITATION_ACCEPTANCE_LUA.encode()).hexdigest():
+            if digest in {
+                sha1(adapters._RELEASE_INVITATION_ACCEPTANCE_LUA.encode()).hexdigest(),
+                sha1(Lock.LUA_RELEASE_SCRIPT.encode()).hexdigest(),
+            }:
                 if self.values.get(key) != _as_bytes(values[0]):
                     return 0
                 del self.values[key]

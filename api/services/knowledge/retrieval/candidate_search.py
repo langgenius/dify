@@ -613,9 +613,9 @@ class CandidateSearch:
             )
             results: list[Document] = []
             for external_document in external_documents:
-                metadata = dict(external_document.metadata)
+                metadata = dict(external_document.metadata or {})
                 metadata.update(
-                    score=external_document.score,
+                    score=external_document.score or 0.0,
                     title=external_document.title,
                     dataset_id=dataset.id,
                     dataset_name=dataset.name,
