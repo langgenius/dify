@@ -459,10 +459,10 @@ export function AgentRosterList({
           ) : (
             <AgentRosterPlaceholderState
               role="status"
-              title={t(($) => $['external.emptySearch'])}
-              description={t(($) => $['external.emptySearchDescription'])}
+              title={t(($) => $['roster.emptySearch'])}
+              description={t(($) => $['roster.emptySearchDescription'])}
               action={{
-                label: t(($) => $['external.clearFilters']),
+                label: t(($) => $['roster.clearFilters']),
                 onClick: state.emptyState.onClearFilters,
               }}
             />

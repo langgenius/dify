@@ -114,7 +114,7 @@ it('paginates filtered Agents, restarts for a second tag and clears only the tag
   await page.getByRole('option', { name: 'Finance' }).click()
   await userEvent.keyboard('{Escape}')
   await expect
-    .element(page.getByRole('status', { name: 'agentRoster.external.emptySearch' }))
+    .element(page.getByRole('status', { name: 'agentRoster.roster.emptySearch' }))
     .toBeVisible()
   expect(listAgents).toHaveBeenLastCalledWith({
     query: {
@@ -160,9 +160,9 @@ it('clears all roster filters, preserves sorting, and focuses the All status', a
 
   const search = page.getByRole('searchbox', { name: 'agentRoster.roster.searchLabel' })
   await search.fill('kkkkk')
-  const clear = page.getByRole('button', { name: 'agentRoster.external.clearFilters' })
+  const clear = page.getByRole('button', { name: 'agentRoster.roster.clearFilters' })
   await expect.element(clear).toBeVisible()
-  await expect.element(page.getByText('agentRoster.external.emptySearchDescription')).toBeVisible()
+  await expect.element(page.getByText('agentRoster.roster.emptySearchDescription')).toBeVisible()
 
   await page.getByRole('radio', { name: /agentRoster\.roster\.filters\.drafts/ }).click()
   await page.getByRole('checkbox', { name: 'agentRoster.roster.filters.createdByMe' }).click()
@@ -374,7 +374,7 @@ it('reports a failed binding after the successful removal drops the Agent from t
   })
   await userEvent.keyboard('{Escape}')
   await expect
-    .element(page.getByRole('status', { name: 'agentRoster.external.emptySearch' }))
+    .element(page.getByRole('status', { name: 'agentRoster.roster.emptySearch' }))
     .toBeVisible()
   await expect.element(card).not.toBeInTheDocument()
   await catalogRefresh.arrived
