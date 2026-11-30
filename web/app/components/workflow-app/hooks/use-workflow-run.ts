@@ -147,6 +147,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
 
   const { fetchInspectVars } = useSetWorkflowVarsWithValue()
   const externalCallbacksRef = useRef<WorkflowRunCallbacks>({})
+  const resumeAfterExternalWaitRef = useRef<(runId: string) => void>(undefined)
   const updateExternalRunSnapshot = useCallback<
     NonNullable<WorkflowRunCallbacks['onExternalWorkflowSnapshot']>
   >((run, executions) => {
@@ -162,6 +163,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
     appId,
     completeExternalWaitRun,
     updateExternalRunSnapshot,
+    (runId) => resumeAfterExternalWaitRef.current?.(runId),
   )
 
   const abortControllerRef = useRef<AbortController | null>(null)
@@ -232,6 +234,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       const runMode = options?.mode ?? TriggerType.UserInput
       discardExternalWaitRun()
       externalCallbacksRef.current = callback ?? {}
+      resumeAfterExternalWaitRef.current = undefined
       const resolvedParams: WorkflowRunParams = params ?? {}
       const { getNodes } = store.getState()
       const newNodes = produce(getNodes(), (draft: Node[]) => {
@@ -431,6 +434,9 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
         callbacks: userCallbacks,
         restCallback,
         getOrCreatePlayer,
+        registerResume: (resume) => {
+          resumeAfterExternalWaitRef.current = resume
+        },
       })
 
       if (isDebuggableTriggerType(runMode)) {
@@ -465,6 +471,9 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
         restCallback,
         baseSseOptions,
         player,
+        registerResume: (resume) => {
+          resumeAfterExternalWaitRef.current = resume
+        },
         setAbortController: (controller) => {
           abortControllerRef.current = controller
         },

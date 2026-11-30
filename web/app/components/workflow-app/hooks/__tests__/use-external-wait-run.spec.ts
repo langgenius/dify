@@ -142,6 +142,37 @@ it('leaves genuine human input pauses with the existing human resume owner', asy
   expect(api.run).not.toHaveBeenCalled()
 })
 
+it('hands a Human Input node reached after external wait to the resume stream once', async () => {
+  const humanInput = {
+    id: 'form-execution',
+    node_id: 'request-approval',
+    node_type: 'human-input',
+    status: 'paused',
+  }
+  api.nodes
+    .mockResolvedValueOnce({ data: [node()] })
+    .mockResolvedValueOnce({ data: [node('succeeded'), humanInput] })
+  const resume = vi.fn()
+  const complete = vi.fn()
+  const { store } = renderWorkflowFlowHook(
+    () => useExternalWaitRun('app-1', complete, undefined, resume),
+    { initialStoreState: initialStoreState() },
+  )
+  await act(async () => {})
+  expect(store.getState().workflowRunningData?.result.external_wait).toBe(true)
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000)
+  })
+  expect(store.getState().workflowRunningData?.result).toMatchObject({
+    status: 'paused',
+    external_wait: false,
+    human_input_wait: true,
+  })
+  expect(resume).toHaveBeenCalledExactlyOnceWith('run-1')
+  expect(api.run).toHaveBeenCalledTimes(2)
+  expect(complete).not.toHaveBeenCalled()
+})
+
 it('discards the prior observer immediately when a new command begins before draft saving finishes', async () => {
   const pending = createDeferred<WorkflowRunDetailResponse>()
   const snapshot = vi.fn()

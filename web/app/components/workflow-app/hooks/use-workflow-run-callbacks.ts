@@ -93,6 +93,7 @@ type CallbackContext = {
   handlers: WorkflowRunEventHandlers
   callbacks: UserCallbackHandlers
   restCallback: StreamCallbacks
+  registerResume?: (resume: (runId: string) => void) => void
 }
 
 type BaseCallbacksContext = CallbackContext & {
@@ -120,6 +121,7 @@ export const createBaseWorkflowRunCallbacks = ({
   callbacks,
   restCallback,
   getOrCreatePlayer,
+  registerResume,
 }: BaseCallbacksContext): StreamCallbacks => {
   const {
     handleWorkflowStarted,
@@ -164,6 +166,11 @@ export const createBaseWorkflowRunCallbacks = ({
     onCompleted,
   } = callbacks
   let hasStartedResumeStream = false
+  const resume = (runId: string, callbacks: StreamCallbacks) => {
+    if (hasStartedResumeStream) return
+    hasStartedResumeStream = true
+    streamEvents(workflowRunEventsRequest(runId), callbacks)
+  }
 
   const wrappedOnError: StreamCallbacks['onError'] = (params, code) => {
     clearAbortController()
@@ -279,13 +286,10 @@ export const createBaseWorkflowRunCallbacks = ({
       invalidateRunHistory()
       if (onWorkflowPaused) onWorkflowPaused(params)
       if (
-        (!hasExternalWaitReason(params.data.reasons) ||
-          hasHumanInputWaitReason(params.data.reasons)) &&
-        !hasStartedResumeStream
-      ) {
-        hasStartedResumeStream = true
-        streamEvents(workflowRunEventsRequest(params.workflow_run_id), baseSseOptions)
-      }
+        !hasExternalWaitReason(params.data.reasons) ||
+        hasHumanInputWaitReason(params.data.reasons)
+      )
+        resume(params.workflow_run_id, baseSseOptions)
     },
     onHumanInputRequired: (params) => {
       handleWorkflowNodeHumanInputRequired(params)
@@ -303,6 +307,7 @@ export const createBaseWorkflowRunCallbacks = ({
     onCompleted: wrappedOnCompleted,
   }
 
+  registerResume?.((runId) => resume(runId, baseSseOptions))
   return baseSseOptions
 }
 
@@ -323,6 +328,7 @@ export const createFinalWorkflowRunCallbacks = ({
   baseSseOptions,
   player,
   setAbortController,
+  registerResume,
 }: FinalCallbacksContext): StreamCallbacks => {
   const {
     handleWorkflowFinished,
@@ -364,6 +370,11 @@ export const createFinalWorkflowRunCallbacks = ({
     onHumanInputFormTimeout,
   } = callbacks
   let hasStartedResumeStream = false
+  const resume = (runId: string, callbacks: StreamCallbacks) => {
+    if (hasStartedResumeStream) return
+    hasStartedResumeStream = true
+    streamEvents(workflowRunEventsRequest(runId), callbacks)
+  }
 
   const finalCallbacks: StreamCallbacks = {
     ...baseSseOptions,
@@ -462,13 +473,10 @@ export const createFinalWorkflowRunCallbacks = ({
       invalidateRunHistory()
       if (onWorkflowPaused) onWorkflowPaused(params)
       if (
-        (!hasExternalWaitReason(params.data.reasons) ||
-          hasHumanInputWaitReason(params.data.reasons)) &&
-        !hasStartedResumeStream
-      ) {
-        hasStartedResumeStream = true
-        streamEvents(workflowRunEventsRequest(params.workflow_run_id), finalCallbacks)
-      }
+        !hasExternalWaitReason(params.data.reasons) ||
+        hasHumanInputWaitReason(params.data.reasons)
+      )
+        resume(params.workflow_run_id, finalCallbacks)
     },
     onHumanInputRequired: (params) => {
       handleWorkflowNodeHumanInputRequired(params)
@@ -485,5 +493,6 @@ export const createFinalWorkflowRunCallbacks = ({
     ...restCallback,
   }
 
+  registerResume?.((runId) => resume(runId, finalCallbacks))
   return finalCallbacks
 }

@@ -8,6 +8,7 @@ import { useCallback, useEffect, useEffectEvent, useRef } from 'react'
 import { useStoreApi } from 'reactflow'
 import { getFilesInLogs } from '@/app/components/base/file-uploader/utils'
 import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
+import { isExternalAgentWaiting } from '@/app/components/workflow/nodes/agent-v2/execution'
 import { useWorkflowStore } from '@/app/components/workflow/store'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 import { consoleClient } from '@/service/console'
@@ -23,12 +24,14 @@ export function useExternalWaitRun(
     run: WorkflowRunDetailResponse,
     executions: WorkflowRunNodeExecutionResponse[],
   ) => void,
+  onHumanInputWait?: (runId: string) => void,
 ) {
   const workflowStore = useWorkflowStore()
   const flowStore = useStoreApi()
   const { setNodes } = useCollaborativeWorkflow()
   const discardRef = useRef<() => void>(() => {})
   const complete = useEffectEvent(onCompleted)
+  const resumeHumanInput = useEffectEvent((runId: string) => onHumanInputWait?.(runId))
   const snapshot = useEffectEvent(
     (run: WorkflowRunDetailResponse, executions: WorkflowRunNodeExecutionResponse[]) =>
       onSnapshot?.(run, executions),
@@ -68,6 +71,10 @@ export function useExternalWaitRun(
       const humanInputWait = executions.some(
         (execution) => execution.status === 'paused' && execution.node_type === 'human-input',
       )
+      const externalWait =
+        run.status === 'paused' &&
+        (executions.some(isExternalAgentWaiting) ||
+          (!humanInputWait && Boolean(workflowRunningData.result.external_wait)))
       setWorkflowRunningData(
         produce(workflowRunningData, (draft) => {
           draft.result = {
@@ -83,8 +90,8 @@ export function useExternalWaitRun(
             total_steps: run.total_steps ?? undefined,
             finished_at: run.finished_at ?? undefined,
             exceptions_count: run.exceptions_count ?? undefined,
-            external_wait: run.status === 'paused',
-            human_input_wait: humanInputWait,
+            external_wait: externalWait,
+            human_input_wait: run.status === 'paused' && humanInputWait,
             // The existing result renderer consumes grouped files, also produced by the SSE owner.
             files: getFilesInLogs(run.outputs) as unknown as typeof draft.result.files,
           }
@@ -117,6 +124,7 @@ export function useExternalWaitRun(
         }),
         false,
       )
+      return run.status === 'paused' && humanInputWait
     }
 
     const read = async (runId: string, token: number) => {
@@ -129,8 +137,13 @@ export function useExternalWaitRun(
           { params: { app_id: appId, run_id: runId } },
         )
         if (!isCurrent(runId, token)) return
-        applySnapshot(run, executions.data)
+        const humanInputWait = applySnapshot(run, executions.data)
         snapshot(run, executions.data)
+        if (humanInputWait) {
+          activeRunId = undefined
+          resumeHumanInput(runId)
+          return
+        }
         if (run.status && !activeStatuses.includes(run.status)) {
           activeRunId = undefined
           complete()
