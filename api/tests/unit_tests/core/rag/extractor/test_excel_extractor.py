@@ -280,7 +280,29 @@ class TestExcelExtractor:
                 }
             ),
         ]
-        monkeypatch.setattr(excel_module, "load_workbook", lambda *args, **kwargs: workbooks.pop(0))
+        formula_workbooks = [
+            _FakeWorkbook(
+                {
+                    "Data": _FakeSheet(
+                        header_rows=[("Question", "Image")],
+                        data_rows=[(_FakeCell("Q1"), _FakeCell(None))],
+                    )
+                }
+            ),
+            _FakeWorkbook(
+                {
+                    "Data": _FakeSheet(
+                        header_rows=[("Question", "Image")],
+                        data_rows=[],
+                    )
+                }
+            ),
+        ]
+        monkeypatch.setattr(
+            excel_module,
+            "load_workbook",
+            lambda *args, **kwargs: formula_workbooks.pop(0) if kwargs.get("data_only") is False else workbooks.pop(0),
+        )
         writer = _ImageWriter()
 
         extractor = ExcelExtractor("/tmp/sample.xlsx", image_writer=writer)
