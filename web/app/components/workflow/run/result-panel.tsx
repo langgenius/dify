@@ -17,6 +17,7 @@ import LargeDataAlert from '../variable-inspect/large-data-alert'
 import { ExternalTraceRow } from './external-trace-row'
 import MetaData from './meta'
 import StatusPanel from './status'
+import { getDisplayStatus } from './status-presentation'
 
 export type ResultPanelProps = {
   nodeInfo?: NodeTracing
@@ -91,15 +92,13 @@ const ResultPanel: FC<ResultPanelProps> = ({
   const isAgentNode = nodeInfo?.node_type === BlockEnum.Agent && !!nodeInfo?.agentLog?.length
   const isToolNode = nodeInfo?.node_type === BlockEnum.Tool && !!nodeInfo?.agentLog?.length
   const isExternalWait = external_wait || (Boolean(externalInvocationId) && status === 'paused')
-  const displayStatus =
-    status === 'paused' && isExternalWait && !human_input_wait ? 'running' : status
+  const displayStatus = getDisplayStatus(status, isExternalWait, human_input_wait)
 
   return (
     <div className="bg-components-panel-bg py-2">
       <div className="px-4 py-2">
         <StatusPanel
           status={status}
-          displayStatus={displayStatus}
           time={elapsed_time}
           tokens={total_tokens}
           error={error}
@@ -107,8 +106,8 @@ const ResultPanel: FC<ResultPanelProps> = ({
           isListening={isListening}
           workflowRunId={workflowRunId}
           onOpenTracingTab={onOpenTracingTab}
-          external_wait={isExternalWait}
-          human_input_wait={human_input_wait}
+          externalWait={isExternalWait}
+          humanInputWait={human_input_wait}
           preserveUnknownTokens={Boolean(externalInvocationId)}
         />
       </div>

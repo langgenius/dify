@@ -105,7 +105,9 @@ describe('ResultPanel', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Alice')).toBeInTheDocument()
     expect(screen.getAllByText('2.500s')).toHaveLength(2)
-    expect(screen.getAllByText('40,619 Tokens')).toHaveLength(2)
+    expect(
+      screen.getAllByText('agentRoster.external.overview.testRun.tokens:{"value":"40619"}'),
+    ).toHaveLength(2)
     expect(
       screen.getByRole('link', { name: 'workflowDebug.debug.variableInspect.export' }),
     ).toHaveAttribute('href', 'https://example.com/output.json')

@@ -2,7 +2,7 @@
 import type { FC, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import useTimestamp from '@/hooks/use-timestamp'
-import { formatNumber } from '@/utils/format'
+import { RunTokenCount } from './token-count'
 
 type Props = {
   readonly status: string
@@ -39,7 +39,7 @@ const MetaData: FC<Props> = ({
   children,
   preserveUnknownTokens = false,
 }) => {
-  const { t } = useTranslation(['appLog', 'runLog', 'workflow', 'agentRoster'])
+  const { t } = useTranslation(['appLog', 'runLog', 'workflow'])
   const { formatTime } = useTimestamp()
 
   return (
@@ -89,11 +89,7 @@ const MetaData: FC<Props> = ({
             <div className="my-1 h-2 w-12 animate-pulse rounded-xs bg-text-quaternary" />
           )}
           {!['running', 'paused'].includes(status) && (
-            <span>
-              {preserveUnknownTokens && tokens == null
-                ? t(($) => $['external.overview.testRun.notProvided'], { ns: 'agentRoster' })
-                : `${formatNumber(tokens ?? 0)} Tokens`}
-            </span>
+            <RunTokenCount tokens={tokens} preserveUnknownTokens={preserveUnknownTokens} />
           )}
         </MetaDataRow>
         {showSteps && (
