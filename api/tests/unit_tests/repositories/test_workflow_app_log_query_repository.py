@@ -193,11 +193,11 @@ def test_export_counts_and_reads_live_runs_once_across_batches(
     )
 
 
-def test_workflow_csv_exports_only_query_and_writes_unicode_as_utf8(
+def test_workflow_csv_omits_only_top_level_system_inputs(
     sqlite_session_factory: sessionmaker[Session], tmp_path: Path
 ) -> None:
-    """Project the query from input JSON while preserving the response's existing JSON behavior."""
-    malformed = r'{"sys.user_id": "internal-id", "query": "\u4f60"'
+    """Keep custom inputs and render Unicode in both CSV JSON columns."""
+    malformed = r'{"text": "\u4f60"'
     lone_surrogate = r'{"value": "\ud800"}'
     plain_text = "Plain text, with a comma\nand a line break"
     data = (
@@ -207,9 +207,14 @@ def test_workflow_csv_exports_only_query_and_writes_unicode_as_utf8(
             r'{"text": "\ud83d\ude00"}',
         ),
         ("invalid", malformed, lone_surrogate),
-        ("missing", '{"text": "other input", "sys.query": "system query"}', plain_text),
+        (
+            "without-query",
+            '{"text": "other input", "user_id": "custom", "sys.query": "system query", "sys.files": []}',
+            plain_text,
+        ),
         ("surrogate", r'{"query": "\u4f60\ud800", "sys.user_id": "internal-id"}', plain_text),
-        ("structured", r'{"query": {"text": "\u4f60"}, "sys.user_id": "internal-id"}', plain_text),
+        ("structured", '{"payload": {"sys.user_id": "nested", "count": 0}, "sys.app_id": "internal-app"}', plain_text),
+        ("system-only", '{"sys.workflow_run_id": "internal-run"}', plain_text),
     )
     with sqlite_session_factory.begin() as session:
         for log_id, inputs, outputs in data:
@@ -230,13 +235,16 @@ def test_workflow_csv_exports_only_query_and_writes_unicode_as_utf8(
         rows = {row["run_id"]: row for row in csv.DictReader(stream)}
 
     escaped = rows["run-escaped"]
-    assert escaped["user_input"] == r"你好, \u4f60"
+    assert "你好" in escaped["user_input"]
+    assert json.loads(escaped["user_input"]) == {"query": r"你好, \u4f60", "text": "other input"}
     assert "😀" in escaped["app_response"]
     assert json.loads(escaped["app_response"]) == {"text": "😀"}
-    assert (rows["run-invalid"]["user_input"], rows["run-invalid"]["app_response"]) == ("", lone_surrogate)
-    assert (rows["run-missing"]["user_input"], rows["run-missing"]["app_response"]) == ("", plain_text)
-    assert rows["run-surrogate"]["user_input"] == r"你\ud800"
-    assert json.loads(rows["run-structured"]["user_input"]) == {"text": "你"}
+    assert (rows["run-invalid"]["user_input"], rows["run-invalid"]["app_response"]) == (malformed, lone_surrogate)
+    assert json.loads(rows["run-without-query"]["user_input"]) == {"text": "other input", "user_id": "custom"}
+    assert rows["run-without-query"]["app_response"] == plain_text
+    assert json.loads(rows["run-surrogate"]["user_input"]) == {"query": "你\ud800"}
+    assert json.loads(rows["run-structured"]["user_input"]) == {"payload": {"sys.user_id": "nested", "count": 0}}
+    assert rows["run-system-only"]["user_input"] == "{}"
 
 
 @pytest.mark.parametrize("standby_disconnect", [False, True], ids=["recovery-conflict", "standby-disconnect"])
