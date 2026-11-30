@@ -1,4 +1,4 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from functools import partial
 from hashlib import sha256
@@ -24,6 +24,7 @@ from models.tokener import AccountTokenerSignupIntent, TenantTokenerIntegration
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.account.contracts import AccountCreation, TokenerSignupEnrollment
+from services.enterprise.base import EnterpriseRequest
 from services.errors.base import NoPermissionError, PersistenceCommitOutcomeUnknownError
 from services.errors.workspace import (
     WorkspaceAlreadyHasOwnerError,
@@ -41,6 +42,7 @@ from services.workspace.contracts import (
     WorkspaceMemberRole,
     WorkspaceMemberRoleSubject,
 )
+from services.workspace.gateways import DeploymentWorkspaceMemberRoleResolver
 from services.workspace.member_service import WorkspaceMemberQueryService
 from services.workspace.service import (
     WorkspaceFeatureGateway,
@@ -49,6 +51,7 @@ from services.workspace.service import (
     WorkspaceService,
 )
 from tests.helpers.unit.model_factories import make_upload_file
+from tests.helpers.unit.rbac_fakes import RBACTransport
 from tests.helpers.unit.services.knowledge_fs_fakes import claims_summary, revoke_payload
 
 
@@ -330,6 +333,45 @@ class TestWorkspaceMembersCases:
         assert [record.id for record in records] == ["operator"]
         assert len(queries) == 1
         assert "tenant_account_joins.role =" in queries[0].partition("WHERE")[2]
+
+    @staticmethod
+    def test_member_pages_scope_search_and_resolve_only_page_roles(
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        with sqlite_session_factory.begin() as session:
+            session.add_all([make_tenant("workspace"), make_tenant("other")])
+            for member_id, tenant_id in [("a", "workspace"), ("b", "workspace"), ("c", "other")]:
+                account = make_account(member_id, status=AccountStatus.ACTIVE, created_at=datetime(2026, 1, 1))
+                if member_id == "a":
+                    account.status = AccountStatus.PENDING
+                account.name = "Same_100%"
+                session.add_all(
+                    [
+                        account,
+                        TenantAccountJoin(tenant_id=tenant_id, account_id=member_id, role=TenantAccountRole.NORMAL),
+                    ]
+                )
+
+        repo = WorkspaceRepository(sqlite_session_factory)
+        config_overrides(RBAC_ENABLED=True)
+        transport = RBACTransport()
+        monkeypatch.setattr(EnterpriseRequest, "send_inner_rbac_request", transport.send)
+        service = WorkspaceMemberQueryService(members=repo, roles=DeploymentWorkspaceMemberRoleResolver())
+        members, total, pending_total = service.list_current_page(
+            RequestContext("request", None, "actor", "workspace"), page=2, limit=1, keyword="sAME_100%", language="zh"
+        )
+        assert (total, pending_total) == (2, 1)
+        assert [member.id for member in members] == ["b"]
+        request = transport.only_request
+        assert (request.tenant_id, request.account_id) == ("workspace", "actor")
+        assert request.json == {"member_ids": ["b"]}
+        assert request.params == {"language": "zh"}
+        assert repo.member_page("workspace", page=1, limit=1, keyword="B@EXAMPLE").members[0].id == "b"
+        assert repo.member_page("workspace", page=1, limit=1, keyword="Same%100").total == 0
+        beyond = repo.member_page("workspace", page=3, limit=1, keyword="")
+        assert (beyond.members, beyond.total) == ((), 2)
 
     @staticmethod
     def test_member_queries_observe_committed_roles_and_release_session_before_role_resolution(
