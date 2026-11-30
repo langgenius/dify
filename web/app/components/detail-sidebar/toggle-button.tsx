@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { formatForDisplay } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useTranslation } from 'react-i18next'
 import { DETAIL_SIDEBAR_TOGGLE_HOTKEY } from './hotkeys'
 
@@ -19,6 +19,7 @@ export function DetailSidebarToggleButton({
   className,
   icon,
 }: DetailSidebarToggleButtonProps) {
+  const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['layout'])
   const label = expand
     ? t(($) => $['sidebar.collapseSidebar'], { ns: 'layout' })
