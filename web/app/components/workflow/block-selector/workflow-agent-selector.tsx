@@ -18,6 +18,7 @@ import { ExternalAgentOptions } from '@/features/agent-v2/external-agent/workflo
 import { CompactTagFilter } from '@/features/tag-management/tag-filter'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { AGENT_SELECTOR_PAGE_SIZE, toAgentRosterNodeData } from './agent-selector-data'
 import { WorkflowAgentSelectorSkeleton } from './workflow-agent-selector-skeleton'
 
 type AgentSource = 'all' | 'dify' | 'external'
@@ -76,7 +77,7 @@ export function WorkflowAgentSelectorContent({
     consoleQuery.agent.inviteOptions.get.infiniteOptions({
       input: (page: number) => ({
         query: {
-          limit: 8,
+          limit: AGENT_SELECTOR_PAGE_SIZE,
           page,
           ...(appId ? { app_id: appId } : {}),
           ...(keyword ? { keyword } : {}),
@@ -100,21 +101,90 @@ export function WorkflowAgentSelectorContent({
     agentsQuery.isSuccess && !agentsQuery.isPlaceholderData && difyAgents.length === 0
   const showDifyEmpty =
     isKeywordCurrent && isDifyEmpty && !showExternal && !isExternalAvailabilityPending
-  const sources: AgentSource[] = canShowExternal ? ['all', 'dify', 'external'] : ['all', 'dify']
+  const sources: AgentSource[] = ['all', 'dify', 'external']
 
   const selectDifyAgent = (agent: AgentInviteOptionResponse) => {
     if (!agent.active_config_snapshot_id) return
     onRequestClose()
-    onSelect({
-      description: agent.description,
-      icon: agent.icon,
-      icon_background: agent.icon_background,
-      icon_type: agent.icon_type,
-      id: agent.id,
-      name: agent.name,
-      role: agent.role,
-    })
+    onSelect(toAgentRosterNodeData(agent))
   }
+
+  const agentList = (
+    <>
+      {isLoading && <WorkflowAgentSelectorSkeleton />}
+      {hasDifyError && (
+        <p role="status" className="px-3 py-2 system-sm-regular text-text-tertiary">
+          {t(($) => $['roster.loadingError'])}
+        </p>
+      )}
+      {!hasDifyError &&
+        difyAgents.map((agent) => (
+          <Button
+            key={agent.id}
+            variant="ghost"
+            disabled={!agent.active_config_snapshot_id}
+            focusableWhenDisabled
+            className="h-auto min-h-8 w-full shrink-0 justify-start gap-2 rounded-lg py-1.5 ps-3 pe-2"
+            onClick={() => selectDifyAgent(agent)}
+          >
+            <AppIcon size="small" icon={{ ...agent, icon_url: agent.icon }} />
+            <span className="flex min-w-0 flex-1 flex-col text-start">
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="truncate system-sm-medium text-text-secondary">{agent.name}</span>
+                {canShowExternal && source === 'all' && (
+                  <span className="shrink-0 system-xs-regular text-text-quaternary">
+                    {t(($) => $['roster.nodeSelector.source.dify'])}
+                  </span>
+                )}
+              </span>
+              {(agent.role || agent.description) && (
+                <span className="truncate system-xs-regular text-text-tertiary">
+                  {agent.role || agent.description}
+                </span>
+              )}
+              {!agent.active_config_snapshot_id && (
+                <span className="system-xs-regular text-text-tertiary">
+                  {t(($) => $['nodes.agent.modelNotSelected'], { ns: 'workflow' })}
+                </span>
+              )}
+            </span>
+          </Button>
+        ))}
+      {source !== 'external' && agentsQuery.hasNextPage && (
+        <Button
+          variant="ghost"
+          disabled={agentsQuery.isFetching}
+          onClick={() => void agentsQuery.fetchNextPage()}
+        >
+          {agentsQuery.isFetchingNextPage
+            ? t(($) => $.loading, { ns: 'common' })
+            : t(($) => $['roster.loadMore'])}
+        </Button>
+      )}
+      {source === 'all' && isExternalAvailabilityPending && !hasSearched && (
+        <WorkflowAgentSelectorSkeleton />
+      )}
+      {showExternal && onSelectExternal && (
+        <ExternalAgentOptions
+          keyword={keyword}
+          showInitialLoading={!hasSearched}
+          tagIds={tagIds}
+          showEmpty={isKeywordCurrent && (source === 'external' || isDifyEmpty)}
+          onSelect={async (agent) => {
+            const selected = await onSelectExternal(agent)
+            if (selected !== false) onRequestClose()
+          }}
+        />
+      )}
+      {showDifyEmpty && (
+        <p role="status" className="px-3 py-2 system-sm-regular text-text-tertiary">
+          {keyword || tagIds.length
+            ? t(($) => $['roster.emptySearch'])
+            : t(($) => $['roster.empty'])}
+        </p>
+      )}
+    </>
+  )
 
   return (
     <>
@@ -151,114 +221,43 @@ export function WorkflowAgentSelectorContent({
           </InputGroupAddon>
         </InputGroup>
       </div>
-      <Tabs
-        value={source}
-        onValueChange={(value) => {
-          if (value === 'all' || value === 'dify' || value === 'external') setSource(value)
-        }}
-      >
-        <TabsList
-          aria-label={t(($) => $['roster.nodeSelector.dialogLabel'])}
-          className="h-8 gap-0.5 border-b border-divider-subtle px-3"
+      {canShowExternal ? (
+        <Tabs
+          value={source}
+          onValueChange={(value) => {
+            if (value === 'all' || value === 'dify' || value === 'external') setSource(value)
+          }}
         >
+          <TabsList
+            aria-label={t(($) => $['roster.nodeSelector.dialogLabel'])}
+            className="h-8 gap-0.5 border-b border-divider-subtle px-3"
+          >
+            {sources.map((tab) => (
+              <TabsTab
+                key={tab}
+                value={tab}
+                className="h-6 rounded-md border-0 px-2 py-1 system-xs-medium text-text-tertiary data-active:bg-state-base-hover-alt data-active:text-text-primary"
+              >
+                {t(($) => $[`roster.nodeSelector.tabs.${tab}`])}
+              </TabsTab>
+            ))}
+          </TabsList>
           {sources.map((tab) => (
-            <TabsTab
+            <TabsPanel
               key={tab}
               value={tab}
-              className="h-6 rounded-md border-0 px-2 py-1 system-xs-medium text-text-tertiary data-active:bg-state-base-hover-alt data-active:text-text-primary"
+              className="flex max-h-64 min-h-26 flex-col overflow-y-auto overscroll-contain p-1"
             >
-              {t(($) => $[`roster.nodeSelector.tabs.${tab}`])}
-            </TabsTab>
+              {agentList}
+            </TabsPanel>
           ))}
-        </TabsList>
-        {sources.map((tab) => (
-          <TabsPanel
-            key={tab}
-            value={tab}
-            className="flex max-h-64 min-h-26 flex-col overflow-y-auto overscroll-contain p-1"
-          >
-            {source === tab && (
-              <>
-                {isLoading && <WorkflowAgentSelectorSkeleton />}
-                {hasDifyError && (
-                  <p role="status" className="px-3 py-2 system-sm-regular text-text-tertiary">
-                    {t(($) => $['roster.loadingError'])}
-                  </p>
-                )}
-                {!hasDifyError &&
-                  difyAgents.map((agent) => (
-                    <Button
-                      key={agent.id}
-                      variant="ghost"
-                      disabled={!agent.active_config_snapshot_id}
-                      focusableWhenDisabled
-                      className="h-auto min-h-8 w-full shrink-0 justify-start gap-2 rounded-lg py-1.5 ps-3 pe-2"
-                      onClick={() => selectDifyAgent(agent)}
-                    >
-                      <AppIcon size="small" icon={{ ...agent, icon_url: agent.icon }} />
-                      <span className="flex min-w-0 flex-1 flex-col text-start">
-                        <span className="flex min-w-0 items-center gap-2">
-                          <span className="truncate system-sm-medium text-text-secondary">
-                            {agent.name}
-                          </span>
-                          {source === 'all' && (
-                            <span className="shrink-0 system-xs-regular text-text-quaternary">
-                              {t(($) => $['roster.nodeSelector.source.dify'])}
-                            </span>
-                          )}
-                        </span>
-                        {(agent.role || agent.description) && (
-                          <span className="truncate system-xs-regular text-text-tertiary">
-                            {agent.role || agent.description}
-                          </span>
-                        )}
-                        {!agent.active_config_snapshot_id && (
-                          <span className="system-xs-regular text-text-tertiary">
-                            {t(($) => $['nodes.agent.modelNotSelected'], { ns: 'workflow' })}
-                          </span>
-                        )}
-                      </span>
-                    </Button>
-                  ))}
-                {source !== 'external' && agentsQuery.hasNextPage && (
-                  <Button
-                    variant="ghost"
-                    disabled={agentsQuery.isFetching}
-                    onClick={() => void agentsQuery.fetchNextPage()}
-                  >
-                    {agentsQuery.isFetchingNextPage
-                      ? t(($) => $.loading, { ns: 'common' })
-                      : t(($) => $['roster.loadMore'])}
-                  </Button>
-                )}
-                {source === 'all' && isExternalAvailabilityPending && !hasSearched && (
-                  <WorkflowAgentSelectorSkeleton />
-                )}
-                {showExternal && onSelectExternal && (
-                  <ExternalAgentOptions
-                    keyword={keyword}
-                    showInitialLoading={!hasSearched}
-                    tagIds={tagIds}
-                    showEmpty={isKeywordCurrent && (source === 'external' || isDifyEmpty)}
-                    onSelect={async (agent) => {
-                      const selected = await onSelectExternal(agent)
-                      if (selected !== false) onRequestClose()
-                    }}
-                  />
-                )}
-                {showDifyEmpty && (
-                  <p role="status" className="px-3 py-2 system-sm-regular text-text-tertiary">
-                    {keyword || tagIds.length
-                      ? t(($) => $['roster.emptySearch'])
-                      : t(($) => $['roster.empty'])}
-                  </p>
-                )}
-              </>
-            )}
-          </TabsPanel>
-        ))}
-      </Tabs>
-      {onStartFromScratch && source !== 'external' && !search.trim() && (
+        </Tabs>
+      ) : (
+        <div className="flex max-h-64 min-h-26 flex-col overflow-y-auto overscroll-contain p-1">
+          {agentList}
+        </div>
+      )}
+      {onStartFromScratch && source !== 'external' && (
         <div className="border-t border-divider-subtle p-1">
           <Button
             variant="ghost"

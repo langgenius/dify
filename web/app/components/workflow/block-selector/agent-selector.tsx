@@ -38,9 +38,8 @@ import { CompactTagFilter } from '@/features/tag-management/tag-filter'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import BlockIcon from '../block-icon'
+import { AGENT_SELECTOR_PAGE_SIZE, toAgentRosterNodeData } from './agent-selector-data'
 import { WorkflowAgentSelectorContent } from './workflow-agent-selector'
-
-const AGENT_SELECTOR_PAGE_SIZE = 8
 
 // The filter query doubles as the server search keyword, so the root keeps it controlled and the
 // content reads it from here.
@@ -262,18 +261,6 @@ function AgentSelectorLoadingSkeleton() {
       <div className="pointer-events-none absolute inset-0 bg-linear-to-b from-components-panel-bg-transparent to-background-default-subtle" />
     </div>
   )
-}
-
-function toAgentRosterNodeData(agent: AgentInviteOptionResponse): AgentRosterNodeData {
-  return {
-    description: agent.description,
-    icon: agent.icon,
-    icon_background: agent.icon_background,
-    icon_type: agent.icon_type,
-    id: agent.id,
-    name: agent.name,
-    role: agent.role,
-  }
 }
 
 export function AgentBlockItem({

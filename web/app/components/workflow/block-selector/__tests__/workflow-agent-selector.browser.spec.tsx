@@ -221,6 +221,7 @@ it('filters the active source while sharing the search and avoiding Dify request
     .toEqual([{ query: { app_id: 'workflow-app', limit: 8, page: 1, keyword: 'document' } }])
   await expect.element(search).toHaveValue('document')
   await expect.element(picker.getByText('No matching agents', { exact: true })).toBeVisible()
+  await expect.element(picker.getByRole('button', { name: 'Start from Scratch' })).toBeVisible()
   await picker.getByRole('tab', { name: 'All', exact: true }).click()
   await expect.element(picker.getByRole('button', { name: /Document Review Agent/ })).toBeVisible()
 })
@@ -464,9 +465,7 @@ it('resets the source and search when closing and reopening the picker', async (
 
 it('keeps external previews out of snippet selection and omits the workflow app filter', async () => {
   const { picker } = await setup({ kind: 'snippet', snippetId: 'snippet-1' })
-  await expect
-    .element(picker.getByRole('tab', { name: 'External', exact: true }))
-    .not.toBeInTheDocument()
+  await expect.element(picker.getByRole('tablist')).not.toBeInTheDocument()
   await expect
     .element(picker.getByRole('button', { name: /Contract Review Agent/ }))
     .not.toBeInTheDocument()
