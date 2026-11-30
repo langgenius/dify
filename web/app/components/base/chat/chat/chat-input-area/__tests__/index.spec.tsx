@@ -390,6 +390,18 @@ describe('ChatInputArea', () => {
 
       expect(textarea).toHaveValue('Pasted text')
     })
+
+    it('validates a file dropped on the input like a picked file', () => {
+      render(<ChatInputArea visionConfig={mockVisionConfig} />)
+      const file = new File(['x'], 'notes.exe', { type: 'application/x-msdownload' })
+
+      fireEvent.drop(getTextarea()!, { dataTransfer: { types: ['Files'], files: [file] } })
+
+      expect(mockNotify).toHaveBeenCalledWith({
+        type: 'error',
+        message: 'common.fileUploader.fileExtensionNotSupport application/x-msdownload',
+      })
+    })
   })
 
   // -------------------------------------------------------------------------

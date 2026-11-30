@@ -30,14 +30,6 @@ vi.mock('@/app/notifications', () => ({
 describe('CSVUploader', () => {
   const updateFile = vi.fn()
 
-  const getDropElements = () => {
-    const title = screen.getByText('appAnnotation.batchModal.csvUploadTitle')
-    const dropZone = title.parentElement?.parentElement as HTMLDivElement | null
-    if (!dropZone || !dropZone.parentElement) throw new Error('Drop zone not found')
-    const dropContainer = dropZone.parentElement as HTMLDivElement
-    return { dropZone, dropContainer }
-  }
-
   const renderComponent = (props?: Partial<Props>) => {
     const mergedProps: Props = {
       file: undefined,
@@ -65,11 +57,10 @@ describe('CSVUploader', () => {
   it('should upload the dropped file', async () => {
     const file = new File(['content'], 'input.csv', { type: 'text/csv' })
     renderComponent()
-    const { dropContainer } = getDropElements()
 
-    fireEvent.dragEnter(dropContainer)
-
-    fireEvent.drop(dropContainer, { dataTransfer: { files: [file] } })
+    fireEvent.drop(screen.getByText('appAnnotation.batchModal.csvUploadTitle'), {
+      dataTransfer: { types: ['Files'], files: [file] },
+    })
 
     await waitFor(() => expect(updateFile).toHaveBeenCalledWith(file))
   })
@@ -78,9 +69,10 @@ describe('CSVUploader', () => {
     const fileA = new File(['a'], 'a.csv', { type: 'text/csv' })
     const fileB = new File(['b'], 'b.csv', { type: 'text/csv' })
     renderComponent()
-    const { dropContainer } = getDropElements()
 
-    fireEvent.drop(dropContainer, { dataTransfer: { files: [fileA, fileB] } })
+    fireEvent.drop(screen.getByText('appAnnotation.batchModal.csvUploadTitle'), {
+      dataTransfer: { types: ['Files'], files: [fileA, fileB] },
+    })
 
     await waitFor(() =>
       expect(toastMocks.notify).toHaveBeenCalledWith({

@@ -686,10 +686,7 @@ describe('SkillsPage', () => {
       const dialog = await openImportDialog(user)
       const file = new File(['skill'], fileName, { type: 'application/zip' })
 
-      await user.upload(
-        within(dialog).getByLabelText('skill.skillManagement.importDialog.browse'),
-        file,
-      )
+      await user.upload(dialog.querySelector<HTMLInputElement>('input[type="file"]')!, file)
       expect(within(dialog).getByText(fileName)).toBeInTheDocument()
       expect(mocks.importSkillMutationFn).not.toHaveBeenCalled()
       await user.click(within(dialog).getByRole('button', { name: 'skill.skillManagement.import' }))
@@ -709,7 +706,7 @@ describe('SkillsPage', () => {
     const user = userEvent.setup()
     renderSkillsPage()
     const dialog = await openImportDialog(user)
-    const fileInput = within(dialog).getByLabelText('skill.skillManagement.importDialog.browse')
+    const fileInput = dialog.querySelector<HTMLInputElement>('input[type="file"]')!
     const openFilePicker = vi.spyOn(fileInput, 'click')
 
     try {
@@ -768,10 +765,7 @@ describe('SkillsPage', () => {
       renderSkillsPage()
       const dialog = await openImportDialog(user)
       const file = new File(['skill'], 'refund.skill', { type: 'application/zip' })
-      await user.upload(
-        within(dialog).getByLabelText('skill.skillManagement.importDialog.browse'),
-        file,
-      )
+      await user.upload(dialog.querySelector<HTMLInputElement>('input[type="file"]')!, file)
       const dropZone = within(dialog).getByRole('group', {
         name: 'skill.skillManagement.importDialog.title',
       })
@@ -799,7 +793,7 @@ describe('SkillsPage', () => {
       renderSkillsPage()
       const dialog = await openImportDialog(user)
       await user.upload(
-        within(dialog).getByLabelText('skill.skillManagement.importDialog.browse'),
+        dialog.querySelector<HTMLInputElement>('input[type="file"]')!,
         new File(['skill'], 'refund.skill', { type: 'application/zip' }),
       )
 
@@ -820,7 +814,7 @@ describe('SkillsPage', () => {
     renderSkillsPage()
     const dialog = await openImportDialog(user)
     const file = new File(['skill'], 'refund.skill', { type: 'application/zip' })
-    const fileInput = within(dialog).getByLabelText('skill.skillManagement.importDialog.browse')
+    const fileInput = dialog.querySelector<HTMLInputElement>('input[type="file"]')!
     await user.upload(fileInput, file)
 
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.remove' }))
@@ -885,7 +879,7 @@ describe('SkillsPage', () => {
     )
     renderSkillsPage()
     const dialog = await openImportDialog(user)
-    const fileInput = within(dialog).getByLabelText('skill.skillManagement.importDialog.browse')
+    const fileInput = dialog.querySelector<HTMLInputElement>('input[type="file"]')!
     const file = new File(['skill'], 'refund.skill', { type: 'application/zip' })
     await user.upload(fileInput, file)
     const importButton = within(dialog).getByRole('button', {
@@ -978,10 +972,7 @@ describe('SkillsPage', () => {
     const dialog = await openImportDialog(user)
     const file = new File(['skill'], 'refund.skill', { type: 'application/zip' })
 
-    await user.upload(
-      within(dialog).getByLabelText('skill.skillManagement.importDialog.browse'),
-      file,
-    )
+    await user.upload(dialog.querySelector<HTMLInputElement>('input[type="file"]')!, file)
     await user.click(within(dialog).getByRole('button', { name: 'skill.skillManagement.import' }))
 
     await waitFor(() => {
@@ -1002,10 +993,7 @@ describe('SkillsPage', () => {
     const dialog = await openImportDialog(user)
     const file = new File(['skill'], 'refund.skill', { type: 'application/zip' })
 
-    await user.upload(
-      within(dialog).getByLabelText('skill.skillManagement.importDialog.browse'),
-      file,
-    )
+    await user.upload(dialog.querySelector<HTMLInputElement>('input[type="file"]')!, file)
     await user.click(within(dialog).getByRole('button', { name: 'skill.skillManagement.import' }))
 
     await waitFor(() => {

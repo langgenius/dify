@@ -12,6 +12,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { useTranslation } from 'react-i18next'
 import Textarea from 'react-textarea-autosize'
 import FeatureBar from '@/app/components/base/features/new-feature-panel/feature-bar'
+import { FileDrop } from '@/app/components/base/file-drop'
 import { FileListInChatInput } from '@/app/components/base/file-uploader'
 import { useFile } from '@/app/components/base/file-uploader/hooks'
 import { FileContextProvider, useFileStore } from '@/app/components/base/file-uploader/store'
@@ -96,7 +97,7 @@ const ChatInputArea = ({
   const footerNoticeLabelId = useId()
   const textareaId = useId()
 
-  const { t } = useTranslation(['appDebug', 'common'])
+  const { t } = useTranslation(['appDebug', 'common', 'datasetCreation'])
   const describeRequestError = useRequestErrorDescriber()
   const {
     wrapperRef,
@@ -112,14 +113,7 @@ const ChatInputArea = ({
   const [showVoiceInput, setShowVoiceInput] = useState(false)
   if ((disabled || readonly) && showVoiceInput) setShowVoiceInput(false)
   const filesStore = useFileStore()
-  const {
-    handleDragFileEnter,
-    handleDragFileLeave,
-    handleDragFileOver,
-    handleDropFile,
-    handleClipboardPasteFile,
-    isDragActive,
-  } = useFile(visionConfig, false)
+  const { handleClipboardPasteFile, handleLocalFileUpload } = useFile(visionConfig, false)
   const { checkInputsForm } = useCheckInputsForms()
   const historyRef = useRef([''])
   const [currentIndex, setCurrentIndex] = useState(-1)
@@ -313,13 +307,13 @@ const ChatInputArea = ({
     footerNoticeTooltip !== undefined && footerNoticeTooltip !== null
   return (
     <>
-      <div
-        className={cn(
-          'pointer-events-auto relative z-10 overflow-hidden rounded-xl border border-components-chat-input-border bg-components-panel-bg-blur pb-2.25 shadow-md',
-          isDragActive &&
-            'border border-dashed border-components-option-card-option-selected-border',
-          disabled && 'pointer-events-none border-components-panel-border opacity-50 shadow-none',
-        )}
+      <FileDrop
+        disabled={disabled}
+        onFileSelect={handleLocalFileUpload}
+        onFilesReject={() => {
+          toast.error(t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' }))
+        }}
+        className="pointer-events-auto relative z-10 overflow-hidden rounded-xl border border-components-chat-input-border bg-components-panel-bg-blur pb-2.25 shadow-md data-disabled:pointer-events-none data-disabled:border-components-panel-border data-disabled:opacity-50 data-disabled:shadow-none data-dragging:border-dashed data-dragging:border-components-option-card-option-selected-border"
       >
         <div className="px-2.25 pt-2.25">
           <FileListInChatInput fileConfig={visionConfig!} disabled={disabled} />
@@ -369,10 +363,6 @@ const ChatInputArea = ({
                 onCompositionStart={handleCompositionStart}
                 onCompositionEnd={handleCompositionEnd}
                 onPaste={disabled ? undefined : handleClipboardPasteFile}
-                onDragEnter={disabled ? undefined : handleDragFileEnter}
-                onDragLeave={disabled ? undefined : handleDragFileLeave}
-                onDragOver={disabled ? undefined : handleDragFileOver}
-                onDrop={disabled ? undefined : handleDropFile}
                 readOnly={readonly}
                 disabled={disabled}
               />
@@ -396,7 +386,7 @@ const ChatInputArea = ({
         {disabled && disabledInputAction ? (
           <div className="pointer-events-auto absolute inset-0">{disabledInputAction}</div>
         ) : null}
-      </div>
+      </FileDrop>
       {shouldShowFooterNotice && (
         <div className="m-1 mt-0 -translate-y-2 rounded-b-[10px] border-s border-e border-b border-components-panel-border-subtle bg-util-colors-indigo-indigo-50 px-2.5 py-2 pt-4">
           <div className="flex items-center gap-1">

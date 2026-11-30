@@ -64,7 +64,9 @@ it('hides image controls for text-only retrieval while leaving the query and act
   expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument()
   expect(screen.queryByRole('img', { name: 'Preview' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'common.operation.remove' })).not.toBeInTheDocument()
-  expect(document.querySelector('input[type="file"]')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: /datasetHitTesting.imageUploader.tooltip/ }),
+  ).not.toBeInTheDocument()
 })
 
 beforeEach(() => mockFixtureImageFetch())
