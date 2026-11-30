@@ -1,3 +1,4 @@
+import json
 from collections.abc import Generator
 from decimal import Decimal
 from typing import override
@@ -7,7 +8,7 @@ import pytest
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import TraceCorrelation, TraceEvent
 from flask import Flask
-from sqlalchemy import event
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 import core.app.apps.chat.app_generator as generator_module
@@ -220,86 +221,124 @@ class TestChatAppGenerator:
                 streaming=False,
             )
 
-    def test_generate_debugger_overrides_model_config(self, unbound_session: Session) -> None:
+    def test_generate_debugger_overrides_model_config(self, sqlite_session: Session) -> None:
         generator = ChatAppGenerator()
         app_model = _app()
         app_model.tracing = '{"enabled": true, "tracing_provider": "langfuse"}'
         user = _account()
+        app_model_config = AppModelConfig(app_id=app_model.id)
+        sqlite_session.add_all([app_model, app_model_config])
+        sqlite_session.flush()
+        conversation = Conversation(
+            id="conversation-1",
+            app_id=app_model.id,
+            app_model_config_id=app_model_config.id,
+            model_provider=None,
+            override_model_configs=None,
+            model_id=None,
+            mode=AppMode.CHAT,
+            name="Debug conversation",
+            _inputs={},
+            introduction="",
+            system_instruction="",
+            system_instruction_tokens=0,
+            status=ConversationStatus.NORMAL,
+            invoke_from=ModelInvokeFrom.DEBUGGER,
+            from_source=ConversationFromSource.CONSOLE,
+            from_end_user_id=None,
+            from_account_id=user.id,
+        )
+        sqlite_session.add(conversation)
+        sqlite_session.commit()
+
         trace_scope = _trace_scope()
         scopes = _RecordingTraceScopes(trace_scope)
         flask_app = Flask(__name__)
         bind_tracing(flask_app, scopes=scopes, hooks=None)
         expected_extras = {"auto_generate_conversation_name": True, "trace_session_id": "session-1"}
         model_config = make_model_config(provider="mock-provider", model="mock-model", mode="chat")
-        app_model_config = AppModelConfig(app_id=app_model.id)
         override_config = app_model_config.to_dict(annotation_reply={"enabled": False})
         override_config["model"] = {
             "provider": model_config.provider,
             "name": model_config.model,
             "mode": model_config.mode,
         }
+        handled_entities: list[ChatAppGenerateEntity] = []
+
+        class _NoOpThread:
+            def __init__(self, *, target: object) -> None:
+                self.target = target
+
+            def start(self) -> None:
+                return None
+
+        def capture_response(
+            *,
+            application_generate_entity: ChatAppGenerateEntity,
+            queue_manager: AppQueueManager,
+            conversation: Conversation,
+            message: Message,
+            stream: bool = False,
+        ) -> dict[str, bool]:
+            handled_entities.append(application_generate_entity)
+            return {"response": True}
 
         with (
             flask_app.app_context(),
             patch(
-                "core.app.apps.chat.app_generator.ConversationService.get_conversation", return_value=None
-            ) as get_conversation,
-            patch(
                 "core.app.apps.chat.app_generator.ChatAppConfigManager.config_validate", return_value=override_config
             ),
             patch("core.app.apps.chat.app_generator.ModelConfigConverter.convert", return_value=model_config),
-            patch("core.app.apps.chat.app_generator.FileUploadConfigManager.convert", return_value=None),
-            patch("core.app.apps.chat.app_generator.file_factory.build_from_mappings", return_value=[]),
-            patch(
-                "core.app.apps.chat.app_generator.ChatAppGenerateEntity",
-                wraps=ChatAppGenerateEntity,
-            ) as generate_entity,
             patch("core.app.apps.chat.app_generator.MessageBasedAppQueueManager", DummyQueueManager),
             patch(
                 "core.app.apps.chat.app_generator.ChatAppGenerateResponseConverter.convert", return_value={"ok": True}
             ),
-            patch.object(ChatAppGenerator, "_get_app_model_config", return_value=app_model_config),
-            patch.object(ChatAppGenerator, "_prepare_user_inputs", return_value={}),
-            patch.object(
-                ChatAppGenerator,
-                "_init_generate_records",
-                return_value=(_conversation(), _message()),
-            ),
-            patch.object(ChatAppGenerator, "_handle_response", return_value={"response": True}),
+            patch.object(ChatAppGenerator, "_handle_response", side_effect=capture_response),
             patch("core.app.apps.chat.app_generator.copy_current_request_context", side_effect=lambda f: f),
-            patch("core.app.apps.chat.app_generator.threading.Thread") as mock_thread,
+            patch("core.app.apps.chat.app_generator.threading.Thread", _NoOpThread),
         ):
-            mock_thread.return_value.start.return_value = None
             result = generator.generate(
                 app_model,
                 user,
                 {
                     "query": "hi",
                     "inputs": {},
-                    "conversation_id": "conversation-1",
+                    "conversation_id": conversation.id,
                     "model_config": {"foo": "bar"},
                     "trace_session_id": "session-1",
                 },
                 InvokeFrom.DEBUGGER,
                 streaming=False,
-                session=unbound_session,
+                session=sqlite_session,
             )
 
         assert result == {"ok": True}
-        assert get_conversation.call_args.kwargs["session"] is unbound_session
-        assert generate_entity.call_args.kwargs["extras"] == expected_extras
-        assert generate_entity.call_args.kwargs["trace_scope"] is trace_scope
-        assert generate_entity.call_args.kwargs["model_conf"] is model_config
+        assert len(handled_entities) == 1
+        entity = handled_entities[0]
+        assert entity.conversation_id == conversation.id
+        assert entity.extras == expected_extras
+        assert entity.trace_scope is trace_scope
+        assert entity.model_conf is model_config
         assert scopes.calls == [
             (trace_scope.tenant_id, trace_scope.app_id, app_model.tracing, trace_scope.user_id, trace_scope.correlation)
         ]
-        app_config = generate_entity.call_args.kwargs["app_config"]
-        assert isinstance(app_config, ChatAppConfig)
-        assert app_config.app_model_config_from is EasyUIBasedAppModelConfigFrom.ARGS
-        assert app_config.model.provider == model_config.provider
-        assert app_config.model.model == model_config.model
-        assert app_config.additional_features is not None
-        assert app_config.additional_features.show_retrieve_source is True
+        assert isinstance(entity.app_config, ChatAppConfig)
+        assert entity.app_config.app_model_config_from is EasyUIBasedAppModelConfigFrom.ARGS
+        assert entity.app_config.model.provider == model_config.provider
+        assert entity.app_config.model.model == model_config.model
+        assert entity.app_config.additional_features is not None
+        assert entity.app_config.additional_features.show_retrieve_source is True
+
+        persisted_message = sqlite_session.scalar(select(Message).where(Message.conversation_id == conversation.id))
+        assert persisted_message is not None
+        assert persisted_message.query == "hi"
+        assert persisted_message.model_provider == model_config.provider
+        assert persisted_message.model_id == model_config.model
+        assert persisted_message.override_model_configs is not None
+        persisted_override = json.loads(persisted_message.override_model_configs)
+        assert persisted_override["retriever_resource"] == {"enabled": True}
+        assert persisted_override["model"]["provider"] == model_config.provider
+        assert persisted_override["model"]["name"] == model_config.model
 
     def test_generate_uses_session_for_annotation_reply(self, unbound_session: Session) -> None:
         generator = ChatAppGenerator()
