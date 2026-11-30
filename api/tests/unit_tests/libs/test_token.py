@@ -1,16 +1,22 @@
 from collections.abc import Callable
 from dataclasses import dataclass
+from http.cookies import SimpleCookie
 from typing import cast
 from unittest.mock import MagicMock
 
 import pytest
-from flask import Request
+from flask import Flask, Request
+from flask import request as flask_request
 from werkzeug.exceptions import Unauthorized
 from werkzeug.wrappers import Response
 
 from constants import COOKIE_NAME_ACCESS_TOKEN, COOKIE_NAME_WEBAPP_ACCESS_TOKEN
 from libs import token
 from libs.token import extract_access_token, extract_webapp_access_token, set_csrf_token_to_cookie
+
+CURRENT_AVATAR_PATH = (
+    "/console/api/accounts/11111111-1111-1111-1111-111111111111/avatars/22222222-2222-2222-2222-222222222222"
+)
 
 
 @dataclass(eq=False, repr=False)
@@ -19,6 +25,7 @@ class MockRequest:
     cookies: dict[str, str]
     args: dict[str, str]
     path: str = "/console/api/test"
+    method: str = "GET"
 
 
 def test_extract_access_token() -> None:
@@ -75,6 +82,28 @@ def test_set_csrf_cookie_includes_domain_when_configured(config_overrides: Calla
     assert all("__Host-" not in c for c in cookies)
 
 
+@pytest.mark.parametrize(("host", "domain"), [("apps.example.com", "example.com"), ("apps.notexample.com", "")])
+def test_webapp_login_and_logout_only_share_an_applicable_cookie_domain(
+    app: Flask, config_overrides: Callable[..., None], host: str, domain: str
+) -> None:
+    config_overrides(
+        COOKIE_DOMAIN=".example.com",
+        CONSOLE_API_URL="https://api.example.com",
+        CONSOLE_WEB_URL="https://console.example.com",
+    )
+    response = Response()
+    with app.test_request_context("/api/account/session", base_url=f"https://{host}"):
+        token.set_webapp_access_token_to_cookie(flask_request, response, "proof", expires_at=2_000_000_000)
+        token.clear_webapp_access_token_from_cookie(flask_request, response)
+    issued, cleared = response.headers.getlist("Set-Cookie")
+    for header, value in [(issued, "proof"), (cleared, "")]:
+        cookie = SimpleCookie(header)[COOKIE_NAME_WEBAPP_ACCESS_TOKEN]
+        assert cookie.value == value
+        assert cookie["domain"] == domain
+        assert cookie["secure"]
+        assert cookie["httponly"]
+
+
 def test_workflow_run_archive_download_file_bypasses_csrf() -> None:
     request = cast(
         Request,
@@ -87,6 +116,17 @@ def test_workflow_run_archive_download_file_bypasses_csrf() -> None:
     )
 
     token.check_csrf_token(request, "account-1")
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_current_account_avatar_read_bypasses_csrf(method: str) -> None:
+    with Flask(__name__).test_request_context(CURRENT_AVATAR_PATH, method=method):
+        token.check_csrf_token(flask_request, "account-1")
+
+
+def test_current_account_avatar_post_requires_csrf() -> None:
+    with Flask(__name__).test_request_context(CURRENT_AVATAR_PATH, method="POST"), pytest.raises(Unauthorized):
+        token.check_csrf_token(flask_request, "account-1")
 
 
 def test_non_whitelisted_path_requires_csrf() -> None:

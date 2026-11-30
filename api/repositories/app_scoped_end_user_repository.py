@@ -94,6 +94,7 @@ class AppScopedEndUserRepo(AppScopedEndUserQuery, AppScopedEndUserRepository[End
                     EndUser.tenant_id == tenant_id,
                     EndUser.app_id == app_id,
                     EndUser.session_id == user_id,
+                    EndUser.account_id.is_(None),
                 )
                 .order_by(EndUser.created_at, EndUser.id)
             ).all()
@@ -115,6 +116,7 @@ class AppScopedEndUserRepo(AppScopedEndUserQuery, AppScopedEndUserRepository[End
                     EndUser.tenant_id == tenant_id,
                     EndUser.app_id.in_(app_ids),
                     EndUser.session_id == user_id,
+                    EndUser.account_id.is_(None),
                     EndUser.type == EndUserType(type),
                 )
                 .order_by(EndUser.created_at, EndUser.id)

@@ -1,5 +1,7 @@
 """Application service for checking and accepting account invitations."""
 
+import logging
+from contextlib import AbstractContextManager
 from typing import Protocol
 
 from services.account_errors import (
@@ -7,6 +9,7 @@ from services.account_errors import (
     FrozenAccountError,
     InvalidInvitationError,
     InvitationAccountMismatchError,
+    InvitationWorkspaceFullError,
 )
 from services.entities.account_activation_entities import (
     AccountInvitation,
@@ -19,14 +22,14 @@ from services.entities.account_activation_entities import (
     InvitationToken,
 )
 
+logger = logging.getLogger(__name__)
+
 _DEFAULT_ROLE = "normal"
 _NON_OWNER_ROLES = frozenset({"admin", "editor", "normal", "dataset_operator"})
 _PENDING_ACCOUNT_STATUS = "pending"
 
 
 class InvitationTokenStore(Protocol):
-    def consume_membership(self, invitation: InvitationLookup) -> bool: ...
-
     def is_membership_consumed(self, invitation: InvitationLookup) -> bool: ...
 
     def find(self, invitation: InvitationLookup) -> InvitationToken | None: ...
@@ -63,6 +66,18 @@ class WorkspaceMemberAccessSync(Protocol):
     def sync(self, workspace_id: str, account_id: str) -> None: ...
 
 
+class WorkspaceMemberCapacity(Protocol):
+    def acquire(self, workspace_id: str) -> AbstractContextManager[object]: ...
+
+    def can_join(self, workspace_id: str, account_id: str) -> bool: ...
+
+
+class InvitationWorkspaceProvisioning(Protocol):
+    def provision_first_workspace_after_invitation(self, account_id: str, *, joined_workspace_id: str) -> None:
+        """After acceptance commits, attempt first owned creation without switching workspaces."""
+        ...
+
+
 class AccountActivationService:
     def __init__(
         self,
@@ -73,6 +88,8 @@ class AccountActivationService:
         eligibility: AccountActivationEligibility,
         membership_cache: WorkspaceMembershipCache,
         member_access_sync: WorkspaceMemberAccessSync,
+        capacity: WorkspaceMemberCapacity,
+        first_workspace_provisioning: InvitationWorkspaceProvisioning | None = None,
     ) -> None:
         self._tokens = tokens
         self._accounts = accounts
@@ -80,8 +97,12 @@ class AccountActivationService:
         self._eligibility = eligibility
         self._membership_cache = membership_cache
         self._member_access_sync = member_access_sync
+        self._capacity = capacity
+        self._first_workspace_provisioning = first_workspace_provisioning
 
-    def check(self, invitation: InvitationLookup) -> ActivationCheckResult:
+    def check(
+        self, invitation: InvitationLookup, *, authenticated_account_id: str | None = None
+    ) -> ActivationCheckResult:
         resolved = self._resolve(invitation)
         if resolved is None:
             return ActivationCheckResult(is_valid=False)
@@ -95,10 +116,30 @@ class AccountActivationService:
                 email=resolved.account_email,
                 account_status=resolved.account_status,
                 requires_setup=self._requires_setup(resolved),
+                is_current_account=(
+                    authenticated_account_id is not None and authenticated_account_id == resolved.account_id
+                ),
             ),
         )
 
     def activate(self, command: ActivationCommand, *, authenticated_account_id: str | None) -> None:
+        """Accept an invitation, creating the membership when the workspace still has room.
+
+        On success the membership exists and is the account's current workspace, then the link
+        is retired. A failed membership write leaves the link valid for a retry.
+        For a matching signed-in invitee, configured deployments may then provision
+        a first personal workspace. A provisioning failure cannot undo acceptance.
+
+        Raises:
+            InvalidInvitationError: The invitation is missing, stale, or lacks setup data.
+            InvitationAccountMismatchError: The session belongs to another account.
+            AccountEmailDomainSuspendedError: The email domain is suspended.
+            FrozenAccountError: The email is frozen after a recent deletion.
+            InvitationWorkspaceFullError: The workspace reached its member limit; the link stays valid.
+
+        The link is resolved again under the workspace lock, so a link revoked or replaced by a
+        resend after the first read never grants membership.
+        """
         invitation = self._resolve(command.invitation)
         if invitation is None:
             raise InvalidInvitationError
@@ -118,35 +159,38 @@ class AccountActivationService:
         membership_consumed = self._tokens.is_membership_consumed(command.invitation)
 
         normalized_email = command.invitation.email.lower() if command.invitation.email else None
-        self._tokens.revoke(
-            InvitationLookup(
-                workspace_id=command.invitation.workspace_id,
-                email=normalized_email,
-                token=command.invitation.token,
+        with self._capacity.acquire(invitation.workspace_id):
+            if self._resolve(command.invitation) != invitation:
+                raise InvalidInvitationError
+            if not membership_consumed and not self._capacity.can_join(invitation.workspace_id, invitation.account_id):
+                raise InvitationWorkspaceFullError
+            result = self._accounts.activate(
+                invitation, role=role, setup=setup, create_membership=not membership_consumed
             )
-        )
-        result = self._accounts.activate(invitation, role=role, setup=setup, create_membership=not membership_consumed)
-        if result is None:
-            raise InvalidInvitationError
+            if result is None:
+                raise InvalidInvitationError
+            self._tokens.revoke(
+                InvitationLookup(
+                    workspace_id=command.invitation.workspace_id,
+                    email=normalized_email,
+                    token=command.invitation.token,
+                )
+            )
         if result.membership_created:
             self._membership_cache.invalidate(invitation.workspace_id)
         self._member_access_sync.sync(invitation.workspace_id, invitation.account_id)
-
-    def ensure_membership(self, *, account_id: str, email: str, token: str) -> bool:
-        lookup = InvitationLookup(workspace_id=None, email=email, token=token)
-        invitation = self._resolve(lookup)
-        if invitation is None or invitation.account_id != account_id:
-            return False
-        if not self._tokens.consume_membership(lookup):
-            return False
-
-        result = self._accounts.activate(invitation, role=self._membership_role(invitation.role), setup=None)
-        if result is None:
-            return False
-        if result.membership_created:
-            self._membership_cache.invalidate(invitation.workspace_id)
-            self._member_access_sync.sync(invitation.workspace_id, invitation.account_id)
-        return True
+        if self._first_workspace_provisioning is not None and authenticated_account_id is not None:
+            try:
+                self._first_workspace_provisioning.provision_first_workspace_after_invitation(
+                    authenticated_account_id, joined_workspace_id=invitation.workspace_id
+                )
+            except Exception:
+                # Membership and token consumption have already succeeded.
+                logger.exception(
+                    "Could not provision a first workspace for account %s after joining workspace %s",
+                    authenticated_account_id,
+                    invitation.workspace_id,
+                )
 
     def _resolve(self, invitation: InvitationLookup) -> AccountInvitation | None:
         token = self._tokens.find(invitation)

@@ -1,7 +1,7 @@
 """Keep one end user row per app, session, and type
 
 Revision ID: a9f07c7f10cf
-Revises: 8c2f5d7a1e30
+Revises: 6ef794ace1e2
 Create Date: 2026-11-13 12:00:00.000000
 
 Concurrent first requests can insert duplicate end_users rows for one
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "a9f07c7f10cf"
-down_revision = "8c2f5d7a1e30"
+down_revision = "6ef794ace1e2"
 branch_labels = None
 depends_on = None
 

@@ -159,9 +159,9 @@ def dify_sandbox_container(testcontainers_network: Network) -> Generator[DockerC
     sandbox.waiting_for(HttpWaitStrategy(8194, "/health").with_startup_timeout(180))
     sandbox.env = {
         "API_KEY": "test_api_key",
-        # Match Docker Compose: the image's 5-second limit can expire during
-        # Python/Jinja2 startup under parallel CI load.
-        "WORKER_TIMEOUT": "15",
+        # Python startup under parallel CI load has exhausted the 15-second worker
+        # budget. Allow more time in this fixture while keeping the worker bounded.
+        "WORKER_TIMEOUT": "30",
     }
 
     with ExitStack() as stack:
@@ -197,7 +197,7 @@ def dify_plugin_daemon_container(
     assert postgres_container_name is not None
     assert redis_container_name is not None
 
-    plugin_daemon = DockerContainer(image="langgenius/dify-plugin-daemon:0.6.14-local").with_network(
+    plugin_daemon = DockerContainer(image="langgenius/dify-plugin-daemon:0.6.15-local").with_network(
         testcontainers_network
     )
     plugin_daemon.with_exposed_ports(5002)

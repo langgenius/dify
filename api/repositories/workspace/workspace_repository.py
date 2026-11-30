@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.human_input_v2.shared import AccountId
 from libs.datetime_utils import naive_utc_now
 from libs.pagination import paginate_query
-from models import TenantCreditPool
 from models.account import (
     Account,
     AccountStatus,
@@ -24,7 +23,6 @@ from models.account import (
     TenantStatus,
 )
 from models.dataset import Dataset
-from models.enums import ProviderQuotaType
 from models.model import App
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
@@ -43,6 +41,7 @@ from services.oauth_device_application_service import DeviceWorkspaceQuery
 from services.oauth_device_contracts import DeviceWorkspace
 from services.workspace.contracts import (
     CreatedWorkspace,
+    WorkspaceActivation,
     WorkspaceCreation,
     WorkspaceCustomConfig,
     WorkspaceMemberRecord,
@@ -88,6 +87,7 @@ class WorkspaceRepository(
         owner_id: str | None,
         account: AccountCreation | None = None,
         only_if_no_active_workspace: bool = False,
+        first_workspace_after_joining: str | None = None,
     ) -> CreatedWorkspace | None:
         """Commit the account, workspace, membership and defaults as one aggregate.
 
@@ -97,25 +97,38 @@ class WorkspaceRepository(
         back locally, so a competing sign-in must skip before creating either.
         The application supplies these external actions; this repository only
         controls when they can run. Notifications run after this method commits.
+
+        A recorded Builder origin is immutable. Migrations backfill historical
+        origins; runtime assigns an origin only when committing a first creation.
+        After invitation acceptance, the same lock guards the first creation and
+        the account must still be active and belong only to the invited active
+        workspace. The new owner membership does not become current.
         """
         with self._session_factory.begin() as session:
+            owner = None
             if account is not None:
                 owner_id = SQLAlchemyAccountRepository.add(account, session=session).id
             elif owner_id is not None:
-                owner = session.get(Account, owner_id, with_for_update=only_if_no_active_workspace)
+                owner = session.get(Account, owner_id, with_for_update=True)
                 if owner is None:
                     raise WorkspaceOwnerNotFoundError()
-            if (
-                only_if_no_active_workspace
-                and session.scalar(
+            if first_workspace_after_joining is not None and (
+                owner is None or owner.status != AccountStatus.ACTIVE or owner.first_workspace_created_at is not None
+            ):
+                return None
+            if only_if_no_active_workspace or first_workspace_after_joining is not None:
+                active_workspace_ids = session.scalars(
                     select(Tenant.id)
                     .join(TenantAccountJoin, TenantAccountJoin.tenant_id == Tenant.id)
                     .where(TenantAccountJoin.account_id == owner_id, Tenant.status == TenantStatus.NORMAL)
-                    .limit(1)
-                )
-                is not None
-            ):
-                return None
+                    .limit(2)
+                ).all()
+                if only_if_no_active_workspace and active_workspace_ids:
+                    return None
+                if first_workspace_after_joining is not None and active_workspace_ids != [
+                    first_workspace_after_joining
+                ]:
+                    return None
             creation = prepare()
             tenant = Tenant(name=creation.name, encrypt_public_key=creation.encrypt_public_key)
             tenant.id = creation.id
@@ -136,15 +149,22 @@ class WorkspaceRepository(
                         include_plugins=[],
                     )
                 )
-            session.add(
-                TenantCreditPool(
-                    tenant_id=tenant.id,
-                    quota_limit=creation.trial_credits,
-                    quota_used=0,
-                    pool_type=ProviderQuotaType.TRIAL,
-                )
-            )
             session.flush()
+            if owner_id is not None:
+                session.execute(
+                    update(Account)
+                    .where(Account.id == owner_id, Account.first_workspace_created_at.is_(None))
+                    .values(first_workspace_created_at=tenant.created_at)
+                )
+                # The first workspace completes onboarding: a Cloud Account that
+                # registration left uninitialized becomes usable in this same commit.
+                # Other statuses keep their existing lifecycle owners, and retries
+                # (which skip creation) never rewrite an initialized Account.
+                session.execute(
+                    update(Account)
+                    .where(Account.id == owner_id, Account.status == AccountStatus.UNINITIALIZED)
+                    .values(status=AccountStatus.ACTIVE, initialized_at=tenant.created_at)
+                )
             return CreatedWorkspace(
                 tenant.id,
                 tenant.name,
@@ -155,6 +175,21 @@ class WorkspaceRepository(
                 tenant.encrypt_public_key,
                 dict(tenant.custom_config_dict),
             )
+
+    def get_activation(self, account_id: str) -> WorkspaceActivation:
+        """Read only this Account's durable origin and first usable membership."""
+        with self._session_factory() as session:
+            account = session.get(Account, account_id)
+            if account is None:
+                raise WorkspaceOwnerNotFoundError()
+            workspace_id = session.scalar(
+                select(Tenant.id)
+                .join(TenantAccountJoin, TenantAccountJoin.tenant_id == Tenant.id)
+                .where(TenantAccountJoin.account_id == account_id, Tenant.status == TenantStatus.NORMAL)
+                .order_by(TenantAccountJoin.current.desc(), TenantAccountJoin.id.asc())
+                .limit(1)
+            )
+            return WorkspaceActivation(workspace_id, account.first_workspace_created_at)
 
     @override
     def list_for_account(self, account_id: str) -> tuple[WorkspaceRecord, ...]:
@@ -450,6 +485,17 @@ class WorkspaceRepository(
                 ) in session.execute(stmt).all()
             )
 
+    def nonmember_emails(self, workspace_id: str, account_ids: Sequence[str]) -> dict[str, str]:
+        """Read current email addresses for candidate accounts without a membership in this workspace."""
+        membership = (
+            select(TenantAccountJoin.account_id)
+            .where(TenantAccountJoin.tenant_id == workspace_id, TenantAccountJoin.account_id == Account.id)
+            .exists()
+        )
+        with self._session_factory() as session:
+            rows = session.execute(select(Account.id, Account.email).where(Account.id.in_(account_ids), ~membership))
+            return dict(rows.tuples().all())
+
     def owner_id(self, workspace_id: str) -> str | None:
         with self._session_factory() as session:
             return session.scalar(
@@ -503,8 +549,14 @@ class WorkspaceRepository(
             return WorkspaceMemberWrite(workspace_id, account_id, role.value, account.status.value, created)
 
     def remove_member(
-        self, *, workspace_id: str, account_id: str, owner_id: str, actor_account_id: str
+        self,
+        *,
+        workspace_id: str,
+        account_id: str,
+        owner_id: str,
+        actor_account_id: str,
     ) -> WorkspaceMemberRemoval:
+        """Remove one membership and hand the member's resources to ``owner_id``; the account itself is kept."""
         with self._session_factory.begin() as session:
             account = session.get(Account, account_id)
             membership = session.scalar(
@@ -539,13 +591,7 @@ class WorkspaceRepository(
                 replacement_owner_account_id=owner_id,
             )
             session.delete(membership)
-            delete_account = account.status == AccountStatus.PENDING and not session.scalar(
-                select(func.count(TenantAccountJoin.id)).where(TenantAccountJoin.account_id == account_id)
-            )
-            email = account.email
-            if delete_account:
-                session.delete(account)
-            return WorkspaceMemberRemoval(account_id, email, delete_account)
+            return WorkspaceMemberRemoval(account_id, account.email)
 
     def update_member_role(
         self,

@@ -81,7 +81,9 @@ def _patch_redis_clients_on_loaded_modules() -> None:
         if module is None:
             continue
         for client_attribute in ("redis_client", "_pubsub_redis_client"):
-            if hasattr(module, client_attribute):
+            # Lazy third-party modules can import optional dependencies from __getattr__.
+            # Only replace references already present in the module namespace.
+            if client_attribute in vars(module):
                 setattr(module, client_attribute, redis_mock)
 
 
@@ -342,6 +344,23 @@ def account_domain(
     monkeypatch.setattr(gateways, "generate_key_pair", lambda _workspace_id: "public-key")
     monkeypatch.setattr(gateways, "tenant_was_created", Signal())
     return build_account_domain(sqlite_session_factory)
+
+
+@pytest.fixture
+def application_service_graph(
+    sqlite_session_factory: sessionmaker[Session], redis_transport: tuple[ext_redis.RedisClientWrapper, MagicMock]
+) -> ApplicationServices:
+    """Build the real composition root with SQLite and a network-free Redis transport."""
+    from configs import dify_config
+    from extensions.ext_application_services import build_application_services
+
+    redis, _ = redis_transport
+    return build_application_services(
+        database_client=sqlite_session_factory,
+        deployment_edition=dify_config.DEPLOYMENT_EDITION,
+        initialization_password="",
+        redis=redis,
+    )
 
 
 @pytest.fixture

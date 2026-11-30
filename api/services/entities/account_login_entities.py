@@ -1,9 +1,10 @@
-"""Framework-neutral values shared by Console authentication use cases."""
+"""Framework-neutral values shared by Account authentication use cases."""
 
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
+from constants.account_auth import LoginMode
 from services.entities.account_entities import AccountPasswordDigest, AccountSessionTokens
 
 
@@ -60,6 +61,7 @@ class PasswordLoginCommand:
     password: str
     invite_token: str | None
     ip_address: str
+    mode: LoginMode = LoginMode.CONSOLE
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,10 +70,13 @@ class EmailCodeSendCommand:
     language: str | None
     turnstile_token: str | None
     ip_address: str
+    mode: LoginMode = LoginMode.CONSOLE
 
 
 @dataclass(frozen=True, slots=True)
 class EmailCodeLoginCommand:
+    """Email-code sign-in; ``invite_token`` is the invitation link being accepted, or ``None``."""
+
     email: str
     code: str
     token: str
@@ -79,9 +84,12 @@ class EmailCodeLoginCommand:
     language: str | None
     timezone: str | None
     ip_address: str
+    mode: LoginMode = LoginMode.CONSOLE
+    invite_token: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class PasswordLoginResult:
     tokens: AccountSessionTokens | None
-    workspace_found: bool
+    # None when End User or invitation sign-in does not query workspace membership.
+    workspace_found: bool | None
