@@ -1,9 +1,14 @@
 import type { consoleClient } from '@/service/console'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery, seedFeatures } from '@/test/console/query-data'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery,
+  seedFeatures,
+} from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import AddAnnotationDialog from '../index'
 
@@ -39,6 +44,8 @@ async function setup(quota = { size: 0, limit: 10 }) {
   const user = userEvent.setup()
   const onAdded = vi.fn()
   const view = renderWithConsoleQuery(<AddAnnotationDialog appId="app-id" onAdded={onAdded} />, {
+    // Like the app's client: an annotation write refreshes the app's annotation reads and quota.
+    queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
     features: { annotation_quota_limit: quota },
   })
   const features = seedFeatures(view.queryClient, { annotation_quota_limit: quota })
@@ -190,7 +197,7 @@ it('blocks saving until quota loads and lets a failed quota request retry', asyn
   expect(screen.getByRole('alert')).toHaveTextContent('common.api.actionFailed')
   expect(submit()).toBeDisabled()
   api.features.mockResolvedValue(
-    zGetFeaturesResponse.parse({ annotation_quota_limit: { size: 0, limit: 10 } }),
+    createFeaturesFixture({ annotation_quota_limit: { size: 0, limit: 10 } }),
   )
   await user.click(retry)
   await waitFor(() => expect(submit()).toBeEnabled())

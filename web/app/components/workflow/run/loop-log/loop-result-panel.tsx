@@ -99,7 +99,7 @@ const LoopResultPanel: FC<Props> = ({
     <div className="bg-components-panel-bg">
       <button
         type="button"
-        className="flex h-8 w-full cursor-pointer items-center border-b-[0.5px] border-b-divider-regular px-4 text-text-accent-secondary"
+        className="flex h-8 w-full items-center border-b-[0.5px] border-b-divider-regular px-4 text-text-accent-secondary"
         onClick={(e) => {
           e.stopPropagation()
           e.nativeEvent.stopImmediatePropagation()
@@ -122,7 +122,7 @@ const LoopResultPanel: FC<Props> = ({
               type="button"
               aria-expanded={!!expandedLoops[index]}
               className={cn(
-                'flex w-full cursor-pointer items-center justify-between px-3',
+                'flex w-full items-center justify-between px-3',
                 expandedLoops[index] ? 'pt-3 pb-2' : 'py-3',
                 'rounded-xl text-start',
               )}

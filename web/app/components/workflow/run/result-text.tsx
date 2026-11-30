@@ -49,7 +49,7 @@ const ResultText: FC<ResultTextProps> = ({
             <button
               type="button"
               onClick={onClick}
-              className="inline cursor-pointer border-none bg-transparent p-0 text-start text-primary-600"
+              className="inline border-none bg-transparent p-0 text-start text-primary-600"
             >
               {t(($) => $['resultEmpty.link'], { ns: 'runLog' })}
             </button>
