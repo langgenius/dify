@@ -208,13 +208,16 @@ def test_workspace_commit_with_lost_ack_is_reconciled_from_attempt_account(
         account: AccountCreation | None = None,
         only_if_no_active_workspace: bool = False,
         before_commit: Callable[[], None],
+        first_workspace_after_joining: str | None = None,
     ) -> Never:
+        """Forward workspace creation and simulate losing its acknowledgement after commit."""
         workspace = original_provision(
             prepare,
             owner_id=owner_id,
             account=account,
             only_if_no_active_workspace=only_if_no_active_workspace,
             before_commit=before_commit,
+            first_workspace_after_joining=first_workspace_after_joining,
         )
         assert workspace is not None
         with sqlite_session_factory() as session:
