@@ -1,4 +1,3 @@
-from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import pytest
@@ -7,7 +6,9 @@ from core.tools.utils.web_reader_tool import (
     HtmlArticleParser,
     HttpResponse,
     ReadabilityArticlePayload,
+    ReadabilityTextBlock,
     RequestTimeout,
+    WebFetcher,
     extract_using_readabilipy,
     get_image_upload_file_ids,
     get_url,
@@ -38,18 +39,16 @@ class FakeResponse:
 
 
 @dataclass
-class _FakeWebReaderClient:
-    """In-memory fake implementing :class:`WebReaderClient` without monkeypatching."""
+class _InMemoryWebFetcher:
+    """In-memory implementation of :class:`WebFetcher` for network I/O boundaries."""
 
     head_response: FakeResponse | None = None
     get_response: FakeResponse | None = None
     scraper_response: FakeResponse | None = None
     loaded_url_text: str = ""
-    detected_encoding: str | None = "utf-8"
-    article_payload: ReadabilityArticlePayload = field(default_factory=lambda: ReadabilityArticlePayload())
-    supported_content_types: Sequence[str] = ("application/pdf", "text/plain")
     loaded_urls: list[str] = field(default_factory=list)
     scraper_urls: list[str] = field(default_factory=list)
+    seen_headers: list[dict[str, str]] = field(default_factory=list)
 
     def request(
         self,
@@ -60,7 +59,8 @@ class _FakeWebReaderClient:
         follow_redirects: bool = True,
         timeout: RequestTimeout = None,
     ) -> HttpResponse:
-        del url, headers, follow_redirects, timeout
+        del url, follow_redirects, timeout
+        self.seen_headers.append(dict(headers))
         if method == "HEAD" and self.head_response is not None:
             return self.head_response
         if method == "GET" and self.get_response is not None:
@@ -80,22 +80,14 @@ class _FakeWebReaderClient:
             raise AssertionError("unexpected scraper request")
         return self.scraper_response
 
-    def load_supported_url(self, url: str) -> str:
+    def load_from_url(self, url: str) -> str:
         self.loaded_urls.append(url)
         return self.loaded_url_text
 
-    def detect_encoding(self, content: bytes) -> str | None:
-        del content
-        return self.detected_encoding
-
-    def parse_html(self, html: str, *, use_readability: bool = False) -> ReadabilityArticlePayload:
-        del html, use_readability
-        return self.article_payload
-
 
 def _static_html_parser(payload: ReadabilityArticlePayload) -> HtmlArticleParser:
-    def _parse(html: str, *, use_readability: bool = False) -> ReadabilityArticlePayload:
-        del html, use_readability
+    def _parse(html: str) -> ReadabilityArticlePayload:
+        del html
         return payload
 
     return _parse
@@ -123,23 +115,23 @@ def test_page_result(text: str, cursor: int, maxlen: int, expected: str) -> None
 # ---------------------------
 def test_get_url_unsupported_content_type() -> None:
     # HEAD 200 but content-type not supported and not text/html
-    client = _FakeWebReaderClient(
+    fetcher: WebFetcher = _InMemoryWebFetcher(
         head_response=FakeResponse(
             status_code=200,
             headers={"Content-Type": "image/png"},  # not supported
         )
     )
 
-    result = get_url("https://x.test/file.png", client=client)
+    result = get_url("https://x.test/file.png", fetcher=fetcher)
     assert result == "Unsupported content-type [image/png] of URL."
 
 
 def test_get_url_supported_binary_type_uses_extract_processor() -> None:
     """
     When content-type is in SUPPORT_URL_CONTENT_TYPES,
-    should call load_supported_url and return its text.
+    should call load_from_url and return its text.
     """
-    client = _FakeWebReaderClient(
+    fetcher = _InMemoryWebFetcher(
         head_response=FakeResponse(
             status_code=200,
             headers={"Content-Type": "application/pdf"},
@@ -147,72 +139,66 @@ def test_get_url_supported_binary_type_uses_extract_processor() -> None:
         loaded_url_text="PDF extracted text",
     )
 
-    result = get_url("https://x.test/doc.pdf", client=client)
-    assert client.loaded_urls == ["https://x.test/doc.pdf"]
+    result = get_url("https://x.test/doc.pdf", fetcher=fetcher)
+    assert fetcher.loaded_urls == ["https://x.test/doc.pdf"]
     assert result == "PDF extracted text"
 
 
 def test_get_url_html_flow_with_chardet_and_readability() -> None:
-    """200 + text/html → GET, chardet detects encoding, readability returns article which is templated."""
-    html = b"<html><head><title>x</title></head><body>hello</body></html>"
-    client = _FakeWebReaderClient(
+    """200 + text/html → GET, real charset_normalizer + readabilipy extract and template the article."""
+    html = b"<html><head><title>My Title</title></head><body><p>Hello world</p></body></html>"
+    fetcher = _InMemoryWebFetcher(
         head_response=FakeResponse(status_code=200, headers={"Content-Type": "text/html"}),
         get_response=FakeResponse(status_code=200, headers={"Content-Type": "text/html"}, content=html),
-        article_payload={
-            "title": "My Title",
-            "byline": "Bob",
-            "plain_text": [{"type": "text", "text": "Hello world"}],
-        },
     )
 
-    out = get_url("https://x.test/page", client=client)
+    out = get_url("https://x.test/page", user_agent="CustomAgent/1.0", fetcher=fetcher)
+    assert fetcher.seen_headers[0]["User-Agent"] == "CustomAgent/1.0"
     assert "TITLE: My Title" in out
-    assert "AUTHOR: Bob" in out
+    assert "AUTHOR: " in out
     assert "Hello world" in out
 
 
 def test_get_url_html_flow_empty_article_text_returns_empty() -> None:
-    """If readability returns no text, should return empty string."""
-    client = _FakeWebReaderClient(
+    """If readability yields only strippable tags and no article text, should return empty string."""
+    html = b"<html><body><p>&lt;empty&gt;</p></body></html>"
+    fetcher = _InMemoryWebFetcher(
         head_response=FakeResponse(status_code=200, headers={"Content-Type": "text/html"}),
-        get_response=FakeResponse(status_code=200, headers={"Content-Type": "text/html"}, content=b"<html/>"),
-        article_payload={"plain_text": []},
+        get_response=FakeResponse(status_code=200, headers={"Content-Type": "text/html"}, content=html),
     )
 
-    out = get_url("https://x.test/empty", client=client)
+    out = get_url("https://x.test/empty", fetcher=fetcher)
     assert out == ""
 
 
 def test_get_url_403_cloudscraper_fallback() -> None:
     """HEAD 403 → use scraper fallback, then proceed."""
-    html = b"<html><body>hi</body></html>"
-    client = _FakeWebReaderClient(
+    html = b"<html><head><title>T</title></head><body><p>X</p></body></html>"
+    fetcher = _InMemoryWebFetcher(
         head_response=FakeResponse(status_code=403, headers={}),
         scraper_response=FakeResponse(status_code=200, headers={"Content-Type": "text/html"}, content=html),
-        article_payload={"title": "T", "byline": "A", "plain_text": [{"type": "text", "text": "X"}]},
     )
 
-    out = get_url("https://x.test/403", client=client)
-    assert client.scraper_urls == ["https://x.test/403"]
+    out = get_url("https://x.test/403", fetcher=fetcher)
+    assert fetcher.scraper_urls == ["https://x.test/403"]
     assert "TITLE: T" in out
-    assert "AUTHOR: A" in out
     assert "X" in out
 
 
 def test_get_url_head_non_200_returns_status() -> None:
     """HEAD returns non-200 and non-403 → should directly return code message."""
-    client = _FakeWebReaderClient(head_response=FakeResponse(status_code=500))
+    fetcher = _InMemoryWebFetcher(head_response=FakeResponse(status_code=500))
 
-    out = get_url("https://x.test/fail", client=client)
+    out = get_url("https://x.test/fail", fetcher=fetcher)
     assert out == "URL returned status code 500."
 
 
 def test_get_url_content_disposition_filename_detection() -> None:
     """
     If HEAD 200 with no Content-Type but Content-Disposition filename suggests a supported type,
-    it should route to load_supported_url.
+    it should route to load_from_url.
     """
-    client = _FakeWebReaderClient(
+    fetcher = _InMemoryWebFetcher(
         head_response=FakeResponse(
             status_code=200,
             headers={"Content-Disposition": 'attachment; filename="doc.pdf"'},
@@ -220,27 +206,26 @@ def test_get_url_content_disposition_filename_detection() -> None:
         loaded_url_text="From ExtractProcessor via filename",
     )
 
-    out = get_url("https://x.test/fname", client=client)
-    assert client.loaded_urls == ["https://x.test/fname"]
+    out = get_url("https://x.test/fname", fetcher=fetcher)
+    assert fetcher.loaded_urls == ["https://x.test/fname"]
     assert out == "From ExtractProcessor via filename"
 
 
 def test_get_url_html_encoding_fallback_when_decode_fails() -> None:
     """
-    If chardet returns an encoding but content.decode raises, should fallback to response.text.
+    If charset_normalizer cannot detect encoding and UTF-8 decode fails, should fallback to response.text.
     """
-    client = _FakeWebReaderClient(
+    fetcher = _InMemoryWebFetcher(
         head_response=FakeResponse(status_code=200, headers={"Content-Type": "text/html"}),
         get_response=FakeResponse(
             status_code=200,
             headers={"Content-Type": "text/html"},
-            content=b"\xff\xfe\xfa",  # likely to fail under utf-8
-            text="<html>fallback text</html>",
+            content=b"\xff\xfe\x00\x00\xff",
+            text="<html><body><p>ok</p></body></html>",
         ),
-        article_payload={"title": "", "byline": "", "plain_text": [{"type": "text", "text": "ok"}]},
     )
 
-    out = get_url("https://x.test/enc-fallback", client=client)
+    out = get_url("https://x.test/enc-fallback", fetcher=fetcher)
     assert "ok" in out
 
 
@@ -253,11 +238,11 @@ def test_extract_using_readabilipy_field_mapping_and_defaults() -> None:
     article = extract_using_readabilipy(
         "<html>...</html>",
         html_parser=_static_html_parser(
-            {
-                "title": "Hello",
-                "byline": "Alice",
-                "plain_text": [{"type": "text", "text": "world"}],
-            }
+            ReadabilityArticlePayload(
+                title="Hello",
+                byline="Alice",
+                plain_text=[ReadabilityTextBlock(type="text", text="world")],
+            )
         ),
     )
     assert article.title == "Hello"
@@ -266,28 +251,30 @@ def test_extract_using_readabilipy_field_mapping_and_defaults() -> None:
 
 
 def test_extract_using_readabilipy_flattens_plain_text_items() -> None:
-    """readabilipy returns plain_text as a list of dicts; the article text must be clean joined text,
+    """readabilipy returns plain_text as a list of blocks; the article text must be clean joined text,
     not the Python repr of that list, and HTML tags inside items must be stripped."""
     article = extract_using_readabilipy(
         "<html>...</html>",
         html_parser=_static_html_parser(
-            {
-                "title": "T",
-                "byline": "A",
-                "plain_text": [
-                    {"type": "text", "text": "<p>First paragraph.</p>"},
-                    {"type": "text", "text": "Second paragraph."},
-                    {"type": "text", "text": ""},
+            ReadabilityArticlePayload(
+                title="T",
+                byline="A",
+                plain_text=[
+                    ReadabilityTextBlock(type="text", text="<p>First paragraph.</p>"),
+                    ReadabilityTextBlock(type="text", text="Second paragraph."),
+                    ReadabilityTextBlock(type="text", text=""),
                     "not-a-dict",
                 ],
-            }
+            )
         ),
     )
     assert article.text == "First paragraph.\nSecond paragraph."
 
 
 def test_extract_using_readabilipy_defaults_when_missing() -> None:
-    article = extract_using_readabilipy("<html>...</html>", html_parser=_static_html_parser({}))
+    article = extract_using_readabilipy(
+        "<html>...</html>", html_parser=_static_html_parser(ReadabilityArticlePayload())
+    )
     assert article.title == ""
     assert article.author == ""
     assert article.text == ""
