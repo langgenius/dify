@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { isTriggerWorkflow } from '@/app/components/workflow/utils/workflow-entry'
-import { snippetPublishedWorkflowQueryOptions } from '@/service/snippet-queries'
+import { snippetPublishedWorkflowQueryOptions } from '@/service/use-snippet-workflows'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 
 type EvaluationTargetWorkflowGuardProps = {

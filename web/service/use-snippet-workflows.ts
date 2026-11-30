@@ -24,6 +24,29 @@ export const fetchSnippetDraftWorkflow = async (snippetId: string) => {
 const snippetWorkflowContract = consoleQuery.snippets.bySnippetId
 const snippetWorkflowClient = consoleClient.snippets.bySnippetId
 
+// A snippet that has never been published answers 404; treat that as "no published workflow".
+export const snippetPublishedWorkflowQueryOptions = (snippetId: string) => {
+  const queryOptions = snippetWorkflowContract.workflows.publish.get.queryOptions({
+    input: {
+      params: { snippet_id: snippetId },
+    },
+    enabled: !!snippetId,
+  })
+
+  return {
+    ...queryOptions,
+    queryFn: async (context: Parameters<typeof queryOptions.queryFn>[0]) => {
+      try {
+        return await queryOptions.queryFn(context)
+      } catch (error) {
+        if (isNotFoundError(error)) return undefined
+
+        throw error
+      }
+    },
+  }
+}
+
 const invalidateSnippetWorkflowQueries = async (
   queryClient: ReturnType<typeof useQueryClient>,
   snippetId: string,
@@ -59,25 +82,14 @@ export const useSnippetPublishedWorkflow = (
   snippetId: string,
   onSuccess?: (publishedWorkflow: SnippetWorkflow) => void,
 ) => {
-  const queryOptions = snippetWorkflowContract.workflows.publish.get.queryOptions({
-    input: {
-      params: { snippet_id: snippetId },
-    },
-    enabled: !!snippetId,
-  })
+  const queryOptions = snippetPublishedWorkflowQueryOptions(snippetId)
 
   return useQuery({
     ...queryOptions,
     queryFn: async (context) => {
-      try {
-        const publishedWorkflow = await queryOptions.queryFn(context)
-        if (publishedWorkflow) onSuccess?.(publishedWorkflow)
-        return publishedWorkflow
-      } catch (error) {
-        if (isNotFoundError(error)) return undefined
-
-        throw error
-      }
+      const publishedWorkflow = await queryOptions.queryFn(context)
+      if (publishedWorkflow) onSuccess?.(publishedWorkflow)
+      return publishedWorkflow
     },
   })
 }
