@@ -63,6 +63,7 @@ from tests.helpers.end_user_api_key import PROVIDER
 from tests.helpers.end_user_conversation import make_selection_service
 from tests.helpers.end_user_oauth import OAuthHarness, make_oauth_harness
 from tests.helpers.unit.core.model_fixtures import make_model_config
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @dataclass
@@ -1554,11 +1555,15 @@ def test_chatbot_admission_preserves_trusted_app_default_file_grants(harness: Cl
     )
     with bind_file_access_scope(scope), base.sessions() as session:
         if granted:
-            _, message = ChatAppGenerator()._init_generate_records(entity, session=session)
+            _, message = ChatAppGenerator(knowledge_retrieval=make_knowledge_retriever())._init_generate_records(
+                entity, session=session
+            )
             assert message.from_end_user_id == entity.user_id
         else:
             with pytest.raises(WebExecutionResourcesChangedError):
-                ChatAppGenerator()._init_generate_records(entity, session=session)
+                ChatAppGenerator(knowledge_retrieval=make_knowledge_retriever())._init_generate_records(
+                    entity, session=session
+                )
 
 
 def test_chatbot_claim_rejects_stale_message_creation_and_history_reads(harness: ClaimHarness) -> None:
@@ -1578,7 +1583,9 @@ def test_chatbot_claim_rejects_stale_message_creation_and_history_reads(harness:
         assert conversation is not None
     assert harness.claim().get_json()["data"][0]["status"] == "success"
     with base.sessions() as session, pytest.raises(ConversationNotExistsError):
-        ChatAppGenerator()._init_generate_records(entity, conversation, session=session)
+        ChatAppGenerator(knowledge_retrieval=make_knowledge_retriever())._init_generate_records(
+            entity, conversation, session=session
+        )
     memory = TokenBufferMemory(
         conversation=conversation,
         model_instance=ModelInstance(
@@ -1601,7 +1608,9 @@ def test_chatbot_claim_rejects_stale_message_creation_and_history_reads(harness:
     with base.sessions() as session:
         current = session.get(Conversation, conversation_id)
         assert current is not None
-        _, accepted = ChatAppGenerator()._init_generate_records(account_entity, current, session=session)
+        _, accepted = ChatAppGenerator(knowledge_retrieval=make_knowledge_retriever())._init_generate_records(
+            account_entity, current, session=session
+        )
         assert accepted.from_end_user_id == harness.account.end_user_id
 
 

@@ -43,11 +43,18 @@ def cloud_console(
     redis_transport: tuple[RedisClientWrapper, MagicMock],
     monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[DifyApp, AccountDomain]:
-    """Bind real Cloud services to SQLite without calling the external account policy API."""
+    """Bind Cloud services to SQLite and serve account policy and billing responses locally."""
     monkeypatch.setattr(
         saas,
         "account_check_account_in_freeze",
         lambda **_: saas.CheckAccountInFreezeReply(data=False, freezeType=""),
+    )
+    monkeypatch.setattr(billing, "subscription_get_subscription_info", lambda **_: subscription_info())
+    quota = billing.QuotaFeatureInfo(usage=0, limit=0, reset_date=0)
+    monkeypatch.setattr(
+        billing,
+        "quota_get_quota_info",
+        lambda **_: billing.QuotaGetInfoReply(trigger_event=quota, api_rate_limit=quota),
     )
     config_overrides(
         DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
@@ -225,13 +232,6 @@ def test_accepting_invitation_can_provision_first_cloud_workspace_without_anothe
     redis, commands = redis_transport
     commands.side_effect = RedisCommandEmulator()
     monkeypatch.setattr(redis, "lock", lambda *_args, **_kwargs: nullcontext())
-    monkeypatch.setattr(billing, "subscription_get_subscription_info", lambda **_: subscription_info())
-    quota = billing.QuotaFeatureInfo(usage=0, limit=0, reset_date=0)
-    monkeypatch.setattr(
-        billing,
-        "quota_get_quota_info",
-        lambda **_: billing.QuotaGetInfoReply(trigger_event=quota, api_rate_limit=quota),
-    )
     invitee = account_domain.accounts.create_account(
         "invitee@example.com", "Invitee", "en-US", password=PASSWORD, status=AccountStatus.UNINITIALIZED.value
     )
