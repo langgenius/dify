@@ -165,12 +165,14 @@ it('opens read-only Contract Review details and returns focus without changing t
 it('keeps Change as an agent picker and opens the selected Document Review identity and skills', async () => {
   const { panel } = await setup()
   await panel.getByRole('button', { name: 'Change', exact: true }).click()
+  draftApi.read.mockClear()
   await page.getByRole('button', { name: /^Document Review Agent/ }).click()
   const changed = page.getByRole('region', {
-    name: 'Contract Review Agent Node configuration panel',
+    name: 'Document Review Agent Node configuration panel',
     exact: true,
   })
   await expect.element(changed).toBeVisible()
+  expect(draftApi.read).not.toHaveBeenCalled()
   const before = await saveDraft({
     agent_binding: expect.objectContaining({ agent_id: '44444444-4444-4444-8444-444444444444' }),
   })

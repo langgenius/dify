@@ -84,7 +84,7 @@ it('shows the external badge and updates the canvas agent through the change pic
   await panel.getByRole('button', { name: 'Change', exact: true }).click()
   await page.getByRole('button', { name: /Document Review Agent/ }).click()
   const changedPanel = page.getByRole('region', {
-    name: 'Contract Review Agent Node configuration panel',
+    name: 'Document Review Agent Node configuration panel',
     exact: true,
   })
   await expect.element(changedPanel).toBeVisible()
@@ -103,9 +103,7 @@ it('shows the external badge and updates the canvas agent through the change pic
   expect(draftApi.save.mock.invocationCallOrder[0]).toBeLessThan(
     draftApi.rebind.mock.invocationCallOrder[0]!,
   )
-  expect(draftApi.rebind.mock.invocationCallOrder[0]).toBeLessThan(
-    draftApi.read.mock.invocationCallOrder.at(-1)!,
-  )
+  expect(draftApi.read).not.toHaveBeenCalled()
   await expect
     .element(canvas.getByText('Contract Review Agent', { exact: true }))
     .not.toBeInTheDocument()

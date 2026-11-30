@@ -179,8 +179,12 @@ it('keeps an unsupported reference and its warning through real rebind, saving a
   await panel.getByRole('button', { name: 'Change', exact: true }).click()
   await page.getByRole('button', { name: /^Document Review Agent/ }).click()
   await expect.element(canvas.getByText('Document Review Agent', { exact: true })).toBeVisible()
-  await expect.element(task.getByText('risk_score', { exact: true })).toBeVisible()
-  await expect.element(task).toHaveAccessibleDescription(warning)
+  const reboundPanel = page.getByRole('region', {
+    name: 'Document Review Agent Node configuration panel',
+  })
+  const reboundTask = reboundPanel.getByRole('textbox', { name: 'Agent task', exact: true })
+  await expect.element(reboundTask.getByText('risk_score', { exact: true })).toBeVisible()
+  await expect.element(reboundTask).toHaveAccessibleDescription(warning)
   await page.getByRole('button', { name: 'Save workflow draft', exact: true }).click()
   await expect
     .poll(async () => {
@@ -193,12 +197,15 @@ it('keeps an unsupported reference and its warning through real rebind, saving a
       agent_binding: expect.objectContaining({ agent_id: workflowExternalAgents[1]!.id }),
     })
   const saved = await readDraft()
-  await panel.getByRole('button', { name: 'Close', exact: true }).click()
-  await expect.element(panel).not.toBeInTheDocument()
+  await reboundPanel.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect.element(reboundPanel).not.toBeInTheDocument()
   await canvas.getByText('Document Review Agent', { exact: true }).click()
-  await expect.element(task).toHaveAccessibleDescription(warning)
+  await expect.element(reboundTask).toHaveAccessibleDescription(warning)
   await unmount()
-  const { panel: restored } = await setup({ graph: saved.graph as WorkflowDataUpdater })
+  const { panel: restored } = await setup({
+    graph: saved.graph as WorkflowDataUpdater,
+    name: 'Document Review Agent',
+  })
   const restoredTask = restored.getByRole('textbox', { name: 'Agent task', exact: true })
   await expect.element(restoredTask.getByText('risk_score', { exact: true })).toBeVisible()
   await expect.element(restoredTask).toHaveAccessibleDescription(warning)

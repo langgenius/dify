@@ -167,9 +167,9 @@ export function ExternalAgentWorkflowPreviewPanel({
         isChanging={isChanging || isStartingFromScratch}
         hasError={hasError || hasStartFromScratchError}
         readOnly={nodesReadOnly}
-        onChange={(agent) => {
+        onChange={(selectedAgent) => {
           setHasStartFromScratchError(false)
-          return changeAgent(agent)
+          return changeAgent(selectedAgent, agent.data?.agent.name)
         }}
         onSelectDify={selectDifyAgent}
         onStartFromScratch={() => void startFromScratch()}
