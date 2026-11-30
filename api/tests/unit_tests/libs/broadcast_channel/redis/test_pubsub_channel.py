@@ -98,6 +98,7 @@ class _RecordingPubSub(PubSub):
         self._steady_message: _PubSubMessage | None = None
         self._scripted_active = False
         self._scripted_responses: deque[_PubSubMessage | BaseException | None] = deque()
+        self._on_scripted_exhausted: Callable[[], None] | None = None
 
     def configure_ack(self, topic: str, *, sharded: bool = False) -> None:
         """Emit one subscription acknowledgement for ``topic`` before steady-state replies."""
@@ -108,6 +109,7 @@ class _RecordingPubSub(PubSub):
             self._steady_message = None
             self._scripted_active = False
             self._scripted_responses.clear()
+            self._on_scripted_exhausted = None
 
     def set_steady_message(self, message: _PubSubMessage | None) -> None:
         """Configure the message returned after any pending subscription acknowledgement."""
@@ -120,32 +122,45 @@ class _RecordingPubSub(PubSub):
             self._ack_pending = False
             self._scripted_active = False
             self._scripted_responses.clear()
+            self._on_scripted_exhausted = None
             self._steady_message = message
 
-    def set_scripted_responses(self, responses: Sequence[_PubSubMessage | BaseException | None]) -> None:
-        """Return or raise each item in ``responses`` in order, then return ``None``."""
+    def set_scripted_responses(
+        self,
+        responses: Sequence[_PubSubMessage | BaseException | None],
+        *,
+        on_exhausted: Callable[[], None] | None = None,
+    ) -> None:
+        """Return or raise each item in ``responses`` in order, then invoke ``on_exhausted`` and return ``None``."""
         with self._lock:
             self._ack_pending = False
             self._scripted_active = True
             self._scripted_responses = deque(responses)
+            self._on_scripted_exhausted = on_exhausted
 
     def _next_reply(self) -> _PubSubMessage | None:
+        on_exhausted: Callable[[], None] | None = None
         with self._lock:
             if self._scripted_active:
                 if not self._scripted_responses:
-                    return None
-                item = self._scripted_responses.popleft()
-                if isinstance(item, BaseException):
-                    raise item
-                return item
-            if self._ack_pending:
+                    on_exhausted = self._on_scripted_exhausted
+                else:
+                    item = self._scripted_responses.popleft()
+                    if isinstance(item, BaseException):
+                        raise item
+                    return item
+            elif self._ack_pending:
                 self._ack_pending = False
                 return {
                     "type": "ssubscribe" if self._ack_sharded else "subscribe",
                     "channel": self._ack_topic.encode(),
                     "data": 1,
                 }
-            return self._steady_message
+            else:
+                return self._steady_message
+        if on_exhausted is not None:
+            on_exhausted()
+        return None
 
     @override
     def subscribe(self, *args: ChannelT, **kwargs: Callable[[_PubSubMessage], None]) -> None:
@@ -1719,25 +1734,19 @@ class TestRedisSubscriptionCommon:
         self,
         subscription: _RedisSubscriptionInstance,
         subscription_params: _SubscriptionParams,
-        monkeypatch: pytest.MonkeyPatch,
+        pubsub: _RecordingPubSub,
     ) -> None:
         subscription_type = subscription_params.subscription_type
         topic = f"test-{subscription_type}-topic"
         message_type = "message" if subscription_type is _SubscriptionKind.REGULAR else "smessage"
-        scripted_messages: list[_PubSubMessage] = [
-            {"type": message_type, "channel": topic, "data": SIG_CLOSE},
-            {"type": message_type, "channel": topic, "data": b"next-event"},
-        ]
-        messages = iter(scripted_messages)
+        pubsub.set_scripted_responses(
+            [
+                {"type": message_type, "channel": topic, "data": SIG_CLOSE},
+                {"type": message_type, "channel": topic, "data": b"next-event"},
+            ],
+            on_exhausted=subscription._closed.set,
+        )
 
-        def get_message() -> _PubSubMessage | None:
-            try:
-                return next(messages)
-            except StopIteration:
-                subscription._closed.set()
-                return None
-
-        monkeypatch.setattr(subscription, "_get_message", get_message)
         subscription._listen()
 
         assert subscription._queue.get_nowait() == b"next-event"
