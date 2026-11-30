@@ -1,0 +1,6 @@
+{% extends "reset_password.html" %}
+{% block description %}
+  {{ copy.branded_description if branding_enabled else copy.description }}
+  {{ copy.validity }}
+{% endblock %}
+{% block tips %}{{ copy.branded_tips if branding_enabled else copy.tips }}{% endblock %}

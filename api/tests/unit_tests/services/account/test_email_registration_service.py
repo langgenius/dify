@@ -99,20 +99,23 @@ def test_send_code_uses_case_fallback_account_and_existing_account_notification(
     boundaries["record"].assert_called_once_with("Stored@example.com")
 
 
-def test_send_code_normalizes_new_account_email_and_language(
+@pytest.mark.parametrize(("language", "expected"), [(None, "en-US"), ("ja_JP", "ja_JP")])
+def test_send_code_normalizes_email_and_passes_mail_locale_to_the_renderer(
     service: AccountEmailRegistrationService,
     boundaries: dict[str, MagicMock],
+    language: str | None,
+    expected: str,
 ) -> None:
     service.send_code(
         remote_ip="127.0.0.1",
         requested_email="New@Example.com",
-        requested_language="unsupported",
+        requested_language=language,
     )
 
     boundaries["send_code"].assert_called_once_with(
         email="new@example.com",
         code="123456",
-        language="en-US",
+        language=expected,
     )
 
 

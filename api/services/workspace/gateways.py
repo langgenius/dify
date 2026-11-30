@@ -122,9 +122,15 @@ class WorkspaceOwnerTransferGateway(RedisAccountEmailSecurityGateway):
         TokenManager.revoke_token(token, "owner_transfer")
 
     def notify(self, *, old_owner: AccountSnapshot, new_owner: AccountSnapshot, workspace_name: str) -> None:
-        send_new_owner_transfer_notify_email_task.delay(language="en-US", to=new_owner.email, workspace=workspace_name)
+        """Enqueue each ownership notification using its recipient's saved locale or English."""
+        send_new_owner_transfer_notify_email_task.delay(
+            language=new_owner.interface_language or "en-US", to=new_owner.email, workspace=workspace_name
+        )
         send_old_owner_transfer_notify_email_task.delay(
-            language="en-US", to=old_owner.email, workspace=workspace_name, new_owner_email=new_owner.email
+            language=old_owner.interface_language or "en-US",
+            to=old_owner.email,
+            workspace=workspace_name,
+            new_owner_email=new_owner.email,
         )
 
 

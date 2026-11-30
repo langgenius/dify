@@ -1,7 +1,7 @@
 <!DOCTYPE html>
-<html>
-
+<html lang="{{ locale }}">
 <head>
+  <meta charset="UTF-8">
   <style>
     body {
       font-family: 'Arial', sans-serif;
@@ -96,34 +96,30 @@
     }
   </style>
 </head>
-
 <body>
   <div class="container">
     <div class="header">
-      <img src="https://assets.dify.ai/images/logo.png" alt="Dify Logo" />
+      <img src="https://assets.dify.ai/images/logo.png" alt="{{ copy.logo_alt }}" />
     </div>
-    <p class="title">Queue Monitoring Alert</p>
-    <p class="typography">Our system has detected an abnormal queue status that requires your attention:</p>
+    <p class="title">{{ copy.title }}</p>
+    <p class="typography">{{ copy.summary }}</p>
 
     <div class="alert-content">
-      <div class="alert-title">Queue Task Alert</div>
-      <div class="alert-detail">
-        Queue "{{queue_name}}" has {{queue_length}} pending tasks (Threshold: {{threshold}})
-      </div>
+      <div class="alert-title">{{ copy.alert_title }}</div>
+      <div class="alert-detail">{{ copy.alert_detail }}</div>
     </div>
 
     <div class="typography">
-      <p style="margin-bottom:4px">Recommended actions:</p>
-      <p>1. Check the queue processing status in the system dashboard</p>
-      <p>2. Verify if there are any processing bottlenecks</p>
-      <p>3. Consider scaling up workers if needed</p>
+      <p style="margin-bottom:4px">{{ copy.steps_title }}</p>
+      <p>1. {{ copy.step_check }}</p>
+      <p>2. {{ copy.step_verify }}</p>
+      <p>3. {{ copy.step_scale }}</p>
     </div>
 
-    <p class="typography-title">Additional Information:</p>
+    <p class="typography-title">{{ copy.additional }}</p>
     <ul class="typography tip-list">
-      <li>Alert triggered at: {{alert_time}}</li>
+      <li>{{ copy.timestamp }}</li>
     </ul>
   </div>
 </body>
-
 </html>

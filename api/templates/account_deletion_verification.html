@@ -1,7 +1,7 @@
 <!DOCTYPE html>
-<html>
-
+<html lang="{{ locale }}">
 <head>
+  <meta charset="UTF-8">
   <style>
     body {
       font-family: 'Arial', sans-serif;
@@ -94,32 +94,28 @@
     }
   </style>
 </head>
-
 <body>
   <div class="container">
     <div class="header">
-      <!-- Optional: Add a logo or a header image here -->
-      <img src="https://assets.dify.ai/images/logo.png" alt="Dify Logo" />
+      <img src="https://assets.dify.ai/images/logo.png" alt="{{ copy.logo_alt }}" />
     </div>
-    <p class="title">Dify.AI Account Deletion and Verification</p>
-    <p class="typography">We received a request to delete your Dify account. To ensure the security of your account and
-      confirm this action, please use the verification code below:</p>
+    <p class="title">{{ copy.subject }}</p>
+    <p class="typography">{{ copy.instructions }}</p>
     <div class="code-content">
-      <span class="code">{{code}}</span>
+      <span class="code">{{ code }}</span>
     </div>
     <div class="typography">
-      <p style="margin-bottom:4px">To complete the account deletion process:</p>
-      <p>1. Return to the account deletion page on our website</p>
-      <p>2. Enter the verification code above</p>
-      <p>3. Click "Confirm Deletion"</p>
+      <p style="margin-bottom:4px">{{ copy.steps_title }}</p>
+      <p>1. {{ copy.step_return }}</p>
+      <p>2. {{ copy.step_enter }}</p>
+      <p>3. {{ copy.step_confirm }}</p>
     </div>
-    <p class="typography-title">Please note:</p>
+    <p class="typography-title">{{ copy.warning }}</p>
     <ul class="typography tip-list">
-      <li>This code is valid for 5 minutes</li>
-      <li>As the Owner of any Workspaces, your workspaces will be scheduled in a queue for permanent deletion.</li>
-      <li>All your user data will be queued for permanent deletion.</li>
+      <li>{{ copy.expiration }}</li>
+      <li>{{ copy.workspaces }}</li>
+      <li>{{ copy.user_data }}</li>
     </ul>
   </div>
 </body>
-
 </html>

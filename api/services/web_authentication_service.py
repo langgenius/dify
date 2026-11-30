@@ -264,6 +264,7 @@ class WebAuthenticationService:
         return access_token
 
     def send_reset_password_email(self, context: RequestContext, *, email: str, language: str | None) -> str:
+        """Issue a reset challenge for an existing account using the request's locale hint or English."""
         if self._security.is_email_send_ip_limited(context.remote_ip or ""):
             raise WebEmailSendIPLimitedError
         account = self._accounts.find_for_authentication(email)
@@ -272,7 +273,7 @@ class WebAuthenticationService:
         return self._tokens.send_reset_password_code(
             account_id=account.id,
             email=account.email,
-            language=self._language(language),
+            language=language if language is not None else "en-US",
         )
 
     def verify_reset_password_code(self, *, email: str, code: str, token: str) -> str:
@@ -335,7 +336,3 @@ class WebAuthenticationService:
         if reason == LoginFailureReason.INVALID_EMAIL_CODE:
             raise WebInvalidCodeError
         raise WebAuthenticationFailedError
-
-    @staticmethod
-    def _language(language: str | None) -> str:
-        return "zh-Hans" if language == "zh-Hans" else "en-US"

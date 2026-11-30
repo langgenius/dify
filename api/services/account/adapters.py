@@ -641,11 +641,12 @@ class CeleryAccountDeletionVerificationNotifier(AccountDeletionVerificationNotif
         self._rate_limiter = rate_limiter
 
     @override
-    def send(self, *, email: str, code: str) -> None:
+    def send(self, *, email: str, code: str, language: str) -> None:
+        """Queue the verification email with its locale after checking the recipient's rate limit."""
         if self._rate_limiter.is_rate_limited(email):
             raise AccountDeletionRateLimitError(int(self._rate_limiter.time_window / 60))
 
-        send_account_deletion_verification_code.delay(to=email, code=code)
+        send_account_deletion_verification_code.delay(to=email, code=code, language=language)
         self._rate_limiter.increment_rate_limit(email)
 
 

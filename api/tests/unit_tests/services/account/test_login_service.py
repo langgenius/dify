@@ -1020,12 +1020,12 @@ def test_reset_password_email_uses_shared_account_snapshot() -> None:
 
     token = dependencies.service().send_reset_password_email(
         email="User@Example.com",
-        language="fr-FR",
+        language="ja-JP",
         ip_address="127.0.0.1",
     )
 
     assert token == "reset-token"
-    assert dependencies.reset_emails.sent == [("account-1", "user@example.com", "en-US", True)]
+    assert dependencies.reset_emails.sent == [("account-1", "user@example.com", "ja-JP", True)]
 
 
 def test_logout_and_refresh_delegate_to_session_gateway() -> None:

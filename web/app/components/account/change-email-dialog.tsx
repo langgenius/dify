@@ -26,6 +26,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useDebounceFn } from 'ahooks'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { useLocale } from '#i18n'
 import { getErrorMessage } from '@/utils/error-message'
 
 export type ChangeEmailActions = {
@@ -55,6 +56,7 @@ const emailPattern = /^[\w.!#$%&'*+\-/=?^`{|}~]+@(?:[\w-]+\.)+[\w-]{2,}$/
 
 export default function ChangeEmailDialog({ onClose, email, actions }: Props) {
   const { t } = useTranslation(['common', 'accountSettings', 'login'])
+  const locale = useLocale()
   const [step, setStep] = useState<Step>(STEP.start)
   const [code, setCode] = useState('')
   const [mail, setMail] = useState('')
@@ -90,7 +92,7 @@ export default function ChangeEmailDialog({ onClose, email, actions }: Props) {
   }
 
   const sendCode = async (address: string, phase: 'old_email' | 'new_email', token?: string) => {
-    const result = await actions.sendCode({ email: address, phase, token })
+    const result = await actions.sendCode({ email: address, phase, token, language: locale })
     if (result.result !== 'success' || !result.data)
       throw new Error(t(($) => $['api.actionFailed'], { ns: 'common' }))
     startCount()

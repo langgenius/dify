@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="{{ locale }}">
 
 <head>
   <style>
@@ -14,7 +14,7 @@
 
     .container {
       width: 504px;
-      height: 600px;
+      min-height: 374px;
       margin: 40px auto;
       padding: 0 48px;
       background-color: #fcfcfd;
@@ -87,29 +87,6 @@
       line-height: 36px;
     }
 
-    .warning {
-      padding-top: 12px;
-      padding-bottom: 4px;
-      color: #101828;
-      font-family: Inter;
-      font-size: 14px;
-      font-style: normal;
-      font-weight: 600;
-      line-height: 20px; /* 142.857% */
-    }
-
-    .warningList {
-      margin: 0;
-      padding-left: 21px;
-      color: #354052;
-      font-family: Inter;
-      font-size: 14px;
-      font-style: normal;
-      font-weight: 400;
-      line-height: 20px; /* 142.857% */
-      letter-spacing: -0.07px;
-    }
-
     .tips {
       margin: 0;
       padding-top: 12px;
@@ -122,29 +99,41 @@
       line-height: 20px; /* 142.857% */
       letter-spacing: -0.07px;
     }
+
+    .support {
+      color: #354052;
+      font-weight: 500;
+      text-decoration: none;
+    }
+
+    .support:hover {
+      color: #354052;
+      font-weight: 500;
+      text-decoration: underline;
+    }
   </style>
 </head>
 
 <body>
   <div class="container">
-    <div class="header"></div>
-    <p class="title">Verify Your Request to Transfer Workspace Ownership</p>
+    <div class="header">
+      {% if not branding_enabled %}
+      <img src="https://assets.dify.ai/images/logo.png" alt="{{ copy.logo_alt }}" />
+      {% endif %}
+    </div>
+    <p class="title">{{ copy.title }}</p>
     <div class="description">
-      <p class="content1">We received a request to transfer ownership of your workspace “{{WorkspaceName}}”.</p>
-      <p class="content2">To confirm this action, please use the verification code below.</p>
-      <p class="content3">This code will only be valid for the next 5 minutes:</p>
+      <p class="content1">{{ copy.description }}</p>
     </div>
     <div class="code-content">
-      <span class="code">{{code}}</span>
+      <span class="code">{{ email }}</span>
     </div>
-    <div class="warning">Please note:</div>
-    <ul class="warningList">
-      <li>The ownership transfer will take effect immediately once confirmed and cannot be undone.</li>
-      <li>You’ll become an admin member, and the new owner will have full control of the workspace.</li>
-    </ul>
-    <p class="tips">If you didn’t make this request, please ignore this email or contact support immediately.</p>
+    {% if branding_enabled %}
+    <p class="tips">{{ copy.branded_tips }}</p>
+    {% else %}
+    <p class="tips">{{ copy.support_prefix }}<a class="support" href="mailto:support@dify.ai">support@dify.ai</a>{{ copy.support_suffix }}</p>
+    {% endif %}
   </div>
 </body>
 
 </html>
-

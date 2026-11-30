@@ -2,7 +2,7 @@
 
 from typing import Protocol
 
-from constants.languages import get_valid_language, languages
+from constants.languages import get_valid_language
 from services.account_errors import (
     AccountEmailAlreadyInUseError,
     AccountEmailDomainSuspendedError,
@@ -110,6 +110,7 @@ class AccountEmailRegistrationService:
         requested_email: str,
         requested_language: str | None,
     ) -> str:
+        """Issue a registration challenge using the request's mail locale hint or English when omitted."""
         if self._security.is_ip_limited(remote_ip):
             raise EmailRegistrationSendIPLimitedError
 
@@ -120,7 +121,7 @@ class AccountEmailRegistrationService:
         if self._send_limits.is_limited(delivery_email):
             raise EmailRegistrationSendRateLimitError(self._send_limits.retry_after_minutes)
 
-        language = requested_language if requested_language is not None and requested_language in languages else "en-US"
+        language = requested_language if requested_language is not None else "en-US"
         code = self._codes.generate()
         token = self._tokens.issue(AccountEmailRegistrationToken(email=delivery_email, code=code))
         if account is None:

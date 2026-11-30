@@ -696,6 +696,7 @@ class WorkspaceOwnerTransferService:
         return owner
 
     def send_code(self, context: RequestContext, *, ip_address: str, language: str | None) -> str:
+        """Send the current owner a challenge using the requested locale or their saved preference."""
         if self._challenges.is_ip_limited(ip_address):
             raise OwnerTransferSendIPLimitedError()
         owner = self._owner(context)
@@ -703,7 +704,7 @@ class WorkspaceOwnerTransferService:
         if workspace is None:
             raise WorkspaceNotFoundError()
         return self._challenges.send_confirmation(
-            owner, workspace.name, "zh-Hans" if language == "zh-Hans" else "en-US"
+            owner, workspace.name, language or owner.interface_language or "en-US"
         )
 
     def verify_code(self, context: RequestContext, *, token: str, code: str) -> tuple[str, str]:

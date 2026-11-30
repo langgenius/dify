@@ -1,7 +1,7 @@
 <!DOCTYPE html>
-<html>
-
+<html lang="{{ locale }}">
 <head>
+  <meta charset="UTF-8">
   <style>
     body {
       font-family: 'Arial', sans-serif;
@@ -14,7 +14,7 @@
 
     .container {
       width: 504px;
-      height: 454px;
+      height: 600px;
       margin: 40px auto;
       padding: 0 48px;
       background-color: #fcfcfd;
@@ -87,6 +87,29 @@
       line-height: 36px;
     }
 
+    .warning {
+      padding-top: 12px;
+      padding-bottom: 4px;
+      color: #101828;
+      font-family: Inter;
+      font-size: 14px;
+      font-style: normal;
+      font-weight: 600;
+      line-height: 20px; /* 142.857% */
+    }
+
+    .warningList {
+      margin: 0;
+      padding-left: 21px;
+      color: #354052;
+      font-family: Inter;
+      font-size: 14px;
+      font-style: normal;
+      font-weight: 400;
+      line-height: 20px; /* 142.857% */
+      letter-spacing: -0.07px;
+    }
+
     .tips {
       margin: 0;
       padding-top: 12px;
@@ -101,25 +124,28 @@
     }
   </style>
 </head>
-
 <body>
   <div class="container">
     <div class="header">
-      <!-- Optional: Add a logo or a header image here -->
-      <img src="https://assets.dify.ai/images/logo.png" alt="Dify Logo" />
+      {% if not branding_enabled %}
+      <img src="https://assets.dify.ai/images/logo.png" alt="{{ copy.logo_alt }}" />
+      {% endif %}
     </div>
-    <p class="title">确认您的邮箱地址变更</p>
+    <p class="title">{{ copy.title }}</p>
     <div class="description">
-      <p class="content1">您正在更新与您的 Dify 账户关联的邮箱地址。</p>
-      <p class="content2">为了确认此操作，请使用以下验证码。</p>
-      <p class="content3">此验证码仅在接下来的5分钟内有效：</p>
+      <p class="content1">{{ copy.request }}</p>
+      <p class="content2">{{ copy.instructions }}</p>
+      <p class="content3">{{ copy.expiration }}</p>
     </div>
     <div class="code-content">
-      <span class="code">{{code}}</span>
+      <span class="code">{{ code }}</span>
     </div>
-    <p class="tips">如果您没有请求变更邮箱地址，请忽略此邮件或立即联系支持。</p>
+    <div class="warning">{{ copy.warning }}</div>
+    <ul class="warningList">
+      <li>{{ copy.immediate }}</li>
+      <li>{{ copy.permissions }}</li>
+    </ul>
+    <p class="tips">{{ copy.unexpected_request }}</p>
   </div>
 </body>
-
 </html>
-

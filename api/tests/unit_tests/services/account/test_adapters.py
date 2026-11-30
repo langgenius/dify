@@ -595,7 +595,7 @@ def test_verification_notifier_preserves_rate_limit_before_enqueuing_email(
         patch("services.account.adapters.send_account_deletion_verification_code") as mail_task,
         pytest.raises(AccountDeletionRateLimitError) as error,
     ):
-        notifier.send(email="account@example.com", code="123456")
+        notifier.send(email="account@example.com", code="123456", language="ja-JP")
 
     assert [call.args[0] for call in commands.call_args_list] == ["ZREMRANGEBYSCORE", "ZCARD"]
     assert error.value.retry_after_minutes == 1

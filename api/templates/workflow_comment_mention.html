@@ -1,7 +1,7 @@
 <!DOCTYPE html>
-<html>
-
+<html lang="{{ locale }}">
 <head>
+  <meta charset="UTF-8">
   <style>
     body {
       font-family: 'Arial', sans-serif;
@@ -14,7 +14,7 @@
 
     .container {
       width: 504px;
-      height: 394px;
+      min-height: 374px;
       margin: 40px auto;
       padding: 0 48px;
       background-color: #fcfcfd;
@@ -43,7 +43,6 @@
       font-style: normal;
       font-weight: 600;
       line-height: 120%;
-      /* 28.8px */
     }
 
     .description {
@@ -53,72 +52,68 @@
       font-style: normal;
       font-weight: 400;
       line-height: 20px;
-      /* 142.857% */
       letter-spacing: -0.07px;
     }
 
     .content1 {
       margin: 0;
       padding-top: 16px;
-      padding-bottom: 12px;
+      padding-bottom: 8px;
     }
 
     .content2 {
       margin: 0;
-    }
-
-    .content3 {
-      margin: 0;
-      padding-top: 12px;
       padding-bottom: 16px;
     }
 
-    .code-content {
-      margin-bottom: 8px;
-      padding: 16px 32px;
-      text-align: center;
-      border-radius: 16px;
+    .comment-box {
+      margin-bottom: 16px;
+      padding: 12px 16px;
+      border-radius: 12px;
       background-color: #f2f4f7;
     }
 
-    .code {
+    .comment-text {
+      margin: 0;
       color: #101828;
       font-family: Inter;
-      font-size: 30px;
+      font-size: 14px;
       font-style: normal;
-      font-weight: 700;
-      line-height: 36px;
+      font-weight: 500;
+      line-height: 20px;
+      white-space: pre-wrap;
+      word-break: break-word;
     }
 
     .tips {
       margin: 0;
-      padding-top: 12px;
-      padding-bottom: 16px;
+      padding-bottom: 24px;
       color: #354052;
       font-size: 14px;
       font-family: Inter;
       font-style: normal;
       font-weight: 400;
       line-height: 20px;
-      /* 142.857% */
       letter-spacing: -0.07px;
     }
   </style>
 </head>
-
 <body>
   <div class="container">
-    <div class="header"></div>
-    <p class="title">Workspace ownership has been transferred</p>
-    <div class="description">
-      <p class="content1">You have successfully transferred ownership of the workspace "{{WorkspaceName}}" to
-        {{NewOwnerEmail}}.</p>
-      <p class="content2">You no longer have owner privileges for this workspace. Your access level has been changed to
-        Admin.</p>
-      <p class="content3">If you did not initiate this transfer or have concerns about this change, please contact
-        support immediately.</p>
+    <div class="header">
+      <img src="https://assets.dify.ai/images/logo.png" alt="{{ copy.logo_alt }}" />
     </div>
+    <p class="title">{{ copy.subject }}</p>
+    <div class="description">
+      <p class="content1">{{ copy.greeting }}</p>
+      <p class="content2">{{ copy.mention }}</p>
+    </div>
+    <div class="comment-box">
+      <p class="comment-text">{{ comment_content }}</p>
+    </div>
+    {% set before_link, _, link_and_after = copy.reply.partition("[link]") %}
+    {% set link_text, _, after_link = link_and_after.rpartition("[/link]") %}
+    <p class="tips">{{ before_link }}<a href="{{ app_url }}" style="color: #155AEF; text-decoration: none;">{{ link_text }}</a>{{ after_link }}</p>
   </div>
 </body>
-
 </html>

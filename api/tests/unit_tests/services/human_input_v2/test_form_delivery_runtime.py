@@ -4021,7 +4021,7 @@ def public_form_approval(
         session_factory=context.sessions, redis=redis, limiter=limiter, mail=OtpMail(available=lambda: True, send=send)
     )
     challenge = otp_service.request_access(token)
-    monkeypatch.setattr(controller, "build_email_otp_service", lambda: otp_service)
+    monkeypatch.setattr(controller, "build_email_otp_service", lambda **_kwargs: otp_service)
     app = Flask(__name__)
     ExternalApi(app).add_namespace(controller.web_ns, path="/api")
     return PublicFormApproval(app.test_client(), created.form.id, token, challenge, sent_codes[-1][1], redis)

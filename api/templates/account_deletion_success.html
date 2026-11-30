@@ -1,7 +1,7 @@
 <!DOCTYPE html>
-<html>
-
+<html lang="{{ locale }}">
 <head>
+  <meta charset="UTF-8">
   <style>
     body {
       font-family: 'Arial', sans-serif;
@@ -14,7 +14,7 @@
 
     .container {
       width: 600px;
-      height: 360px;
+      min-height: 380px;
       margin: 40px auto;
       padding: 36px 48px;
       background-color: #fcfcfd;
@@ -36,13 +36,14 @@
       font-weight: 600;
       font-size: 24px;
       line-height: 28.8px;
+      margin-bottom: 12px;
     }
 
     .description {
-      font-size: 13px;
-      line-height: 16px;
-      color: #676f83;
-      margin-top: 12px;
+      color: #354052;
+      font-weight: 400;
+      line-height: 20px;
+      font-size: 14px;
     }
 
     .code-content {
@@ -64,20 +65,34 @@
       color: #676f83;
       font-size: 13px;
     }
+
+    .email {
+      color: #354052;
+      font-weight: 600;
+      line-height: 20px;
+      font-size: 14px;
+    }
+    .typography{
+      font-weight: 400;
+      font-style: normal;
+      font-size: 14px;
+      line-height: 20px;
+      color: #354052;
+      margin-top: 4px;
+      margin-bottom: 0;
+    }
   </style>
 </head>
-
 <body>
   <div class="container">
-    <p class="title">{{application_title}} 注册验证码</p>
-    <p class="description">您的 {{application_title}} 注册验证码
-
-      复制并粘贴此验证码，注意验证码仅在接下来的 5 分钟内有效。</p>
-    <div class="code-content">
-      <span class="code">{{code}}</span>
+    <div class="header">
+      <img src="https://assets.dify.ai/images/logo.png" alt="{{ copy.logo_alt }}" />
     </div>
-    <p class="tips">如果您没有请求此验证码，请不要担心。您可以安全地忽略此电子邮件。</p>
+    <p class="title">{{ copy.subject }}</p>
+    <p class="typography">{{ copy.confirmation }}</p>
+    <p class="typography">{{ copy.thanks }}</p>
+    <p class="typography">{{ copy.signoff }}</p>
+    <p class="typography">{{ copy.team }}</p>
   </div>
 </body>
-
 </html>

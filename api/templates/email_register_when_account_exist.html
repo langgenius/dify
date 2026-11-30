@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="{{ locale }}">
 
 <head>
     <style>
@@ -105,12 +105,14 @@
 
 <body>
     <div class="container">
-        <p class="title">It looks like you’re signing up with an existing account</p>
-        <p class="description">Hi, {{account_name}}</p>
-        <p class="description">
-            We noticed you tried to sign up, but this email is already registered with an existing account.
-
-            Please log in here: </p>
+        {% if not branding_enabled %}
+        <div class="header">
+            <img src="https://assets.dify.ai/images/logo.png" alt="{{ copy.logo_alt }}" />
+        </div>
+        {% endif %}
+        <p class="title">{{ copy.title }}</p>
+        <p class="description">{{ copy.greeting }}</p>
+        <p class="description">{{ copy.description }}</p>
         <div style="text-align: center; margin-bottom: 20px;">
           <a href="{{ login_url }}"
              style="background-color:#2563eb;
@@ -127,23 +129,23 @@
                     border-bottom: 10px solid #2563eb;
                     border-left: 20px solid #2563eb;
                     border-right: 20px solid #2563eb;
-                    ">Log In</a>
+                    ">{{ copy.button }}</a>
           <p style="font-size: 12px; color: #666666; margin-top: 20px; margin-bottom: 0;">
-              If the button doesn't work, copy and paste this link into your browser:<br>
+              {{ copy.fallback }}<br>
               <a href="{{ login_url }}" style="color: #2563eb; text-decoration: underline; word-break: break-all;">
                   {{ login_url }}
               </a>
           </p>
         </div>
         <p class="description">
-            If you forgot your password, you can reset it here: <a href="{{ reset_password_url }}"
-                class="reset-btn">Reset Password</a>
+            {{ copy.reset_prompt }} <a href="{{ reset_password_url }}"
+                class="reset-btn">{{ copy.reset_button }}</a>
         </p>
         <p class="description">
-            If you didn’t request this action, you can safely ignore this email.
+            {{ copy.tips }}
         </p>
     </div>
-    <div class="tip">Please do not reply directly to this email, it is automatically sent by the system.</div>
+    <div class="tip">{{ copy.footer }}</div>
 </body>
 
 </html>
