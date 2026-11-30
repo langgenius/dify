@@ -1,8 +1,8 @@
 import json
 from collections.abc import Mapping
 from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
 from clients.plugin.auth_entities import CredentialCheckResult
-from constants.end_user_connections import ConnectionCredentialStatus
+from constants.end_user_connections import ConnectionCredentialStatus, CredentialCheckStatus
 from context.connection_execution import ConnectionExecutionContext
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import (
@@ -21,6 +21,7 @@ from core.app.entities.app_invoke_entities import (
     build_dify_run_context,
 )
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
+from extensions import ext_application_services
 from models.end_user_connection import AppConnection, EndUserConnection, SessionConnection
 from models.enums import ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
@@ -361,18 +362,17 @@ def test_queue_pause_and_runtime_context_preserve_the_same_selection(
 
 
 def test_entry_ignores_client_authority_fields(
-    harness: OAuthHarness, service: ConnectionExecutionService, monkeypatch: pytest.MonkeyPatch
+    harness: OAuthHarness,
+    service: ConnectionExecutionService,
+    monkeypatch: pytest.MonkeyPatch,
+    connection_application_services: ext_application_services.ApplicationServices,
 ) -> None:
-    from extensions import ext_application_services
-
-    monkeypatch.setattr(
-        ext_application_services,
-        "application_services",
-        lambda: SimpleNamespace(
-            end_user_connection_execution=service,
-            connection_selections=make_selection_service(harness),
-        ),
+    services = replace(
+        connection_application_services,
+        end_user_connection_execution=service,
+        connection_selections=make_selection_service(harness),
     )
+    monkeypatch.setattr(ext_application_services, "application_services", lambda: services)
     connection = harness.base.service.create_api_key(harness.base.context, harness.base.command())
     with harness.base.sessions() as session:
         app = session.get(App, harness.base.context.app_id)
@@ -402,15 +402,14 @@ def test_entry_ignores_client_authority_fields(
 @pytest.mark.parametrize("pin", ["matching", "missing", "stale"])
 @pytest.mark.parametrize("selection", ["omitted", "empty", "unused", "unused-null"])
 def test_workspace_only_entry_checks_protocol_and_rejects_unused_selections(
-    harness: OAuthHarness, monkeypatch: pytest.MonkeyPatch, pin: str, selection: str
+    harness: OAuthHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    connection_application_services: ext_application_services.ApplicationServices,
+    pin: str,
+    selection: str,
 ) -> None:
-    from extensions import ext_application_services
-
-    monkeypatch.setattr(
-        ext_application_services,
-        "application_services",
-        lambda: SimpleNamespace(connection_selections=make_selection_service(harness)),
-    )
+    services = replace(connection_application_services, connection_selections=make_selection_service(harness))
+    monkeypatch.setattr(ext_application_services, "application_services", lambda: services)
     with harness.base.sessions.begin() as session:
         app = session.get(App, harness.base.context.app_id)
         user = session.get(EndUser, harness.base.context.end_user_id)
@@ -572,7 +571,9 @@ def test_previous_preflight_success_does_not_skip_execution_check(
     )
     assert preflight.check(harness.base.context, command).ready
     harness.base.auth.calls.clear()
-    harness.base.auth.result = CredentialCheckResult(status="invalid", reason_code=None, retryable=False, checked_at=1)
+    harness.base.auth.result = CredentialCheckResult(
+        status=CredentialCheckStatus.INVALID, reason_code=None, retryable=False, checked_at=1
+    )
     with pytest.raises(ConnectionInvalidCredentialsError):
         prepare(harness, service, {"tool-1": connection.id})
     assert len(harness.base.auth.calls) == 1

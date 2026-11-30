@@ -6,7 +6,7 @@ from typing import Literal
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Engine, event, inspect, select, text, update
+from sqlalchemy import Engine, Select, event, inspect, select, text, update
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
@@ -2076,7 +2076,8 @@ def test_end_user_history_writes_lock_current_ownership_for_migration(
     statements: list[str] = []
 
     def record(state: ORMExecuteState) -> None:
-        statements.append(str(state.statement.compile(dialect=postgresql.dialect())))
+        if isinstance(state.statement, Select):
+            statements.append(str(state.statement.compile(dialect=postgresql.dialect())))
 
     event.listen(sqlite_session_factory, "do_orm_execute", record)
     try:

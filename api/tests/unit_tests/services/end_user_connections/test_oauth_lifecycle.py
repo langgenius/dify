@@ -10,9 +10,9 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
-from clients.plugin.auth_entities import CredentialCheckResult
+from clients.plugin.auth_entities import AuthReasonCode, CredentialCheckResult, OAuthRevokeStatus
 from clients.plugin.errors import PluginNotImplementedError
-from constants.end_user_connections import ConnectionCredentialStatus
+from constants.end_user_connections import ConnectionCredentialStatus, CredentialCheckStatus
 from core.plugin.entities.plugin_daemon import CredentialType
 from models.account import Account, AccountStatus
 from models.end_user_connection import EndUserConnection
@@ -156,7 +156,10 @@ def test_remote_expiry_without_local_expiration_refreshes_once(harness: OAuthHar
             sa.update(EndUserConnection).where(EndUserConnection.id == connection_id).values(expires_at=None)
         )
     harness.base.auth.result = CredentialCheckResult(
-        status="invalid", reason_code="credential_expired", retryable=False, checked_at=1
+        status=CredentialCheckStatus.INVALID,
+        reason_code=AuthReasonCode.CREDENTIAL_EXPIRED,
+        retryable=False,
+        checked_at=1,
     )
     result = harness.base.service.check_connection_result(
         harness.base.context, connection_id, connection_revision=harness.base.connection_revision
@@ -407,7 +410,10 @@ def test_client_secret_change_during_check_cannot_persist_a_stale_result(harness
 
     harness.base.auth.on_check = mutate
     harness.base.auth.result = CredentialCheckResult(
-        status="invalid", reason_code="credential_revoked", retryable=False, checked_at=1
+        status=CredentialCheckStatus.INVALID,
+        reason_code=AuthReasonCode.CREDENTIAL_REVOKED,
+        retryable=False,
+        checked_at=1,
     )
     with pytest.raises(ConnectionReauthorizationRequiredError):
         harness.base.service.check_connection_result(
@@ -585,7 +591,9 @@ def test_original_artifact_revoke_is_best_effort_without_fallback(
                 .values(oauth_plugin_unique_identifier=None)
             )
     elif failure == "unsupported":
-        harness.base.auth.revoke_result = OAuthRevokeResult(status="unsupported", reason_code=None, retryable=False)
+        harness.base.auth.revoke_result = OAuthRevokeResult(
+            status=OAuthRevokeStatus.UNSUPPORTED, reason_code=None, retryable=False
+        )
     else:
 
         def fail() -> None:

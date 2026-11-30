@@ -98,6 +98,7 @@ from services.account_integration_service import AccountIntegrationService
 from services.account_password_hasher import DefaultAccountPasswordHasher
 from services.account_password_service import AccountPasswordService
 from services.account_profile_service import AccountProfileService
+from services.system_feature_service import SystemFeatureService
 from services.workspace.gateways import WorkspaceMemberCapacityGateway
 from services.workspace.provisioning_service import WorkspaceProvisioningService
 
@@ -135,6 +136,7 @@ def _build_account_oauth_service(
     invitation_tokens: InvitationTokenStore,
     activation_accounts: AccountActivationRepository,
 ) -> AccountOAuthService:
+    """Wire OAuth to the supplied account stores and the edition's registration policy."""
     providers: dict[str, OAuthProviderGateway] = {}
     if dify_config.GITHUB_CLIENT_ID and dify_config.GITHUB_CLIENT_SECRET:
         providers["github"] = DifyOAuthProviderGateway(
@@ -158,6 +160,7 @@ def _build_account_oauth_service(
     policy = DeploymentOAuthPolicyGateway(
         billing_enabled=deployment_edition == DeploymentEdition.CLOUD,
     )
+    defer_workspace_creation = SystemFeatureService.requires_explicit_first_workspace_creation(deployment_edition)
     return AccountOAuthService(
         providers=providers,
         accounts=accounts,
@@ -166,7 +169,7 @@ def _build_account_oauth_service(
         invitations=AccountActivationOAuthInvitationGateway(tokens=invitation_tokens, accounts=activation_accounts),
         account_claims=RedisOAuthAccountClaimLock(client=redis),
         registration=AccountLifecycleOAuthRegistrationGateway(
-            accounts=lifecycle, defer_workspace_creation=deployment_edition == DeploymentEdition.CLOUD
+            accounts=lifecycle, defer_workspace_creation=defer_workspace_creation
         ),
         workspaces=WorkspaceProvisioningOAuthGateway(workspaces=workspace_provisioning),
         sessions=AccountLifecycleOAuthSessionGateway(accounts=lifecycle),
@@ -174,7 +177,7 @@ def _build_account_oauth_service(
         workspace_policy=policy,
         supported_languages=languages,
         now=naive_utc_now,
-        defer_workspace_creation=deployment_edition == DeploymentEdition.CLOUD,
+        defer_workspace_creation=defer_workspace_creation,
     )
 
 
@@ -191,6 +194,8 @@ def build_account_services(
     invitation_tokens: RedisInvitationTokenStore,
     activation_accounts: SQLAlchemyAccountActivationRepository,
 ) -> AccountServices:
+    """Assemble the account services against the supplied stores and deployment capabilities."""
+    defer_workspace_creation = SystemFeatureService.requires_explicit_first_workspace_creation(deployment_edition)
     lifecycle = AccountService(
         security=RedisConsoleAuthSecurityGateway(redis=redis),
         accounts=accounts,
@@ -214,7 +219,7 @@ def build_account_services(
             enabled=dify_config.RBAC_ENABLED,
         ),
         capacity=WorkspaceMemberCapacityGateway(workspaces=workspace_repository, redis=redis),
-        first_workspace_provisioning=workspace_provisioning if deployment_edition == DeploymentEdition.CLOUD else None,
+        first_workspace_provisioning=workspace_provisioning if defer_workspace_creation else None,
     )
     return AccountServices(
         lifecycle=lifecycle,
@@ -253,7 +258,7 @@ def build_account_services(
             turnstile_verify_required=(
                 deployment_edition == DeploymentEdition.CLOUD and dify_config.TURNSTILE_EMAIL_CODE_VERIFY_REQUIRED
             ),
-            defer_workspace_creation=deployment_edition == DeploymentEdition.CLOUD,
+            defer_workspace_creation=defer_workspace_creation,
         ),
         avatar=AccountAvatarService(
             avatars=accounts,
@@ -299,7 +304,7 @@ def build_account_services(
                 enabled=deployment_edition == DeploymentEdition.CLOUD,
             ),
             registration=AccountLifecycleRegistrationGateway(
-                accounts=lifecycle, defer_workspace_creation=deployment_edition == DeploymentEdition.CLOUD
+                accounts=lifecycle, defer_workspace_creation=defer_workspace_creation
             ),
         ),
         deletion=AccountDeletionService(

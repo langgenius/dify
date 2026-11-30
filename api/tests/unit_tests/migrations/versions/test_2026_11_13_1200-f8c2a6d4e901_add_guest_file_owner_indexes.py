@@ -3,7 +3,6 @@ from importlib import import_module
 from io import StringIO
 from pathlib import Path
 from types import ModuleType
-from unittest.mock import MagicMock
 
 import pytest
 import sqlalchemy as sa
@@ -13,6 +12,7 @@ from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 from sqlalchemy import event
 from sqlalchemy.engine import Connection
+from sqlalchemy.engine.interfaces import ReflectedIndex
 
 from models.model import UploadFile
 from models.tools import ToolFile
@@ -162,23 +162,31 @@ def test_owner_queries_use_composite_indexes(
 
 @pytest.mark.parametrize("healthy", [True, False])
 def test_postgresql_existing_index_requires_healthy_build(
-    migration: ModuleType, monkeypatch: pytest.MonkeyPatch, healthy: bool
+    migration: ModuleType, connection: Connection, monkeypatch: pytest.MonkeyPatch, healthy: bool
 ) -> None:
     """Reuse matching healthy PostgreSQL indexes; reject abandoned invalid builds."""
-    operations = MagicMock()
-    operations.get_bind.return_value.dialect.name = "postgresql"
-    operations.get_bind.return_value.scalar.return_value = healthy
-    inspector = MagicMock()
-    inspector.get_indexes.return_value = [
-        {
-            "name": "tool_file_owner_idx",
-            "column_names": ["tenant_id", "user_id"],
-            "unique": False,
-            "dialect_options": {"postgresql_include": list[str]()},
-        }
-    ]
-    monkeypatch.setattr(migration, "op", operations)
-    monkeypatch.setattr(sa, "inspect", lambda _bind: inspector)
+    table = sa.Table("tool_files", sa.MetaData(), autoload_with=connection)
+    sa.Index("tool_file_owner_idx", table.c.tenant_id, table.c.user_id).create(connection)
+    monkeypatch.setattr(migration, "op", Operations(MigrationContext.configure(connection)))
+    get_indexes = connection.dialect.get_indexes
+
+    def reflect_indexes(
+        bind: Connection, table_name: str, schema: str | None = None, **kwargs: object
+    ) -> list[ReflectedIndex]:
+        indexes = get_indexes(bind, table_name, schema, **kwargs)
+        for index in indexes:
+            if index["name"] == "tool_file_owner_idx":
+                index["dialect_options"] = {"postgresql_include": []}
+        return indexes
+
+    def read_catalog(statement: sa.TextClause, parameters: dict[str, str]) -> bool:
+        assert "pg_catalog.pg_index" in statement.text
+        assert parameters == {"name": "tool_file_owner_idx", "table_name": "tool_files"}
+        return healthy
+
+    monkeypatch.setattr(connection.dialect, "name", "postgresql")
+    monkeypatch.setattr(connection.dialect, "get_indexes", reflect_indexes)
+    monkeypatch.setattr(connection, "scalar", read_catalog)
     if healthy:
         assert migration._index_exists("tool_files", "tool_file_owner_idx", ["tenant_id", "user_id"])
     else:

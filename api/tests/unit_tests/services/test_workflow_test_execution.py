@@ -1,5 +1,5 @@
 import json
-from types import SimpleNamespace
+from dataclasses import dataclass
 
 import pytest
 
@@ -8,8 +8,14 @@ from models.account import Account
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowType
 from services.workflow_test_credentials import TestCredentialError as CredentialError
+from services.workflow_test_credentials import WorkflowTestCredentialService
 from services.workflow_test_execution import require_workflow_test_credentials
 from tests.helpers.workflow_test_credentials import SCOPE, BuilderCredentialHarness, tool_node
+
+
+@dataclass(frozen=True, slots=True)
+class _PreviewServices:
+    workflow_test_credentials: WorkflowTestCredentialService
 
 
 @pytest.fixture
@@ -31,7 +37,7 @@ def execution(monkeypatch: pytest.MonkeyPatch) -> tuple[App, Account, Workflow, 
     monkeypatch.setattr(
         ext_application_services,
         "application_services",
-        lambda: SimpleNamespace(workflow_test_credentials=harness.service),
+        lambda: _PreviewServices(harness.service),
     )
     return app, user, workflow, harness
 

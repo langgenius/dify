@@ -1378,7 +1378,7 @@ def test_full_passport_claim_preserves_provenance_and_transfers_history_access(
     feedback = messages.set_feedback(
         app_id=base.context.app_id,
         app_owner_tenant_id=base.context.tenant_id,
-        actor=MessageEndUser(end_user_id=harness.account.end_user_id),
+        actor=MessageEndUser(end_user_id=harness.account.end_user_id, follows_conversation_owner=True),
         message_id=message_id,
         rating=FeedbackRating.DISLIKE,
         content="Updated after migration",
@@ -1391,7 +1391,7 @@ def test_full_passport_claim_preserves_provenance_and_transfers_history_access(
         messages.set_feedback(
             app_id=base.context.app_id,
             app_owner_tenant_id=base.context.tenant_id,
-            actor=MessageEndUser(end_user_id=base.context.end_user_id),
+            actor=MessageEndUser(end_user_id=base.context.end_user_id, follows_conversation_owner=True),
             message_id=message_id,
             rating=FeedbackRating.LIKE,
             content=None,
@@ -1664,9 +1664,7 @@ def test_chatbot_generated_attachment_cannot_be_added_after_claim(
     def save_after_claim(_key: str, _data: bytes) -> None:
         assert harness.claim().get_json()["data"][0]["status"] == "success"
 
-    storage = MagicMock()
-    storage.save.side_effect = save_after_claim
-    monkeypatch.setattr(tool_file_manager, "storage", storage)
+    monkeypatch.setattr(tool_file_manager.storage, "save", save_after_claim)
     with base.sessions() as session, pytest.raises(ConversationAccessDeniedError):
         AppRunner()._handle_multimodal_image_content(
             content=ImagePromptMessageContent(
@@ -2066,7 +2064,7 @@ def test_history_write_locks_are_skipped_without_account_login(
             MessageRepository(session_factory=base.sessions).set_feedback(
                 app_id=base.context.app_id,
                 app_owner_tenant_id=base.context.tenant_id,
-                actor=MessageEndUser(end_user_id=base.context.end_user_id),
+                actor=MessageEndUser(end_user_id=base.context.end_user_id, follows_conversation_owner=True),
                 message_id=message_id,
                 rating=FeedbackRating.LIKE,
                 content=None,

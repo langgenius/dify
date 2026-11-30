@@ -1,6 +1,5 @@
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from types import SimpleNamespace
-from typing import cast
 from uuid import uuid4
 
 import pytest
@@ -24,6 +23,25 @@ from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.web_identity_fakes import ACCOUNT_ID, WebAccounts, webapp_login_claims
 
 
+@dataclass
+class PassportServices:
+    """Services installed in the request handlers exercised by the fixture."""
+
+    web_identity: WebIdentityService
+    web_passport: WebPassportService
+    reader_only_passport: WebPassportService
+    app_sessions: PassportWebAppSessionGateway
+
+
+@dataclass
+class IdentityFlow:
+    """Signing and account state shared with the configured passport services."""
+
+    signer: PassportService
+    accounts: WebAccounts
+    services: PassportServices
+
+
 class PublicAppAccess:
     def find_app_id_by_code(self, app_code: str) -> str | None:
         raise AssertionError(f"Unused: {app_code}")
@@ -43,7 +61,8 @@ class PublicAppAccess:
 @pytest.fixture
 def identity_flow(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
-) -> tuple[PassportService, WebAccounts]:
+) -> IdentityFlow:
+    """Configure passport handlers with two public apps and an account identity."""
     apply_config_overrides(
         monkeypatch,
         SECRET_KEY="test-web-passport-signing-key-with-32-bytes",
@@ -95,7 +114,7 @@ def identity_flow(
             access_token_expire_minutes=60,
         )
 
-    services = SimpleNamespace(
+    services = PassportServices(
         web_identity=identity,
         web_passport=service(True),
         reader_only_passport=service(False),
@@ -104,15 +123,14 @@ def identity_flow(
     monkeypatch.setattr(passport, "application_services", lambda: services)
     monkeypatch.setattr(wraps, "application_services", lambda: services)
     monkeypatch.setattr(wraps.SystemFeatureService, "is_webapp_auth_enabled", lambda **_kwargs: False)
-    return signer, accounts
+    return IdentityFlow(signer=signer, accounts=accounts, services=services)
 
 
 def test_internal_account_passports_are_redacted_app_scoped_and_reuse_mapping(
     app: Flask,
-    identity_flow: tuple[PassportService, WebAccounts],
+    identity_flow: IdentityFlow,
 ) -> None:
-    signer, accounts = identity_flow
-    services = cast(SimpleNamespace, passport.application_services())
+    signer, accounts, services = identity_flow.signer, identity_flow.accounts, identity_flow.services
     login = signer.issue(webapp_login_claims())
     tokens: list[str] = []
     end_user_ids: list[str] = []
@@ -150,15 +168,14 @@ def test_internal_account_passports_are_redacted_app_scoped_and_reuse_mapping(
 @pytest.mark.parametrize("edition", list(DeploymentEdition))
 def test_public_passport_keeps_user_id_restoration_with_account_cookie_and_missing_or_invalid_passport(
     app: Flask,
-    identity_flow: tuple[PassportService, WebAccounts],
+    identity_flow: IdentityFlow,
     sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
     enabled: bool,
     old_passport: str | None,
     edition: DeploymentEdition,
 ) -> None:
-    signer, _ = identity_flow
-    services = cast(SimpleNamespace, passport.application_services())
+    signer, services = identity_flow.signer, identity_flow.services
     if not enabled:
         monkeypatch.setattr(services, "web_passport", services.reader_only_passport)
     apply_config_overrides(
@@ -191,12 +208,11 @@ def test_public_passport_keeps_user_id_restoration_with_account_cookie_and_missi
 @pytest.mark.parametrize("login_account", [ACCOUNT_ID, "8a3e045b-9051-4e12-8431-93786413c002", None])
 def test_account_passport_requires_matching_webapp_cookie_after_issuance_rollback(
     app: Flask,
-    identity_flow: tuple[PassportService, WebAccounts],
+    identity_flow: IdentityFlow,
     monkeypatch: pytest.MonkeyPatch,
     login_account: str | None,
 ) -> None:
-    signer, _ = identity_flow
-    services = cast(SimpleNamespace, passport.application_services())
+    signer, services = identity_flow.signer, identity_flow.services
     initial_login = signer.issue(webapp_login_claims())
     original = services.web_passport.issue_for_account(app_code="app-a", access_token=initial_login).access_token
     monkeypatch.setattr(services, "web_passport", services.reader_only_passport)
@@ -220,11 +236,10 @@ def test_account_passport_requires_matching_webapp_cookie_after_issuance_rollbac
 
 def test_internal_account_issuance_does_not_bind_existing_guest(
     app: Flask,
-    identity_flow: tuple[PassportService, WebAccounts],
+    identity_flow: IdentityFlow,
     sqlite_session: Session,
 ) -> None:
-    signer, _ = identity_flow
-    services = cast(SimpleNamespace, passport.application_services())
+    signer, services = identity_flow.signer, identity_flow.services
     with app.test_request_context("/passport?user_id=legacy-session", headers={"X-App-Code": "app-a"}):
         guest = passport.PassportResource().get()["access_token"]
     guest_id = signer.verify(guest)["end_user_id"]
@@ -253,10 +268,9 @@ def test_internal_account_issuance_does_not_bind_existing_guest(
     ],
 )
 def test_account_passport_rejects_missing_or_invalid_webapp_cookie(
-    app: Flask, identity_flow: tuple[PassportService, WebAccounts], credential: str
+    app: Flask, identity_flow: IdentityFlow, credential: str
 ) -> None:
-    signer, _ = identity_flow
-    services = cast(SimpleNamespace, passport.application_services())
+    signer, services = identity_flow.signer, identity_flow.services
     login = signer.issue(webapp_login_claims())
     token = services.web_passport.issue_for_account(app_code="app-a", access_token=login).access_token
     console_login = signer.issue({"sub": "Console API Passport", "user_id": ACCOUNT_ID, "exp": 2_000_000_000})
@@ -280,11 +294,8 @@ def test_account_passport_rejects_missing_or_invalid_webapp_cookie(
         wraps.decode_jwt_token()
 
 
-def test_console_session_cannot_override_matching_webapp_cookie(
-    app: Flask, identity_flow: tuple[PassportService, WebAccounts]
-) -> None:
-    signer, _ = identity_flow
-    services = cast(SimpleNamespace, passport.application_services())
+def test_console_session_cannot_override_matching_webapp_cookie(app: Flask, identity_flow: IdentityFlow) -> None:
+    signer, services = identity_flow.signer, identity_flow.services
     login = signer.issue(webapp_login_claims())
     token = services.web_passport.issue_for_account(app_code="app-a", access_token=login).access_token
     other_console = signer.issue({"sub": "Console API Passport", "user_id": str(uuid4()), "exp": 2_000_000_000})

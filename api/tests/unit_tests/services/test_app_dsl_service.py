@@ -1176,8 +1176,8 @@ def test_workflow_export_filters_test_credentials_but_keeps_personal_requirement
             "edges": [],
         }
     )
-    monkeypatch.setattr(AppDslService, "_load_export_workflow", Mock(return_value=workflow))
-    monkeypatch.setattr(AppDslService, "_extract_dependencies_from_workflow", Mock(return_value=[]))
+    monkeypatch.setattr(AppDslService, "_load_export_workflow", lambda *_args, **_kwargs: workflow)
+    monkeypatch.setattr(AppDslService, "_extract_dependencies_from_workflow", lambda _workflow: [])
     monkeypatch.setattr(
         "services.app_dsl_service.AgentDslService.export_workflow_packages",
         lambda _self, **kwargs: (kwargs["graph"], {}),
@@ -1191,14 +1191,21 @@ def test_workflow_export_filters_test_credentials_but_keeps_personal_requirement
         session=sqlite_session,
     )
 
-    exported_workflow = cast(dict[str, object], exported["workflow"])
-    exported_graph = cast(dict[str, object], exported_workflow["graph"])
-    exported_nodes = cast(list[dict[str, object]], exported_graph["nodes"])
-    exported_data = cast(dict[str, object], exported_nodes[0]["data"])
+    exported_workflow = exported["workflow"]
+    assert isinstance(exported_workflow, dict)
+    exported_graph = exported_workflow["graph"]
+    assert isinstance(exported_graph, dict)
+    exported_nodes = exported_graph["nodes"]
+    assert isinstance(exported_nodes, list)
+    exported_personal, exported_reuse = exported_nodes
+    assert isinstance(exported_personal, dict)
+    assert isinstance(exported_reuse, dict)
+    exported_data = exported_personal["data"]
+    assert isinstance(exported_data, dict)
     assert ("test_credential_id" in exported_data) is include_secret
     assert exported_data["end_user_auth"] == node_data["end_user_auth"]
     assert exported_data["credential_source"] == "end_user"
-    assert exported_nodes[1]["data"] == reuse_data
+    assert exported_reuse["data"] == reuse_data
     assert workflow.graph_dict["nodes"][0]["data"] == node_data
 
 

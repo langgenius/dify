@@ -435,16 +435,14 @@ def test_list_name_search_trims_and_escapes_wildcards(management: _Management) -
     assert len(management.client.get("/installed-apps", query_string={"name": "   "}).get_json()["installed_apps"]) == 3
 
 
-@pytest.mark.parametrize(
-    "mode", ["all", "completion", "chat", "advanced-chat", "workflow", "agent-chat", "agent", "channel"]
-)
+@pytest.mark.parametrize("mode", list(InstalledAppListMode))
 def test_list_filters_exact_mode_and_name(management: _Management, mode: InstalledAppListMode) -> None:
     _clear_installations(management)
     expected: set[str] = set()
     for app_mode in AppMode:
         installed, _ = _installation(management, mode=app_mode, name="Matching app")
         _installation(management, mode=app_mode, name="Other app")
-        if app_mode != AppMode.AGENT and mode in ("all", app_mode):
+        if app_mode != AppMode.AGENT and mode in (InstalledAppListMode.ALL, app_mode):
             expected.add(installed.id)
 
     response = management.client.get("/installed-apps", query_string={"mode": mode, "name": "  MATCHING  "})

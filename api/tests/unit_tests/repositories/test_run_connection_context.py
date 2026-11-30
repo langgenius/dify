@@ -2,7 +2,6 @@ import importlib.util
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol, cast
 from uuid import uuid4
 
 import pytest
@@ -183,14 +182,8 @@ def test_celery_serialization_preserves_references_and_rejects_replacement(execu
         _update_workflow_run_from_execution(run, changed)
 
 
-class ContextMigration(Protocol):
-    op: Operations
-
-    def upgrade(self) -> None: ...
-    def downgrade(self) -> None: ...
-
-
 def test_nullable_context_migration_preserves_existing_runs() -> None:
+    """Upgrade and downgrade the nullable column without changing legacy runs."""
     path = (
         Path(__file__).resolve().parents[3]
         / "migrations/versions/2026_10_22_1000-d64a3c92f810_add_run_connection_context.py"
@@ -198,14 +191,13 @@ def test_nullable_context_migration_preserves_existing_runs() -> None:
     spec = importlib.util.spec_from_file_location("run_context_migration", path)
     assert spec is not None
     assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    migration = cast(ContextMigration, module)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
     engine = sa.create_engine("sqlite://")
     with engine.begin() as connection:
         connection.exec_driver_sql("CREATE TABLE workflow_runs (id TEXT PRIMARY KEY, graph TEXT)")
         connection.exec_driver_sql("INSERT INTO workflow_runs VALUES ('legacy', '{}')")
-        migration.op = Operations(MigrationContext.configure(connection))
+        migration.__dict__["op"] = Operations(MigrationContext.configure(connection))
         migration.upgrade()
         assert connection.exec_driver_sql("SELECT connection_context FROM workflow_runs").scalar() is None
         migration.downgrade()
@@ -221,12 +213,15 @@ def test_logstore_keeps_the_same_secret_free_run_snapshot(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from unittest.mock import MagicMock
-
     from extensions.logstore.repositories import logstore_workflow_execution_repository as logstore
     from extensions.logstore.repositories.logstore_api_workflow_run_repository import _dict_to_workflow_run
 
-    monkeypatch.setattr(logstore, "AliyunLogStore", MagicMock())
+    monkeypatch.setattr(logstore.AliyunLogStore, "_instance", None)
+    monkeypatch.setattr(logstore.AliyunLogStore, "_initialized", False)
+    monkeypatch.setenv("ALIYUN_SLS_ENDPOINT", "localhost")
+    monkeypatch.setattr(
+        logstore.AliyunLogStore, "_check_endpoint_connectivity", staticmethod(lambda _endpoint, _timeout: None)
+    )
     user = EndUser(
         tenant_id="tenant", app_id="app", type=EndUserType.BROWSER, account_id="account", session_id="browser"
     )

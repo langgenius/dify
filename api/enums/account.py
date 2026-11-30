@@ -1,7 +1,12 @@
-"""Shared workspace membership roles, independent of persistence models."""
+"""Shared account authentication and membership enums."""
 
 from enum import StrEnum
 from typing import Optional
+
+
+class LoginMode(StrEnum):
+    CONSOLE = "console"
+    END_USER = "end_user"
 
 
 class TenantAccountRole(StrEnum):

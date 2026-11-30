@@ -2,7 +2,6 @@ import json
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import datetime
-from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -38,7 +37,11 @@ from tests.helpers.end_user_oauth import OAuthHarness, make_oauth_harness
 
 
 @pytest.fixture
-def harness(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> OAuthHarness:
+def harness(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    connection_application_services: ext_application_services.ApplicationServices,
+) -> OAuthHarness:
     harness = make_oauth_harness(sqlite_session_factory, monkeypatch)
     service = ConnectionRuntimeService(
         store=harness.base.repository, checks=harness.base.service, cipher=harness.base.cipher
@@ -46,9 +49,8 @@ def harness(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.M
     monkeypatch.setattr(adapters.session_factory, "get_session_maker", lambda: harness.base.sessions)
     monkeypatch.setattr(ToolManager, "get_builtin_provider", lambda *_args: harness.providers.controller)
     monkeypatch.setattr(adapters, "PluginApiKeyCredentialGateway", lambda **_kwargs: harness.providers)
-    monkeypatch.setattr(
-        ext_application_services, "application_services", lambda: SimpleNamespace(end_user_connection_runtime=service)
-    )
+    services = replace(connection_application_services, end_user_connection_runtime=service)
+    monkeypatch.setattr(ext_application_services, "application_services", lambda: services)
     return harness
 
 

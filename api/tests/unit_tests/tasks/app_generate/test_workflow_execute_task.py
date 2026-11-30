@@ -1650,35 +1650,30 @@ def test_service_api_personal_auth_resume_is_failed_without_running_nodes(
 @pytest.mark.parametrize("stored_context", [False, True])
 def test_rejected_connection_resume_finishes_run_and_publishes_failure(
     stored_context: bool,
+    app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
+    response_publisher: _ResponsePublisher,
 ) -> None:
     from context.connection_execution import ConnectionExecutionContext, ExecutionConnectionSelection
-    from models.workflow import WorkflowPause
-    from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
-    from services.end_user_connections.errors import ConnectionIdentityError
+    from models.model import EndUser
+    from repositories.end_user_connection_repository import EndUserConnectionRepository
+    from services.end_user_connection_execution_adapters import validate_connection_execution
 
     _persist_resumption_models(sqlite_session_factory, workflow_run_id="run-id")
     with sqlite_session_factory.begin() as session:
-        run = session.get(WorkflowRun, "run-id")
-        assert run is not None
+        session.add(_make_account())
+        run = session.get_one(WorkflowRun, "run-id")
         run.status = WorkflowExecutionStatus.PAUSED
         pause_model = WorkflowPause(workflow_id="wf-id", workflow_run_id="run-id", state_object_key="state")
         pause_model.id = "pause-id"
         session.add(pause_model)
-    monkeypatch.setattr(workflow_execute_task_module, "db", SimpleNamespace(engine=sqlite_engine))
-    repository = DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory)
-    pause = repository.get_workflow_pause("run-id")
-    assert pause is not None
-    monkeypatch.setattr(repository, "get_workflow_pause", lambda _run_id: pause)
-    monkeypatch.setattr(type(pause), "get_state", lambda _self: b"state")
-    monkeypatch.setattr(
-        workflow_execute_task_module.DifyAPIRepositoryFactory,
-        "create_api_workflow_run_repository",
-        lambda **_kwargs: repository,
-    )
+    monkeypatch.setitem(workflow_execute_task_module.db._app_engines, app, {None: sqlite_engine})
     entity = _build_workflow_generate_entity(stream=True)
+    entity.app_config = WorkflowUIBasedAppConfig(
+        tenant_id="tenant-id", app_id="app-id", app_mode=AppMode.WORKFLOW, workflow_id="wf-id"
+    )
     entity.connection_context = ConnectionExecutionContext(
         tenant_id="tenant-id",
         app_id="app-id",
@@ -1698,39 +1693,59 @@ def test_rejected_connection_resume_finishes_run_and_publishes_failure(
             }
         )
         with sqlite_session_factory.begin() as session:
-            run = session.get(WorkflowRun, "run-id")
-            assert run is not None
+            run = session.get_one(WorkflowRun, "run-id")
             run.connection_context = expected_context.model_dump_json()
         entity.connection_context = None
-    snapshot = MagicMock()
-    snapshot.get_generate_entity.return_value = entity
-    snapshot.serialized_graph_runtime_state = "{}"
-    monkeypatch.setattr(workflow_execute_task_module.WorkflowResumptionContext, "loads", lambda _value: snapshot)
-    monkeypatch.setattr(workflow_execute_task_module.RuntimeState, "from_snapshot", lambda _value: MagicMock())
-    monkeypatch.setattr(workflow_execute_task_module, "_resolve_user_for_run", lambda *_args: _make_account())
-    validator = MagicMock(side_effect=ConnectionIdentityError())
-    monkeypatch.setattr(workflow_execute_task_module, "validate_connection_execution", validator)
-    topic = MagicMock()
-    monkeypatch.setattr(
-        workflow_execute_task_module.MessageBasedAppGenerator, "get_response_topic", lambda *_args: topic
+    runtime_state = RuntimeState(workflow_id="wf-id", variable_pool=VariablePool(), start_at=0.0)
+    snapshot = WorkflowResumptionContext(
+        generate_entity=_WorkflowGenerateEntityWrapper(entity=entity),
+        serialized_graph_runtime_state=runtime_state.dumps(),
     )
-    resume = MagicMock()
-    monkeypatch.setattr(workflow_execute_task_module, "_resume_workflow", resume)
-    # Cleanup failure must not hide the committed failure or prevent its terminal event.
-    monkeypatch.setattr(repository, "delete_workflow_pause", MagicMock(side_effect=RuntimeError("cleanup failed")))
+    monkeypatch.setattr(
+        "repositories.sqlalchemy_api_workflow_run_repository.storage.load", lambda _key: snapshot.dumps().encode()
+    )
+
+    validated_contexts: list[ConnectionExecutionContext] = []
+
+    def validate(
+        context: ConnectionExecutionContext,
+        *,
+        app: App,
+        user: Account | EndUser,
+        workflow: Workflow,
+        conversation_id: str | None,
+        repository: EndUserConnectionRepository,
+    ) -> None:
+        validated_contexts.append(context)
+        validate_connection_execution(
+            context, app=app, user=user, workflow=workflow, conversation_id=conversation_id, repository=repository
+        )
+
+    monkeypatch.setattr(workflow_execute_task_module, "validate_connection_execution", validate)
+    monkeypatch.setattr(
+        workflow_execute_task_module,
+        "_resume_workflow",
+        lambda **_kwargs: pytest.fail("Invalid connections must stop before resuming the workflow."),
+    )
+
+    cleanup_attempts: list[str] = []
+
+    def fail_cleanup(_self: DifyAPISQLAlchemyWorkflowRunRepository, pause: WorkflowPauseEntity) -> None:
+        cleanup_attempts.append(pause.id)
+        raise RuntimeError("cleanup failed")
+
+    monkeypatch.setattr(DifyAPISQLAlchemyWorkflowRunRepository, "delete_workflow_pause", fail_cleanup)
     _resume_app_execution({"workflow_run_id": "run-id"})
-    assert validator.call_args.args[0] == expected_context
+    assert validated_contexts == [expected_context]
     with sqlite_session_factory() as session:
-        run = session.get(WorkflowRun, "run-id")
-        assert run is not None
+        run = session.get_one(WorkflowRun, "run-id")
         assert run.status == WorkflowExecutionStatus.FAILED
         assert run.finished_at is not None
         assert run.error == "Invalid connection identity."
-    resume.assert_not_called()
-    topic.publish.assert_called_once()
-    event = json.loads(topic.publish.call_args.args[0])
+    event = json.loads(response_publisher.get_nowait())
     assert event["event"] == "workflow_finished"
     assert event["data"]["status"] == "failed"
     assert event["workflow_run_id"] == "run-id"
     _resume_app_execution({"workflow_run_id": "run-id"})
-    topic.publish.assert_called_once()
+    assert response_publisher.empty()
+    assert cleanup_attempts == ["pause-id"]

@@ -7,9 +7,13 @@ refresh lifecycle, independently of the production EndUser Client choice.
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol
+from enum import StrEnum
+from typing import Annotated, Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, computed_field
+
+from constants.end_user_connections import CredentialCheckStatus
+from libs.enum_schema import inline_enum_schema
 
 
 @dataclass(frozen=True)
@@ -43,12 +47,16 @@ class TestCredentialCheck(BaseModel):
 
     reason_code: str | None
     retryable: bool
-    status: Literal["invalid", "temporarily_unavailable", "unsupported", "valid"]
+    status: Annotated[CredentialCheckStatus, inline_enum_schema(CredentialCheckStatus, sort_values=True)]
 
 
-TestCredentialStatus = Literal[
-    "connected", "disconnected", "incompatible", "invalid", "reconnect_required", "temporarily_unavailable"
-]
+class TestCredentialStatus(StrEnum):
+    CONNECTED = "connected"
+    DISCONNECTED = "disconnected"
+    INCOMPATIBLE = "incompatible"
+    INVALID = "invalid"
+    RECONNECT_REQUIRED = "reconnect_required"
+    TEMPORARILY_UNAVAILABLE = "temporarily_unavailable"
 
 
 class TestCredentialState(BaseModel):
@@ -58,7 +66,7 @@ class TestCredentialState(BaseModel):
     credential_id: str | None
     node_id: str
     node_ids: tuple[str, ...]
-    status: TestCredentialStatus
+    status: Annotated[TestCredentialStatus, inline_enum_schema(TestCredentialStatus)]
 
 
 class TestCredentialReadiness(BaseModel):
@@ -69,7 +77,7 @@ class TestCredentialReadiness(BaseModel):
     @computed_field
     @property
     def ready(self) -> bool:
-        return all(item.status == "connected" for item in self.credentials)
+        return all(item.status is TestCredentialStatus.CONNECTED for item in self.credentials)
 
 
 @dataclass(frozen=True)
@@ -173,26 +181,33 @@ class WorkflowTestCredentialService:
             raise TestCredentialError("The node has no independent EndUser authentication source.")
         requirement = requirements[0]
         if requirement.credential_id is None:
-            raise TestCredentialUnavailableError("disconnected")
+            raise TestCredentialUnavailableError(TestCredentialStatus.DISCONNECTED)
         resolved = self._credentials.resolve(scope, requirement)
-        if resolved.check.status not in {"valid", "unsupported"}:
-            raise TestCredentialUnavailableError(resolved.check.status)
+        if resolved.check.status not in {CredentialCheckStatus.VALID, CredentialCheckStatus.UNSUPPORTED}:
+            raise TestCredentialUnavailableError(TestCredentialStatus(resolved.check.status))
         return resolved
 
     def _state(self, scope: BuilderScope, requirement: TestCredentialRequirement) -> TestCredentialState:
         credential_id = requirement.credential_id
         check = None
-        status: TestCredentialStatus = "disconnected"
+        status = TestCredentialStatus.DISCONNECTED
         if credential_id is not None:
             try:
                 resolved = self._credentials.resolve(scope, requirement)
                 check = resolved.check
-                status = "connected" if check.status in {"valid", "unsupported"} else check.status
-                if check.status == "invalid" and check.reason_code in {"credential_expired", "credential_revoked"}:
-                    status = "reconnect_required"
+                status = (
+                    TestCredentialStatus.CONNECTED
+                    if check.status in {CredentialCheckStatus.VALID, CredentialCheckStatus.UNSUPPORTED}
+                    else TestCredentialStatus(check.status)
+                )
+                if check.status is CredentialCheckStatus.INVALID and check.reason_code in {
+                    "credential_expired",
+                    "credential_revoked",
+                }:
+                    status = TestCredentialStatus.RECONNECT_REQUIRED
             except TestCredentialUnavailableError as exc:
                 status = exc.status
-                if status == "disconnected":
+                if status is TestCredentialStatus.DISCONNECTED:
                     credential_id = None
         return TestCredentialState(
             node_id=requirement.node_id,

@@ -51,6 +51,7 @@ from repositories.account.repository import SQLAlchemyAccountRepository
 from services import account_errors
 from services.account.adapters import AccountIdentityGateway
 from services.account.login_adapters import RedisAccountSessionGateway, SQLAlchemyAccountRefreshPreparationGateway
+from services.account.login_service import ConsoleAuthenticationService
 from services.entities.account_entities import AccountSessionTokens
 from services.entities.account_login_entities import (
     EmailCodeLoginCommand,
@@ -115,6 +116,16 @@ class FakeAuthenticationService:
         return TOKENS
 
 
+@dataclass(frozen=True)
+class _AccountServices:
+    authentication: ConsoleAuthenticationService | FakeAuthenticationService
+
+
+@dataclass(frozen=True)
+class _LoginServices:
+    accounts: _AccountServices
+
+
 @pytest.fixture(autouse=True)
 def admit_authentication_requests(
     monkeypatch: pytest.MonkeyPatch,
@@ -127,7 +138,7 @@ def admit_authentication_requests(
 @pytest.fixture
 def service(monkeypatch: pytest.MonkeyPatch) -> FakeAuthenticationService:
     service = FakeAuthenticationService()
-    services = SimpleNamespace(accounts=SimpleNamespace(authentication=service))
+    services = _LoginServices(accounts=_AccountServices(authentication=service))
     monkeypatch.setattr(login, "application_services", lambda: services)
     monkeypatch.setattr(login, "extract_remote_ip", lambda _request: "127.0.0.1")
     return service
@@ -598,9 +609,8 @@ def test_logout_revokes_workspace_less_account_session_even_with_expired_access(
     ext_login.bind_account_loader(app, identity.load_user)
     ext_login.bind_account_only_loader(app, identity.load_account)
     monkeypatch.setattr(ext_login.session_factory, "create_session", sqlite_session_factory)
-    monkeypatch.setattr(
-        login, "application_services", lambda: SimpleNamespace(accounts=SimpleNamespace(authentication=authentication))
-    )
+    services = _LoginServices(accounts=_AccountServices(authentication=authentication))
+    monkeypatch.setattr(login, "application_services", lambda: services)
     monkeypatch.setattr(wraps, "_is_setup_completed", lambda: True)
     assert identity.load_user(account.id) is None
     loaded = identity.load_account(account.id)

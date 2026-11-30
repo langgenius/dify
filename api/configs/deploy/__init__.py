@@ -1,9 +1,23 @@
+from dataclasses import dataclass
 from enum import StrEnum
 
 from pydantic import Field
 from pydantic_settings import BaseSettings
 
 from enums import DeploymentEdition
+
+
+@dataclass(frozen=True, slots=True)
+class _AuthenticationDefaults:
+    allow_anonymous_end_user_auth: bool = False
+    enable_webapp_account_passport: bool = False
+
+
+_AUTHENTICATION_DEFAULTS = _AuthenticationDefaults()
+_AUTHENTICATION_DEFAULTS_BY_EDITION = {
+    DeploymentEdition.COMMUNITY: _AuthenticationDefaults(allow_anonymous_end_user_auth=True),
+    DeploymentEdition.CLOUD: _AuthenticationDefaults(enable_webapp_account_passport=True),
+}
 
 
 class IMEventTransportMode(StrEnum):
@@ -53,3 +67,6 @@ class DeploymentConfig(BaseSettings):
         description="Deployment environment (e.g., 'PRODUCTION', 'DEVELOPMENT'), default to PRODUCTION",
         default="PRODUCTION",
     )
+
+    def _authentication_defaults(self) -> _AuthenticationDefaults:
+        return _AUTHENTICATION_DEFAULTS_BY_EDITION.get(self.DEPLOYMENT_EDITION, _AUTHENTICATION_DEFAULTS)

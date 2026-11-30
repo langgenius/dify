@@ -6,6 +6,7 @@ import httpx
 import pytest
 from itsdangerous import TimestampSigner
 
+from enums.account import LoginMode
 from libs.oauth import (
     AccountOAuthState,
     GitHubOAuth,
@@ -442,7 +443,10 @@ def test_account_oauth_state_is_signed_and_expires(
     now = 1000
     monkeypatch.setattr(TimestampSigner, "get_timestamp", lambda _self: now)
     original = AccountOAuthState(
-        mode="end_user", provider="github", nonce="nonce", context={"redirect_url": "/chatbot/code?q=a%26b#result"}
+        mode=LoginMode.END_USER,
+        provider="github",
+        nonce="nonce",
+        context={"redirect_url": "/chatbot/code?q=a%26b#result"},
     )
     state = encode_account_oauth_state(original)
     assert decode_account_oauth_state(state) == original

@@ -57,6 +57,7 @@ from services.workflow_test_credentials import (
     TestCredentialReadiness,
     TestCredentialState,
 )
+from services.workflow_test_credentials import TestCredentialStatus as CredentialStatus
 from tests.helpers.unit.model_factories import make_upload_file
 from tests.unit_tests.services.test_app_task_service import _AppTaskServiceStopredis as _StopRedis
 
@@ -107,10 +108,18 @@ def test_translate_keeps_unready_test_credentials_out_of_the_generic_rejection()
     readiness = TestCredentialReadiness(
         credentials=(
             TestCredentialState(
-                node_id="node-a", node_ids=("node-a",), credential_id=None, check=None, status="disconnected"
+                node_id="node-a",
+                node_ids=("node-a",),
+                credential_id=None,
+                check=None,
+                status=CredentialStatus.DISCONNECTED,
             ),
             TestCredentialState(
-                node_id="node-b", node_ids=("node-b",), credential_id="cred", check=None, status="connected"
+                node_id="node-b",
+                node_ids=("node-b",),
+                credential_id="cred",
+                check=None,
+                status=CredentialStatus.CONNECTED,
             ),
         )
     )

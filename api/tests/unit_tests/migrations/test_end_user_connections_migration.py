@@ -1,7 +1,7 @@
 import importlib.util
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Protocol, cast
+from types import ModuleType
 from uuid import uuid4
 
 import pytest
@@ -32,26 +32,18 @@ TABLE_NAMES = {
 }
 
 
-class ConnectionMigration(Protocol):
-    op: Operations
-
-    def upgrade(self) -> None: ...
-
-    def downgrade(self) -> None: ...
-
-
 def load_migration(
     connection: sa.Connection, filename: str = "2026_10_21_1000-c91e4a7b2d60_add_end_user_connections.py"
-) -> ConnectionMigration:
+) -> ModuleType:
+    """Load the migration with Alembic operations bound to the test connection."""
     path = Path(__file__).resolve().parents[3] / "migrations/versions" / filename
     spec = importlib.util.spec_from_file_location("end_user_connections_migration", path)
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    migration = cast(ConnectionMigration, module)
-    migration.op = Operations(MigrationContext.configure(connection))
-    return migration
+    module.__dict__["op"] = Operations(MigrationContext.configure(connection))
+    return module
 
 
 @pytest.fixture

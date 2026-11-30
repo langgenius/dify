@@ -533,6 +533,7 @@ def build_application_services(
     initialization_password: str,
     redis: RedisClientWrapper,
 ) -> ApplicationServices:
+    """Assemble application services for the supplied deployment, database, and Redis clients."""
     installation_state = InstallationStateRepository(session_factory=database_client)
     app_definition_repository = AppDefinitionQueryRepository(session_factory=database_client)
     app_definitions = AppDefinitionQueryService(
@@ -643,7 +644,7 @@ def build_application_services(
     web_identity = WebIdentityService(
         accounts=accounts,
         allow_console_login=dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
-        allow_webapp_login=deployment_edition == DeploymentEdition.ENTERPRISE,
+        allow_webapp_login=webapp_auth_enabled,
     )
     web_passport_repository = WebPassportRepository(
         session_factory=database_client, generate_session_id=lambda: str(uuid4())
@@ -1003,7 +1004,9 @@ def build_application_services(
             states=SQLAlchemyStepByStepTourStateRepository(session_factory=database_client),
             enabled=dify_config.ENABLE_STEP_BY_STEP_TOUR,
             rollout_started_at=dify_config.STEP_BY_STEP_TOUR_ROLLOUT_STARTED_AT,
-            require_workspace_creation=deployment_edition == DeploymentEdition.CLOUD,
+            require_workspace_creation=SystemFeatureService.requires_explicit_first_workspace_creation(
+                deployment_edition
+            ),
         ),
         recommended_app_queries=recommended_app_queries,
         recommended_app_packages=recommended_app_packages,

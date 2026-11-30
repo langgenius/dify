@@ -1,7 +1,6 @@
 """Usage writes follow accepted interactive execution requests, not worker completion."""
 
-from types import SimpleNamespace
-from unittest.mock import Mock
+from dataclasses import dataclass
 
 import pytest
 import sqlalchemy as sa
@@ -13,8 +12,13 @@ from models.account import Account
 from models.account_webapp import AccountWebApp
 from models.model import App, AppMode, EndUser
 from services.app_generate_service import AppGenerateService
-from services.consumer_service import ConsumerAppsQuery
+from services.consumer_service import ConsumerAppsQuery, ConsumerService
 from tests.helpers.consumer import make_consumer_harness
+
+
+@dataclass(frozen=True, slots=True)
+class _ConsumerServices:
+    consumer: ConsumerService
 
 
 @pytest.mark.parametrize("mode", list(AppMode))
@@ -30,10 +34,8 @@ def test_only_accepted_account_browser_webapp_executions_record_usage(
     harness = make_consumer_harness(sqlite_session_factory, monkeypatch)
     base = harness.oauth.base
     accepted = object()
-    monkeypatch.setattr(AppGenerateService, "_run_with_guardrails", Mock(return_value=accepted))
-    monkeypatch.setattr(
-        ext_application_services, "application_services", lambda: SimpleNamespace(consumer=harness.service)
-    )
+    monkeypatch.setattr(AppGenerateService, "_run_with_guardrails", lambda **_: accepted)
+    monkeypatch.setattr(ext_application_services, "application_services", lambda: _ConsumerServices(harness.service))
     with base.sessions.begin() as session:
         session.execute(sa.update(App).where(App.id == base.context.app_id).values(mode=mode))
     with base.sessions() as session:
@@ -61,10 +63,12 @@ def test_rejected_executions_do_not_record_usage(
 ) -> None:
     harness = make_consumer_harness(sqlite_session_factory, monkeypatch)
     base = harness.oauth.base
-    monkeypatch.setattr(AppGenerateService, "_run_with_guardrails", Mock(side_effect=ValueError("Rejected execution")))
-    monkeypatch.setattr(
-        ext_application_services, "application_services", lambda: SimpleNamespace(consumer=harness.service)
-    )
+
+    def reject_execution(**_kwargs: object) -> None:
+        raise ValueError("Rejected execution")
+
+    monkeypatch.setattr(AppGenerateService, "_run_with_guardrails", reject_execution)
+    monkeypatch.setattr(ext_application_services, "application_services", lambda: _ConsumerServices(harness.service))
     with base.sessions() as session:
         app = session.get(App, base.context.app_id)
         user = session.get(EndUser, base.context.end_user_id)
@@ -83,11 +87,13 @@ def test_preference_write_failure_does_not_fail_an_accepted_execution(
     harness = make_consumer_harness(sqlite_session_factory, monkeypatch)
     base = harness.oauth.base
     accepted = object()
-    monkeypatch.setattr(AppGenerateService, "_run_with_guardrails", Mock(return_value=accepted))
-    monkeypatch.setattr(
-        ext_application_services, "application_services", lambda: SimpleNamespace(consumer=harness.service)
-    )
-    monkeypatch.setattr(harness.service, "record_usage", Mock(side_effect=RuntimeError("Storage unavailable")))
+    monkeypatch.setattr(AppGenerateService, "_run_with_guardrails", lambda **_: accepted)
+    monkeypatch.setattr(ext_application_services, "application_services", lambda: _ConsumerServices(harness.service))
+
+    def fail_write(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("Storage unavailable")
+
+    monkeypatch.setattr(harness.service, "record_usage", fail_write)
     with base.sessions() as session:
         app = session.get(App, base.context.app_id)
         user = session.get(EndUser, base.context.end_user_id)

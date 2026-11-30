@@ -334,7 +334,7 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
                     default_language=default_language or "en-US",
                     parameters=AppParameterConfig(
                         features_dict=workflow.features_dict,
-                        user_input_form=cast(list[dict[str, Any]], workflow.user_input_form(to_old_structure=True)),
+                        user_input_form=workflow.user_input_form(to_old_structure=True),
                     ),
                     workflow_id=workflow.id,
                     requires_end_user_connections=requires_end_user_connections(graph),

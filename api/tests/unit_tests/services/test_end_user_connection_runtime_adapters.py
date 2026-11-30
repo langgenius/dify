@@ -1,16 +1,44 @@
-from types import SimpleNamespace
+from dataclasses import dataclass
+from unittest.mock import create_autospec
 
 import pytest
 
+from constants.end_user_connections import CredentialCheckStatus
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.tools.__base.tool import Tool
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.tool_manager import ToolManager
+from core.workflow.node_runtime import _WorkflowToolRuntimeSpec
 from extensions import ext_application_services
 from graphon.nodes.tool.exc import ToolRuntimeResolutionError
 from services.end_user_connection_runtime_adapters import get_tool_runtime
+from services.installed_app_connections import InstalledAppConnectionService
+from services.workflow_test_credentials import WorkflowTestCredentialService
 from tests.helpers.end_user_api_key import plugin_provider
 from tests.helpers.workflow_test_credentials import SCOPE, BuilderCredentialHarness, tool_node
+
+
+@dataclass(frozen=True, slots=True)
+class _PreviewServices:
+    workflow_test_credentials: WorkflowTestCredentialService
+
+
+@dataclass(frozen=True, slots=True)
+class _InstalledApps:
+    connections: InstalledAppConnectionService
+
+
+@dataclass(frozen=True, slots=True)
+class _InstalledAppServices:
+    installed_apps: _InstalledApps
+
+
+_TOOL_SPEC = _WorkflowToolRuntimeSpec(
+    provider_type=ToolProviderType.BUILT_IN,
+    provider_id="vendor/calendar/calendar",
+    tool_name="read",
+    tool_configurations={},
+)
 
 
 def test_debugger_injects_workspace_test_credential_without_personal_context(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -20,7 +48,7 @@ def test_debugger_injects_workspace_test_credential_without_personal_context(mon
     monkeypatch.setattr(
         ext_application_services,
         "application_services",
-        lambda: SimpleNamespace(workflow_test_credentials=harness.service),
+        lambda: _PreviewServices(harness.service),
     )
     monkeypatch.setattr(ToolManager, "get_builtin_provider", lambda *_: provider)
     captured = []
@@ -30,9 +58,6 @@ def test_debugger_injects_workspace_test_credential_without_personal_context(mon
         return tool_runtime
 
     monkeypatch.setattr(ToolManager, "get_workflow_tool_runtime", complete_runtime)
-    spec = SimpleNamespace(
-        provider_type=ToolProviderType.BUILT_IN, provider_id="vendor/calendar/calendar", tool_name="read"
-    )
     context = DifyRunContext(
         tenant_id=SCOPE.tenant_id,
         app_id=SCOPE.app_id,
@@ -41,7 +66,7 @@ def test_debugger_injects_workspace_test_credential_without_personal_context(mon
         invoke_from=InvokeFrom.DEBUGGER,
     )
     tool = get_tool_runtime(
-        run_context=context, workflow_id="workflow", graph=graph, node_id="a", spec=spec, variable_pool=None
+        run_context=context, workflow_id="workflow", graph=graph, node_id="a", spec=_TOOL_SPEC, variable_pool=None
     )
     assert tool is captured[0]
     assert tool.runtime.credential_id == "credential"
@@ -62,9 +87,6 @@ def test_debugger_injects_workspace_test_credential_without_personal_context(mon
 )
 def test_non_builder_execution_never_uses_test_credential(invoke_from: InvokeFrom, user_from: UserFrom) -> None:
     graph = {"nodes": [tool_node("a")]}
-    spec = SimpleNamespace(
-        provider_type=ToolProviderType.BUILT_IN, provider_id="vendor/calendar/calendar", tool_name="read"
-    )
     context = DifyRunContext(
         tenant_id=SCOPE.tenant_id,
         app_id=SCOPE.app_id,
@@ -74,16 +96,13 @@ def test_non_builder_execution_never_uses_test_credential(invoke_from: InvokeFro
     )
     with pytest.raises(ToolRuntimeResolutionError):
         get_tool_runtime(
-            run_context=context, workflow_id="workflow", graph=graph, node_id="a", spec=spec, variable_pool=None
+            run_context=context, workflow_id="workflow", graph=graph, node_id="a", spec=_TOOL_SPEC, variable_pool=None
         )
 
 
 def test_caller_without_a_connection_context_is_told_where_the_app_runs() -> None:
     """An OpenAPI run carries no connection context; the failure has to name the surface that can."""
     graph = {"nodes": [tool_node("a")]}
-    spec = SimpleNamespace(
-        provider_type=ToolProviderType.BUILT_IN, provider_id="vendor/calendar/calendar", tool_name="read"
-    )
     context = DifyRunContext(
         tenant_id=SCOPE.tenant_id,
         app_id=SCOPE.app_id,
@@ -94,15 +113,13 @@ def test_caller_without_a_connection_context_is_told_where_the_app_runs() -> Non
 
     with pytest.raises(ToolRuntimeResolutionError, match="Run the app from the WebApp"):
         get_tool_runtime(
-            run_context=context, workflow_id="workflow", graph=graph, node_id="a", spec=spec, variable_pool=None
+            run_context=context, workflow_id="workflow", graph=graph, node_id="a", spec=_TOOL_SPEC, variable_pool=None
         )
 
 
 def test_installed_app_resolves_workspace_selection_without_using_preview_credential(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from unittest.mock import Mock
-
     from context.connection_execution import (
         ConnectionExecutionContext,
         ExecutionConnectionSelection,
@@ -127,23 +144,20 @@ def test_installed_app_resolves_workspace_selection_without_using_preview_creden
             ExecutionConnectionSelection(node_id="a", provider="vendor/calendar/calendar", connection_id="selected"),
         ),
     )
-    service = Mock()
+    service = create_autospec(InstalledAppConnectionService, instance=True, spec_set=True)
     service.resolve.return_value = ResolvedTestCredential(
         "selected",
         "oauth2",
         {"access_token": "workspace-secret"},
-        TestCredentialCheck(status="valid", reason_code=None, retryable=False),
+        TestCredentialCheck(status=CredentialCheckStatus.VALID, reason_code=None, retryable=False),
     )
     monkeypatch.setattr(
         ext_application_services,
         "application_services",
-        lambda: SimpleNamespace(installed_apps=SimpleNamespace(connections=service)),
+        lambda: _InstalledAppServices(_InstalledApps(service)),
     )
     monkeypatch.setattr(ToolManager, "get_builtin_provider", lambda *_: provider)
     monkeypatch.setattr(ToolManager, "get_workflow_tool_runtime", lambda *_args, tool_runtime, **_kwargs: tool_runtime)
-    spec = SimpleNamespace(
-        provider_type=ToolProviderType.BUILT_IN, provider_id="vendor/calendar/calendar", tool_name="read"
-    )
     context = DifyRunContext(
         tenant_id=SCOPE.tenant_id,
         app_id=SCOPE.app_id,
@@ -153,7 +167,7 @@ def test_installed_app_resolves_workspace_selection_without_using_preview_creden
         connection_context=execution,
     )
     tool = get_tool_runtime(
-        run_context=context, workflow_id="workflow", graph=graph, node_id="a", spec=spec, variable_pool=None
+        run_context=context, workflow_id="workflow", graph=graph, node_id="a", spec=_TOOL_SPEC, variable_pool=None
     )
     assert tool.runtime.credential_id == "selected"
     assert tool.runtime.connection_id is None

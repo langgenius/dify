@@ -1,7 +1,6 @@
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import datetime
-from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -11,12 +10,13 @@ from flask.testing import FlaskClient
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 
-from clients.plugin.auth_entities import OAuthRevokeResult
+from clients.plugin.auth_entities import AuthReasonCode, OAuthRevokeResult, OAuthRevokeStatus
 from configs import dify_config
 from controllers.common import end_user_connection_oauth
 from controllers.console import bp as console_bp
 from controllers.web import bp, connection_oauth, connection_preflight, connections, wraps
 from enums import DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from models.end_user_connection import EndUserConnection
 from models.model import App, EndUser
 from models.tools import ToolOAuthTenantClient
@@ -32,7 +32,11 @@ def harness(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.M
 
 
 @pytest.fixture
-def client(harness: OAuthHarness, monkeypatch: pytest.MonkeyPatch) -> Iterator[FlaskClient]:
+def client(
+    harness: OAuthHarness, monkeypatch: pytest.MonkeyPatch, account_application_services: ApplicationServices
+) -> Iterator[FlaskClient]:
+    """Create a client with the OAuth and preflight services from the harness."""
+
     def identity() -> tuple[App, EndUser]:
         with harness.base.sessions() as session:
             app = session.get(App, harness.base.context.app_id)
@@ -42,7 +46,8 @@ def client(harness: OAuthHarness, monkeypatch: pytest.MonkeyPatch) -> Iterator[F
             return app, user
 
     monkeypatch.setattr(wraps, "decode_jwt_token", identity)
-    services = SimpleNamespace(
+    services = replace(
+        account_application_services,
         end_user_connection_oauth=harness.service,
         end_user_connections=harness.base.service,
         end_user_connection_preflight=ConnectionPreflightService(
@@ -204,7 +209,9 @@ def test_oauth_preflight_refresh_and_delete(client: FlaskClient, harness: OAuthH
     assert "secret" not in response.get_data(as_text=True)
     assert len(harness.handler.refreshes) == 1
     harness.base.auth.revoke_result = OAuthRevokeResult(
-        status="temporarily_unavailable", reason_code="provider_unavailable", retryable=True
+        status=OAuthRevokeStatus.TEMPORARILY_UNAVAILABLE,
+        reason_code=AuthReasonCode.PROVIDER_UNAVAILABLE,
+        retryable=True,
     )
     deleted = client.delete(
         f"/api/connections/{connection.id}", json={"connection_revision": harness.base.connection_revision}

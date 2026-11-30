@@ -2,6 +2,7 @@ import base64
 import binascii
 import logging
 from http import HTTPStatus
+from typing import Annotated
 
 from flask_restx import Resource
 from pydantic import BaseModel, Field, TypeAdapter, computed_field
@@ -21,6 +22,7 @@ from controllers.console.wraps import model_validate
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from graphon.file import helpers as file_helpers
+from libs.enum_schema import inline_enum_schema
 from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp
 from machinery.context import RequestContext
@@ -44,7 +46,9 @@ class InstalledAppUpdatePayload(BaseModel):
 class InstalledAppsListQuery(BaseModel):
     app_id: str | None = Field(default=None, description="App ID to filter by")
     name: str | None = Field(default=None, max_length=100, description="App name to search for")
-    mode: InstalledAppListMode = Field(default="all", description="App mode filter, using the same values as Studio")
+    mode: Annotated[InstalledAppListMode, inline_enum_schema(InstalledAppListMode)] = Field(
+        default=InstalledAppListMode.ALL, description="App mode filter, using the same values as Studio"
+    )
     sort_by: AppListSortBy | None = Field(
         default=None,
         description=(

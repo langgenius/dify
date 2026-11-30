@@ -23,6 +23,11 @@ class _EnterprisePluginInstallationPermission(BaseModel):
 class SystemFeatureService:
     """Resolve deployment-wide policies without exposing the public response DTO internally."""
 
+    @staticmethod
+    def requires_explicit_first_workspace_creation(deployment_edition: DeploymentEdition) -> bool:
+        """Return whether accounts must create their first workspace explicitly."""
+        return deployment_edition == DeploymentEdition.CLOUD
+
     @classmethod
     def get_public_system_features(cls) -> feature_entities.SystemFeatureModel:
         """Build the shared public snapshot, including the Agent tracing deployment gate."""

@@ -1,7 +1,6 @@
 import json
 from copy import deepcopy
 from dataclasses import replace
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -9,7 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
 from clients.plugin.auth_entities import CredentialCheckResult
-from constants.end_user_connections import ConnectionCredentialStatus
+from constants.end_user_connections import ConnectionCredentialStatus, CredentialCheckStatus
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
@@ -30,12 +29,21 @@ from tests.helpers.end_user_oauth import make_oauth_harness
 
 
 @pytest.fixture
-def harness(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> ConversationHarness:
+def harness(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    connection_application_services: ext_application_services.ApplicationServices,
+) -> ConversationHarness:
     harness = make_conversation_harness(make_oauth_harness(sqlite_session_factory, monkeypatch))
+    services = replace(
+        connection_application_services,
+        end_user_connection_execution=harness.execution,
+        connection_selections=harness.service,
+    )
     monkeypatch.setattr(
         ext_application_services,
         "application_services",
-        lambda: SimpleNamespace(end_user_connection_execution=harness.execution, connection_selections=harness.service),
+        lambda: services,
     )
     return harness
 
@@ -137,7 +145,9 @@ def test_reuse_rechecks_connection_ownership_and_validity(harness: ConversationH
             )
             session.execute(sa.update(EndUserConnection).where(EndUserConnection.id == connection.id).values(**values))
     if change == "invalid":
-        base.auth.result = CredentialCheckResult(status="invalid", reason_code=None, retryable=False, checked_at=1)
+        base.auth.result = CredentialCheckResult(
+            status=CredentialCheckStatus.INVALID, reason_code=None, retryable=False, checked_at=1
+        )
     expected = {
         "owner": ConnectionNotFoundError,
         "invalid": ConnectionInvalidCredentialsError,

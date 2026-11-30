@@ -1,7 +1,6 @@
 from collections.abc import Generator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import Never
 from unittest import mock
 from unittest.mock import MagicMock
@@ -446,7 +445,10 @@ class TestWrapsCases:
         assert calls == []
 
     @staticmethod
-    def test_decode_jwt_token_uses_shared_session_factory(sqlite_session: Session) -> None:
+    def test_decode_jwt_token_uses_shared_session_factory(
+        sqlite_session: Session, account_application_services: ApplicationServices
+    ) -> None:
+        """Find the current End User through the session factory shared with the fixture."""
         from controllers.web import wraps
         from models.enums import EndUserType
         from models.model import AppMode, CustomizeTokenStrategy, Site
@@ -483,10 +485,9 @@ class TestWrapsCases:
         sqlite_session.add_all((site, end_user))
         sqlite_session.commit()
 
+        services = replace(account_application_services, web_identity=web_identities())
         with (
-            mock.patch.object(
-                wraps, "application_services", return_value=SimpleNamespace(web_identity=web_identities())
-            ),
+            mock.patch.object(wraps, "application_services", return_value=services),
             mock.patch.object(wraps, "extract_webapp_passport", return_value="jwt-token"),
             mock.patch.object(wraps, "PassportService") as mock_passport_service,
             mock.patch.object(
@@ -511,8 +512,12 @@ class TestWrapsCases:
     @staticmethod
     @pytest.mark.parametrize("missing", ["app", "site", "code", "disabled", "unpublished", "end_user", "resource"])
     def test_post_missing_app_is_canonical_but_other_not_found_keeps_its_owner(
-        sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, missing: str
+        sqlite_session: Session,
+        monkeypatch: pytest.MonkeyPatch,
+        account_application_services: ApplicationServices,
+        missing: str,
     ) -> None:
+        """Use the app access error for missing apps and preserve other 404 responses."""
         from controllers.common.app_access_error import register_app_access_error_metadata
         from controllers.web import wraps
         from libs.external_api import ExternalApi
@@ -573,10 +578,9 @@ class TestWrapsCases:
 
         api.add_resource(ProtectedResource, "/chat-messages")
         app.register_blueprint(bp)
+        services = replace(account_application_services, web_identity=web_identities())
         with (
-            mock.patch.object(
-                wraps, "application_services", return_value=SimpleNamespace(web_identity=web_identities())
-            ),
+            mock.patch.object(wraps, "application_services", return_value=services),
             mock.patch.object(wraps, "extract_webapp_passport", return_value="fixture-passport"),
             mock.patch.object(wraps, "PassportService") as passport,
             mock.patch.object(wraps.SystemFeatureService, "is_webapp_auth_enabled", return_value=False),

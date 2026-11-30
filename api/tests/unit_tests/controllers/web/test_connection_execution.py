@@ -1,6 +1,5 @@
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -17,6 +16,7 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.impl.oauth import OAuthHandler
 from enums import DeploymentEdition
 from extensions import ext_application_services
+from extensions.ext_application_services import ApplicationServices
 from models.end_user_connection import AppConnection, SessionConnection
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, Conversation, EndUser, Message
@@ -153,7 +153,9 @@ def real_execution_gate(
     monkeypatch: pytest.MonkeyPatch,
     mocker: MockerFixture,
     config_overrides: Callable[..., None],
+    account_application_services: ApplicationServices,
 ) -> None:
+    """Run published workflows through the preflight and selection services under test."""
     workflow_service = WorkflowService(session_maker=harness.sessions)
     monkeypatch.setattr("services.app_generate_service.WorkflowService", lambda: workflow_service)
     providers = TestProviders(harness.auth, plugin_provider(harness.context.tenant_id))
@@ -171,18 +173,16 @@ def real_execution_gate(
     preflight = ConnectionPreflightService(
         connections=harness.repository, checks=harness.service, requirements=requirements
     )
-    monkeypatch.setattr(
-        ext_application_services,
-        "application_services",
-        lambda: SimpleNamespace(
-            end_user_connection_execution=ConnectionExecutionService(preflight=preflight),
-            connection_selections=ConnectionSelectionService(
-                store=harness.repository,
-                requirements=requirements,
-                revisions=PluginConnectionRevisions(providers=providers, snapshots=harness.repository),
-            ),
+    services = replace(
+        account_application_services,
+        end_user_connection_execution=ConnectionExecutionService(preflight=preflight),
+        connection_selections=ConnectionSelectionService(
+            store=harness.repository,
+            requirements=requirements,
+            revisions=PluginConnectionRevisions(providers=providers, snapshots=harness.repository),
         ),
     )
+    monkeypatch.setattr(ext_application_services, "application_services", lambda: services)
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, PUBSUB_REDIS_CHANNEL_TYPE="streams")
     rate_limit = mocker.patch("services.app_generate_service.RateLimit")
     rate_limit.gen_request_key.return_value = "request"

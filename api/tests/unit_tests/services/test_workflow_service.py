@@ -96,6 +96,7 @@ from services.workflow_service import (
     _rebuild_single_file,
     _setup_variable_pool,
 )
+from tests.helpers.end_user_api_key import plugin_provider
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_workflow
 from tests.workflow_test_utils import build_test_graph_init_params
@@ -1619,29 +1620,27 @@ class TestWorkflowServiceCases:
             assert sqlite_session.scalar(select(func.count()).select_from(Workflow)) == 1
 
         def test_publish_rejects_unsupported_end_user_authentication(self, workflow_service: WorkflowService) -> None:
-            workflow = MagicMock()
-            workflow.tenant_id = "tenant"
-            workflow.graph_dict = {
+            graph = {
                 "nodes": [
                     {
                         "id": "personal",
                         "data": {
                             "type": "tool",
-                            "provider_id": "provider",
+                            "provider_id": "vendor/calendar/calendar",
                             "provider_type": "builtin",
-                            "tool_name": "send",
+                            "tool_name": "read",
                             "credential_source": "end_user",
                             "end_user_auth": {
                                 "allowed_credential_types": ["oauth2"],
                                 "oauth_client_type": "default",
-                                "purpose": "Send",
+                                "purpose": "Read calendar",
                             },
                         },
                     }
                 ]
             }
-            provider = MagicMock()
-            provider.get_supported_credential_types.return_value = []
+            workflow = TestWorkflowAssociatedDataFactory.create_workflow(tenant_id="tenant", graph=graph)
+            provider = plugin_provider(workflow.tenant_id)
             with patch(
                 "services.end_user_connection_adapters.PluginApiKeyCredentialGateway.provider", return_value=provider
             ):
@@ -1649,13 +1648,13 @@ class TestWorkflowServiceCases:
                     workflow_service._validate_publish_tool_credentials(workflow)
 
         def test_publish_credential_check_stops_at_first_static_issue(self, workflow_service: WorkflowService) -> None:
-            workflow = MagicMock()
-            workflow.graph_dict = {
+            graph = {
                 "nodes": [
                     {"id": "first", "data": {"type": "tool", "credential_source": "invalid"}},
                     {"id": "second", "data": {"type": "tool", "credential_source": "end_user"}},
                 ]
             }
+            workflow = TestWorkflowAssociatedDataFactory.create_workflow(graph=graph)
             with patch("services.end_user_connection_adapters.PluginApiKeyCredentialGateway.provider") as provider:
                 with pytest.raises(ValueError, match="Node first") as exc:
                     workflow_service._validate_publish_tool_credentials(workflow)
@@ -1665,8 +1664,7 @@ class TestWorkflowServiceCases:
         def test_publish_credential_check_propagates_provider_outage(self, workflow_service: WorkflowService) -> None:
             from services.end_user_connections.errors import ConnectionCheckUnavailableError
 
-            workflow = MagicMock()
-            workflow.graph_dict = {
+            graph = {
                 "nodes": [
                     {
                         "id": "personal",
@@ -1684,6 +1682,7 @@ class TestWorkflowServiceCases:
                     }
                 ]
             }
+            workflow = TestWorkflowAssociatedDataFactory.create_workflow(graph=graph)
             with patch(
                 "services.end_user_connection_adapters.PluginApiKeyCredentialGateway.provider",
                 side_effect=ConnectionCheckUnavailableError(),
@@ -1695,8 +1694,7 @@ class TestWorkflowServiceCases:
         def test_publish_rejects_end_user_auth_in_trigger_workflow(
             self, workflow_service: WorkflowService, trigger: str
         ) -> None:
-            workflow = MagicMock()
-            workflow.graph_dict = {
+            graph = {
                 "nodes": [
                     {"id": "trigger", "data": {"type": trigger}},
                     {
@@ -1715,19 +1713,20 @@ class TestWorkflowServiceCases:
                     },
                 ]
             }
+            workflow = TestWorkflowAssociatedDataFactory.create_workflow(graph=graph)
             with patch("services.end_user_connection_adapters.PluginApiKeyCredentialGateway.provider") as provider:
                 with pytest.raises(ValueError, match="Node personal: EndUser credentials.*trigger workflows"):
                     workflow_service._validate_publish_tool_credentials(workflow)
             provider.assert_not_called()
 
         def test_publish_allows_trigger_with_workspace_credentials(self, workflow_service: WorkflowService) -> None:
-            workflow = MagicMock()
-            workflow.graph_dict = {
+            graph = {
                 "nodes": [
                     {"id": "trigger", "data": {"type": "trigger-schedule"}},
                     {"id": "workspace", "data": {"type": "tool", "credential_source": "workspace"}},
                 ]
             }
+            workflow = TestWorkflowAssociatedDataFactory.create_workflow(graph=graph)
             workflow_service._validate_publish_tool_credentials(workflow)
 
         def test_publish_workflow_success(self, workflow_service: WorkflowService, sqlite_session: Session):

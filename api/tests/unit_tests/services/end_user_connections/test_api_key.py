@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from clients.plugin.auth_entities import CredentialCheckResult
 from configs import dify_config
-from constants.end_user_connections import ConnectionCredentialStatus
+from constants.end_user_connections import ConnectionCredentialStatus, CredentialCheckStatus
 from models.end_user_connection import AppConnection, EndUserConnection, SessionConnection
 from models.enums import EndUserType
 from models.model import App, EndUser
@@ -95,7 +95,9 @@ def test_schema_and_mask_placeholders_are_rejected_before_remote_calls(
 
 
 def test_unsupported_checks_allow_schema_valid_creation(harness: ConnectionHarness) -> None:
-    harness.auth.result = CredentialCheckResult(status="unsupported", reason_code=None, retryable=False, checked_at=1)
+    harness.auth.result = CredentialCheckResult(
+        status=CredentialCheckStatus.UNSUPPORTED, reason_code=None, retryable=False, checked_at=1
+    )
     connection = harness.service.create_api_key(harness.context, harness.command())
     assert connection.credential_status == ConnectionCredentialStatus.CONNECTED
 
@@ -144,7 +146,9 @@ def test_in_flight_check_cannot_overwrite_concurrent_mutation(harness: Connectio
                 )
 
     harness.auth.on_check = mutate
-    harness.auth.result = CredentialCheckResult(status="invalid", reason_code=None, retryable=False, checked_at=1)
+    harness.auth.result = CredentialCheckResult(
+        status=CredentialCheckStatus.INVALID, reason_code=None, retryable=False, checked_at=1
+    )
     with pytest.raises(ConnectionConflictError):
         harness.service.check_connection_result(
             harness.context, connection.id, connection_revision=harness.connection_revision

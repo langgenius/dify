@@ -588,10 +588,12 @@ def test_publish_refusal_names_the_end_user_auth_mutual_exclusion(
     monkeypatch.setattr(service, "publish_workflow", publish_workflow)
     ctx = _app_context(sqlite_session)
     api = AppPublishApi()
+    publish = AppPublishApi.post
+    assert isinstance(publish, _EndpointView)
 
     with app.test_request_context("/openapi/v1/apps/app-1:publish", method="POST"):
         with pytest.raises(expected) as exc:
-            cast(_EndpointView, api.post).__handler__(api, ctx, "app-1", body=PublishPayload())
+            publish.__handler__(api, ctx, "app-1", body=PublishPayload())
 
     assert str(raised) in str(exc.value.description)
     assert exc.value.hint is not None

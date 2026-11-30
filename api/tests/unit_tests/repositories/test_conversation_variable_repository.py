@@ -6,7 +6,7 @@ from json import JSONDecodeError
 from uuid import UUID
 
 import pytest
-from sqlalchemy import Engine, event, inspect, select
+from sqlalchemy import Engine, Select, event, inspect, select
 from sqlalchemy.dialects import mysql, postgresql
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
@@ -130,7 +130,8 @@ def test_variable_write_locks_conversation_against_migration(
     statements: list[str] = []
 
     def record(state: ORMExecuteState) -> None:
-        statements.append(str(state.statement.compile(dialect=postgresql.dialect())))
+        if isinstance(state.statement, Select):
+            statements.append(str(state.statement.compile(dialect=postgresql.dialect())))
 
     event.listen(sqlite_session_factory, "do_orm_execute", record)
     try:

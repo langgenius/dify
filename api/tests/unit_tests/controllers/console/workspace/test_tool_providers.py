@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import builtins
 import importlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import ExitStack, contextmanager
 from inspect import unwrap
 from types import FunctionType, ModuleType, SimpleNamespace
@@ -76,6 +76,7 @@ from models.enums import PermissionEnum
 from repositories.credentials.query_repository import CredentialQueryRepository
 from services.credentials.query import CredentialQuery
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
+from tests.helpers.unit.controllers.knowledge_fs_controller_fakes import Recorder, invocation
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 
 
@@ -1120,7 +1121,7 @@ def _invoke_oauth_callback(
 
 
 @contextmanager
-def _mock_oauth_callback_deps(controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch):
+def _mock_oauth_callback_deps(controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> Generator[Recorder]:
     """Mock everything ToolOAuthCallback.get calls out to and capture the
     add_builtin_tool_provider kwargs so tests can assert visibility."""
     monkeypatch.setattr(
@@ -1130,7 +1131,7 @@ def _mock_oauth_callback_deps(controller_module: ModuleType, monkeypatch: pytest
             "langgenius/github:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", {"client_id": "abc"}
         ),
     )
-    add_provider = MagicMock(return_value={"result": "success", "id": "oauth-credential-1"})
+    add_provider = Recorder(return_value={"result": "success", "id": "oauth-credential-1"})
     monkeypatch.setattr(controller_module.BuiltinToolManageService, "add_builtin_tool_provider", add_provider)
     credentials_response = MagicMock(credentials={"access_token": "tok"}, expires_at=-1)
     oauth_handler_instance = MagicMock()
@@ -1223,8 +1224,8 @@ class TestToolProvidersCases:
         user.role = TenantAccountRole.ADMIN
         _set_current_account(monkeypatch, controller_module, user, "tenant-456")
 
-        service_mock = MagicMock(return_value={"result": "success", "id": "credential-1"})
-        monkeypatch.setattr(controller_module.BuiltinToolManageService, "add_builtin_tool_provider", service_mock)
+        add_provider = Recorder(return_value={"result": "success", "id": "credential-1"})
+        monkeypatch.setattr(controller_module.BuiltinToolManageService, "add_builtin_tool_provider", add_provider)
 
         payload = {
             "credentials": {"api_key": "sk-test"},
@@ -1240,7 +1241,7 @@ class TestToolProvidersCases:
             response = controller_module.ToolBuiltinProviderAddApi().post(provider="openai")
 
         assert response == {"result": "success", "id": "credential-1"}
-        service_mock.assert_called_once_with(
+        assert add_provider.only_call == invocation(
             user_id=user.id,
             tenant_id="tenant-456",
             provider="openai",
@@ -1764,7 +1765,7 @@ class TestToolProvidersCases:
             f"{controller_module.dify_config.CONSOLE_WEB_URL}/oauth-callback?connection_id=oauth-credential-1"
         )
 
-        _, kwargs = add_provider.call_args
+        kwargs = add_provider.only_call.kwargs
         assert kwargs["visibility"] == expected
         assert kwargs["api_type"] == controller_module.CredentialType.OAUTH2
 
@@ -1781,5 +1782,5 @@ class TestToolProvidersCases:
         with _mock_oauth_callback_deps(controller_module, monkeypatch) as add_provider:
             _invoke_oauth_callback(controller_module, app, stored_visibility=stored)
 
-        _, kwargs = add_provider.call_args
+        kwargs = add_provider.only_call.kwargs
         assert kwargs["visibility"] == "only_me"

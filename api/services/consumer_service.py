@@ -11,12 +11,14 @@ Additional modes record future accepted use without backfilling historical use.
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Final, Literal, Protocol
+from enum import StrEnum
+from typing import Annotated, Final, Literal, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from constants.end_user_connections import ConnectionCredentialType
+from libs.enum_schema import inline_enum_schema
 from services.end_user_connections.entities import AccountConnectionContext
 from services.end_user_connections.errors import ConnectionNotFoundError
 from services.end_user_connections.management import ConnectionService
@@ -63,10 +65,16 @@ class ConsumerApp(BaseModel):
     continuation: str = Field(exclude=True)
 
 
+class ConsumerAppView(StrEnum):
+    RECENT = "recent"
+    FAVORITES = "favorites"
+    SHARED = "shared"
+
+
 class ConsumerAppsQuery(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
-    view: Literal["recent", "favorites", "shared"] = "recent"
+    view: Annotated[ConsumerAppView, inline_enum_schema(ConsumerAppView)] = ConsumerAppView.RECENT
     name: str | None = Field(default=None, max_length=255)
     cursor: str | None = Field(default=None, max_length=2048)
     limit: int = Field(default=20, ge=1, le=100)
@@ -277,7 +285,7 @@ class ConsumerService:
         data: list[ConsumerApp] = []
         after = query.cursor
         last = after
-        shared_ids = self._shared_apps() if query.view == "shared" else None
+        shared_ids = self._shared_apps() if query.view is ConsumerAppView.SHARED else None
         while True:
             candidates = self._apps.candidates(
                 identity, query, after=after, limit=query.limit + 1, shared_ids=shared_ids

@@ -5,12 +5,14 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask
+from pytest_mock import MockerFixture
 from werkzeug.exceptions import NotFound, Unauthorized
 
 from constants import COOKIE_NAME_ACCESS_TOKEN, COOKIE_NAME_WEBAPP_ACCESS_TOKEN
 from controllers.web.error import WebAppAuthRequiredError
 from controllers.web.passport import PassportQuery, PassportResource
 from enums import DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from services.entities.passport_entities import WebPassportRequest, WebPassportResult
 from services.web_passport_service import (
     WebPassportAuthenticationRequiredError,
@@ -96,14 +98,15 @@ def test_passport_resource_translates_application_errors(
     service_error: Exception,
     http_error: type[Exception],
     app: Flask,
+    account_application_services: ApplicationServices,
+    mocker: MockerFixture,
 ) -> None:
-    service = MagicMock()
-    service.issue.side_effect = service_error
-    services = SimpleNamespace(web_passport=service)
+    """Map passport issuance failures to the controller's HTTP errors."""
+    mocker.patch.object(account_application_services.web_passport, "issue", side_effect=service_error)
 
     with (
         app.test_request_context("/passport", headers={"X-App-Code": "app-code"}),
-        patch("controllers.web.passport.application_services", return_value=services),
+        patch("controllers.web.passport.application_services", return_value=account_application_services),
         pytest.raises(http_error),
     ):
         PassportResource().get()

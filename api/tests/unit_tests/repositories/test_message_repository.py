@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 from dify_agent.protocol.tool_call_limits import AGENT_TOOL_ACTIVITY_META_KEY
-from sqlalchemy import Connection, event, inspect, update
+from sqlalchemy import Connection, Select, event, inspect, update
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
@@ -1103,7 +1103,8 @@ def test_migrated_message_access_uses_current_conversation_owner(
     statements: list[str] = []
 
     def record(state: ORMExecuteState) -> None:
-        statements.append(str(state.statement.compile(dialect=postgresql.dialect())))
+        if isinstance(state.statement, Select):
+            statements.append(str(state.statement.compile(dialect=postgresql.dialect())))
 
     event.listen(sqlite_session_factory, "do_orm_execute", record)
     try:
