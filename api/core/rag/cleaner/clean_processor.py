@@ -27,7 +27,7 @@ class CleanProcessor:
                     # Remove URL but keep Markdown image URLs and link URLs
                     # Replace the ENTIRE markdown link/image with a single placeholder to protect
                     # the link text (which might also be a URL) from being removed
-                    markdown_link_pattern = r"\[([^\]]*)\]\((https?://[^)]+)\)"
+                    markdown_link_pattern = r"\[((?:!\[[^\]]*\]\([^)]*\)|[^\]])*)\]\((https?://[^)]+)\)"
                     markdown_image_pattern = r"!\[.*?\]\((https?://[^)]+)\)"
                     placeholders: list[tuple[str, str, str]] = []  # (type, text, url)
 
