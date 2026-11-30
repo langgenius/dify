@@ -34,7 +34,6 @@ from services.human_input_v2.form_service import (
     EndUserInitiator,
     FormExecutionContext,
     HumanInputFormService,
-    HumanInputRunTerminatedError,
     recover_initiator_prepared_form,
 )
 from services.human_input_v2.node_data_migration import MigrationNode, NodeDataMigrationFailure
@@ -84,6 +83,7 @@ class AppDeployHumanInputService:
         """Initialize once per execution and return the worker's versioned projection.
 
         Accept validated execution facts from the authenticated Enterprise caller.
+        Enterprise owns run eligibility; this operation checks App and form ownership.
         Freeze v1 as v2 data before delivery; retries read the original snapshot.
         Recipient resolution and provider failures retain ordinary Dify semantics.
         """
@@ -112,12 +112,8 @@ class AppDeployHumanInputService:
             owner_ref["file_owner_subject"] = payload.file_owner_subject
         if payload.initiator is not None:
             owner_ref.update(initiator_type=payload.initiator.type, initiator_id=payload.initiator.id)
-        with session_factory.create_session() as session, session.begin():
+        with session_factory.create_session() as session:
             repository = SQLAlchemyFormRepository(session, tenant_id, app_id)
-            if not repository.lock_app_row():
-                raise LookupError("App not found")
-            if repository.is_enterprise_run_terminated(run_id):
-                raise HumanInputRunTerminatedError(f"Workflow run '{run_id}' has already terminated.")
             existing = repository.get_form(run_id, payload.node_execution_id)
         if existing is not None:
             if (
@@ -189,13 +185,14 @@ class AppDeployHumanInputService:
         return project_prepared(prepared)
 
     def expire(self, app_id: str, run_id: str) -> None:
-        """Persist a run termination tombstone and expire all waiting Enterprise forms atomically."""
+        """Expire the stopped run's existing waiting Enterprise forms for a known App.
+
+        Form row locks protect accepted submissions. Unknown Apps are rejected;
+        runs with no forms are a no-op, and future prepares are not affected.
+        """
+        tenant_id = self.tenant_id(app_id)
         with session_factory.create_session() as session, session.begin():
-            tenant_id = SQLAlchemyFormRepository.lock_app_tenant_id(session, app_id=app_id)
-            if tenant_id is None:
-                raise LookupError("App not found")
             repository = SQLAlchemyFormRepository(session, tenant_id, app_id)
-            repository.record_enterprise_run_termination(run_id)
             for form in repository.get_run_forms(run_id):
                 if form.run_gateway == "enterprise":
                     repository.expire_stopped_enterprise_form(form.id)
