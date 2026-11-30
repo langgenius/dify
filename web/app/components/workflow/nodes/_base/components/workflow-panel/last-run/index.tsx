@@ -95,6 +95,7 @@ const LastRun: FC<Props> = ({
     {}
   const lastRunNode = runResult as Partial<NodeTracing>
   const externalInvocationId = getExternalAgentInvocationId(lastRunNode)
+  const executionTokens = lastRunNode.execution_metadata?.total_tokens
   const externalTrace =
     resource.kind === 'app' && isBoundAgentV2Execution(lastRunNode) && lastRunNode.id
       ? { appId: resource.appId, kind: 'node' as const, nodeExecutionId: lastRunNode.id }
@@ -180,8 +181,9 @@ const LastRun: FC<Props> = ({
         {...otherResultPanelProps}
         status={resolvedStatus}
         total_tokens={
-          (runResult as any)?.execution_metadata?.total_tokens ??
-          otherResultPanelProps?.total_tokens
+          externalInvocationId
+            ? (executionTokens ?? otherResultPanelProps.total_tokens)
+            : executionTokens || otherResultPanelProps.total_tokens
         }
         created_by={
           (runResult as any)?.created_by_account?.created_by || otherResultPanelProps?.created_by
