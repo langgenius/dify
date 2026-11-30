@@ -24,7 +24,7 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from http import HTTPMethod
-from typing import Concatenate
+from typing import Protocol, cast
 from unittest.mock import Mock
 
 import pytest
@@ -45,7 +45,14 @@ from controllers.openapi._errors import (
     MemberLimitExceeded,
     OpenApiErrorCode,
 )
-from controllers.openapi._models import MemberInvitePayload, MemberListQuery, MemberRoleUpdatePayload
+from controllers.openapi._models import (
+    MemberActionResponse,
+    MemberInvitePayload,
+    MemberInviteResponse,
+    MemberListQuery,
+    MemberListResponse,
+    MemberRoleUpdatePayload,
+)
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.loaders import load_caller, load_workspace
 from controllers.openapi.auth.subjects import AccountSubject
@@ -90,19 +97,16 @@ def database_session(sqlite_session: Session) -> Session:
     return sqlite_session
 
 
-def _handler[**P, R](api: object, method: str) -> Callable[Concatenate[object, P], R]:
-    """Return the undecorated view `@endpoint` stashed on the decorated one.
+class Endpoint[T](Protocol):
+    """The static shape of an `@endpoint` view.
 
-    `_contract.py` attaches `__handler__` at decoration time, so it is absent from
-    the wrapped function's static type; reading it out of the attribute dict keeps
-    the access honest instead of suppressing the diagnostic. `Concatenate[object, P]`
-    carries the instance the view is called with, mirroring how the decorator stores
-    an unbound function.
+    `_contract.py` attaches `__handler__` (the bare view) at decoration time, so it
+    is absent from the decorated function's declared type; naming it in a protocol
+    and casting at the call site is the seam `test__app_response.py` established in
+    this package.
     """
-    view = type(api).__dict__[method]
-    handler: object = vars(view)["__handler__"]
-    assert callable(handler)
-    return handler
+
+    __handler__: Callable[..., T]
 
 
 def _auth_ctx(account_id: uuid.UUID | None = None) -> AuthContext:
@@ -259,7 +263,7 @@ def test_members_list_returns_normalized_rows(database_session: Session) -> None
     members[0].name = "Mia"
     _persist_caller(database_session, acct_id)
 
-    result = _handler(api, "get")(
+    result = cast(Endpoint[MemberListResponse], api.get).__handler__(
         api,
         _context(database_session, acct_id, ws_id),
         workspace_id=ws_id,
@@ -286,7 +290,7 @@ def test_members_list_paginates_with_query_params(database_session: Session) -> 
     _persist_workspace(database_session, ws_id, memberships)
     _persist_caller(database_session, acct_id)
 
-    result = _handler(api, "get")(
+    result = cast(Endpoint[MemberListResponse], api.get).__handler__(
         api,
         _context(database_session, acct_id, ws_id),
         workspace_id=ws_id,
@@ -358,7 +362,7 @@ def test_invite_happy_path_returns_invite_url_and_member_id(
         [(str(acct_id), "caller@example.com", TenantAccountRole.OWNER, True)],
     )
 
-    result = _handler(api, "post")(
+    result = cast(Endpoint[MemberInviteResponse], api.post).__handler__(
         api,
         _context(database_session, acct_id, ws_id),
         workspace_id=ws_id,
@@ -434,7 +438,7 @@ def test_invitation_quota_race_preserves_error_contract_in_handler(
 
     api = WorkspaceMembersApi()
     with pytest.raises(http_error):
-        _handler(api, "post")(
+        cast(Endpoint[MemberInviteResponse], api.post).__handler__(
             api,
             _context(database_session, account_id, workspace_id),
             workspace_id=workspace_id,
@@ -520,7 +524,7 @@ def test_invite_400_on_registration_refusal(
     )
 
     with pytest.raises(BadRequest):
-        _handler(api, "post")(
+        cast(Endpoint[MemberInviteResponse], api.post).__handler__(
             api,
             _context(database_session, acct_id, ws_id),
             workspace_id=ws_id,
@@ -551,7 +555,7 @@ def test_delete_member_happy_path(
     )
 
     path_member_id = _member_id_variant(member_id, member_id_format)
-    result = _handler(api, "delete")(
+    result = cast(Endpoint[MemberActionResponse], api.delete).__handler__(
         api, _context(database_session, acct_id, ws_id), workspace_id=ws_id, member_id=path_member_id
     )
 
@@ -588,7 +592,7 @@ def test_delete_member_exception_mapping(
     monkeypatch.setattr(workspaces_module.application_services().workspaces.members, "remove", Mock(side_effect=exc))
 
     with pytest.raises(expected):
-        _handler(api, "delete")(
+        cast(Endpoint[MemberActionResponse], api.delete).__handler__(
             api, _context(database_session, acct_id, ws_id), workspace_id=ws_id, member_id=member_id
         )
 
@@ -608,10 +612,12 @@ def test_member_mutation_404_when_account_missing(database_session: Session, met
     ctx = _context(database_session, acct_id, ws_id)
     if method == "delete":
         with pytest.raises(NotFound, match="member not found"):
-            _handler(api, "delete")(api, ctx, workspace_id=ws_id, member_id=member_id)
+            cast(Endpoint[MemberActionResponse], api.delete).__handler__(
+                api, ctx, workspace_id=ws_id, member_id=member_id
+            )
     else:
         with pytest.raises(NotFound, match="member not found"):
-            _handler(api, "patch")(
+            cast(Endpoint[MemberActionResponse], api.patch).__handler__(
                 api,
                 ctx,
                 workspace_id=ws_id,
@@ -642,7 +648,7 @@ def test_update_role_happy_path(
         ],
     )
 
-    result = _handler(api, "patch")(
+    result = cast(Endpoint[MemberActionResponse], api.patch).__handler__(
         api,
         _context(database_session, acct_id, ws_id),
         workspace_id=ws_id,
@@ -758,7 +764,7 @@ def test_update_role_exception_mapping(
     )
 
     with pytest.raises(expected):
-        _handler(api, "patch")(
+        cast(Endpoint[MemberActionResponse], api.patch).__handler__(
             api,
             _context(database_session, acct_id, ws_id),
             workspace_id=ws_id,

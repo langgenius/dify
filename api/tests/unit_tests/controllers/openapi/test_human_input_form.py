@@ -16,11 +16,11 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Concatenate, cast
+from typing import Protocol, cast
 from unittest.mock import Mock
 
 import pytest
-from flask import Flask
+from flask import Flask, Response
 from jsonschema import Draft202012Validator
 
 from controllers.openapi import bp as openapi_bp
@@ -30,6 +30,7 @@ from controllers.openapi._errors import HumanInputFormNotFound, RecipientSurface
 from controllers.openapi._models import FormSubmitResponse, OpenApiFormSubmitPayload
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import Rank
+from controllers.openapi.auth.spec import EndpointSpec
 from controllers.openapi.auth.subjects import Subject
 from controllers.openapi.human_input_form import (
     CheckFormSurface,
@@ -71,19 +72,17 @@ def _context(caller: Account | EndUser, caller_role: CreatorUserRole) -> Context
     return ctx
 
 
-def _handler[**P, R](api: object, method: str) -> Callable[Concatenate[object, P], R]:
-    """Return the undecorated view `@endpoint` stashed on the decorated one.
+class Endpoint[T](Protocol):
+    """The static shape of an `@endpoint` view.
 
-    `_contract.py` attaches `__handler__` at decoration time, so it is absent from
-    the wrapped function's static type; reading it out of the attribute dict keeps
-    the access honest instead of suppressing the diagnostic. `Concatenate[object, P]`
-    carries the instance the view is called with, mirroring how the decorator stores
-    an unbound function.
+    `_contract.py` attaches `__handler__` (the bare view) and `__spec__` (the
+    route's `EndpointSpec`) at decoration time, so neither appears in the
+    decorated function's declared type; naming them in a protocol and casting at
+    the call site is the seam `test__app_response.py` established in this package.
     """
-    view = type(api).__dict__[method]
-    handler: object = vars(view)["__handler__"]
-    assert callable(handler)
-    return handler
+
+    __handler__: Callable[..., T]
+    __spec__: EndpointSpec
 
 
 def _mock_service(monkeypatch: pytest.MonkeyPatch, form: SimpleNamespace | None) -> Mock:
@@ -142,7 +141,7 @@ class TestOpenApiHumanInputFormGet:
 
         api = OpenApiWorkflowHumanInputFormApi()
         with app.test_request_context("/openapi/v1/apps/app-1/human-input-forms/tok-1"):
-            resp = _handler(api, "get")(
+            resp = cast(Endpoint[Response], api.get).__handler__(
                 api,
                 _context(_make_account(), CreatorUserRole.ACCOUNT),
                 app_id="app-1",
@@ -161,7 +160,7 @@ class TestOpenApiHumanInputFormGet:
         api = OpenApiWorkflowHumanInputFormApi()
         with app.test_request_context("/openapi/v1/apps/app-1/human-input-forms/bad"):
             with pytest.raises(HumanInputFormNotFound):
-                _handler(api, "get")(
+                cast(Endpoint[Response], api.get).__handler__(
                     api,
                     _context(_make_account(), CreatorUserRole.ACCOUNT),
                     app_id="app-1",
@@ -174,7 +173,7 @@ class TestOpenApiHumanInputFormGet:
         api = OpenApiWorkflowHumanInputFormApi()
         with app.test_request_context("/openapi/v1/apps/app-1/human-input-forms/tok-1"):
             with pytest.raises(HumanInputFormNotFound):
-                _handler(api, "get")(
+                cast(Endpoint[Response], api.get).__handler__(
                     api,
                     _context(_make_account(), CreatorUserRole.ACCOUNT),
                     app_id="app-1",
@@ -192,7 +191,7 @@ class TestOpenApiHumanInputFormPost:
             method="POST",
             json={"action": "approve", "inputs": {"field1": "val"}},
         ):
-            result = _handler(api, "post")(
+            result = cast(Endpoint[FormSubmitResponse], api.post).__handler__(
                 api,
                 _context(_make_account("acct-42"), CreatorUserRole.ACCOUNT),
                 app_id="app-1",
@@ -219,7 +218,7 @@ class TestOpenApiHumanInputFormPost:
             method="POST",
             json={"action": "approve", "inputs": {}},
         ):
-            result = _handler(api, "post")(
+            result = cast(Endpoint[FormSubmitResponse], api.post).__handler__(
                 api,
                 _context(_make_end_user("eu-7"), CreatorUserRole.END_USER),
                 app_id="app-1",
@@ -245,7 +244,7 @@ class TestSubmitFollowRunHint:
         _mock_service(monkeypatch, _make_form(workflow_run_id=workflow_run_id))
         api = OpenApiWorkflowHumanInputFormSubmitApi()
         with app.test_request_context("/openapi/v1/apps/app-1/human-input-forms/tok-1:submit", method="POST"):
-            return _handler(api, "post")(
+            return cast(Endpoint[FormSubmitResponse], api.post).__handler__(
                 api,
                 _context(_make_account(), CreatorUserRole.ACCOUNT),
                 app_id="app-1",
@@ -289,7 +288,7 @@ def test_both_routes_declare_the_surface_check_last_at_the_default_rank(view: Ca
     case, so removing either declaration changes no row there. It carries no rank
     of its own, so declaration order is what keeps it last.
     """
-    spec = vars(view)["__spec__"]
+    spec = cast(Endpoint[object], view).__spec__
     assert isinstance(spec.requirements[-1], CheckFormSurface)
     assert CheckFormSurface.rank is Rank.NORMAL
 
@@ -327,8 +326,9 @@ class TestCheckFormSurface:
 
 def _paused(
     *, form_token: str | None, inputs: list[FormInputConfig], actions: list[UserActionConfig]
-) -> dict[str, object]:
-    response = HumanInputRequiredResponse(
+) -> HumanInputRequiredResponse:
+    """The paused-form event as its production model, not an ad hoc dict."""
+    return HumanInputRequiredResponse(
         task_id="t1",
         workflow_run_id="r1",
         data=HumanInputRequiredResponse.Data(
@@ -342,7 +342,6 @@ def _paused(
             expiration_time=4102444800,
         ),
     )
-    return response.model_dump(mode="json")
 
 
 class TestFormHints:
@@ -352,11 +351,10 @@ class TestFormHints:
             inputs=[ParagraphInputConfig(output_variable_name="comment")],
             actions=[UserActionConfig(id="approve", title="批准"), UserActionConfig(id="reject", title="")],
         )
-        [out] = list(with_form_hints(iter([f"data: {json.dumps(event)}\n\n"]), app_id="a1"))
+        payload = json.dumps(event.model_dump(mode="json"))
+        [out] = list(with_form_hints(iter([f"data: {payload}\n\n"]), app_id="a1"))
         body = json.loads(out[len("data: ") :])
-        data = event["data"]
-        assert isinstance(data, dict)
-        form_inputs = data["inputs"]
+        form_inputs = [field.model_dump(mode="json") for field in event.data.inputs]
         op = op_of(OpenApiWorkflowHumanInputFormSubmitApi.post)
         assert op == "submit.run.form"
         assert body["hints"] == [
