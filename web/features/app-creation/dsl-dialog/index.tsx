@@ -17,7 +17,7 @@ import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
-import { formatForDisplay, matchesKeyboardEvent } from '@tanstack/react-hotkeys'
+import { matchesKeyboardEvent, useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useRef, useState } from 'react'
@@ -94,6 +94,7 @@ function CreateFromDSLModal({
 }: CreateFromDSLModalProps) {
   const { push } = useRouter()
   const { t } = useTranslation(['app', 'common'])
+  const formatForDisplay = useFormatForDisplay()
   const browseButtonRef = useRef<HTMLButtonElement>(null)
   const [currentFile, setCurrentFile] = useState<File | undefined>(droppedFile)
   const [currentTab, setCurrentTab] = useState(activeTab)
