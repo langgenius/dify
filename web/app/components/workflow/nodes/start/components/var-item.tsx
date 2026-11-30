@@ -111,7 +111,7 @@ const VarItem: FC<Props> = ({
                   <button
                     type="button"
                     aria-label={t(($) => $['operation.edit'], { ns: 'common' })}
-                    className="me-1 cursor-pointer rounded-md border-none bg-transparent p-1 hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                    className="me-1 rounded-md border-none bg-transparent p-1 hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
                     onClick={() => setIsShowEditVarModal(true)}
                   >
                     <span
@@ -122,7 +122,7 @@ const VarItem: FC<Props> = ({
                   <button
                     type="button"
                     aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
-                    className="group cursor-pointer rounded-md border-none bg-transparent p-1 hover:bg-state-destructive-hover focus-visible:ring-1 focus-visible:ring-state-destructive-border focus-visible:outline-hidden"
+                    className="group rounded-md border-none bg-transparent p-1 hover:bg-state-destructive-hover focus-visible:ring-1 focus-visible:ring-state-destructive-border focus-visible:outline-hidden"
                     onClick={onRemove}
                   >
                     <RiDeleteBinLine

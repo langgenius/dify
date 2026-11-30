@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import WorkspaceRole from './workspace-role'
 
 export default function ScopeDetails({ tokenId }: { tokenId: string }) {
@@ -12,10 +13,13 @@ export default function ScopeDetails({ tokenId }: { tokenId: string }) {
   const [now] = useState(Date.now)
   const query = useQuery(
     consoleQuery.account.personalAccessTokens.byTokenId.get.queryOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
       input: { params: { token_id: tokenId } },
-      staleTime: 0,
     }),
+  )
+  const loadErrorMessage = useRequestErrorMessage(
+    query.error,
+    t(($) => $['resourceAccessToken.loadError']),
   )
   const detail = query.data
   const expiresAt = detail?.token.expires_at ? new Date(detail.token.expires_at) : null
@@ -56,7 +60,7 @@ export default function ScopeDetails({ tokenId }: { tokenId: string }) {
       )}
       {query.isError && (
         <div role="alert" className="p-6">
-          {t(($) => $['resourceAccessToken.loadError'])}
+          {loadErrorMessage}
           <Button onClick={() => query.refetch()}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
@@ -103,16 +107,16 @@ export default function ScopeDetails({ tokenId }: { tokenId: string }) {
               </h3>
               {detail.token.resource_scope_mode === 'selected' ? (
                 <div className="overflow-hidden rounded-lg border border-components-panel-border">
-                  <table className="w-full table-fixed text-start system-xs-regular text-text-secondary">
+                  <table className="w-full table-fixed system-xs-regular text-text-secondary">
                     <thead className="bg-background-section text-text-tertiary">
                       <tr>
-                        <th className="w-2/5 px-3 py-2 text-start font-normal">
+                        <th className="w-2/5 px-3 py-2 font-normal">
                           {t(($) => $['resourceAccessToken.resources'])}
                         </th>
-                        <th className="w-1/3 px-3 py-2 text-start font-normal">
+                        <th className="w-1/3 px-3 py-2 font-normal">
                           {t(($) => $['personalAccessToken.workspace'])}
                         </th>
-                        <th className="px-3 py-2 text-start font-normal">
+                        <th className="px-3 py-2 font-normal">
                           {t(($) => $['personalAccessToken.status'])}
                         </th>
                       </tr>
@@ -182,16 +186,16 @@ export default function ScopeDetails({ tokenId }: { tokenId: string }) {
               </h3>
               {detail.token.workspace_scope_mode === 'selected' ? (
                 <div className="overflow-hidden rounded-lg border border-components-panel-border">
-                  <table className="w-full table-fixed text-start system-xs-regular text-text-secondary">
+                  <table className="w-full table-fixed system-xs-regular text-text-secondary">
                     <thead className="bg-background-section text-text-tertiary">
                       <tr>
-                        <th className="w-2/5 px-3 py-2 text-start font-normal">
+                        <th className="w-2/5 px-3 py-2 font-normal">
                           {t(($) => $['personalAccessToken.workspace'])}
                         </th>
-                        <th className="w-1/3 px-3 py-2 text-start font-normal">
+                        <th className="w-1/3 px-3 py-2 font-normal">
                           {t(($) => $['personalAccessToken.yourRole'])}
                         </th>
-                        <th className="px-3 py-2 text-start font-normal">
+                        <th className="px-3 py-2 font-normal">
                           {t(($) => $['personalAccessToken.status'])}
                         </th>
                       </tr>

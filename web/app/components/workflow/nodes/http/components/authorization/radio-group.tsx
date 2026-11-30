@@ -19,11 +19,11 @@ const Item: FC<ItemProps> = ({ title, onClick, isSelected }) => {
     <button
       type="button"
       className={cn(
-        'flex h-8 grow cursor-default appearance-none items-center rounded-md border border-components-option-card-option-border bg-components-option-card-option-bg px-2 text-start system-sm-regular text-text-secondary',
+        'flex h-8 grow appearance-none items-center rounded-md border border-components-option-card-option-border bg-components-option-card-option-bg px-2 text-start system-sm-regular text-text-secondary',
         !isSelected &&
-          'cursor-pointer hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
+          'hover:border-components-option-card-option-border-hover hover:bg-components-option-card-option-bg-hover hover:shadow-xs',
         isSelected &&
-          'border-[1.5px] border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg system-sm-medium shadow-xs',
+          'cursor-default border-[1.5px] border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg system-sm-medium shadow-xs',
       )}
       onClick={onClick}
     >

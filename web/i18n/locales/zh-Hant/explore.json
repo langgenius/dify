@@ -1,7 +1,6 @@
 {
   "appCard.try": "詳情",
   "appCustomize.nameRequired": "應用程式名稱不能為空",
-  "appCustomize.subTitle": "應用程式圖示和名稱",
   "appCustomize.title": "從 {{name}} 建立應用程式",
   "apps.allCategories": "全部",
   "apps.description": "來自社群和 Dify 團隊的即用範本。",
@@ -33,7 +32,6 @@
   "sidebar.action.pin": "置頂",
   "sidebar.action.rename": "重新命名",
   "sidebar.action.unpin": "取消置頂",
-  "sidebar.webApps": "WEB APPS",
   "tryApp.agentConfiguration": "Agent 設定",
   "tryApp.category": "分類",
   "tryApp.createFromSampleApp": "從此範例應用程式建立",

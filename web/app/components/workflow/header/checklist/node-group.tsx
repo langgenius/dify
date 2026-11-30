@@ -67,7 +67,7 @@ export const ChecklistNodeGroup = memo(
             )
             const className = cn(
               'group/item flex w-full items-center gap-2 rounded-lg px-1 text-start',
-              goToEnabled && 'cursor-pointer hover:bg-state-base-hover',
+              goToEnabled && 'hover:bg-state-base-hover',
             )
 
             if (goToEnabled) {

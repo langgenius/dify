@@ -148,7 +148,7 @@ function VersionFilter({
             <button
               key={filterValue}
               type="button"
-              className="flex h-8 w-full cursor-pointer items-center justify-between gap-1 rounded-lg px-2 text-start outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+              className="flex h-8 w-full items-center justify-between gap-1 rounded-lg px-2 text-start outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
               onClick={() => {
                 onChange(filterValue)
                 setOpen(false)
@@ -193,7 +193,7 @@ function VersionRow({
   const [dialog, setDialog] = useState<'rename' | 'restore' | 'delete' | null>(null)
   const renameMutation = useMutation(
     consoleQuery.workspaces.current.skills.bySkillId.versions.byVersionId.patch.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const restoreMutation = useMutation(
@@ -272,7 +272,7 @@ function VersionRow({
           <button
             type="button"
             aria-current={selected ? 'true' : undefined}
-            className="min-w-0 flex-1 cursor-pointer py-0.5 text-start outline-hidden"
+            className="min-w-0 flex-1 py-0.5 text-start outline-hidden"
             onClick={() => onSelect(version.id)}
           >
             <span className="flex min-w-0 flex-col gap-0.5">
@@ -310,7 +310,7 @@ function VersionRow({
           <Menu modal={false}>
             <MenuTrigger
               aria-label={tCommon(($) => $['operation.more'])}
-              className="absolute inset-e-1 top-1 flex size-6 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg p-1 opacity-0 shadow-xs group-hover:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100"
+              className="absolute inset-e-1 top-1 flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg p-1 opacity-0 shadow-xs group-hover:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100"
             >
               <span aria-hidden className="i-ri-more-fill size-4 text-text-tertiary" />
             </MenuTrigger>
@@ -465,7 +465,7 @@ export function SkillVersionPanel({
           <button
             type="button"
             aria-label={t(($) => $['skillManagement.detail.closeVersions'])}
-            className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md p-0.5 text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex size-6 shrink-0 items-center justify-center rounded-md p-0.5 text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
             onClick={onClose}
           >
             <span aria-hidden className="i-ri-close-line size-4" />

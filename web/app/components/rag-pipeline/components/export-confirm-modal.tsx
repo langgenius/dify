@@ -50,10 +50,10 @@ const PipelineExportConfirmContent = ({
           <table className="w-full border-separate border-spacing-0 rounded-lg border border-divider-regular shadow-xs">
             <thead className="system-xs-medium-uppercase text-text-tertiary">
               <tr>
-                <th className="h-7 w-55 border-e border-b border-divider-regular ps-3 text-start font-[weight:inherit]">
+                <th className="h-7 w-55 border-e border-b border-divider-regular ps-3 font-[weight:inherit]">
                   {t(($) => $['env.export.name'], { ns: 'workflow' })}
                 </th>
-                <th className="h-7 border-b border-divider-regular ps-3 text-start font-[weight:inherit]">
+                <th className="h-7 border-b border-divider-regular ps-3 font-[weight:inherit]">
                   {t(($) => $['env.export.value'], { ns: 'workflow' })}
                 </th>
               </tr>

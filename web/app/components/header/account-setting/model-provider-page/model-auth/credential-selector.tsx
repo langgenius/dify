@@ -97,7 +97,7 @@ const CredentialSelector = ({
         {!notAllowAddNewCredential && (
           <button
             type="button"
-            className="flex h-10 w-full cursor-pointer items-center border-t border-t-divider-subtle px-7 text-start system-xs-medium text-text-accent-light-mode-only focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
+            className="flex h-10 w-full items-center border-t border-t-divider-subtle px-7 text-start system-xs-medium text-text-accent-light-mode-only focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
             onClick={handleAddNewCredential}
           >
             <RiAddLine className="me-1 size-4" />

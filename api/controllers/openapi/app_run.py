@@ -26,7 +26,14 @@ from controllers.common.rbac import RBACPermission
 from controllers.openapi import openapi_ns
 from controllers.openapi._audit import emit_app_run
 from controllers.openapi._contract import Effect, Example, Kind, endpoint
-from controllers.openapi._errors import AppModeMismatch, RunNotFound, RunNotStoppable, require_uuid
+from controllers.openapi._errors import (
+    AppModeMismatch,
+    ErrorDetail,
+    RunNotFound,
+    RunNotStoppable,
+    TestCredentialsNotReady,
+    require_uuid,
+)
 from controllers.openapi._files import end_read_transaction, materialize, merge_files
 from controllers.openapi._hints import attach_stream_hints
 from controllers.openapi._models import (
@@ -74,8 +81,8 @@ from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
 from models.model import App, AppMode
-from services.app_generate_service import AppGenerateService
 from services.app_task_service import WorkflowStopOutcome
+from services.entities.upload_file import FileUploadActor
 from services.errors.app import (
     IsDraftWorkflowError,
     WorkflowIdFormatError,
@@ -86,6 +93,7 @@ from services.errors.app import (
 )
 from services.errors.llm import InvokeRateLimitError
 from services.workflow.graph_check import GRAPH_MODES, MESSAGE_MODES
+from services.workflow_test_credentials import TestCredentialNotReadyError
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +134,18 @@ def _translate_service_errors() -> Generator[None]:
         raise InvokeRateLimitHttpError(ex.description) from ex
     except InvokeError as e:
         raise CompletionRequestError(e.description) from e
+    except TestCredentialNotReadyError as caught_error:
+        raise TestCredentialsNotReady(
+            details=[
+                ErrorDetail(
+                    type=state.status,
+                    loc=["credentials", state.node_id],
+                    msg=f"Test credential is {state.status}.",
+                )
+                for state in caught_error.result.credentials
+                if state.status != "connected"
+            ]
+        ) from caught_error
     except ValueError as caught_error:
         logger.warning("run input refused by the service.", exc_info=True)
         raise BadRequest(_INVALID_RUN_INPUT) from caught_error
@@ -148,7 +168,7 @@ _STREAM_RESULT: Final = (200, EventStreamResponse, "Run result (SSE stream)")
 
 
 def _generate(app: App, caller: Any, args: dict[str, Any], session: Session, invoke_from: InvokeFrom):
-    return AppGenerateService.generate(
+    return application_services().app_generation.generate(
         session=session,
         app_model=app,
         user=caller,
@@ -160,11 +180,13 @@ def _generate(app: App, caller: Any, args: dict[str, Any], session: Session, inv
 
 def _generate_args(ctx: Context, payload: RunPayloadBase, *, exclude: Collection[str] = ()) -> dict[str, Any]:
     args = payload.model_dump(exclude={"files", "attachments", *exclude}, exclude_none=True)
+    actor = FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role)
+    tenant_id = ctx.workspace.id
     if payload.files or payload.attachments:
         end_read_transaction(ctx.session)
-    args["inputs"] = merge_files(payload.inputs, payload.files, ctx.caller)
+    args["inputs"] = merge_files(payload.inputs, payload.files, actor=actor, tenant_id=tenant_id)
     if payload.attachments:
-        args["files"] = materialize(payload.attachments, ctx.caller)
+        args["files"] = materialize(payload.attachments, actor=actor, tenant_id=tenant_id)
     return args
 
 
