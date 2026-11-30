@@ -8,7 +8,7 @@ from http import HTTPStatus
 from typing import Any, Final
 
 from flask_restx import Resource
-from werkzeug.exceptions import BadRequest, ServiceUnavailable
+from werkzeug.exceptions import BadRequest, NotFound, ServiceUnavailable
 
 from constants import HIDDEN_VALUE
 from constants.oauth_bearer import Scope
@@ -20,6 +20,8 @@ from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
 from controllers.openapi._errors import (
     DraftNotFound,
+    EndUserAuthInTriggerWorkflow,
+    EndUserAuthInWorkflowTool,
     EnvVariableNotFound,
     NodeNotFound,
     RunNotFound,
@@ -70,11 +72,20 @@ from libs.external_api import error_responses
 from libs.helper import to_timestamp
 from models import App, AppMode
 from models.workflow import Workflow, WorkflowDataError, WorkflowRun
+from services.entities.upload_file import FileUploadActor
 from services.errors.app import IsDraftWorkflowError, WorkflowNotFoundError
-from services.errors.evaluation import EvaluationEntitlementUnavailableError, EvaluationPlanRequiredError
+from services.errors.evaluation import (
+    EvaluationDisabledError,
+    EvaluationEntitlementUnavailableError,
+    EvaluationPlanRequiredError,
+)
 from services.workflow.dsl_import import stored_secret_ids
 from services.workflow.graph_check import CONTAINER_NODE_TYPES, GRAPH_MODES
 from services.workflow.graph_diff import draft_token
+from services.workflow.tool_credentials import (
+    WorkflowToolEndUserAuthError,
+    WorkflowTriggerEndUserAuthError,
+)
 from services.workflow_run_service import WorkflowRunListArgs
 from services.workflow_service import WorkflowService
 from services.workflow_variable_reference_validator import advisory_variable_reference_warning
@@ -205,8 +216,14 @@ class AppPublishApi(Resource):
                 marked_name=body.marked_name,
                 marked_comment=body.marked_comment,
             )
+        except WorkflowToolEndUserAuthError as exc:
+            raise EndUserAuthInWorkflowTool(str(exc)) from exc
+        except WorkflowTriggerEndUserAuthError as exc:
+            raise EndUserAuthInTriggerWorkflow(str(exc)) from exc
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
+        except EvaluationDisabledError as exc:
+            raise NotFound() from exc
         except EvaluationPlanRequiredError as exc:
             raise PaidPlanRequiredError() from exc
         except EvaluationEntitlementUnavailableError as exc:
@@ -418,11 +435,14 @@ def run_draft_node(
         raise BadRequest(str(exc)) from exc
     if Workflow.get_node_type_from_node_config(node) in CONTAINER_NODE_TYPES:
         raise BadRequest("Loop and iteration nodes can't run alone; test them with a full draft run")
+    actor = FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role)
+    tenant_id = ctx.workspace.id
     if files:
         end_read_transaction(ctx.session)
-    user_inputs = merge_files(inputs, files, ctx.caller)
+    user_inputs = merge_files(inputs, files, actor=actor, tenant_id=tenant_id)
     try:
         execution = workflow_service.run_draft_workflow_node(
+            knowledge_retrieval=application_services().knowledge.retrieval,
             app_model=ctx.app,
             draft_workflow=draft,
             node_id=node_id,

@@ -96,7 +96,7 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
                 {t(($) => $['batchModal.csvUploadTitle'], { ns: 'appAnnotation' })}
                 <button
                   type="button"
-                  className="inline cursor-pointer border-none bg-transparent p-0 text-start text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="inline border-none bg-transparent p-0 text-start text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
                   onClick={selectHandle}
                 >
                   {t(($) => $['batchModal.browse'], { ns: 'appAnnotation' })}
@@ -127,7 +127,7 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
               <div className="mx-2 h-4 w-px bg-divider-regular" />
               <button
                 type="button"
-                className="cursor-pointer border-none bg-transparent p-2 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                className="border-none bg-transparent p-2 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
                 aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
                 onClick={removeFile}
               >

@@ -70,7 +70,7 @@ export const MemberRow = ({
               <DialogTrigger
                 ref={detailsTriggerRef}
                 payload={member}
-                className="max-w-full cursor-pointer text-start wrap-break-word focus-visible:ring-0"
+                className="max-w-full text-start wrap-break-word focus-visible:ring-0"
               >
                 {member.name}
               </DialogTrigger>
