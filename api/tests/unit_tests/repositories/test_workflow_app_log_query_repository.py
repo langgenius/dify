@@ -193,18 +193,23 @@ def test_export_counts_and_reads_live_runs_once_across_batches(
     )
 
 
-def test_workflow_csv_preserves_json_meaning_and_writes_unicode_as_utf8(
+def test_workflow_csv_exports_only_query_and_writes_unicode_as_utf8(
     sqlite_session_factory: sessionmaker[Session], tmp_path: Path
 ) -> None:
-    """Decode valid Unicode escapes while retaining text that cannot be safely rewritten."""
-    malformed = r'{"broken": "\u4f60"'
+    """Project the query from input JSON while preserving the response's existing JSON behavior."""
+    malformed = r'{"sys.user_id": "internal-id", "query": "\u4f60"'
     lone_surrogate = r'{"value": "\ud800"}'
-    unescaped = ' { "text": "已是中文" } '
     plain_text = "Plain text, with a comma\nand a line break"
     data = (
-        ("escaped", r'{"text": "\u4f60\u597d", "literal": "\\u4f60"}', r'{"text": "\ud83d\ude00"}'),
+        (
+            "escaped",
+            r'{"query": "\u4f60\u597d, \\u4f60", "sys.user_id": "internal-id", "text": "other input"}',
+            r'{"text": "\ud83d\ude00"}',
+        ),
         ("invalid", malformed, lone_surrogate),
-        ("unchanged", unescaped, plain_text),
+        ("missing", '{"text": "other input", "sys.query": "system query"}', plain_text),
+        ("surrogate", r'{"query": "\u4f60\ud800", "sys.user_id": "internal-id"}', plain_text),
+        ("structured", r'{"query": {"text": "\u4f60"}, "sys.user_id": "internal-id"}', plain_text),
     )
     with sqlite_session_factory.begin() as session:
         for log_id, inputs, outputs in data:
@@ -225,12 +230,13 @@ def test_workflow_csv_preserves_json_meaning_and_writes_unicode_as_utf8(
         rows = {row["run_id"]: row for row in csv.DictReader(stream)}
 
     escaped = rows["run-escaped"]
-    assert "你好" in escaped["user_input"]
-    assert json.loads(escaped["user_input"]) == {"text": "你好", "literal": r"\u4f60"}
+    assert escaped["user_input"] == r"你好, \u4f60"
     assert "😀" in escaped["app_response"]
     assert json.loads(escaped["app_response"]) == {"text": "😀"}
-    assert (rows["run-invalid"]["user_input"], rows["run-invalid"]["app_response"]) == (malformed, lone_surrogate)
-    assert (rows["run-unchanged"]["user_input"], rows["run-unchanged"]["app_response"]) == (unescaped, plain_text)
+    assert (rows["run-invalid"]["user_input"], rows["run-invalid"]["app_response"]) == ("", lone_surrogate)
+    assert (rows["run-missing"]["user_input"], rows["run-missing"]["app_response"]) == ("", plain_text)
+    assert rows["run-surrogate"]["user_input"] == r"你\ud800"
+    assert json.loads(rows["run-structured"]["user_input"]) == {"text": "你"}
 
 
 @pytest.mark.parametrize("standby_disconnect", [False, True], ids=["recovery-conflict", "standby-disconnect"])
