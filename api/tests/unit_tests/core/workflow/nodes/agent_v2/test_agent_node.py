@@ -12,6 +12,8 @@ from dify_agent.protocol import (
     DIFY_AGENT_OUTPUT_LAYER_ID,
     CancelRunRequest,
     CancelRunResponse,
+    CreateRunRequest,
+    CreateRunResponse,
     PydanticAIStreamRunEvent,
     RunCancelledEvent,
     RunCancelledEventData,
@@ -49,6 +51,7 @@ from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunC
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.workflow.agent_log_events import AgentLogEvent, NodeRunAgentLogEvent
 from core.workflow.file_reference import build_file_reference
+from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.nodes.agent_v2 import DifyAgentNode
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingBundle, WorkflowAgentBindingResolver
 from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
@@ -62,6 +65,9 @@ from core.workflow.nodes.agent_v2.session_store import (
     WorkflowAgentSessionScope,
     WorkflowAgentWorkspaceStore,
 )
+from graphon.engine import Engine
+from graphon.engine.command import InMemoryChannel
+from graphon.engine_events import GraphRunSucceededEvent, NodeRunSucceededEvent
 from graphon.enums import (
     BuiltinNodeTypes,
     ErrorHandleMode,
@@ -71,6 +77,7 @@ from graphon.enums import (
     WorkflowNodeExecutionStatus,
 )
 from graphon.file import File, FileTransferMethod, FileType
+from graphon.graph import Graph
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.node_events import StreamChunkEvent, StreamCompletedEvent
 from graphon.runtime import InitParams, RuntimeState
@@ -1828,25 +1835,23 @@ def test_agent_routes_initialize_through_workflow_node_factory(
     assert node.node_data.agent_output_routes.enabled is enabled
 
 
-def test_agent_routes_use_the_successful_retry_to_fan_out_and_skip_other_branches():
-    from graphon.engine.scheduler import Scheduler
-    from graphon.engine_events.traversal import GraphEdgeSkippedEvent, GraphEdgeTakenEvent
-    from graphon.enums import NodeState
-    from graphon.graph.edge import Edge
-    from graphon.graph.graph import Graph
-    from graphon.nodes.end.end_node import EndNode
-    from graphon.nodes.end.entities import EndNodeData
-
+def test_agent_workflow_runs_only_the_downstream_nodes_selected_by_the_successful_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     outputs = iter([{"score": "invalid", "switch": "a"}, {"score": 42, "switch": "b"}])
+    requests: list[CreateRunRequest] = []
 
     class RetryingBackendClient(FileOutputBackendClient):
-        def _events(self, run_id: str):
+        @override
+        def create_run(self, request: CreateRunRequest) -> CreateRunResponse:
+            requests.append(request)
             self.output_payload = next(outputs)
-            return super()._events(run_id)
+            return super().create_run(request)
 
     resolver = FakeBindingResolver()
-    resolver.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
+    job = WorkflowNodeJobConfig.model_validate(
         {
+            "previous_node_output_refs": [{"node_id": "start", "output": "subject"}],
             "declared_outputs": [
                 {
                     "name": "score",
@@ -1860,38 +1865,62 @@ def test_agent_routes_use_the_successful_retry_to_fan_out_and_skip_other_branche
             },
         }
     )
-    node = _node(binding_resolver=resolver, agent_backend_client=RetryingBackendClient(output_payload={}))
-    result = list(node._run())[-1].node_run_result
-    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-    assert result.outputs["score"] == 42
+    resolver.binding.node_job_config = job
+    backend = RetryingBackendClient(output_payload={})
+    monkeypatch.setattr("core.workflow.node_factory.WorkflowAgentBindingResolver", lambda: resolver)
+    monkeypatch.setattr("core.workflow.nodes.agent_v2.session_store.WorkflowAgentWorkspaceStore", FakeSessionStore)
+    monkeypatch.setattr("clients.agent_backend.factory.create_agent_backend_run_client", lambda **_kwargs: backend)
 
-    edges = {
-        target: Edge(id=target, tail="agent-node", head=target, source_handle=handle)
-        for target, handle in [("a-end", "a"), ("b-end-1", "b"), ("b-end-2", "b")]
+    destinations = [("a-end", "a"), ("b-end-1", "b"), ("b-end-2", "b")]
+    graph_config: dict[str, object] = {
+        "nodes": [
+            {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "agent-node",
+                "data": {
+                    "type": "agent",
+                    "title": "Agent",
+                    "version": "2",
+                    "agent_node_kind": "dify_agent",
+                    "agent_output_routes": job.output_routes.model_dump(),
+                },
+            },
+            *[
+                {
+                    "id": node_id,
+                    "data": {
+                        "type": "end",
+                        "title": node_id,
+                        "outputs": [{"variable": "score", "value_selector": ["agent-node", "score"]}],
+                    },
+                }
+                for node_id, _route in destinations
+            ],
+        ],
+        "edges": [
+            {"id": "start-agent", "source": "start", "target": "agent-node"},
+            *[
+                {"id": f"agent-{node_id}", "source": "agent-node", "target": node_id, "sourceHandle": route}
+                for node_id, route in destinations
+            ],
+        ],
     }
-    leaves = {
-        target: EndNode(
-            node_id=target,
-            data=EndNodeData(title=target, outputs=[]),
-            init_params=node.init_params,
-            runtime_state=node.runtime_state,
-        )
-        for target in edges
+    params = _node().init_params.model_copy(update={"graph_config": graph_config})
+    pool = VariablePool()
+    pool.add(("start", "subject"), "workflow-replay-input")
+    state = RuntimeState(workflow_id=params.workflow_id, variable_pool=pool, start_at=0.0)
+    graph = Graph.init(graph_config=graph_config, node_factory=DifyNodeFactory(params, state), root_node_id="start")
+    events = list(Engine(graph=graph, runtime_state=state, command_channel=InMemoryChannel(), workers=1).run())
+
+    assert isinstance(events[-1], GraphRunSucceededEvent), events[-1]
+    assert len(requests) == 2
+    assert all("workflow-replay-input" in request.model_dump_json() for request in requests)
+    end_results = {
+        event.node_id: event.node_run_result.outputs["score"]
+        for event in events
+        if isinstance(event, NodeRunSucceededEvent) and event.node_id in {"a-end", "b-end-1", "b-end-2"}
     }
-    graph = Graph(
-        root_node=node,
-        nodes={"agent-node": node, **leaves},
-        edges=edges,
-        out_edges={"agent-node": list(edges)},
-        in_edges={target: [target] for target in edges},
-    )
-    ready, traversed = Scheduler(graph, node.runtime_state, "root").process_node_success(
-        "agent-node", result.edge_source_handle
-    )
-    assert ready == ["b-end-1", "b-end-2"]
-    assert [event.edge_id for event in traversed if isinstance(event, GraphEdgeTakenEvent)] == ["b-end-1", "b-end-2"]
-    assert [event.edge_id for event in traversed if isinstance(event, GraphEdgeSkippedEvent)] == ["a-end"]
-    assert leaves["a-end"].state == NodeState.SKIPPED
+    assert end_results == {"b-end-1": 42, "b-end-2": 42}
 
 
 @pytest.mark.parametrize("output", ["plain text", {}, {"switch": None}, {"switch": 1}, {"switch": "unknown"}])

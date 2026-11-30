@@ -103,10 +103,10 @@ The node SHALL retry the entire Agent attempt while any failed custom output has
 
 #### Scenario: Only the successful retry selects a route
 
-- **GIVEN** a routed Agent declares a numeric output with one retry, and routes A and B have downstream connections
-- **WHEN** the first attempt returns a non-numeric value and selects A, and the retry returns a number and selects B
-- **THEN** the node succeeds with the retry's numeric output and follows the connections for B
-- **AND** the connections for A are skipped
+- **GIVEN** a Workflow passes an upstream value to a routed Agent that declares a numeric output with one retry, and routes A and B have downstream connections
+- **WHEN** the first Agent attempt returns a non-numeric value and selects A, and the retry returns a number and selects B
+- **THEN** both attempts receive the upstream value, and only the downstream nodes connected to B execute
+- **AND** the downstream nodes receive the numeric result from the retry
 
 #### Scenario: Reject an unknown route ID
 
@@ -212,4 +212,4 @@ Feature: Agent v2 output routes across workflow surfaces
 ## Verification References
 
 - [Workflow publication service tests](../../../api/tests/unit_tests/services/agent/test_workflow_publish_service.py) cover ownership across published versions.
-- [Agent node tests](../../../api/tests/unit_tests/core/workflow/nodes/agent_v2/test_agent_node.py) cover branch scopes, paused execution, streaming, retry, and route selection. The fenced Cucumber scenarios above exercise editor behavior, not Workflow node execution.
+- [Agent node tests](../../../api/tests/unit_tests/core/workflow/nodes/agent_v2/test_agent_node.py) cover branch scopes, paused execution, streaming, and output handling. The Workflow engine retry test checks upstream input and executed downstream outputs using scripted Agent responses; it does not exercise Save or Publish. The fenced Cucumber scenarios above exercise editor behavior, not Workflow node execution.
