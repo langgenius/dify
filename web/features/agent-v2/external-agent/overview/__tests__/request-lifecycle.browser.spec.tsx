@@ -39,6 +39,7 @@ async function renderOverview() {
     interpolation: { escapeValue: false },
   })
   const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper({
+    accountProfile: { timezone: 'Pacific/Auckland' },
     currentWorkspace: { role: 'owner', id: detail.asset.tenant_id },
   })
   const { NavigationProvider } = createTestNavigation({ url: '/agents' })
@@ -65,6 +66,9 @@ it('keeps the loaded overview and its page session after a background detail rea
   onTestFinished(unmount)
   const heading = page.getByRole('heading', { name: detail.asset.name })
   await expect.element(heading).toBeVisible()
+  await expect
+    .element(page.getByText('Verified Nov 2, 2026', { exact: true }))
+    .toHaveAttribute('datetime', '2026-11-01T12:00:00.000Z')
 
   const backend = api.console.externalAgents.byAgentId.get
   backend.mockImplementationOnce(() => {

@@ -7,6 +7,7 @@ import { useAtomValue } from 'jotai'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
 import { EditExternalAgentConnection } from './edit-connection'
 
@@ -21,6 +22,7 @@ export function ExternalAgentConnection(props: ExternalAgentConnectionProps) {
   const canManage = useAtomValue(isCurrentWorkspaceManagerAtom)
   const verificationId = useId()
   const tracingId = useId()
+  const profile = useQuery(userProfileQueryOptions())
   const members = useQuery(consoleQuery.workspaces.current.members.get.queryOptions({ input: {} }))
   const connectedBy =
     members.data?.accounts.find((member) => member.id === overview.connectedBy)?.name ??
@@ -30,13 +32,14 @@ export function ExternalAgentConnection(props: ExternalAgentConnectionProps) {
       meta: { errorToast: false },
     }),
   )
-  const verifiedDate = overview.verifiedAt
+  const verifiedAt = overview.verifiedAt ? Date.parse(overview.verifiedAt) : Number.NaN
+  const verifiedDate = Number.isFinite(verifiedAt)
     ? new Intl.DateTimeFormat(i18n.language, {
         year: 'numeric',
         month: 'short',
         day: 'numeric',
-        timeZone: 'UTC',
-      }).format(new Date(overview.verifiedAt))
+        timeZone: profile.data?.profile.timezone || undefined,
+      }).format(verifiedAt)
     : null
 
   return (
@@ -96,9 +99,13 @@ export function ExternalAgentConnection(props: ExternalAgentConnectionProps) {
                 </Infotip>
               </dt>
               <dd className="text-text-secondary">
-                {verifiedDate
-                  ? t(($) => $['external.overview.verifiedAt'], { date: verifiedDate })
-                  : '—'}
+                {verifiedDate ? (
+                  <time dateTime={new Date(verifiedAt).toISOString()}>
+                    {t(($) => $['external.overview.verifiedAt'], { date: verifiedDate })}
+                  </time>
+                ) : (
+                  '—'
+                )}
               </dd>
             </div>
             <div className="grid grid-cols-[minmax(0,46%)_minmax(0,1fr)] gap-3 py-0.5">
