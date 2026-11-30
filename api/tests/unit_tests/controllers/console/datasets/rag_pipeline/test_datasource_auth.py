@@ -58,7 +58,7 @@ def _account() -> Account:
 
 
 def _i18n(text: str) -> dict[str, str]:
-    return {"en_US": text, "zh_Hans": text, "pt_BR": text, "ja_JP": text}
+    return {"en_US": text, "zh_Hans": text, "pt_BR": text, "ja_JP": text, "fr_FR": text}
 
 
 def _provider_config(name: str, type_: str, label: str, *, required: bool = True) -> dict[str, object]:

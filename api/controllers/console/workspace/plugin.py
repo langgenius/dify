@@ -114,7 +114,7 @@ class ParserList(BaseModel):
     page_size: int = Field(default=256, ge=1, le=256, description="Page size (1-256)")
 
 
-type PluginCategoryListLanguage = Literal["en_US", "zh_Hans", "ja_JP", "pt_BR"]
+type PluginCategoryListLanguage = Literal["en_US", "zh_Hans", "ja_JP", "pt_BR", "fr_FR"]
 
 
 class PluginCategoryListQuery(BaseModel):
@@ -122,7 +122,7 @@ class PluginCategoryListQuery(BaseModel):
     page_size: int = Field(default=256, ge=1, le=256, description="Page size (1-256)")
     query: str = Field(default="", max_length=256, description="Case-insensitive search query")
     tags: list[str] = Field(default_factory=list, max_length=128, description="Match any plugin tag")
-    language: Literal["en_US", "zh_Hans", "ja_JP", "pt_BR"] = Field(
+    language: Literal["en_US", "zh_Hans", "ja_JP", "pt_BR", "fr_FR"] = Field(
         default="en_US", description="Language used for localized label and description search"
     )
 
