@@ -145,7 +145,7 @@ catalog:
   '@tanstack/form-core': 1.33.5
   '@tanstack/query-core': 5.108.3
   '@tanstack/react-form': 1.33.5
-  '@tanstack/react-hotkeys': 0.23.1
+  '@tanstack/react-hotkeys': 0.27.2
   '@tanstack/react-query': 5.108.3
   '@tanstack/react-virtual': 3.14.28
   '@testing-library/dom': 10.4.2

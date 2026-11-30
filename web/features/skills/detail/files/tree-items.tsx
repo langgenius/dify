@@ -17,7 +17,7 @@ import {
 } from '@langgenius/dify-ui/context-menu'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { formatForDisplay, matchesKeyboardEvent } from '@tanstack/react-hotkeys'
+import { matchesKeyboardEvent, useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getSkillFileIconClass } from './file-format'
@@ -141,6 +141,7 @@ function FileActionMenuItems({
   onRename: () => void
   onUploadFiles: () => void
 }) {
+  const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])
   const ActionItem = kind === 'context' ? ContextMenuItem : MenuItem
