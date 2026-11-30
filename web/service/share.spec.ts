@@ -1,6 +1,6 @@
 import type { Parameters as AppParameters } from '@dify/contracts/api/console/trial-apps/types.gen'
-import type { WebAppParametersResponse } from '@dify/contracts/api/web/types.gen'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { selectAppParameters } from '@/service/console/app-parameters-select'
 import { userInputsFormToPromptVariables } from '@/utils/model-config'
 import { createHttpError } from './http-error'
 
@@ -46,7 +46,6 @@ const {
   fetchConversations,
   generationConversationName,
   fetchAppMeta,
-  fetchAppParams,
   fetchChatList,
   textToAudioStream,
   fetchWebSAMLSSOUrl,
@@ -377,10 +376,7 @@ it('loads installed-app metadata and initial chat history without sending the ol
   })
 })
 
-it.each([
-  { source: AppSourceType.installedApp, prefix: 'installed-apps' },
-  { source: AppSourceType.tryApp, prefix: 'trial-apps' },
-])('loads $source parameters through the shared typed UI adapter', async ({ source, prefix }) => {
+it('preserves input defaults when adapting app parameters to UI config', () => {
   const numberDefaults = [0, 42, -7.123456, '12.5']
   const fileDefault = {
     id: 'default-file',
@@ -404,13 +400,6 @@ it.each([
     },
   ]
   const parameters: AppParameters = {
-    ...(source === AppSourceType.installedApp
-      ? {
-          connection_revision: null,
-          requires_end_user_connections: false,
-          connection_requirements: [],
-        }
-      : {}),
     opening_statement: null,
     suggested_questions: ['Next question'],
     suggested_questions_after_answer: { enabled: false },
@@ -468,11 +457,7 @@ it.each([
       },
     ],
   }
-  request.mockReset().mockResolvedValueOnce(Response.json(parameters))
-  const result = await fetchAppParams(source, 'selected-app')
-  expect(new URL(request.mock.calls[0]![0]).pathname).toBe(
-    `/console/api/${prefix}/selected-app/parameters`,
-  )
+  const result = selectAppParameters(parameters)
   expect(result).toMatchObject({
     opening_statement: '',
     suggested_questions: ['Next question'],
@@ -551,54 +536,14 @@ describe('public app requests through the generated WebApp client', () => {
     expect(publicRequestCalls()).toEqual([['/saved-messages', 'GET']])
   })
 
-  it('reads app metadata and adapts parameters from the current Web App address', async () => {
-    const parameters: WebAppParametersResponse = {
-      account_login_enabled: true,
-      allow_anonymous_end_user_auth: false,
-      annotation_reply: {},
-      connection_requirements: [],
-      connection_revision: null,
-      console_web_url: 'https://console.example.com',
-      file_upload: {},
-      more_like_this: {},
-      opening_statement: null,
-      requires_end_user_connections: false,
-      retriever_resource: {},
-      sensitive_word_avoidance: {},
-      show_thoughts: { enabled: true },
-      speech_to_text: {},
-      suggested_questions: [],
-      suggested_questions_after_answer: {},
-      system_parameters: {
-        audio_file_size_limit: 1,
-        file_size_limit: 2,
-        image_file_size_limit: 3,
-        video_file_size_limit: 4,
-        workflow_file_upload_limit: 5,
-      },
-      text_to_speech: {},
-      user_input_form: [],
-    }
+  it('reads app metadata from the current Web App address', async () => {
     window.history.replaceState({}, '', '/environment/chat/environment-app')
-    request
-      .mockResolvedValueOnce(Response.json({ tool_icons: {} }))
-      .mockResolvedValueOnce(Response.json(parameters))
+    request.mockResolvedValueOnce(Response.json({ tool_icons: {} }))
     await fetchAppMeta(AppSourceType.webApp)
-    await expect(fetchAppParams(AppSourceType.webApp)).resolves.toMatchObject({
-      account_login_enabled: true,
-      opening_statement: '',
-      show_thoughts: { enabled: true },
-    })
-    expect(publicRequestCalls()).toEqual([
-      ['/meta', 'GET'],
-      ['/parameters', 'GET'],
-    ])
+    expect(publicRequestCalls()).toEqual([['/meta', 'GET']])
     expect(
       request.mock.calls.map(([, , options]) => new URL(options!.request!.url).pathname),
-    ).toEqual([
-      '/api/environment/environment-app/meta',
-      '/api/environment/environment-app/parameters',
-    ])
+    ).toEqual(['/api/environment/environment-app/meta'])
     window.history.replaceState({}, '', '/')
   })
 })

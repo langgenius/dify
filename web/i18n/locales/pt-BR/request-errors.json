@@ -176,7 +176,7 @@
   "forbidden.ownerTransferPlan": "Seu plano atual não permite transferir a propriedade do espaço de trabalho.",
   "forbidden.ownerTransferPolicy": "A política do espaço de trabalho não permite transferir a propriedade.",
   "forbidden.personalAccessTokenExpired": "O token de acesso pessoal expirou.",
-  "forbidden.webAppOriginNotAllowed": "A origem da solicitação do aplicativo Web não é permitida.",
+  "forbidden.webAppOriginNotAllowed": "Solicitações deste site não são permitidas.",
   "generic.network": "Não foi possível conectar ao servidor. Verifique sua conexão de rede e tente novamente.",
   "generic.rateLimited": "Muitas solicitações. Aguarde um momento e tente novamente.",
   "generic.server": "O servidor encontrou um problema. Tente novamente mais tarde.",
