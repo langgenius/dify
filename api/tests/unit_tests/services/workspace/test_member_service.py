@@ -373,6 +373,7 @@ class TestMemberServiceCases:
         account_domain: AccountDomain,
         members: tuple[str, str, str],
         sqlite_session: Session,
+        redis_transport: tuple[RedisClientWrapper, Mock],
         monkeypatch: pytest.MonkeyPatch,
         existing_account: bool,
         preference: str | None,
@@ -384,16 +385,19 @@ class TestMemberServiceCases:
         if existing_account:
             sqlite_session.add(Account(name="Invitee", email=email, interface_language=preference))
             sqlite_session.commit()
-        redis = create_autospec(RedisClientWrapper, instance=True)
+        redis, _commands = redis_transport
         gateway = WorkspaceInvitationGateway(tokens=RedisInvitationTokenStore(redis=redis), redis=redis)
         account_domain.delivery.send.side_effect = gateway.send
-        enqueue = Mock()
-        monkeypatch.setattr("services.workspace.gateways.send_invite_member_mail_task.delay", enqueue)
+        enqueued_languages: list[str] = []
+
+        def record_enqueue(*, language: str, **_payload: str) -> None:
+            enqueued_languages.append(language)
+
+        monkeypatch.setattr("services.workspace.gateways.send_invite_member_mail_task.delay", record_enqueue)
 
         account_domain.invitations.invite(RequestContext("request", None, owner_id, workspace_id), email, hint)
 
-        enqueue.assert_called_once()
-        assert enqueue.call_args.kwargs["language"] == expected_locale
+        assert enqueued_languages == [expected_locale]
 
     @staticmethod
     def test_reinvitation_retires_earlier_links_after_the_new_one_is_sent(
