@@ -1,10 +1,11 @@
+import type { PopoverActions } from '@langgenius/dify-ui/popover'
 import type { ExternalAgentOverview } from '../model'
 import type { ExternalAgentWorkflowBinding, ExternalAgentWorkflowPreviewAgent } from './types'
 import type { AgentRosterNodeData } from '@/app/components/workflow/block-selector/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useId, useState } from 'react'
+import { useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { WorkflowAgentSelectorContent } from '@/app/components/workflow/block-selector/workflow-agent-selector'
@@ -32,7 +33,7 @@ export function ExternalAgentField({
 }) {
   const { t } = useTranslation(['workflow', 'workflowAgent', 'agentRoster'])
   const labelId = useId()
-  const [open, setOpen] = useState(false)
+  const pickerActions = useRef<PopoverActions>(null)
   const originalName = binding?.original_reference?.display_name
   const name =
     overview?.agent.name ??
@@ -40,7 +41,7 @@ export function ExternalAgentField({
       ? originalName
       : t(($) => $['external.workflow.unconnected'], { ns: 'agentRoster' }))
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover actionsRef={pickerActions}>
       <div role="group" aria-labelledby={labelId} className="px-4 pt-4 pb-2">
         <div className="mb-1 flex h-6 items-center justify-between gap-2">
           <span id={labelId} className="system-sm-semibold-uppercase text-text-secondary">
@@ -105,9 +106,12 @@ export function ExternalAgentField({
         </PopoverTitle>
         <WorkflowAgentSelectorContent
           onSelect={onSelectDify}
-          onSelectExternal={onChange}
+          onSelectExternal={(agent) => {
+            pickerActions.current?.close()
+            return onChange(agent)
+          }}
           onStartFromScratch={onStartFromScratch}
-          onRequestClose={() => setOpen(false)}
+          onRequestClose={() => pickerActions.current?.close()}
         />
       </PopoverContent>
     </Popover>
