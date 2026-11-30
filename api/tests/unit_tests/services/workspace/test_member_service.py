@@ -60,6 +60,7 @@ from services.system_feature_service import SystemFeatureService
 from services.workspace import gateways
 from services.workspace.contracts import (
     OwnerTransferToken,
+    WorkspaceMemberPage,
     WorkspaceMemberRecord,
     WorkspaceMemberRemoval,
     WorkspaceMemberRole,
@@ -1413,6 +1414,9 @@ class RecordingMemberQuery:
         self.workspace_ids.append(workspace_id)
         self.requested_roles.append(role)
         return self.records
+
+    def member_page(self, workspace_id: str, *, page: int, limit: int, keyword: str) -> WorkspaceMemberPage:
+        raise AssertionError(f"Unexpected paginated member query: {workspace_id=}, {page=}, {limit=}, {keyword=}")
 
 
 class RecordingRoleResolver:
