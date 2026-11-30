@@ -7,7 +7,7 @@ from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import BadRequest, InternalServerError, NotFound
+from werkzeug.exceptions import BadRequest, Forbidden, InternalServerError, NotFound
 
 import services
 from configs import dify_config
@@ -44,17 +44,18 @@ from core.errors.error import (
 )
 from core.helper.trace_id_helper import get_external_trace_id, get_trace_session_id, omit_trace_session_id_from_payload
 from enums import CloudPlan, DeploymentEdition
+from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
 from libs.external_api import error_responses
 from libs.helper import UUIDStrOrEmpty
 from models.model import App, AppMode, EndUser
-from services.app_generate_service import AppGenerateService
+from services.app_definition_query_service import ServiceApiEndUserAuthError
 from services.app_task_service import AppTaskService
-from services.billing_service import BillingService
 from services.conversation_service import ConversationService
 from services.errors.app import IsDraftWorkflowError, WorkflowIdFormatError, WorkflowNotFoundError
 from services.errors.llm import InvokeRateLimitError
+from services.feature_service import FeatureService
 
 logger = logging.getLogger(__name__)
 
@@ -251,7 +252,7 @@ class CompletionApi(Resource):
         args["auto_generate_name"] = False
 
         try:
-            response = AppGenerateService.generate(
+            response = application_services().app_generation.generate(
                 session=session,
                 app_model=app_model,
                 user=end_user,
@@ -419,8 +420,7 @@ class ChatApi(Resource):
             and payload.workflow_id
             and dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
         ):
-            billing_info = BillingService.get_info(app_model.tenant_id, exclude_vector_space=True)
-            if billing_info.subscription.plan == CloudPlan.SANDBOX:
+            if FeatureService.get_workspace_plan(app_model.tenant_id) == CloudPlan.SANDBOX:
                 raise WorkflowVersionExecutionNotAllowedError()
 
         external_trace_id = get_external_trace_id(request)
@@ -443,7 +443,7 @@ class ChatApi(Resource):
                     session=session,
                 )
 
-            response = AppGenerateService.generate(
+            response = application_services().app_generation.generate(
                 session=session,
                 app_model=app_model,
                 user=end_user,
@@ -454,6 +454,8 @@ class ChatApi(Resource):
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
+        except ServiceApiEndUserAuthError as error:
+            raise Forbidden(str(error)) from error
         except WorkflowNotFoundError as ex:
             raise NotFound(str(ex)) from ex
         except IsDraftWorkflowError as ex:

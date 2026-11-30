@@ -186,8 +186,8 @@ const WorkflowToolOutputName = React.memo(
             <Infotip>
               <InfotipTrigger
                 aria-labelledby={outputNameId}
-                className="text-text-warning-secondary"
-                iconSize="small"
+                className="m-0.5 text-text-warning-secondary"
+                size="sm"
                 iconVariant="warning"
               />
               <InfotipContent
@@ -362,7 +362,7 @@ export function WorkflowToolDrawer({
                 <div className="flex items-center justify-between gap-3">
                   <IconPickerTrigger
                     aria-label={t(($) => $['createTool.changeIcon'], { ns: 'tools' })}
-                    className="shrink-0 cursor-pointer rounded-[10px]"
+                    className="shrink-0 rounded-[10px]"
                   >
                     <IconPickerIcon size="large" />
                   </IconPickerTrigger>
@@ -386,7 +386,7 @@ export function WorkflowToolDrawer({
                   *
                 </span>
                 <Infotip>
-                  <InfotipTrigger aria-labelledby={toolNameLabelId} className="ms-1 size-3.5" />
+                  <InfotipTrigger aria-labelledby={toolNameLabelId} className="ms-1" />
                   <InfotipContent aria-labelledby={toolNameLabelId} className="w-45">
                     {t(($) => $['createTool.nameForToolCallPlaceHolder'], { ns: 'tools' })}
                   </InfotipContent>

@@ -24,6 +24,8 @@ from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType, NodeType
 from graphon.graph import NodeFactory
 from graphon.nodes.base.node import Node
+from services.file_service import UploadFileCreator
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from tests.helpers.workflow.mock_nodes import (
     MockAgentNode,
     MockCodeNode,
@@ -102,6 +104,8 @@ class MockNodeFactory(NodeFactory):
         self,
         init_params: "InitParams",
         runtime_state: "RuntimeState",
+        knowledge_retrieval: KnowledgeRetriever,
+        knowledge_index_files: UploadFileCreator,
         mock_config: "MockConfig | None" = None,
     ) -> None:
         """
@@ -111,7 +115,12 @@ class MockNodeFactory(NodeFactory):
         :param runtime_state: Graph runtime state
         :param mock_config: Optional mock configuration for customizing mock behavior
         """
-        self._delegate = DifyNodeFactory(init_params=init_params, runtime_state=runtime_state)
+        self._delegate = DifyNodeFactory(
+            init_params=init_params,
+            runtime_state=runtime_state,
+            knowledge_retrieval=knowledge_retrieval,
+            knowledge_index_files=knowledge_index_files,
+        )
         self.mock_config = mock_config
 
         # Map of node types that should be mocked
@@ -130,6 +139,8 @@ class MockNodeFactory(NodeFactory):
         return MockNodeFactory(
             init_params=self.init_params,
             runtime_state=runtime_state,
+            knowledge_retrieval=self._delegate.knowledge_retrieval,
+            knowledge_index_files=self._delegate.knowledge_index_files,
             mock_config=self.mock_config,
         )
 
@@ -199,6 +210,15 @@ class MockNodeFactory(NodeFactory):
                     mock_config=self.mock_config,
                     credentials_provider=self._delegate._llm_credentials_provider,
                     model_factory=self._delegate._llm_model_factory,
+                )
+            if node_type == BuiltinNodeTypes.TOOL:
+                return mock_class(
+                    node_id=node_id,
+                    data=resolved_node_data,
+                    init_params=self.init_params,
+                    runtime_state=self.runtime_state,
+                    mock_config=self.mock_config,
+                    knowledge_retrieval=self._delegate.knowledge_retrieval,
                 )
             return mock_class(
                 node_id=node_id,
