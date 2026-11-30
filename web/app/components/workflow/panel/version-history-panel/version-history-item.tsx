@@ -92,7 +92,7 @@ function VersionHistoryItem({
         aria-current={isSelected ? 'true' : undefined}
         className={cn(
           'absolute inset-0 rounded-lg outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
-          isSelected ? 'cursor-default' : 'cursor-pointer',
+          isSelected && 'cursor-default',
         )}
         onClick={handleClickItem}
       />

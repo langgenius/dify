@@ -1094,7 +1094,7 @@ export function SkillFileEditor({
             <button
               type="button"
               aria-label={t(($) => $['skillManagement.detail.builder.open'])}
-              className="flex h-8 w-33.25 cursor-pointer items-center justify-center gap-0.5 rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3 py-2 system-xs-semibold-uppercase text-text-accent shadow-xs outline-hidden backdrop-blur-[5px] hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+              className="flex h-8 w-33.25 items-center justify-center gap-0.5 rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3 py-2 system-xs-semibold-uppercase text-text-accent shadow-xs outline-hidden backdrop-blur-[5px] hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
               onClick={onOpenBuilder}
             >
               <span aria-hidden className="i-ri-box-3-line size-4" />
@@ -1230,7 +1230,7 @@ export function SkillFileEditor({
                           <button
                             type="button"
                             aria-label={t(($) => $['skillManagement.detail.cancelAddMetadata'])}
-                            className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-text-quaternary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                            className="flex size-6 shrink-0 items-center justify-center rounded-md text-text-quaternary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
                             onClick={handleCancelAddMetadata}
                           >
                             <span aria-hidden className="i-ri-delete-bin-line size-3.5" />
@@ -1276,7 +1276,7 @@ export function SkillFileEditor({
                       <div className="flex flex-col items-start px-1">
                         <button
                           type="button"
-                          className="flex h-6 shrink-0 cursor-pointer items-center justify-center gap-px overflow-hidden rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1.5 system-xs-medium text-components-button-secondary-text shadow-xs outline-hidden backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                          className="flex h-6 shrink-0 items-center justify-center gap-px overflow-hidden rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1.5 system-xs-medium text-components-button-secondary-text shadow-xs outline-hidden backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
                           onClick={() => {
                             setMetadataAdding(true)
                             window.requestAnimationFrame(() => metadataKeyInputRef.current?.focus())

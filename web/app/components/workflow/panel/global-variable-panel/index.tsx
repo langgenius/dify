@@ -10,7 +10,7 @@ import { isInWorkflowPage } from '../../constants'
 import Item from './item'
 
 const Panel = () => {
-  const { t } = useTranslation(['workflow'] as const)
+  const { t } = useTranslation(['workflow', 'common'] as const)
   const isChatflow = useAtomValue(isChatflowAtom)
   const setShowPanel = useStore((s) => s.setShowGlobalVariablePanel)
   const isWorkflowPage = isInWorkflowPage()
@@ -75,12 +75,14 @@ const Panel = () => {
       <div className="flex shrink-0 items-center justify-between p-4 pb-0 system-xl-semibold text-text-primary">
         {t(($) => $['globalVar.title'], { ns: 'workflow' })}
         <div className="flex items-center">
-          <div
-            className="flex size-6 cursor-pointer items-center justify-center"
+          <button
+            type="button"
+            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+            className="flex size-6 items-center justify-center focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
             onClick={() => setShowPanel(false)}
           >
             <RiCloseLine className="size-4 text-text-tertiary" />
-          </div>
+          </button>
         </div>
       </div>
       <div className="shrink-0 px-4 py-1 system-sm-regular text-text-tertiary">

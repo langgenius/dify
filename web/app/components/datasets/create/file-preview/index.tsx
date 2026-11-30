@@ -47,7 +47,7 @@ const FilePreview = ({ file, hidePreview }: IProps) => {
           <h2 id={headingId}>{t(($) => $['stepOne.filePreview'], { ns: 'datasetCreation' })}</h2>
           <button
             type="button"
-            className="flex size-6 cursor-pointer items-center justify-center border-none bg-transparent p-0 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="flex size-6 items-center justify-center border-none bg-transparent p-0 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             onClick={hidePreview}
           >

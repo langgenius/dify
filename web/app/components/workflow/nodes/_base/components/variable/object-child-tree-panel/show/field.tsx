@@ -68,13 +68,18 @@ const Field: FC<Props> = ({ name, payload, depth = 1, required, rootClassName })
         <div className="w-0 grow">
           <div className="relative flex select-none">
             {hasChildren && (
-              <RiArrowDropDownLine
+              <button
+                type="button"
+                aria-label={name}
+                aria-expanded={!fold}
                 className={cn(
-                  'absolute -inset-s-4.5 top-[50%] h-4 w-4 translate-y-[-50%] cursor-pointer bg-components-panel-bg text-text-tertiary',
-                  fold && 'rotate-270 text-text-accent',
+                  'absolute -inset-s-4.5 top-[50%] flex h-4 w-4 translate-y-[-50%] bg-components-panel-bg text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                  fold && 'text-text-accent',
                 )}
                 onClick={() => setFold((isFolded) => !isFolded)}
-              />
+              >
+                <RiArrowDropDownLine className={cn('size-4', fold && 'rotate-270')} aria-hidden />
+              </button>
             )}
             <div
               className={cn(

@@ -44,10 +44,10 @@ const VariableTypeSelector = <T extends string>({
       onOpenChange={setOpen}
       onValueChange={handleValueChange}
     >
-      <SelectTrigger className="h-auto w-full max-w-none cursor-pointer rounded-none bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent data-popup-open:bg-transparent [&>*:last-child]:hidden">
+      <SelectTrigger className="h-auto w-full max-w-none rounded-none bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent data-popup-open:bg-transparent [&>*:last-child]:hidden">
         <div
           className={cn(
-            'flex w-full cursor-pointer items-center px-2',
+            'flex w-full items-center px-2',
             !inCell &&
               'rounded-lg bg-components-input-bg-normal py-1 hover:bg-state-base-hover-alt',
             inCell && 'py-0.5 hover:bg-state-base-hover',

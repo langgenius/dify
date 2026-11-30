@@ -63,7 +63,7 @@ const Records = ({ records, onClickRecord }: RecordsProps) => {
             >
               <button
                 type="button"
-                className="flex cursor-pointer items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
+                className="flex items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
                 onClick={handleSortTime}
               >
                 {t(($) => $['table.header.time'], { ns: 'datasetHitTesting' })}
@@ -110,7 +110,7 @@ const Records = ({ records, onClickRecord }: RecordsProps) => {
                 <td className="w-48 p-3 pe-2">
                   <button
                     type="button"
-                    className="w-full cursor-pointer rounded-sm text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
+                    className="w-full rounded-sm text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
                     onClick={() => onClickRecord(record)}
                   >
                     {formatTime(

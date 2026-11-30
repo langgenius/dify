@@ -31,7 +31,7 @@ const AppTypeSelector = ({ value, onChange }: AppSelectorProps) => {
         <PopoverTrigger
           aria-label={triggerLabel}
           className={cn(
-            'flex cursor-pointer items-center justify-between rounded-md px-2 hover:bg-state-base-hover',
+            'flex items-center justify-between rounded-md px-2 hover:bg-state-base-hover',
             value.length > 0 && 'pe-7',
           )}
         >
