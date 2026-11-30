@@ -1,9 +1,11 @@
+from collections.abc import Mapping
+from types import TracebackType
+from typing import Self, override
 from unittest.mock import MagicMock, patch
 
 import pytest
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-import core.external_data_tool.api.api as api_module
 from core.external_data_tool.api.api import ApiExternalDataTool
 from models.api_based_extension import APIBasedExtension, APIBasedExtensionPoint
 
@@ -26,9 +28,17 @@ def test_api_external_data_tool_name() -> None:
     assert ApiExternalDataTool.name == "api"
 
 
-def test_validate_config_success(api_extension: APIBasedExtension) -> None:
+@pytest.mark.usefixtures("unbound_session_factory")
+def test_validate_config_success(
+    api_extension: APIBasedExtension,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
     # Should not raise exception
-    ApiExternalDataTool.validate_config("tenant_id", {"api_based_extension_id": "ext_id"})
+    ApiExternalDataTool.validate_config(
+        "tenant_id",
+        {"api_based_extension_id": "ext_id"},
+        session_maker=sqlite_session_factory,
+    )
 
 
 def test_validate_config_missing_id() -> None:
@@ -36,24 +46,42 @@ def test_validate_config_missing_id() -> None:
         ApiExternalDataTool.validate_config("tenant_id", {})
 
 
-def test_validate_config_invalid_id() -> None:
+@pytest.mark.usefixtures("unbound_session_factory")
+def test_validate_config_invalid_id(sqlite_session_factory: sessionmaker[Session]) -> None:
     with pytest.raises(ValueError, match="api_based_extension_id is invalid"):
-        ApiExternalDataTool.validate_config("tenant_id", {"api_based_extension_id": "ext_id"})
+        ApiExternalDataTool.validate_config(
+            "tenant_id",
+            {"api_based_extension_id": "ext_id"},
+            session_maker=sqlite_session_factory,
+        )
 
 
-def test_validate_config_rejects_other_tenant_extension(api_extension: APIBasedExtension) -> None:
+@pytest.mark.usefixtures("unbound_session_factory")
+def test_validate_config_rejects_other_tenant_extension(
+    api_extension: APIBasedExtension,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
     with pytest.raises(ValueError, match="api_based_extension_id is invalid"):
-        ApiExternalDataTool.validate_config("other_tenant", {"api_based_extension_id": "ext_id"})
+        ApiExternalDataTool.validate_config(
+            "other_tenant",
+            {"api_based_extension_id": "ext_id"},
+            session_maker=sqlite_session_factory,
+        )
 
 
 @pytest.fixture
-def api_tool() -> ApiExternalDataTool:
+def api_tool(sqlite_session_factory: sessionmaker[Session]) -> ApiExternalDataTool:
     # Use standard kwargs as it inherits from ExternalDataTool which is typically a Pydantic BaseModel
     return ApiExternalDataTool(
-        tenant_id="tenant_id", app_id="app_id", variable="var1", config={"api_based_extension_id": "ext_id"}
+        tenant_id="tenant_id",
+        app_id="app_id",
+        variable="var1",
+        config={"api_based_extension_id": "ext_id"},
+        session_maker=sqlite_session_factory,
     )
 
 
+@pytest.mark.usefixtures("unbound_session_factory")
 @patch("core.external_data_tool.api.api.encrypter")
 @patch("core.external_data_tool.api.api.APIBasedExtensionRequestor")
 def test_query_success(
@@ -91,71 +119,93 @@ def test_query_missing_extension_id() -> None:
         api_tool.query({}, "")
 
 
+@pytest.mark.usefixtures("unbound_session_factory")
 def test_query_invalid_extension(api_tool: ApiExternalDataTool) -> None:
     with pytest.raises(ValueError, match=".*error: api_based_extension_id is invalid"):
         api_tool.query({}, "")
 
 
-def test_query_rejects_other_tenant_extension(api_extension: APIBasedExtension) -> None:
+@pytest.mark.usefixtures("unbound_session_factory")
+def test_query_rejects_other_tenant_extension(
+    api_extension: APIBasedExtension,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
     other_tenant_tool = ApiExternalDataTool(
         tenant_id="other_tenant",
         app_id="app_id",
         variable="var1",
         config={"api_based_extension_id": "ext_id"},
+        session_maker=sqlite_session_factory,
     )
     with pytest.raises(ValueError, match=".*error: api_based_extension_id is invalid"):
         other_tenant_tool.query({}, "")
 
 
+@pytest.mark.usefixtures("unbound_session_factory")
 @patch("core.external_data_tool.api.api.encrypter")
 @patch("core.external_data_tool.api.api.APIBasedExtensionRequestor")
 def test_query_closes_session_before_outbound_request(
     mock_requestor_class: MagicMock,
     mock_encrypter: MagicMock,
-    api_tool: ApiExternalDataTool,
     api_extension: APIBasedExtension,
-    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
 ) -> None:
     mock_encrypter.decrypt_token.return_value = "decrypted_key"
 
     opened_sessions = 0
     closed_sessions = 0
-    original_create_session = api_module.session_factory.create_session
 
-    class _TrackedSession:
-        def __init__(self, session: Session) -> None:
-            self._session = session
-
-        def __enter__(self) -> Session:
+    class _TrackedSession(Session):
+        @override
+        def __enter__(self) -> Self:
             nonlocal opened_sessions
             opened_sessions += 1
-            return self._session.__enter__()
+            return super().__enter__()
 
-        def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
+        @override
+        def __exit__(
+            self,
+            type_: type[BaseException] | None,
+            value: BaseException | None,
+            traceback: TracebackType | None,
+        ) -> None:
             nonlocal closed_sessions
             try:
-                self._session.__exit__(exc_type, exc_val, exc_tb)
+                super().__exit__(type_, value, traceback)
             finally:
                 closed_sessions += 1
 
-    monkeypatch.setattr(
-        api_module.session_factory,
-        "create_session",
-        lambda: _TrackedSession(original_create_session()),
+    tracked_session_maker: sessionmaker[Session] = sessionmaker(
+        bind=sqlite_session.get_bind(),
+        class_=_TrackedSession,
+        expire_on_commit=False,
+    )
+    tracked_tool = ApiExternalDataTool(
+        tenant_id="tenant_id",
+        app_id="app_id",
+        variable="var1",
+        config={"api_based_extension_id": "ext_id"},
+        session_maker=tracked_session_maker,
     )
 
     session_states_at_request: list[tuple[int, int]] = []
 
-    def _record_request(**_kwargs: object) -> dict[str, str]:
+    def _record_request(
+        *,
+        point: APIBasedExtensionPoint,
+        params: Mapping[str, str | Mapping[str, str] | None],
+    ) -> dict[str, str]:
+        del point, params
         session_states_at_request.append((opened_sessions, closed_sessions))
         return {"result": "ok"}
 
     mock_requestor_class.return_value.request.side_effect = _record_request
 
-    assert api_tool.query({}, None) == "ok"
+    assert tracked_tool.query({}, None) == "ok"
     assert session_states_at_request == [(1, 1)]
 
 
+@pytest.mark.usefixtures("unbound_session_factory")
 @patch("core.external_data_tool.api.api.encrypter")
 @patch("core.external_data_tool.api.api.APIBasedExtensionRequestor")
 def test_query_requestor_init_error(
@@ -172,6 +222,7 @@ def test_query_requestor_init_error(
         api_tool.query({}, "")
 
 
+@pytest.mark.usefixtures("unbound_session_factory")
 @patch("core.external_data_tool.api.api.encrypter")
 @patch("core.external_data_tool.api.api.APIBasedExtensionRequestor")
 def test_query_no_result_in_response(
@@ -189,6 +240,7 @@ def test_query_no_result_in_response(
         api_tool.query({}, "")
 
 
+@pytest.mark.usefixtures("unbound_session_factory")
 @patch("core.external_data_tool.api.api.encrypter")
 @patch("core.external_data_tool.api.api.APIBasedExtensionRequestor")
 def test_query_result_not_string(

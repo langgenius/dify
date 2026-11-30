@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Any, TypedDict, override
 
 from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.db.session_factory import session_factory
 from core.extension.api_based_extension_requestor import APIBasedExtensionRequestor
@@ -19,11 +20,16 @@ class _ExtensionCredentials:
     api_key: str
 
 
-def _load_api_based_extension(tenant_id: str, api_based_extension_id: str) -> _ExtensionCredentials | None:
+def _load_api_based_extension(
+    tenant_id: str,
+    api_based_extension_id: str,
+    *,
+    session_maker: sessionmaker[Session],
+) -> _ExtensionCredentials | None:
     """Load tenant-scoped API extension credentials in a short-lived session.
 
-    Precondition: ``session_factory`` is configured and ``tenant_id`` / ``api_based_extension_id``
-    identify the workspace and requested extension.
+    Precondition: ``session_maker`` is bound to the application database and ``tenant_id`` /
+    ``api_based_extension_id`` identify the workspace and requested extension.
     Postcondition: the lookup session is closed before returning. Returns ``_ExtensionCredentials``
     when a matching row exists for ``tenant_id``, or ``None`` otherwise. No database state is modified.
     """
@@ -31,7 +37,7 @@ def _load_api_based_extension(tenant_id: str, api_based_extension_id: str) -> _E
         APIBasedExtension.tenant_id == tenant_id,
         APIBasedExtension.id == api_based_extension_id,
     )
-    with session_factory.create_session() as session:
+    with session_maker() as session:
         api_based_extension = session.scalar(stmt)
         if api_based_extension is None:
             return None
@@ -59,12 +65,31 @@ class ApiExternalDataTool(ExternalDataTool):
     name: str = "api"
     """the unique name of external data tool"""
 
+    def __init__(
+        self,
+        tenant_id: str,
+        app_id: str,
+        variable: str,
+        config: dict[str, Any] | None = None,
+        *,
+        session_maker: sessionmaker[Session] | None = None,
+    ) -> None:
+        super().__init__(tenant_id, app_id, variable, config)
+        self._session_maker = session_maker
+
     @classmethod
     @override
-    def validate_config(cls, tenant_id: str, config: dict[str, Any]):
+    def validate_config(
+        cls,
+        tenant_id: str,
+        config: dict[str, Any],
+        *,
+        session_maker: sessionmaker[Session] | None = None,
+    ) -> None:
         """Validate the incoming form config data against tenant-owned API extensions.
 
-        Precondition: ``session_factory`` is configured and ``config`` is a mapping of tool fields.
+        Precondition: ``session_maker`` (or the configured process-wide ``session_factory``) is
+        bound to the application database and ``config`` is a mapping of tool fields.
         Postcondition: returns ``None`` only when ``api_based_extension_id`` exists for ``tenant_id``;
         otherwise raises ``ValueError``. Any opened database session is closed before returning or raising.
         """
@@ -73,7 +98,15 @@ class ApiExternalDataTool(ExternalDataTool):
         if not api_based_extension_id:
             raise ValueError("api_based_extension_id is required")
 
-        if _load_api_based_extension(tenant_id=tenant_id, api_based_extension_id=api_based_extension_id) is None:
+        maker = session_maker or session_factory.get_session_maker()
+        if (
+            _load_api_based_extension(
+                tenant_id=tenant_id,
+                api_based_extension_id=api_based_extension_id,
+                session_maker=maker,
+            )
+            is None
+        ):
             raise ValueError("api_based_extension_id is invalid")
 
     @override
@@ -81,7 +114,8 @@ class ApiExternalDataTool(ExternalDataTool):
         """Query the external data tool via its configured API-based extension.
 
         Precondition: ``self.config`` contains a non-null ``api_based_extension_id`` belonging to
-        ``self.tenant_id`` and ``session_factory`` is configured.
+        ``self.tenant_id`` and ``self._session_maker`` (or the configured process-wide ``session_factory``)
+        is bound to the application database.
         Postcondition: the lookup database session is closed before token decryption and outbound HTTP
         execution. Returns the string ``result`` from the extension response, or raises ``ValueError``
         (or ``AssertionError`` when ``api_based_extension_id`` is ``None``) without holding an open session.
@@ -92,9 +126,11 @@ class ApiExternalDataTool(ExternalDataTool):
         api_based_extension_id = self.config.get("api_based_extension_id")
         assert api_based_extension_id is not None, "api_based_extension_id is required"
 
+        maker = self._session_maker or session_factory.get_session_maker()
         credentials = _load_api_based_extension(
             tenant_id=self.tenant_id,
             api_based_extension_id=api_based_extension_id,
+            session_maker=maker,
         )
         if credentials is None:
             raise ValueError(
