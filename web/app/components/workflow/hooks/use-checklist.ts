@@ -140,10 +140,10 @@ const resolveNodeValidator = (
   data: CommonNodeType,
   nodesExtraData: ReturnType<typeof useNodesMetaData>['nodesMap'],
 ): NodeValidator | undefined => {
+  if (isExternalAgentWorkflowPreviewData(data)) return undefined
   const validator = nodesExtraData?.[getNodeCatalogType(data)]?.checkValid
   if (validator) return validator
 
-  if (isExternalAgentWorkflowPreviewData(data)) return undefined
   if (data.type === BlockEnum.Agent && !isAgentV2NodeData(data)) return AgentDefault.checkValid
 }
 
@@ -1033,6 +1033,13 @@ export const useChecklistBeforePublish = () => {
           )
           return false
         }
+        if (shouldCheckStartNode && !validNodes.some((item) => item.id === node.id)) {
+          toast.error(
+            `[${node.data.title}] ${t(($) => $['common.needConnectTip'], { ns: 'workflow' })}`,
+          )
+          return false
+        }
+        continue
       }
       let moreDataForCheckValid: CheckValidExtraData
       let usedVars: ValueSelector[] = []
