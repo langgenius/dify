@@ -1,6 +1,7 @@
 {
   "external.api.apps": "Aplikacje",
   "external.api.conflict": "Ta konfiguracja została zmieniona. Wczytaj najnowszą wersję przed ponownym zapisaniem.",
+  "external.api.discardAndStartOver": "Odrzuć i zacznij od nowa",
   "external.api.executionDisabled": "Uruchamianie agentów zewnętrznych jest wyłączone w tym wdrożeniu.",
   "external.api.inFlight": "Niektóre zadania mogą nadal być w toku.",
   "external.api.loadLatest": "Wczytaj najnowszą konfigurację",

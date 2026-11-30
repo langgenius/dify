@@ -1,6 +1,7 @@
 {
   "external.api.apps": "التطبيقات",
   "external.api.conflict": "تغيّر هذا الإعداد. حمّل أحدث إصدار قبل الحفظ مجددًا.",
+  "external.api.discardAndStartOver": "تجاهل والبدء من جديد",
   "external.api.executionDisabled": "تنفيذ الوكلاء الخارجيين معطّل في هذا النشر.",
   "external.api.inFlight": "قد تكون هناك مهام لا تزال قيد التنفيذ.",
   "external.api.loadLatest": "تحميل أحدث إعداد",

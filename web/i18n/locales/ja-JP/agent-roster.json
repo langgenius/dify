@@ -1,6 +1,7 @@
 {
   "external.api.apps": "アプリ",
   "external.api.conflict": "この設定は変更されています。最新版を読み込んでから、再度保存してください。",
+  "external.api.discardAndStartOver": "破棄してやり直す",
   "external.api.executionDisabled": "このデプロイでは外部エージェントの実行が無効になっています。",
   "external.api.inFlight": "まだ進行中のタスクがある可能性があります。",
   "external.api.loadLatest": "最新の設定を読み込む",

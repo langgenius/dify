@@ -1,6 +1,7 @@
 {
   "external.api.apps": "Aplikasi",
   "external.api.conflict": "Konfigurasi ini telah berubah. Muat versi terbaru sebelum menyimpan lagi.",
+  "external.api.discardAndStartOver": "Buang dan mulai ulang",
   "external.api.executionDisabled": "Eksekusi agen eksternal dinonaktifkan pada penerapan ini.",
   "external.api.inFlight": "Mungkin masih ada tugas yang sedang berlangsung.",
   "external.api.loadLatest": "Muat konfigurasi terbaru",

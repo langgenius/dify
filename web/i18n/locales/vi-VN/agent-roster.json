@@ -1,6 +1,7 @@
 {
   "external.api.apps": "Ứng dụng",
   "external.api.conflict": "Cấu hình này đã thay đổi. Hãy tải phiên bản mới nhất trước khi lưu lại.",
+  "external.api.discardAndStartOver": "Hủy bỏ và bắt đầu lại",
   "external.api.executionDisabled": "Việc thực thi tác nhân bên ngoài đã bị tắt trong bản triển khai này.",
   "external.api.inFlight": "Có thể vẫn còn tác vụ đang chạy.",
   "external.api.loadLatest": "Tải cấu hình mới nhất",

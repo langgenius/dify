@@ -306,6 +306,32 @@ it('recovers from consecutive temporary status errors and stops polling at compl
   expect(fake.console.externalAgents.byAgentId.tests.post).toHaveBeenCalledTimes(1)
 })
 
+it('lets the user unlock the form after an unknown start and only starts a new test on submit', async () => {
+  const start = fake.console.externalAgents.byAgentId.tests.post
+  start
+    .mockRejectedValueOnce(networkError())
+    .mockRejectedValueOnce(apiError({ status: 502, message: 'Bad Gateway' }))
+    .mockResolvedValueOnce(testResult('succeeded'))
+  await openAndRun()
+  await expect.element(task()).toHaveAttribute('readonly')
+  await runButton().click()
+  await expect.element(task()).toHaveAttribute('readonly')
+  await panel().getByRole('button', { name: 'Discard and start over', exact: true }).click()
+  await expect.element(task()).not.toHaveAttribute('readonly')
+  await expect.element(task()).toHaveFocus()
+  expect(start).toHaveBeenCalledTimes(2)
+  expect(start.mock.calls[1]?.[0].body).toEqual(start.mock.calls[0]?.[0].body)
+  await task().fill('A different test after discarding the previous request.')
+  await runButton().click()
+  await expect.element(resultPanel()).toHaveTextContent('Result supplied by the agent.')
+  expect(start.mock.calls[2]?.[0].body.task_text).toBe(
+    'A different test after discarding the previous request.',
+  )
+  expect(start.mock.calls[2]?.[0].body.idempotency_key).not.toBe(
+    start.mock.calls[0]?.[0].body.idempotency_key,
+  )
+})
+
 it('does not render failure diagnostics from metadata on a successful result', async () => {
   fake.console.externalAgents.byAgentId.tests.post.mockResolvedValueOnce(
     failedReply('message_context_id_missing', {

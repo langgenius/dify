@@ -1,6 +1,7 @@
 {
   "external.api.apps": "Aplikacije",
   "external.api.conflict": "Ta konfiguracija se je spremenila. Pred ponovnim shranjevanjem naložite najnovejšo različico.",
+  "external.api.discardAndStartOver": "Zavrzi in začni znova",
   "external.api.executionDisabled": "Izvajanje zunanjih agentov je v tej namestitvi onemogočeno.",
   "external.api.inFlight": "Nekatera opravila se morda še izvajajo.",
   "external.api.loadLatest": "Naloži najnovejšo konfiguracijo",

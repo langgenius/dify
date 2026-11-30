@@ -1,6 +1,7 @@
 {
   "external.api.apps": "ແອັບ",
   "external.api.conflict": "ການຕັ້ງຄ່ານີ້ປ່ຽນແປງແລ້ວ. ໂຫຼດເວີຊັນຫຼ້າສຸດກ່ອນບັນທຶກອີກຄັ້ງ.",
+  "external.api.discardAndStartOver": "ຍົກເລີກ ແລະ ເລີ່ມໃໝ່",
   "external.api.executionDisabled": "ການເອີ້ນໃຊ້ຕົວແທນພາຍນອກຖືກປິດໃນການຕິດຕັ້ງນີ້.",
   "external.api.inFlight": "ອາດຍັງມີວຽກທີ່ກຳລັງດຳເນີນຢູ່.",
   "external.api.loadLatest": "ໂຫຼດການຕັ້ງຄ່າຫຼ້າສຸດ",

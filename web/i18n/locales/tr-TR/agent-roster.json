@@ -1,6 +1,7 @@
 {
   "external.api.apps": "Uygulamalar",
   "external.api.conflict": "Bu yapılandırma değiştirildi. Yeniden kaydetmeden önce en son sürümü yükleyin.",
+  "external.api.discardAndStartOver": "Vazgeç ve yeniden başla",
   "external.api.executionDisabled": "Bu dağıtımda harici ajanların çalıştırılması devre dışı.",
   "external.api.inFlight": "Hâlâ devam eden görevler olabilir.",
   "external.api.loadLatest": "En son yapılandırmayı yükle",

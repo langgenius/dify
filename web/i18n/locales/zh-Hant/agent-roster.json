@@ -1,6 +1,7 @@
 {
   "external.api.apps": "應用程式",
   "external.api.conflict": "此設定已變更。請載入最新版本後再儲存。",
+  "external.api.discardAndStartOver": "捨棄並重新開始",
   "external.api.executionDisabled": "此部署已停用外部 Agent 執行功能。",
   "external.api.inFlight": "可能仍有任務正在進行中。",
   "external.api.loadLatest": "載入最新設定",

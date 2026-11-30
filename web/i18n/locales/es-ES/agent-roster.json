@@ -1,6 +1,7 @@
 {
   "external.api.apps": "Aplicaciones",
   "external.api.conflict": "Esta configuración ha cambiado. Carga la versión más reciente antes de volver a guardar.",
+  "external.api.discardAndStartOver": "Descartar y empezar de nuevo",
   "external.api.executionDisabled": "La ejecución de agentes externos está desactivada en este despliegue.",
   "external.api.inFlight": "Es posible que aún haya tareas en curso.",
   "external.api.loadLatest": "Cargar la configuración más reciente",

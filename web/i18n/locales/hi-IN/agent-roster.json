@@ -1,6 +1,7 @@
 {
   "external.api.apps": "ऐप्स",
   "external.api.conflict": "यह कॉन्फ़िगरेशन बदल गया है। दोबारा सहेजने से पहले नवीनतम संस्करण लोड करें।",
+  "external.api.discardAndStartOver": "छोड़ें और फिर से शुरू करें",
   "external.api.executionDisabled": "इस डिप्लॉयमेंट में बाहरी एजेंट का निष्पादन अक्षम है।",
   "external.api.inFlight": "कुछ कार्य अभी भी जारी हो सकते हैं।",
   "external.api.loadLatest": "नवीनतम कॉन्फ़िगरेशन लोड करें",

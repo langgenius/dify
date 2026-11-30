@@ -1,6 +1,7 @@
 {
   "external.api.apps": "แอป",
   "external.api.conflict": "การกำหนดค่านี้มีการเปลี่ยนแปลง โปรดโหลดเวอร์ชันล่าสุดก่อนบันทึกอีกครั้ง",
+  "external.api.discardAndStartOver": "ละทิ้งและเริ่มใหม่",
   "external.api.executionDisabled": "การเรียกใช้เอเจนต์ภายนอกถูกปิดใช้งานในการติดตั้งนี้",
   "external.api.inFlight": "อาจมีงานที่ยังดำเนินการอยู่",
   "external.api.loadLatest": "โหลดการกำหนดค่าล่าสุด",

@@ -1,6 +1,7 @@
 {
   "external.api.apps": "Tətbiqlər",
   "external.api.conflict": "Bu konfiqurasiya dəyişib. Yenidən saxlamazdan əvvəl ən son versiyanı yükləyin.",
+  "external.api.discardAndStartOver": "Ləğv et və yenidən başla",
   "external.api.executionDisabled": "Bu quraşdırmada xarici agentlərin icrası deaktivdir.",
   "external.api.inFlight": "Hələ davam edən tapşırıqlar ola bilər.",
   "external.api.loadLatest": "Ən son konfiqurasiyanı yüklə",

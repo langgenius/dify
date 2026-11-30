@@ -1,6 +1,7 @@
 {
   "external.api.apps": "برنامه‌ها",
   "external.api.conflict": "این پیکربندی تغییر کرده است. پیش از ذخیرهٔ دوباره، آخرین نسخه را بارگیری کنید.",
+  "external.api.discardAndStartOver": "کنار گذاشتن و شروع دوباره",
   "external.api.executionDisabled": "اجرای عامل‌های خارجی در این استقرار غیرفعال است.",
   "external.api.inFlight": "ممکن است هنوز کارهایی در حال انجام باشند.",
   "external.api.loadLatest": "بارگیری آخرین پیکربندی",

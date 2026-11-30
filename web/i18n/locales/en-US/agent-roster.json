@@ -1,6 +1,7 @@
 {
   "external.api.apps": "Apps",
   "external.api.conflict": "This configuration changed. Load the latest version before saving again.",
+  "external.api.discardAndStartOver": "Discard and start over",
   "external.api.executionDisabled": "External Agent execution is disabled in this deployment.",
   "external.api.inFlight": "There may be tasks still in progress.",
   "external.api.loadLatest": "Load latest configuration",

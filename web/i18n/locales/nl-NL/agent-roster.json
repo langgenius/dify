@@ -1,6 +1,7 @@
 {
   "external.api.apps": "Apps",
   "external.api.conflict": "Deze configuratie is gewijzigd. Laad de nieuwste versie voordat je opnieuw opslaat.",
+  "external.api.discardAndStartOver": "Verwerpen en opnieuw beginnen",
   "external.api.executionDisabled": "Het uitvoeren van externe agents is uitgeschakeld in deze implementatie.",
   "external.api.inFlight": "Er zijn mogelijk nog taken bezig.",
   "external.api.loadLatest": "Nieuwste configuratie laden",

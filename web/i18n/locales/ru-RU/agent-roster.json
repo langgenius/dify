@@ -1,6 +1,7 @@
 {
   "external.api.apps": "Приложения",
   "external.api.conflict": "Эта конфигурация была изменена. Загрузите последнюю версию перед повторным сохранением.",
+  "external.api.discardAndStartOver": "Отменить и начать заново",
   "external.api.executionDisabled": "Выполнение внешних агентов отключено в этом развёртывании.",
   "external.api.inFlight": "Некоторые задачи могут всё ещё выполняться.",
   "external.api.loadLatest": "Загрузить последнюю конфигурацию",

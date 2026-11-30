@@ -1,6 +1,7 @@
 {
   "external.api.apps": "Застосунки",
   "external.api.conflict": "Цю конфігурацію змінено. Завантажте останню версію перед повторним збереженням.",
+  "external.api.discardAndStartOver": "Відкинути й почати спочатку",
   "external.api.executionDisabled": "Виконання зовнішніх агентів вимкнено в цьому розгортанні.",
   "external.api.inFlight": "Деякі завдання можуть іще виконуватися.",
   "external.api.loadLatest": "Завантажити останню конфігурацію",

@@ -1,6 +1,7 @@
 {
   "external.api.apps": "Aplicații",
   "external.api.conflict": "Această configurație s-a modificat. Încarcă cea mai recentă versiune înainte de a salva din nou.",
+  "external.api.discardAndStartOver": "Renunță și începe din nou",
   "external.api.executionDisabled": "Executarea agenților externi este dezactivată în această implementare.",
   "external.api.inFlight": "Este posibil să existe încă sarcini în curs.",
   "external.api.loadLatest": "Încarcă cea mai recentă configurație",

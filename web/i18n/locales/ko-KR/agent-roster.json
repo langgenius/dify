@@ -1,6 +1,7 @@
 {
   "external.api.apps": "앱",
   "external.api.conflict": "이 구성이 변경되었습니다. 다시 저장하기 전에 최신 버전을 불러오세요.",
+  "external.api.discardAndStartOver": "폐기하고 다시 시작",
   "external.api.executionDisabled": "이 배포에서는 외부 에이전트 실행이 비활성화되어 있습니다.",
   "external.api.inFlight": "아직 진행 중인 작업이 있을 수 있습니다.",
   "external.api.loadLatest": "최신 구성 불러오기",

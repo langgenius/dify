@@ -307,6 +307,24 @@ function TestAgentSession({
           </TooltipTrigger>
           <TooltipContent side="bottom">{filesBlockReason}</TooltipContent>
         </Tooltip>
+        {unknownRequest && !isInProgress && (
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="min-w-0 flex-1 system-xs-regular text-text-tertiary">
+              {t(($) => $['external.api.inFlight'])}
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              onClick={() => {
+                resetRun()
+                taskRef.current?.focus()
+              }}
+            >
+              {t(($) => $['external.api.discardAndStartOver'])}
+            </Button>
+          </div>
+        )}
         {!executionEnabled && (
           <p className="system-xs-regular text-text-tertiary">
             {t(($) => $['external.overview.testRun.executionUnavailable'])}
