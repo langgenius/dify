@@ -1,7 +1,9 @@
 import json
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import override
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
@@ -37,9 +39,12 @@ from core.hosting_configuration import (
 from core.model_manager import ModelManager
 from core.plugin.entities.plugin import PluginInstallationSource
 from core.plugin.entities.plugin_daemon import PluginModelProviderDeclaration
+from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
+from core.plugin.plugin_service import PluginService
 from core.provider_manager import (
+    ProviderCatalogRecords,
     ProviderConfigurationCacheSource,
     ProviderManager,
     _LoadBalancingModelConfigCacheEntry,
@@ -115,15 +120,32 @@ def _persist_model_configuration(
 
 def _build_plugin_provider_declaration(
     installation_source: PluginInstallationSource | None,
+    provider_name: str = "",
+    provider: str = "langgenius/openai/openai",
 ) -> PluginModelProviderDeclaration:
     return PluginModelProviderDeclaration(
-        provider="langgenius/openai/openai",
+        provider=provider,
+        provider_name=provider_name,
         plugin_unique_identifier="langgenius/openai:1.0.0@checksum",
         installation_source=installation_source,
         label=I18nObject(en_US="OpenAI"),
         supported_model_types=[ModelType.LLM],
         configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
     )
+
+
+class _DeclaredProviderRuntime(PluginModelRuntime):
+    """Serve a declared provider catalogue instead of the plugin daemon."""
+
+    def __init__(self, declarations: Sequence[PluginModelProviderDeclaration]) -> None:
+        super().__init__(tenant_id="tenant-id", user_id=None, client=PluginModelClient(), plugin_service=PluginService)
+        self.declarations = declarations
+
+    @override
+    def fetch_model_providers(self) -> Sequence[PluginModelProviderDeclaration]:
+        for declaration in self.declarations:
+            self.bind_provider_schema(declaration)
+        return self.declarations
 
 
 def _build_hosting_provider() -> HostingProvider:
@@ -1027,29 +1049,26 @@ def test_get_default_model_uses_injected_runtime_for_existing_default_record(
     )
     sqlite_session.add(existing_default_model)
     sqlite_session.commit()
-    manager = _build_provider_manager(sqlite_session_factory)
-    provider_schema = ProviderEntity(
-        provider="openai",
-        label=I18nObject(en_US="OpenAI", zh_Hans="OpenAI"),
-        icon_small=I18nObject(en_US="icon_small.png", zh_Hans="icon_small.png"),
-        supported_model_types=[ModelType.LLM],
-        configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
+    manager = ProviderManager(
+        model_runtime=_DeclaredProviderRuntime(
+            [_build_plugin_provider_declaration(PluginInstallationSource.Marketplace, provider_name="openai")]
+        ),
+        session_maker=sqlite_session_factory,
     )
 
-    with patch.object(manager._model_runtime, "fetch_model_providers", return_value=[provider_schema]):
-        result = manager.get_default_model("tenant-id", ModelType.LLM)
+    result = manager.get_default_model("tenant-id", ModelType.LLM)
 
     assert isinstance(manager._model_runtime, PluginModelRuntime)
     assert result is not None
     assert result.model == "gpt-4"
-    assert result.provider.provider == "openai"
-    assert result.provider.label == I18nObject(en_US="OpenAI", zh_Hans="OpenAI")
+    assert result.provider.provider == "langgenius/openai/openai"
+    assert result.provider.label == I18nObject(en_US="OpenAI")
 
 
 def test_get_configurations_uses_injected_runtime_and_adds_provider_aliases(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
-    manager = _build_provider_manager(sqlite_session_factory)
+    manager = ProviderManager(model_runtime=_DeclaredProviderRuntime([]), session_maker=sqlite_session_factory)
     provider = Provider(
         tenant_id="tenant-id",
         provider_name="openai",
@@ -1076,24 +1095,86 @@ def test_get_configurations_uses_injected_runtime_and_adds_provider_aliases(
             "tenant-id"
         )
     provider_records = {"openai": [provider]}
+    records = ProviderCatalogRecords(
+        providers=provider_records,
+        provider_models=provider_model_records,
+        preferred_model_providers=preferred_provider_records,
+        provider_model_settings={},
+        load_balancing_configs={},
+        provider_model_credentials={},
+        provider_credentials={},
+    )
 
-    with (
-        patch.object(manager, "_get_all_providers", return_value=provider_records),
-        patch.object(manager, "_get_all_provider_models", return_value=provider_model_records),
-        patch.object(manager, "_get_all_preferred_model_providers", return_value=preferred_provider_records),
-        patch.object(manager, "_get_all_provider_model_settings", return_value={}),
-        patch.object(manager, "_get_all_provider_load_balancing_configs", return_value={}),
-        patch.object(manager, "_get_all_provider_model_credentials", return_value={}),
-        patch.object(manager, "_get_all_provider_credentials", return_value={}),
-        patch.object(manager._model_runtime, "fetch_model_providers", return_value=[]),
-    ):
-        result = manager.get_configurations("tenant-id")
+    result = manager.get_configurations("tenant-id", records=records)
 
     expected_alias = str(ModelProviderID("openai"))
     assert result.tenant_id == "tenant-id"
     assert expected_alias in provider_records
     assert expected_alias in provider_model_records
     assert expected_alias in preferred_provider_records
+
+
+def test_get_configurations_reads_no_database_when_load_balancing_is_enabled(
+    sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    statements: list[str] = []
+
+    def record_statement(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+        statements.append(statement)
+
+    event.listen(sqlite_engine, "before_cursor_execute", record_statement)
+    tenant_queue_entry = "langgenius/acme/acme"
+    setting = _ProviderModelSettingCacheEntry(
+        provider_name=tenant_queue_entry,
+        model_name="acme-chat",
+        model_type=ModelType.LLM,
+        enabled=True,
+        load_balancing_enabled=True,
+    )
+    load_balancing_configs = [
+        _LoadBalancingModelConfigCacheEntry(
+            id=f"lb-{index}",
+            tenant_id="tenant-id",
+            provider_name=tenant_queue_entry,
+            model_name="acme-chat",
+            model_type=ModelType.LLM,
+            name="__inherit__",
+            encrypted_config=None,
+            credential_id=None,
+            credential_source_type=None,
+            enabled=True,
+        )
+        for index in (1, 2)
+    ]
+    records = ProviderCatalogRecords(
+        providers={tenant_queue_entry: []},
+        provider_models={},
+        preferred_model_providers={},
+        provider_model_settings={tenant_queue_entry: [setting]},
+        load_balancing_configs={tenant_queue_entry: load_balancing_configs},
+        provider_model_credentials={},
+        provider_credentials={},
+    )
+    manager = ProviderManager(
+        model_runtime=_DeclaredProviderRuntime(
+            [_build_plugin_provider_declaration(PluginInstallationSource.Marketplace, provider=tenant_queue_entry)]
+        ),
+        session_maker=sqlite_session_factory,
+    )
+
+    try:
+        configurations = manager.get_configurations("tenant-id", records=records)
+    finally:
+        event.remove(sqlite_engine, "before_cursor_execute", record_statement)
+
+    configuration = configurations[tenant_queue_entry]
+    assert statements == []
+    assert len(configuration.model_settings) == 1
+    assert configuration.model_settings[0].load_balancing_enabled is True
+    assert [config.name for config in configuration.model_settings[0].load_balancing_configs] == [
+        "__inherit__",
+        "__inherit__",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -1119,22 +1200,25 @@ def test_get_provider_model_bundle_raises_for_unknown_provider(sqlite_session_fa
 
 
 def test_get_configurations_binds_manager_runtime_to_provider_configuration(
-    mock_provider_entity: ProviderEntity,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    manager = _build_provider_manager(sqlite_session_factory)
+    manager = ProviderManager(
+        model_runtime=_DeclaredProviderRuntime(
+            [_build_plugin_provider_declaration(PluginInstallationSource.Marketplace, provider_name="openai")]
+        ),
+        session_maker=sqlite_session_factory,
+    )
+    records = ProviderCatalogRecords(
+        providers={"openai": []},
+        provider_models={"openai": []},
+        preferred_model_providers={},
+        provider_model_settings={},
+        load_balancing_configs={},
+        provider_model_credentials={},
+        provider_credentials={},
+    )
 
-    with (
-        patch.object(manager, "_get_all_providers", return_value={"openai": []}),
-        patch.object(manager, "_get_all_provider_models", return_value={"openai": []}),
-        patch.object(manager, "_get_all_preferred_model_providers", return_value={}),
-        patch.object(manager, "_get_all_provider_model_settings", return_value={}),
-        patch.object(manager, "_get_all_provider_load_balancing_configs", return_value={}),
-        patch.object(manager, "_get_all_provider_model_credentials", return_value={}),
-        patch.object(manager, "_get_all_provider_credentials", return_value={}),
-        patch.object(manager._model_runtime, "fetch_model_providers", return_value=[mock_provider_entity]),
-    ):
-        configurations = manager.get_configurations("tenant-id")
+    configurations = manager.get_configurations("tenant-id", records=records)
 
     configuration = configurations["openai"]
     assert isinstance(configuration, ProviderConfiguration)

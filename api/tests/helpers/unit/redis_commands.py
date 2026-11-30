@@ -10,10 +10,11 @@ def _as_bytes(value: object) -> bytes:
 
 
 class RedisCommandEmulator:
-    """Serve the string and sorted-set commands the invitation token store sends."""
+    """Serve the string, list and sorted-set commands the tested stores send."""
 
     def __init__(self) -> None:
         self.values: dict[str, bytes] = {}
+        self.lists: dict[str, list[bytes]] = {}
         self.sorted_sets: dict[str, dict[str, float]] = {}
         self.failing: set[str] = set()
 
@@ -29,6 +30,14 @@ class RedisCommandEmulator:
             return b"OK"
         if command == "DEL":
             return int(self.values.pop(key, None) is not None)
+        if command == "LPUSH":
+            entries = self.lists.setdefault(key, [])
+            for value in args[1:]:
+                entries.insert(0, _as_bytes(value))
+            return len(entries)
+        if command == "RPOP":
+            entries = self.lists.get(key, [])
+            return entries.pop() if entries else None
         if command == "PTTL":
             return 3_600_000 if key in self.values else -2
         if command == "ZADD":

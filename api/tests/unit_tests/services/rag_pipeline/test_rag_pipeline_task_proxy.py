@@ -3,6 +3,7 @@ import logging
 from collections.abc import Iterator
 from datetime import datetime
 from queue import Empty
+from typing import cast
 from unittest.mock import MagicMock, Mock, call, patch
 from uuid import uuid4
 
@@ -10,30 +11,34 @@ import pytest
 from celery import Celery
 from kombu.simple import SimpleQueue
 from pytest_mock import MockerFixture
+from redis import Redis
 from sqlalchemy.orm import Session
 
 from core.app.entities.rag_pipeline_invoke_entities import RagPipelineInvokeEntity
+from core.rag.pipeline import queue
 from core.rag.pipeline.queue import TenantIsolatedTaskQueue
 from enums import CloudPlan, DeploymentEdition
+from extensions.ext_redis import RedisClientWrapper
 from extensions.storage.storage_type import StorageType
 from models.enums import CreatorUserRole
 from models.model import UploadFile
-from services.rag_pipeline.rag_pipeline_task_proxy import RagPipelineTaskProxy
-from tests.helpers.unit.config_override import config_overrides_context
+from services.rag_pipeline.rag_pipeline_task_proxy import RagPipelineTaskPayload, RagPipelineTaskProxy
+from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
+from tests.helpers.unit.redis_commands import RedisCommandEmulator
 
 _PIPELINE_QUEUES = ("pipeline", "priority_pipeline")
 
 
-def _drain(queue_name: str, celery_app: Celery) -> list[tuple[str, dict[str, object]]]:
+def _drain(queue_name: str, celery_app: Celery) -> list[tuple[str, RagPipelineTaskPayload]]:
     """Drain ``queue_name`` into the (task name, task kwargs) pairs published so far."""
-    published: list[tuple[str, dict[str, object]]] = []
+    published: list[tuple[str, RagPipelineTaskPayload]] = []
     with celery_app.connection_for_read() as connection, SimpleQueue(connection, queue_name) as messages:
         while True:
             try:
                 message = messages.get(block=False)
             except Empty:
                 return published
-            published.append((message.headers["task"], message.payload[1]))
+            published.append((message.headers["task"], cast(RagPipelineTaskPayload, message.payload[1])))
             message.ack()
 
 
@@ -56,29 +61,42 @@ def celery_app() -> Iterator[Celery]:
         celery_app.close()
 
 
+@pytest.fixture
+def tenant_queue(monkeypatch: pytest.MonkeyPatch) -> Iterator[TenantIsolatedTaskQueue]:
+    """Expose the real tenant queue whose Redis list is served from memory."""
+    apply_config_overrides(monkeypatch, REDIS_KEY_PREFIX="")
+    with Redis() as client, patch.object(client, "execute_command", side_effect=RedisCommandEmulator()):
+        redis = RedisClientWrapper()
+        redis.initialize(client)
+        monkeypatch.setattr(queue, "redis_client", redis)
+        yield TenantIsolatedTaskQueue("tenant-1", "pipeline")
+
+
 class TestRagPipelineTaskProxyCases:
     @staticmethod
     @pytest.fixture
-    def proxy(mocker: MockerFixture) -> RagPipelineTaskProxy:
-        """Create a RagPipelineTaskProxy with mocked dependencies."""
-        mocker.patch("services.rag_pipeline.rag_pipeline_task_proxy.TenantIsolatedTaskQueue")
+    def proxy(tenant_queue: TenantIsolatedTaskQueue) -> RagPipelineTaskProxy:
+        """Create a RagPipelineTaskProxy over the in-memory tenant queue."""
         entity = Mock()
         entity.model_dump.return_value = {"doc": "data"}
         return RagPipelineTaskProxy(
             dataset_tenant_id="tenant-1",
             user_id="user-1",
             rag_pipeline_invoke_entities=[entity],
+            task_queue=tenant_queue,
         )
 
     # --- delay ---
 
     @staticmethod
-    def test_delay_with_empty_entities_logs_warning_and_returns(mocker: MockerFixture) -> None:
-        mocker.patch("services.rag_pipeline.rag_pipeline_task_proxy.TenantIsolatedTaskQueue")
+    def test_delay_with_empty_entities_logs_warning_and_returns(
+        mocker: MockerFixture, tenant_queue: TenantIsolatedTaskQueue
+    ) -> None:
         proxy = RagPipelineTaskProxy(
             dataset_tenant_id="tenant-1",
             user_id="user-1",
             rag_pipeline_invoke_entities=[],
+            task_queue=tenant_queue,
         )
         dispatch_mock = mocker.patch.object(proxy, "_dispatch")
 
@@ -162,46 +180,115 @@ class TestRagPipelineTaskProxyCases:
     # --- _send_to_direct_queue ---
 
     @staticmethod
-    def test_send_to_direct_queue_calls_task_func_delay(mocker: MockerFixture, proxy: RagPipelineTaskProxy) -> None:
-        task_func = Mock()
+    def test_send_to_direct_queue_publishes_task(proxy: RagPipelineTaskProxy, celery_app: Celery) -> None:
+        task_func = celery_app.signature(
+            "tasks.rag_pipeline.priority_rag_pipeline_run_task.priority_rag_pipeline_run_task",
+            queue="priority_pipeline",
+        )
 
         proxy._send_to_direct_queue("file-1", task_func)
 
-        task_func.delay.assert_called_once_with(
-            rag_pipeline_invoke_entities_file_id="file-1",
-            tenant_id="tenant-1",
-        )
+        assert _drain("priority_pipeline", celery_app) == [
+            (
+                "tasks.rag_pipeline.priority_rag_pipeline_run_task.priority_rag_pipeline_run_task",
+                {"rag_pipeline_invoke_entities_file_id": "file-1", "tenant_id": "tenant-1"},
+            )
+        ]
 
     # --- _send_to_tenant_queue ---
 
     @staticmethod
-    def test_send_to_tenant_queue_pushes_when_task_key_exists(
-        mocker: MockerFixture, proxy: RagPipelineTaskProxy
+    def test_send_to_tenant_queue_defers_file_when_task_key_exists(
+        proxy: RagPipelineTaskProxy, tenant_queue: TenantIsolatedTaskQueue, celery_app: Celery
     ) -> None:
-        queue_mock = mocker.patch.object(proxy, "_tenant_isolated_task_queue")
-        queue_mock.get_task_key.return_value = "existing-key"
-        task_func = Mock()
+        tenant_queue.set_task_waiting_time()
+        task_func = celery_app.signature(
+            "tasks.rag_pipeline.rag_pipeline_run_task.rag_pipeline_run_task", queue="pipeline"
+        )
 
         proxy._send_to_tenant_queue("file-1", task_func)
 
-        queue_mock.push_tasks.assert_called_once_with(["file-1"])
-        task_func.delay.assert_not_called()
+        assert list(tenant_queue.pull_tasks()) == ["file-1"]
+        assert _drain("pipeline", celery_app) == []
 
     @staticmethod
-    def test_send_to_tenant_queue_sets_waiting_time_and_calls_delay(
-        mocker: MockerFixture, proxy: RagPipelineTaskProxy
+    def test_send_to_tenant_queue_starts_task_when_no_task_key(
+        proxy: RagPipelineTaskProxy, tenant_queue: TenantIsolatedTaskQueue, celery_app: Celery
     ) -> None:
-        queue_mock = mocker.patch.object(proxy, "_tenant_isolated_task_queue")
-        queue_mock.get_task_key.return_value = None
-        task_func = Mock()
+        task_func = celery_app.signature(
+            "tasks.rag_pipeline.rag_pipeline_run_task.rag_pipeline_run_task", queue="pipeline"
+        )
 
         proxy._send_to_tenant_queue("file-1", task_func)
 
-        queue_mock.set_task_waiting_time.assert_called_once()
-        task_func.delay.assert_called_once_with(
-            rag_pipeline_invoke_entities_file_id="file-1",
-            tenant_id="tenant-1",
+        assert tenant_queue.get_task_key()
+        assert list(tenant_queue.pull_tasks()) == []
+        assert _drain("pipeline", celery_app) == [
+            (
+                "tasks.rag_pipeline.rag_pipeline_run_task.rag_pipeline_run_task",
+                {"rag_pipeline_invoke_entities_file_id": "file-1", "tenant_id": "tenant-1"},
+            )
+        ]
+
+    # --- delay (public dispatch) ---
+
+    @staticmethod
+    @config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    def test_delay_publishes_default_tenant_task_created_by_proxy(
+        mocker: MockerFixture, tenant_queue: TenantIsolatedTaskQueue, celery_app: Celery
+    ) -> None:
+        proxy = RagPipelineTaskProxy(
+            dataset_tenant_id="tenant-1",
+            user_id="user-1",
+            rag_pipeline_invoke_entities=[Mock(model_dump=Mock(return_value={"doc": "data"}))],
+            celery_app=celery_app,
+            task_queue=tenant_queue,
         )
+        mocker.patch(
+            "services.rag_pipeline.rag_pipeline_task_proxy.FeatureService.get_workspace_plan",
+            return_value=CloudPlan.SANDBOX,
+        )
+        mocker.patch(
+            "services.rag_pipeline.rag_pipeline_task_proxy.FileService.upload_text", return_value=Mock(id="file-1")
+        )
+
+        proxy.delay()
+
+        assert _drain("pipeline", celery_app) == [
+            (
+                "tasks.rag_pipeline.rag_pipeline_run_task.rag_pipeline_run_task",
+                {"rag_pipeline_invoke_entities_file_id": "file-1", "tenant_id": "tenant-1"},
+            )
+        ]
+        assert _drain("priority_pipeline", celery_app) == []
+        assert tenant_queue.get_task_key()
+
+    @staticmethod
+    @config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
+    def test_delay_publishes_priority_direct_task_created_by_proxy(
+        mocker: MockerFixture, tenant_queue: TenantIsolatedTaskQueue, celery_app: Celery
+    ) -> None:
+        proxy = RagPipelineTaskProxy(
+            dataset_tenant_id="tenant-1",
+            user_id="user-1",
+            rag_pipeline_invoke_entities=[Mock(model_dump=Mock(return_value={"doc": "data"}))],
+            celery_app=celery_app,
+            task_queue=tenant_queue,
+        )
+        mocker.patch(
+            "services.rag_pipeline.rag_pipeline_task_proxy.FileService.upload_text", return_value=Mock(id="file-1")
+        )
+
+        proxy.delay()
+
+        assert _drain("priority_pipeline", celery_app) == [
+            (
+                "tasks.rag_pipeline.priority_rag_pipeline_run_task.priority_rag_pipeline_run_task",
+                {"rag_pipeline_invoke_entities_file_id": "file-1", "tenant_id": "tenant-1"},
+            )
+        ]
+        assert _drain("pipeline", celery_app) == []
+        assert list(tenant_queue.pull_tasks()) == []
 
     # --- _upload_invoke_entities ---
 

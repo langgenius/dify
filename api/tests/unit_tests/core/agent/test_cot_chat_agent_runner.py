@@ -1,8 +1,8 @@
 from collections.abc import Sequence
+from typing import override
 from unittest.mock import MagicMock, patch
 
 import pytest
-from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session
 
 from core.agent.cot_chat_agent_runner import CotChatAgentRunner
@@ -16,6 +16,9 @@ from core.app.apps.agent_chat.app_config_manager import AgentChatAppConfig
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import AgentChatAppGenerateEntity, InvokeFrom
 from core.model_manager import ModelInstance
+from core.plugin.impl.model import PluginModelClient
+from core.plugin.impl.model_runtime import PluginModelRuntime
+from core.plugin.plugin_service import PluginService
 from graphon.file import File, FileTransferMethod, FileType, FileUploadConfig, ImageConfig
 from graphon.model_runtime.entities.message_entities import (
     ImagePromptMessageContent,
@@ -25,6 +28,8 @@ from graphon.model_runtime.entities.message_entities import (
     TextPromptMessageContent,
     UserPromptMessage,
 )
+from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType
+from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from models.model import AppMode, Conversation, Message
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.core.model_fixtures import make_model_config
@@ -74,12 +79,25 @@ def _tool(*, name: str) -> PromptMessageTool:
     return PromptMessageTool(name=name, description=name, parameters={})
 
 
+class _DeclaredSchemaRuntime(PluginModelRuntime):
+    """Serve a declared model schema instead of asking the plugin daemon."""
+
+    def __init__(self, model_schema: AIModelEntity) -> None:
+        super().__init__(tenant_id="tenant-id", user_id=None, client=PluginModelClient(), plugin_service=PluginService)
+        self.model_schema = model_schema
+
+    @override
+    def get_model_schema(
+        self, *, provider: str, model_type: ModelType, model: str, credentials: dict[str, object]
+    ) -> AIModelEntity | None:
+        return self.model_schema
+
+
 @pytest.fixture
 def runner(
     sqlite_session: Session,
     agent_records: tuple[Conversation, Message],
     agent_queue_manager: MessageBasedAppQueueManager,
-    mocker: MockerFixture,
 ) -> CotChatAgentRunner:
     """Build the real runner over persisted conversation rows.
 
@@ -92,12 +110,19 @@ def runner(
         agent=_agent(prompt=AgentPromptEntity(first_prompt="{{instruction}}", next_iteration="next")),
     )
     model_config = make_model_config(provider="provider", model="model", mode="chat")
+    provider_model_bundle = model_config.provider_model_bundle.model_copy(
+        update={
+            "model_type_instance": LargeLanguageModel(
+                provider_schema=model_config.provider_model_bundle.configuration.provider,
+                model_runtime=_DeclaredSchemaRuntime(model_config.model_schema),
+            )
+        }
+    )
     model_instance = ModelInstance(
-        provider_model_bundle=model_config.provider_model_bundle,
+        provider_model_bundle=provider_model_bundle,
         model=model_config.model,
         credentials=model_config.credentials,
     )
-    mocker.patch.object(model_instance.model_type_instance, "get_model_schema", return_value=None)
 
     runner = CotChatAgentRunner(
         execution_driver=WorkflowRunAgg.run,
