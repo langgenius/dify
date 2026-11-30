@@ -12,23 +12,21 @@ from models.agent import (
     AgentConfigRevision,
     AgentConfigRevisionOperation,
     AgentConfigSnapshot,
-    AgentDebugConversation,
     AgentIconType,
     AgentKind,
     AgentScope,
     AgentSource,
     AgentStatus,
-    AgentWorkspaceOwnerType,
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.agent_soul_state import agent_soul_has_model
-from models.enums import ConversationFromSource
-from models.model import App, Conversation, IconType
+from models.model import App, IconType
 from repositories.agent.agent_app_queries import get_app_backing_agent, get_roster_agent_app
 from repositories.agent.agent_debug_conversations import (
     count_agent_debug_conversation_messages,
-    create_agent_debug_conversation,
+    find_current_agent_preview_conversation,
     get_or_create_agent_debug_conversation,
+    stage_agent_preview_rotation,
 )
 from repositories.agent.agent_roster_queries import (
     build_roster_agents_stmt,
@@ -54,7 +52,6 @@ from services.agent.errors import (
     AgentVersionNotFoundError,
 )
 from services.agent.knowledge_spaces import validate_agent_knowledge_spaces
-from services.agent.workspace_service import AgentWorkspaceNotFoundError, AgentWorkspaceService, WorkspaceOwnerScope
 from services.entities.agent_entities import RosterAgentCreatePayload, RosterAgentUpdatePayload
 from services.file_reference_parser import added_trusted_upload_file_ids
 from services.rbac_agent_access_service import initialize_agent_rbac_access
@@ -408,19 +405,8 @@ class AgentRosterService:
     ) -> str | None:
         """Return the editor's current Preview conversation without creating one."""
 
-        return self._session.scalar(
-            select(Conversation.id)
-            .join(AgentDebugConversation, AgentDebugConversation.conversation_id == Conversation.id)
-            .where(
-                AgentDebugConversation.tenant_id == tenant_id,
-                AgentDebugConversation.agent_id == agent_id,
-                AgentDebugConversation.account_id == account_id,
-                AgentDebugConversation.draft_type == AgentConfigDraftType.DRAFT,
-                AgentDebugConversation.app_id == Conversation.app_id,
-                Conversation.from_source == ConversationFromSource.CONSOLE,
-                Conversation.from_account_id == account_id,
-                Conversation.is_deleted.is_(False),
-            )
+        return find_current_agent_preview_conversation(
+            self._session, tenant_id=tenant_id, agent_id=agent_id, account_id=account_id
         )
 
     def count_agent_app_debug_conversation_messages(self, *, conversation_id: str) -> int:
@@ -453,77 +439,10 @@ class AgentRosterService:
         if not backing_app_id:
             raise AgentNotFoundError()
 
-        retired_binding_id: str | None = None
         try:
-            conversation_id = create_agent_debug_conversation(
-                self._session,
-                app_id=backing_app_id,
-                account_id=account_id,
+            conversation_id, retired_binding_id = stage_agent_preview_rotation(
+                self._session, tenant_id=tenant_id, agent_id=agent_id, app_id=backing_app_id, account_id=account_id
             )
-            mapping = self._session.scalar(
-                select(AgentDebugConversation).where(
-                    AgentDebugConversation.tenant_id == tenant_id,
-                    AgentDebugConversation.agent_id == agent_id,
-                    AgentDebugConversation.account_id == account_id,
-                    AgentDebugConversation.draft_type == AgentConfigDraftType.DRAFT,
-                )
-            )
-            if mapping is None:
-                self._session.add(
-                    AgentDebugConversation(
-                        tenant_id=tenant_id,
-                        agent_id=agent_id,
-                        app_id=backing_app_id,
-                        account_id=account_id,
-                        draft_type=AgentConfigDraftType.DRAFT,
-                        conversation_id=conversation_id,
-                    )
-                )
-            else:
-                previous_app_id = mapping.app_id or backing_app_id
-                previous_conversation_id = mapping.conversation_id
-                if previous_conversation_id:
-                    previous_conversation = self._session.scalar(
-                        select(Conversation).where(
-                            Conversation.id == previous_conversation_id,
-                            Conversation.app_id == previous_app_id,
-                            Conversation.from_source == ConversationFromSource.CONSOLE,
-                            Conversation.from_account_id == account_id,
-                            Conversation.is_deleted.is_(False),
-                        )
-                    )
-                    if (
-                        previous_conversation is not None
-                        and previous_conversation.agent_workspace_binding_id is not None
-                    ):
-                        binding_id = previous_conversation.agent_workspace_binding_id
-                        binding = AgentWorkspaceService.get_active_binding(
-                            session=self._session,
-                            tenant_id=tenant_id,
-                            binding_id=binding_id,
-                            expected_owner_scope=WorkspaceOwnerScope(
-                                tenant_id=tenant_id,
-                                app_id=previous_app_id,
-                                owner_type=AgentWorkspaceOwnerType.CONVERSATION,
-                                owner_id=previous_conversation.id,
-                            ),
-                        )
-                        if binding is None or binding.agent_id != agent_id:
-                            raise AgentWorkspaceNotFoundError(
-                                "Agent debug Conversation participant Binding is unavailable"
-                            )
-                        retired_binding_id = AgentWorkspaceService.retire_binding(
-                            session=self._session,
-                            tenant_id=tenant_id,
-                            binding_id=binding_id,
-                        )
-                        if retired_binding_id is None:
-                            raise AgentWorkspaceNotFoundError(
-                                "Agent debug Conversation participant Binding is unavailable"
-                            )
-                mapping.app_id = backing_app_id
-                mapping.conversation_id = conversation_id
-            self._session.flush()
             self._session.commit()
         except Exception:
             self._session.rollback()

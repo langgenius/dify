@@ -96,11 +96,15 @@ from models.agent import (
     AgentConfigRevision,
     AgentConfigRevisionOperation,
     AgentConfigSnapshot,
+    AgentConfigVersionKind,
     AgentDebugConversation,
     AgentHomeSnapshot,
     AgentScope,
     AgentSource,
     AgentWorkingResourceStatus,
+    AgentWorkspace,
+    AgentWorkspaceBinding,
+    AgentWorkspaceOwnerType,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
@@ -1461,6 +1465,7 @@ class _AgentGenerator:
     calls: list[_AgentGenerationCall] = field(default_factory=list)
     events: list[str] = field(default_factory=list)
     closed_streams: int = 0
+    collected_bindings: list[tuple[str, tuple[str, ...]]] = field(default_factory=list)
 
     def __call__(
         self,
@@ -1500,10 +1505,21 @@ def agent_generator(harness: Harness) -> _AgentGenerator:
     with app.app_context():
         services = application_services()
     generator = _AgentGenerator()
+
+    def collect_resources(*, tenant_id: str, binding_ids: tuple[str, ...]) -> None:
+        """Only observe retirement after it is visible to an independent transaction."""
+        with harness.sessions() as session:
+            for binding_id in binding_ids:
+                binding = session.get_one(AgentWorkspaceBinding, binding_id)
+                assert binding.tenant_id == tenant_id
+                assert binding.status == AgentWorkingResourceStatus.RETIRED
+        generator.collected_bindings.append((tenant_id, binding_ids))
+
     runtime = AgentConsoleRuntime(
         session_factory=harness.sessions,
         preview_enabled=FeatureService.is_agent_preview_enabled,
         generate=generator,
+        collect_resources=collect_resources,
     )
     app.extensions["application_services"] = replace(services, agent_apps=replace(services.agent_apps, runtime=runtime))
     return generator
@@ -1555,6 +1571,56 @@ def test_agent_preview_chat_creates_and_reuses_conversation(harness: Harness, ag
         assert call.args["external_trace_id"] == "preview-trace"
     with harness.sessions() as session:
         assert session.get_one(Conversation, conversation_id).name == "Generation 2"
+
+
+def test_agent_preview_rotation_schedules_collection_after_retirement(
+    harness: Harness, agent_generator: _AgentGenerator
+) -> None:
+    """Starting another Preview replaces the mapping and collects the committed prior Binding."""
+    agent_id, app_id = harness.create_agent()
+    path = f"/console/api/agent/{agent_id}/chat-messages"
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
+        response = harness.client.post(
+            path, headers=harness.headers, json={"inputs": {}, "query": "First preview"}, buffered=True
+        )
+        assert response.status_code == HTTPStatus.OK, response.get_data(as_text=True)
+        with harness.sessions.begin() as session:
+            preview = session.scalars(
+                select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)
+            ).one()
+            preview_id = preview.id
+            prior_id = preview.conversation_id
+            workspace = AgentWorkspace(
+                tenant_id=harness.tenant_id,
+                app_id=app_id,
+                owner_type=AgentWorkspaceOwnerType.CONVERSATION,
+                owner_id=prior_id,
+                owner_scope_key="root",
+                backend_workspace_ref="preview-workspace",
+            )
+            binding = AgentWorkspaceBinding(
+                tenant_id=harness.tenant_id,
+                app_id=app_id,
+                workspace_id=workspace.id,
+                agent_id=agent_id,
+                agent_config_version_id=str(uuid4()),
+                agent_config_version_kind=AgentConfigVersionKind.DRAFT,
+                backend_binding_ref="preview-binding",
+            )
+            binding_id = binding.id
+            session.get_one(Conversation, prior_id).agent_workspace_binding_id = binding_id
+            session.add_all([workspace, binding])
+
+        rotated = harness.client.post(
+            path, headers=harness.headers, json={"inputs": {}, "query": "Next preview"}, buffered=True
+        )
+
+    assert rotated.status_code == HTTPStatus.OK, rotated.get_data(as_text=True)
+    assert agent_generator.collected_bindings == [(harness.tenant_id, (binding_id,))]
+    with harness.sessions() as session:
+        new_id = session.get_one(AgentDebugConversation, preview_id).conversation_id
+        assert new_id != prior_id
+        assert agent_generator.calls[-1].args["conversation_id"] == new_id
 
 
 def test_agent_build_finalize_reuses_build_conversation_and_drains_message(
