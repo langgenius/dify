@@ -191,7 +191,7 @@ catalog:
   decimal.js: 10.6.0
   dompurify: 3.5.0
   echarts: 6.1.0
-  echarts-for-react: 3.0.6
+  echarts-for-react: 3.1.0
   elkjs: 0.12.1
   embla-carousel-autoplay: 8.6.0
   embla-carousel-fade: 8.6.0

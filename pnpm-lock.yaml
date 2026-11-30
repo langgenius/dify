@@ -511,8 +511,8 @@ catalogs:
       specifier: 6.1.0
       version: 6.1.0
     echarts-for-react:
-      specifier: 3.0.6
-      version: 3.0.6
+      specifier: 3.1.0
+      version: 3.1.0
     elkjs:
       specifier: 0.12.1
       version: 0.12.1
@@ -1632,7 +1632,7 @@ importers:
         version: 6.1.0
       echarts-for-react:
         specifier: 'catalog:'
-        version: 3.0.6(echarts@6.1.0)(react@19.3.1)
+        version: 3.1.0(echarts@6.1.0)(react@19.3.1)
       elkjs:
         specifier: 'catalog:'
         version: 0.12.1
@@ -6380,8 +6380,8 @@ packages:
     resolution: {integrity: sha512-nI4U3TottKAcAD9LLud4Cb7b2QztQMUEfHbvhTH09bqXTxnSie8WnjPALV/WMCrJZ6UV/qHJ6L03OqO3LcdYZw==}
     engines: {node: '>=12'}
 
-  echarts-for-react@3.0.6:
-    resolution: {integrity: sha512-4zqLgTGWS3JvkQDXjzkR1k1CHRdpd6by0988TWMJgnvDytegWLbeP/VNZmMa+0VJx2eD7Y632bi2JquXDgiGJg==}
+  echarts-for-react@3.1.0:
+    resolution: {integrity: sha512-P/NqSdIDF7oFktmqKLP2Ga9+e5h1g2yjF8k/lLAmJjjeXEFn7UGA1ynZSrqFdMR6RzKDXt+vEeTaWnotK7evag==}
     peerDependencies:
       echarts: ^3.0.0 || ^4.0.0 || ^5.0.0 || ^6.0.0
       react: ^15.0.0 || >=16.0.0
@@ -13348,12 +13348,13 @@ snapshots:
 
   dotenv@17.4.2: {}
 
-  echarts-for-react@3.0.6(echarts@6.1.0)(react@19.3.1):
+  echarts-for-react@3.1.0(echarts@6.1.0)(react@19.3.1):
     dependencies:
       echarts: 6.1.0
       fast-deep-equal: 3.1.3
       react: 19.3.1
       size-sensor: 1.0.3
+      tslib: 2.8.1
 
   echarts@6.1.0:
     dependencies:
@@ -16957,7 +16958,7 @@ time:
   dayjs@1.11.23: '2026-08-17T11:52:35.217Z'
   decimal.js@10.6.0: '2025-07-06T22:50:38.844Z'
   dompurify@3.5.0: '2026-11-22T14:32:04.961Z'
-  echarts-for-react@3.0.6: '2026-01-21T04:38:21.243Z'
+  echarts-for-react@3.1.0: '2026-11-17T11:25:42.928Z'
   echarts@6.1.0: '2026-05-19T17:52:11.076Z'
   elkjs@0.12.1: '2026-10-28T12:25:32.360Z'
   embla-carousel-autoplay@8.6.0: '2025-04-04T17:37:46.303Z'
