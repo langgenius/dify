@@ -609,7 +609,7 @@ export function ContactsDirectoryPage() {
                       <col className="w-40" />
                       <col className="w-40" />
                     </colgroup>
-                    <thead className="text-start system-xs-medium-uppercase text-text-tertiary">
+                    <thead className="system-xs-medium-uppercase text-text-tertiary">
                       <tr className="h-7">
                         {context.permissions.canManageContacts && (
                           <th scope="col" className="w-8 px-2 text-center font-medium">

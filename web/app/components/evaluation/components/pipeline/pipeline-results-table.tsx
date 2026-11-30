@@ -95,20 +95,18 @@ const PipelineResultsTable = ({ items, metricColumns, isLoading }: PipelineResul
         <thead>
           <tr className="bg-background-section">
             <th className="h-7 rounded-s-lg" />
-            <th className="h-7 px-3 text-start system-xs-medium-uppercase text-text-tertiary">
-              {queryLabel}
-            </th>
-            <th className="h-7 px-3 text-start system-xs-medium-uppercase text-text-tertiary">
+            <th className="h-7 px-3 system-xs-medium-uppercase text-text-tertiary">{queryLabel}</th>
+            <th className="h-7 px-3 system-xs-medium-uppercase text-text-tertiary">
               {expectedLabel}
             </th>
-            <th className="h-7 px-3 text-start system-xs-medium-uppercase text-text-tertiary">
+            <th className="h-7 px-3 system-xs-medium-uppercase text-text-tertiary">
               {actualLabel}
             </th>
             {metricColumns.map((column, index) => (
               <th
                 key={column.id}
                 className={cn(
-                  'h-7 px-3 text-start system-xs-medium-uppercase text-text-tertiary',
+                  'h-7 px-3 system-xs-medium-uppercase text-text-tertiary',
                   index === metricColumns.length - 1 && 'rounded-e-lg',
                 )}
               >
