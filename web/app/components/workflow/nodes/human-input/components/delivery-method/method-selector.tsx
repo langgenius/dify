@@ -10,6 +10,7 @@ import { memo, useMemo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import Badge from '@/app/components/base/badge'
+import { TextLink } from '@/app/components/base/text-link'
 import useWorkflowNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { isTriggerWorkflow } from '@/app/components/workflow/utils/workflow-entry'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -301,11 +302,7 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                   i18nKey={($) => $[`${i18nPrefix}.deliveryMethod.contactTip2`]}
                   ns="workflowHumanInput"
                   components={{
-                    email: (
-                      <a href="mailto:support@dify.ai" className="text-text-accent-light-mode-only">
-                        support@dify.ai
-                      </a>
-                    ),
+                    email: <TextLink href="mailto:support@dify.ai">support@dify.ai</TextLink>,
                   }}
                 />
               </div>

@@ -46,20 +46,20 @@ it('reports anchors and router links styled as text links', () => {
         '<a className="text-text-accent hover:underline" href="/a">A</a>;',
         '<Link className={cn("system-xs-medium", "text-text-accent-secondary")} href="/b">B</Link>;',
         '<Trans components={{ link: <a className={cn("text-text-accent", x)} href="/c" /> }} />;',
+        '<Link className="text-text-accent-light-mode-only" href="/e">E</Link>;',
         'import RouterLink from "@/next/link";',
         '<RouterLink className="!text-text-accent" href="/d">D</RouterLink>;',
       ].join('\n'),
     ),
-  ).toEqual([1, 2, 3, 5])
+  ).toEqual([1, 2, 3, 4, 6])
 })
 
-it('allows other link styles and the light-mode-only accent token', () => {
+it('allows other link styles', () => {
   expect(
     lintFixture(
       [
         '<a className="text-text-tertiary hover:text-text-accent" href="/a">A</a>;',
         '<a className={buttonVariants({ variant: "secondary" })} href="/b">B</a>;',
-        '<Link className="text-text-accent-light-mode-only" href="/c">C</Link>;',
         '<span className="text-text-accent">D</span>;',
       ].join('\n'),
     ),

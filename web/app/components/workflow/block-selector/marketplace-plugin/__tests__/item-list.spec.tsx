@@ -161,7 +161,9 @@ describe('Marketplace plugin selector components', () => {
       )
 
       const scrollButton = screen.getByRole('button', { name: 'plugin.fromMarketplace' })
-      const searchLink = screen.getByRole('link', { name: 'plugin.searchInMarketplace' })
+      const searchLink = screen.getByRole('link', {
+        name: 'plugin.searchInMarketplace common.operation.opensInNewTab',
+      })
 
       scrollButton.focus()
       await user.keyboard('{Enter}')

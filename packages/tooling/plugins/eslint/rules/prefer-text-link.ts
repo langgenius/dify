@@ -3,7 +3,7 @@ import type { Rule } from 'eslint'
 
 const NEXT_LINK_SOURCE = /(?:^|\/)next\/link$/u
 const ROUTER_LINK_NAME = /(?:^|\.)\w*Link$/u
-const TEXT_LINK_COLOR = /^text-text-accent(?:-secondary)?$/u
+const TEXT_LINK_COLOR = /^text-text-accent(?:-secondary|-light-mode-only)?$/u
 
 function getJsxName(node: TSESTree.JSXTagNameExpression): string | null {
   if (node.type === 'JSXIdentifier') return node.name
