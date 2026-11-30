@@ -176,7 +176,7 @@
   "forbidden.ownerTransferPlan": "Ihr aktueller Plan erlaubt keine Übertragung der Arbeitsbereich-Inhaberschaft.",
   "forbidden.ownerTransferPolicy": "Die Richtlinie des Arbeitsbereichs erlaubt keine Übertragung der Inhaberschaft.",
   "forbidden.personalAccessTokenExpired": "Das persönliche Zugriffstoken ist abgelaufen.",
-  "forbidden.webAppOriginNotAllowed": "Der Ursprung der WebApp-Anfrage ist nicht zulässig.",
+  "forbidden.webAppOriginNotAllowed": "Anfragen von dieser Website sind nicht zulässig.",
   "generic.network": "Der Server ist nicht erreichbar. Überprüfen Sie Ihre Netzwerkverbindung und versuchen Sie es erneut.",
   "generic.rateLimited": "Zu viele Anfragen. Warten Sie einen Moment und versuchen Sie es erneut.",
   "generic.server": "Auf dem Server ist ein Problem aufgetreten. Versuchen Sie es später erneut.",
