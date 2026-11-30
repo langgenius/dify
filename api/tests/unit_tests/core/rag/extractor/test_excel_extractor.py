@@ -1,6 +1,7 @@
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import pytest
@@ -8,13 +9,10 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.drawing.image import Image as WorksheetImage
 from openpyxl.worksheet.worksheet import Worksheet
 from PIL import Image
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 import core.rag.extractor.excel_extractor as excel_module
 from core.rag.extractor.excel_extractor import ExcelExtractor
-from models.model import UploadFile
-from tests.helpers.unit.config_override import apply_config_overrides
+from services.extraction.contracts import ExtractedImage, ImageReference
 
 
 def _workbook_with_rows(rows: Sequence[tuple[str | int | None, ...]] = ()) -> tuple[Workbook, Worksheet]:
@@ -40,35 +38,104 @@ def _add_png(sheet: Worksheet, data: bytes, anchor: str) -> None:
     sheet.add_image(WorksheetImage(BytesIO(data)), anchor)
 
 
-def _patch_image_persistence(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, bytes]]:
-    saves: list[tuple[str, bytes]] = []
+class _RecordingImageWriter:
+    """Record writer calls and hand back a distinct preview URL per upload."""
 
-    def save(key: str, data: bytes) -> None:
-        saves.append((key, data))
+    def __init__(self) -> None:
+        self.calls: list[ExtractedImage] = []
 
-    monkeypatch.setattr(excel_module.storage, "save", save)
-    apply_config_overrides(monkeypatch, FILES_URL="http://files.local", STORAGE_TYPE="local")
+    def write(self, image: ExtractedImage) -> ImageReference:
+        self.calls.append(image)
+        return ImageReference(preview_url=f"http://files.local/files/image-{len(self.calls)}/file-preview")
 
-    return saves
+
+class _WorkbookShim:
+    """Stand in for the loaded workbook so tests can substitute sheets and assert closing.
+
+    Invariant: the extractor only touches ``sheetnames``, item access and ``close``,
+    so forwarding those to the substituted state preserves the real load behavior.
+    """
+
+    def __init__(self, sheets: dict[str, Any]) -> None:
+        self._sheets = sheets
+        self.sheetnames: list[str] = list(sheets.keys())
+        self.closed = False
+
+    def __getitem__(self, key: str) -> Any:
+        return self._sheets[key]
+
+    def close(self) -> None:
+        self.closed = True
 
 
-def _get_upload_files(session: Session) -> list[UploadFile]:
-    """Read the UploadFile rows the extractor committed through the shared factory."""
+def _shim_for_workbook(workbook: Workbook) -> _WorkbookShim:
+    """Wrap a real workbook so tests keep real sheets while asserting ``close``."""
+    return _WorkbookShim({name: workbook[name] for name in workbook.sheetnames})
 
-    return list(session.scalars(select(UploadFile)).all())
+
+
+
+class _ReplayableImage:
+    """Wrap a worksheet image so its bytes stay re-readable across extractions.
+
+    Invariant: anchor and format delegate to the real image; ``_data`` replays the
+    original payload because openpyxl closes the underlying stream after first read.
+    """
+
+    def __init__(self, image: WorksheetImage, data: bytes) -> None:
+        self._image = image
+        self._data_bytes = data
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._image, name)
+
+    def _data(self) -> bytes:
+        return self._data_bytes
+class _FailingRowSheet:
+    """Wrap a real worksheet whose data rows raise on the second extraction attempt.
+
+    Invariant: ``values_only`` iteration stays intact because the header scan needs it;
+    only cell-bearing iteration fails, mirroring a mid-extraction storage fault.
+    """
+
+    def __init__(self, sheet: Worksheet, image_data: bytes) -> None:
+        self._sheet = sheet
+        self._images: list[_ReplayableImage] = [
+            _ReplayableImage(image, image_data) for image in (getattr(sheet, "_images", None) or [])
+        ]
+        self._data_row_calls = 0
+
+    def iter_rows(
+        self,
+        min_row: int = 1,
+        max_row: int | None = None,
+        max_col: int | None = None,
+        values_only: bool = False,
+    ) -> Iterator[tuple[Any, ...]]:
+        if values_only:
+            yield from self._sheet.iter_rows(min_row=min_row, max_row=max_row, max_col=max_col, values_only=True)
+            return
+        self._data_row_calls += 1
+        if self._data_row_calls == 1:
+            yield from self._sheet.iter_rows(min_row=min_row, max_row=max_row, max_col=max_col, values_only=False)
+            return
+        raise RuntimeError("row extraction failed")
 
 
 class TestExcelExtractor:
-    def test_extract_xlsx_with_hyperlinks_and_sheet_skip(self, tmp_path: Path) -> None:
+    def test_extract_xlsx_with_hyperlinks_and_sheet_skip(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         workbook, sheet = _workbook_with_rows([("Name", "Link"), ("Alice", "Doc"), (None, 123)])
         sheet["B2"].hyperlink = "https://example.com/doc"
         sheet["A4"].number_format = "@"
         workbook.create_sheet("Empty")
         path = tmp_path / "sample.xlsx"
         workbook.save(path)
+        tracked = _shim_for_workbook(load_workbook(path, data_only=True))
+        monkeypatch.setattr(excel_module, "load_workbook", lambda *_args, **_kwargs: tracked)
 
         docs = ExcelExtractor(str(path)).extract()
 
+        assert tracked.closed is True
         assert len(docs) == 2
         assert docs[0].page_content == '"Name":"Alice";"Link":"[Doc](https://example.com/doc)"'
         assert docs[1].page_content == '"Name":"";"Link":"123"'
@@ -78,7 +145,6 @@ class TestExcelExtractor:
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
-        sqlite_session: Session,
     ) -> None:
         image_bytes = _png_bytes()
         workbook, sheet = _workbook_with_rows([("Question", "Answer", "Image"), ("Q1", "A1"), ("Q2", "A2")])
@@ -86,39 +152,26 @@ class TestExcelExtractor:
         _add_png(sheet, image_bytes, "C2")
         path = tmp_path / "sample.xlsx"
         workbook.save(path)
-        saves = _patch_image_persistence(monkeypatch)
+        tracked = _shim_for_workbook(load_workbook(path, data_only=True))
+        monkeypatch.setattr(excel_module, "load_workbook", lambda *_args, **_kwargs: tracked)
+        writer = _RecordingImageWriter()
 
-        extractor = ExcelExtractor(
-            str(path),
-            tenant_id="tenant-1",
-            user_id="user-1",
-            source_file_id="source-file-1",
-        )
+        extractor = ExcelExtractor(str(path), image_writer=writer)
         docs = extractor.extract()
-        upload_files = _get_upload_files(sqlite_session)
 
+        assert tracked.closed is True
         assert len(docs) == 2
-        assert len(upload_files) == 1
+        # Duplicate images at the same anchor share one upload within the extraction.
+        assert len(writer.calls) == 1
+        assert writer.calls == [ExtractedImage(content=image_bytes, extension="png", mime_type="image/png")]
         assert docs[0].page_content == (
             '"Question":"Q1";"Answer":"A1";'
-            f'"Image":"![image](http://files.local/files/{upload_files[0].id}/file-preview) '
-            f'![image](http://files.local/files/{upload_files[0].id}/file-preview)"'
+            '"Image":"![image](http://files.local/files/image-1/file-preview) '
+            '![image](http://files.local/files/image-1/file-preview)"'
         )
         assert docs[1].page_content == '"Question":"Q2";"Answer":"A2";"Image":""'
-        assert len(saves) == 1
-        assert saves[0][0].startswith("image_files/tenant-1/source-file-1/")
-        assert saves[0][0].endswith(".png")
-        assert saves[0][1] == image_bytes
-        assert upload_files[0].tenant_id == "tenant-1"
-        assert upload_files[0].key == saves[0][0]
-        assert upload_files[0].used is True
 
-    def test_extract_xlsx_keeps_rows_with_only_embedded_images(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite_session: Session,
-    ) -> None:
+    def test_extract_xlsx_keeps_rows_with_only_embedded_images(self, tmp_path: Path) -> None:
         image_bytes = _png_bytes()
         workbook, sheet = _workbook_with_rows([("Question", "Answer", "Image")])
         # Drawings alone do not increase the worksheet's cell-based row range.
@@ -132,56 +185,96 @@ class TestExcelExtractor:
             assert readback["Data"]["C2"].value is None
         finally:
             readback.close()
-        saves = _patch_image_persistence(monkeypatch)
+        writer = _RecordingImageWriter()
 
-        extractor = ExcelExtractor(
-            str(path),
-            tenant_id="tenant-1",
-            user_id="user-1",
-            source_file_id="source-file-1",
-        )
+        extractor = ExcelExtractor(str(path), image_writer=writer)
         docs = extractor.extract()
-        upload_files = _get_upload_files(sqlite_session)
 
         assert len(docs) == 1
-        assert len(upload_files) == 1
         assert docs[0].page_content == (
-            f'"Question":"";"Answer":"";"Image":"![image](http://files.local/files/{upload_files[0].id}/file-preview)"'
+            '"Question":"";"Answer":"";"Image":"![image](http://files.local/files/image-1/file-preview)"'
         )
-        assert len(saves) == 1
+        assert writer.calls == [ExtractedImage(content=image_bytes, extension="png", mime_type="image/png")]
 
-    def test_extract_xlsx_reuses_existing_embedded_image_uploads_on_retry(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite_session: Session,
-    ) -> None:
+    def test_each_excel_extraction_invokes_writer_for_its_embedded_image(self, tmp_path: Path) -> None:
         image_bytes = _png_bytes()
         workbook, sheet = _workbook_with_rows([("Question", "Answer", "Image"), ("Q1", "A1")])
         _add_png(sheet, image_bytes, "C2")
         path = tmp_path / "sample.xlsx"
         workbook.save(path)
-        saves = _patch_image_persistence(monkeypatch)
+        writer = _RecordingImageWriter()
 
-        extractor = ExcelExtractor(
-            str(path),
-            tenant_id="tenant-1",
-            user_id="user-1",
-            source_file_id="source-file-1",
-        )
+        extractor = ExcelExtractor(str(path), image_writer=writer)
         first_docs = extractor.extract()
         second_docs = extractor.extract()
-        upload_files = _get_upload_files(sqlite_session)
-        assert len(upload_files) == 1
 
-        expected_page_content = (
-            '"Question":"Q1";"Answer":"A1";'
-            f'"Image":"![image](http://files.local/files/{upload_files[0].id}/file-preview)"'
+        # Each extraction owns its uploads: the writer is invoked once per extraction.
+        assert writer.calls == [
+            ExtractedImage(content=image_bytes, extension="png", mime_type="image/png"),
+            ExtractedImage(content=image_bytes, extension="png", mime_type="image/png"),
+        ]
+        assert first_docs[0].page_content == (
+            '"Question":"Q1";"Answer":"A1";"Image":"![image](http://files.local/files/image-1/file-preview)"'
+        )
+        assert second_docs[0].page_content == (
+            '"Question":"Q1";"Answer":"A1";"Image":"![image](http://files.local/files/image-2/file-preview)"'
         )
 
-        assert first_docs[0].page_content == expected_page_content
-        assert second_docs[0].page_content == expected_page_content
-        assert len(saves) == 1
+    def test_image_writer_failure_propagates(self, tmp_path: Path) -> None:
+        image_bytes = _png_bytes()
+        workbook, sheet = _workbook_with_rows([("Question", "Image"), ("Q1", None)])
+        _add_png(sheet, image_bytes, "B2")
+        path = tmp_path / "sample.xlsx"
+        workbook.save(path)
+
+        class FailingWriter:
+            def write(self, _image: ExtractedImage) -> ImageReference:
+                raise RuntimeError("storage response lost")
+
+        extractor = ExcelExtractor(str(path), image_writer=FailingWriter())
+
+        with pytest.raises(RuntimeError, match="storage response lost"):
+            extractor.extract()
+
+    def test_failed_excel_extraction_leaves_cleanup_to_the_image_writer_owner(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        image_bytes = _png_bytes()
+        workbook, sheet = _workbook_with_rows([("Question", "Image"), ("Q1", None)])
+        _add_png(sheet, image_bytes, "B2")
+        path = tmp_path / "sample.xlsx"
+        workbook.save(path)
+        real_workbook = load_workbook(path, data_only=True)
+        shim = _WorkbookShim({"Data": _FailingRowSheet(real_workbook["Data"], image_bytes)})
+        monkeypatch.setattr(excel_module, "load_workbook", lambda *_args, **_kwargs: shim)
+        writer = _RecordingImageWriter()
+
+        extractor = ExcelExtractor(str(path), image_writer=writer)
+        extractor.extract()
+
+        with pytest.raises(RuntimeError, match="row extraction failed"):
+            extractor.extract()
+
+        # The image was written before row iteration failed in the second extraction.
+        assert writer.calls == [
+            ExtractedImage(content=image_bytes, extension="png", mime_type="image/png"),
+            ExtractedImage(content=image_bytes, extension="png", mime_type="image/png"),
+        ]
+
+    def test_excel_text_only_extraction_skips_embedded_image_persistence(self, tmp_path: Path) -> None:
+        image_bytes = _png_bytes()
+        workbook, sheet = _workbook_with_rows([("Question", "Image"), ("Q1", None)])
+        _add_png(sheet, image_bytes, "B2")
+        path = tmp_path / "sample.xlsx"
+        workbook.save(path)
+
+        extractor = ExcelExtractor(str(path))
+
+        documents = extractor.extract()
+
+        assert documents[0].page_content == '"Question":"Q1";"Image":""'
 
     def test_extract_xls_path(self, monkeypatch: pytest.MonkeyPatch) -> None:
         class FakeExcelFile:

@@ -19,11 +19,12 @@ const MessageTypeSelector: FC<Props> = ({ value, onChange }) => {
   }, ref)
   return (
     <div className="relative -inset-s-2" ref={ref}>
-      <div
+      <button
+        type="button"
         onClick={toggleShow}
         className={cn(
           showOption && 'bg-indigo-100',
-          'flex h-7 cursor-pointer items-center space-x-0.5 rounded-lg ps-1.5 pe-1 text-indigo-800',
+          'flex h-7 w-full items-center space-x-0.5 rounded-lg ps-1.5 pe-1 text-start text-indigo-800 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
         )}
       >
         <div className="text-sm font-semibold uppercase">{value}</div>
@@ -31,20 +32,21 @@ const MessageTypeSelector: FC<Props> = ({ value, onChange }) => {
           aria-hidden
           className="i-custom-vender-line-arrows-chevron-selector-vertical size-3"
         />
-      </div>
+      </button>
       {showOption && (
         <div className="absolute top-7.5 z-10 rounded-lg border border-components-panel-border bg-components-panel-bg p-1 shadow-lg">
           {allTypes.map((type) => (
-            <div
+            <button
+              type="button"
               key={type}
               onClick={() => {
                 setHide()
                 onChange(type)
               }}
-              className="flex h-9 min-w-11 cursor-pointer items-center rounded-lg px-3 text-sm font-medium text-text-secondary uppercase hover:bg-state-base-hover"
+              className="flex h-9 w-full min-w-11 items-center rounded-lg px-3 text-start text-sm font-medium text-text-secondary uppercase hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
             >
               {type}
-            </div>
+            </button>
           ))}
         </div>
       )}

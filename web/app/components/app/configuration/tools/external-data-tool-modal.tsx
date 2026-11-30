@@ -186,7 +186,7 @@ const ExternalDataToolModal: FC<ExternalDataToolModalProps> = ({
             >
               <IconPickerTrigger
                 aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
-                className="shrink-0 cursor-pointer rounded-lg"
+                className="shrink-0 rounded-lg"
               >
                 <IconPickerIcon
                   size="large"

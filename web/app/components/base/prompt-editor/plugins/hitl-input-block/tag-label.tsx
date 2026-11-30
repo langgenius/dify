@@ -18,7 +18,7 @@ const TagLabel: FC<Props> = ({ type, children, className, onClick }) => {
     <Component
       type={onClick ? 'button' : undefined}
       className={cn(
-        'inline-flex h-5 cursor-pointer items-center space-x-1 rounded-md bg-components-button-secondary-bg px-1 text-text-accent focus-visible:outline-2 focus-visible:outline-state-accent-solid',
+        'inline-flex h-5 items-center space-x-1 rounded-md bg-components-button-secondary-bg px-1 text-text-accent focus-visible:outline-2 focus-visible:outline-state-accent-solid',
         className,
       )}
       onClick={onClick}
