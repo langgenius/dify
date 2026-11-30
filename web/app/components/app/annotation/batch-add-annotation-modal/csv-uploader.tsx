@@ -2,6 +2,7 @@
 import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
@@ -55,19 +56,17 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
             </span>
             <span className="shrink-0 text-text-tertiary">.csv</span>
           </div>
-          <div className="hidden items-center group-hover:flex">
+          <div className="flex items-center not-group-hover:not-group-focus-within:sr-only">
             <FileDropTrigger render={<Button variant="secondary" />}>
               {t(($) => $['stepOne.uploader.change'], { ns: 'datasetCreation' })}
             </FileDropTrigger>
             <div className="mx-2 h-4 w-px bg-divider-regular" />
-            <button
-              type="button"
-              className="border-none bg-transparent p-2 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            <IconButton
               aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
               onClick={() => updateFile()}
             >
               <span aria-hidden="true" className="i-ri-delete-bin-line size-4 text-text-tertiary" />
-            </button>
+            </IconButton>
           </div>
         </div>
       )}

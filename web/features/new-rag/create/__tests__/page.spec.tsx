@@ -3070,6 +3070,25 @@ describe('CreateKnowledgePage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' })).toBeDisabled()
   })
 
+  it('lists supported and unsupported files from one drop together', async () => {
+    const user = userEvent.setup()
+    navigationMock.startMode = 'upload'
+    await renderPage()
+    await fillRequiredFields(user)
+    fireEvent.drop(screen.getByRole('button', { name: 'knowledgeSpace.uploadFiles' }), {
+      dataTransfer: {
+        types: ['Files'],
+        files: [new File(['ok'], 'ok.md'), new File(['bad'], 'bad.exe')],
+      },
+    })
+
+    expect(await screen.findByText('ok.md')).toBeInTheDocument()
+    expect(screen.getByText('bad.exe')).toBeInTheDocument()
+    expect(
+      screen.getByText(/knowledgeSpace\.documentUploadExclusion\.fileType/),
+    ).toBeInTheDocument()
+  })
+
   it('allows one Sandbox file and blocks accumulated selections before staging', async () => {
     const user = userEvent.setup()
     navigationMock.startMode = 'upload'

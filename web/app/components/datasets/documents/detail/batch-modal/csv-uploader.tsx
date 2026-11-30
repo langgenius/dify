@@ -1,8 +1,10 @@
 'use client'
 import type { FC } from 'react'
+import type { FileDropRejection } from '@/app/components/base/file-drop'
 import type { FileItem } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
 import { useCallback, useMemo } from 'react'
@@ -117,7 +119,7 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
     if (!isValid(currentFile)) return
     initialUpload(currentFile)
   }
-  const rejectFiles = (rejections: { reason: 'type' | 'count' }[]) => {
+  const rejectFiles = (rejections: FileDropRejection[]) => {
     if (rejections.some(({ reason }) => reason === 'count'))
       toast.error(t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' }))
     else
@@ -160,7 +162,7 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
               </span>
               <span className="shrink-0 text-text-secondary">.csv</span>
             </div>
-            <div className="hidden items-center group-hover:flex">
+            <div className="flex items-center not-group-hover:not-group-focus-within:sr-only">
               {file.progress < 100 && file.progress >= 0 && (
                 <>
                   <SimplePieChart
@@ -176,9 +178,7 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
                 {t(($) => $['stepOne.uploader.change'], { ns: 'datasetCreation' })}
               </FileDropTrigger>
               <div className="mx-2 h-4 w-px bg-text-secondary" />
-              <button
-                type="button"
-                className="border-none bg-transparent p-2 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+              <IconButton
                 aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
                 onClick={() => updateFile()}
               >
@@ -186,7 +186,7 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
                   aria-hidden="true"
                   className="i-ri-delete-bin-line size-4 text-text-secondary"
                 />
-              </button>
+              </IconButton>
             </div>
           </div>
         )}

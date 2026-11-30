@@ -5,9 +5,13 @@ import { useRender } from '@langgenius/dify-ui/use-render'
 import { createContext, use, useRef, useState } from 'react'
 import { expandDataTransferItems, matchesAccept } from './utils'
 
-type FileDropEventDetails =
+type FileDropEventDetails = (
   | { reason: 'drop'; event: DragEvent }
   | { reason: 'input-change'; event: Event }
+) & {
+  /** Every file in this selection, accepted or not, in the order they arrived. */
+  files: File[]
+}
 
 type FileDropRejection = {
   file: File
@@ -23,22 +27,23 @@ type FileDropSharedProps = Omit<useRender.ComponentProps<'div', FileDropState>, 
   /** One rule for the file picker and for dropped files, in the `<input accept>` format. */
   accept?: string
   disabled?: boolean
+  /** Replaces each dropped folder with the files inside it, recursively. */
+  expandDirectories?: boolean
   onFilesReject?: (rejections: FileDropRejection[], eventDetails: FileDropEventDetails) => void
 }
 
 type FileDropSingleProps = {
   multiple?: false
   maxFiles?: never
-  expandDirectories?: never
+  /** Receives exactly one file. A selection of several accepted files is rejected as a whole. */
   onFileSelect: (file: File, eventDetails: FileDropEventDetails) => void
   onFilesSelect?: never
 }
 
 type FileDropMultipleProps = {
   multiple?: boolean
+  /** Applies when `multiple` is set: files past the limit are rejected, the first ones are kept. */
   maxFiles?: number
-  /** Replaces each dropped folder with the files inside it, recursively. */
-  expandDirectories?: boolean
   onFileSelect?: never
   onFilesSelect: (files: File[], eventDetails: FileDropEventDetails) => void
 }
@@ -91,8 +96,12 @@ function FileDrop({
   const dragTargetsRef = useRef<EventTarget[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const selectFiles = (files: File[], eventDetails: FileDropEventDetails) => {
+  const selectFiles = (
+    files: File[],
+    source: { reason: 'drop'; event: DragEvent } | { reason: 'input-change'; event: Event },
+  ) => {
     if (!files.length) return
+    const eventDetails: FileDropEventDetails = { ...source, files }
     const rejections: FileDropRejection[] = []
     let accepted = files.filter((file) => {
       if (matchesAccept(file, accept)) return true
@@ -105,10 +114,11 @@ function FileDrop({
       rejections.push(...overflow.map((file) => ({ file, reason: 'count' as const })))
       accepted = multiple ? accepted.slice(0, limit) : []
     }
+    if (accepted.length) {
+      if (onFilesSelect) onFilesSelect(accepted, eventDetails)
+      else onFileSelect(accepted[0]!, eventDetails)
+    }
     if (rejections.length) onFilesReject?.(rejections, eventDetails)
-    if (!accepted.length) return
-    if (onFilesSelect) onFilesSelect(accepted, eventDetails)
-    else onFileSelect(accepted[0]!, eventDetails)
   }
 
   const context: FileDropContextValue = {
@@ -154,14 +164,14 @@ function FileDrop({
           dragTargetsRef.current = []
           setDragging(false)
           if (disabled) return
-          const eventDetails = { reason: 'drop', event: event.nativeEvent } as const
-          if (multiple && expandDirectories) {
+          const source = { reason: 'drop', event: event.nativeEvent } as const
+          if (expandDirectories) {
             void expandDataTransferItems(event.dataTransfer.items).then((files) =>
-              selectFiles(files, eventDetails),
+              selectFiles(files, source),
             )
             return
           }
-          selectFiles(Array.from(event.dataTransfer.files), eventDetails)
+          selectFiles(Array.from(event.dataTransfer.files), source)
         },
       },
       elementProps,
@@ -200,9 +210,11 @@ function FileDropTrigger({ render, ...elementProps }: FileDropTriggerProps) {
   return useRender({
     render,
     defaultTagName: 'button',
-    props: mergeProps<'button'>({ type: 'button', disabled, onClick: openPicker }, elementProps),
+    props: mergeProps<'button'>({ type: 'button', onClick: openPicker }, elementProps, {
+      disabled: disabled || elementProps.disabled,
+    }),
   })
 }
 
 export { FileDrop, FileDropTrigger }
-export type { FileDropProps }
+export type { FileDropProps, FileDropRejection }

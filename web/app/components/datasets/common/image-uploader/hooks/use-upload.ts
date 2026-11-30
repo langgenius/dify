@@ -1,4 +1,5 @@
 import type { FileEntity, FileUploadConfig } from '../types'
+import type { FileDropRejection } from '@/app/components/base/file-drop'
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useCallback, useMemo } from 'react'
@@ -209,7 +210,7 @@ export const useUpload = () => {
   )
 
   const handleFilesReject = useCallback(
-    (rejections: { reason: 'type' | 'count' }[]) => {
+    (rejections: FileDropRejection[]) => {
       if (rejections.some(({ reason }) => reason === 'type')) showErrorMessage('type')
     },
     [showErrorMessage],

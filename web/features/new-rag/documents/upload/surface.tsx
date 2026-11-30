@@ -346,11 +346,12 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
         />
       }
       accept={formOpen ? DOCUMENT_UPLOAD_ACCEPT : undefined}
+      multiple={supportBatchUpload}
       disabled={!canUpload || uploading}
-      onFilesReject={(rejections) => deliverFiles(rejections.map(({ file }) => file))}
-      {...(supportBatchUpload
-        ? { multiple: true as const, onFilesSelect: deliverFiles }
-        : { onFileSelect: (file: File) => deliverFiles([file]) })}
+      onFilesSelect={(_, { files }) => deliverFiles(files)}
+      onFilesReject={(rejections, { files }) => {
+        if (rejections.length === files.length) deliverFiles(files)
+      }}
     >
       {!uploadAvailable && (
         <span id="documents-upload-unavailable" className="sr-only">

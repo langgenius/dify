@@ -97,7 +97,7 @@ export function ImageIconInput({
 
   return (
     <FileDrop
-      accept={ALLOW_FILE_EXTENSIONS.map((ext) => `.${ext}`).join(',')}
+      accept={ALLOW_FILE_EXTENSIONS.flatMap((ext) => [`.${ext}`, `image/${ext}`]).join(',')}
       disabled={disabled}
       onFileSelect={(file) => void selectFile(file)}
       onFilesReject={(rejections) => {

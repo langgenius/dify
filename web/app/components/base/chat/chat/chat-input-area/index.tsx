@@ -309,7 +309,14 @@ const ChatInputArea = ({
     <>
       <FileDrop
         disabled={disabled}
-        onFileSelect={handleLocalFileUpload}
+        multiple={!!visionConfig.number_limits && visionConfig.number_limits > 1}
+        onFilesSelect={(dropped) => {
+          const { files } = filesStore.getState()
+          const limit = visionConfig.number_limits
+          dropped.forEach((file, index) => {
+            if (!limit || files.length + index < limit) handleLocalFileUpload(file)
+          })
+        }}
         onFilesReject={() => {
           toast.error(t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' }))
         }}

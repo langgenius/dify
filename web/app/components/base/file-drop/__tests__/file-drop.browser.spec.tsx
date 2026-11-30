@@ -88,6 +88,23 @@ it('delivers one accepted file and reports wrong types and extra files', async (
   expect(onFileSelect).toHaveBeenCalledTimes(1)
 })
 
+it('reports a mixed drop after delivering its accepted part, with the whole selection attached', async () => {
+  const calls: string[] = []
+  const onFilesSelect = vi.fn(() => calls.push('select'))
+  const onFilesReject = vi.fn(() => calls.push('reject'))
+  const { area } = await renderDrop({ multiple: true, onFilesSelect, onFilesReject })
+  const files = [new File(['x'], 'notes.txt', { type: 'text/plain' }), csv()]
+
+  dispatchDrag(area.element(), 'drop', files)
+
+  expect(calls).toEqual(['select', 'reject'])
+  expect(onFilesSelect).toHaveBeenCalledWith([files[1]], expect.objectContaining({ files }))
+  expect(onFilesReject).toHaveBeenCalledWith(
+    [{ file: files[0], reason: 'type' }],
+    expect.objectContaining({ files }),
+  )
+})
+
 it('accepts up to maxFiles when multiple and reports the rest', async () => {
   const onFilesSelect = vi.fn()
   const { area, onFilesReject } = await renderDrop({ multiple: true, maxFiles: 2, onFilesSelect })
@@ -102,23 +119,71 @@ it('accepts up to maxFiles when multiple and reports the rest', async () => {
   )
 })
 
-it('offers a keyboard reachable picker that accepts the same file twice', async () => {
-  const { screen, area, onFileSelect } = await renderDrop()
-  const trigger = screen.getByRole('button', { name: 'browse' })
-  await userEvent.tab()
-  await expect.element(trigger).toHaveFocus()
+it('opens the picker from its trigger and keeps the hidden input out of the tab order', async () => {
+  const onFileSelect = vi.fn()
+  const screen = await render(
+    <>
+      <FileDrop onFileSelect={onFileSelect} render={<section aria-label="Upload area" />}>
+        <FileDropTrigger>browse</FileDropTrigger>
+      </FileDrop>
+      <button type="button">After</button>
+    </>,
+  )
+  const input = screen
+    .getByRole('region', { name: 'Upload area' })
+    .element()
+    .querySelector<HTMLInputElement>('input[type="file"]')!
+  const pickerOpenings = vi.fn((event: Event) => event.preventDefault())
+  input.addEventListener('click', pickerOpenings)
 
+  await userEvent.tab()
+  await expect.element(screen.getByRole('button', { name: 'browse' })).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  expect(pickerOpenings).toHaveBeenCalledTimes(1)
+
+  await userEvent.tab()
+  await expect.element(screen.getByRole('button', { name: 'After' })).toHaveFocus()
+})
+
+it('applies the same rules to picked files and lets the same file be picked again', async () => {
+  const { area, onFileSelect, onFilesReject } = await renderDrop()
   // The picker itself is native UI; files arrive through the hidden input it fills.
   const input = area.element().querySelector<HTMLInputElement>('input[type="file"]')!
   const file = csv()
-  await userEvent.upload(input, file)
-  await userEvent.upload(input, file)
+  const text = new File(['x'], 'notes.txt', { type: 'text/plain' })
 
-  expect(onFileSelect).toHaveBeenCalledTimes(2)
+  await userEvent.upload(input, file)
   expect(onFileSelect).toHaveBeenLastCalledWith(
     file,
     expect.objectContaining({ reason: 'input-change' }),
   )
+  expect(input.value).toBe('')
+
+  await userEvent.upload(input, text)
+  expect(onFilesReject).toHaveBeenLastCalledWith(
+    [{ file: text, reason: 'type' }],
+    expect.objectContaining({ reason: 'input-change' }),
+  )
+})
+
+it('clears the highlight when the child under the pointer is removed mid-drag', async () => {
+  function Area({ showChild }: { showChild: boolean }) {
+    return (
+      <FileDrop onFileSelect={vi.fn()} render={<section aria-label="Upload area" />}>
+        <p>Drop here</p>
+        {showChild && <p>Transient</p>}
+      </FileDrop>
+    )
+  }
+  const screen = await render(<Area showChild />)
+  const area = screen.getByRole('region', { name: 'Upload area' })
+
+  dispatchDrag(area.element(), 'dragenter', [csv()])
+  dispatchDrag(screen.getByText('Transient').element(), 'dragenter', [csv()])
+  await screen.rerender(<Area showChild={false} />)
+  dispatchDrag(area.element(), 'dragleave', [csv()])
+
+  await expect.element(area).not.toHaveAttribute('data-dragging')
 })
 
 it('refuses drops and disables the picker when disabled', async () => {

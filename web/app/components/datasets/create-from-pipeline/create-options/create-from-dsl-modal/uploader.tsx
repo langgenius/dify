@@ -1,5 +1,6 @@
 'use client'
 import type { FC } from 'react'
+import type { FileDropRejection } from '@/app/components/base/file-drop'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import * as React from 'react'
@@ -15,7 +16,7 @@ type Props = Readonly<{
 }>
 const Uploader: FC<Props> = ({ file, updateFile, className }) => {
   const { t } = useTranslation(['app', 'common', 'datasetCreation'])
-  const rejectFiles = (rejections: { reason: 'type' | 'count' }[]) => {
+  const rejectFiles = (rejections: FileDropRejection[]) => {
     if (rejections.some(({ reason }) => reason === 'count'))
       toast.error(t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' }))
     else
@@ -63,7 +64,7 @@ const Uploader: FC<Props> = ({ file, updateFile, className }) => {
                 <span>{formatFileSize(file.size)}</span>
               </div>
             </div>
-            <div className="hidden items-center pe-3 group-hover:flex">
+            <div className="flex items-center pe-3 not-group-hover:not-group-focus-within:sr-only">
               <IconButton
                 aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
                 onClick={() => updateFile()}

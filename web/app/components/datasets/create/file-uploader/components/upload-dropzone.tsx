@@ -1,4 +1,5 @@
 'use client'
+import type { FileDropRejection } from '@/app/components/base/file-drop'
 import type { CustomFile as File } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
@@ -83,7 +84,7 @@ const UploadDropzone = ({
     onFilesSelect(validFiles)
   }
 
-  const rejectFiles = (rejections: { reason: 'type' | 'count' }[]) => {
+  const rejectFiles = (rejections: FileDropRejection[]) => {
     if (rejections.some(({ reason }) => reason === 'type'))
       toast.error(t(($) => $['stepOne.uploader.validation.typeError'], { ns: 'datasetCreation' }))
     if (!supportBatchUpload && rejections.some(({ reason }) => reason === 'count'))

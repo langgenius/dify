@@ -6,8 +6,9 @@ export function matchesAccept(file: File, accept: string | undefined) {
     .filter(Boolean)
   if (!rules.length) return true
   const name = file.name.toLowerCase()
-  const type = file.type.toLowerCase()
+  const type = file.type.toLowerCase().split(';')[0]!.trim()
   return rules.some((rule) => {
+    if (rule === '*' || rule === '*/*') return true
     if (rule.startsWith('.')) return name.endsWith(rule)
     if (rule.endsWith('/*')) return type.startsWith(rule.slice(0, -1))
     return type === rule

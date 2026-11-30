@@ -107,8 +107,10 @@ export function CreateUploadQueue({
         accept={DOCUMENT_UPLOAD_ACCEPT}
         disabled={disabled}
         className="group"
-        onFilesSelect={addFiles}
-        onFilesReject={(rejections) => addFiles(rejections.map(({ file }) => file))}
+        onFilesSelect={(_, { files }) => addFiles(files)}
+        onFilesReject={(rejections, { files }) => {
+          if (rejections.length === files.length) addFiles(files)
+        }}
       >
         {trigger}
       </FileDrop>
