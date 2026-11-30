@@ -15,10 +15,10 @@ domain value type through its public API.
 - `Tabs` selects which related panel is shown and provides `tablist` and `tabpanel` semantics.
   Choose it whenever the choice swaps the content it controls, whatever the control looks like.
   `TabsIndicator` inside `TabsList` owns the active underline and its motion; tabs do not draw one.
-- [`CheckboxGroup`] owns a set of checkboxes that together form one `string[]` value. Each
-  `Checkbox` declares its `value`; do not derive and sync `checked` per row. A select-all checkbox
-  is a `parent` checkbox with `allValues`, and the group value stays within the values currently
-  selectable, including under paging and filters.
+- [`CheckboxGroup`] holds the multiple-selection value of the checkboxes it renders; each checkbox
+  only states which value it stands for. Selection beyond what the group renders, such as other
+  pages or filtered-out rows, stays in the owner's domain state, which hands the group only the
+  part it can show.
 - [`Autocomplete`] accepts free-form text with optional suggestions.
 - [`Combobox`] selects and remembers one or more values from a searchable collection.
 - [`Select`] chooses from a closed, scannable list without text entry.
