@@ -70,14 +70,21 @@ function canNoLongerReadTask(error: unknown) {
   return status === 401 || status === 403 || status === 404
 }
 
-export function useLogExportNotificationQuery(
-  locale: string,
-  enabled: boolean,
-  getTaskId: (body: string) => string | undefined,
-) {
+function getLogExportTaskId(body: string): string | undefined {
+  try {
+    const parsed = JSON.parse(body) as { main?: unknown; log_export_task_id?: unknown } | null
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.main !== 'string') return undefined
+    return typeof parsed.log_export_task_id === 'string' ? parsed.log_export_task_id : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function useVisibleNotification(locale: string, enabled: boolean) {
   const stopWatching = useSetAtom(stopWatchingNotificationsAtom)
   const backgroundExports = useAtomValue(backgroundExportsAtom)
   const seenTaskIds = useAtomValue(seenReadyTaskIdsAtom)
+  const hiddenTaskIds = useAtomValue(hiddenNotificationTaskIdsAtom)
   const { ready, finished } = useQueries({
     queries: enabled
       ? backgroundExports.map(
@@ -120,13 +127,15 @@ export function useLogExportNotificationQuery(
       [backgroundExports],
     ),
   })
-  const query = useQuery({
+  const { data, dataUpdatedAt } = useQuery({
     ...consoleQuery.notification.get.queryOptions({ input: { query: { language: locale } } }),
     enabled,
     refetchInterval: ({ state }) => {
       const now = Date.now()
       if (!ready.some(({ deadline }) => deadline > now)) return false
-      const notified = new Set(state.data?.notifications.map(({ body }) => getTaskId(body)))
+      const notified = new Set(
+        state.data?.notifications.map(({ body }) => getLogExportTaskId(body)),
+      )
       return ready.some(({ taskId, deadline }) => deadline > now && !notified.has(taskId))
         ? notificationPollMs
         : false
@@ -136,17 +145,16 @@ export function useLogExportNotificationQuery(
     const now = Date.now()
     const done = [...seenTaskIds, ...finished]
     for (const { taskId, deadline } of ready) if (deadline <= now) done.push(taskId)
-    for (const { body } of query.data?.notifications ?? []) {
-      const taskId = getTaskId(body)
+    for (const { body } of data?.notifications ?? []) {
+      const taskId = getLogExportTaskId(body)
       if (taskId) done.push(taskId)
     }
     if (done.length) stopWatching(done)
-  }, [finished, getTaskId, query.data, query.dataUpdatedAt, ready, seenTaskIds, stopWatching])
-  return query
-}
-
-export function useHiddenLogExportNotificationTaskIds() {
-  return useAtomValue(hiddenNotificationTaskIdsAtom)
+  }, [finished, data, dataUpdatedAt, ready, seenTaskIds, stopWatching])
+  return data?.notifications?.find(({ body }) => {
+    const taskId = getLogExportTaskId(body)
+    return !taskId || !hiddenTaskIds.has(taskId)
+  })
 }
 
 export function useObserveLogExportProgress(taskId: string | null, ready: boolean) {
