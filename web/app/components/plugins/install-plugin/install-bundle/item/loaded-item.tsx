@@ -10,16 +10,14 @@ import Version from '../../base/version'
 import usePluginInstallLimit from '../../hooks/use-install-plugin-limit'
 
 type Props = Readonly<{
-  checked: boolean
-  onCheckedChange: (plugin: Plugin) => void
+  value: string
   payload: Plugin
   isFromMarketPlace?: boolean
   versionInfo: VersionProps
 }>
 
 const LoadedItem: FC<Props> = ({
-  checked,
-  onCheckedChange,
+  value,
   payload,
   isFromMarketPlace,
   versionInfo: particleVersionInfo,
@@ -33,11 +31,10 @@ const LoadedItem: FC<Props> = ({
   return (
     <div className="flex items-center space-x-2">
       <Checkbox
+        value={value}
         disabled={!canInstall}
         className="shrink-0"
-        checked={checked}
         aria-label={payload.name}
-        onCheckedChange={() => onCheckedChange(payload)}
       />
       <Card
         className="grow"
