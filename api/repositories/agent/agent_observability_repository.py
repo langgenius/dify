@@ -13,7 +13,6 @@ from decimal import Decimal
 from enum import Enum
 from typing import Any
 from urllib.parse import unquote, urlsplit
-from uuid import UUID
 
 import sqlalchemy as sa
 from sqlalchemy import and_, func, or_, select
@@ -28,7 +27,7 @@ from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.file import FileTransferMethod
 from graphon.file import helpers as file_helpers
 from libs.datetime_utils import parse_time_range
-from libs.helper import convert_datetime_to_date, escape_like_pattern, to_timestamp
+from libs.helper import convert_datetime_to_date, escape_like_pattern, parse_uuid, to_timestamp
 from machinery.context import RequestContext
 from models.account import Account
 from models.agent import WorkflowAgentNodeBinding
@@ -516,21 +515,21 @@ class AgentObservabilityQueries:
 
         Invalid/missing references yield None and never reach a database query.
         """
-        value = message_file.upload_file_id or ToolFileMessageTransformer._extract_tool_file_id(message_file.url)
-        try:
-            return str(UUID(value)) if value else None
-        except ValueError:
-            return None
+        value = message_file.upload_file_id or ToolFileMessageTransformer.extract_tool_file_id(message_file.url)
+        return parse_uuid(value)
 
     @staticmethod
     def _resolve_remote_filename(url: str) -> str:
         """Derive a basename from a remote URL without fetching it.
 
-        Ignore queries/fragments, decode the path, and strip any encoded directory
-        separators. Missing or whitespace-only names yield an empty string.
+        Ignore queries/fragments, decode the path, normalize path separators,
+        and reject empty or dot-segment names.
         """
-        filename = os.path.basename(unquote(os.path.basename(urlsplit(url).path)))
-        return filename if filename.strip() else ""
+        path = unquote(urlsplit(url).path).replace("\\", "/")
+        filename = os.path.basename(path).strip()
+        if filename in {"", ".", ".."}:
+            return ""
+        return filename
 
     @classmethod
     def _serialize_message_file(

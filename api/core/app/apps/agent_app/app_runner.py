@@ -17,6 +17,7 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
+from dify_agent.protocol import PLUGIN_BLOB_FILES_METADATA_KEY
 from dify_agent.protocol.tool_call_limits import (
     AGENT_TOOL_ACTIVITY_META_KEY,
     AgentToolActivity,
@@ -828,17 +829,11 @@ class _AgentProcessRecorder:
         if message_files:
             db.session.add_all(message_files)
         db.session.add(row)
-        db.session.commit()
-        thought_id = str(row.id)
-        if tool_activity is not None:
-            self._activities[thought_id] = tool_activity
-        if message_files:
-            self._persisted_tool_file_ids.update(
-                message_file.upload_file_id for message_file in message_files if message_file.upload_file_id is not None
-            )
-        self._publish_thought(thought_id)
-        self._publish_message_files(message_files)
-        return thought_id
+        return self._commit_and_publish_thought(
+            row,
+            tool_activity=tool_activity,
+            message_files=message_files,
+        )
 
     def _update_thought(
         self,
@@ -897,15 +892,33 @@ class _AgentProcessRecorder:
         if not changed:
             return
 
+        self._commit_and_publish_thought(
+            row,
+            thought_id=thought_id,
+            tool_activity=tool_activity,
+            message_files=message_files,
+        )
+
+    def _commit_and_publish_thought(
+        self,
+        row: MessageAgentThought,
+        *,
+        thought_id: str | None = None,
+        tool_activity: AgentToolActivity | None = None,
+        message_files: Sequence[MessageFile] = (),
+    ) -> str:
+        """Commit thought/attachment changes, update in-memory caches, and publish events."""
         db.session.commit()
+        resolved_thought_id = thought_id if thought_id is not None else str(row.id)
         if tool_activity is not None:
-            self._activities[thought_id] = tool_activity
+            self._activities[resolved_thought_id] = tool_activity
         if message_files:
             self._persisted_tool_file_ids.update(
                 message_file.upload_file_id for message_file in message_files if message_file.upload_file_id is not None
             )
-        self._publish_thought(thought_id)
+        self._publish_thought(resolved_thought_id)
         self._publish_message_files(message_files)
+        return resolved_thought_id
 
     def _created_by_role(self) -> CreatorUserRole:
         if self._dify_context.invoke_from.runs_as_account():
@@ -976,7 +989,7 @@ def _plugin_blob_tool_file_ids_from_tool_part(part: Mapping[str, Any]) -> list[s
     Non-list metadata and malformed entries yield no IDs and never reach SQL.
     """
     metadata = part.get("metadata")
-    raw_ids = metadata.get("dify_plugin_blob_files") if isinstance(metadata, Mapping) else None
+    raw_ids = metadata.get(PLUGIN_BLOB_FILES_METADATA_KEY) if isinstance(metadata, Mapping) else None
     if not isinstance(raw_ids, list):
         return []
     file_ids: dict[str, None] = {}

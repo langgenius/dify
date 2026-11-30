@@ -151,7 +151,6 @@ function normalizeStreamingFile(file: VisionFile): FileEntity {
   return {
     ...processed!,
     name: processed!.name || defaultStreamingFilename(fileType),
-    supportFileType: processed!.supportFileType || defaultStreamingSupportFileType(fileType),
   }
 }
 

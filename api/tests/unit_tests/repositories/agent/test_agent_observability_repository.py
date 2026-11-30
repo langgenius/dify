@@ -225,6 +225,10 @@ def _agent_observability_service_message(
         (1, "https://files.example/report.pdf#page=2", "report.pdf", "application/pdf"),
         (1, "https://files.example/my%20file.pdf", "my file.pdf", "application/pdf"),
         (1, "https://files.example?id=1", "", None),
+        (1, "https://files.example/dir/%2e%2e", "", None),
+        (1, "https://files.example/dir/.", "", None),
+        (1, "https://files.example/dir%5C..%5Creport.pdf", "report.pdf", "application/pdf"),
+        (1, "https://files.example/dir%5C..", "", None),
     ],
 )
 def test_log_files_are_batch_loaded_tenant_scoped_and_read_only(
@@ -399,6 +403,102 @@ def test_log_files_are_batch_loaded_tenant_scoped_and_read_only(
     assert not sqlite_session.dirty
     assert not sqlite_session.new
     assert all(attachment.upload_file_id is None for attachment in legacy_attachments)
+
+
+def test_log_messages_align_agent_thought_files_with_signed_message_files(sqlite_session: Session) -> None:
+    """Agent Logs must project matching IDs between `agent_thoughts[*].files` and signed `message_files`."""
+    app = _agent_observability_service_app()
+    conversation = make_conversation(
+        conversation_id="conversation-1",
+        app_id=app.id,
+        from_source=ConversationFromSource.CONSOLE,
+        from_account_id="account-1",
+        invoke_from=_agent_observability_service_InvokeFrom.EXPLORE,
+    )
+    message = _agent_observability_service_message(message_id=str(uuid4()))
+    tool_file = ToolFile(
+        tenant_id=app.tenant_id,
+        user_id="account-1",
+        conversation_id=conversation.id,
+        file_key="generated/chart.png",
+        name="chart.png",
+        mimetype="image/png",
+        size=128,
+    )
+    sqlite_session.add_all([app, conversation, message, tool_file])
+    sqlite_session.flush()
+
+    attachment = MessageFile(
+        message_id=message.id,
+        type=FileType.IMAGE,
+        transfer_method=FileTransferMethod.TOOL_FILE,
+        url=f"/files/tools/{tool_file.id}.png",
+        upload_file_id=tool_file.id,
+        belongs_to=MessageFileBelongsTo.ASSISTANT,
+        created_by="account-1",
+        created_by_role=CreatorUserRole.ACCOUNT,
+    )
+    sqlite_session.add(attachment)
+    sqlite_session.flush()
+
+    thought = MessageAgentThought(
+        message_id=message.id,
+        position=1,
+        thought="",
+        tool="chart_render",
+        tool_labels_str=json.dumps({"chart_render": {"en_US": "Chart Render", "zh_Hans": "Chart Render"}}),
+        tool_meta_str="{}",
+        tool_input="{}",
+        observation="Rendered chart",
+        message="",
+        message_token=0,
+        message_unit_price=Decimal(0),
+        message_price_unit=Decimal("0.001"),
+        message_files=json.dumps([attachment.id]),
+        answer="",
+        answer_token=0,
+        answer_unit_price=Decimal(0),
+        answer_price_unit=Decimal("0.001"),
+        tokens=0,
+        total_price=Decimal(0),
+        currency="USD",
+        latency=0,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="account-1",
+    )
+    sqlite_session.add(thought)
+    sqlite_session.commit()
+
+    payload = AgentObservabilityQueries(sqlite_session).list_log_messages(
+        app=app,
+        agent_id="agent-1",
+        conversation_id=conversation.id,
+        params=AgentLogQueryParams(sources=("webapp",), limit=20),
+    )
+    response = AgentLogMessageListResponse.model_validate(payload)
+
+    assert len(response.data) == 1
+    projected = response.data[0]
+    assert len(projected.message_files) == 1
+    projected_file = projected.message_files[0]
+    assert projected_file.id == attachment.id
+    assert projected_file.upload_file_id == tool_file.id
+    assert projected_file.filename == "chart.png"
+    assert projected_file.belongs_to == "assistant"
+    assert projected_file.url
+    parsed_url = urlsplit(projected_file.url)
+    query = parse_qs(parsed_url.query)
+    assert parsed_url.path == f"/files/tools/{tool_file.id}.png"
+    assert verify_tool_file_signature(
+        tool_file.id,
+        query["timestamp"][0],
+        query["nonce"][0],
+        query["sign"][0],
+    )
+
+    assert len(projected.agent_thoughts) == 1
+    assert projected.agent_thoughts[0].files == [attachment.id]
+    assert projected.agent_thoughts[0].files == [file.id for file in projected.message_files]
 
 
 def test_log_messages_leave_pending_session_changes_unflushed(sqlite_session: Session) -> None:

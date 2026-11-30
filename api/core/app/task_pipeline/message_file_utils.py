@@ -1,25 +1,16 @@
 import os
 from collections.abc import Mapping
 from typing import TypedDict
-from uuid import UUID
 
 from core.tools.signature import sign_tool_file
+from core.tools.utils.message_transformer import ToolFileMessageTransformer
 from graphon.file import FileTransferMethod
 from graphon.file import helpers as file_helpers
+from libs.helper import parse_uuid
 from models.model import MessageFile, UploadFile
 from models.tools import ToolFile
 
 MAX_TOOL_FILE_EXTENSION_LENGTH = 10
-
-
-def parse_uuid(value: str | None) -> str | None:
-    """Return the canonical lowercase UUID string when `value` parses as a UUID, else `None`."""
-    if not value:
-        return None
-    try:
-        return str(UUID(value))
-    except ValueError:
-        return None
 
 
 def normalize_basename(name: str | None) -> str | None:
@@ -30,12 +21,22 @@ def normalize_basename(name: str | None) -> str | None:
     return basename
 
 
+def _split_url_file_part(url: str) -> tuple[str, str, str]:
+    """Return `(file_part, stem, extension)` from the last path segment of `url`."""
+    file_part = url.split("/")[-1].split("?")[0]
+    if "." in file_part:
+        stem, ext = file_part.rsplit(".", 1)
+        return file_part, stem, f".{ext}"
+    return file_part, file_part, ""
+
+
 def extract_tool_file_uuid(message_file: MessageFile) -> str | None:
     """Extract and canonicalize the backing `ToolFile` UUID from a `MessageFile` row."""
     candidate = message_file.upload_file_id
     if not candidate and message_file.url:
-        file_part = message_file.url.split("/")[-1].split("?")[0]
-        candidate = file_part.rsplit(".", 1)[0] if "." in file_part else file_part
+        candidate = ToolFileMessageTransformer.extract_tool_file_id(message_file.url)
+        if candidate is None:
+            _, candidate, _ = _split_url_file_part(message_file.url)
     return parse_uuid(candidate)
 
 
@@ -80,9 +81,7 @@ def prepare_file_dict(
         case FileTransferMethod.REMOTE_URL:
             url = message_file.url
             if message_file.url:
-                filename = message_file.url.split("/")[-1].split("?")[0]
-                if "." in filename:
-                    extension = "." + filename.rsplit(".", 1)[1]
+                filename, _, extension = _split_url_file_part(message_file.url)
         case FileTransferMethod.LOCAL_FILE:
             if upload_file:
                 url = file_helpers.get_signed_file_url(upload_file_id=str(upload_file.id))
@@ -95,29 +94,21 @@ def prepare_file_dict(
         case FileTransferMethod.TOOL_FILE:
             parsed_tool_file_id: str | None = None
             if message_file.url:
+                file_part, stem, parsed_extension = _split_url_file_part(message_file.url)
+                parsed_tool_file_id = ToolFileMessageTransformer.extract_tool_file_id(message_file.url) or stem
                 if message_file.url.startswith(("http://", "https://")):
                     url = message_file.url
-                    filename = message_file.url.split("/")[-1].split("?")[0]
-                    if "." in filename:
-                        parsed_tool_file_id, ext = filename.rsplit(".", 1)
-                        extension = f".{ext}"
-                    else:
-                        parsed_tool_file_id = filename
+                    filename = file_part
+                    extension = parsed_extension
                 else:
-                    url_parts = message_file.url.split("/")
-                    if url_parts:
-                        file_part = url_parts[-1].split("?")[0]
-                        if "." in file_part:
-                            parsed_tool_file_id, ext = file_part.rsplit(".", 1)
-                            extension = f".{ext}"
-                            if len(extension) > MAX_TOOL_FILE_EXTENSION_LENGTH:
-                                extension = ".bin"
-                        else:
-                            parsed_tool_file_id = file_part
-                            extension = ".bin"
-                        signing_tool_file_id = parse_uuid(parsed_tool_file_id) or parsed_tool_file_id
-                        url = sign_tool_file(tool_file_id=signing_tool_file_id, extension=extension)
-                        filename = file_part
+                    extension = (
+                        parsed_extension
+                        if parsed_extension and len(parsed_extension) <= MAX_TOOL_FILE_EXTENSION_LENGTH
+                        else ".bin"
+                    )
+                    signing_tool_file_id = parse_uuid(parsed_tool_file_id) or parsed_tool_file_id
+                    url = sign_tool_file(tool_file_id=signing_tool_file_id, extension=extension)
+                    filename = file_part
             if tool_files_map:
                 lookup_id = parse_uuid(message_file.upload_file_id or parsed_tool_file_id)
                 tool_file = tool_files_map.get(lookup_id) if lookup_id else None

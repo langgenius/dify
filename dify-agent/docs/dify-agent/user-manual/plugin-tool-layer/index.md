@@ -42,8 +42,11 @@ extensions or safe unknown extensions. Successful blob outputs return a native
 ToolFile IDs in stream order. The API validates their ownership and delivers
 assistant attachments in chat and Agent Logs. These IDs are attachment
 candidates, not authorization tokens. Other media messages provide handles for
-`read_media` without adding attachment IDs. Tools without successfully uploaded
-blobs return plain text.
+`read_media` without adding attachment IDs. Tools without `max_calls_per_run`
+and without successfully uploaded blobs return plain text (`str`). When a tool
+configures `max_calls_per_run` and also produces successfully uploaded blobs, a
+single `ToolReturn.metadata` merges `dify_plugin_blob_files` with
+`dify_tool_call_limit` (and `dify_tool_execution_failed` when the tool fails).
 
 Each prepared tool includes `plugin_unique_identifier` (version and checksum)
 alongside `plugin_id`. The daemon receives it as `X-Plugin-Unique-Identifier`

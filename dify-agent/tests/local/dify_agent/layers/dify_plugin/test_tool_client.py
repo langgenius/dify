@@ -419,8 +419,9 @@ def test_merge_blob_chunks_isolates_failures_and_incomplete_streams() -> None:
     for name in ("short.pdf", "gap.pdf", "mismatch.pdf", "extra.pdf"):
         assert failed_by_name[name].chunk_error == "Plugin file chunks have an invalid sequence or length"
     assert failed_by_name["malformed.bin"].chunk_error == "Blob chunk responses must carry BlobChunkMessage payloads."
-    assert failed_by_name["partial.bin"].chunk_error is None
+    assert failed_by_name["partial.bin"].chunk_error == "Plugin file chunk stream ended before completion"
     assert failed_by_name["partial.bin"].message is None
+    assert failed_by_name["partial.bin"].meta == {"filename": "partial.bin", "size": 10}
 
 
 @pytest.mark.anyio

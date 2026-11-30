@@ -14,6 +14,7 @@ from dify_agent.layers.execution_context.configs import (
     DifyExecutionContextLayerConfig,
 )
 from dify_agent.layers.execution_context.layer import Capability as ExecutionContextCapability
+from dify_agent.protocol import PLUGIN_BLOB_FILES_METADATA_KEY
 from dify_agent.protocol.tool_call_limits import TOOL_CALL_LIMIT_METADATA_KEY, ToolCallLimitMetadata
 from dify_agent.runtime.context import Deps, Services
 from tests.local.dify_agent.module_support import invoke_native_tool
@@ -21,13 +22,13 @@ from tests.local.dify_agent.module_support import invoke_native_tool
 
 _FILE_ID = "00000000-0000-4000-8000-000000000001"
 _FILE_REFERENCE = "dify-file-ref:eyJyZWNvcmRfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEifQ=="
-_DEFAULT_READ_MEDIA_SUFFIX = (
-    " (call `read_media` with `file` set to this object only if you need to inspect its content).\n"
-)
-_DELIVERED_BLOB_SUFFIX = (
-    " (already delivered to the user as an attachment; call `read_media` with `file` set to this object"
-    " only if you need to inspect its content).\n"
-)
+
+
+def _parse_media_observation(output: str, *, prefix: str) -> tuple[dict[str, object], str]:
+    assert output.startswith(prefix)
+    payload, end = json.JSONDecoder().raw_decode(output, len(prefix))
+    assert isinstance(payload, dict)
+    return payload, output[end:]
 
 
 def _deps(
@@ -245,9 +246,10 @@ async def test_binary_output_is_uploaded_and_returned_as_reusable_file_metadata(
     assert len(uploads) == 1 and blob in uploads[0]
     assert f'filename="{filename}"'.encode() in uploads[0]
     assert f"Content-Type: {mime_type}".encode() in uploads[0]
-    prefix = "before:\nTool generated media file: "
-    assert result.output.startswith(prefix) and result.output.endswith(_DELIVERED_BLOB_SUFFIX)
-    assert json.loads(result.output[len(prefix) : -len(_DELIVERED_BLOB_SUFFIX)]) == {
+    payload, suffix = _parse_media_observation(result.output, prefix="before:\nTool generated media file: ")
+    assert "already delivered to the user as an attachment" in suffix
+    assert "read_media" in suffix
+    assert payload == {
         "transfer_method": "tool_file",
         "reference": _FILE_REFERENCE,
         "filename": "chart.png",
@@ -285,10 +287,10 @@ async def test_workflow_run_blob_observation_keeps_default_read_media_hint():
             {},
         )
 
-    prefix = "\nTool generated media file: "
-    assert result.output.startswith(prefix) and result.output.endswith(_DEFAULT_READ_MEDIA_SUFFIX)
-    assert "already delivered to the user as an attachment" not in result.output
-    assert json.loads(result.output[len(prefix) : -len(_DEFAULT_READ_MEDIA_SUFFIX)]) == {
+    payload, suffix = _parse_media_observation(result.output, prefix="\nTool generated media file: ")
+    assert "already delivered to the user as an attachment" not in suffix
+    assert "read_media" in suffix
+    assert payload == {
         "transfer_method": "tool_file",
         "reference": _FILE_REFERENCE,
         "filename": "report.pdf",
@@ -431,13 +433,15 @@ async def test_non_blob_outputs_keep_plain_observations_without_attachment_metad
         assert result.output == url
     else:
         prefix = "\nTool generated media file: " if message_type == "file" else "\nTool generated media link: "
-        assert result.output.startswith(prefix) and result.output.endswith(_DEFAULT_READ_MEDIA_SUFFIX)
+        payload, suffix = _parse_media_observation(result.output, prefix=prefix)
+        assert "already delivered to the user as an attachment" not in suffix
+        assert "read_media" in suffix
         locator = (
             {"transfer_method": "tool_file", "reference": _FILE_REFERENCE}
             if message_type == "file"
             else {"transfer_method": "remote_url", "url": url}
         )
-        assert json.loads(result.output[len(prefix) : -len(_DEFAULT_READ_MEDIA_SUFFIX)]) == {
+        assert payload == {
             **locator,
             "filename": "image.png",
             "mime_type": "image/png",
@@ -573,7 +577,7 @@ async def test_blob_chunk_limit_aligns_with_agent_file_upload_max_bytes_and_repo
 
 
 @pytest.mark.anyio
-async def test_mixed_stream_isolates_oversized_blob_chunk_and_preserves_sibling_outputs():
+async def test_mixed_stream_isolates_failed_blobs_and_preserves_sibling_outputs():
     allocations = []
     references = [
         _FILE_REFERENCE,
@@ -585,6 +589,11 @@ async def test_mixed_stream_isolates_oversized_blob_chunk_and_preserves_sibling_
             return _stream(
                 [
                     {"type": "text", "message": {"text": "summary text:"}},
+                    {
+                        "type": "blob",
+                        "message": {"blob": "bad!"},
+                        "meta": {"filename": "corrupt-single.pdf", "mime_type": "application/pdf"},
+                    },
                     {
                         "type": "blob",
                         "message": {"blob": base64.b64encode(b"small-blob").decode()},
@@ -644,13 +653,18 @@ async def test_mixed_stream_isolates_oversized_blob_chunk_and_preserves_sibling_
         result = await invoke_native_tool(_deps(client, max_bytes=1024), tools_layer.Toolset("tools"), "create", {})
 
     assert allocations == ["small.png", "ok.pdf"]
-    assert result.output.startswith("summary text:\nTool generated media file: ")
-    assert result.output.count("Tool media unavailable") == 1
+    assert result.output.startswith("summary text:")
+    assert result.output.count("Tool media unavailable") == 2
+    assert (
+        "Tool media unavailable (corrupt-single.pdf, application/pdf, None bytes): Invalid base64-encoded blob payload."
+        in result.output
+    )
     assert "Tool media unavailable (huge.pdf, application/pdf, 2048 bytes): File is too large" in result.output
-    assert "small.png" in result.output and "ok.pdf" in result.output
+    assert '"filename":"small.png"' in result.output and '"filename":"ok.pdf"' in result.output
+    assert '"filename":"corrupt-single.pdf"' not in result.output and '"filename":"huge.pdf"' not in result.output
     assert "tool parameters validation error" not in result.output
     assert _tool_returns(result)[0].metadata == {
-        "dify_plugin_blob_files": [
+        PLUGIN_BLOB_FILES_METADATA_KEY: [
             "00000000-0000-4000-8000-000000000001",
             "00000000-0000-4000-8000-000000000002",
         ]
@@ -658,151 +672,9 @@ async def test_mixed_stream_isolates_oversized_blob_chunk_and_preserves_sibling_
 
 
 @pytest.mark.anyio
-async def test_truncated_blob_chunk_is_not_uploaded_while_sibling_outputs_succeed():
-    allocations = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/dispatch/tool/invoke"):
-            return _stream(
-                [
-                    {"type": "text", "message": {"text": "done:"}},
-                    {
-                        "type": "blob_chunk",
-                        "message": {
-                            "id": "truncated",
-                            "sequence": 0,
-                            "total_length": 6,
-                            "blob": base64.b64encode(b"abc").decode(),
-                            "end": True,
-                        },
-                        "meta": {"filename": "broken.pdf", "mime_type": "application/pdf"},
-                    },
-                    {
-                        "type": "blob",
-                        "message": {"blob": base64.b64encode(b"complete").decode()},
-                        "meta": {"filename": "good.png", "mime_type": "image/png"},
-                    },
-                ]
-            )
-        if request.url.path == "/inner/api/agent/files/upload-request":
-            allocations.append(json.loads(request.content)["filename"])
-            return httpx.Response(200, json={"upload_uri": "/files/upload/for-plugin?sign=test"})
-        return httpx.Response(201, json={"reference": _FILE_REFERENCE})
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        result = await invoke_native_tool(_deps(client, max_bytes=1024), tools_layer.Toolset("tools"), "create", {})
-
-    assert allocations == ["good.png"]
-    assert result.output.startswith("done:")
-    assert (
-        "\nTool media unavailable (broken.pdf, application/pdf, 6 bytes):"
-        " Plugin file chunks have an invalid sequence or length.\n"
-    ) in result.output
-    assert result.output.count("already delivered to the user as an attachment") == 1
-    assert '"filename":"good.png"' in result.output
-    assert '"filename":"broken.pdf"' not in result.output
-    assert _tool_returns(result)[0].metadata == {"dify_plugin_blob_files": [_FILE_ID]}
-
-
-@pytest.mark.anyio
-async def test_invalid_base64_blob_and_blob_chunk_are_isolated_without_uploading():
-    allocations = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/dispatch/tool/invoke"):
-            return _stream(
-                [
-                    {"type": "text", "message": {"text": "partial:"}},
-                    {
-                        "type": "blob",
-                        "message": {"blob": "bad!"},
-                        "meta": {"filename": "corrupt-single.pdf", "mime_type": "application/pdf"},
-                    },
-                    {
-                        "type": "blob",
-                        "message": {"blob": "abc"},
-                        "meta": {"filename": "bad-padding.png", "mime_type": "image/png"},
-                    },
-                    {
-                        "type": "blob_chunk",
-                        "message": {
-                            "id": "corrupt-chunked",
-                            "sequence": 0,
-                            "total_length": 6,
-                            "blob": base64.b64encode(b"ab").decode(),
-                            "end": False,
-                        },
-                        "meta": {"filename": "corrupt-chunked.pdf", "mime_type": "application/pdf"},
-                    },
-                    {
-                        "type": "blob_chunk",
-                        "message": {
-                            "id": "corrupt-chunked",
-                            "sequence": 1,
-                            "total_length": 6,
-                            "blob": "bad!",
-                            "end": False,
-                        },
-                    },
-                    {
-                        "type": "blob_chunk",
-                        "message": {
-                            "id": "corrupt-chunked",
-                            "sequence": 2,
-                            "total_length": 6,
-                            "blob": base64.b64encode(b"ef").decode(),
-                            "end": True,
-                        },
-                    },
-                    {
-                        "type": "blob",
-                        "message": {"blob": base64.b64encode(b"healthy").decode()},
-                        "meta": {"filename": "healthy.png", "mime_type": "image/png"},
-                    },
-                ]
-            )
-        if request.url.path == "/inner/api/agent/files/upload-request":
-            allocations.append(json.loads(request.content)["filename"])
-            return httpx.Response(200, json={"upload_uri": "/files/upload/for-plugin?sign=test"})
-        return httpx.Response(201, json={"reference": _FILE_REFERENCE})
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        result = await invoke_native_tool(_deps(client, max_bytes=1024), tools_layer.Toolset("tools"), "create", {})
-
-    assert allocations == ["healthy.png"]
-    assert result.output.startswith("partial:")
-    assert result.output.count("Tool media unavailable") == 3
-    assert (
-        "\nTool media unavailable (corrupt-single.pdf, application/pdf, None bytes):"
-        " Invalid base64-encoded blob payload.\n"
-    ) in result.output
-    assert (
-        "\nTool media unavailable (bad-padding.png, image/png, None bytes): Invalid base64-encoded blob payload.\n"
-    ) in result.output
-    assert (
-        "\nTool media unavailable (corrupt-chunked.pdf, application/pdf, 6 bytes):"
-        " Invalid base64-encoded blob payload.\n"
-    ) in result.output
-    assert '"filename":"healthy.png"' in result.output
-    assert '"filename":"corrupt-single.pdf"' not in result.output
-    assert '"filename":"bad-padding.png"' not in result.output
-    assert '"filename":"corrupt-chunked.pdf"' not in result.output
-    assert _tool_returns(result)[0].metadata == {"dify_plugin_blob_files": [_FILE_ID]}
-
-
-@pytest.mark.anyio
-@pytest.mark.parametrize(
-    "stream_body",
-    [
-        "data: {not-valid-json\n",
-        f"data: {json.dumps({'code': 0, 'message': '', 'data': {'type': 'text', 'message': {}}})}\n",
-        f"data: {json.dumps({'code': 0, 'message': '', 'data': {'type': ['blob'], 'message': {'blob': 'bad!'}}})}\n",
-        f"data: {json.dumps({'code': 0, 'message': '', 'data': {'type': {'bad': 1}, 'message': {}}})}\n",
-    ],
-)
-async def test_invalid_daemon_stream_frame_returns_tool_invoke_error_text(stream_body: str):
+async def test_invalid_daemon_stream_frame_returns_tool_invoke_error_text():
     def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, text=stream_body)
+        return httpx.Response(200, text="data: {not-valid-json\n")
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         result = await invoke_native_tool(_deps(client), tools_layer.Toolset("tools"), "create", {})

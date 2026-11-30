@@ -16,6 +16,7 @@ from uuid import uuid4
 
 import pytest
 from dify_agent.protocol import (
+    PLUGIN_BLOB_FILES_METADATA_KEY,
     AgentRunUsage,
     CancelRunRequest,
     CancelRunResponse,
@@ -2882,7 +2883,7 @@ def test_tool_activity_with_call_limit_coexists_with_plugin_blob_files_and_finis
                 content="Chart generated",
                 metadata={
                     TOOL_CALL_LIMIT_METADATA_KEY: quota.model_dump(mode="json"),
-                    "dify_plugin_blob_files": [tool_file.id],
+                    PLUGIN_BLOB_FILES_METADATA_KEY: [tool_file.id],
                 },
             )
         ),
@@ -2918,3 +2919,229 @@ def test_tool_activity_with_call_limit_coexists_with_plugin_blob_files_and_finis
     assert len(_message_file_rows(sqlite_session)) == 1
     assert len(_thought_rows(sqlite_session)) == 1
     assert len(queue.events) == event_count
+
+
+@pytest.mark.usefixtures("activity_message")
+def test_reconstructed_recorder_restores_persisted_tool_file_ids_and_enforces_scope_boundaries(
+    sqlite_session: Session,
+) -> None:
+    already_delivered = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/already",
+        name="already.png",
+        mimetype="image/png",
+        size=10,
+    )
+    user_owned_file = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/user",
+        name="user.png",
+        mimetype="image/png",
+        size=11,
+    )
+    other_app_file = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/other-app",
+        name="other-app.png",
+        mimetype="image/png",
+        size=12,
+    )
+    foreign_tenant_file = ToolFile(
+        tenant_id="tenant-other",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/foreign",
+        name="foreign.png",
+        mimetype="image/png",
+        size=13,
+    )
+    other_app_message = _message_record()
+    other_app_message.id = "msg-other-app"
+    other_app_message.app_id = "app-other"
+    sqlite_session.add_all([already_delivered, user_owned_file, other_app_file, foreign_tenant_file, other_app_message])
+    sqlite_session.flush()
+
+    existing_assistant_mf = MessageFile(
+        message_id="msg-1",
+        type=FileType.IMAGE,
+        transfer_method=FileTransferMethod.TOOL_FILE,
+        belongs_to=MessageFileBelongsTo.ASSISTANT,
+        url=f"/files/tools/{already_delivered.id}.png",
+        upload_file_id=already_delivered.id,
+        created_by_role=CreatorUserRole.END_USER,
+        created_by="user-1",
+    )
+    existing_user_mf = MessageFile(
+        message_id="msg-1",
+        type=FileType.IMAGE,
+        transfer_method=FileTransferMethod.TOOL_FILE,
+        belongs_to=MessageFileBelongsTo.USER,
+        url=f"/files/tools/{user_owned_file.id}.png",
+        upload_file_id=user_owned_file.id,
+        created_by_role=CreatorUserRole.END_USER,
+        created_by="user-1",
+    )
+    existing_other_app_mf = MessageFile(
+        message_id="msg-other-app",
+        type=FileType.IMAGE,
+        transfer_method=FileTransferMethod.TOOL_FILE,
+        belongs_to=MessageFileBelongsTo.ASSISTANT,
+        url=f"/files/tools/{other_app_file.id}.png",
+        upload_file_id=other_app_file.id,
+        created_by_role=CreatorUserRole.END_USER,
+        created_by="user-1",
+    )
+    sqlite_session.add_all([existing_assistant_mf, existing_user_mf, existing_other_app_mf])
+    sqlite_session.commit()
+
+    # Cross-app recorder pointing at msg-1 must not restore msg-1's persisted tool_file_ids.
+    other_app_recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=DifyRunContext(
+            tenant_id="tenant-1",
+            app_id="app-other",
+            user_id="user-1",
+            user_from=UserFrom.END_USER,
+            invoke_from=InvokeFrom.WEB_APP,
+        ),
+        message_id="msg-1",
+        conversation_id="conv-1",
+        queue_manager=_FakeQueueManager(),
+    )
+    assert other_app_recorder._persisted_tool_file_ids == set()
+
+    # Reconstructed recorder for app-1/msg-1 restores only msg-1's assistant TOOL_FILE id.
+    queue = _FakeQueueManager()
+    reconstructed = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(),
+        message_id="msg-1",
+        conversation_id="conv-1",
+        queue_manager=queue,
+    )
+    assert reconstructed._persisted_tool_file_ids == {already_delivered.id}
+
+    # A brand-new tool_call_id bypasses _finished_tools and directly exercises
+    # _persisted_tool_file_ids deduplication plus ownership checks.
+    _deliver_activity_event(reconstructed, _activity_call("fresh-call"))
+    _deliver_activity_event(
+        reconstructed,
+        PydanticAIStreamRunEvent(
+            run_id=_ACTIVITY_RUN_ID,
+            data=FunctionToolResultEvent(
+                part=ToolReturnPart(
+                    tool_name="search",
+                    tool_call_id="fresh-call",
+                    content="Delivered",
+                    metadata={
+                        PLUGIN_BLOB_FILES_METADATA_KEY: [
+                            already_delivered.id,
+                            user_owned_file.id,
+                            other_app_file.id,
+                            foreign_tenant_file.id,
+                        ]
+                    },
+                )
+            ),
+        ),
+    )
+
+    msg1_assistant_files = [
+        mf
+        for mf in _message_file_rows(sqlite_session)
+        if mf.message_id == "msg-1" and mf.belongs_to == MessageFileBelongsTo.ASSISTANT
+    ]
+    by_upload_id = {mf.upload_file_id: mf for mf in msg1_assistant_files}
+    assert len(msg1_assistant_files) == 3
+    assert set(by_upload_id) == {already_delivered.id, user_owned_file.id, other_app_file.id}
+    expected_new_ids = [by_upload_id[user_owned_file.id].id, by_upload_id[other_app_file.id].id]
+
+    rows = _thought_rows(sqlite_session)
+    assert len(rows) == 1
+    assert rows[0].observation == "Delivered"
+    assert rows[0].files == expected_new_ids
+
+    file_events = [e.message_file_id for e in queue.events if isinstance(e, QueueMessageFileEvent)]
+    assert file_events == expected_new_ids
+    assert existing_assistant_mf.id not in file_events
+
+
+@pytest.mark.usefixtures("activity_message")
+def test_publish_message_files_tolerates_stop_preserves_persistence_and_keeps_tool_succeeded(
+    sqlite_session: Session,
+) -> None:
+    file_one = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/one",
+        name="one.png",
+        mimetype="image/png",
+        size=10,
+    )
+    file_two = ToolFile(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        conversation_id="conv-1",
+        file_key="generated/two",
+        name="two.png",
+        mimetype="image/png",
+        size=20,
+    )
+    sqlite_session.add_all([file_one, file_two])
+    sqlite_session.commit()
+
+    attempted_file_events: list[str] = []
+
+    class _StopDuringFilePublishQueueManager(_FakeQueueManager):
+        @override
+        def publish(self, event: AppQueueEvent, pub_from: PublishFrom) -> None:
+            if isinstance(event, QueueMessageFileEvent):
+                attempted_file_events.append(event.message_file_id)
+                self.request_stop()
+                raise GenerateTaskStoppedError()
+            super().publish(event, pub_from)
+
+    queue = _StopDuringFilePublishQueueManager(reject_when_stopped=True)
+    recorder = app_runner_module._AgentProcessRecorder(
+        dify_context=_dify_ctx(),
+        message_id="msg-1",
+        conversation_id="conv-1",
+        queue_manager=queue,
+    )
+    _deliver_activity_event(recorder, _activity_call("multi-blob-call"))
+    _deliver_activity_event(
+        recorder,
+        PydanticAIStreamRunEvent(
+            run_id=_ACTIVITY_RUN_ID,
+            data=FunctionToolResultEvent(
+                part=ToolReturnPart(
+                    tool_name="search",
+                    tool_call_id="multi-blob-call",
+                    content="Two blobs created",
+                    metadata={PLUGIN_BLOB_FILES_METADATA_KEY: [file_one.id, file_two.id]},
+                )
+            ),
+        ),
+    )
+
+    attachments = _message_file_rows(sqlite_session)
+    by_upload_id = {mf.upload_file_id: mf for mf in attachments}
+    assert len(attachments) == 2
+    assert set(by_upload_id) == {file_one.id, file_two.id}
+    expected_ordered_ids = [by_upload_id[file_one.id].id, by_upload_id[file_two.id].id]
+    rows = _thought_rows(sqlite_session)
+    assert len(rows) == 1
+    assert rows[0].files == expected_ordered_ids
+    assert _stored_activity(rows[0]).status == "succeeded"
+    # Stop interrupted the first file event; the second must not be attempted.
+    assert attempted_file_events == [expected_ordered_ids[0]]
+    assert [e for e in queue.events if isinstance(e, QueueMessageFileEvent)] == []
+
+    # Finalizing with a cancelled terminal must preserve the completed tool's succeeded state.
+    _finish_activity(recorder, _activity_terminal("cancelled", "multi-blob-call"))
+    assert _stored_activity(_thought_rows(sqlite_session)[0]).status == "succeeded"

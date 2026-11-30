@@ -412,10 +412,9 @@ def merge_blob_chunks(
     file, including when the final chunk has no metadata.
 
     When ``isolate_errors=True``, chunk-level decoding, size, sequence,
-    completeness, or framing failures are isolated per ``chunk_id`` into a single
-    ``BLOB_CHUNK`` item carrying ``chunk_error`` instead of aborting the whole
-    tool stream, and any stream that ends without ``end=True`` emits one
-    incomplete ``BLOB_CHUNK`` item per unfinished file.
+    completeness, framing, or premature stream-end failures are isolated per
+    ``chunk_id`` into a single ``BLOB_CHUNK`` item carrying ``chunk_error``
+    instead of aborting the whole tool stream.
     """
     files: dict[str, FileChunk] = {}
     failed_files: dict[str, tuple[DifyPluginToolInvokeMessage, dict[str, object]]] = {}
@@ -425,18 +424,26 @@ def merge_blob_chunks(
         *,
         chunk_id: str,
         error: str,
-        meta: Mapping[str, object] | None,
-        total_length: int,
+        meta: Mapping[str, object] | None = None,
+        total_length: int | None = None,
     ) -> None:
+        chunk = files.pop(chunk_id, None)
         if not isolate_errors:
             raise ValueError(error)
-        failed_meta: dict[str, object] = dict(meta) if isinstance(meta, Mapping) else {}
-        _backfill_size(failed_meta, total_length)
+        failed_meta: dict[str, object] = dict(chunk.meta) if chunk is not None else {}
+        if isinstance(meta, Mapping):
+            failed_meta.update(meta)
+        resolved_length = (
+            chunk.total_length if chunk is not None else (total_length if total_length is not None else -1)
+        )
+        _backfill_size(failed_meta, resolved_length)
         failed_message = _chunk_error_message(error=error, meta=failed_meta or None)
         merged_messages.append(failed_message)
         failed_files[chunk_id] = (failed_message, failed_meta)
 
     for resp in response:
+        if not isolate_errors and resp.chunk_error is not None:
+            raise ValueError(resp.chunk_error)
         if resp.type is DifyPluginToolInvokeMessage.MessageType.BLOB_CHUNK:
             if not isinstance(resp.message, DifyPluginToolInvokeMessage.BlobChunkMessage):
                 if isolate_errors:
@@ -447,8 +454,6 @@ def merge_blob_chunks(
                         )
                     )
                     continue
-                if resp.chunk_error is not None:
-                    raise ValueError(resp.chunk_error)
                 raise TypeError("Blob chunk responses must carry BlobChunkMessage payloads.")
 
             chunk_id = resp.message.id
@@ -465,14 +470,11 @@ def merge_blob_chunks(
                 continue
 
             if resp.chunk_error is not None:
-                chunk = files.pop(chunk_id, None)
-                if chunk is not None and isinstance(resp.meta, Mapping):
-                    chunk.meta.update(resp.meta)
                 _fail_chunk(
                     chunk_id=chunk_id,
                     error=resp.chunk_error,
-                    meta=chunk.meta if chunk is not None else resp.meta,
-                    total_length=chunk.total_length if chunk is not None else total_length,
+                    meta=resp.meta,
+                    total_length=total_length,
                 )
                 continue
 
@@ -504,21 +506,15 @@ def merge_blob_chunks(
 
             next_offset = current_file.bytes_written + len(blob_data)
             if next_offset > max_file_size:
-                chunk = files.pop(chunk_id)
                 _fail_chunk(
                     chunk_id=chunk_id,
                     error=f"File is too large which reached the limit of {max_file_size / 1024 / 1024}MB",
-                    meta=chunk.meta,
-                    total_length=total_length,
                 )
                 continue
             if len(blob_data) > max_chunk_size:
-                chunk = files.pop(chunk_id)
                 _fail_chunk(
                     chunk_id=chunk_id,
                     error=f"File chunk is too large which reached the limit of {max_chunk_size / 1024}KB",
-                    meta=chunk.meta,
-                    total_length=total_length,
                 )
                 continue
             if isolate_errors and (
@@ -527,12 +523,9 @@ def merge_blob_chunks(
                 or next_offset > current_file.total_length
                 or (is_end and next_offset != current_file.total_length)
             ):
-                chunk = files.pop(chunk_id)
                 _fail_chunk(
                     chunk_id=chunk_id,
                     error="Plugin file chunks have an invalid sequence or length",
-                    meta=chunk.meta,
-                    total_length=chunk.total_length,
                 )
                 continue
 
@@ -552,18 +545,13 @@ def merge_blob_chunks(
                 )
                 del files[chunk_id]
         else:
-            if not isolate_errors and resp.chunk_error is not None:
-                raise ValueError(resp.chunk_error)
             merged_messages.append(resp)
 
     if isolate_errors and files:
-        for chunk in files.values():
-            merged_messages.append(
-                DifyPluginToolInvokeMessage(
-                    type=DifyPluginToolInvokeMessage.MessageType.BLOB_CHUNK,
-                    message=None,
-                    meta=chunk.meta or None,
-                )
+        for chunk_id in list(files):
+            _fail_chunk(
+                chunk_id=chunk_id,
+                error="Plugin file chunk stream ended before completion",
             )
 
     return merged_messages

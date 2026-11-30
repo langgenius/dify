@@ -53,6 +53,7 @@ from dify_agent.layers.execution_context.configs import DifyExecutionContextLaye
 from dify_agent.layers.execution_context.layer import Capability as ExecutionContextCapability
 from dify_agent.layers.read_media.mime import normalize_media_mime
 from dify_agent.layers.tool_call_limits import ToolCallLimitGuard, validate_limited_tool_arguments
+from dify_agent.protocol import PLUGIN_BLOB_FILES_METADATA_KEY
 from dify_agent.protocol.tool_call_limits import TOOL_VALIDATION_FAILED_METADATA_KEY
 
 
@@ -557,11 +558,10 @@ def _guess_mime_type_from_filename(filename: str) -> str | None:
 
 
 def _canonical_mime_type(mime_type: str) -> str:
-    normalized = mime_type.partition(";")[0].strip().lower()
+    normalized = normalize_media_mime(mime_type)
     main_type, sep, sub_type = normalized.partition("/")
     if sep and sub_type.startswith("x-"):
-        normalized = f"{main_type}/{sub_type[2:]}"
-    normalized = normalize_media_mime(normalized)
+        normalized = normalize_media_mime(f"{main_type}/{sub_type[2:]}")
     return _MIME_TYPE_ALIASES.get(normalized, normalized)
 
 
@@ -600,10 +600,16 @@ def _extension_matches_mime_type(filename: str, extension: str, mime_type: str) 
     return guessed_type is not None and _canonical_mime_type(guessed_type) == canonical
 
 
+def _sanitize_basename(raw_name: object) -> str:
+    if not isinstance(raw_name, str):
+        return ""
+    basename = posixpath.basename(raw_name.replace("\\", "/"))
+    return "".join(char for char in basename if char.isprintable()).strip()
+
+
 def _default_blob_stem(*, tool_name: str, blob_index: int) -> str:
-    safe_tool_name = posixpath.basename(tool_name.replace("\\", "/"))
-    safe_tool_name = "".join(char for char in safe_tool_name if char.isprintable()).strip().strip(".").strip()
-    if safe_tool_name and safe_tool_name not in {".", ".."}:
+    safe_tool_name = _sanitize_basename(tool_name).strip(".").strip()
+    if safe_tool_name:
         return f"{safe_tool_name}_output_{blob_index}"
     return "output" if blob_index == 1 else f"output_{blob_index}"
 
@@ -624,9 +630,7 @@ def _resolve_blob_file_info(
     Strip path segments and control characters, and repair missing or conflicting
     extensions without overwriting equivalent safe extensions.
     """
-    raw_filename = meta.get("filename") if meta is not None else None
-    filename = posixpath.basename(raw_filename.replace("\\", "/")) if isinstance(raw_filename, str) else ""
-    filename = "".join(char for char in filename if char.isprintable()).strip()
+    filename = _sanitize_basename(meta.get("filename") if meta is not None else None)
     if filename in {"", ".", ".."}:
         stem = _default_blob_stem(tool_name=tool_name, blob_index=blob_index)
         extension = ""
@@ -708,7 +712,10 @@ async def _convert_tool_response_to_text(
         parts.extend(part for part in json_parts if _normalized_json_part(part) not in existing_parts)
     observation_text = "".join(parts)
     if uploaded_tool_file_ids:
-        return ToolReturn(return_value=observation_text, metadata={"dify_plugin_blob_files": uploaded_tool_file_ids})
+        return ToolReturn(
+            return_value=observation_text,
+            metadata={PLUGIN_BLOB_FILES_METADATA_KEY: uploaded_tool_file_ids},
+        )
     return observation_text
 
 
@@ -753,7 +760,8 @@ async def _media_response_to_text(
                 mime_type=mime_type,
                 max_size=context.deps.services.agent_file_upload_max_bytes,
             )
-            assert mapping.reference is not None
+            if mapping.reference is None:
+                raise ValueError("uploaded plugin blob response is missing file reference")
             tool_file_id = file_reference_record_id(mapping.reference)
         elif response.type is DifyPluginToolInvokeMessage.MessageType.FILE:
             file = meta.get("file")
