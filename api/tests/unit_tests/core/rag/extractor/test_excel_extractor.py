@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from io import BytesIO
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from models.model import UploadFile
 from tests.helpers.unit.config_override import apply_config_overrides
 
 
-def _workbook_with_rows(*rows: tuple[str | int | None, ...]) -> tuple[Workbook, Worksheet]:
+def _workbook_with_rows(rows: Sequence[tuple[str | int | None, ...]] = ()) -> tuple[Workbook, Worksheet]:
     """Create an in-memory workbook with the supplied rows on its first sheet."""
     workbook = Workbook()
     sheet = workbook.active
@@ -59,7 +60,7 @@ def _get_upload_files(session: Session) -> list[UploadFile]:
 
 class TestExcelExtractor:
     def test_extract_xlsx_with_hyperlinks_and_sheet_skip(self, tmp_path: Path) -> None:
-        workbook, sheet = _workbook_with_rows(("Name", "Link"), ("Alice", "Doc"), (None, 123))
+        workbook, sheet = _workbook_with_rows([("Name", "Link"), ("Alice", "Doc"), (None, 123)])
         sheet["B2"].hyperlink = "https://example.com/doc"
         sheet["A4"].number_format = "@"
         workbook.create_sheet("Empty")
@@ -80,7 +81,7 @@ class TestExcelExtractor:
         sqlite_session: Session,
     ) -> None:
         image_bytes = _png_bytes()
-        workbook, sheet = _workbook_with_rows(("Question", "Answer", "Image"), ("Q1", "A1"), ("Q2", "A2"))
+        workbook, sheet = _workbook_with_rows([("Question", "Answer", "Image"), ("Q1", "A1"), ("Q2", "A2")])
         _add_png(sheet, image_bytes, "C2")
         _add_png(sheet, image_bytes, "C2")
         path = tmp_path / "sample.xlsx"
@@ -119,7 +120,7 @@ class TestExcelExtractor:
         sqlite_session: Session,
     ) -> None:
         image_bytes = _png_bytes()
-        workbook, sheet = _workbook_with_rows(("Question", "Answer", "Image"))
+        workbook, sheet = _workbook_with_rows([("Question", "Answer", "Image")])
         # Drawings alone do not increase the worksheet's cell-based row range.
         sheet["C2"].number_format = "@"
         _add_png(sheet, image_bytes, "C2")
@@ -156,7 +157,7 @@ class TestExcelExtractor:
         sqlite_session: Session,
     ) -> None:
         image_bytes = _png_bytes()
-        workbook, sheet = _workbook_with_rows(("Question", "Answer", "Image"), ("Q1", "A1"))
+        workbook, sheet = _workbook_with_rows([("Question", "Answer", "Image"), ("Q1", "A1")])
         _add_png(sheet, image_bytes, "C2")
         path = tmp_path / "sample.xlsx"
         workbook.save(path)
@@ -221,7 +222,7 @@ class TestExcelExtractor:
             extractor.extract()
 
     def test_find_header_and_columns_prefers_first_row_with_two_columns(self) -> None:
-        _, sheet = _workbook_with_rows((None, None, None), ("A", "B", None), ("X", None, None))
+        _, sheet = _workbook_with_rows([(None, None, None), ("A", "B", None), ("X", None, None)])
         extractor = ExcelExtractor("dummy.xlsx")
 
         header_row_idx, column_map, max_col_idx = extractor._find_header_and_columns(sheet)
@@ -233,7 +234,7 @@ class TestExcelExtractor:
     def test_find_header_and_columns_fallback_and_empty_case(self) -> None:
         extractor = ExcelExtractor("dummy.xlsx")
 
-        _, fallback_sheet = _workbook_with_rows(("Only", None), (None, "Second"))
+        _, fallback_sheet = _workbook_with_rows([("Only", None), (None, "Second")])
         row_idx, column_map, max_col_idx = extractor._find_header_and_columns(fallback_sheet)
         assert row_idx == 1
         assert column_map == {0: "Only"}
