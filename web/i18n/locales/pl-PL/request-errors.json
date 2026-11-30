@@ -176,7 +176,7 @@
   "forbidden.ownerTransferPlan": "Twój obecny plan nie pozwala przenieść własności obszaru roboczego.",
   "forbidden.ownerTransferPolicy": "Zasady obszaru roboczego nie pozwalają przenieść własności.",
   "forbidden.personalAccessTokenExpired": "Osobisty token dostępu wygasł.",
-  "forbidden.webAppOriginNotAllowed": "Żądania do aplikacji internetowej z tego źródła nie są dozwolone.",
+  "forbidden.webAppOriginNotAllowed": "Żądania z tej witryny są niedozwolone.",
   "generic.network": "Nie można połączyć się z serwerem. Sprawdź połączenie sieciowe i spróbuj ponownie.",
   "generic.rateLimited": "Zbyt wiele żądań. Poczekaj chwilę i spróbuj ponownie.",
   "generic.server": "Wystąpił problem z serwerem. Spróbuj ponownie później.",

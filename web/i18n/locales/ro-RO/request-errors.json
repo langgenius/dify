@@ -176,7 +176,7 @@
   "forbidden.ownerTransferPlan": "Planul actual nu permite transferul proprietății spațiului de lucru.",
   "forbidden.ownerTransferPolicy": "Politica spațiului de lucru nu permite transferul proprietății.",
   "forbidden.personalAccessTokenExpired": "Tokenul de acces personal a expirat.",
-  "forbidden.webAppOriginNotAllowed": "Originea cererii către aplicația web nu este permisă.",
+  "forbidden.webAppOriginNotAllowed": "Solicitările de pe acest site web nu sunt permise.",
   "generic.network": "Serverul nu poate fi accesat. Verificați conexiunea la rețea și încercați din nou.",
   "generic.rateLimited": "Prea multe solicitări. Așteptați puțin și încercați din nou.",
   "generic.server": "Serverul a întâmpinat o problemă. Încercați din nou mai târziu.",

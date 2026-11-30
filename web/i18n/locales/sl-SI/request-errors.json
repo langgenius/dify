@@ -176,7 +176,7 @@
   "forbidden.ownerTransferPlan": "Vaš trenutni paket ne dovoljuje prenosa lastništva delovnega prostora.",
   "forbidden.ownerTransferPolicy": "Pravilnik delovnega prostora ne dovoljuje prenosa lastništva.",
   "forbidden.personalAccessTokenExpired": "Osebni žeton za dostop je potekel.",
-  "forbidden.webAppOriginNotAllowed": "Izvor zahteve spletne aplikacije ni dovoljen.",
+  "forbidden.webAppOriginNotAllowed": "Zahteve s tega spletnega mesta niso dovoljene.",
   "generic.network": "Strežnika ni mogoče doseči. Preverite omrežno povezavo in poskusite znova.",
   "generic.rateLimited": "Preveč zahtev. Počakajte trenutek in poskusite znova.",
   "generic.server": "Na strežniku je prišlo do težave. Poskusite znova pozneje.",
