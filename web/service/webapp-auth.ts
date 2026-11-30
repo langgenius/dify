@@ -236,7 +236,9 @@ export async function webAppLogout(address: WebAppAddress | null) {
     })
   } finally {
     if (isAuthSessionCurrent()) {
-      if (address) getCredentialStorage().removeItem(getPassportStorageKey(address, 'anonymous'))
+      // Keep deferred guest history available after signing out of a Web App account.
+      if (address && (address.kind === 'environment' || getWebAppLoginMode() !== 'end_user'))
+        getCredentialStorage().removeItem(getPassportStorageKey(address, 'anonymous'))
       expireWebAppAccountSession()
     }
   }

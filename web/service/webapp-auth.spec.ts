@@ -198,11 +198,11 @@ describe('Webapp credentials', () => {
     unsubscribe()
   })
 
-  it('sends logout with the session cookie and clears the current app passport', async () => {
+  it('sends logout with the session cookie and restores access to deferred guest history', async () => {
     setWebAppPassport(ordinary, 'anonymous-ordinary', 'anonymous')
     setWebAppPassport(environment, 'anonymous-environment', 'anonymous')
     startWebAppAccountSession()
-    setWebAppPassport(ordinary, 'ordinary-passport')
+    setWebAppPassport(ordinary, 'ordinary-passport', 'authenticated', 'end_user')
     setWebAppPassport(environment, 'environment-passport')
     const revision = getWebAppAuthSessionSnapshot()
     const response = createDeferred<Response>()
@@ -227,13 +227,25 @@ describe('Webapp credentials', () => {
     expect(getWebAppAccessToken()).toBe('')
     expect(getAuthenticatedWebAppPassport(ordinary)).toBe('')
     expect(getAuthenticatedWebAppPassport(environment)).toBe('')
-    expect(getWebAppPassport(ordinary)).toBe('')
+    expect(getWebAppPassport(ordinary)).toBe('anonymous-ordinary')
     expect(getWebAppPassport(environment)).toBe('anonymous-environment')
     expect(getWebAppAuthSessionSnapshot()).not.toBe(revision)
   })
 
+  it('clears the current App passport on legacy logout', async () => {
+    setWebAppAccessToken('legacy-proof')
+    setWebAppPassport(ordinary, 'legacy-passport')
+    setWebAppPassport(ordinary, 'anonymous-ordinary', 'anonymous')
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ result: 'success' }))
+
+    await webAppLogout(ordinary)
+
+    expect(getWebAppAccessToken()).toBe('')
+    expect(getWebAppPassport(ordinary)).toBe('')
+  })
+
   it.each(['network', 'HTTP'] as const)(
-    'clears local credentials and reports a failed logout after a %s failure',
+    'clears account credentials and retains guest history after a %s logout failure',
     async (failure) => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
       const otherApp = { kind: 'default', code: 'another-app' } as const
@@ -255,7 +267,7 @@ describe('Webapp credentials', () => {
       for (const address of scopes) {
         expect(getAuthenticatedWebAppPassport(address)).toBe('')
         expect(getAnonymousWebAppPassport(address)).toBe(
-          address === ordinary ? '' : `anonymous-${address.kind}-${address.code}`,
+          `anonymous-${address.kind}-${address.code}`,
         )
       }
       expect(getWebAppAuthSessionSnapshot()).not.toBe(revision)
