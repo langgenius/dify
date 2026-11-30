@@ -538,6 +538,7 @@ class TestBillingServiceSendRequest:
         assert result["available_usd_micro"] == "-12"
         assert "partner_token" not in result
         assert "plan_allowance" not in result
+        assert "posted_plan_allowance" not in result
         assert "purchased_available_usd_micro" not in result
         current_month = result["current_month"]
         assert current_month["status"] == "available"
@@ -627,6 +628,101 @@ class TestBillingServiceSendRequest:
         assert result["plan_allowance"] == plan_allowance
         assert result["purchased_available_usd_micro"] == purchased_balance
         assert "allowance" not in result
+        assert "posted_plan_allowance" not in result
+
+    @pytest.mark.parametrize(
+        ("used", "available", "purchased"),
+        [("0", "446036", None), ("219", "445817", "0"), ("500000", "0", "-5")],
+    )
+    def test_tokener_metering_preserves_posted_ledger_amounts_without_inferring_readiness(
+        self, used: str, available: str, purchased: str | None
+    ) -> None:
+        payload = _tokener_metering_payload()
+        posted = {
+            "version": 1,
+            "amount_usd_micro": "446036",
+            "used_usd_micro": used,
+            "available_usd_micro": available,
+        }
+        payload["posted_plan_allowance"] = {**posted, "operation_id": "internal-only"}
+        if purchased is not None:
+            payload["purchased_available_usd_micro"] = purchased
+        with (
+            config_overrides_context(TOKENER_BILLING_API_URL="http://dify-saas-billing:8081"),
+            patch.object(BillingService, "_send_request", return_value=payload),
+        ):
+            result = BillingService.get_tokener_metering(TENANT_ID)
+
+        assert result["available_usd_micro"] == payload["available_usd_micro"]
+        assert result["posted_plan_allowance"] == posted
+        assert result.get("purchased_available_usd_micro") == purchased
+        assert ("purchased_available_usd_micro" in result) == (purchased is not None)
+        assert "allowance" not in result
+        assert "plan_allowance" not in result
+        assert "entitlement_status" not in result
+
+    @pytest.mark.parametrize(
+        "posted_override",
+        [
+            {"version": 0},
+            {"version": "1"},
+            {"amount_usd_micro": "0446036"},
+            {"used_usd_micro": "-1"},
+            {"available_usd_micro": "1"},
+        ],
+    )
+    def test_tokener_metering_rejects_invalid_posted_ledger(self, posted_override: dict[str, object]) -> None:
+        payload = _tokener_metering_payload()
+        payload["posted_plan_allowance"] = {
+            "version": 1,
+            "amount_usd_micro": "446036",
+            "used_usd_micro": "0",
+            "available_usd_micro": "446036",
+            **posted_override,
+        }
+        with (
+            config_overrides_context(TOKENER_BILLING_API_URL="http://dify-saas-billing:8081"),
+            patch.object(BillingService, "_send_request", return_value=payload),
+            pytest.raises(BillingUpstreamInvalidResponseError),
+        ):
+            BillingService.get_tokener_metering(TENANT_ID)
+
+    @pytest.mark.parametrize(
+        ("dated_field", "dated_payload"),
+        [
+            ("plan_allowance", {"plan": "sandbox"}),
+            (
+                "allowance",
+                {
+                    "window_id": "invoice-period-1",
+                    "source_ref": "invoice-1",
+                    "ends_at": "2026-10-01T00:00:00Z",
+                },
+            ),
+        ],
+    )
+    def test_tokener_metering_rejects_mixed_posted_and_dated_allowances(
+        self, dated_field: str, dated_payload: dict[str, str]
+    ) -> None:
+        payload = _tokener_metering_payload()
+        payload["posted_plan_allowance"] = {
+            "version": 1,
+            "amount_usd_micro": "446036",
+            "used_usd_micro": "0",
+            "available_usd_micro": "446036",
+        }
+        payload[dated_field] = {
+            "amount_usd_micro": "446036",
+            "available_usd_micro": "446036",
+            "starts_at": "2026-09-01T00:00:00Z",
+            **dated_payload,
+        }
+        with (
+            config_overrides_context(TOKENER_BILLING_API_URL="http://dify-saas-billing:8081"),
+            patch.object(BillingService, "_send_request", return_value=payload),
+            pytest.raises(BillingUpstreamInvalidResponseError),
+        ):
+            BillingService.get_tokener_metering(TENANT_ID)
 
     @pytest.mark.parametrize(
         ("plan_override", "purchased_balance"),

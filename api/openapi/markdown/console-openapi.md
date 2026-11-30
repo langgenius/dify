@@ -16696,6 +16696,17 @@ performs no writes or provider I/O. Storage failures propagate normally.
 | 200 | Model provider summaries retrieved successfully | **application/json**: [ModelProviderSummaryListResponse](#modelprovidersummarylistresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [POST] /workspaces/current/model-providers/tokener-billing-link
+**Mint a link for the admitted owner/admin's active workspace, not a caller-supplied organization**
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Scoped Tokener billing link | **application/json**: [TokenerBillingLinkResponse](#tokenerbillinglinkresponse)<br> |
+| 503 | Service Unavailable | **application/json**: [BillingUnavailableError](#billingunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### ~~[GET] /workspaces/current/model-providers/{provider}/checkout-url~~
 
 ***DEPRECATED***
@@ -33881,6 +33892,7 @@ Enum class for model property key.
 | quota_limit | integer | Credit limit for the effective pool; -1 means unlimited. | Yes |
 | quota_used | integer |  | Yes |
 | remaining_credits | integer | Remaining credits; -1 means unlimited. | Yes |
+| tokener_billing_link_enabled | boolean |  | No |
 | tokener_bootstrap_status | string, <br>**Available values:** "configuring_provider", "failed", "installing_plugin", "pending", "provisioning", "ready" |  | No |
 | tokener_metering | [TokenerMeteringResponse](#tokenermeteringresponse) |  | No |
 
@@ -38653,6 +38665,13 @@ Timeout unit for form expiration.
 | starts_at | string |  | Yes |
 | window_id | string |  | Yes |
 
+#### TokenerBillingLinkResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| expires_at | string |  | Yes |
+| url | string |  | Yes |
+
 #### TokenerCurrentMonthAvailableMeteringResponse
 
 | Name | Type | Description | Required |
@@ -38700,6 +38719,7 @@ Education subscriptions are not supported with Tokener billing.
 | entitlement_error_code | string |  | No |
 | entitlement_status | string, <br>**Available values:** "active", "failed", "processing", "retrying" |  | No |
 | plan_allowance | [TokenerPlanAllowanceMeteringResponse](#tokenerplanallowancemeteringresponse) |  | No |
+| posted_plan_allowance | [TokenerPostedPlanAllowanceMeteringResponse](#tokenerpostedplanallowancemeteringresponse) |  | No |
 | purchased_available_usd_micro | string |  | No |
 | tenant_id | string |  | Yes |
 | usage_generated_at | string |  | No |
@@ -38721,6 +38741,17 @@ Tokener's allowance class, independent of the Dify tier.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | TokenerPlanKind | string | Tokener's allowance class, independent of the Dify tier. |  |
+
+#### TokenerPostedPlanAllowanceMeteringResponse
+
+Current ledger posting, without an allowance period or readiness guarantee.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| amount_usd_micro | string |  | Yes |
+| available_usd_micro | string |  | Yes |
+| used_usd_micro | string |  | Yes |
+| version | integer |  | Yes |
 
 #### TokensPerSecondStatisticItem
 

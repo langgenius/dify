@@ -146,6 +146,15 @@ class TokenerPlanAllowanceMeteringResponse(ResponseModel):
     ends_at: str | None = None
 
 
+class TokenerPostedPlanAllowanceMeteringResponse(ResponseModel):
+    """Current ledger posting, without an allowance period or readiness guarantee."""
+
+    version: int = Field(gt=0)
+    amount_usd_micro: TokenerPlanAmount
+    used_usd_micro: TokenerPlanAmount
+    available_usd_micro: TokenerPlanAmount
+
+
 class TokenerMeteringResponse(ResponseModel):
     tenant_id: str
     currency: Literal["USD"]
@@ -158,6 +167,7 @@ class TokenerMeteringResponse(ResponseModel):
     usage_generated_at: str | None = None
     allowance: TokenerAllowanceMeteringResponse | None = None
     plan_allowance: TokenerPlanAllowanceMeteringResponse | None = None
+    posted_plan_allowance: TokenerPostedPlanAllowanceMeteringResponse | None = None
     purchased_available_usd_micro: TokenerPurchasedAvailable | None = None
     entitlement_status: Literal["active", "processing", "retrying", "failed"] | None = None
     entitlement_error_code: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,100}$")

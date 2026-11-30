@@ -2271,6 +2271,7 @@ export type TokenerMeteringResponse = {
   entitlement_error_code?: string | null
   entitlement_status?: 'active' | 'failed' | 'processing' | 'retrying' | null
   plan_allowance?: TokenerPlanAllowanceMeteringResponse | null
+  posted_plan_allowance?: TokenerPostedPlanAllowanceMeteringResponse | null
   purchased_available_usd_micro?: string | null
   tenant_id: string
   usage_generated_at?: string | null
@@ -3277,6 +3278,13 @@ export type TokenerPlanAllowanceMeteringResponse = {
   ends_at?: string | null
   plan: TokenerPlanKind
   starts_at: string
+}
+
+export type TokenerPostedPlanAllowanceMeteringResponse = {
+  amount_usd_micro: string
+  available_usd_micro: string
+  used_usd_micro: string
+  version: number
 }
 
 export type ModelProviderCustomConfigurationSummaryResponse = {

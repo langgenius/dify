@@ -361,14 +361,32 @@ class BillingService:
         """Resolve the Billing base and redirect policy for the durable signup intent.
 
         No existing migration receipt, provider or billing route is an enrollment
-        proof. In opt-in shared staging mode there is one trusted Billing
-        target for all Tokener operations. Outside that mode, isolated
-        validation still uses the original durable intent and fails closed.
+        proof. In shared staging mode only the configured posted signup's
+        durable first-workspace binding may select the private posted Billing.
+        All other tenants keep their current route; an uncertain binding is
+        unavailable rather than a reason to fall back to shared funding.
         """
         configured = dify_config.get_agent_dev_tokener_signup_billing_mode()
         default_base = dify_config.TOKENER_BILLING_API_URL.strip().rstrip("/")
         if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
             return default_base, False
+
+        try:
+            posted_email = dify_config.get_agent_dev_posted_signup_canary_email()
+            if posted_email is not None:
+                from repositories.tokener_signup_canary_repository import (
+                    POSTED_SIGNUP_CANARY_BILLING_URL,
+                    owns_posted_signup_canary,
+                )
+
+                if owns_posted_signup_canary(
+                    tenant_id,
+                    email=posted_email,
+                    plugin_unique_identifier=dify_config.TOKENER_SIGNUP_VALIDATION_PLUGIN_UNIQUE_IDENTIFIER.strip(),
+                ):
+                    return POSTED_SIGNUP_CANARY_BILLING_URL, True
+        except Exception:
+            raise BillingUpstreamUnavailableError from None
 
         if configured == TokenerSignupBillingCandidate.SHARED_STAGING:
             staging_base = dify_config.get_agent_dev_staging_tokener_billing_url()
@@ -465,6 +483,8 @@ class BillingService:
 
         For a valid response, preserve optional balances independently of the
         authoritative total; absence is not the same as a reported zero.
+        A posted ledger projection cannot also be a dated allowance, and a posted
+        balance does not imply entitlement readiness.
         """
         base_url, candidate = cls._tokener_signup_validation_base(tenant_id)
         if not base_url:
@@ -535,6 +555,14 @@ class BillingService:
                     raise ValueError("allowance available amount exceeds total")
 
             plan_allowance = metering.get("plan_allowance")
+            posted_plan_allowance = metering.get("posted_plan_allowance")
+            if posted_plan_allowance is not None:
+                if allowance is not None or plan_allowance is not None:
+                    raise ValueError("posted and dated allowances are mutually exclusive")
+                amount = int(posted_plan_allowance["amount_usd_micro"])
+                used = int(posted_plan_allowance["used_usd_micro"])
+                if int(posted_plan_allowance["available_usd_micro"]) != max(amount - used, 0):
+                    raise ValueError("inconsistent posted allowance balance")
             if plan_allowance is not None:
                 plan_start = datetime.fromisoformat(plan_allowance["starts_at"])
                 plan_end_value = plan_allowance.get("ends_at")

@@ -441,6 +441,11 @@ class PluginConfig(BaseSettings):
         description="Agent dev only: exact self-signup email eligible for the isolated hosted-routing canary",
     )
 
+    TOKENER_POSTED_SIGNUP_CANARY_EMAIL: str = Field(
+        default="",
+        description="Agent dev staging only: exact first-workspace owner email eligible for private posted signup",
+    )
+
     TOKENER_SIGNUP_VALIDATION_PLUGIN_UNIQUE_IDENTIFIER: str = Field(
         default="",
         description="Agent dev only: exact signed staging package pinned by the configured signup mode",
@@ -499,6 +504,24 @@ class PluginConfig(BaseSettings):
         ):
             return TokenerSignupBillingCandidate.SHARED_STAGING
         return None
+
+    def get_agent_dev_posted_signup_canary_email(self) -> str | None:
+        """Normalize the operator's exact email; reject a nonblank canary outside trusted staging.
+
+        An unset email keeps existing routes. A returned email authorizes only
+        checking persisted signup and ownership, not issuing an allowance.
+        """
+        email = self.TOKENER_POSTED_SIGNUP_CANARY_EMAIL.strip().lower()
+        if not email:
+            return None
+        if (
+            self.AGENT_DEV_TOKENER_ENVIRONMENT != AgentDevTokenerEnvironment.STAGING
+            or self.get_agent_dev_staging_tokener_billing_url() != TokenerSignupBillingCandidate.SHARED_STAGING
+            or len(email) > 255
+            or re.fullmatch(r"[^@\s]+@[^@\s]+", email) is None
+        ):
+            raise ValueError("Posted signup canary requires a single exact email and trusted agent-dev staging.")
+        return email
 
     def is_agent_dev_tokener_topup_enabled(self) -> bool:
         """Admit top-up links only for the explicitly enabled shared staging profile."""

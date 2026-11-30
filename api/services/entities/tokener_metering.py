@@ -54,6 +54,15 @@ class TokenerPlanAllowanceMetering(TypedDict):
     ends_at: NotRequired[str | None]
 
 
+class TokenerPostedPlanAllowanceMetering(TypedDict):
+    """Latest posted ledger amounts without a dated window or readiness guarantee."""
+
+    version: Annotated[int, Field(gt=0)]
+    amount_usd_micro: TokenerPlanAmount
+    used_usd_micro: TokenerPlanAmount
+    available_usd_micro: TokenerPlanAmount
+
+
 class TokenerTenantMeteringResponse(TypedDict):
     tenant_id: str
     currency: Literal["USD"]
@@ -63,6 +72,9 @@ class TokenerTenantMeteringResponse(TypedDict):
     usage_generated_at: NotRequired[str]
     allowance: NotRequired[TokenerAllowanceMetering | None]
     plan_allowance: NotRequired[TokenerPlanAllowanceMetering | None]
+    # Absent or null means no posted ledger projection was supplied.
+    posted_plan_allowance: NotRequired[TokenerPostedPlanAllowanceMetering | None]
+    # An absent balance is unknown; "0" is a reported zero for purchased credits.
     purchased_available_usd_micro: NotRequired[TokenerPurchasedAvailable | None]
     entitlement_status: NotRequired[Literal["active", "processing", "retrying", "failed"]]
     entitlement_error_code: NotRequired[Annotated[str, Field(pattern=r"^[a-z0-9_]{1,100}$")]]

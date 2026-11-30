@@ -517,6 +517,7 @@ class TestModelProviderCreditsApi:
                 "ends_at": "2026-10-01T00:00:00Z",
             },
             "plan_allowance": None,
+            "posted_plan_allowance": None,
             "purchased_available_usd_micro": None,
             "entitlement_status": "active",
             "entitlement_error_code": None,
@@ -564,6 +565,50 @@ class TestModelProviderCreditsApi:
             "ends_at": None,
         }
         assert metering["purchased_available_usd_micro"] == "-5"
+        assert metering["posted_plan_allowance"] is None
+
+    def test_get_tokener_metering_relays_posted_ledger_without_a_dated_window(self) -> None:
+        api = ModelProviderCreditsApi()
+        method = unwrap(api.get)
+        usage: TokenerTenantMeteringResponse = {
+            "tenant_id": VALID_UUID,
+            "currency": "USD",
+            "available_usd_micro": "445817",
+            "current_month": {
+                "status": "available",
+                "start_date": "2026-11-01",
+                "end_date": "2026-11-30",
+                "billed_usd_micro": "219",
+                "request_count": "1",
+            },
+            "balance_generated_at": "2026-11-30T06:00:00Z",
+            "usage_generated_at": "2026-11-30T06:00:00Z",
+            "posted_plan_allowance": {
+                "version": 1,
+                "amount_usd_micro": "446036",
+                "used_usd_micro": "219",
+                "available_usd_micro": "445817",
+            },
+            "purchased_available_usd_micro": "0",
+        }
+        credit_pool = EffectiveCreditPool(
+            model_billing_source=ModelBillingSource.TOKENER,
+            tokener_bootstrap_status="ready",
+            tokener_metering=usage,
+        )
+        with patch("controllers.console.workspace.model_providers.application_services") as services:
+            get_model_provider_credits = services.return_value.workspaces.management.get_model_provider_credits
+            get_model_provider_credits.return_value = credit_pool
+            result = method(api, VALID_UUID)
+
+        get_model_provider_credits.assert_called_once_with(VALID_UUID)
+        assert result["tokener_metering"] == {
+            **usage,
+            "allowance": None,
+            "plan_allowance": None,
+            "entitlement_status": None,
+            "entitlement_error_code": None,
+        }
 
 
 class TestModelProviderCredentialApi:

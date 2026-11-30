@@ -3648,6 +3648,18 @@ export const zTokenerCurrentMonthUnavailableMeteringResponse = z.object({
 })
 
 /**
+ * TokenerPostedPlanAllowanceMeteringResponse
+ *
+ * Current ledger posting, without an allowance period or readiness guarantee.
+ */
+export const zTokenerPostedPlanAllowanceMeteringResponse = z.object({
+  amount_usd_micro: z.string().regex(/^(0|[1-9][0-9]*)$/),
+  available_usd_micro: z.string().regex(/^(0|[1-9][0-9]*)$/),
+  used_usd_micro: z.string().regex(/^(0|[1-9][0-9]*)$/),
+  version: z.int().gt(0),
+})
+
+/**
  * ModelProviderSystemConfigurationSummaryResponse
  */
 export const zModelProviderSystemConfigurationSummaryResponse = z.object({
@@ -4883,6 +4895,7 @@ export const zTokenerMeteringResponse = z.object({
     .nullish(),
   entitlement_status: z.enum(['active', 'failed', 'processing', 'retrying']).nullish(),
   plan_allowance: zTokenerPlanAllowanceMeteringResponse.nullish(),
+  posted_plan_allowance: zTokenerPostedPlanAllowanceMeteringResponse.nullish(),
   purchased_available_usd_micro: z
     .string()
     .regex(/^(0|-?[1-9][0-9]*)$/)
