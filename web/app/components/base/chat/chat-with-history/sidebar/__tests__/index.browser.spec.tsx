@@ -124,6 +124,11 @@ it('keeps the build link, connection warning and public Console discovery out of
   await expect.element(page.getByRole('button', { name: 'Test Account' })).toBeVisible()
   await expect.element(page.getByRole('link', { name: buildAppLabel })).not.toBeInTheDocument()
   await expect.element(page.getByText(unofficialAppWarning)).not.toBeInTheDocument()
+  await expect
+    .poll(
+      () => getFakeApi().console.installedApps.byInstalledAppId.conversations.get.mock.calls.length,
+    )
+    .toBe(2)
   expect(getFakeApi().route('GET', 'public', '/system-features')).not.toHaveBeenCalled()
 })
 
