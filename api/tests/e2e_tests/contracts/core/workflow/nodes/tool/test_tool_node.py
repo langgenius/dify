@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Generator, Iterator, Mapping
 from pathlib import Path
 from typing import Any
+from unittest.mock import create_autospec
 from uuid import uuid4
 
 import pytest
@@ -25,6 +26,7 @@ from graphon.nodes.tool_runtime_entities import ToolRuntimeHandle, ToolRuntimeMe
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables.segments import ArrayFileSegment
 from models.tools import ToolFile
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from tests.workflow_test_utils import build_test_graph_init_params, build_test_variable_pool
 
 # One tenant identity shared by the graph init params and the persisted tool-file
@@ -45,7 +47,8 @@ class _StubToolRuntime:
                 user_id="user-id",
                 user_from=UserFrom.ACCOUNT,
                 invoke_from=InvokeFrom.DEBUGGER,
-            )
+            ),
+            knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
         )
 
     def get_runtime(
