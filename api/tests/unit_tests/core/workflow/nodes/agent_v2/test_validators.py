@@ -9,6 +9,7 @@ from core.workflow.nodes.agent_v2.validators import (
     WorkflowAgentNodeValidationError,
     WorkflowAgentNodeValidator,
 )
+from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from models.agent import (
     Agent,
@@ -688,9 +689,9 @@ def test_publish_validation_rejects_missing_or_out_of_scope_knowledge_datasets(
         lookups.append((ids, tenant_id))
         return list[Dataset](), 0
 
-    import services.knowledge.dataset_service as dataset_service_module
+    import services.agent.knowledge_datasets as knowledge_datasets_module
 
-    monkeypatch.setattr(dataset_service_module.DatasetService, "get_datasets_by_ids", fake_get_datasets_by_ids)
+    monkeypatch.setattr(knowledge_datasets_module, "list_datasets_by_ids", fake_get_datasets_by_ids)
 
     with pytest.raises(WorkflowAgentNodeValidationError, match=dataset_id):
         WorkflowAgentNodeValidator.validate_published_workflow(

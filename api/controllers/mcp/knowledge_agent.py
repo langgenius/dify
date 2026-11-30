@@ -20,7 +20,7 @@ from configs import dify_config
 from controllers.mcp import mcp_ns
 from core.db.session_factory import session_factory
 from core.mcp import types as mcp_types
-from core.mcp.server.streamable_http import negotiate_protocol_version
+from core.mcp.types import negotiate_protocol_version
 from libs.helper import extract_remote_ip
 from services.knowledge_agent import (
     KnowledgeAgentAccessError,

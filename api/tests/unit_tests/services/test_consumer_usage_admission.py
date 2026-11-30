@@ -16,6 +16,7 @@ from models.model import App, AppMode, EndUser
 from services.app_generate_service import AppGenerateService
 from services.consumer_service import ConsumerAppsQuery
 from tests.helpers.consumer import make_consumer_harness
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @pytest.mark.parametrize("mode", list(AppMode))
@@ -48,7 +49,12 @@ def test_only_accepted_account_browser_webapp_executions_record_usage(
                 assert user is not None
                 user.account_id = None
         assert user is not None
-        assert AppGenerateService.generate(app, user, {}, source, session=session) is accepted
+        assert (
+            AppGenerateService(knowledge_retrieval=make_knowledge_retriever()).generate(
+                app, user, {}, source, session=session
+            )
+            is accepted
+        )
     with base.sessions() as session:
         count = session.scalar(sa.select(sa.func.count()).select_from(AccountWebApp))
         assert count == int(
@@ -77,7 +83,9 @@ def test_rejected_executions_do_not_record_usage(
         assert app is not None
         assert user is not None
         with pytest.raises(ValueError, match="Rejected"):
-            AppGenerateService.generate(app, user, {}, InvokeFrom.WEB_APP, session=session)
+            AppGenerateService(knowledge_retrieval=make_knowledge_retriever()).generate(
+                app, user, {}, InvokeFrom.WEB_APP, session=session
+            )
     assert not harness.service.list_apps(harness.identity, ConsumerAppsQuery()).data
 
 
@@ -103,6 +111,11 @@ def test_preference_write_failure_does_not_fail_an_accepted_execution(
         user = session.get(EndUser, base.context.end_user_id)
         assert app is not None
         assert user is not None
-        assert AppGenerateService.generate(app, user, {}, InvokeFrom.WEB_APP, session=session) is accepted
+        assert (
+            AppGenerateService(knowledge_retrieval=make_knowledge_retriever()).generate(
+                app, user, {}, InvokeFrom.WEB_APP, session=session
+            )
+            is accepted
+        )
     assert "Failed to record personal WebApp usage" in caplog.text
     assert "Storage unavailable" not in caplog.text
