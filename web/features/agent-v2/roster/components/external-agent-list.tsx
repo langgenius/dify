@@ -21,7 +21,7 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { useQuery } from '@tanstack/react-query'
-import { useId, useRef, useState } from 'react'
+import { useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import CornerLabel from '@/app/components/base/corner-label'
@@ -210,10 +210,14 @@ function ExternalAgentCard({
         </div>
       )}
       <div className="flex h-9 min-w-0 shrink-0 items-center gap-1.5 ps-4 pe-3 pt-2 pb-3 system-xs-regular text-text-tertiary">
-        {canReadDetails && <ExternalAgentReferences agent={agent} />}
-        <span aria-hidden className="text-text-quaternary">
-          ·
-        </span>
+        {canReadDetails && (
+          <>
+            <ExternalAgentReferences agent={agent} />
+            <span aria-hidden className="text-text-quaternary">
+              ·
+            </span>
+          </>
+        )}
         <span className="min-w-0 truncate">
           {t(($) => $['external.updated'], { time: formatTimeFromNow(agent.updatedAt) })}
         </span>
@@ -223,16 +227,9 @@ function ExternalAgentCard({
 }
 
 function ExternalAgentReferences({ agent }: { agent: ExternalAgentListItem }) {
-  const { t } = useTranslation(['agentRoster', 'common'])
-  const [open, setOpen] = useState(false)
-  const references = useQuery(
-    consoleQuery.externalAgents.byAgentId.references.get.queryOptions({
-      input: { params: { agent_id: agent.key } },
-      enabled: open,
-    }),
-  )
+  const { t } = useTranslation(['agentRoster'])
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover>
       <PopoverTrigger
         aria-label={t(($) => $['external.references'], { name: agent.name })}
         className="-m-1 flex h-6 shrink-0 items-center gap-1 rounded-md p-1 hover:bg-state-base-hover data-popup-open:bg-state-base-hover"
@@ -248,42 +245,52 @@ function ExternalAgentReferences({ agent }: { agent: ExternalAgentListItem }) {
         <PopoverTitle className="px-3 pt-2 pb-1.5 system-xs-medium text-text-tertiary">
           {t(($) => $['external.references'], { name: agent.name })}
         </PopoverTitle>
-        {references.isPending ? (
-          <p role="status" className="px-3 py-2 system-xs-regular text-text-tertiary">
-            {t(($) => $.loading, { ns: 'common' })}
-          </p>
-        ) : references.isError ? null : (
-          references.data &&
-          (references.data.apps.length ? (
-            <ul>
-              {references.data.apps.map((app) => (
-                <li key={app.app_id}>
-                  <Link
-                    href={`/app/${encodeURIComponent(app.app_id)}/workflow`}
-                    className="flex min-w-0 items-center gap-2 rounded-md px-3 py-2 system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-                  >
-                    <span
-                      aria-hidden
-                      className={cn(
-                        'size-4 shrink-0 text-text-tertiary',
-                        app.mode === 'advanced-chat' || app.mode === 'chatflow'
-                          ? 'i-ri-chat-3-line'
-                          : 'i-ri-flow-chart',
-                      )}
-                    />
-                    <span className="min-w-0 wrap-break-word">{app.name}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="px-3 py-2 system-xs-regular text-text-tertiary">
-              {t(($) => $['external.overview.emptyApps'])}
-            </p>
-          ))
-        )}
+        <ExternalAgentReferencesContent agentId={agent.key} />
       </PopoverContent>
     </Popover>
+  )
+}
+
+function ExternalAgentReferencesContent({ agentId }: { agentId: string }) {
+  const { t } = useTranslation(['agentRoster', 'common'])
+  const references = useQuery(
+    consoleQuery.externalAgents.byAgentId.references.get.queryOptions({
+      input: { params: { agent_id: agentId } },
+    }),
+  )
+  return references.isPending ? (
+    <p role="status" className="px-3 py-2 system-xs-regular text-text-tertiary">
+      {t(($) => $.loading, { ns: 'common' })}
+    </p>
+  ) : references.isError ? null : (
+    references.data &&
+    (references.data.apps.length ? (
+      <ul>
+        {references.data.apps.map((app) => (
+          <li key={app.app_id}>
+            <Link
+              href={`/app/${encodeURIComponent(app.app_id)}/workflow`}
+              className="flex min-w-0 items-center gap-2 rounded-md px-3 py-2 system-sm-regular text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  'size-4 shrink-0 text-text-tertiary',
+                  app.mode === 'advanced-chat' || app.mode === 'chatflow'
+                    ? 'i-ri-chat-3-line'
+                    : 'i-ri-flow-chart',
+                )}
+              />
+              <span className="min-w-0 wrap-break-word">{app.name}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p className="px-3 py-2 system-xs-regular text-text-tertiary">
+        {t(($) => $['external.overview.emptyApps'])}
+      </p>
+    ))
   )
 }
 
