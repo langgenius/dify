@@ -376,8 +376,8 @@ catalogs:
       specifier: 1.33.5
       version: 1.33.5
     '@tanstack/react-hotkeys':
-      specifier: 0.23.1
-      version: 0.23.1
+      specifier: 0.27.2
+      version: 0.27.2
     '@tanstack/react-query':
       specifier: 5.108.3
       version: 5.108.3
@@ -1137,7 +1137,7 @@ importers:
         version: 4.3.5(@voidzero-dev/vite-plus-core@8.3.8000(@types/node@24.19.2)(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@tanstack/react-hotkeys':
         specifier: 'catalog:'
-        version: 0.23.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.27.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-virtual':
         specifier: 'catalog:'
         version: 3.14.28(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1590,7 +1590,7 @@ importers:
         version: 1.33.5(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-hotkeys':
         specifier: 'catalog:'
-        version: 0.23.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.27.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.108.3(@types/react@19.3.0)(react@19.3.1)
@@ -4861,8 +4861,8 @@ packages:
   '@tanstack/form-core@1.33.5':
     resolution: {integrity: sha512-3dfx9MBP0aq5sXKteikG629X9oviptrQj0IFRk9YGcb+lB7Kv5x8S17oOSk1wUWgjQZ4xVJEMbKwOAODymocgA==}
 
-  '@tanstack/hotkeys@0.27.1':
-    resolution: {integrity: sha512-ZgZWw1jcAYwukEwF9Fk7JQSLh4dunfI5ElP48/YoRFBnXqtMwP9MmTKazMKcyW6tOLYZ1gx9bWe9KfQdPuRZMA==}
+  '@tanstack/hotkeys@0.33.1':
+    resolution: {integrity: sha512-8lTyzrwAKIQm/8Ml938RXMSDBy/6wsIlavczmjDec4hsXkSPys0SbQ59kYboC6cBOfR2T1jFBQ1P0J3A06szsA==}
     engines: {node: '>=20'}
 
   '@tanstack/pacer-lite@0.1.1':
@@ -4881,8 +4881,8 @@ packages:
       '@tanstack/react-start':
         optional: true
 
-  '@tanstack/react-hotkeys@0.23.1':
-    resolution: {integrity: sha512-g8t5B/8+lIRvL+Ph/zhoFWttTnjpwndQij5Z8y4XUHtyNSRSaEAEW12P4QfGh6AZ51tMav6Jatbgt++UY3XEIA==}
+  '@tanstack/react-hotkeys@0.27.2':
+    resolution: {integrity: sha512-VpnIlDQ1t21G2scxjsvdxsg4hhj9R1gZMjJxEitVS6f4+PAz78fA5W/Q0iBythZH/gBSvqp0Aj2HLRyEvHcm/g==}
     engines: {node: '>=20'}
     peerDependencies:
       react: '>=18.0.0'
@@ -11830,7 +11830,7 @@ snapshots:
       '@tanstack/pacer-lite': 0.1.1
       '@tanstack/store': 0.11.2
 
-  '@tanstack/hotkeys@0.27.1': {}
+  '@tanstack/hotkeys@0.33.1': {}
 
   '@tanstack/pacer-lite@0.1.1': {}
 
@@ -11844,9 +11844,9 @@ snapshots:
     transitivePeerDependencies:
       - react-dom
 
-  '@tanstack/react-hotkeys@0.23.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@tanstack/react-hotkeys@0.27.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@tanstack/hotkeys': 0.27.1
+      '@tanstack/hotkeys': 0.33.1
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
@@ -16912,7 +16912,7 @@ time:
   '@tanstack/form-core@1.33.5': '2026-08-11T12:45:38.255Z'
   '@tanstack/query-core@5.108.3': '2026-11-22T20:09:57.825Z'
   '@tanstack/react-form@1.33.5': '2026-08-11T12:45:38.642Z'
-  '@tanstack/react-hotkeys@0.23.1': '2026-11-10T12:01:03.943Z'
+  '@tanstack/react-hotkeys@0.27.2': '2026-11-21T22:21:03.056Z'
   '@tanstack/react-query@5.108.3': '2026-11-22T20:09:32.864Z'
   '@tanstack/react-virtual@3.14.28': '2026-11-22T17:58:09.790Z'
   '@testing-library/dom@10.4.2': '2026-09-13T18:08:36.116Z'

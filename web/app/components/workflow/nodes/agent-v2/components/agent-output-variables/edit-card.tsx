@@ -9,7 +9,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { formatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { OutputTypeSelect } from './type-select'
@@ -24,6 +24,7 @@ const CANCEL_HOTKEY = 'Escape' satisfies HotkeyChord
 const CONFIRM_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 
 function ConfirmHotkeyHint() {
+  const formatForDisplay = useFormatForDisplay()
   const displayKeys = formatForDisplay(CONFIRM_HOTKEY, { parts: true })
 
   return (
