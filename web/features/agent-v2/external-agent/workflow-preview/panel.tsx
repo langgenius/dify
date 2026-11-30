@@ -181,7 +181,7 @@ export function ExternalAgentWorkflowPreviewPanel({
       )}
       <ExternalAgentTaskField
         id={id}
-        inputModes={agent.data?.inputModes ?? []}
+        inputModes={agent.data?.inputModes}
         readOnly={nodesReadOnly}
         value={task}
         outputs={outputs}

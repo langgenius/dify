@@ -1,12 +1,11 @@
 import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
 import type { WorkflowNodesMap } from '@/app/components/base/prompt-editor/types'
-import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { useQuery } from '@tanstack/react-query'
 import { $insertNodes } from 'lexical'
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { $createCustomTextNode } from '@/app/components/base/prompt-editor/plugins/custom-text/node'
@@ -19,27 +18,23 @@ import {
   resolveExternalAgentTaskVariable,
 } from './task-variables'
 
-function TaskToolbar({ value, focused }: { value: string; focused: boolean }) {
+function TaskToolbar({ value }: { value: string }) {
   const { t } = useTranslation(['workflowAgent', 'agentRoster'])
   const [editor] = useLexicalComposerContext()
   return (
     <div className="flex h-8 shrink-0 items-center justify-between px-3">
-      {focused ? (
-        <button
-          type="button"
-          className="flex items-center gap-1 rounded-sm system-xs-medium text-text-tertiary focus-visible:outline-2 focus-visible:outline-state-accent-solid"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => {
-            editor.focus()
-            editor.update(() => $insertNodes([$createCustomTextNode('/')]))
-          }}
-        >
-          <span aria-hidden className="i-ri-slash-commands-2 size-3.5" />
-          {t(($) => $['nodes.agent.task.insert'], { ns: 'workflowAgent' })}
-        </button>
-      ) : (
-        <span />
-      )}
+      <button
+        type="button"
+        className="invisible flex items-center gap-1 rounded-sm system-xs-medium text-text-tertiary group-focus-within/task:visible focus-visible:outline-2 focus-visible:outline-state-accent-solid"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => {
+          editor.focus()
+          editor.update(() => $insertNodes([$createCustomTextNode('/')]))
+        }}
+      >
+        <span aria-hidden className="i-ri-slash-commands-2 size-3.5" />
+        {t(($) => $['nodes.agent.task.insert'], { ns: 'workflowAgent' })}
+      </button>
       <span className="rounded-[5px] border border-divider-deep px-1 system-2xs-medium text-text-tertiary">
         {t(($) => $['external.workflow.task.characterCount'], {
           ns: 'agentRoster',
@@ -60,7 +55,7 @@ export function ExternalAgentTaskField({
   onOutputsChange,
 }: {
   id: string
-  inputModes: readonly string[]
+  inputModes?: readonly string[]
   readOnly: boolean
   value: string
   outputs: DeclaredOutputConfig[]
@@ -70,22 +65,26 @@ export function ExternalAgentTaskField({
   const { t } = useTranslation(['workflowAgent', 'agentRoster'])
   const labelId = useId()
   const warningId = useId()
-  const [focused, setFocused] = useState(false)
   const { data: capabilities } = useQuery(
     consoleQuery.externalAgents.capabilities.get.queryOptions(),
   )
-  const fileModes = capabilities?.input_file_modes ?? []
+  const fileModes = capabilities?.input_file_modes
   const { availableVars, availableNodesWithParent } = useAvailableVarList(id)
   const { availableVars: selectableVariables } = useAvailableVarList(id, {
-    filterVar: (variable) => isExternalAgentTaskVariableSupported(inputModes, variable, fileModes),
+    filterVar: (variable) =>
+      !inputModes ||
+      !fileModes ||
+      isExternalAgentTaskVariableSupported(inputModes, variable, fileModes),
   })
-  const issues = capabilities
-    ? getExternalAgentTaskVariableIssues(inputModes, value, availableVars, fileModes)
-    : []
+  const issues =
+    inputModes && fileModes
+      ? getExternalAgentTaskVariableIssues(inputModes, value, availableVars, fileModes)
+      : []
   const getWarning = (selector: string[]) => {
     const variable = resolveExternalAgentTaskVariable(selector, availableVars)
     if (
-      !capabilities ||
+      !inputModes ||
+      !fileModes ||
       !variable ||
       isExternalAgentTaskVariableSupported(inputModes, variable, fileModes)
     )
@@ -119,20 +118,8 @@ export function ExternalAgentTaskField({
           </InfotipContent>
         </Infotip>
       </div>
-      <div
-        className={cn(
-          'h-30 rounded-[10px] p-0.5',
-          focused
-            ? 'bg-linear-to-r from-components-input-border-active-prompt-1 to-components-input-border-active-prompt-2'
-            : 'bg-transparent',
-        )}
-      >
-        <div
-          className={cn(
-            'flex h-full flex-col rounded-lg',
-            focused ? 'bg-background-default' : 'bg-components-input-bg-normal',
-          )}
-        >
+      <div className="group/task h-30 rounded-[10px] bg-transparent p-0.5 focus-within:bg-linear-to-r focus-within:from-components-input-border-active-prompt-1 focus-within:to-components-input-border-active-prompt-2">
+        <div className="flex h-full flex-col rounded-lg bg-components-input-bg-normal group-focus-within/task:bg-background-default">
           <PromptEditor
             aria-labelledby={labelId}
             aria-describedby={issues.length ? warningId : undefined}
@@ -145,13 +132,12 @@ export function ExternalAgentTaskField({
             onChange={onChange}
             compact
             editable={!readOnly}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
             workflowVariableBlock={{
               show: true,
               variables: availableVars,
               selectableVariables,
               filterVar: (_variable, selector) => {
+                if (!inputModes || !fileModes) return true
                 const variable = resolveExternalAgentTaskVariable(selector, availableVars)
                 return (
                   !!variable &&
@@ -165,7 +151,7 @@ export function ExternalAgentTaskField({
             isSupportFileVar
             agentOutputBlock={{ show: true, outputs, onChange: onOutputsChange }}
           >
-            <TaskToolbar value={value} focused={focused} />
+            <TaskToolbar value={value} />
           </PromptEditor>
         </div>
       </div>
