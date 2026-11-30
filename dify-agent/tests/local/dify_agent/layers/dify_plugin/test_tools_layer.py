@@ -14,6 +14,7 @@ from dify_agent.layers.execution_context.configs import (
     DifyExecutionContextLayerConfig,
 )
 from dify_agent.layers.execution_context.layer import Capability as ExecutionContextCapability
+from dify_agent.protocol.tool_call_limits import TOOL_CALL_LIMIT_METADATA_KEY, ToolCallLimitMetadata
 from dify_agent.runtime.context import Deps, Services
 from tests.local.dify_agent.module_support import invoke_native_tool
 
@@ -35,6 +36,7 @@ def _deps(
     missing_identity: str | None = None,
     max_bytes: int = 1024,
     agent_mode: DifyExecutionContextAgentMode = "agent_app",
+    max_calls_per_run: int | None = None,
 ) -> Deps:
     context = DifyExecutionContextLayerConfig(
         tenant_id="tenant",
@@ -45,9 +47,15 @@ def _deps(
         agent_mode=agent_mode,
         invoke_from="debugger",
     )
-    config = tools_layer.Config(
-        tools=[{"plugin_id": "files", "provider": "files", "tool_name": "create", "credential_type": "unauthorized"}]
-    )
+    tool_config: dict[str, object] = {
+        "plugin_id": "files",
+        "provider": "files",
+        "tool_name": "create",
+        "credential_type": "unauthorized",
+    }
+    if max_calls_per_run is not None:
+        tool_config["max_calls_per_run"] = max_calls_per_run
+    config = tools_layer.Config(tools=[tool_config])
     return Deps(
         layers={
             "tools": {"config": config.model_dump(mode="json"), "state": {}},
@@ -802,3 +810,43 @@ async def test_invalid_daemon_stream_frame_returns_tool_invoke_error_text(stream
     assert result.output.startswith("tool invoke error:")
     assert "tool parameters validation error" not in result.output
     assert _tool_returns(result)[0].metadata is None
+
+
+@pytest.mark.anyio
+async def test_limited_plugin_tool_blob_output_preserves_call_limit_and_blob_metadata():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/dispatch/tool/invoke"):
+            return _stream(
+                [
+                    {"type": "text", "message": {"text": "created"}},
+                    {
+                        "type": "blob",
+                        "message": {"blob": base64.b64encode(b"png-bytes").decode()},
+                        "meta": {"filename": "chart.png", "mime_type": "image/png"},
+                    },
+                ]
+            )
+        if request.url.path == "/inner/api/agent/files/upload-request":
+            return httpx.Response(200, json={"upload_uri": "/files/upload/for-plugin?sign=test"})
+        return httpx.Response(201, json={"reference": _FILE_REFERENCE})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        result = await invoke_native_tool(
+            _deps(client, max_calls_per_run=2),
+            tools_layer.Toolset("tools"),
+            "create",
+            {},
+        )
+
+    assert result.output.startswith("created\nTool generated media file: ")
+    assert '"filename":"chart.png"' in result.output
+    returns = _tool_returns(result)
+    assert len(returns) == 1
+    assert isinstance(returns[0].content, str)
+    assert returns[0].metadata is not None
+    assert returns[0].metadata["dify_plugin_blob_files"] == [_FILE_ID]
+    limit_meta = ToolCallLimitMetadata.model_validate(returns[0].metadata[TOOL_CALL_LIMIT_METADATA_KEY])
+    assert limit_meta.execution_status == "executed"
+    assert limit_meta.used == 1
+    assert limit_meta.limit == 2
+    assert limit_meta.reason is None

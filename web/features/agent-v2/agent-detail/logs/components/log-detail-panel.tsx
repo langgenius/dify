@@ -7,13 +7,16 @@ import type { ChatConfig, OnFeedback } from '@/app/components/base/chat/types'
 import { DrawerTitle } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { toAgentThoughtItem } from '@/app/components/base/chat/agent-thought'
 import Chat from '@/app/components/base/chat/chat'
+import { AgentRosterResponseContent } from '@/app/components/base/chat/chat/answer/agent-roster-response-content'
 import { toFileResponse } from '@/app/components/base/chat/message-files'
 import CopyIcon from '@/app/components/base/copy-icon'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { addFileInfos, sortAgentSorts } from '@/app/components/tools/utils'
 import { ExternalTraceRow } from '@/app/components/workflow/run/external-trace-row'
 import { toast } from '@/app/notifications'
 import useTimestamp from '@/hooks/use-timestamp'
@@ -32,7 +35,6 @@ export function AgentLogDetailPanel({
   const { t } = useTranslation(['agentV2', 'appLog', 'common'])
   const { t: tAgentV2 } = useTranslation(['agentV2', 'agentRoster'])
   const { formatTime } = useTimestamp()
-  const queryClient = useQueryClient()
   const feedbackMutation = useMutation(
     consoleQuery.agent.byAgentId.feedbacks.post.mutationOptions({
       meta: { errorToast: false },
@@ -78,14 +80,6 @@ export function AgentLogDetailPanel({
           content: feedback.content,
         },
       })
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.agent.byAgentId.logs.get.key(),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.agent.byAgentId.logs.byConversationId.messages.get.key(),
-        }),
-      ])
     } catch (error) {
       toast.error(
         getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
@@ -164,6 +158,7 @@ export function AgentLogDetailPanel({
                   />
                 </dl>
               )}
+              renderAgentContent={AgentRosterResponseContent}
               noChatInput
               hideProcessDetail
               chatContainerInnerClassName="px-3"
@@ -194,6 +189,9 @@ function formatAgentLogMessages({
       message.message_files?.filter((file) => file.belongs_to !== 'assistant') ?? []
     const answerFiles =
       message.message_files?.filter((file) => file.belongs_to === 'assistant') ?? []
+    const processedFiles = getProcessedFilesFromResponse(
+      (message.message_files ?? []).map(toFileResponse),
+    )
     chatList.push({
       id: `question-${message.id}`,
       content: message.query,
@@ -205,6 +203,14 @@ function formatAgentLogMessages({
       id: message.id,
       content: message.answer || message.error || '',
       conversationId,
+      agent_thoughts: addFileInfos(
+        sortAgentSorts(
+          (message.agent_thoughts ?? []).map((thought) =>
+            toAgentThoughtItem(thought, conversationId),
+          ),
+        ),
+        processedFiles,
+      ),
       feedback: userFeedback,
       adminFeedback,
       feedbackDisabled: !message.feedback_enabled,

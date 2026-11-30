@@ -7,9 +7,11 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { toast } from '@/app/notifications'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
 import { createQueryTestWrapper } from '@/test/query-state-testing'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
@@ -149,6 +151,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       })
   const space = 'knowledgeFs.spaces.byControlSpaceId'
   const consoleClient = withConsoleClientResponses(actual.consoleClient, {
+    'files.upload.post': apiMock.uploadFile,
     'knowledgeFs.tasks.byTaskId.streamCapability.post': apiMock.streamCapability,
     [`${space}.documentReferences.resolve.get`]: apiMock.resolveDocumentReference,
     [`${space}.goldenQuestions.post`]: (input: never) => apiMock.createGolden(input),
@@ -163,7 +166,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleClient,
     consoleQuery: withConsoleResponses(createConsoleQuery(consoleClient), {
-      'files.upload.post': apiMock.uploadFile,
       [`${space}.goldenQuestions.evidenceMatches.post`]: apiMock.matchEvidence,
       [`${space}.researchTasks.byTaskId.get`]: (input: { params: { task_id: string } }) => {
         const detail = () =>
@@ -257,7 +259,22 @@ async function refetchQueries() {
   })
 }
 
-async function renderPage({ searchParams = '' }: { searchParams?: string } = {}) {
+// Like the app, refresh a mutation's domain after it succeeds. Mirror the app's cache-level
+// error toasts for specs that count the failure's messages.
+function createPageQueryClient(errorToasts: boolean) {
+  const invalidation = createMutationInvalidation()
+  return createConsoleQueryClient({
+    invalidation,
+    ...(errorToasts && {
+      caches: createErrorToastCaches({ onMutationSuccess: invalidation.onMutationSuccess }),
+    }),
+  })
+}
+
+async function renderPage({
+  errorToasts = false,
+  searchParams = '',
+}: { errorToasts?: boolean; searchParams?: string } = {}) {
   const { onUrlUpdate, wrapper: QueryWrapper } = createQueryTestWrapper({ searchParams })
   const view = renderWithConsoleQuery(
     <QueryWrapper>
@@ -267,6 +284,7 @@ async function renderPage({ searchParams = '' }: { searchParams?: string } = {})
         <RetrievalTestPage knowledgeSpaceId="space-1" />
       </KnowledgeSpaceTestProvider>
     </QueryWrapper>,
+    { queryClient: createPageQueryClient(errorToasts) },
   )
   currentQueryClient = view.queryClient
   await settle()
@@ -2211,6 +2229,118 @@ describe('RetrievalTestPage', () => {
     ).toHaveAttribute('href', '/datasets/new/space-1/quality')
   })
 
+  it('shows a failed golden promotion once, with the translated reason in the dialog', async () => {
+    const errorToast = vi.spyOn(toast, 'error')
+    const message = 'This workspace cannot save more golden questions'
+    apiMock.createGolden.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 403 }), { code: 'limit_exceeded', message }),
+    )
+    apiMock.traces = [
+      {
+        completed: true,
+        created_at: '2026-07-29T00:00:00.000Z',
+        id: 'trace-1',
+        mode: 'fast',
+        profile: {},
+        query: 'What is useEffect?',
+        scores: {},
+        stages: [],
+      },
+    ]
+    apiMock.evidence = {
+      data: [
+        {
+          kind: 'resource',
+          metadata: { score: 0.9, text: 'useEffect synchronizes a component.' },
+          name: 'chunk-1',
+          path: '/queries/trace-1/evidence/chunk-1',
+          resourceType: 'node',
+          targetId: 'chunk-1',
+        },
+      ],
+    }
+    const user = userEvent.setup()
+    await renderPage({ errorToasts: true, searchParams: '?trace=trace-1' })
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'knowledgeRetrieval.retrievalTest.keepGoldenQuestion',
+      }),
+    )
+    const dialog = await screen.findByRole('dialog', {
+      name: 'knowledgeQuality.qualityPage.promoteTitle',
+    })
+    await user.click(
+      within(dialog).getByRole('button', { name: 'knowledgeQuality.qualityPage.promote' }),
+    )
+
+    expect(await within(dialog).findByText('requestErrors.code.limit_exceeded')).toBeVisible()
+    expect(errorToast).not.toHaveBeenCalled()
+  })
+
+  it('keeps the promotion dialog open while its save is pending, so its failure is still shown', async () => {
+    const errorToast = vi.spyOn(toast, 'error')
+    const message = 'This workspace cannot save more golden questions'
+    let rejectCreate!: (reason: unknown) => void
+    apiMock.createGolden.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        rejectCreate = reject
+      }),
+    )
+    apiMock.traces = [
+      {
+        completed: true,
+        created_at: '2026-07-29T00:00:00.000Z',
+        id: 'trace-1',
+        mode: 'fast',
+        profile: {},
+        query: 'What is useEffect?',
+        scores: {},
+        stages: [],
+      },
+    ]
+    apiMock.evidence = {
+      data: [
+        {
+          kind: 'resource',
+          metadata: { score: 0.9, text: 'useEffect synchronizes a component.' },
+          name: 'chunk-1',
+          path: '/queries/trace-1/evidence/chunk-1',
+          resourceType: 'node',
+          targetId: 'chunk-1',
+        },
+      ],
+    }
+    const user = userEvent.setup()
+    await renderPage({ errorToasts: true, searchParams: '?trace=trace-1' })
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'knowledgeRetrieval.retrievalTest.keepGoldenQuestion',
+      }),
+    )
+    const dialog = await screen.findByRole('dialog', {
+      name: 'knowledgeQuality.qualityPage.promoteTitle',
+    })
+    await user.click(
+      within(dialog).getByRole('button', { name: 'knowledgeQuality.qualityPage.promote' }),
+    )
+    await waitFor(() => expect(apiMock.createGolden).toHaveBeenCalledOnce())
+    await user.click(
+      within(dialog).getByRole('button', { name: 'knowledgeQuality.qualityPage.closeDialog' }),
+    )
+    await user.keyboard('{Escape}')
+    expect(dialog).toBeInTheDocument()
+
+    await act(async () =>
+      rejectCreate(
+        createHttpError(new Response(null, { status: 403 }), { code: 'limit_exceeded', message }),
+      ),
+    )
+    expect(await within(dialog).findByText('requestErrors.code.limit_exceeded')).toBeVisible()
+    expect(errorToast).not.toHaveBeenCalled()
+  })
+
   it('loads a deep-linked trace detail when it is not present in the first list page', async () => {
     apiMock.traceDetail = {
       completed: true,
@@ -2865,7 +2995,8 @@ describe('RetrievalTestPage', () => {
     await act(async () => resolveUpload({ id: 'upload-image-a' }))
 
     expect(screen.queryByRole('img', { name: 'diagram.png' })).not.toBeInTheDocument()
-    expect(createObjectUrl).not.toHaveBeenCalled()
+    expect(createObjectUrl).toHaveBeenCalledOnce()
+    expect(apiMock.uploadFile.mock.calls[0]?.[1].signal.aborted).toBe(true)
     await user.click(screen.getByRole('button', { name: 'knowledgeRetrieval.retrievalTest.run' }))
     await waitFor(() =>
       expect(apiMock.queryAdmission).toHaveBeenCalledWith({
@@ -2873,6 +3004,36 @@ describe('RetrievalTestPage', () => {
         params: { control_space_id: 'space-1' },
       }),
     )
+    createObjectUrl.mockRestore()
+  })
+
+  it('reports transferred bytes as a percentage while a query image uploads', async () => {
+    const createObjectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:query-image')
+    let resolveUpload: (value: { id: string }) => void = () => undefined
+    apiMock.uploadFile.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveUpload = resolve
+        }),
+    )
+    const user = userEvent.setup()
+    await renderPage()
+
+    await user.upload(
+      screen.getByLabelText('knowledgeRetrieval.retrievalTest.addImages'),
+      new File(['diagram'], 'diagram.png', { type: 'image/png' }),
+    )
+    const progress = screen.getByRole('progressbar')
+    expect(progress).toHaveAttribute('aria-valuenow', '0')
+    const { onUploadProgress } = apiMock.uploadFile.mock.calls[0]?.[1].context
+    act(() => onUploadProgress({ loaded: 449, total: 1000 }))
+    expect(progress).toHaveAttribute('aria-valuenow', '45')
+    act(() => onUploadProgress({ loaded: 0, total: 0 }))
+    expect(progress).toHaveAttribute('aria-valuenow', '45')
+    act(() => onUploadProgress({ loaded: 1000, total: 1000 }))
+    expect(progress).toHaveAttribute('aria-valuenow', '100')
+    await act(async () => resolveUpload({ id: 'upload-image-a' }))
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
     createObjectUrl.mockRestore()
   })
 

@@ -10,6 +10,7 @@ import { useWorkflowStore } from '@/app/components/workflow/store'
 import { toast } from '@/app/notifications'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { consoleClient } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { downloadBlob } from '@/utils/download'
 import { useNodesSyncDraftByCanEdit } from './use-nodes-sync-draft'
 
@@ -17,6 +18,7 @@ type DoSyncWorkflowDraft = ReturnType<typeof useNodesSyncDraft>['doSyncWorkflowD
 
 const useDSLBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   const { t } = useTranslation(['app'])
+  const describeRequestError = useRequestErrorDescriber()
   const { eventEmitter } = useEventEmitterContextContext()
   const { pipelineId } = useAtomValue(knowledgePipelineIdentityAtom)
   const workflowStore = useWorkflowStore()
@@ -27,13 +29,20 @@ const useDSLBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       if (!pipelineId) return false
 
       let syncFailed = false
+      let syncError: unknown
       await doSyncWorkflowDraft(undefined, {
-        onError: () => {
+        onError: (error) => {
           syncFailed = true
+          syncError = error
         },
       })
       if (syncFailed) {
-        toast.error(t(($) => $.exportFailed, { ns: 'app' }))
+        toast.error(
+          describeRequestError(
+            syncError,
+            t(($) => $.exportFailed, { ns: 'app' }),
+          ),
+        )
         return false
       }
 
@@ -52,12 +61,17 @@ const useDSLBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
 
       try {
         return await exportPipeline(include)
-      } catch {
-        toast.error(t(($) => $.exportFailed, { ns: 'app' }))
+      } catch (error) {
+        toast.error(
+          describeRequestError(
+            error,
+            t(($) => $.exportFailed, { ns: 'app' }),
+          ),
+        )
         return false
       }
     },
-    [t, isExporting, exportPipeline],
+    [t, describeRequestError, isExporting, exportPipeline],
   )
   const exportCheck = useCallback(async () => {
     if (!pipelineId) return
@@ -76,10 +90,15 @@ const useDSLBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
           data: list,
         },
       } satisfies ExportSecretEnvironmentEvent)
-    } catch {
-      toast.error(t(($) => $.exportFailed, { ns: 'app' }))
+    } catch (error) {
+      toast.error(
+        describeRequestError(
+          error,
+          t(($) => $.exportFailed, { ns: 'app' }),
+        ),
+      )
     }
-  }, [eventEmitter, handleExportDSL, t, pipelineId])
+  }, [eventEmitter, handleExportDSL, t, describeRequestError, pipelineId])
   return {
     exportCheck,
     handleExportDSL,
