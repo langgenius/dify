@@ -13,7 +13,7 @@ import Loading from '@/app/components/base/loading'
 import { commonQueryKeys, fetchMemberPage } from '@/service/use-common'
 import { DEFAULT_ACCESS_POLICY_ID } from './constants'
 
-const PAGE_SIZE = 30
+const PAGE_SIZE = 50
 
 type AddAccessSubjectPopoverProps = {
   disabled?: boolean

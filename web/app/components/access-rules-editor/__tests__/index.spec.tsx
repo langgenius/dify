@@ -552,7 +552,7 @@ describe('AccessRulesEditor', () => {
   it('loads the next page and searches the full roster from page one', async () => {
     const user = userEvent.setup()
     mockMembers.accounts = [
-      ...Array.from({ length: 30 }, (_, index) =>
+      ...Array.from({ length: 50 }, (_, index) =>
         createMember({ id: String(index), name: 'Evan', email: 'evan@example.com' }),
       ),
       createMember(),
@@ -576,9 +576,9 @@ describe('AccessRulesEditor', () => {
     expect(dialog.queryByText('Mia')).not.toBeInTheDocument()
     await user.click(more)
     expect(await dialog.findByText('Mia')).toBeInTheDocument()
-    expect(mockMembersQuery).toHaveBeenCalledWith(2, 30, '')
+    expect(mockMembersQuery).toHaveBeenCalledWith(2, 50, '')
     await user.type(dialog.getByRole('searchbox'), 'mia@')
-    await vi.waitFor(() => expect(mockMembersQuery).toHaveBeenCalledWith(1, 30, 'mia@'))
+    await vi.waitFor(() => expect(mockMembersQuery).toHaveBeenCalledWith(1, 50, 'mia@'))
   })
 
   it('should select individual rows and all selectable rows on the current page', async () => {
