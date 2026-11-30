@@ -796,13 +796,13 @@ export const conversations = {
  * Preview human input form content and placeholders
  *
  * Get human input form preview for advanced chat workflow
- * ``session`` and ``workflow_service`` are injectable so callers (including tests) can supply
- * real objects; when omitted they fall back to the request-scoped session and a fresh service.
+ * ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+ * (including tests) can supply a service instance instead of constructing a fresh one.
  */
 export const post5 = oc
   .route({
     description:
-      'Get human input form preview for advanced chat workflow\n``session`` and ``workflow_service`` are injectable so callers (including tests) can supply\nreal objects; when omitted they fall back to the request-scoped session and a fresh service.',
+      'Get human input form preview for advanced chat workflow\n``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers\n(including tests) can supply a service instance instead of constructing a fresh one.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAppsByAppIdAdvancedChatWorkflowsDraftHumanInputNodesByNodeIdFormPreview',
@@ -827,13 +827,13 @@ export const preview = {
  * Submit human input form preview
  *
  * Submit human input form preview for advanced chat workflow
- * ``session`` and ``workflow_service`` are injectable; omitted values fall back to the
- * request-scoped session and a fresh service.
+ * ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+ * (including tests) can supply a service instance instead of constructing a fresh one.
  */
 export const post6 = oc
   .route({
     description:
-      'Submit human input form preview for advanced chat workflow\n``session`` and ``workflow_service`` are injectable; omitted values fall back to the\nrequest-scoped session and a fresh service.',
+      'Submit human input form preview for advanced chat workflow\n``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers\n(including tests) can supply a service instance instead of constructing a fresh one.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAppsByAppIdAdvancedChatWorkflowsDraftHumanInputNodesByNodeIdFormRun',
@@ -4145,13 +4145,13 @@ export const features = {
  * Test human input delivery
  *
  * Test human input delivery for workflow
- * ``session`` and ``workflow_service`` are injectable; omitted values fall back to the
- * request-scoped session and a fresh service.
+ * ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+ * (including tests) can supply a service instance instead of constructing a fresh one.
  */
 export const post51 = oc
   .route({
     description:
-      'Test human input delivery for workflow\n``session`` and ``workflow_service`` are injectable; omitted values fall back to the\nrequest-scoped session and a fresh service.',
+      'Test human input delivery for workflow\n``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers\n(including tests) can supply a service instance instead of constructing a fresh one.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdDeliveryTest',
@@ -4176,13 +4176,13 @@ export const deliveryTest = {
  * Preview human input form content and placeholders
  *
  * Get human input form preview for workflow
- * ``session`` and ``workflow_service`` are injectable; omitted values fall back to the
- * request-scoped session and a fresh service.
+ * ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+ * (including tests) can supply a service instance instead of constructing a fresh one.
  */
 export const post52 = oc
   .route({
     description:
-      'Get human input form preview for workflow\n``session`` and ``workflow_service`` are injectable; omitted values fall back to the\nrequest-scoped session and a fresh service.',
+      'Get human input form preview for workflow\n``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers\n(including tests) can supply a service instance instead of constructing a fresh one.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdFormPreview',
@@ -4207,13 +4207,13 @@ export const preview4 = {
  * Submit human input form preview
  *
  * Submit human input form preview for workflow
- * ``session`` and ``workflow_service`` are injectable; omitted values fall back to the
- * request-scoped session and a fresh service.
+ * ``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+ * (including tests) can supply a service instance instead of constructing a fresh one.
  */
 export const post53 = oc
   .route({
     description:
-      'Submit human input form preview for workflow\n``session`` and ``workflow_service`` are injectable; omitted values fall back to the\nrequest-scoped session and a fresh service.',
+      'Submit human input form preview for workflow\n``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers\n(including tests) can supply a service instance instead of constructing a fresh one.',
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdFormRun',

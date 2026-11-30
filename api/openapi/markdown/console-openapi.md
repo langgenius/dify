@@ -2308,8 +2308,8 @@ Retire the Agent workspaces of the caller's ended Chatflow debug conversations
 **Preview human input form content and placeholders**
 
 Get human input form preview for advanced chat workflow
-``session`` and ``workflow_service`` are injectable so callers (including tests) can supply
-real objects; when omitted they fall back to the request-scoped session and a fresh service.
+``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+(including tests) can supply a service instance instead of constructing a fresh one.
 
 #### Parameters
 
@@ -2336,8 +2336,8 @@ real objects; when omitted they fall back to the request-scoped session and a fr
 **Submit human input form preview**
 
 Submit human input form preview for advanced chat workflow
-``session`` and ``workflow_service`` are injectable; omitted values fall back to the
-request-scoped session and a fresh service.
+``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+(including tests) can supply a service instance instead of constructing a fresh one.
 
 #### Parameters
 
@@ -5059,8 +5059,8 @@ Update draft workflow features
 **Test human input delivery**
 
 Test human input delivery for workflow
-``session`` and ``workflow_service`` are injectable; omitted values fall back to the
-request-scoped session and a fresh service.
+``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+(including tests) can supply a service instance instead of constructing a fresh one.
 
 #### Parameters
 
@@ -5087,8 +5087,8 @@ request-scoped session and a fresh service.
 **Preview human input form content and placeholders**
 
 Get human input form preview for workflow
-``session`` and ``workflow_service`` are injectable; omitted values fall back to the
-request-scoped session and a fresh service.
+``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+(including tests) can supply a service instance instead of constructing a fresh one.
 
 #### Parameters
 
@@ -5115,8 +5115,8 @@ request-scoped session and a fresh service.
 **Submit human input form preview**
 
 Submit human input form preview for workflow
-``session`` and ``workflow_service`` are injectable; omitted values fall back to the
-request-scoped session and a fresh service.
+``session`` is injected by ``@with_session``; ``workflow_service`` is injectable so callers
+(including tests) can supply a service instance instead of constructing a fresh one.
 
 #### Parameters
 
