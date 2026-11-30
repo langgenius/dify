@@ -34,7 +34,7 @@ import { isSupportCustomRunForm } from '@/app/components/workflow/utils'
 import { toast } from '@/app/notifications'
 import { VALUE_SELECTOR_DELIMITER as DELIMITER } from '@/config'
 import { getExternalAgentSingleRunFormParams } from '@/features/agent-v2/external-agent/workflow-preview/single-run-form-params'
-import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { getExternalAgentSingleRunScope } from '@/features/agent-v2/external-agent/workflow-preview/use-single-run'
 import { lastRunQueryKey } from '@/service/workflow-queries'
 import { useWorkflowRunValidation } from '../../../../../hooks/use-checklist'
 import useInspectVarsCrud from '../../../../../hooks/use-inspect-vars-crud'
@@ -160,32 +160,24 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
   const flowStore = useStoreApi()
   const { handleNodeDataUpdate } = useNodeDataUpdate()
   const externalSubmissionRef = useRef<string | undefined>(undefined)
-  const externalScope = isExternalAgentWorkflowPreviewData(data)
-    ? `${id}:${data.agent_binding?.agent_id ?? ''}:${data.agent_binding?.binding_epoch ?? ''}`
-    : undefined
-  const scopeIsCurrent = () => {
-    if (!externalScope) return true
-    const current = flowStore
+  const externalScope = getExternalAgentSingleRunScope(resource, id, data)
+  const getCurrentData = () =>
+    flowStore
       .getState()
       .getNodes()
       .find((node) => node.id === id)?.data
-    return (
-      current &&
-      isExternalAgentWorkflowPreviewData(current) &&
-      `${id}:${current.agent_binding?.agent_id ?? ''}:${current.agent_binding?.binding_epoch ?? ''}` ===
-        externalScope
-    )
-  }
+  const scopeIsCurrent = () =>
+    !externalScope ||
+    getExternalAgentSingleRunScope(resource, id, getCurrentData()) === externalScope
   const externalIsBusy = () => {
     if (!externalScope) return false
-    const current = flowStore
-      .getState()
-      .getNodes()
-      .find((node) => node.id === id)?.data._singleRunningStatus
+    const status = getCurrentData()?._singleRunningStatus
     return (
       externalSubmissionRef.current === externalScope ||
-      current === NodeRunningStatus.Running ||
-      current === NodeRunningStatus.Paused
+      status === NodeRunningStatus.Running ||
+      status === NodeRunningStatus.Paused ||
+      data._singleRunningStatus === NodeRunningStatus.Running ||
+      data._singleRunningStatus === NodeRunningStatus.Paused
     )
   }
   const { disabledReason: singleRunDisabledReason, usesAppUserAuth } = useSingleRunAuthorization(
@@ -232,7 +224,7 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
   } = oneStepRunRes
 
   const nodeInfo = runResult
-  const useSingleRunFormParams = isExternalAgentWorkflowPreviewData(data)
+  const useSingleRunFormParams = externalScope
     ? getExternalAgentSingleRunFormParams
     : createSingleRunFormParamsHook(blockType)
   const { ...singleRunParams } = useSingleRunFormParams({
@@ -317,12 +309,6 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
 
   const handleRunWithParams = async (data: Record<string, any>) => {
     if (singleRunDisabledReason || externalIsBusy()) return
-    if (
-      isExternalAgentWorkflowPreviewData(oneStepRunParams.data) &&
-      (oneStepRunRes.runningStatus === NodeRunningStatus.Running ||
-        oneStepRunRes.runningStatus === NodeRunningStatus.Paused)
-    )
-      return
     if (blockIfChecklistFailed()) return
     const { isValid } = checkValid()
     if (!isValid) return
@@ -432,12 +418,6 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
 
   const handleSingleRun = () => {
     if (singleRunDisabledReason || externalIsBusy()) return
-    if (
-      isExternalAgentWorkflowPreviewData(oneStepRunParams.data) &&
-      (oneStepRunRes.runningStatus === NodeRunningStatus.Running ||
-        oneStepRunRes.runningStatus === NodeRunningStatus.Paused)
-    )
-      return
     if (blockIfChecklistFailed()) return
     const { isValid } = checkValid()
     if (!isValid) return

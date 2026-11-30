@@ -1,5 +1,4 @@
 import type { DraftWorkflowNodeRunPayload } from '@dify/contracts/api/console/apps/types.gen'
-import type { Dispatch, SetStateAction } from 'react'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type {
   CommonNodeType,
@@ -29,7 +28,6 @@ import {
   isSystemVar,
   toNodeOutputVars,
 } from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import { getExternalAgentInvocationId } from '@/app/components/workflow/nodes/agent-v2/execution'
 import Assigner from '@/app/components/workflow/nodes/assigner/default'
 import CodeDefault from '@/app/components/workflow/nodes/code/default'
 import DocumentExtractorDefault from '@/app/components/workflow/nodes/document-extractor/default'
@@ -60,7 +58,7 @@ import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
-import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { useExternalAgentSingleRun } from '@/features/agent-v2/external-agent/workflow-preview/use-single-run'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { streamEvents } from '@/service/event-stream'
 import { markErrorHandled } from '@/service/handled-error'
@@ -374,37 +372,10 @@ const useOneStepRun = <T>({
     () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource, id) }),
     [queryClient, id, resource],
   )
-  const externalExecutionScope = isExternalAgentWorkflowPreviewData(data)
-    ? `${flowId}:${id}:${data.agent_binding?.agent_id ?? ''}:${data.agent_binding?.binding_epoch ?? ''}`
-    : undefined
-  const [runResultState, setRunResultState] = useState<{
-    data: NodeTracing | null
-    scope?: string
-  }>({ data: null })
-  const runResult = runResultState.scope === externalExecutionScope ? runResultState.data : null
-  const doSetRunResult = useCallback<Dispatch<SetStateAction<NodeTracing | null>>>(
-    (value) =>
-      setRunResultState((previous) => ({
-        data:
-          typeof value === 'function'
-            ? value(previous.scope === externalExecutionScope ? previous.data : null)
-            : value,
-        scope: externalExecutionScope,
-      })),
-    [externalExecutionScope],
-  )
+  const [runResult, doSetRunResult] = useState<NodeTracing | null>(null)
   const { appendNodeInspectVars, invalidateSysVarValues, invalidateConversationVarValues } =
     useInspectVarsCrud()
   const runningStatus = data._singleRunningStatus || NodeRunningStatus.NotStart
-  const externalScopeRef = useRef(externalExecutionScope)
-  const singleRunTokenRef = useRef(0)
-  const externalRequestRef = useRef<{ scope?: string; active: boolean }>({ active: false })
-  useEffect(() => {
-    externalScopeRef.current = externalExecutionScope
-    return () => {
-      externalScopeRef.current = undefined
-    }
-  }, [externalExecutionScope])
   const webhookSingleRunActiveRef = useRef(false)
   const webhookSingleRunAbortRef = useRef<AbortController | null>(null)
   const webhookSingleRunTimeoutRef = useRef<number | undefined>(undefined)
@@ -426,49 +397,19 @@ const useOneStepRun = <T>({
   const isPluginTriggerNode = data.type === BlockEnum.TriggerPlugin
   const isTriggerNode = isWebhookTriggerNode || isPluginTriggerNode || isScheduleTriggerNode
 
-  const setRunResult = useCallback(
-    async (data: NodeTracing | null) => {
-      const isPaused = isPausedRef.current
-      const scope = externalExecutionScope
-      const requestToken = singleRunTokenRef.current
-
-      // The backend don't support pause the single run, so the frontend handle the pause state.
-      if (isPaused) return
-
-      if (
-        data &&
-        getExternalAgentInvocationId(data) &&
-        ['paused', 'running'].includes(data.status)
-      ) {
-        doSetRunResult(data)
-        return
-      }
-      if (data && getExternalAgentInvocationId(data)) externalRequestRef.current.active = false
-
-      const canRunLastRun =
-        !isRunAfterSingleRun ||
-        runningStatus === NodeRunningStatus.Succeeded ||
-        (data && getExternalAgentInvocationId(data))
-      if (!canRunLastRun) {
-        doSetRunResult(data)
-        return
-      }
-
+  const refreshInspectVars = useCallback(
+    async (data: NodeTracing | null, isCurrent?: () => boolean) => {
       // run fail may also update the inspect vars when the node set the error default output.
       let vars: Awaited<ReturnType<typeof fetchNodeInspectVars>>
       try {
         vars = await fetchNodeInspectVars(resource, id)
       } catch (error) {
+        if (isCurrent && !isCurrent()) return
         reportRequestError(error)
         updateNodeInspectRunningState(id, false)
         return
       }
-      if (
-        data &&
-        getExternalAgentInvocationId(data) &&
-        (scope !== externalScopeRef.current || requestToken !== singleRunTokenRef.current)
-      )
-        return
+      if (isCurrent && !isCurrent()) return
       const { getNodes } = store.getState()
       const nodes = getNodes()
       appendNodeInspectVars(id, vars, nodes)
@@ -480,8 +421,6 @@ const useOneStepRun = <T>({
       }
     },
     [
-      isRunAfterSingleRun,
-      runningStatus,
       resource,
       id,
       store,
@@ -492,13 +431,33 @@ const useOneStepRun = <T>({
       isTriggerNode,
       invalidateSysVarValues,
       invalidateConversationVarValues,
-      doSetRunResult,
-      externalExecutionScope,
     ],
   )
 
   const { handleNodeDataUpdate }: { handleNodeDataUpdate: (data: any) => void } =
     useNodeDataUpdate()
+  const setRunResult = useCallback(
+    async (data: NodeTracing | null) => {
+      if (isPausedRef.current) return
+      if (isRunAfterSingleRun && runningStatus !== NodeRunningStatus.Succeeded) {
+        doSetRunResult(data)
+        return
+      }
+      await refreshInspectVars(data)
+    },
+    [isRunAfterSingleRun, runningStatus, refreshInspectVars],
+  )
+  const externalRun = useExternalAgentSingleRun({
+    resource,
+    id,
+    data,
+    isPausedRef,
+    isRunAfterSingleRun,
+    invalidateLastRun: invalidLastRun,
+    setInspectRunning: updateNodeInspectRunningState,
+    refreshInspectVars,
+    handleNodeDataUpdate,
+  })
   const setNodeRunning = () => {
     handleNodeDataUpdate({
       id,
@@ -863,23 +822,7 @@ const useOneStepRun = <T>({
     runningStatus === NodeRunningStatus.Succeeded || runningStatus === NodeRunningStatus.Failed
 
   const handleRun = async (submitData: Record<string, any>) => {
-    const isExternalRun = isExternalAgentWorkflowPreviewData(data)
-    if (isExternalRun && externalScopeRef.current !== externalExecutionScope) return false
-    if (
-      isExternalRun &&
-      ((externalRequestRef.current.active &&
-        externalRequestRef.current.scope === externalExecutionScope) ||
-        runningStatus === NodeRunningStatus.Running ||
-        runningStatus === NodeRunningStatus.Paused)
-    )
-      return false
-    if (isExternalRun) externalRequestRef.current = { scope: externalExecutionScope, active: true }
-    const runToken = ++singleRunTokenRef.current
-    const submittedScope = externalExecutionScope
-    const isCurrentRun = () =>
-      !isExternalRun ||
-      (runToken === singleRunTokenRef.current && submittedScope === externalScopeRef.current)
-    if (isExternalRun) doSetRunResult(null)
+    if (externalRun) return externalRun.run(submitData)
     if (isWebhookTriggerNode) cancelWebhookSingleRun()
     if (isPluginTriggerNode) cancelPluginSingleRun()
 
@@ -891,7 +834,7 @@ const useOneStepRun = <T>({
     handleNodeDataUpdate({
       id,
       data: {
-        ...(isExternalRun ? {} : data),
+        ...data,
         _isSingleRun: false,
         _singleRunningStatus: isTriggerNode
           ? NodeRunningStatus.Listening
@@ -1148,7 +1091,6 @@ const useOneStepRun = <T>({
       }
       if (res && res.error) throw new Error(res.error)
     } catch (e: any) {
-      if (!isCurrentRun()) return false
       console.error(e)
       reportRequestError(e)
       hasError = true
@@ -1158,7 +1100,7 @@ const useOneStepRun = <T>({
         handleNodeDataUpdate({
           id,
           data: {
-            ...(isExternalRun ? {} : data),
+            ...data,
             _isSingleRun: false,
             _singleRunningStatus: NodeRunningStatus.Failed,
           },
@@ -1166,53 +1108,37 @@ const useOneStepRun = <T>({
         return false
       }
     } finally {
-      if (isExternalRun && isCurrentRun() && !['paused', 'running'].includes(res?.status))
-        externalRequestRef.current.active = false
       if (isWebhookTriggerNode) cancelWebhookSingleRun()
       if (isPluginTriggerNode) cancelPluginSingleRun()
       if (isTriggerNode) stopTriggerListening()
-      if (isCurrentRun() && !isIteration && !isLoop && !(isExternalRun && res?.status === 'paused'))
-        updateNodeInspectRunningState(id, false)
-      if (isCurrentRun() && !isPausedRef.current && !isIteration && !isLoop && res) {
+      if (!isIteration && !isLoop) updateNodeInspectRunningState(id, false)
+      if (!isPausedRef.current && !isIteration && !isLoop && res) {
         setRunResult({
           ...res,
-          total_tokens: isExternalRun
-            ? res.execution_metadata?.total_tokens
-            : res.execution_metadata?.total_tokens || 0,
+          total_tokens: res.execution_metadata?.total_tokens || 0,
           created_by: res.created_by_account?.name || '',
         })
       }
     }
-    if (isPausedRef.current || !isCurrentRun()) return
+    if (isPausedRef.current) return
 
     if (!isIteration && !isLoop && !hasError) {
       if (isPausedRef.current) return
       handleNodeDataUpdate({
         id,
         data: {
-          ...(isExternalRun ? {} : data),
-          ...(isExternalRun &&
-          ['paused', 'running'].includes(res?.status) &&
-          getExternalAgentInvocationId(res)
-            ? {
-                _externalSingleRunExecutionId: res.id,
-                _externalSingleRunCreatedAt: res.created_at,
-              }
-            : {}),
+          ...data,
           _isSingleRun: false,
-          _singleRunningStatus: isExternalRun
-            ? Object.values(NodeRunningStatus).includes(res?.status)
-              ? res.status
-              : NodeRunningStatus.Running
-            : NodeRunningStatus.Succeeded,
+          _singleRunningStatus: NodeRunningStatus.Succeeded,
         },
       })
     }
   }
 
+  const canStop = !externalRun
   const handleStop = useCallback(() => {
-    // Standalone external tests have no Dify task ID to stop through the run API.
-    if (isExternalAgentWorkflowPreviewData(data)) return
+    // External single runs have no workflow task ID to stop.
+    if (!canStop) return
     if (isTriggerNode) {
       const isTriggerActive =
         runningStatus === NodeRunningStatus.Listening ||
@@ -1256,6 +1182,7 @@ const useOneStepRun = <T>({
     )
       deleteNodeInspectVars(id)
   }, [
+    canStop,
     isTriggerNode,
     runningStatus,
     cancelWebhookSingleRun,
@@ -1358,9 +1285,9 @@ const useOneStepRun = <T>({
     runInputData,
     runInputDataRef,
     setRunInputData: handleSetRunInputData,
-    runResult,
-    setRunResult: doSetRunResult,
-    completeExternalRun: setRunResult,
+    runResult: externalRun ? externalRun.runResult : runResult,
+    setRunResult: externalRun?.setRunResult ?? doSetRunResult,
+    completeExternalRun: externalRun?.complete ?? setRunResult,
     iterationRunResult,
     loopRunResult,
     setNodeRunning,
