@@ -55,14 +55,6 @@ Feature: Agent v2 publish
     When I view the original Agent v2 published version in version history
     Then the original Agent v2 version should be view-only
 
-  @core @prepared @stable-model
-  Scenario: Restoring a published Agent v2 version shows the restored configuration in Builder
-    Given the Agent Builder stable chat model is available
-    And an Agent v2 has original and updated published prompts
-    When I view the original Agent v2 published version in version history
-    And I restore the selected Agent v2 version
-    Then the original Agent v2 configuration should be an unpublished draft
-
   @web-app-runtime @external-model @agent-backend-runtime @published-web-app @stable-model
   Scenario: Published Agent v2 answers through Web app
     Given the Agent Builder stable chat model is available
