@@ -103,7 +103,7 @@ it.each([
     })
     api.paste
       .mockResolvedValueOnce(lease({ media_type: mediaType, size }))
-      .mockResolvedValue(lease({ size: 2 }))
+      .mockResolvedValue(lease({ size: 2, media_type: 'Application/X-PDF; charset=binary' }))
     const rendered = await renderTestPanel()
     onTestFinished(() => rendered.queryClient.clear())
     await page.getByRole('button', { name: 'Test agent', exact: true }).click()
@@ -131,6 +131,8 @@ it.each([
       url: 'https://files.example.test/download?id=1',
       page_session_id: expect.any(String),
     })
+    await panel().getByRole('button', { name: 'Run test', exact: true }).click()
+    expect(api.start.mock.calls[0]?.[0].body.input_lease_ids).toEqual([lease().lease_id])
   },
 )
 

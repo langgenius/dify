@@ -4,6 +4,7 @@ import type {
 } from '@dify/contracts/api/console/external-agents/types.gen'
 import type { ExternalAgentListItem } from '../roster/components/external-agent-list'
 import type { AppIconProps } from '@/app/components/base/app-icon'
+import { normalizeMime } from './mime-type'
 
 export type ExternalAgentSkill = {
   id: string
@@ -57,7 +58,7 @@ export function stringValue(value: unknown): string {
 }
 
 export function formatAgentMimeType(mode: string): string {
-  const mime = mode.toLowerCase().split(';')[0]?.trim()
+  const mime = normalizeMime(mode)
   switch (mime) {
     case 'text/plain':
       return 'Text'

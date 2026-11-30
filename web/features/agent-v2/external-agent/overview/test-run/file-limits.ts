@@ -2,13 +2,9 @@ import type {
   ExternalAgentCapabilitiesResponse,
   ExternalInputFileTypeResponse,
 } from '@dify/contracts/api/console/external-agents/types.gen'
+import { normalizeMime } from '../../mime-type'
 import { asRecord } from '../../model'
 
-const aliases: Record<string, string> = {
-  'image/jpg': 'image/jpeg',
-  'application/x-pdf': 'application/pdf',
-  'text/x-markdown': 'text/markdown',
-}
 export type TestFileRules = {
   modes: string[]
   fileTypes: ExternalInputFileTypeResponse[]
@@ -16,10 +12,6 @@ export type TestFileRules = {
   maxDocumentBytes: number
   maxImageBytes: number
   maxTotalBytes: number
-}
-export function normalizeMime(value: string) {
-  const mime = value.split(';')[0]!.trim().toLowerCase()
-  return aliases[mime] ?? mime
 }
 function fileMimeFromName(name: string, fileTypes: readonly ExternalInputFileTypeResponse[]) {
   const type = fileTypes.find((type) =>

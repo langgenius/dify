@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { consoleQuery } from '@/service/console'
+import { normalizeMime } from '../../mime-type'
 import { localFileMime, suggestedLinkFile } from './file-limits'
 
 export type TestAgentAttachment = {
@@ -123,7 +124,12 @@ export function useTestAgentFiles({
       }
       if (preparationsRef.current.get(id) !== preparation) return
       const previousSize = itemsRef.current.find((item) => item.id === id)?.size ?? 0
-      const invalid = validate(lease.media_type, lease.size, 0, lease.size - previousSize)
+      const invalid = validate(
+        normalizeMime(lease.media_type),
+        lease.size,
+        0,
+        lease.size - previousSize,
+      )
       if (invalid) {
         releaseLease(lease)
         throw new Error(invalid)
@@ -300,7 +306,7 @@ export function useTestAgentFiles({
     if (attachments.some((item) => item.state !== 'ready' || !item.lease)) return null
     for (const item of attachments) {
       if (!item.lease) return null
-      const error = validate(item.lease.media_type, item.lease.size, 0, 0)
+      const error = validate(normalizeMime(item.lease.media_type), item.lease.size, 0, 0)
       if (error) {
         setFailure(error)
         return null

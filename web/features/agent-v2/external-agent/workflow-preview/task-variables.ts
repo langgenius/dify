@@ -6,25 +6,20 @@ import {
 } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { VarType } from '@/app/components/workflow/types'
+import { normalizeMime } from '../mime-type'
 
 export function isExternalAgentTaskVariableSupported(
   inputModes: readonly string[],
   variable: Pick<Var, 'type'>,
   fileModes: readonly string[],
 ) {
-  const normalize = (mode: string) => {
-    const mime = mode.toLowerCase().split(';')[0]?.trim() ?? ''
-    if (mime === 'application/x-pdf') return 'application/pdf'
-    if (mime === 'image/jpg') return 'image/jpeg'
-    if (mime === 'text/x-markdown') return 'text/markdown'
-    return mime
-  }
-  const supports = (value: string) =>
-    inputModes.some((mode) => {
-      const normalized = normalize(mode)
-      const mime = normalize(value)
+  const supports = (value: string) => {
+    const mime = normalizeMime(value)
+    return inputModes.some((mode) => {
+      const normalized = normalizeMime(mode)
       return normalized === mime || normalized === `${mime.split('/')[0]}/*` || normalized === '*/*'
     })
+  }
   if (variable.type === VarType.string) return supports('text/plain')
   if (variable.type === VarType.file || variable.type === VarType.arrayFile)
     return fileModes.some(supports)
