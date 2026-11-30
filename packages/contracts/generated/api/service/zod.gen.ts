@@ -5848,7 +5848,7 @@ export const zHitTestingPayload = z.object({
       top_k: z.int().optional(),
     })
     .nullish(),
-  query: z.string().max(250),
+  query: z.string().max(16000),
   retrieval_model: zRetrievalModel.nullish(),
 })
 
