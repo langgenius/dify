@@ -9,7 +9,7 @@ from flask_restx import Resource
 from pydantic import BaseModel, Field, WithJsonSchema, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import BadRequest, InternalServerError, NotFound
+from werkzeug.exceptions import BadRequest, Forbidden, InternalServerError, NotFound
 
 from configs import dify_config
 from controllers.common.controller_schemas import WorkflowRunPayload as WorkflowRunPayloadBase
@@ -59,9 +59,9 @@ from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp
 from models.model import App, AppMode, EndUser
 from repositories.factory import DifyAPIRepositoryFactory
+from services.app_definition_query_service import ServiceApiEndUserAuthError
 from services.app_generate_service import AppGenerateService
 from services.app_task_service import AppTaskService
-from services.billing_service import BillingService
 from services.errors.app import (
     IsDraftWorkflowError,
     WorkflowIdFormatError,
@@ -71,6 +71,7 @@ from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError as TriggerWorkflowServiceModeUnavailableServiceError,
 )
 from services.errors.llm import InvokeRateLimitError
+from services.feature_service import FeatureService
 
 logger = logging.getLogger(__name__)
 
@@ -381,6 +382,8 @@ class WorkflowRunApi(Resource):
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
+        except ServiceApiEndUserAuthError as error:
+            raise Forbidden(str(error)) from error
         except TriggerWorkflowServiceModeUnavailableServiceError as caught_error:
             raise TriggerWorkflowServiceModeUnavailableError() from caught_error
         except ProviderTokenNotInitError as ex:
@@ -493,8 +496,7 @@ class WorkflowRunByIdApi(Resource):
             raise NotWorkflowAppError()
 
         if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
-            billing_info = BillingService.get_info(app_model.tenant_id, exclude_vector_space=True)
-            if billing_info.subscription.plan == CloudPlan.SANDBOX:
+            if FeatureService.get_workspace_plan(app_model.tenant_id) == CloudPlan.SANDBOX:
                 raise WorkflowVersionExecutionNotAllowedError()
 
         payload = WorkflowRunPayload.model_validate(omit_trace_session_id_from_payload(service_api_ns.payload) or {})
@@ -523,6 +525,8 @@ class WorkflowRunByIdApi(Resource):
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
+        except ServiceApiEndUserAuthError as error:
+            raise Forbidden(str(error)) from error
         except TriggerWorkflowServiceModeUnavailableServiceError as caught_error:
             raise TriggerWorkflowServiceModeUnavailableError() from caught_error
         except WorkflowNotFoundError as ex:

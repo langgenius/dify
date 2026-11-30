@@ -1,12 +1,17 @@
 """SQLAlchemy implementation of the account persistence port."""
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import override
+from uuid import UUID
 
-from sqlalchemy import case, delete, func, select, update
+from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.app.file_access import DatabaseFileAccessController
 from core.human_input_v2.shared import AccountId
+from enums.account import TenantAccountRole
+from libs.datetime_utils import ensure_naive_utc
 from models.account import (
     Account,
     AccountIntegrate,
@@ -17,12 +22,15 @@ from models.account import (
     TenantAccountJoin,
     TenantStatus,
 )
+from models.model import UploadFile
+from repositories.account.avatar import eligible_avatar_file_conditions, owned_avatar_file_conditions
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from services.account.contracts import AccountCreation
 from services.account.login_service import ConsoleAuthAccountRepository
 from services.account_email import normalize_email
-from services.account_errors import AccountNormalizedEmailAlreadyInUseError
-from services.account_ports import AccountRepository
+from services.account_errors import AccountNormalizedEmailAlreadyInUseError, AvatarFileNotFoundError
+from services.account_ports import AccountAvatarQuery, AccountRepository
+from services.account_profile_service import AccountProfileStore
 from services.entities.account_entities import (
     AccountAuthenticationSnapshot,
     AccountCredentials,
@@ -32,6 +40,7 @@ from services.entities.account_entities import (
     AccountInitializationResult,
     AccountInitializationStatus,
     AccountPasswordDigest,
+    AccountProfile,
     AccountProfileChanges,
     AccountSnapshot,
 )
@@ -41,8 +50,23 @@ from services.entities.account_login_entities import (
     PasswordLoginCompletion,
 )
 
+_file_access = DatabaseFileAccessController()
 
-class SQLAlchemyAccountRepository(AccountRepository, ConsoleAuthAccountRepository):
+
+def _normalized_uuid(value: str) -> str | None:
+    """Return the canonical UUID spelling, or None for an invalid reference."""
+    try:
+        return str(UUID(value))
+    except ValueError:
+        return None
+
+
+class SQLAlchemyAccountRepository(
+    AccountRepository,
+    ConsoleAuthAccountRepository,
+    AccountProfileStore,
+    AccountAvatarQuery,
+):
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
 
@@ -55,6 +79,34 @@ class SQLAlchemyAccountRepository(AccountRepository, ConsoleAuthAccountRepositor
         """Load a detached identity for framework adapters that require Account."""
         with self._session_factory() as session:
             return session.get(Account, account_id)
+
+    @override
+    def get_profile(self, account_id: str) -> AccountProfile | None:
+        """Scope profile and membership existence to the same Account in one read.
+
+        Archived tenants count as existing associations. Dangling memberships do
+        not count, and other accounts' memberships cannot affect either flag.
+        """
+        memberships = (
+            select(TenantAccountJoin.id)
+            .join(Tenant, Tenant.id == TenantAccountJoin.tenant_id)
+            .where(TenantAccountJoin.account_id == Account.id)
+            .correlate(Account)
+        )
+        with self._session_factory() as session:
+            row = session.execute(
+                select(
+                    Account,
+                    memberships.where(TenantAccountJoin.role == TenantAccountRole.OWNER).exists(),
+                    memberships.exists(),
+                ).where(Account.id == account_id)
+            ).one_or_none()
+            if row is None:
+                return None
+            account, has_owned_tenant, has_tenant = row._tuple()
+            return AccountProfile.from_account(
+                self._to_snapshot(account), has_owned_tenant=has_owned_tenant, has_tenant=has_tenant
+            )
 
     def find_identity(self, email: str, *, case_fallback: bool = False) -> Account | None:
         """Prefer an exact email match, then the oldest normalized match when requested.
@@ -121,6 +173,20 @@ class SQLAlchemyAccountRepository(AccountRepository, ConsoleAuthAccountRepositor
                 values["updated_at"] = func.current_timestamp()
             session.execute(
                 update(Account).where(Account.id == account_id, Account.last_active_at < before).values(**values)
+            )
+
+    def record_end_user_handoff(self, account_id: str, *, occurred_at: datetime) -> None:
+        """For an admitted Account, persist the minimum event time as naive UTC, even on reordered writes."""
+        at = ensure_naive_utc(occurred_at)
+        with self._session_factory.begin() as session:
+            session.execute(
+                update(Account)
+                .where(
+                    Account.id == account_id,
+                    Account.status.in_((AccountStatus.ACTIVE, AccountStatus.UNINITIALIZED)),
+                    or_(Account.be_end_user_at.is_(None), Account.be_end_user_at > at),
+                )
+                .values(be_end_user_at=at)
             )
 
     @override
@@ -267,10 +333,24 @@ class SQLAlchemyAccountRepository(AccountRepository, ConsoleAuthAccountRepositor
             if account is None:
                 return None
 
+            avatar = changes.avatar
+            if avatar and not avatar.startswith(("http://", "https://")):
+                try:
+                    avatar = str(UUID(avatar))
+                except ValueError as error:
+                    raise AvatarFileNotFoundError from error
+                owned_avatar_id = session.scalar(
+                    select(UploadFile.id)
+                    .where(*owned_avatar_file_conditions(account_id=account_id, file_id=avatar, allow_legacy=False))
+                    .limit(1)
+                )
+                if owned_avatar_id is None:
+                    raise AvatarFileNotFoundError
+
             if changes.name is not None:
                 account.name = changes.name
             if changes.avatar is not None:
-                account.avatar = changes.avatar
+                account.avatar = avatar
             if changes.interface_language is not None:
                 account.interface_language = changes.interface_language
             if changes.interface_theme is not None:
@@ -280,6 +360,70 @@ class SQLAlchemyAccountRepository(AccountRepository, ConsoleAuthAccountRepositor
 
             session.flush()
             return self._to_snapshot(account)
+
+    @override
+    def get_owned_avatar_file_id(self, *, account_id: str, upload_file_id: str) -> str | None:
+        """Return the canonical ID of the account's raster upload, or None if ineligible."""
+        owner_id = _normalized_uuid(account_id)
+        file_id = _normalized_uuid(upload_file_id)
+        if owner_id is None or file_id is None:
+            return None
+
+        with self._session_factory() as session:
+            return session.scalar(
+                select(UploadFile.id)
+                .where(*owned_avatar_file_conditions(account_id=owner_id, file_id=file_id, allow_legacy=True))
+                .limit(1)
+            )
+
+    @override
+    def get_current_avatar_references(self, *, account_ids: Sequence[str]) -> dict[str, str]:
+        """Return current external URLs or canonical owned raster IDs keyed by the original inputs.
+
+        Omit invalid, missing, or out-of-scope references. Apply the active file scope in the
+        upload query and use at most two queries for the whole batch.
+        """
+        canonical_by_input = {
+            account_id: canonical_id
+            for account_id in dict.fromkeys(account_ids)
+            if (canonical_id := _normalized_uuid(account_id)) is not None
+        }
+        if not canonical_by_input:
+            return {}
+
+        references: dict[str, str] = {}
+        upload_ids: dict[str, str] = {}
+        with self._session_factory() as session:
+            profiles = session.execute(
+                select(Account.id, Account.avatar).where(Account.id.in_(set(canonical_by_input.values())))
+            ).all()
+            for account_id, avatar in profiles:
+                if avatar:
+                    if avatar.startswith(("http://", "https://")):
+                        references[account_id] = avatar
+                    elif (file_id := _normalized_uuid(avatar)) is not None:
+                        upload_ids[account_id] = file_id
+
+            if upload_ids:
+                scoped_uploads = _file_access.apply_upload_file_filters(
+                    select(UploadFile).where(
+                        UploadFile.id.in_(set(upload_ids.values())),
+                        UploadFile.created_by.in_(set(upload_ids)),
+                        *eligible_avatar_file_conditions(allow_legacy=True),
+                    )
+                )
+                owned_uploads = session.execute(
+                    scoped_uploads.with_only_columns(UploadFile.id, UploadFile.created_by)
+                ).all()
+                for file_id, owner_id in owned_uploads:
+                    if upload_ids.get(owner_id) == file_id:
+                        references[owner_id] = file_id
+
+        return {
+            input_id: references[canonical_id]
+            for input_id, canonical_id in canonical_by_input.items()
+            if canonical_id in references
+        }
 
     @override
     def update_password(self, account_id: str, password: AccountPasswordDigest) -> AccountSnapshot | None:
@@ -408,6 +552,7 @@ class SQLAlchemyAccountRepository(AccountRepository, ConsoleAuthAccountRepositor
             last_login_ip=account.last_login_ip,
             status=account.status.value,
             initialized_at=account.initialized_at,
+            first_workspace_created_at=account.first_workspace_created_at,
             created_at=account.created_at,
         )
 

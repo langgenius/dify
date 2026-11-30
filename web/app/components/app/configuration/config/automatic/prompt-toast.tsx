@@ -31,24 +31,29 @@ const PromptToast = ({ message, className }: Props) => {
   return (
     <div
       className={cn(
-        'rounded-xl border-[0.5px] border-components-panel-border bg-background-section-burn pl-4 shadow-xs',
+        'rounded-xl border-[0.5px] border-components-panel-border bg-background-section-burn ps-4 shadow-xs',
         className,
       )}
     >
-      <div className="my-3 flex h-4 items-center justify-between pr-3">
+      <div className="my-3 flex h-4 items-center justify-between pe-3">
         <div className="flex items-center space-x-1">
           <RiSparklingFill className="size-3.5 text-components-input-border-active-prompt-1" />
           <span className={cn(s.optimizationNoteText, 'system-xs-semibold-uppercase')}>
             {t(($) => $['generate.optimizationNote'], { ns: 'appGeneration' })}
           </span>
         </div>
-        <RiArrowDownSLine
-          className={cn('size-4 cursor-pointer text-text-tertiary', isFold && '-rotate-90')}
+        <button
+          type="button"
+          aria-label={t(($) => $['generate.optimizationNote'], { ns: 'appGeneration' })}
+          aria-expanded={!isFold}
+          className="flex text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
           onClick={toggleFold}
-        />
+        >
+          <RiArrowDownSLine className={cn('size-4', isFold && '-rotate-90')} aria-hidden />
+        </button>
       </div>
       {!isFold && (
-        <div className="pr-4 pb-4">
+        <div className="pe-4 pb-4">
           <Markdown className="text-sm!" content={message} />
         </div>
       )}

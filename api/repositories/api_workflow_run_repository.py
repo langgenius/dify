@@ -181,10 +181,13 @@ class APIWorkflowRunRepository(Protocol):
         error: str,
         finished_at: datetime,
     ) -> None:
-        """Persist STOPPED and invalidate the run's active pause together.
+        """Persist a durable stop and invalidate the run's active pause together.
 
         The caller owns the transaction, has locked the owner-scoped run in
         this Session, and has decided that execution must stop.
+        Persist STOPPED, stop_requested_at, error and finished_at atomically so
+        delayed execution history cannot revive the run or clear its stop details.
+        Database failures propagate for the caller to roll back the transaction.
         """
         ...
 
@@ -620,6 +623,18 @@ class APIWorkflowRunRepository(Protocol):
 
         If there is no current pause, this method would return `None`.
         """
+        ...
+
+    def fail_workflow_pause(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        workflow_run_id: str,
+        pause_id: str,
+        error: str,
+    ) -> WorkflowRun | None:
+        """Fail the specified active pause; return None if another attempt already transitioned it."""
         ...
 
     def has_active_workflow_pause(

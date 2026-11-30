@@ -26,7 +26,7 @@ const ToolItem = ({ disabled, collection, tool, isBuiltIn }: Props) => {
         aria-label={tool.label[language]}
         disabled={disabled}
         className={cn(
-          'bg-components-panel-item-bg w-full cursor-pointer appearance-none rounded-xl border-[0.5px] border-components-panel-border-subtle px-4 py-3 text-start shadow-xs outline-hidden hover:bg-components-panel-on-panel-item-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+          'bg-components-panel-item-bg w-full appearance-none rounded-xl border-[0.5px] border-components-panel-border-subtle px-4 py-3 text-start shadow-xs outline-hidden hover:bg-components-panel-on-panel-item-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
           disabled && 'cursor-not-allowed! opacity-50',
         )}
         onClick={() => setShowDetail(true)}
