@@ -34,7 +34,7 @@ export function ExternalAgentEmptyState({ onClearFilters }: { onClearFilters?: (
             <span className="i-ri-robot-line size-6" />
           </span>
           <p>
-            {onClearFilters ? t(($) => $['external.emptySearch']) : t(($) => $['roster.empty'])}
+            {onClearFilters ? t(($) => $['external.emptySearch']) : t(($) => $['external.empty'])}
           </p>
           {onClearFilters && <p>{t(($) => $['external.emptySearchDescription'])}</p>}
         </div>
