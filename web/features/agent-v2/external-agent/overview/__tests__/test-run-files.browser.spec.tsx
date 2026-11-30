@@ -381,7 +381,9 @@ it('rejects HTTP links and enforces the effective file count before preparing an
     .getByRole('textbox', { name: 'File link', exact: true })
     .fill('https://files.example.test/second.pdf')
   await pasteDialog().getByRole('button', { name: 'Add', exact: true }).click()
-  await expect.element(panel().getByText('Choose at most 1 files.', { exact: true })).toBeVisible()
+  await expect
+    .element(pasteDialog().getByRole('alert'))
+    .toHaveTextContent('Choose at most 1 files.')
   expect(api.paste).toHaveBeenCalledTimes(1)
   expect(api.start).not.toHaveBeenCalled()
 })
