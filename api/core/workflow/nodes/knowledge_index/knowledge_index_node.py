@@ -21,6 +21,7 @@ from .entities import KnowledgeIndexNodeData
 from .exc import (
     KnowledgeIndexNodeError,
 )
+from .protocols import IndexingResultDict, IndexProcessorProtocol, SummaryIndexServiceProtocol
 
 if TYPE_CHECKING:
     from graphon.runtime import InitParams, RuntimeState
@@ -40,15 +41,31 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
         *,
         init_params: "InitParams",
         runtime_state: "RuntimeState",
+        index_processor: IndexProcessorProtocol | None = None,
+        summary_index_service: SummaryIndexServiceProtocol | None = None,
     ) -> None:
+        """Initialize the node with optional injected indexing and summary services.
+
+        Preconditions:
+            ``data`` is a validated ``KnowledgeIndexNodeData`` instance; when provided,
+            ``index_processor`` and ``summary_index_service`` satisfy their protocols.
+
+        Postconditions:
+            ``self.index_processor`` and ``self.summary_index_service`` hold the injected
+            collaborators or default production implementations without performing I/O.
+        """
         super().__init__(
             node_id=node_id,
             data=data,
             init_params=init_params,
             runtime_state=runtime_state,
         )
-        self.index_processor = IndexProcessor()
-        self.summary_index_service = SummaryIndex()
+        self.index_processor: IndexProcessorProtocol = (
+            index_processor if index_processor is not None else IndexProcessor()
+        )
+        self.summary_index_service: SummaryIndexServiceProtocol = (
+            summary_index_service if summary_index_service is not None else SummaryIndex()
+        )
 
     @override
     def _run(self) -> NodeRunResult:
@@ -148,7 +165,7 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
         summary_index_setting: SummaryIndexSettingDict | None = None,
         *,
         session: Session,
-    ):
+    ) -> IndexingResultDict:
         if not document_id:
             raise KnowledgeIndexNodeError("document_id is required.")
         dify_ctx = DifyRunContext.model_validate(self.require_run_context_value(DIFY_RUN_CONTEXT_KEY))

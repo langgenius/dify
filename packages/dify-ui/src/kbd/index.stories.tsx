@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { DisplayHotkeyChord, FormatDisplayOptions } from '@tanstack/react-hotkeys'
-import { formatForDisplay } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { Kbd, KbdGroup } from '.'
 import {
   ContextMenu,
@@ -52,6 +52,7 @@ function HotkeyKbdGroup({
   color?: 'gray' | 'white'
   platform?: FormatDisplayOptions['platform']
 }) {
+  const formatForDisplay = useFormatForDisplay()
   return (
     <KbdGroup>
       {formatForDisplay(hotkey, { platform, parts: true }).map((key, index) => (
@@ -115,7 +116,7 @@ export const FormattedShortcuts: Story = {
     docs: {
       description: {
         story:
-          '`Kbd` does not parse hotkeys. Compose it with a formatter at the feature layer; this story uses TanStack Hotkeys `formatForDisplay` for platform-aware labels.',
+          '`Kbd` does not parse hotkeys. Compose it with a formatter at the feature layer; this story uses TanStack Hotkeys `useFormatForDisplay` for platform-aware labels.',
       },
     },
   },
