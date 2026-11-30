@@ -150,7 +150,7 @@ const PluginsPanelResults = ({
                 key={collection.id}
                 type="button"
                 aria-current={currentBuiltinToolID === collection.id ? 'true' : undefined}
-                className="min-w-0 cursor-pointer appearance-none border-0 bg-transparent p-0 text-start"
+                className="min-w-0 appearance-none border-0 bg-transparent p-0 text-start"
                 data-step-by-step-tour-target={
                   filteredList.length === 0 && index === 0 ? firstBuiltinToolTarget : undefined
                 }

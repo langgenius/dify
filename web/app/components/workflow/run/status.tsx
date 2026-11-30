@@ -91,7 +91,7 @@ const StatusPanel: FC<ResultProps> = ({
         tracingLink: onOpenTracingTab ? (
           <a
             href="#tracing"
-            className="cursor-pointer text-text-accent hover:underline"
+            className="text-text-accent hover:underline"
             onClick={(e) => {
               e.preventDefault()
               onOpenTracingTab()

@@ -16,6 +16,7 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import {
@@ -46,6 +47,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { SearchInput } from '@/app/components/base/search-input'
 import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import UserCommunityIcon from './assets/user-community.svg'
 import { ContactChannelIcon } from './channel-icon'
 import { getContactChannelLabel } from './channel-utils'
@@ -71,20 +73,14 @@ function ContactTypeLabel({ type }: { type: ContactView['type'] }) {
 function ContactRow({
   contact,
   onOpen,
-  onSelectedChange,
   registerTrigger,
-  selected,
-  selectionPending,
   selectionEnabled,
   expanded,
   panelId,
 }: {
   contact: ContactView
   onOpen: () => void
-  onSelectedChange: (selected: boolean) => void
   registerTrigger: (element: HTMLButtonElement | null) => void
-  selected: boolean
-  selectionPending: boolean
   selectionEnabled: boolean
   expanded: boolean
   panelId: string
@@ -93,14 +89,14 @@ function ContactRow({
   return (
     <tr className="relative isolate h-12 shadow-[inset_0_-1px_0_0_var(--color-divider-subtle)] hover:bg-state-base-hover">
       {selectionEnabled && (
-        <td className="relative z-10 w-8 px-2 py-2 text-center">
+        <td className="relative z-10 w-8 px-2 py-2">
           {contact.type !== 'workspace' && (
-            <Checkbox
-              aria-label={t(($) => $['directory.selectContact'], { name: contact.name })}
-              checked={selected}
-              disabled={selectionPending}
-              onCheckedChange={onSelectedChange}
-            />
+            <div className="flex items-center justify-center">
+              <Checkbox
+                aria-label={t(($) => $['directory.selectContact'], { name: contact.name })}
+                value={contact.id}
+              />
+            </div>
           )}
         </td>
       )}
@@ -110,7 +106,7 @@ function ContactRow({
           type="button"
           aria-controls={panelId}
           aria-expanded={expanded}
-          className="flex h-12 w-full min-w-64 cursor-pointer items-center gap-2.5 py-1 ps-3 pe-2 text-start after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset"
+          className="flex h-12 w-full min-w-64 items-center gap-2.5 py-1 ps-3 pe-2 text-start after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset"
           onClick={onOpen}
         >
           <ContactAvatar avatar={contact.avatar_url} name={contact.name} size="md" />
@@ -204,6 +200,7 @@ function DirectoryLoading() {
 export function ContactsDirectoryPage() {
   const { t } = useTranslation(['contacts'])
   const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const context = useContactsFeatureContext()
   const [browsing, setBrowsing] = useQueryStates({
     contact_kind: kindParser,
@@ -246,7 +243,7 @@ export function ContactsDirectoryPage() {
         Boolean(context.workspaceId) &&
         context.permissions.canViewContacts &&
         context.imCentrallyManaged !== undefined,
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const contacts = [
@@ -268,7 +265,7 @@ export function ContactsDirectoryPage() {
         im_binding_details: response.im_binding_details,
       }),
       retry: false,
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const kinds = ['workspace', 'platform', 'external'] as const
@@ -282,7 +279,8 @@ export function ContactsDirectoryPage() {
           context.imCentrallyManaged !== undefined &&
           (group !== 'platform' || context.imCentrallyManaged === true),
         select: (page) => page.total,
-        context: { silent: true },
+        // Filter counts are optional; a failed count shows a dash.
+        meta: { errorToast: false },
       }),
     ),
   })
@@ -291,7 +289,9 @@ export function ContactsDirectoryPage() {
     platform: counts[1]?.data,
     external: counts[2]?.data,
   }
-  const removeContacts = useMutation(api.remove.post.mutationOptions({ context: { silent: true } }))
+  const removeContacts = useMutation(
+    api.remove.post.mutationOptions({ meta: { errorToast: false } }),
+  )
   const fetchNextPage = directoryQuery.fetchNextPage
   const filters = contactKindFilters.filter(
     (filter) => filter !== 'platform' || context.imCentrallyManaged,
@@ -303,12 +303,9 @@ export function ContactsDirectoryPage() {
   const removableContactIds = contacts
     .filter((contact) => contact.type !== 'workspace')
     .map((contact) => contact.id)
-  const selectedRemovableCount = removableContactIds.filter((id) =>
-    selectedContactIds.includes(id),
-  ).length
-  const allRemovableSelected =
-    removableContactIds.length > 0 && selectedRemovableCount === removableContactIds.length
-  const someRemovableSelected = selectedRemovableCount > 0 && !allRemovableSelected
+  const activeSelectedContactIds = selectedContactIds.filter((id) =>
+    removableContactIds.includes(id),
+  )
 
   useEffect(() => {
     if (platformFilterUnavailable) {
@@ -367,20 +364,9 @@ export function ContactsDirectoryPage() {
     void setBrowsing({ contact_kind: null, contact_search: null })
   }
 
-  function toggleContact(contactId: string, selected: boolean) {
+  function handleSelectedContactsChange(nextIds: string[]) {
     setRemovalError(false)
-    setSelectedContactIds((current) =>
-      selected ? [...new Set([...current, contactId])] : current.filter((id) => id !== contactId),
-    )
-  }
-
-  function toggleAllRemovable(selected: boolean) {
-    setRemovalError(false)
-    setSelectedContactIds((current) =>
-      selected
-        ? [...new Set([...current, ...removableContactIds])]
-        : current.filter((id) => !removableContactIds.includes(id)),
-    )
+    setSelectedContactIds(nextIds)
   }
 
   async function confirmRemoval() {
@@ -448,6 +434,62 @@ export function ContactsDirectoryPage() {
       </div>
     )
   }
+
+  const contactsTable = (
+    <table aria-labelledby={pageHeadingId} className="w-full min-w-180 border-collapse">
+      <colgroup>
+        {context.permissions.canManageContacts && <col className="w-8" />}
+        <col />
+        <col className="w-40" />
+        <col className="w-40" />
+        <col className="w-40" />
+      </colgroup>
+      <thead className="system-xs-medium-uppercase text-text-tertiary">
+        <tr className="h-7">
+          {context.permissions.canManageContacts && (
+            <th scope="col" className="w-8 px-2 font-medium">
+              <div className="flex items-center justify-center">
+                <Checkbox
+                  aria-label={t(($) => $['directory.selectAll'])}
+                  parent={removableContactIds.length > 0}
+                  checked={removableContactIds.length === 0 ? false : undefined}
+                  disabled={!removableContactIds.length || removeContacts.isPending}
+                />
+              </div>
+            </th>
+          )}
+          <th scope="col" className="ps-3 pe-2 font-medium">
+            {t(($) => $['directory.column.name'])}
+          </th>
+          <th scope="col" className="px-3 font-medium">
+            {t(($) => $['directory.column.type'])}
+          </th>
+          <th scope="col" className="px-3 font-medium">
+            {t(($) => $['directory.column.channels'])}
+          </th>
+          <th scope="col" className="px-3 font-medium">
+            {t(($) => $['directory.column.joined'])}
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {contacts.map((contact) => (
+          <ContactRow
+            key={contact.id}
+            contact={contact}
+            panelId={detailsPanelId}
+            expanded={contact.id === contactId}
+            selectionEnabled={context.permissions.canManageContacts}
+            registerTrigger={(element) => {
+              if (element) rowTriggersRef.current.set(contact.id, element)
+              else rowTriggersRef.current.delete(contact.id)
+            }}
+            onOpen={() => openDetails(contact.id)}
+          />
+        ))}
+      </tbody>
+    </table>
+  )
 
   return (
     <div className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-background-body">
@@ -536,7 +578,10 @@ export function ContactsDirectoryPage() {
             className="overscroll-contain"
           >
             <ScrollAreaContent
-              className={cn('flex min-h-full flex-col', selectedContactIds.length > 0 && 'pb-24')}
+              className={cn(
+                'flex min-h-full flex-col',
+                activeSelectedContactIds.length > 0 && 'pb-24',
+              )}
             >
               {directoryQuery.isPending && <DirectoryLoading />}
               {directoryQuery.isError && !contacts.length && (
@@ -546,7 +591,10 @@ export function ContactsDirectoryPage() {
                       {t(($) => $['action.retry'])}
                     </Button>
                   }
-                  description={t(($) => $['directory.errorDescription'])}
+                  description={describeRequestError(
+                    directoryQuery.error,
+                    t(($) => $['directory.errorDescription']),
+                  )}
                   icon="i-ri-error-warning-line"
                   title={t(($) => $['directory.errorTitle'])}
                 />
@@ -590,71 +638,28 @@ export function ContactsDirectoryPage() {
               )}
               {contacts.length > 0 && (
                 <div className="min-h-full overflow-hidden rounded-xl bg-components-panel-bg px-1 pt-1.5">
-                  <table
-                    aria-labelledby={pageHeadingId}
-                    className="w-full min-w-180 border-collapse"
-                  >
-                    <colgroup>
-                      {context.permissions.canManageContacts && <col className="w-8" />}
-                      <col />
-                      <col className="w-40" />
-                      <col className="w-40" />
-                      <col className="w-40" />
-                    </colgroup>
-                    <thead className="text-start system-xs-medium-uppercase text-text-tertiary">
-                      <tr className="h-7">
-                        {context.permissions.canManageContacts && (
-                          <th scope="col" className="w-8 px-2 text-center font-medium">
-                            <Checkbox
-                              aria-label={t(($) => $['directory.selectAll'])}
-                              checked={allRemovableSelected}
-                              disabled={!removableContactIds.length || removeContacts.isPending}
-                              indeterminate={someRemovableSelected}
-                              onCheckedChange={toggleAllRemovable}
-                            />
-                          </th>
-                        )}
-                        <th scope="col" className="ps-3 pe-2 font-medium">
-                          {t(($) => $['directory.column.name'])}
-                        </th>
-                        <th scope="col" className="px-3 font-medium">
-                          {t(($) => $['directory.column.type'])}
-                        </th>
-                        <th scope="col" className="px-3 font-medium">
-                          {t(($) => $['directory.column.channels'])}
-                        </th>
-                        <th scope="col" className="px-3 font-medium">
-                          {t(($) => $['directory.column.joined'])}
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {contacts.map((contact) => (
-                        <ContactRow
-                          key={contact.id}
-                          contact={contact}
-                          panelId={detailsPanelId}
-                          expanded={contact.id === contactId}
-                          selected={selectedContactIds.includes(contact.id)}
-                          selectionEnabled={context.permissions.canManageContacts}
-                          selectionPending={removeContacts.isPending}
-                          registerTrigger={(element) => {
-                            if (element) rowTriggersRef.current.set(contact.id, element)
-                            else rowTriggersRef.current.delete(contact.id)
-                          }}
-                          onOpen={() => openDetails(contact.id)}
-                          onSelectedChange={(selected) => toggleContact(contact.id, selected)}
-                        />
-                      ))}
-                    </tbody>
-                  </table>
+                  {context.permissions.canManageContacts ? (
+                    <CheckboxGroup
+                      value={activeSelectedContactIds}
+                      onValueChange={handleSelectedContactsChange}
+                      allValues={removableContactIds}
+                      disabled={removeContacts.isPending}
+                    >
+                      {contactsTable}
+                    </CheckboxGroup>
+                  ) : (
+                    contactsTable
+                  )}
                   {directoryQuery.isFetchingNextPage && <LoadingPlaceholder className="py-3" />}
                   {directoryQuery.hasNextPage && (
                     <>
                       {directoryQuery.isFetchNextPageError && (
                         <div className="flex flex-col items-center gap-2 p-3">
                           <p role="alert" className="system-xs-regular text-text-destructive">
-                            {t(($) => $['directory.pageError'])}
+                            {describeRequestError(
+                              directoryQuery.error,
+                              t(($) => $['directory.pageError']),
+                            )}
                           </p>
                           <Button loading={directoryQuery.isFetchingNextPage} onClick={loadMore}>
                             {t(($) => $['action.retry'])}
@@ -723,7 +728,12 @@ export function ContactsDirectoryPage() {
                 role={detailsQuery.isError ? 'alert' : undefined}
                 className="my-auto text-center system-sm-regular text-text-tertiary"
               >
-                {t(($) => $[detailsFailed ? 'details.error' : 'details.notFound'])}
+                {detailsFailed
+                  ? describeRequestError(
+                      detailsQuery.error,
+                      t(($) => $['details.error']),
+                    )
+                  : t(($) => $['details.notFound'])}
               </p>
             )}
             {detailsFailed && (
@@ -733,8 +743,8 @@ export function ContactsDirectoryPage() {
         )}
       </div>
       <p role="status" aria-atomic="true" className="sr-only">
-        {selectedContactIds.length
-          ? t(($) => $['platformPicker.selected'], { count: selectedContactIds.length })
+        {activeSelectedContactIds.length
+          ? t(($) => $['platformPicker.selected'], { count: activeSelectedContactIds.length })
           : !directoryQuery.isPending && !directoryQuery.isError
             ? t(($) => $['directory.resultCount'], {
                 count: directoryQuery.data?.pages[0]?.total ?? 0,
@@ -748,18 +758,18 @@ export function ContactsDirectoryPage() {
           setRemovalError(false)
           setRemovalOpen(open)
           if (open) {
-            setRemovalTargetIds([...selectedContactIds])
+            setRemovalTargetIds([...activeSelectedContactIds])
             setRemovalContactName(undefined)
           }
         }}
       >
-        {selectedContactIds.length > 0 && (
+        {activeSelectedContactIds.length > 0 && (
           <div className="pointer-events-none absolute inset-s-0 inset-e-0 bottom-6 z-20 flex justify-center px-4">
             <div className="pointer-events-auto flex flex-col items-center gap-1">
               <div className="flex items-center gap-1 rounded-[10px] border border-components-actionbar-border-accent bg-components-actionbar-bg-accent p-1 shadow-xl shadow-shadow-shadow-5 backdrop-blur-[5px]">
                 <div className="inline-flex items-center gap-2 py-1 ps-2 pe-3">
                   <span className="flex size-5 items-center justify-center rounded-md bg-text-accent system-xs-medium text-text-primary-on-surface">
-                    {selectedContactIds.length}
+                    {activeSelectedContactIds.length}
                   </span>
                   <span className="system-sm-semibold text-text-accent">
                     {t(($) => $['directory.selected'])}
@@ -814,13 +824,16 @@ export function ContactsDirectoryPage() {
           {removalError && (
             <AlertDialogBody>
               <p role="alert" className="system-sm-regular text-text-destructive">
-                {t(
-                  ($) =>
-                    $[
-                      removalContactName
-                        ? 'directory.removalSingleFailed'
-                        : 'directory.removalFailed'
-                    ],
+                {describeRequestError(
+                  removeContacts.error,
+                  t(
+                    ($) =>
+                      $[
+                        removalContactName
+                          ? 'directory.removalSingleFailed'
+                          : 'directory.removalFailed'
+                      ],
+                  ),
                 )}
               </p>
             </AlertDialogBody>

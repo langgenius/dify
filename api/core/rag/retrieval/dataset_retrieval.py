@@ -22,6 +22,7 @@ from core.app.app_config.entities import (
     MetadataFilteringCondition,
     ModelConfig,
 )
+from core.app.apps.exc import ModerationInvocationError
 from core.app.entities.app_invoke_entities import (
     CreditUsageCreatedBy,
     EasyUIBasedAppGenerateEntity,
@@ -712,9 +713,10 @@ class DatasetRetrieval:
                         metadata_condition=metadata_condition,
                     )
                     for external_document in external_documents:
+                        external_metadata = external_document.get("metadata")
                         document = Document(
-                            page_content=external_document.get("content"),
-                            metadata=external_document.get("metadata"),
+                            page_content=external_document["content"],
+                            metadata=external_metadata if external_metadata is not None else {},
                             provider="external",
                         )
                         if document.metadata is not None:
@@ -1187,9 +1189,10 @@ class DatasetRetrieval:
                     metadata_condition=metadata_condition,
                 )
                 for external_document in external_documents:
+                    external_metadata = external_document.get("metadata")
                     document = Document(
-                        page_content=external_document.get("content"),
-                        metadata=external_document.get("metadata"),
+                        page_content=external_document["content"],
+                        metadata=external_metadata if external_metadata is not None else {},
                         provider="external",
                     )
                     if document.metadata is not None:
@@ -1637,6 +1640,7 @@ class DatasetRetrieval:
         user_id: str,
         metadata_model_config: ModelConfig,
     ) -> list[dict[str, Any]] | None:
+        """Extract automatic filters; preserve moderation failures instead of continuing without filters."""
         # get all metadata field
         metadata_stmt = select(DatasetMetadata).where(DatasetMetadata.dataset_id.in_(dataset_ids))
         metadata_fields = session.scalars(metadata_stmt).all()
@@ -1685,6 +1689,8 @@ class DatasetRetrieval:
                                 "condition": item.get("comparison_operator"),
                             }
                         )
+        except ModerationInvocationError:
+            raise
         except Exception as e:
             logger.warning(e, exc_info=True)
             return None

@@ -10,6 +10,13 @@ import {
 import { request } from './base'
 // oxlint-disable-next-line no-restricted-imports -- This spec directly tests low-level public API routing.
 import { base } from './fetch'
+import { isErrorHandled } from './handled-error'
+import {
+  getWebAppPassport,
+  setWebAppAccessToken,
+  setWebAppPassport,
+  startWebAppAccountSession,
+} from './webapp-auth'
 
 const refreshAccessTokenOrReLoginMock = vi.hoisted(() => vi.fn())
 
@@ -36,6 +43,8 @@ describe('base', () => {
     vi.restoreAllMocks()
     window.history.replaceState({}, '', originalUrl)
     markAppDeletionFailed('deleted-app')
+    localStorage.clear()
+    sessionStorage.clear()
   })
 
   describe('Public API routing', () => {
@@ -182,6 +191,57 @@ describe('base', () => {
   })
 
   describe('Error responses', () => {
+    it('redirects a legacy app to SSO even when another app uses account sign-in', async () => {
+      window.history.replaceState({}, '', '/chat/sso-app')
+      const accountApp = { kind: 'default', code: 'account-app' } as const
+      const ssoApp = { kind: 'default', code: 'sso-app' } as const
+      startWebAppAccountSession()
+      setWebAppPassport(accountApp, 'account-passport', 'authenticated', 'end_user')
+      setWebAppPassport(ssoApp, 'enterprise-passport', 'anonymous')
+      vi.spyOn(window.location, 'reload').mockImplementation(() => {})
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        Response.json(
+          { code: 'unauthorized', message: 'Sign in again', status: 401 },
+          { status: 401 },
+        ),
+      )
+
+      await expect(
+        // oxlint-disable-next-line typescript/no-deprecated -- Exercise the public auth error owner through its transport boundary.
+        request('/parameters', {}, { isPublicAPI: true }),
+      ).rejects.toMatchObject({ code: 'unauthorized' })
+
+      expect(window.location.pathname).toBe('/webapp-signin')
+      expect(window.location.reload).not.toHaveBeenCalled()
+      expect(getWebAppPassport(ssoApp)).toBe('enterprise-passport')
+      expect(getWebAppPassport(accountApp)).toBe('account-passport')
+    })
+
+    it('keeps an optional account-login requirement separate from Console refresh and redirects', async () => {
+      window.history.replaceState({}, '', '/chat/account-app')
+      setWebAppAccessToken('expired-proof', 'end_user')
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        Response.json(
+          {
+            code: 'end_user_login_required',
+            message: 'Account login required',
+            status: 401,
+          },
+          { status: 401 },
+        ),
+      )
+
+      await expect(
+        // oxlint-disable-next-line typescript/no-deprecated -- Exercise the public auth error owner through its transport boundary.
+        request('/connections', {}, { isPublicAPI: true }),
+      ).rejects.toMatchObject({ code: 'end_user_login_required' })
+
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(refreshAccessTokenOrReLoginMock).not.toHaveBeenCalled()
+      expect(window.location.pathname).toBe('/chat/account-app')
+      expect(toast.error).not.toHaveBeenCalled()
+    })
     it('should preserve structured error details when a 401 response is rejected', async () => {
       // Arrange
       const unauthorizedResponse = new Response(
@@ -217,7 +277,7 @@ describe('base', () => {
       })
     })
 
-    it('should display the response error field when message is absent', async () => {
+    it('should leave error toasts to the query cache', async () => {
       const errorResponse = new Response(
         JSON.stringify({
           code: 'invalid_param',
@@ -234,9 +294,11 @@ describe('base', () => {
 
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(errorResponse)
 
-      await expect(base('/imports')).rejects.toBeInstanceOf(ORPCError)
+      const error = await base('/imports').catch((reason: unknown) => reason)
 
-      expect(toast.error).toHaveBeenCalledWith('Invalid DSL kind')
+      expect(error).toBeInstanceOf(ORPCError)
+      expect(isErrorHandled(error)).toBe(false)
+      expect(toast.error).not.toHaveBeenCalled()
     })
 
     it('should not display an empty error toast when message and error are absent', async () => {
@@ -260,7 +322,7 @@ describe('base', () => {
       expect(toast.error).not.toHaveBeenCalled()
     })
 
-    it('should suppress a late workflow 404 for the app being deleted', async () => {
+    it('should mark a late workflow 404 for the app being deleted', async () => {
       const appId = 'deleting-app'
       markAppDeletionStarted(appId)
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(
@@ -278,16 +340,17 @@ describe('base', () => {
       )
 
       try {
-        await expect(
-          base(`/apps/${appId}/workflows/draft/system-variables`),
-        ).rejects.toBeInstanceOf(ORPCError)
-        expect(toast.error).not.toHaveBeenCalled()
+        const error = await base(`/apps/${appId}/workflows/draft/system-variables`).catch(
+          (reason: unknown) => reason,
+        )
+        expect(error).toBeInstanceOf(ORPCError)
+        expect(isErrorHandled(error)).toBe(true)
       } finally {
         markAppDeletionFailed(appId)
       }
     })
 
-    it('should suppress a workflow 404 that settles after app deletion succeeds', async () => {
+    it('should mark a workflow 404 that settles after app deletion succeeds', async () => {
       const appId = 'deleted-app'
       markAppDeletionStarted(appId)
       markAppDeletionSucceeded(appId)
@@ -305,13 +368,14 @@ describe('base', () => {
         ),
       )
 
-      await expect(
-        base(`/apps/${appId}/workflows/draft/conversation-variables`),
-      ).rejects.toBeInstanceOf(ORPCError)
-      expect(toast.error).not.toHaveBeenCalled()
+      const error = await base(`/apps/${appId}/workflows/draft/conversation-variables`).catch(
+        (reason: unknown) => reason,
+      )
+      expect(error).toBeInstanceOf(ORPCError)
+      expect(isErrorHandled(error)).toBe(true)
     })
 
-    it('should restore workflow 404 notifications when app deletion fails', async () => {
+    it('should report workflow 404s again when app deletion fails', async () => {
       const appId = 'failed-deletion-app'
       markAppDeletionStarted(appId)
       markAppDeletionFailed(appId)
@@ -329,10 +393,11 @@ describe('base', () => {
         ),
       )
 
-      await expect(base(`/apps/${appId}/workflows/draft/variables`)).rejects.toBeInstanceOf(
-        ORPCError,
+      const error = await base(`/apps/${appId}/workflows/draft/variables`).catch(
+        (reason: unknown) => reason,
       )
-      expect(toast.error).toHaveBeenCalledWith('Visible error')
+      expect(error).toBeInstanceOf(ORPCError)
+      expect(isErrorHandled(error)).toBe(false)
     })
 
     it.each([
@@ -351,7 +416,7 @@ describe('base', () => {
         path: '/apps/deleting-app/workflows/draft/system-variables',
         status: 500,
       },
-    ])('should still display $title while an app is being deleted', async ({ path, status }) => {
+    ])('should still report $title while an app is being deleted', async ({ path, status }) => {
       const appId = 'deleting-app'
       markAppDeletionStarted(appId)
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(
@@ -369,8 +434,9 @@ describe('base', () => {
       )
 
       try {
-        await expect(base(path)).rejects.toBeInstanceOf(ORPCError)
-        expect(toast.error).toHaveBeenCalledWith('Visible error')
+        const error = await base(path).catch((reason: unknown) => reason)
+        expect(error).toBeInstanceOf(ORPCError)
+        expect(isErrorHandled(error)).toBe(false)
       } finally {
         markAppDeletionFailed(appId)
       }

@@ -19,6 +19,8 @@ from constants import UUID_NIL
 if TYPE_CHECKING:
     from controllers.console.app.workflow import LoopNodeRunPayload
     from core.app.apps.workflow_app_runner import WorkflowRunDriver
+
+from context.connection_execution import ConnectionExecutionContext
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
 from core.app.apps.advanced_chat.app_runner import AdvancedChatAppRunner
@@ -93,6 +95,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         pause_state_config: PauseStateLayerConfig | None = None,
         *,
         session: Session,
+        connection_context: ConnectionExecutionContext | None = None,
     ) -> Mapping[str, Any]: ...
 
     @overload
@@ -108,6 +111,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         pause_state_config: PauseStateLayerConfig | None = None,
         *,
         session: Session,
+        connection_context: ConnectionExecutionContext | None = None,
     ) -> Generator[Mapping | str]: ...
 
     @overload
@@ -123,6 +127,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         pause_state_config: PauseStateLayerConfig | None = None,
         *,
         session: Session,
+        connection_context: ConnectionExecutionContext | None = None,
     ) -> Mapping[str, Any] | Generator[str | Mapping]: ...
 
     def generate(
@@ -137,6 +142,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         pause_state_config: PauseStateLayerConfig | None = None,
         *,
         session: Session,
+        connection_context: ConnectionExecutionContext | None = None,
     ) -> Mapping[str, Any] | Generator[str | Mapping]:
         """
         Generate App response.
@@ -215,6 +221,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
 
             # init application generate entity
             application_generate_entity = AdvancedChatAppGenerateEntity(
+                connection_context=connection_context,
                 task_id=str(uuid.uuid4()),
                 app_config=app_config,
                 file_upload_config=file_extra_config,
@@ -582,6 +589,24 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
                 session.commit()
                 session.refresh(conversation)
 
+            # Single-node debug runs also create throwaway Conversations; only a
+            # Chatflow debug chat supersedes the editor's previous participant.
+            is_debug_chat_run = (
+                invoke_from == InvokeFrom.DEBUGGER
+                and application_generate_entity.single_iteration_run is None
+                and application_generate_entity.single_loop_run is None
+            )
+            if is_first_conversation and is_debug_chat_run:
+                # Debug Conversations are hidden from the Console list and have no
+                # delete affordance, so a new one abandons the previous participant.
+                ConversationService.retire_superseded_debug_conversations(
+                    session=session,
+                    tenant_id=application_generate_entity.app_config.tenant_id,
+                    app_id=application_generate_entity.app_config.app_id,
+                    account_id=application_generate_entity.user_id,
+                    current_conversation_id=conversation.id,
+                )
+
             # get conversation dialogue count
             # NOTE: dialogue_count should not start from 0,
             # because during the first conversation, dialogue_count should be 1.
@@ -618,7 +643,14 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
                 },
             )
 
-            worker_thread.start()
+            with self._web_workflow_launch(
+                application_generate_entity,
+                workflow=workflow,
+                user=user,
+                conversation_id=conversation.id,
+                resume=graph_runtime_state is not None,
+            ):
+                worker_thread.start()
 
             # Capture the scalar fields needed by the response pipeline before
             # releasing the request-scoped SQLAlchemy session.
@@ -681,7 +713,10 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         :return:
         """
 
-        with preserve_flask_contexts(flask_app, context_vars=context):
+        with (
+            preserve_flask_contexts(flask_app, context_vars=context),
+            self._web_workflow_worker(application_generate_entity),
+        ):
             # The caller blocks on the queue until this worker publishes an event, so a
             # failure while preparing the run must be published like a failure during it.
             try:
