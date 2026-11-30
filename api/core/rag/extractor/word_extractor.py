@@ -10,11 +10,9 @@ import re
 import shutil
 import subprocess
 import tempfile
-import uuid
 import xml.etree.ElementTree as ET
 import zipfile
-from collections.abc import Generator
-from contextlib import closing, contextmanager
+from contextlib import closing
 from typing import override
 from urllib.parse import urlparse
 
@@ -24,12 +22,12 @@ from docx.oxml.ns import qn
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
+from services.extraction.contracts import ExtractedImage, ImageWriter
 
 from core.file import remote_fetcher
 from core.rag.extractor.extractor_base import BaseExtractor
 from core.rag.models.document import Document
 from libs.http_headers import content_type_media_type
-from services.extraction.contracts import ExtractedImage, ImageWriter
 
 logger = logging.getLogger(__name__)
 
@@ -75,11 +73,16 @@ class WordExtractor(BaseExtractor):
 
             if response.status_code != 200:
                 response.close()
-                raise ValueError(f"Check the url of your file; returned status code {response.status_code}")
+                raise ValueError(
+                    f"Check the url of your file; returned status code {response.status_code}"
+                )
 
             self.web_path = self.file_path
             try:
-                with closing(response), tempfile.NamedTemporaryFile(delete=False) as temp_file:
+                with (
+                    closing(response),
+                    tempfile.NamedTemporaryFile(delete=False) as temp_file,
+                ):
                     self.temp_file_path = temp_file.name
                     temp_file.write(response.content)
             except Exception:
@@ -144,11 +147,15 @@ class WordExtractor(BaseExtractor):
                     try:
                         response = remote_fetcher.make_request("GET", url)
                     except Exception:
-                        logger.warning("Failed to download image from URL: %s", url, exc_info=True)
+                        logger.warning(
+                            "Failed to download image from URL: %s", url, exc_info=True
+                        )
                         continue
                     try:
                         if response.status_code == 200:
-                            mime_type = content_type_media_type(response.headers.get("Content-Type", ""))
+                            mime_type = content_type_media_type(
+                                response.headers.get("Content-Type", "")
+                            )
                             image_ext = mimetypes.guess_extension(mime_type)
                             if image_ext is None:
                                 continue
@@ -183,7 +190,12 @@ class WordExtractor(BaseExtractor):
 
         header_row = table.rows[0]
         headers = self._parse_row(header_row, image_map, total_cols)
-        markdown.extend(("| " + " | ".join(headers) + " |", "| " + " | ".join(["---"] * total_cols) + " |"))
+        markdown.extend(
+            (
+                "| " + " | ".join(headers) + " |",
+                "| " + " | ".join(["---"] * total_cols) + " |",
+            )
+        )
 
         for row in table.rows[1:]:
             row_cells = self._parse_row(row, image_map, total_cols)
@@ -245,11 +257,17 @@ class WordExtractor(BaseExtractor):
                             target_ref = getattr(rel, "target_ref", None)
                             if target_ref:
                                 parsed_target = urlparse(str(target_ref))
-                                if rel.is_external or parsed_target.scheme in ("http", "https", "mailto"):
+                                if rel.is_external or parsed_target.scheme in (
+                                    "http",
+                                    "https",
+                                    "mailto",
+                                ):
                                     display_text = link_text or str(target_ref)
                                     link_text = f"[{display_text}]({target_ref})"
                     except Exception:
-                        logger.exception("Failed to resolve URL for hyperlink with r:id: %s", r_id)
+                        logger.exception(
+                            "Failed to resolve URL for hyperlink with r:id: %s", r_id
+                        )
                 if link_text:
                     paragraph_content.append(link_text)
 
@@ -304,7 +322,11 @@ class WordExtractor(BaseExtractor):
 
         content: list[str] = []
 
-        image_map = self._extract_images_from_docx(doc) if self._image_writer is not None else {}
+        image_map = (
+            self._extract_images_from_docx(doc)
+            if self._image_writer is not None
+            else {}
+        )
 
         def parse_paragraph(paragraph):
             def append_image_link(image_id, has_drawing, target_buffer):
@@ -320,7 +342,11 @@ class WordExtractor(BaseExtractor):
 
             def process_run(run, target_buffer):
                 # Helper to extract text and embedded images from a run element and append them to target_buffer
-                if hasattr(run.element, "tag") and isinstance(run.element.tag, str) and run.element.tag.endswith("r"):
+                if (
+                    hasattr(run.element, "tag")
+                    and isinstance(run.element.tag, str)
+                    and run.element.tag.endswith("r")
+                ):
                     # Process drawing type images
                     drawing_elements = run.element.findall(
                         ".//{http://schemas.openxmlformats.org/wordprocessingml/2006/main}drawing"
@@ -363,7 +389,9 @@ class WordExtractor(BaseExtractor):
                             if image_id and image_id in doc.part.rels:
                                 append_image_link(image_id, has_drawing, target_buffer)
                         # Find imagedata element in VML
-                        image_data = shape.find(".//{urn:schemas-microsoft-com:vml}imagedata")
+                        image_data = shape.find(
+                            ".//{urn:schemas-microsoft-com:vml}imagedata"
+                        )
                         if image_data is not None:
                             image_id = image_data.get("id") or image_data.get(
                                 "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
@@ -393,9 +421,13 @@ class WordExtractor(BaseExtractor):
                     try:
                         rel = doc.part.rels.get(r_id)
                         if rel and rel.is_external:
-                            link_text = f"[{link_text or rel.target_ref}]({rel.target_ref})"
+                            link_text = (
+                                f"[{link_text or rel.target_ref}]({rel.target_ref})"
+                            )
                     except Exception:
-                        logger.exception("Failed to resolve URL for hyperlink with r:id: %s", r_id)
+                        logger.exception(
+                            "Failed to resolve URL for hyperlink with r:id: %s", r_id
+                        )
 
                 if link_text:
                     target_buffer.append(link_text)
@@ -422,7 +454,9 @@ class WordExtractor(BaseExtractor):
                         for instr in instr_texts:
                             if instr.text and "HYPERLINK" in instr.text:
                                 # Quick regex to extract URL
-                                match = re.search(r'HYPERLINK\s+"([^"]+)"', instr.text, re.IGNORECASE)
+                                match = re.search(
+                                    r'HYPERLINK\s+"([^"]+)"', instr.text, re.IGNORECASE
+                                )
                                 if match:
                                     hyperlink_field_url = match.group(1)
 
@@ -442,9 +476,13 @@ class WordExtractor(BaseExtractor):
                                 # End of field
                                 if is_collecting_field_text and hyperlink_field_url:
                                     # Create markdown link and append to main content
-                                    display_text = "".join(hyperlink_field_text_parts).strip()
+                                    display_text = "".join(
+                                        hyperlink_field_text_parts
+                                    ).strip()
                                     if display_text:
-                                        link_md = f"[{display_text}]({hyperlink_field_url})"
+                                        link_md = (
+                                            f"[{display_text}]({hyperlink_field_url})"
+                                        )
                                         paragraph_content.append(link_md)
                                 # Reset state
                                 hyperlink_field_url = None
@@ -452,7 +490,11 @@ class WordExtractor(BaseExtractor):
                                 is_collecting_field_text = False
 
                     # Decide where to append content
-                    target_buffer = hyperlink_field_text_parts if is_collecting_field_text else paragraph_content
+                    target_buffer = (
+                        hyperlink_field_text_parts
+                        if is_collecting_field_text
+                        else paragraph_content
+                    )
                     process_run(run, target_buffer)
                 elif tag == qn("w:hyperlink"):
                     process_hyperlink(child, paragraph_content)
@@ -462,7 +504,9 @@ class WordExtractor(BaseExtractor):
             match block:
                 case Paragraph():
                     parsed_paragraph = parse_paragraph(block)
-                    content.append(parsed_paragraph if parsed_paragraph.strip() else "\n")
+                    content.append(
+                        parsed_paragraph if parsed_paragraph.strip() else "\n"
+                    )
                 case Table():
                     content.append(self._table_to_markdown(block, image_map))
         return "\n".join(content)
@@ -499,21 +543,38 @@ class WordExtractor(BaseExtractor):
         with tempfile.TemporaryDirectory(prefix="dify-word-legacy-") as tmpdir:
             try:
                 result = subprocess.run(
-                    [converter, "--headless", "--convert-to", "docx", "--outdir", tmpdir, docx_path],
+                    [
+                        converter,
+                        "--headless",
+                        "--convert-to",
+                        "docx",
+                        "--outdir",
+                        tmpdir,
+                        docx_path,
+                    ],
+                    check=False,
                     capture_output=True,
                     text=True,
                     timeout=120,
                 )
             except subprocess.TimeoutExpired:
-                raise ValueError("LibreOffice conversion of the legacy .doc file to .docx timed out") from None
+                raise ValueError(
+                    "LibreOffice conversion of the legacy .doc file to .docx timed out"
+                ) from None
             converted_name = os.path.splitext(os.path.basename(docx_path))[0] + ".docx"
             converted_path = os.path.join(tmpdir, converted_name)
             if not os.path.isfile(converted_path):
                 converted_candidates = [
-                    os.path.join(tmpdir, name) for name in sorted(os.listdir(tmpdir)) if name.endswith(".docx")
+                    os.path.join(tmpdir, name)
+                    for name in sorted(os.listdir(tmpdir))
+                    if name.endswith(".docx")
                 ]
                 converted_path = converted_candidates[0] if converted_candidates else ""
-            if result.returncode != 0 or not converted_path or not os.path.isfile(converted_path):
+            if (
+                result.returncode != 0
+                or not converted_path
+                or not os.path.isfile(converted_path)
+            ):
                 raise ValueError(
                     f"LibreOffice failed to convert the legacy .doc file to .docx (exit code {result.returncode})"
                 )
@@ -537,17 +598,23 @@ class WordExtractor(BaseExtractor):
             try:
                 document_xml = archive.read("word/document.xml")
             except KeyError:
-                raise ValueError(f"{docx_path} is not a valid .docx package: word/document.xml is missing") from None
+                raise ValueError(
+                    f"{docx_path} is not a valid .docx package: word/document.xml is missing"
+                ) from None
         try:
             root = ET.fromstring(document_xml)
         except ET.ParseError:
-            raise ValueError(f"{docx_path} is not a valid .docx package: word/document.xml is not valid XML") from None
+            raise ValueError(
+                f"{docx_path} is not a valid .docx package: word/document.xml is not valid XML"
+            ) from None
         body = next(
             (child for child in root if _local_name(child.tag) == "body"),
             None,
         )
         if body is None:
-            raise ValueError(f"{docx_path} is not a valid .docx package: word/document.xml has no body")
+            raise ValueError(
+                f"{docx_path} is not a valid .docx package: word/document.xml has no body"
+            )
         content: list[str] = []
         for child in body:
             match _local_name(child.tag):
@@ -566,7 +633,11 @@ class WordExtractor(BaseExtractor):
         Postconditions: returns the paragraph text with hyperlink text included
         as plain text.
         """
-        return "".join(node.text or "" for node in paragraph_element.iter() if _local_name(node.tag) == "t")
+        return "".join(
+            node.text or ""
+            for node in paragraph_element.iter()
+            if _local_name(node.tag) == "t"
+        )
 
     @staticmethod
     def _fallback_cell_text(cell_element: ET.Element) -> str:
@@ -592,7 +663,11 @@ class WordExtractor(BaseExtractor):
         string for a table with no rows.
         """
         rows = [
-            [WordExtractor._fallback_cell_text(cell) for cell in row_element if _local_name(cell.tag) == "tc"]
+            [
+                WordExtractor._fallback_cell_text(cell)
+                for cell in row_element
+                if _local_name(cell.tag) == "tc"
+            ]
             for row_element in table_element
             if _local_name(row_element.tag) == "tr"
         ]
