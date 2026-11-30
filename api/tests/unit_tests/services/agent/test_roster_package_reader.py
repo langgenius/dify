@@ -1249,7 +1249,16 @@ def test_export_uses_current_workspace_skill_bindings(
 
 @pytest.mark.parametrize(
     "source",
-    ["missing", "other_tenant", "other_agent", "internal_snapshot", "archived", "foreign_app", "incompatible_backing"],
+    [
+        "missing",
+        "other_tenant",
+        "other_agent",
+        "internal_snapshot",
+        "archived",
+        "foreign_workspace",
+        "foreign_app",
+        "incompatible_backing",
+    ],
 )
 @pytest.mark.parametrize("export_format", ["ifpkg", "yaml"])
 def test_roster_export_rejects_unavailable_sources_and_versions(
@@ -1309,13 +1318,33 @@ def test_roster_export_rejects_unavailable_sources_and_versions(
 
     expected_error = (
         AgentNotFoundError
-        if source in {"archived", "foreign_app", "incompatible_backing"}
+        if source in {"archived", "foreign_workspace", "foreign_app", "incompatible_backing"}
         else AgentVersionNotFoundError
     )
+    request_tenant_id = "other-tenant" if source == "foreign_workspace" else agent.tenant_id
     exporter = RosterAgentPackageExporter()
     export = exporter.export if export_format == "ifpkg" else exporter.export_yaml
     with pytest.raises(expected_error):
-        export(tenant_id=agent.tenant_id, agent_id=agent.id, version_id=version_id)
+        export(tenant_id=request_tenant_id, agent_id=agent.id, version_id=version_id)
+
+
+def test_roster_export_without_draft_or_active_snapshot_rejects_default_version(sqlite_session: Session) -> None:
+    """A valid export source without a shared draft or active snapshot raises a version error."""
+    app_model = _app("44444444-4444-4444-8444-444444444444")
+    agent = Agent(
+        tenant_id=app_model.tenant_id,
+        name="Agent",
+        scope=AgentScope.ROSTER,
+        source=AgentSource.AGENT_APP,
+        app_id=app_model.id,
+        backing_app_id=app_model.id,
+        status=AgentStatus.ACTIVE,
+    )
+    sqlite_session.add_all([app_model, agent])
+    sqlite_session.commit()
+
+    with pytest.raises(AgentVersionNotFoundError):
+        RosterAgentPackageExporter().export(tenant_id=agent.tenant_id, agent_id=agent.id, version_id=None)
 
 
 def test_manifest_yaml_ignores_unknown_fields() -> None:
