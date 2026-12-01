@@ -39,10 +39,10 @@ import { BlockEnum } from '../types'
 import LargeDataAlert from '../variable-inspect/large-data-alert'
 import { AgentLogTrigger } from './agent-log/agent-log-trigger'
 import { ExternalTraceRow } from './external-trace-row'
-import { IterationLogTrigger } from './iteration-log'
-import { LoopLogTrigger } from './loop-log'
+import IterationLogTrigger from './iteration-log/iteration-log-trigger'
+import LoopLogTrigger from './loop-log/loop-log-trigger'
 import { WorkflowPauseReasonsContext } from './pause-reasons-context'
-import { RetryLogTrigger } from './retry-log'
+import RetryLogTrigger from './retry-log/retry-log-trigger'
 import { WorkflowToolTracingContext } from './workflow-tool-tracing-context'
 
 type Props = {
