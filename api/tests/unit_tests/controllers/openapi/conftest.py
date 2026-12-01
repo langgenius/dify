@@ -33,7 +33,7 @@ class _DecoratedEndpoint(Protocol):
     __spec__: EndpointSpec
 
 
-def openapi_handler(view: object) -> Callable[..., object]:
+def openapi_handler(view: Callable[..., object]) -> Callable[..., object]:
     """Read the bare handler from the decorated function on the route class."""
     assert isinstance(view, _DecoratedEndpoint)
     handler = view.__handler__
