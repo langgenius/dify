@@ -26,6 +26,7 @@ from models.agent import (
     AgentWorkspaceOwnerType,
 )
 from models.workflow import WorkflowNodeExecutionModel
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from services.agent.workspace_service import (
     AgentWorkspaceNotFoundError,
     AgentWorkspaceService,
@@ -314,23 +315,21 @@ class WorkflowAgentWorkspaceStore:
         binding_id: str,
         snapshot: SessionSnapshot | None,
     ) -> None:
+        """Persist a supplied snapshot on the active tenant binding in its own transaction."""
         if snapshot is None:
             return
-        AgentWorkspaceService.save_binding_session_snapshot(
-            tenant_id=scope.tenant_id,
-            binding_id=binding_id,
-            session_snapshot=snapshot.model_dump_json(),
-        )
+        with AgentWorkspaceRepository.begin(session_factory.get_session_maker()) as workspaces:
+            workspaces.save_binding_session_snapshot(
+                tenant_id=scope.tenant_id,
+                binding_id=binding_id,
+                session_snapshot=snapshot.model_dump_json(),
+            )
 
     def retire_workflow_run(self, *, tenant_id: str, app_id: str, workflow_run_id: str) -> list[str]:
         """Retire active Workspaces, commit, and return active or already-retired IDs for collection."""
 
-        with session_factory.create_session() as session:
-            retired = AgentWorkspaceService.retire_workflow_run(
-                session=session, tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run_id
-            )
-            session.commit()
-        return retired
+        with AgentWorkspaceRepository.begin(session_factory.get_session_maker()) as workspaces:
+            return workspaces.retire_workflow_run(tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run_id)
 
     def retire_standalone_node_execution(self, *, tenant_id: str, app_id: str, node_execution_id: str) -> list[str]:
         """Retire a run-less node execution's Workspaces, commit, and return IDs for collection.

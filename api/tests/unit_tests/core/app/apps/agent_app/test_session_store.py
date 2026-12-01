@@ -5,14 +5,18 @@ from dify_agent.protocol.snapshot import SessionSnapshot
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.apps.agent_app.session_store import AgentAppSessionScope, AgentAppWorkspaceStore
+from core.workflow.file_reference import build_file_reference
 from models.agent import (
     AgentConfigVersionKind,
+    AgentWorkingResourceStatus,
     AgentWorkspaceBinding,
     AgentWorkspaceOwnerType,
 )
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, Conversation
 from services.agent.workspace_service import AgentWorkspaceNotFoundError, AgentWorkspaceService
+from services.errors.file import UploadFileReferenceNotFoundError
+from tests.helpers.unit.model_factories import make_upload_file
 
 
 def _scope(
@@ -165,12 +169,55 @@ def test_normal_conversation_pointer_does_not_create_replacement_binding(
     create.assert_not_called()
 
 
-def test_save_snapshot_targets_binding(monkeypatch: pytest.MonkeyPatch) -> None:
-    save = MagicMock()
-    monkeypatch.setattr(AgentWorkspaceService, "save_binding_session_snapshot", save)
-    snapshot = SessionSnapshot(layers={})
+def test_save_snapshot_targets_binding(sqlite_session: Session) -> None:
+    binding = _binding()
+    upload = make_upload_file(tenant_id=binding.tenant_id)
+    sqlite_session.add_all([binding, upload])
+    sqlite_session.commit()
+    snapshot = SessionSnapshot(layers={"history": {"file": build_file_reference(record_id=upload.id)}})
 
-    AgentAppWorkspaceStore().save_active_snapshot(scope=_scope(), binding_id="binding-1", snapshot=snapshot)
+    AgentAppWorkspaceStore().save_active_snapshot(scope=_scope(), binding_id=binding.id, snapshot=snapshot)
 
-    assert save.call_args.kwargs["binding_id"] == "binding-1"
-    assert save.call_args.kwargs["session_snapshot"] == snapshot.model_dump_json()
+    sqlite_session.refresh(binding)
+    assert binding.session_snapshot == snapshot.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    ("binding_tenant_id", "status"),
+    [
+        pytest.param("tenant-2", AgentWorkingResourceStatus.ACTIVE, id="foreign-tenant"),
+        pytest.param("tenant-1", AgentWorkingResourceStatus.RETIRED, id="retired"),
+    ],
+)
+def test_save_snapshot_rejects_unavailable_binding(
+    sqlite_session: Session, binding_tenant_id: str, status: AgentWorkingResourceStatus
+) -> None:
+    binding = _binding()
+    binding.tenant_id = binding_tenant_id
+    binding.status = status
+    sqlite_session.add(binding)
+    sqlite_session.commit()
+
+    with pytest.raises(AgentWorkspaceNotFoundError, match="ACTIVE Binding is unavailable"):
+        AgentAppWorkspaceStore().save_active_snapshot(
+            scope=_scope(), binding_id=binding.id, snapshot=SessionSnapshot(layers={})
+        )
+
+    sqlite_session.refresh(binding)
+    assert binding.session_snapshot is None
+
+
+def test_save_snapshot_rejects_foreign_upload_reference(sqlite_session: Session) -> None:
+    binding = _binding()
+    previous = SessionSnapshot(layers={"history": {"turn": 1}}).model_dump_json()
+    binding.session_snapshot = previous
+    upload = make_upload_file(tenant_id="tenant-2")
+    sqlite_session.add_all([binding, upload])
+    sqlite_session.commit()
+    snapshot = SessionSnapshot(layers={"history": {"file": build_file_reference(record_id=upload.id)}})
+
+    with pytest.raises(UploadFileReferenceNotFoundError):
+        AgentAppWorkspaceStore().save_active_snapshot(scope=_scope(), binding_id=binding.id, snapshot=snapshot)
+
+    sqlite_session.refresh(binding)
+    assert binding.session_snapshot == previous

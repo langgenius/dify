@@ -17,6 +17,7 @@ from models.agent import (
     AgentWorkspaceOwnerType,
 )
 from models.model import App, Conversation
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from services.agent.workspace_service import (
     AgentWorkspaceNotFoundError,
     AgentWorkspaceService,
@@ -141,13 +142,15 @@ class AgentAppWorkspaceStore:
         binding_id: str,
         snapshot: SessionSnapshot | None,
     ) -> None:
+        """Persist a supplied snapshot on the active tenant binding in its own transaction."""
         if snapshot is None:
             return
-        AgentWorkspaceService.save_binding_session_snapshot(
-            tenant_id=scope.tenant_id,
-            binding_id=binding_id,
-            session_snapshot=snapshot.model_dump_json(),
-        )
+        with AgentWorkspaceRepository.begin(session_factory.get_session_maker()) as workspaces:
+            workspaces.save_binding_session_snapshot(
+                tenant_id=scope.tenant_id,
+                binding_id=binding_id,
+                session_snapshot=snapshot.model_dump_json(),
+            )
 
     @staticmethod
     def _stored(scope: AgentAppSessionScope, binding: AgentWorkspaceBinding) -> StoredAgentAppSession:

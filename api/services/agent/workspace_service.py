@@ -8,7 +8,7 @@ handles physical cleanup after commit.
 from __future__ import annotations
 
 from dify_agent.protocol import CreateExecutionBindingRequest
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from clients.agent_backend.factory import create_workspace_client
@@ -18,7 +18,6 @@ from core.agent.workspace import (
     AgentWorkspaceNotFoundError,
     WorkspaceOwnerScope,
 )
-from core.db.session_factory import session_factory
 from libs.uuid_utils import uuidv7
 from models.agent import (
     AgentConfigVersionKind,
@@ -26,15 +25,11 @@ from models.agent import (
     AgentWorkingResourceStatus,
     AgentWorkspace,
     AgentWorkspaceBinding,
-    AgentWorkspaceOwnerType,
 )
 from repositories.agent.agent_workspace_repository import (
     AgentWorkspaceRepository,
     validate_binding_generation,
-    workflow_tool_workspace_owned_by_app,
 )
-from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
-from services.file_reference_parser import added_trusted_upload_file_ids
 
 
 class AgentWorkspaceService:
@@ -182,40 +177,6 @@ class AgentWorkspaceService:
         return binding
 
     @classmethod
-    def save_binding_session_snapshot(
-        cls,
-        *,
-        tenant_id: str,
-        binding_id: str,
-        session_snapshot: str,
-    ) -> None:
-        with session_factory.create_session() as session:
-            binding = session.scalar(
-                select(AgentWorkspaceBinding)
-                .where(
-                    AgentWorkspaceBinding.id == binding_id,
-                    AgentWorkspaceBinding.tenant_id == tenant_id,
-                    AgentWorkspaceBinding.status == AgentWorkingResourceStatus.ACTIVE,
-                )
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-            if binding is None:
-                raise AgentWorkspaceNotFoundError("ACTIVE Binding is unavailable")
-            added_file_ids = added_trusted_upload_file_ids(
-                previous=binding.session_snapshot,
-                current=session_snapshot,
-            )
-            if added_file_ids:
-                lock_and_validate_owned_upload_files_in_session(
-                    session,
-                    tenant_id=tenant_id,
-                    upload_file_ids=tuple(added_file_ids),
-                )
-            binding.session_snapshot = session_snapshot
-            session.commit()
-
-    @classmethod
     def retire_binding(cls, *, session: Session, tenant_id: str, binding_id: str) -> str | None:
         """Stage retirement of an active binding in the caller's transaction."""
         return AgentWorkspaceRepository(session=session).retire_binding(tenant_id=tenant_id, binding_id=binding_id)
@@ -230,26 +191,6 @@ class AgentWorkspaceService:
     def retire_all_for_app(cls, *, session: Session, tenant_id: str, app_id: str) -> list[str]:
         """Stage retirement of the active tenant workspaces owned by the App."""
         return AgentWorkspaceRepository(session=session).retire_all_for_app(tenant_id=tenant_id, app_id=app_id)
-
-    @classmethod
-    def retire_workflow_run(cls, *, session: Session, tenant_id: str, app_id: str, workflow_run_id: str) -> list[str]:
-        """Retire run participants and include already-retired Workspaces for collection retries."""
-        workspaces = session.scalars(
-            select(AgentWorkspace).where(
-                AgentWorkspace.tenant_id == tenant_id,
-                or_(AgentWorkspace.app_id == app_id, workflow_tool_workspace_owned_by_app(tenant_id, app_id)),
-                AgentWorkspace.owner_type == AgentWorkspaceOwnerType.WORKFLOW_RUN,
-                AgentWorkspace.owner_id == workflow_run_id,
-                AgentWorkspace.status.in_((AgentWorkingResourceStatus.ACTIVE, AgentWorkingResourceStatus.RETIRED)),
-            )
-        ).all()
-        retired: list[str] = []
-        for workspace in workspaces:
-            if workspace.status == AgentWorkingResourceStatus.RETIRED:
-                retired.append(workspace.id)
-            elif workspace_id := cls.retire_workspace(session=session, tenant_id=tenant_id, workspace_id=workspace.id):
-                retired.append(workspace_id)
-        return retired
 
     @classmethod
     def retire_all_for_conversation(

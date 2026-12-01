@@ -1,12 +1,18 @@
 """Agent Workspace transaction participants and physical collection persistence."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Generator, Iterable, Sequence
+from contextlib import contextmanager
+from typing import Self
 
 from sqlalchemy import ColumnElement, delete, or_, select, tuple_
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError, WorkspaceOwnerScope
+from core.agent.workspace import (
+    AgentWorkspaceBindingGenerationMismatchError,
+    AgentWorkspaceNotFoundError,
+    WorkspaceOwnerScope,
+)
 from libs.datetime_utils import naive_utc_now
 from models.agent import (
     Agent,
@@ -23,6 +29,7 @@ from models.agent import (
     AgentWorkspaceOwnerType,
 )
 from models.workflow import WorkflowNodeExecutionModel
+from repositories.file.upload_file_repository import lock_added_upload_file_references
 from services.agent.resource_collection_store import (
     AgentDeletionInvariantError,
     AgentResourceCollectionError,
@@ -88,10 +95,21 @@ def has_owned_home_snapshot(session: Session, *, agent: Agent, home_snapshot_id:
 
 
 class AgentWorkspaceRepository:
-    """Borrow a session without committing, rolling back, or closing it."""
+    """Stage Workspace changes in a supplied session, or open one with ``begin``."""
 
     def __init__(self, *, session: Session) -> None:
         self._session: Session = session
+
+    @classmethod
+    @contextmanager
+    def begin(cls, session_factory: sessionmaker[Session]) -> Generator[Self]:
+        """Open one transaction for a standalone Workspace operation.
+
+        Use a factory bound to the owning database. The repository is valid
+        inside the context, which commits on success and rolls back on error.
+        """
+        with session_factory.begin() as session:
+            yield cls(session=session)
 
     def get_active_binding(
         self,
@@ -125,6 +143,33 @@ class AgentWorkspaceRepository:
         if for_update:
             stmt = stmt.with_for_update().execution_options(populate_existing=True)
         return self._session.scalar(stmt)
+
+    def save_binding_session_snapshot(self, *, tenant_id: str, binding_id: str, session_snapshot: str) -> None:
+        """Stage a serialized session snapshot for an active binding in the tenant.
+
+        Lock the binding and validate newly referenced uploads in this transaction.
+        Raise if the binding is unavailable or a required file is outside the tenant.
+        The caller's transaction controls commit and rollback.
+        """
+        binding = self._session.scalar(
+            select(AgentWorkspaceBinding)
+            .where(
+                AgentWorkspaceBinding.id == binding_id,
+                AgentWorkspaceBinding.tenant_id == tenant_id,
+                AgentWorkspaceBinding.status == AgentWorkingResourceStatus.ACTIVE,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if binding is None:
+            raise AgentWorkspaceNotFoundError("ACTIVE Binding is unavailable")
+        lock_added_upload_file_references(
+            session=self._session,
+            tenant_id=tenant_id,
+            previous=binding.session_snapshot,
+            current=session_snapshot,
+        )
+        binding.session_snapshot = session_snapshot
 
     def retire_binding(self, *, tenant_id: str, binding_id: str) -> str | None:
         """Retire the active tenant binding and its workspace if no active siblings remain."""
@@ -209,6 +254,30 @@ class AgentWorkspaceRepository:
         for workspace in workspaces:
             workspace_id = self.retire_workspace(tenant_id=tenant_id, workspace_id=workspace.id)
             if workspace_id is not None:
+                retired.append(workspace_id)
+        return retired
+
+    def retire_workflow_run(self, *, tenant_id: str, app_id: str, workflow_run_id: str) -> list[str]:
+        """Stage retirement of the run's active Workspaces and their bindings.
+
+        Scope the run to the tenant and owning App, including Workflow Tool
+        participants. Include already-retired IDs so callers can retry collection
+        after committing the transaction.
+        """
+        workspaces = self._session.scalars(
+            select(AgentWorkspace).where(
+                AgentWorkspace.tenant_id == tenant_id,
+                or_(AgentWorkspace.app_id == app_id, workflow_tool_workspace_owned_by_app(tenant_id, app_id)),
+                AgentWorkspace.owner_type == AgentWorkspaceOwnerType.WORKFLOW_RUN,
+                AgentWorkspace.owner_id == workflow_run_id,
+                AgentWorkspace.status.in_((AgentWorkingResourceStatus.ACTIVE, AgentWorkingResourceStatus.RETIRED)),
+            )
+        ).all()
+        retired: list[str] = []
+        for workspace in workspaces:
+            if workspace.status == AgentWorkingResourceStatus.RETIRED:
+                retired.append(workspace.id)
+            elif workspace_id := self.retire_workspace(tenant_id=tenant_id, workspace_id=workspace.id):
                 retired.append(workspace_id)
         return retired
 
