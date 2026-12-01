@@ -99,8 +99,8 @@ def test_remove_member_reassigns_owned_control_space_before_deleting_membership(
         WorkspaceMemberRemovalRepository(session).remove_member(
             workspace_id=tenant.id,
             account_id=member.id,
-            owner_id=owner.id,
             actor_account_id=owner.id,
+            require_privileged_operator=True,
         )
     sqlite_session.expire_all()
 
@@ -144,8 +144,8 @@ def test_remove_member_with_only_greenfield_audit_anchor(
         WorkspaceMemberRemovalRepository(session).remove_member(
             workspace_id=tenant.id,
             account_id=member.id,
-            owner_id=owner.id,
             actor_account_id=owner.id,
+            require_privileged_operator=True,
         )
     sqlite_session.expire_all()
 

@@ -372,7 +372,7 @@ const ModerationSettingModal: FC<ModerationSettingModalProps> = ({ data, onSave 
                     })}
                     <button
                       type="button"
-                      className="cursor-pointer text-text-accent"
+                      className="text-text-accent"
                       onClick={handleOpenSettingsModal}
                     >
                       &nbsp;

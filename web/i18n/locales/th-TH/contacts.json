@@ -7,7 +7,6 @@
   "directory.removalSingleTitle": "นำ {{name}} ออกหรือไม่",
   "directory.resultCount": "ผลลัพธ์: {{count}}",
   "directory.viewOnly": "คุณมีสิทธิ์อ่านรายชื่อติดต่อเท่านั้น",
-  "imPlatform.action.configure": "กําหนดค่า",
   "imPlatform.action.configureChannel": "กำหนดค่า {{provider}}",
   "imPlatform.action.connect": "ติด",
   "imPlatform.action.copied": "คัด ลอก",

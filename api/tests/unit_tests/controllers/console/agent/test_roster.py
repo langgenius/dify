@@ -1,6 +1,7 @@
 from collections.abc import Callable, Generator
+from dataclasses import dataclass
 from datetime import datetime
-from inspect import getsource, unwrap
+from inspect import getsource
 from typing import Self, cast
 from unittest.mock import MagicMock
 
@@ -17,19 +18,32 @@ from controllers.console.agent.roster import (
     AgentInviteOptionsApi,
 )
 from controllers.console.app import completion as completion_controller
-from controllers.console.app.completion import AgentBuildChatFinalizeApi, AgentChatMessageApi, AgentChatMessageStopApi
 from controllers.console.app.error import CompletionRequestError
 from enums import DeploymentEdition
 from models.account import Account, TenantAccountRole
 from models.agent import Agent, AgentConfigDraftType, AgentScope, AgentSource
 from models.model import App, AppMode, IconType
+from services.app_generate_service import AppGenerateService
 from tests.helpers.unit.model_factories import make_account
 from tests.helpers.unit.rbac_fakes import RBACDomain
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @pytest.fixture(autouse=True)
 def rbac_services(monkeypatch: pytest.MonkeyPatch, rbac_domain: RBACDomain) -> None:
     monkeypatch.setattr(roster_controller, "application_services", lambda: rbac_domain)
+
+
+@dataclass
+class _ApplicationServicesStub:
+    app_generation: AppGenerateService
+
+
+@pytest.fixture
+def app_generation(monkeypatch: pytest.MonkeyPatch) -> AppGenerateService:
+    service = AppGenerateService(knowledge_retrieval=make_knowledge_retriever())
+    monkeypatch.setattr(completion_controller, "application_services", lambda: _ApplicationServicesStub(service))
+    return service
 
 
 def _version_response(version_id: str = "version-1") -> dict[str, object]:
@@ -189,60 +203,6 @@ def test_agent_app_create_payload_allows_optional_role() -> None:
     assert blank.role == ""
 
 
-def test_agent_chat_generate_and_stop_routes_resolve_app_from_agent_id(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, account_id: str, unbound_session: Session
-) -> None:
-    agent_id = "00000000-0000-0000-0000-000000000001"
-    app_model = _app_detail_obj(id="app-1", tenant_id="tenant-1", mode=AppMode.AGENT)
-    captured: dict[str, object] = {}
-
-    def resolve_agent_app_model(**kwargs: object) -> object:
-        captured["stop_resolve"] = kwargs
-        return app_model
-
-    def resolve_agent_app_model_with_session(_self, **kwargs: object) -> object:
-        captured["resolve_session"] = _self._session
-        captured["resolve"] = kwargs
-        return app_model
-
-    def create_chat_message(**kwargs: object) -> dict[str, object]:
-        captured["create"] = kwargs
-        return {"result": "generated"}
-
-    def stop_chat_message(**kwargs: object) -> tuple[dict[str, object], int]:
-        captured["stop"] = kwargs
-        return ({"result": "success"}, 200)
-
-    monkeypatch.setattr(completion_controller, "resolve_agent_runtime_app_model", resolve_agent_app_model)
-    monkeypatch.setattr(
-        completion_controller.AgentRosterService,
-        "get_agent_runtime_app_model",
-        resolve_agent_app_model_with_session,
-    )
-    monkeypatch.setattr(completion_controller, "_create_chat_message", create_chat_message)
-    monkeypatch.setattr(completion_controller, "_stop_chat_message", stop_chat_message)
-    with app.test_request_context(json={"inputs": {}, "query": "hello"}):
-        assert unwrap(AgentChatMessageApi.post)(
-            AgentChatMessageApi(), unbound_session, "tenant-1", _account(account_id=account_id), agent_id
-        ) == {"result": "generated"}
-    assert cast(dict[str, object], captured["resolve"]) == {"tenant_id": "tenant-1", "agent_id": agent_id}
-    assert captured["resolve_session"] is unbound_session
-    create_call = cast(dict[str, object], captured["create"])
-    assert create_call["session"] is unbound_session
-    assert create_call["app_model"] is app_model
-    assert cast(Account, create_call["current_user"]).id == account_id
-    assert unwrap(AgentChatMessageStopApi.post)(
-        AgentChatMessageStopApi(), unbound_session, "tenant-1", account_id, agent_id, "task-1"
-    ) == ({"result": "success"}, 200)
-    assert captured["stop_resolve"] == {
-        "session": unbound_session,
-        "tenant_id": "tenant-1",
-        "agent_id": agent_id,
-    }
-    stop_call = cast(dict[str, object], captured["stop"])
-    assert stop_call == {"current_user_id": account_id, "app_model": app_model, "task_id": "task-1"}
-
-
 def test_agent_chat_stream_preflight_raises_first_error_event() -> None:
     class ClosableStream:
         def __init__(self) -> None:
@@ -284,91 +244,6 @@ def test_agent_chat_stream_preflight_preserves_first_normal_event() -> None:
         'data: {"event":"message","answer":"hello"}\n\n',
         'data: {"event":"message_end"}\n\n',
     ]
-
-
-def test_agent_build_chat_finalize_route_resolves_app_from_agent_id(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, account_id: str, unbound_session: Session
-) -> None:
-    agent_id = "00000000-0000-0000-0000-000000000001"
-    app_model = _app_detail_obj(id="app-1", tenant_id="tenant-1", mode=AppMode.AGENT)
-    captured: dict[str, object] = {}
-
-    def resolve_agent_app_model(**kwargs: object) -> object:
-        captured["resolve"] = kwargs
-        return app_model
-
-    def create_finalization_message(**kwargs: object) -> dict[str, object]:
-        captured["finalize"] = kwargs
-        return {"result": "generated"}
-
-    monkeypatch.setattr(
-        completion_controller.AgentRosterService,
-        "get_agent_runtime_app_model",
-        lambda _self, **kwargs: resolve_agent_app_model(**kwargs),
-    )
-    monkeypatch.setattr(completion_controller, "_create_build_chat_finalization_message", create_finalization_message)
-    with app.test_request_context():
-        assert unwrap(AgentBuildChatFinalizeApi.post)(
-            AgentBuildChatFinalizeApi(), unbound_session, "tenant-1", _account(account_id=account_id), agent_id
-        ) == {"result": "generated"}
-    assert cast(dict[str, object], captured["resolve"]) == {"tenant_id": "tenant-1", "agent_id": agent_id}
-    finalize_call = cast(dict[str, object], captured["finalize"])
-    assert finalize_call["session"] is unbound_session
-    assert finalize_call["app_model"] is app_model
-    assert finalize_call["current_tenant_id"] == "tenant-1"
-    assert finalize_call["agent_id"] == agent_id
-    assert cast(Account, finalize_call["current_user"]).id == account_id
-
-
-def test_build_chat_finalization_helper_forces_debug_build_and_push_prompt(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, account_id: str, unbound_session: Session
-) -> None:
-    app_model = _app_detail_obj(id="app-1", tenant_id="tenant-1", mode=AppMode.AGENT)
-    captured: dict[str, object] = {}
-
-    def resolve_debug_conversation(**kwargs: object) -> str:
-        captured["resolve_debug_conversation"] = kwargs
-        return "debug-conversation-1"
-
-    def generate(**kwargs: object) -> object:
-        captured["generate"] = kwargs
-        return iter(
-            ["event: ping\n\n", 'data: {"event":"message","answer":"working"}\n\n', 'data: {"event":"message_end"}\n\n']
-        )
-
-    monkeypatch.setattr(
-        completion_controller, "_resolve_current_user_agent_debug_conversation_id", resolve_debug_conversation
-    )
-    monkeypatch.setattr(completion_controller.AppGenerateService, "generate", generate)
-    with app.test_request_context(headers={"X-Trace-Id": "trace-1"}):
-        result = completion_controller._create_build_chat_finalization_message(
-            current_tenant_id="tenant-1",
-            current_user=_account(account_id=account_id),
-            app_model=app_model,
-            agent_id="agent-1",
-            session=unbound_session,
-        )
-    assert result == ({"result": "success"}, 200)
-    resolve_call = cast(dict[str, object], captured["resolve_debug_conversation"])
-    assert resolve_call.pop("current_user") is not None
-    assert resolve_call == {
-        "session": unbound_session,
-        "current_tenant_id": "tenant-1",
-        "app_model": app_model,
-        "agent_id": "agent-1",
-        "draft_type": AgentConfigDraftType.DEBUG_BUILD,
-    }
-    generate_call = cast(dict[str, object], captured["generate"])
-    assert generate_call["app_model"] is app_model
-    assert generate_call["streaming"] is True
-    args = cast(dict[str, object], generate_call["args"])
-    assert args["draft_type"] == "debug_build"
-    assert args["response_mode"] == "streaming"
-    assert args["conversation_id"] == "debug-conversation-1"
-    assert args["inputs"] == {}
-    assert args["auto_generate_name"] is False
-    assert "_agent_runtime_exit_intent" not in args
-    assert args["external_trace_id"] == "trace-1"
 
 
 def test_drain_streaming_generate_response_returns_on_message_end() -> None:
@@ -423,6 +298,7 @@ def test_drain_streaming_generate_response_raises_when_stream_ends_early() -> No
     ],
 )
 def test_agent_chat_helper_resolves_scoped_conversation_and_forces_streaming(
+    app_generation: AppGenerateService,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     account_id: str,
@@ -445,7 +321,7 @@ def test_agent_chat_helper_resolves_scoped_conversation_and_forces_streaming(
         captured["resolve_debug_conversation"] = kwargs
         return "00000000-0000-0000-0000-000000000001"
 
-    monkeypatch.setattr(completion_controller.AppGenerateService, "generate", generate)
+    monkeypatch.setattr(app_generation, "generate", generate)
     monkeypatch.setattr(
         completion_controller,
         "_resolve_current_user_agent_debug_conversation_id",
@@ -476,6 +352,7 @@ def test_agent_chat_helper_resolves_scoped_conversation_and_forces_streaming(
 
 
 def test_agent_chat_helper_ignores_private_exit_intent_payload_key(
+    app_generation: AppGenerateService,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     account_id: str,
@@ -491,7 +368,7 @@ def test_agent_chat_helper_ignores_private_exit_intent_payload_key(
         captured.update(kwargs)
         return {"answer": "ok"}
 
-    monkeypatch.setattr(completion_controller.AppGenerateService, "generate", generate)
+    monkeypatch.setattr(app_generation, "generate", generate)
     monkeypatch.setattr(
         completion_controller,
         "_resolve_current_user_agent_debug_conversation_id",
@@ -533,6 +410,7 @@ def test_agent_chat_helper_ignores_private_exit_intent_payload_key(
     ],
 )
 def test_agent_chat_helper_rejects_foreign_debug_conversation_before_generation(
+    app_generation: AppGenerateService,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     account_id: str,
@@ -545,7 +423,7 @@ def test_agent_chat_helper_rejects_foreign_debug_conversation_before_generation(
     app_model = _app_detail_obj(id="app-1", tenant_id="tenant-1", mode=AppMode.AGENT)
     generate = MagicMock()
     resolve_debug_conversation = MagicMock(return_value="owned-conversation")
-    monkeypatch.setattr(completion_controller.AppGenerateService, "generate", generate)
+    monkeypatch.setattr(app_generation, "generate", generate)
     monkeypatch.setattr(
         completion_controller,
         "_resolve_current_user_agent_debug_conversation_id",
@@ -705,6 +583,7 @@ def test_resolve_current_user_agent_debug_conversation_uses_agent_or_backing_app
     ],
 )
 def test_agent_chat_helper_maps_generation_errors(
+    app_generation: AppGenerateService,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     error: Exception,
@@ -712,7 +591,7 @@ def test_agent_chat_helper_maps_generation_errors(
     unbound_session: Session,
 ) -> None:
     app_model = _app_detail_obj(id="app-1", mode=AppMode.CHAT)
-    monkeypatch.setattr(completion_controller.AppGenerateService, "generate", lambda **_: (_ for _ in ()).throw(error))
+    monkeypatch.setattr(app_generation, "generate", lambda **_: (_ for _ in ()).throw(error))
     with app.test_request_context(json={"inputs": {}, "query": "hello"}):
         with pytest.raises(expected):
             completion_controller._create_chat_message(

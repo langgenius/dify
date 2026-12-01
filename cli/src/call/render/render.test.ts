@@ -75,6 +75,29 @@ it('sse exit code follows the fold in both modes', async () => {
   expect(await render('sse', sse(events), { stream: true }).code).toBe(1)
 })
 
+it('streams each multi-line SSE event as one JSON line', async () => {
+  const events = [
+    'data: {',
+    'data:   "event": "message",',
+    'data:   "answer": "first\\nsecond"',
+    'data: }',
+    '',
+    'data: {"event":"message_end","message_id":"m"}',
+    '',
+    '',
+  ].join('\n')
+  const response = new Response(events, { headers: { 'content-type': 'text/event-stream' } })
+  const { buf, code } = render('sse', response, { stream: true })
+
+  expect(await code).toBe(0)
+  const lines = buf.outBuf().trimEnd().split('\n')
+  expect(lines).toHaveLength(2)
+  expect(lines.map((line) => JSON.parse(line))).toEqual([
+    { event: 'message', answer: 'first\nsecond' },
+    { event: 'message_end', message_id: 'm' },
+  ])
+})
+
 it('unknown kind renders as object with one warning line', async () => {
   const r = render('hologram', Response.json({ z: 1 }))
   expect(await r.code).toBe(0)

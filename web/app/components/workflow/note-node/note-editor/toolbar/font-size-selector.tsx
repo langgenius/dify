@@ -32,7 +32,7 @@ const FontSizeSelector = () => {
           <button
             type="button"
             className={cn(
-              'flex h-8 cursor-pointer items-center rounded-md ps-2 pe-1.5 text-[13px] font-medium text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary',
+              'flex h-8 items-center rounded-md ps-2 pe-1.5 text-[13px] font-medium text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary',
               fontSizeSelectorShow && 'bg-state-base-hover text-text-secondary',
             )}
           >
@@ -49,9 +49,10 @@ const FontSizeSelector = () => {
       >
         <div className="w-30 rounded-md border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-1 text-text-secondary shadow-xl">
           {FONT_SIZE_LIST.map((font) => (
-            <div
+            <button
+              type="button"
               key={font.key}
-              className="flex h-8 cursor-pointer items-center justify-between rounded-md ps-3 pe-2 hover:bg-state-base-hover"
+              className="flex h-8 w-full items-center justify-between rounded-md ps-3 pe-2 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
               onClick={(e) => {
                 e.stopPropagation()
                 handleFontSize(font.key)
@@ -65,7 +66,7 @@ const FontSizeSelector = () => {
                   className="i-custom-vender-line-general-check size-4 text-text-accent"
                 />
               )}
-            </div>
+            </button>
           ))}
         </div>
       </PopoverContent>

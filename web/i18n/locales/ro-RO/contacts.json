@@ -7,7 +7,6 @@
   "directory.removalSingleTitle": "Eliminați {{name}}?",
   "directory.resultCount": "Rezultate: {{count}}",
   "directory.viewOnly": "Ai acces doar pentru citire la contacte.",
-  "imPlatform.action.configure": "Configurează",
   "imPlatform.action.configureChannel": "Configurați {{provider}}",
   "imPlatform.action.connect": "Conectează",
   "imPlatform.action.copied": "Copiat",

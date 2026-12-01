@@ -7,7 +7,6 @@
   "directory.removalSingleTitle": "Удалить {{name}}?",
   "directory.resultCount": "Результаты: {{count}}",
   "directory.viewOnly": "Контакты доступны вам только для чтения.",
-  "imPlatform.action.configure": "Настроить",
   "imPlatform.action.configureChannel": "Настроить {{provider}}",
   "imPlatform.action.connect": "Подключить",
   "imPlatform.action.copied": "Скопированы",

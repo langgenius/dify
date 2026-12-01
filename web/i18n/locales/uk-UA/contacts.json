@@ -7,7 +7,6 @@
   "directory.removalSingleTitle": "Видалити {{name}}?",
   "directory.resultCount": "Результати: {{count}}",
   "directory.viewOnly": "Ви маєте доступ до контактів лише для читання.",
-  "imPlatform.action.configure": "Налаштувати",
   "imPlatform.action.configureChannel": "Налаштувати {{provider}}",
   "imPlatform.action.connect": "Підключити",
   "imPlatform.action.copied": "Скопійовані",

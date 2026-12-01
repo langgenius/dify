@@ -1,6 +1,6 @@
 'use client'
 import type { FC } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 
 type GithubStarResponse = {
   repo: {
@@ -12,21 +12,23 @@ const defaultData: GithubStarResponse = {
   repo: { stars: 110918 },
 }
 
-const getStar = async () => {
+const getStar = async (): Promise<GithubStarResponse> => {
   const res = await fetch('https://ungh.cc/repos/langgenius/dify')
 
   if (!res.ok) throw new Error('Failed to fetch github star')
 
-  return res.json()
+  return res.json() as Promise<GithubStarResponse>
 }
 
+const githubStarQueryOptions = queryOptions({
+  queryKey: ['github-star'],
+  queryFn: getStar,
+  retry: false,
+  placeholderData: defaultData,
+})
+
 const GithubStar: FC<{ className: string }> = (props) => {
-  const { isFetching, isError, data } = useQuery<GithubStarResponse>({
-    queryKey: ['github-star'],
-    queryFn: getStar,
-    retry: false,
-    placeholderData: defaultData,
-  })
+  const { isFetching, isError, data } = useQuery(githubStarQueryOptions)
 
   if (isFetching)
     return <span className="i-ri-loader-2-line size-3 shrink-0 animate-spin text-text-tertiary" />

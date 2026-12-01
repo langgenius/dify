@@ -7,7 +7,6 @@
   "directory.removalSingleTitle": "Xóa {{name}}?",
   "directory.resultCount": "Kết quả: {{count}}",
   "directory.viewOnly": "Bạn có quyền chỉ đọc đối với danh bạ.",
-  "imPlatform.action.configure": "Cấu hình",
   "imPlatform.action.configureChannel": "Định cấu hình {{provider}}",
   "imPlatform.action.connect": "Kết nối",
   "imPlatform.action.copied": "Sao chép",

@@ -1,7 +1,7 @@
 import types
 from collections.abc import Callable, Mapping
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch, sentinel
+from unittest.mock import MagicMock, create_autospec, patch, sentinel
 
 import pytest
 from sqlalchemy import Engine
@@ -12,7 +12,6 @@ from core.app.entities.app_invoke_entities import (
     DifyRunContext,
     InvokeFrom,
     UserFrom,
-    build_dify_run_context,
 )
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
@@ -42,11 +41,13 @@ from graphon.nodes.variable_assigner.v1.node import (
 from graphon.nodes.variable_assigner.v2.node import (
     VariableAssignerNode as VariableAssignerV2,
 )
-from graphon.runtime import InitParams, RuntimeState, VariablePool
+from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment, StringSegment
 from models.base import TypeBase
 from models.model import AppMode, Conversation, ConversationFromSource
+from services.file_service import UploadFileCreator
 from tests.helpers.unit.core.model_fixtures import make_model_instance
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 
 
@@ -81,6 +82,10 @@ class DummyDocumentExtractorNode(DummyNode):
     pass
 
 
+def _knowledge_index_files() -> UploadFileCreator:
+    return create_autospec(UploadFileCreator, instance=True)
+
+
 class TestNodeFactoryCases:
     class TestDifyNodeFactory:
         @pytest.fixture(autouse=True)
@@ -107,22 +112,17 @@ class TestNodeFactoryCases:
             )
 
         def _factory(self):
-            run_context = build_dify_run_context(
-                tenant_id="tenant",
-                app_id="app",
-                user_id="user",
-                user_from=UserFrom.END_USER,
-                invoke_from=InvokeFrom.WEB_APP,
-            )
-
             return DifyNodeFactory(
-                init_params=InitParams(
-                    workflow_id="workflow-1",
-                    run_context=run_context,
-                    graph_config={"nodes": [], "edges": []},
-                    call_depth=0,
+                init_params=build_test_graph_init_params(
+                    tenant_id="tenant",
+                    app_id="app",
+                    user_id="user",
+                    user_from=UserFrom.END_USER,
+                    invoke_from=InvokeFrom.WEB_APP,
                 ),
                 runtime_state=SimpleNamespace(),
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=_knowledge_index_files(),
             )
 
         def test_create_node_unknown_type(self):
@@ -215,7 +215,7 @@ class TestNodeFactoryCases:
             node = factory.create_node({"id": "node-1", "data": {"type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL}})
 
             assert isinstance(node, DummyKnowledgeRetrievalNode)
-            assert node.kwargs == {}
+            assert node.kwargs == {"retrieval": factory.knowledge_retrieval}
 
         def test_create_node_document_extractor_branch(self, monkeypatch: pytest.MonkeyPatch):
             factory = self._factory()
@@ -507,6 +507,8 @@ class TestNodeFactoryCasesWorkflow:
                 graph_config=graph_config,
                 run_context=run_context,
                 call_depth=2,
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=_knowledge_index_files(),
             )
 
             result = graph_init_context.to_graph_init_params()
@@ -554,6 +556,8 @@ class TestNodeFactoryCasesWorkflow:
         factory = node_factory.DifyNodeFactory(
             build_test_graph_init_params(graph_config=graph_config),
             RuntimeState(variable_pool=VariablePool(), start_at=0, workflow_id="workflow"),
+            knowledge_retrieval=make_knowledge_retriever(),
+            knowledge_index_files=_knowledge_index_files(),
         )
         if invalid_kind is None:
             graph = Graph.init(graph_config=graph_config, node_factory=factory, root_node_id="start")
@@ -677,6 +681,8 @@ class TestNodeFactoryCasesWorkflow:
                 created_by=None,
             )
             factory._use_workflow_tool_containers = True
+            factory._knowledge_retrieval = make_knowledge_retriever()
+            factory._knowledge_index_files = _knowledge_index_files()
             factory._code_executor = sentinel.code_executor
             factory._code_limits = sentinel.code_limits
             factory._jinja2_template_renderer = sentinel.jinja2_template_renderer
@@ -1625,7 +1631,12 @@ def test_real_scoped_child_graph_keeps_root_agent_parallel_session_lineage(
         ],
     }
     root_state = RuntimeState(variable_pool=VariablePool(), start_at=0, workflow_id="workflow")
-    factory = DifyNodeFactory(build_test_graph_init_params(graph_config=graph_config), root_state)
+    factory = DifyNodeFactory(
+        build_test_graph_init_params(graph_config=graph_config),
+        root_state,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=_knowledge_index_files(),
+    )
     root_graph = Graph.init(graph_config=graph_config, node_factory=factory, root_node_id="start")
     registry = FrameRegistry()
     registry.create(frame_id="root", container_id="", graph=root_graph, state=root_state)

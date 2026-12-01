@@ -260,6 +260,7 @@ it('closes a pinned migration card and lets the user choose an Agent roster acti
             get: () => ({ data: [], has_more: false, limit: 8, page: 1, total: 0 }),
           },
         },
+        tags: { get: () => [] },
       },
     }),
   )

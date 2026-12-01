@@ -35,7 +35,7 @@ const PasteImageLinkButton: FC<PasteImageLinkButtonProps> = ({ onUpload, disable
         render={
           <button
             type="button"
-            className={`relative flex h-8 items-center justify-center rounded-lg bg-components-button-tertiary-bg px-3 text-xs text-text-tertiary hover:bg-components-button-tertiary-bg-hover ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'} `}
+            className="relative flex h-8 items-center justify-center rounded-lg bg-components-button-tertiary-bg px-3 text-xs text-text-tertiary hover:bg-components-button-tertiary-bg-hover disabled:cursor-not-allowed"
           >
             <span aria-hidden className="me-2 i-custom-vender-line-general-link-03 size-4" />
             {t(($) => $['imageUploader.pasteImageLink'], { ns: 'common' })}

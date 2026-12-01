@@ -7,7 +7,6 @@
   "directory.removalSingleTitle": "{{name}} entfernen?",
   "directory.resultCount": "Ergebnisse: {{count}}",
   "directory.viewOnly": "Sie haben Lesezugriff auf die Kontakte.",
-  "imPlatform.action.configure": "Konfigurieren",
   "imPlatform.action.configureChannel": "{{provider}} konfigurieren",
   "imPlatform.action.connect": "Verbinden",
   "imPlatform.action.copied": "Kopiert",

@@ -15,7 +15,7 @@ type MemberRemovalPayload = {
 
 export function useMemberRemoval(listRef: RefObject<HTMLElement | null>) {
   const [dialog] = useState(() => createAlertDialogHandle<MemberRemovalPayload>())
-  const { isPending, isError, mutate, reset } = useMutation(
+  const { isPending, isError, error, mutate, reset } = useMutation(
     consoleQuery.workspaces.current.members.byMemberId.delete.mutationOptions({
       meta: { errorToast: false },
     }),
@@ -41,5 +41,5 @@ export function useMemberRemoval(listRef: RefObject<HTMLElement | null>) {
       )
     }
 
-  return { dialog, isPending, isError, reset, getSubmitHandler }
+  return { dialog, isPending, isError, error, reset, getSubmitHandler }
 }

@@ -7,7 +7,6 @@
   "directory.removalSingleTitle": "{{name}} 님을 삭제하시겠습니까?",
   "directory.resultCount": "결과: {{count}}",
   "directory.viewOnly": "연락처를 읽기 전용으로 볼 수 있습니다.",
-  "imPlatform.action.configure": "구성",
   "imPlatform.action.configureChannel": "{{provider}} 구성",
   "imPlatform.action.connect": "연결",
   "imPlatform.action.copied": "복사",

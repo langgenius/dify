@@ -7,7 +7,6 @@
   "directory.removalSingleTitle": "移除 {{name}}？",
   "directory.resultCount": "結果：{{count}}",
   "directory.viewOnly": "你對聯絡人有唯讀權限。",
-  "imPlatform.action.configure": "配置",
   "imPlatform.action.configureChannel": "配置{{provider}}",
   "imPlatform.action.connect": "繫結",
   "imPlatform.action.copied": "複製",

@@ -7,7 +7,6 @@
   "directory.removalSingleTitle": "{{name}} silinsin?",
   "directory.resultCount": "Nəticələr: {{count}}",
   "directory.viewOnly": "Kontaktlara yalnız oxumaq üçün girişiniz var.",
-  "imPlatform.action.configure": "Konfiqurasiya et",
   "imPlatform.action.configureChannel": "{{provider}} konfiqurasiyasını qur",
   "imPlatform.action.connect": "Qoş",
   "imPlatform.action.copied": "Kopyalandı",

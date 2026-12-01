@@ -81,7 +81,7 @@ const WorkflowProcessItem = ({
       <button
         type="button"
         className={cn(
-          'flex w-full cursor-pointer items-center border-0 bg-transparent p-0 text-start',
+          'flex w-full items-center border-0 bg-transparent p-0 text-start',
           !collapse && 'px-1.5',
         )}
         aria-expanded={!collapse}

@@ -45,7 +45,7 @@ export function WebAppAccessControlEntry({
     <div className="-mt-1 px-4 pb-3">
       <button
         type="button"
-        className="flex min-h-9 w-full cursor-pointer items-center gap-x-0.5 rounded-lg border-[0.5px] border-divider-subtle bg-background-section py-1 ps-2.5 pe-2 text-start outline-hidden hover:bg-state-base-hover-alt focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:hover:bg-background-section"
+        className="flex min-h-9 w-full items-center gap-x-0.5 rounded-lg border-[0.5px] border-divider-subtle bg-background-section py-1 ps-2.5 pe-2 text-start outline-hidden hover:bg-state-base-hover-alt focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:hover:bg-background-section"
         disabled={disabled}
         onClick={onClick}
       >
