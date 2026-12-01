@@ -48,6 +48,7 @@ from extensions.application_services.end_user_connections import (
     build_end_user_connection_selections,
     build_end_user_connections,
 )
+from extensions.application_services.external_agents import ExternalAgentServices, build_external_agent_services
 from extensions.application_services.installed_app import InstalledAppServices, build_installed_app_services
 from extensions.application_services.knowledge import (
     KnowledgeServices,
@@ -463,6 +464,7 @@ class ApplicationServices:
     tags: TagApplicationService
     workflow_statistics: WorkflowStatisticQueryService
     tracing: TracingServices
+    external_agents: ExternalAgentServices
 
 
 def _build_oauth_server_service(
@@ -800,6 +802,10 @@ def build_application_services(
         get_workspace_role=workspace_repository.get_account_role,
         webapp_auth_enabled=webapp_auth_enabled,
     )
+
+    external_agents = build_external_agent_services(
+        sessions=database_client, workspaces=workspace_repository, rbac=rbac, tracing=tracing, files=file_service
+    )
     return ApplicationServices(
         consumer=build_consumer_service(
             database_client=database_client,
@@ -1037,6 +1043,7 @@ def build_application_services(
         upload_file_delivery=UploadFileDeliveryService(
             files=UploadFileDeliveryQueryRepository(session_factory=database_client),
             storage=storage,
+            access=external_agents.test_file_access,
         ),
         oauth_server=oauth_server,
         oauth_device=_build_oauth_device_service(
@@ -1148,6 +1155,7 @@ def build_application_services(
             workflow_runs=workflow_run_query_repository,
         ),
         tracing=tracing,
+        external_agents=external_agents,
     )
 
 
