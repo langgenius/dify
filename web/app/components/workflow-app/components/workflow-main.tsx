@@ -48,7 +48,7 @@ import { useNodesSyncDraftByCanEdit } from '../hooks/use-nodes-sync-draft'
 import { useWorkflowDraftGraphForCanvas } from '../hooks/use-workflow-draft-graph-for-canvas'
 import { useWorkflowRefreshDraft } from '../hooks/use-workflow-refresh-draft'
 import { useWorkflowRunByCanEdit } from '../hooks/use-workflow-run'
-import { useWorkflowStartRunByCanEdit } from '../hooks/use-workflow-start-run'
+import { useWorkflowStartRun } from '../hooks/use-workflow-start-run'
 import WorkflowChildren from './workflow-children'
 import { WorkflowEditorLayout } from './workflow-editor-layout'
 import WorkflowPanel from './workflow-panel'
@@ -471,7 +471,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     handleWorkflowTriggerWebhookRunInWorkflow,
     handleWorkflowTriggerPluginRunInWorkflow,
     handleWorkflowRunAllTriggersInWorkflow,
-  } = useWorkflowStartRunByCanEdit(appACLCapabilities.canEdit)
+  } = useWorkflowStartRun(handleRun, doSyncWorkflowDraft)
   const availableNodesMetaData = useWorkflowNodeCatalog()
   const { exportCheck, handleExportDSL, isExporting } = useDSLByCanEdit(appACLCapabilities.canEdit)
 

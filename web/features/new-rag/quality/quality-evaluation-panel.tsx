@@ -493,7 +493,7 @@ function RunEvaluationDialog({
 }
 
 // The run evaluates every active question, so count across all pages before describing it.
-// Both the count and its pages sit under goldenQuestionQueriesKey, which mutations invalidate.
+// Both the count and its pages sit under goldenQuestions.get for the space, which mutations invalidate.
 function useActiveGoldenQuestionCount(knowledgeSpaceId: string) {
   const queryClient = useQueryClient()
   const pageOptions = (cursor?: string) =>

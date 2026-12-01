@@ -171,6 +171,27 @@ describe('RunPanel', () => {
     expect(screen.queryByRole('button', { name: /difyBuilder\.fix/ })).not.toBeInTheDocument()
   })
 
+  it('shows a static external wait in the history detail instead of a running state', async () => {
+    mockFetchRunDetail.mockResolvedValue(createRunDetail({ status: 'paused', outputs: undefined }))
+    mockFetchTracingList.mockResolvedValue({
+      data: [
+        createTracingNode({
+          node_type: BlockEnum.AgentV2,
+          status: NodeRunningStatus.Paused,
+          process_data: { external_invocation_id: 'invocation-1' },
+        }),
+      ],
+    })
+    renderWorkflowComponent(<RunPanel activeTab="DETAIL" runOwner={runOwner} runId="run-1" />)
+
+    const panel = screen.getByRole('tabpanel', { name: 'runLog.detail' })
+    const status = await within(panel).findByRole('status')
+    expect(status).toHaveTextContent('appLog.status.paused')
+    expect(status).toHaveTextContent('agentRoster.external.workflow.waiting')
+    expect(within(panel).queryByText('appLog.status.running')).not.toBeInTheDocument()
+    expect(panel.querySelector('.animate-pulse')).toBeNull()
+  })
+
   it('switches between detail, tracing, and result tabs with real child panels', async () => {
     const user = userEvent.setup()
     renderWorkflowComponent(<RunPanel activeTab="RESULT" runOwner={runOwner} runId="run-2" />, {
