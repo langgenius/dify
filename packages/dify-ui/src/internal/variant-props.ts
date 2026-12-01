@@ -5,5 +5,5 @@ import type { VariantProps } from 'class-variance-authority'
  * Preserves optionality so callers can omit a variant or pass `undefined`.
  */
 export type NonNullableVariantProps<T extends (...args: never[]) => unknown> = {
-  [K in keyof VariantProps<T>]?: NonNullable<VariantProps<T>[K]>
+  [K in keyof VariantProps<T>]?: Exclude<VariantProps<T>[K], null>
 }
