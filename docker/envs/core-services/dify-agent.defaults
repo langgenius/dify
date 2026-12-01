@@ -63,6 +63,12 @@ DIFY_AGENT_INNER_API_KEY=${DIFY_AGENT_INNER_API_KEY:-${PLUGIN_DIFY_INNER_API_KEY
 DIFY_AGENT_RUNTIME_BACKEND=${DIFY_AGENT_RUNTIME_BACKEND:-local}
 DIFY_AGENT_LOCAL_SANDBOX_ENDPOINT=${DIFY_AGENT_LOCAL_SANDBOX_ENDPOINT:-${DIFY_AGENT_SHELLCTL_ENTRYPOINT:-http://local_sandbox:5004}}
 # Set DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN only in docker/.env; Compose supplies it to both services.
+# E2B projects, API keys, and templates are regional. Use a key created in your
+# own E2B project in the same region as the template, including public templates.
+# Set E2B_DOMAIN in docker/.env for non-default regions (e.g. foxtrot-3.e2b.dev
+# for us-east-1). Leave it unset for the E2B default, e2b.app (us-west-1).
+# For Dify's public template, use dify-public-template-space/dify-agent-sandbox
+# with a template tag that matches your Dify release.
 # E2B_API_KEY and E2B_API_TOKEN remain accepted as deployment-level fallbacks.
 DIFY_AGENT_E2B_API_KEY=${DIFY_AGENT_E2B_API_KEY:-${E2B_API_KEY:-${E2B_API_TOKEN:-}}}
 DIFY_AGENT_E2B_TEMPLATE=${DIFY_AGENT_E2B_TEMPLATE:-difys-default-team/dify-agent-local-sandbox}
