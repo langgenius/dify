@@ -416,16 +416,16 @@ export function BadCasesPanel() {
             </colgroup>
             <thead>
               <tr className="h-9 text-[11px] leading-4 font-medium text-text-tertiary">
-                <th scope="col" className="pe-3 font-medium">
+                <th scope="col" className="pe-3">
                   {t(($) => $['qualityPage.question'], { ns: 'knowledgeSpace' })}
                 </th>
-                <th scope="col" className="pe-3 font-medium">
+                <th scope="col" className="pe-3">
                   {t(($) => $['qualityPage.statusLabel'], { ns: 'knowledgeQuality' })}
                 </th>
-                <th scope="col" className="pe-3 font-medium">
+                <th scope="col" className="pe-3">
                   {t(($) => $['qualityPage.reason'], { ns: 'knowledgeQuality' })}
                 </th>
-                <th scope="col" className="pe-3 font-medium">
+                <th scope="col" className="pe-3">
                   {t(($) => $['qualityPage.updated'], { ns: 'knowledgeQuality' })}
                 </th>
                 <td />

@@ -47,19 +47,19 @@ export function WorkflowReferencesTable({ agentId, enabled = true }: WorkflowRef
         </colgroup>
         <thead>
           <tr className="h-7 rounded-lg bg-background-section-burn system-xs-semibold-uppercase text-text-tertiary">
-            <th scope="col" className="rounded-s-lg px-3 font-semibold">
+            <th scope="col" className="rounded-s-lg px-3">
               {t(($) => $['agentDetail.access.workflow.table.name'])}
             </th>
-            <th scope="col" className="px-3 font-semibold">
+            <th scope="col" className="px-3">
               {t(($) => $['agentDetail.access.workflow.table.version'])}
             </th>
-            <th scope="col" className="px-3 font-semibold">
+            <th scope="col" className="px-3">
               {t(($) => $['agentDetail.access.workflow.table.nodes'])}
             </th>
-            <th scope="col" className="px-3 font-semibold">
+            <th scope="col" className="px-3">
               {t(($) => $['agentDetail.access.workflow.table.lastUpdated'])}
             </th>
-            <th scope="col" className="rounded-e-lg px-3 font-semibold">
+            <th scope="col" className="rounded-e-lg px-3">
               {t(($) => $['agentDetail.access.workflow.table.actions'])}
             </th>
           </tr>
