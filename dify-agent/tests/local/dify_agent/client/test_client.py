@@ -1866,22 +1866,6 @@ def test_external_httpx_client_recovers_its_phase_timeouts_after_a_bounded_reque
     assert deadline_clock.now == (6.0 if times_out else 5.0)
 
 
-def test_owned_httpx_client_bounds_a_read_after_response_headers(deadline_clock: DeadlineClock) -> None:
-    script = ScriptedNetwork(deadline_clock, [(4.0, _response_headers(1)), (None, b"")])
-    base_url = "http://127.0.0.1"
-    with Client(base_url=base_url) as client:
-        transport = client._get_sync_http_client()._transport_for_url(httpx.URL(base_url))
-        assert isinstance(transport, httpx.HTTPTransport)
-        transport._pool = httpcore.ConnectionPool(network_backend=ScriptedSyncBackend(script))
-
-        with pytest.raises(DifyAgentTimeoutError, match="exceeded its timeout"):
-            list(client.stream_events_sync("run-1", timeout_seconds=5.0, max_reconnects=0))
-
-    assert script.requests == [b"GET /runs/run-1/events/sse?after=0-0 HTTP/1.1"]
-    assert [cap for phase, cap in script.calls if phase == "read"] == [5.0, 1.0]
-    assert deadline_clock.now == 5.0
-
-
 def _patch_sync_socket(monkeypatch: pytest.MonkeyPatch, name: str, replacement: object) -> None:
     """Patch the socket lookup used by both the SDK and the active TCP connector."""
     connector_module = inspect.getmodule(socket.create_connection)
@@ -1891,10 +1875,8 @@ def _patch_sync_socket(monkeypatch: pytest.MonkeyPatch, name: str, replacement: 
         monkeypatch.setattr(module, name, replacement)
 
 
-def _script_sync_status_socket(monkeypatch: pytest.MonkeyPatch, clock: DeadlineClock) -> ScriptedNetwork:
-    """Serve a terminal status through the default httpcore backend with scripted DNS and socket I/O."""
-    body = json.dumps(_run_status_json("succeeded")).encode()
-    script = ScriptedNetwork(clock, [(0.0, _response_headers(len(body)) + body)])
+def _script_sync_socket(monkeypatch: pytest.MonkeyPatch, script: ScriptedNetwork) -> ScriptedNetwork:
+    """Serve scripted DNS and socket I/O through the default httpcore sync backend."""
 
     def resolve(
         host: str, port: int, family: int = 0, kind: int = socket.SOCK_STREAM
@@ -1903,25 +1885,59 @@ def _script_sync_status_socket(monkeypatch: pytest.MonkeyPatch, clock: DeadlineC
         assert family == 0 and kind == socket.SOCK_STREAM
         return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("192.0.2.1", port))]
 
-    class StatusSocket(socket.socket):
+    class ScriptedSyncTransportSocket(socket.socket):
         @override
         def connect(self, address: object) -> None:
             assert address == ("192.0.2.1", 80)
-            script.connect(self.gettimeout())
+            try:
+                script.connect(self.gettimeout())
+            except httpcore.ConnectTimeout as exc:
+                raise TimeoutError(str(exc)) from exc
 
         @override
         def send(self, data: Buffer, flags: int = 0, /) -> int:
             buffer = bytes(data)
-            script.write(buffer, self.gettimeout())
+            try:
+                script.write(buffer, self.gettimeout())
+            except httpcore.WriteTimeout as exc:
+                raise TimeoutError(str(exc)) from exc
             return len(buffer)
 
         @override
         def recv(self, bufsize: int, flags: int = 0, /) -> bytes:
-            return script.read(self.gettimeout())
+            try:
+                return script.read(self.gettimeout())
+            except httpcore.ReadTimeout as exc:
+                raise TimeoutError(str(exc)) from exc
 
     _patch_sync_socket(monkeypatch, "getaddrinfo", resolve)
-    _patch_sync_socket(monkeypatch, "socket", StatusSocket)
+    _patch_sync_socket(monkeypatch, "socket", ScriptedSyncTransportSocket)
     return script
+
+
+def _script_sync_status_socket(monkeypatch: pytest.MonkeyPatch, clock: DeadlineClock) -> ScriptedNetwork:
+    """Serve a terminal status through the default httpcore backend with scripted DNS and socket I/O."""
+    body = json.dumps(_run_status_json("succeeded")).encode()
+    script = ScriptedNetwork(clock, [(0.0, _response_headers(len(body)) + body)])
+    return _script_sync_socket(monkeypatch, script)
+
+
+def test_owned_httpx_client_bounds_a_read_after_response_headers(
+    deadline_clock: DeadlineClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for env_name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
+        monkeypatch.delenv(env_name, raising=False)
+        monkeypatch.delenv(env_name.lower(), raising=False)
+    script = _script_sync_socket(
+        monkeypatch, ScriptedNetwork(deadline_clock, [(4.0, _response_headers(1)), (None, b"")])
+    )
+    with Client(base_url="http://testserver") as client:
+        with pytest.raises(DifyAgentTimeoutError, match="exceeded its timeout"):
+            list(client.stream_events_sync("run-1", timeout_seconds=5.0, max_reconnects=0))
+
+    assert script.requests == [b"GET /runs/run-1/events/sse?after=0-0 HTTP/1.1"]
+    assert [cap for phase, cap in script.calls if phase == "read"] == [5.0, 1.0]
+    assert deadline_clock.now == 5.0
 
 
 @pytest.mark.parametrize(

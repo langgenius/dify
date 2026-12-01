@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from enum import StrEnum
 from inspect import unwrap
+from unittest.mock import create_autospec
 from uuid import uuid4
 
 import pytest
@@ -23,6 +25,7 @@ from core.entities.provider_configuration import ProviderConfigurations
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from enums import DeploymentEdition
+from extensions.application_services.agent import AgentAppServices
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import FetchFrom, ModelPropertyKey, ModelType
@@ -32,20 +35,86 @@ from libs.external_api import ExternalApi
 from machinery.context import RequestContext
 from models.model import AppMode, AppModelConfig
 from services.agent.agent_app_contracts import AgentAppNotFoundError
-from services.agent.console_runtime import AgentConsoleConversationMissingError, AgentConsolePreviewDisabledError
+from services.agent.console_runtime import (
+    AgentConsoleConversationMissingError,
+    AgentConsolePreviewDisabledError,
+    AgentConsoleRuntime,
+)
 from services.agent.errors import AgentNotFoundError
 from services.agent.workspace_service import AgentWorkspaceError
+from services.app_generate_service import AppGenerateService
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationCompletedError, ConversationNotExistsError
 from services.errors.llm import InvokeRateLimitError
 from tests.helpers.unit.model_factories import make_account, make_app
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 _TENANT_ID = "tenant-1"
 _PROVIDER_ID = "langgenius/openai/openai"
 _MODEL_ID = "gpt-4o-mini"
 
 
-@pytest.mark.parametrize("finalization", [True, False])
+class _ConsoleChatEndpoint(StrEnum):
+    CHAT_MESSAGE = "chat_message"
+    AGENT_CHAT_MESSAGE = "agent_chat_message"
+    AGENT_BUILD_FINALIZE = "agent_build_finalize"
+
+
+def _invoke_console_chat_endpoint_with_error(
+    *,
+    endpoint: _ConsoleChatEndpoint,
+    error: Exception,
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> object:
+    """Invoke a public Console chat or finalization Resource.post against a failing engine boundary."""
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise error
+
+    services = create_autospec(ApplicationServices, instance=True)
+    app_generation = create_autospec(AppGenerateService, instance=True)
+    app_generation.generate = fail
+    agent_apps = create_autospec(AgentAppServices, instance=True)
+    runtime = create_autospec(AgentConsoleRuntime, instance=True)
+    runtime.generate_chat = fail
+    runtime.finalize_build_chat = fail
+    agent_apps.runtime = runtime
+    services.app_generation = app_generation
+    services.agent_apps = agent_apps
+    monkeypatch.setitem(app.extensions, "application_services", services)
+
+    context = RequestContext(
+        request_id="console-chat-error",
+        trace_id=None,
+        account_id="account-1",
+        active_workspace_id=_TENANT_ID,
+    )
+    empty_inputs: dict[str, object] = {}
+    chat_payload: dict[str, object] = {"query": "hello", "inputs": empty_inputs, "response_mode": "streaming"}
+
+    if endpoint is _ConsoleChatEndpoint.AGENT_BUILD_FINALIZE:
+        finalize_resource = completion_module.AgentBuildChatFinalizeApi()
+        with app.test_request_context():
+            return unwrap(finalize_resource.post)(finalize_resource, context, uuid4())
+
+    if endpoint is _ConsoleChatEndpoint.AGENT_CHAT_MESSAGE:
+        agent_chat_resource = completion_module.AgentChatMessageApi()
+        with app.test_request_context(json=chat_payload):
+            return unwrap(agent_chat_resource.post)(agent_chat_resource, context, uuid4())
+
+    chat_resource = completion_module.ChatMessageApi()
+    with Session() as session, app.test_request_context(json=chat_payload):
+        return unwrap(chat_resource.post)(
+            chat_resource,
+            session,
+            _TENANT_ID,
+            make_account(),
+            make_app(mode=AppMode.CHAT),
+        )
+
+
+@pytest.mark.parametrize("endpoint", list(_ConsoleChatEndpoint))
 @pytest.mark.parametrize(
     ("error", "expected_type", "description"),
     [
@@ -75,9 +144,7 @@ _MODEL_ID = "gpt-4o-mini"
         ),
         (InvokeBadRequestError("invalid model"), console_errors.CompletionRequestError, "invalid model"),
         (AgentBackendError("backend failed"), console_errors.CompletionRequestError, "backend failed"),
-        (AgentWorkspaceError("binding unavailable"), console_errors.CompletionRequestError, "binding unavailable"),
         (AgentBackendError(""), console_errors.CompletionRequestError, None),
-        (AgentWorkspaceError(""), console_errors.CompletionRequestError, None),
         (
             console_errors.CompletionRequestError("existing error"),
             console_errors.CompletionRequestError,
@@ -94,50 +161,54 @@ _MODEL_ID = "gpt-4o-mini"
     ],
 )
 def test_chat_and_finalization_share_console_error_mapping(
-    finalization: bool,
+    endpoint: _ConsoleChatEndpoint,
     error: Exception,
     expected_type: type[Exception],
     description: str | None,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
-    unbound_session: Session,
-    account_application_services: ApplicationServices,
 ) -> None:
-    """Both entry points preserve Console errors and apply their own empty-error fallback."""
-
-    def fail(*_args: object, **_kwargs: object) -> None:
-        raise error
-
-    monkeypatch.setattr(completion_module.AppGenerateService, "generate", fail)
-    monkeypatch.setitem(app.extensions, "application_services", account_application_services)
-    monkeypatch.setattr(account_application_services.agent_apps.runtime, "finalize_build_chat", fail)
-
-    def invoke() -> object:
-        if finalization:
-            context = RequestContext(
-                request_id="finalize", trace_id=None, account_id="account-1", active_workspace_id=_TENANT_ID
-            )
-            resource = completion_module.AgentBuildChatFinalizeApi()
-            return unwrap(resource.post)(resource, context, uuid4())
-        return completion_module._generate_chat_message(
-            session=unbound_session,
-            current_user=make_account(),
-            app_model=make_app(mode=AppMode.AGENT),
-            args={"query": "hello", "inputs": {}},
-            streaming=True,
-        )
-
-    with app.test_request_context(), pytest.raises(expected_type) as caught:
-        invoke()
+    """Public Console chat and finalization endpoints preserve Console errors and empty-error fallbacks."""
+    with pytest.raises(expected_type) as caught:
+        _invoke_console_chat_endpoint_with_error(endpoint=endpoint, error=error, app=app, monkeypatch=monkeypatch)
     if type(error) is expected_type:
         assert caught.value is error
     else:
         assert caught.value.__cause__ is error
-    if isinstance(error, AgentBackendError | AgentWorkspaceError) and not str(error):
-        description = "Build chat finalization failed." if finalization else "Agent request failed."
+    if isinstance(error, AgentBackendError) and not str(error):
+        description = (
+            "Build chat finalization failed."
+            if endpoint is _ConsoleChatEndpoint.AGENT_BUILD_FINALIZE
+            else "Agent request failed."
+        )
     if description is not None:
         assert isinstance(caught.value, HTTPException)
         assert caught.value.description == description
+
+
+@pytest.mark.parametrize("endpoint", list(_ConsoleChatEndpoint))
+@pytest.mark.parametrize(
+    ("error", "expected_finalization_description"),
+    [
+        (AgentWorkspaceError("binding unavailable"), "binding unavailable"),
+        (AgentWorkspaceError(""), "Build chat finalization failed."),
+    ],
+)
+def test_workspace_error_maps_to_completion_request_error_only_for_finalization(
+    endpoint: _ConsoleChatEndpoint,
+    error: AgentWorkspaceError,
+    expected_finalization_description: str,
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Finalize maps synchronous workspace errors to 400; chat routes leave them as 500."""
+    finalization = endpoint is _ConsoleChatEndpoint.AGENT_BUILD_FINALIZE
+    expected_type: type[HTTPException] = console_errors.CompletionRequestError if finalization else InternalServerError
+    with pytest.raises(expected_type) as caught:
+        _invoke_console_chat_endpoint_with_error(endpoint=endpoint, error=error, app=app, monkeypatch=monkeypatch)
+    assert caught.value.__cause__ is error
+    if finalization:
+        assert caught.value.description == expected_finalization_description
 
 
 def _install_model_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -222,6 +293,9 @@ def test_chat_message_rejects_empty_agent_tool_as_invalid_param(
 
     http_app = Flask(__name__)
     http_app.config.update(TESTING=True)
+    services = create_autospec(ApplicationServices, instance=True)
+    services.app_generation = AppGenerateService(knowledge_retrieval=make_knowledge_retriever())
+    http_app.extensions["application_services"] = services
     ExternalApi(http_app).add_resource(ChatMessageHttpResource, "/chat-messages")
 
     response = http_app.test_client().post(

@@ -180,7 +180,7 @@
   "agentDetail.configure.publishBar.published": "Опубликовано",
   "agentDetail.configure.publishBar.publishedAt": "Опубликовано {{time}}",
   "agentDetail.configure.publishBar.publishing": "Публикация…",
-  "agentDetail.configure.publishBar.saved": "Сохранено 5 мин назад",
+  "agentDetail.configure.publishBar.saved": "Сохранено",
   "agentDetail.configure.publishBar.savedAt": "Сохранено {{time}}",
   "agentDetail.configure.publishBar.unpublishedChanges": "Неопубликованные изменения",
   "agentDetail.configure.publishBar.upToDate": "Актуально",

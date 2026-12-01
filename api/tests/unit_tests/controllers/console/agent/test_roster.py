@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from http import HTTPStatus
 from inspect import getsource, unwrap
@@ -28,13 +29,27 @@ from models.agent import Agent, AgentConfigDraftType, AgentScope, AgentSource
 from models.model import App, AppMode, IconType
 from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.agent.errors import AgentNotFoundError
+from services.app_generate_service import AppGenerateService
 from tests.helpers.unit.model_factories import make_account
 from tests.helpers.unit.rbac_fakes import RBACDomain
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @pytest.fixture(autouse=True)
 def rbac_services(monkeypatch: pytest.MonkeyPatch, rbac_domain: RBACDomain) -> None:
     monkeypatch.setattr(roster_controller, "application_services", lambda: rbac_domain)
+
+
+@dataclass
+class _ApplicationServicesStub:
+    app_generation: AppGenerateService
+
+
+@pytest.fixture
+def app_generation(monkeypatch: pytest.MonkeyPatch) -> AppGenerateService:
+    service = AppGenerateService(knowledge_retrieval=make_knowledge_retriever())
+    monkeypatch.setattr(completion_controller, "application_services", lambda: _ApplicationServicesStub(service))
+    return service
 
 
 def _version_response(version_id: str = "version-1") -> dict[str, object]:
@@ -275,6 +290,7 @@ def test_agent_build_chat_finalize_reports_missing_runtime_app(
     ],
 )
 def test_agent_chat_helper_resolves_scoped_conversation_and_forces_streaming(
+    app_generation: AppGenerateService,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     account_id: str,
@@ -297,7 +313,7 @@ def test_agent_chat_helper_resolves_scoped_conversation_and_forces_streaming(
         captured["resolve_debug_conversation"] = kwargs
         return "00000000-0000-0000-0000-000000000001"
 
-    monkeypatch.setattr(completion_controller.AppGenerateService, "generate", generate)
+    monkeypatch.setattr(app_generation, "generate", generate)
     monkeypatch.setattr(
         completion_controller,
         "_resolve_current_user_agent_debug_conversation_id",
@@ -328,6 +344,7 @@ def test_agent_chat_helper_resolves_scoped_conversation_and_forces_streaming(
 
 
 def test_agent_chat_helper_ignores_private_exit_intent_payload_key(
+    app_generation: AppGenerateService,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     account_id: str,
@@ -343,7 +360,7 @@ def test_agent_chat_helper_ignores_private_exit_intent_payload_key(
         captured.update(kwargs)
         return {"answer": "ok"}
 
-    monkeypatch.setattr(completion_controller.AppGenerateService, "generate", generate)
+    monkeypatch.setattr(app_generation, "generate", generate)
     monkeypatch.setattr(
         completion_controller,
         "_resolve_current_user_agent_debug_conversation_id",
@@ -385,6 +402,7 @@ def test_agent_chat_helper_ignores_private_exit_intent_payload_key(
     ],
 )
 def test_agent_chat_helper_rejects_foreign_debug_conversation_before_generation(
+    app_generation: AppGenerateService,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     account_id: str,
@@ -397,7 +415,7 @@ def test_agent_chat_helper_rejects_foreign_debug_conversation_before_generation(
     app_model = _app_detail_obj(id="app-1", tenant_id="tenant-1", mode=AppMode.AGENT)
     generate = MagicMock()
     resolve_debug_conversation = MagicMock(return_value="owned-conversation")
-    monkeypatch.setattr(completion_controller.AppGenerateService, "generate", generate)
+    monkeypatch.setattr(app_generation, "generate", generate)
     monkeypatch.setattr(
         completion_controller,
         "_resolve_current_user_agent_debug_conversation_id",
@@ -557,6 +575,7 @@ def test_resolve_current_user_agent_debug_conversation_uses_agent_or_backing_app
     ],
 )
 def test_agent_chat_helper_maps_generation_errors(
+    app_generation: AppGenerateService,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     error: Exception,
@@ -564,7 +583,7 @@ def test_agent_chat_helper_maps_generation_errors(
     unbound_session: Session,
 ) -> None:
     app_model = _app_detail_obj(id="app-1", mode=AppMode.CHAT)
-    monkeypatch.setattr(completion_controller.AppGenerateService, "generate", lambda **_: (_ for _ in ()).throw(error))
+    monkeypatch.setattr(app_generation, "generate", lambda **_: (_ for _ in ()).throw(error))
     with app.test_request_context(json={"inputs": {}, "query": "hello"}):
         with pytest.raises(expected):
             completion_controller._create_chat_message(

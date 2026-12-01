@@ -65,7 +65,6 @@ from services.agent.console_runtime import AgentConsoleConversationMissingError,
 from services.agent.errors import AgentNotFoundError
 from services.agent.roster_service import AgentRosterService
 from services.agent.workspace_service import AgentWorkspaceError
-from services.app_generate_service import AppGenerateService
 from services.app_task_service import AppTaskService
 from services.errors.llm import InvokeRateLimitError
 from services.feature_service import FeatureService
@@ -173,7 +172,7 @@ class CompletionMessageApi(Resource):
         args["auto_generate_name"] = False
 
         try:
-            response = AppGenerateService.generate(
+            response = application_services().app_generation.generate(
                 session=session,
                 app_model=app_model,
                 user=current_user,
@@ -331,10 +330,14 @@ class AgentBuildChatFinalizeApi(Resource):
     )
     def post(self, context: RequestContext, agent_id: UUID) -> tuple[dict[str, str], HTTPStatus]:
         """Finalize the admitted account's Build draft and return success without creating a chat message."""
-        with _chat_generation_errors(default_agent_error_message="Build chat finalization failed."):
-            application_services().agent_apps.runtime.finalize_build_chat(
-                context, str(agent_id), external_trace_id=get_external_trace_id(request)
-            )
+        default_error_message = "Build chat finalization failed."
+        with _chat_generation_errors(default_agent_error_message=default_error_message):
+            try:
+                application_services().agent_apps.runtime.finalize_build_chat(
+                    context, str(agent_id), external_trace_id=get_external_trace_id(request)
+                )
+            except AgentWorkspaceError as e:
+                raise CompletionRequestError(str(e) or default_error_message) from e
         return {"result": "success"}, HTTPStatus.OK
 
 
@@ -476,7 +479,7 @@ def _generate_chat_message(
 ):
     """Generate an admitted Console chat request using the shared error contract."""
     with _chat_generation_errors():
-        return AppGenerateService.generate(
+        return application_services().app_generation.generate(
             session=session,
             app_model=app_model,
             user=current_user,
@@ -490,7 +493,8 @@ def _generate_chat_message(
 def _chat_generation_errors(*, default_agent_error_message: str = "Agent request failed.") -> Generator[None]:
     """Translate synchronous chat and finalization failures to Console response errors.
 
-    Configuration ValueErrors propagate. Empty backend or workspace errors use the supplied fallback.
+    Configuration ValueErrors propagate. Empty backend errors use the supplied fallback;
+    synchronous workspace persistence errors remain 500 unless translated by the caller.
     """
     try:
         yield
@@ -523,7 +527,7 @@ def _chat_generation_errors(*, default_agent_error_message: str = "Agent request
         raise CompletionRequestError("Incorrect API key provided") from e
     except InvokeError as e:
         raise CompletionRequestError(e.description) from e
-    except (AgentBackendError, AgentWorkspaceError) as e:
+    except AgentBackendError as e:
         raise CompletionRequestError(str(e) or default_agent_error_message) from e
     except ValueError:
         raise

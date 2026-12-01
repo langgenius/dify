@@ -120,7 +120,7 @@ const skillSidebarHelpTriggerIcon = (
 function SkillSidebarAccountFooter({ compact = false }: { compact?: boolean }) {
   return (
     <div className="shrink-0 border-t border-divider-subtle">
-      <ContactSupport placement="sidebar" compact={compact} showDivider={false} />
+      <ContactSupport placement="sidebar" compact={compact} />
       <div
         className={cn(
           compact
@@ -1136,7 +1136,7 @@ export function SkillFileTree({
                 <button
                   type="button"
                   aria-label={t(($) => $['skillManagement.detail.expandSidebar'])}
-                  className="mt-2 flex size-8 cursor-pointer items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                  className="mt-2 flex size-8 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
                   onClick={() => onCollapsedChange(false)}
                 >
                   <span
@@ -1278,7 +1278,7 @@ export function SkillFileTree({
                   <button
                     type="button"
                     aria-label={t(($) => $['skillManagement.detail.collapseSidebar'])}
-                    className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border-0 bg-transparent text-text-tertiary shadow-none outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
                     onClick={() => {
                       if (collapsed) {
                         setSidebarFloating(false)
@@ -1359,7 +1359,7 @@ export function SkillFileTree({
               <Menu modal={false}>
                 <MenuTrigger
                   aria-label={tCommon(($) => $['operation.add'])}
-                  className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-text-secondary hover:bg-state-base-hover data-popup-open:bg-state-base-hover"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-lg text-text-secondary hover:bg-state-base-hover data-popup-open:bg-state-base-hover"
                   disabled={!detail || isMutating}
                 >
                   <span aria-hidden className="i-ri-add-line size-4" />
@@ -1595,7 +1595,7 @@ export function SkillFileTree({
                   render={
                     <button
                       type="button"
-                      className="-mx-2 flex h-6 w-[calc(100%+16px)] cursor-pointer items-center gap-2 rounded-md px-2.5 text-start system-xs-regular text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
+                      className="-mx-2 flex h-6 w-[calc(100%+16px)] items-center gap-2 rounded-md px-2.5 text-start system-xs-regular text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
                     >
                       <span aria-hidden className="i-ri-apps-2-line size-4 shrink-0" />
                       <span className="min-w-0 flex-1 truncate">{referenceCountLabel}</span>

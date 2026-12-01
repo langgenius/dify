@@ -2040,10 +2040,14 @@ def test_finalization_preserves_chat_records_and_binding_history(
             assert observer.scalar(select(func.count()).select_from(MessageAgentThought)) == 0
         history_checked = True
 
+    scoped_read_opened = False
+
     def resolve_model_profile(**_kwargs: object) -> ModelRuntimeProfile:
         """Open a scoped read during runtime assembly, as model and tool resolution may do."""
+        nonlocal scoped_read_opened
         assert sqlite_session.scalar(select(Conversation.id)) == "conv-1"
         assert sqlite_session.in_transaction()
+        scoped_read_opened = True
         return ModelRuntimeProfile(None, [])
 
     monkeypatch.setattr("core.app.llm.model_access.resolve_model_runtime_profile", resolve_model_profile)
@@ -2063,6 +2067,7 @@ def test_finalization_preserves_chat_records_and_binding_history(
     expectation = nullcontext() if expected_error is None else pytest.raises(expected_error, match=expected_message)
     with trace_app.app_context(), expectation as exc_info:
         _run_finalization(runner)
+    assert scoped_read_opened
     assert history_checked
     if expected_error is not None:
         assert exc_info is not None

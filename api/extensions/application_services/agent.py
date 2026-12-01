@@ -103,6 +103,7 @@ def build_agent_app_services(
     database_client: sessionmaker[Session],
     rbac_members: MemberService,
     apps: AgentAppRepository,
+    app_generation: AppGenerateService,
     config_files: AgentConfigFileReader,
 ) -> AgentAppServices:
     """Wire Agent App use cases to the shared repositories and their post-commit effects."""
@@ -135,8 +136,9 @@ def build_agent_app_services(
         runtime=AgentConsoleRuntime(
             session_factory=database_client,
             preview_enabled=FeatureService.is_agent_preview_enabled,
-            generate=AppGenerateService.generate,
-            finalize_build_chat=AppGenerateService.finalize_agent_build_chat,
+            generate=app_generation.generate,
+            finalize_build_chat=app_generation.finalize_agent_build_chat,
+            collect_resources=enqueue_agent_resource_collection,
         ),
         config_assets=AgentConfigService(configs=configs, files=config_files),
         knowledge=AgentKnowledgeGateway(configs=configs),

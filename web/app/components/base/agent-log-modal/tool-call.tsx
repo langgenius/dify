@@ -62,9 +62,10 @@ const ToolCallItem: FC<Props> = ({
           'group rounded-2xl border border-components-panel-border bg-background-default shadow-xs transition-all hover:shadow-md',
         )}
       >
-        <div
+        <button
+          type="button"
           className={cn(
-            'flex cursor-pointer items-center py-3 ps-1.5 pe-3',
+            'flex w-full items-center py-3 ps-1.5 pe-3 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
             !collapseState && 'pb-2!',
           )}
           onClick={() => setCollapseState(!collapseState)}
@@ -100,7 +101,7 @@ const ToolCallItem: FC<Props> = ({
           {toolCall.status === 'error' && (
             <RiErrorWarningLine className="ms-2 h-3.5 w-3.5 shrink-0 text-[#F04438]" />
           )}
-        </div>
+        </button>
         {!collapseState && (
           <div className="pb-2">
             <div className={cn('px-2.5 py-1')}>

@@ -34,7 +34,7 @@ const IconPickerDemo = () => {
   return (
     <div className="flex min-h-80 flex-col items-start gap-4 px-6 py-8 md:px-12">
       <IconPicker value={selection} onValueChange={setSelection}>
-        <IconPickerTrigger aria-label="Choose icon" className="cursor-pointer rounded-[10px]">
+        <IconPickerTrigger aria-label="Choose icon" className="rounded-[10px]">
           <IconPickerIcon size="large" />
         </IconPickerTrigger>
         <IconPickerContent />

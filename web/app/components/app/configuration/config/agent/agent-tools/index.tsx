@@ -276,7 +276,7 @@ const AgentTools: FC = () => {
                         </div>
                         <button
                           type="button"
-                          className="cursor-pointer rounded-sm border-none bg-transparent p-0 text-start text-text-accent outline-hidden hover:underline focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
+                          className="rounded-sm border-none bg-transparent p-0 text-start text-text-accent outline-hidden hover:underline focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
                           onClick={() => void writeTextToClipboard(item.tool_name)}
                         >
                           {t(($) => $.copyToolName, { ns: 'tools' })}
@@ -294,10 +294,7 @@ const AgentTools: FC = () => {
                         openOnHover
                         aria-label={t(($) => $.toolRemoved, { ns: 'tools' })}
                         render={
-                          <button
-                            type="button"
-                            className="me-1 cursor-pointer rounded-md p-1 hover:bg-black/5"
-                          >
+                          <button type="button" className="me-1 rounded-md p-1 hover:bg-black/5">
                             <span
                               aria-hidden
                               className="i-custom-vender-solid-alertsAndFeedback-alert-triangle h-4 w-4 text-[#F79009]"
@@ -312,7 +309,7 @@ const AgentTools: FC = () => {
                     <button
                       type="button"
                       aria-label={getDeleteToolLabel(item)}
-                      className="cursor-pointer rounded-md border-none bg-transparent p-1 text-text-tertiary outline-hidden hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
+                      className="rounded-md border-none bg-transparent p-1 text-text-tertiary outline-hidden hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
                       onClick={() => {
                         const newModelConfig = produce(modelConfig, (draft) => {
                           draft.agentConfig.tools.splice(index, 1)
@@ -335,7 +332,7 @@ const AgentTools: FC = () => {
                           render={
                             <button
                               type="button"
-                              className="cursor-pointer rounded-md p-1 outline-hidden hover:bg-black/5 focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
+                              className="rounded-md p-1 outline-hidden hover:bg-black/5 focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
                               aria-label={t(($) => $['setBuiltInTools.infoAndSetting'], {
                                 ns: 'tools',
                               })}
@@ -356,7 +353,7 @@ const AgentTools: FC = () => {
                     <button
                       type="button"
                       aria-label={getDeleteToolLabel(item)}
-                      className="cursor-pointer rounded-md border-none bg-transparent p-1 text-text-tertiary outline-hidden hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
+                      className="rounded-md border-none bg-transparent p-1 text-text-tertiary outline-hidden hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
                       onClick={() => {
                         const newModelConfig = produce(modelConfig, (draft) => {
                           draft.agentConfig.tools.splice(index, 1)

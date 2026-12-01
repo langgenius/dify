@@ -89,7 +89,7 @@ export function AgentBuildDraftBar({
             type="button"
             aria-controls={changesPanelId}
             aria-expanded={open}
-            className="flex min-w-0 cursor-pointer items-center gap-0.5 rounded-sm text-text-tertiary hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="flex min-w-0 items-center gap-0.5 rounded-sm text-text-tertiary hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
             onClick={() => handleOpenChange(true)}
           >
             <span className="min-w-0 truncate system-xs-regular">{changesLabel}</span>

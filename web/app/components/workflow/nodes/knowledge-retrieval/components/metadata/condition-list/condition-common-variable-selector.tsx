@@ -71,9 +71,10 @@ const ConditionCommonVariableSelector = ({
       >
         <div className="w-50 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-1 shadow-lg">
           {variables.map((v) => (
-            <div
+            <button
+              type="button"
               key={v.value}
-              className="flex h-6 cursor-pointer items-center rounded-md px-2 system-xs-medium text-text-secondary hover:bg-state-base-hover"
+              className="flex h-6 w-full items-center rounded-md px-2 text-start system-xs-medium text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
               onClick={() => handleChange(v.value)}
             >
               <span
@@ -81,7 +82,7 @@ const ConditionCommonVariableSelector = ({
                 className="me-1 i-custom-vender-solid-development-variable-02 size-4 text-text-accent"
               />
               {v.value}
-            </div>
+            </button>
           ))}
         </div>
       </PopoverContent>
