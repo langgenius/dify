@@ -240,14 +240,11 @@ jobs:
         include:
           - project: dev
             api_key_secret: E2B_API_KEY_DEV
-            template_name: dify-agent-local-sandbox
           - project: prod
             api_key_secret: E2B_API_KEY_PROD
-            template_name: dify-agent-local-sandbox
           # A separate E2B project owns the community/enterprise template.
           - project: public
             api_key_secret: E2B_API_KEY_PUBLIC
-            template_name: dify-agent-sandbox
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -268,15 +265,22 @@ jobs:
           password: ${{ env.DOCKERHUB_TOKEN }}
 
       - name: Sync E2B Template (${{ matrix.project }})
+        if: matrix.project != 'public'
+        env:
+          E2B_API_KEY: ${{ secrets[matrix.api_key_secret] }}
+        run: ./dify-agent-runtime/docker/sync-e2b-template.sh
+
+      - name: Sync public E2B Template
+        if: matrix.project == 'public'
         env:
           E2B_API_KEY: ${{ secrets[matrix.api_key_secret] }}
           E2B_BASE_IMAGE_REPOSITORY: ${{ env.DIFY_AGENT_LOCAL_SANDBOX_IMAGE_NAME }}
-          E2B_TEMPLATE_NAME: ${{ matrix.template_name }}
+          E2B_TEMPLATE_NAME: dify-agent-sandbox
         run: ./dify-agent-runtime/docker/sync-e2b-template.sh
 
       - name: Publish public E2B Template
         if: matrix.project == 'public'
         env:
           E2B_API_KEY: ${{ secrets[matrix.api_key_secret] }}
-          E2B_TEMPLATE_NAME: ${{ matrix.template_name }}
+          E2B_TEMPLATE_NAME: dify-agent-sandbox
         run: npx --yes @e2b/cli@2.13.3 template publish "$E2B_TEMPLATE_NAME" --yes
