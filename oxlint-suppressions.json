@@ -599,7 +599,7 @@
       "count": 3
     },
     "react/only-export-components": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/plugins/current-block/component.tsx": {
@@ -615,7 +615,7 @@
       "count": 3
     },
     "react/only-export-components": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/plugins/error-message-block/component.tsx": {
@@ -631,7 +631,7 @@
       "count": 3
     },
     "react/only-export-components": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/plugins/history-block/index.tsx": {
@@ -639,7 +639,7 @@
       "count": 3
     },
     "react/only-export-components": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/index.tsx": {
@@ -647,7 +647,7 @@
       "count": 3
     },
     "react/only-export-components": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/pre-populate.tsx": {
@@ -668,7 +668,7 @@
       "count": 3
     },
     "react/only-export-components": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/plugins/query-block/index.tsx": {
@@ -676,7 +676,7 @@
       "count": 3
     },
     "react/only-export-components": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/plugins/request-url-block/index.tsx": {
@@ -684,7 +684,7 @@
       "count": 3
     },
     "react/only-export-components": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/plugins/shortcuts-popup-plugin/index.tsx": {
@@ -707,7 +707,7 @@
       "count": 3
     },
     "react/only-export-components": {
-      "count": 3
+      "count": 1
     }
   },
   "web/app/components/base/prompt-log-modal/index.tsx": {

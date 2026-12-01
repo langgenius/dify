@@ -8,12 +8,8 @@ import {
   waitForEditorReady,
 } from '../../__tests__/test-helpers'
 import { CustomTextNode } from '../../custom-text/node'
-import {
-  DELETE_REQUEST_URL_BLOCK_COMMAND,
-  INSERT_REQUEST_URL_BLOCK_COMMAND,
-  RequestURLBlock,
-  RequestURLBlockNode,
-} from '../index'
+import { DELETE_REQUEST_URL_BLOCK_COMMAND } from '../commands'
+import { INSERT_REQUEST_URL_BLOCK_COMMAND, RequestURLBlock, RequestURLBlockNode } from '../index'
 
 const renderRequestURLBlock = (
   props: {

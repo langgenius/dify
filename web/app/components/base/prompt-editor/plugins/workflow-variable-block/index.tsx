@@ -8,20 +8,11 @@ import {
   SKIP_DOM_SELECTION_TAG,
 } from 'lexical'
 import { memo, useEffect } from 'react'
+import { DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND, UPDATE_WORKFLOW_NODES_MAP } from './commands'
 import { $createWorkflowVariableBlockNode, WorkflowVariableBlockNode } from './node'
 
 export const INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND = createCommand<string[]>(
   'INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND',
-)
-export const DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND = createCommand<void>(
-  'DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND',
-)
-export type UpdateWorkflowNodesMapPayload = {
-  workflowNodesMap: NonNullable<WorkflowVariableBlockType['workflowNodesMap']>
-  availableVariables: NonNullable<WorkflowVariableBlockType['variables']>
-}
-export const UPDATE_WORKFLOW_NODES_MAP = createCommand<UpdateWorkflowNodesMapPayload>(
-  'UPDATE_WORKFLOW_NODES_MAP',
 )
 const WorkflowVariableBlock = memo(
   ({
