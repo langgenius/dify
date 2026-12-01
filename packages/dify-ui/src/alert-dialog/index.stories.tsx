@@ -343,6 +343,9 @@ function DetachedTriggersDemo() {
             <AlertDialogTrigger
               handle={dialogHandle}
               payload={apiKey}
+              data-story-contrast-exception={
+                apiKey.name === 'Staging' ? 'delete-staging' : undefined
+              }
               render={<Button size="small" variant="ghost" tone="destructive" />}
             >
               Delete {apiKey.name}
@@ -378,9 +381,10 @@ export const DetachedTriggers: Story = {
       config: {
         rules: [
           {
-            // Focused/hovered `Button variant="ghost" tone="destructive"` trigger uses `components-button-destructive-ghost-text` (`#d92d20`) on `-bg-hover` (`#fee4e2`, 4.00:1 light).
+            // Play clicks `Delete Staging` and leaves focus on it; `Button variant="ghost" tone="destructive"` uses `components-button-destructive-ghost-text` (`#d92d20`) on `-bg-hover` (`#fee4e2`, 4.00:1 light), while `Delete Production` stays at rest and remains checked.
             id: 'color-contrast',
-            selector: '*:not(html[data-theme="light"] button[aria-haspopup="dialog"])',
+            selector:
+              '*:not(html[data-theme="light"] button[data-story-contrast-exception="delete-staging"])',
           },
         ],
       },

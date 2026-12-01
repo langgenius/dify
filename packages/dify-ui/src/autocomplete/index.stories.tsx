@@ -552,12 +552,12 @@ function CommandPaletteList() {
                   )}
                   <span className="min-w-0">
                     <AutocompleteItemText className="block">{item.label}</AutocompleteItemText>
-                    <span className="block truncate system-xs-regular text-text-tertiary">
+                    <span className="block truncate system-xs-regular text-text-secondary">
                       {item.description}
                     </span>
                   </span>
                 </span>
-                <Kbd>Enter</Kbd>
+                <Kbd className="text-text-secondary">Enter</Kbd>
               </AutocompleteItem>
             )}
           </AutocompleteCollection>
@@ -964,21 +964,6 @@ export const LimitResults: Story = {
 }
 
 export const CommandPalette: Story = {
-  parameters: {
-    a11y: {
-      config: {
-        rules: [
-          {
-            // Light-mode token gap on auto-highlighted row `Kbd` (`text-text-tertiary` on `bg-components-kbd-bg-gray` over `data-highlighted:bg-state-base-hover`, 4.25:1);
-            // dark-mode token gaps on auto-highlighted row (`text-text-tertiary` on `bg-state-base-hover`, 4.06:1) and gray `Kbd` (3.82:1 highlighted, 4.30:1 resting).
-            id: 'color-contrast',
-            selector:
-              '*:not(html[data-theme="light"] [data-highlighted] kbd, html[data-theme="dark"] [data-highlighted] .text-text-tertiary, html[data-theme="dark"] kbd.bg-components-kbd-bg-gray)',
-          },
-        ],
-      },
-    },
-  },
   render: () => (
     <div className="w-110 rounded-xl border border-divider-subtle bg-components-panel-bg-alt p-2 shadow-xs">
       <Autocomplete

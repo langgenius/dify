@@ -151,7 +151,7 @@ function OptionCardsDemo() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="system-sm-semibold text-text-primary">{option.title}</div>
-                  <div className="mt-1 system-xs-regular text-text-tertiary">
+                  <div className="mt-1 system-xs-regular text-text-secondary">
                     {option.description}
                   </div>
                 </div>
@@ -168,17 +168,6 @@ function OptionCardsDemo() {
 export const OptionCards: Story = {
   render: () => <OptionCardsDemo />,
   parameters: {
-    a11y: {
-      config: {
-        rules: [
-          {
-            // Option card descriptions pair `text-text-tertiary` with `components-option-card-option-bg` (4.17:1 dark) and `-selected-bg` (4.30:1 dark).
-            id: 'color-contrast',
-            selector: '*:not(html[data-theme="dark"] [role="radio"] .text-text-tertiary)',
-          },
-        ],
-      },
-    },
     docs: {
       description: {
         story:
