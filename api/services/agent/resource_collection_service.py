@@ -1,0 +1,92 @@
+"""Destroy retired Agent resources and finalize their ledger entries."""
+
+import logging
+
+from core.agent.workspace import AgentWorkspaceError
+from services.agent.resource_collection_store import AgentResourceCleanupBackend, AgentResourceCollectionStore
+
+logger = logging.getLogger(__name__)
+
+
+class AgentResourceCollectionService:
+    """Collect retired bindings, workspaces and Home Snapshots outside database sessions."""
+
+    def __init__(self, *, store: AgentResourceCollectionStore, backend: AgentResourceCleanupBackend) -> None:
+        """Use the detached collection store and the Agent backend cleanup client."""
+        self._store = store
+        self._backend = backend
+
+    def collect_retired_binding(self, *, tenant_id: str, binding_id: str) -> None:
+        """Collect an owned retired binding, or its whole workspace if also retired.
+
+        Unavailable bindings are skipped. The ledger is removed only after the
+        backend succeeds and the stored reference still matches.
+        """
+        binding = self._store.get_retired_binding_reference(tenant_id=tenant_id, binding_id=binding_id)
+        if binding is None:
+            return
+        if binding.retired_workspace_id is not None:
+            self.collect_retired_workspace(tenant_id=tenant_id, workspace_id=binding.retired_workspace_id)
+            return
+        with self._backend.binding_destroyer() as destroy_binding:
+            destroy_binding(binding_ref=binding.backend_binding_ref, workspace_ref=None, destroy_workspace=False)
+        self._store.delete_retired_binding(
+            tenant_id=tenant_id, binding_id=binding_id, backend_binding_ref=binding.backend_binding_ref
+        )
+
+    def collect_retired_workspace(self, *, tenant_id: str, workspace_id: str) -> None:
+        """Collect an owned retired workspace through its earliest retired binding.
+
+        An unavailable workspace is skipped. Attempt every retired binding
+        before propagating failures. Finalize the ledger after all deletes succeed.
+        """
+        references = self._store.get_retired_workspace_references(tenant_id=tenant_id, workspace_id=workspace_id)
+        if references is None:
+            return
+        if not references.bindings:
+            raise AgentWorkspaceError(
+                f"RETIRED Workspace has no RETIRED Binding: tenant_id={tenant_id}, workspace_id={workspace_id}"
+            )
+
+        failures: list[str] = []
+        first_error: Exception | None = None
+        with self._backend.binding_destroyer() as destroy_binding:
+            for index, (binding_id, backend_binding_ref) in enumerate(references.bindings):
+                destroy_workspace = index == 0
+                try:
+                    destroy_binding(
+                        binding_ref=backend_binding_ref,
+                        workspace_ref=references.backend_workspace_ref if destroy_workspace else None,
+                        destroy_workspace=destroy_workspace,
+                    )
+                except Exception as exc:
+                    failures.append(binding_id)
+                    if first_error is None:
+                        first_error = exc
+                    logger.exception(
+                        "Failed to destroy retired Agent Workspace Binding",
+                        extra={
+                            "tenant_id": tenant_id,
+                            "workspace_id": workspace_id,
+                            "binding_id": binding_id,
+                            "destroy_workspace": destroy_workspace,
+                        },
+                    )
+        if failures:
+            if len(failures) == 1 and first_error is not None:
+                raise first_error
+            raise AgentWorkspaceError(
+                f"Failed to destroy {len(failures)} RETIRED Workspace Binding(s): {', '.join(failures)}"
+            ) from first_error
+
+        self._store.delete_retired_workspace(tenant_id=tenant_id, workspace_id=workspace_id, references=references)
+
+    def collect_retired_home_snapshot(self, *, tenant_id: str, home_snapshot_id: str) -> None:
+        """Collect an owned retired snapshot and leave its ledger for retry on backend failure."""
+        snapshot_ref = self._store.get_retired_home_snapshot_ref(tenant_id=tenant_id, home_snapshot_id=home_snapshot_id)
+        if snapshot_ref is None:
+            return
+        self._backend.delete_home_snapshot(snapshot_ref)
+        self._store.delete_retired_home_snapshot(
+            tenant_id=tenant_id, home_snapshot_id=home_snapshot_id, snapshot_ref=snapshot_ref
+        )

@@ -1,22 +1,17 @@
 """Own Workspace and AgentWorkspaceBinding product lifecycle.
 
-Dify API is the lifecycle ledger. Dify Agent only executes physical create,
-acquire, and destroy operations selected by this service. Retire methods only
-mutate the caller's transaction; collection performs network I/O after commit
-and deletes ledger rows only after idempotent physical cleanup succeeds.
+Dify API keeps the lifecycle ledger, and the Agent backend allocates resources.
+Retire methods stage changes in the caller's transaction. The resource collector
+handles physical cleanup after commit.
 """
 
 from __future__ import annotations
 
-import logging
-
-from dify_agent.client import Client
-from dify_agent.protocol import CreateExecutionBindingRequest, DestroyExecutionBindingRequest
+from dify_agent.protocol import CreateExecutionBindingRequest
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from clients.agent_backend.factory import create_agent_backend_client
-from configs import dify_config
+from clients.agent_backend.factory import create_workspace_client
 from core.agent.workspace import (
     AgentWorkspaceBindingGenerationMismatchError,
     AgentWorkspaceError,
@@ -40,8 +35,6 @@ from repositories.agent.agent_workspace_repository import (
 )
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.file_reference_parser import added_trusted_upload_file_ids
-
-logger = logging.getLogger(__name__)
 
 
 class AgentWorkspaceService:
@@ -272,98 +265,6 @@ class AgentWorkspaceService:
             tenant_id=tenant_id, app_id=app_id, conversation_id=conversation_id
         )
 
-    @classmethod
-    def collect_retired_binding(cls, *, tenant_id: str, binding_id: str) -> None:
-        """Collect an owned retired binding, or its whole workspace if also retired.
-
-        A missing or active binding is a no-op. A backend failure leaves the
-        ledger available for retry, and collection removes only the reference
-        that was sent to the backend.
-        """
-        with session_factory.create_session() as session:
-            binding = AgentWorkspaceRepository(session=session).get_retired_binding_reference(
-                tenant_id=tenant_id, binding_id=binding_id
-            )
-        if binding is None:
-            return
-        if binding.retired_workspace_id is not None:
-            cls.collect_retired_workspace(tenant_id=tenant_id, workspace_id=binding.retired_workspace_id)
-            return
-        with cls._client() as client:
-            client.destroy_execution_binding_sync(
-                DestroyExecutionBindingRequest(
-                    binding_ref=binding.backend_binding_ref,
-                    destroy_workspace=False,
-                )
-            )
-        with session_factory.create_session() as session:
-            if AgentWorkspaceRepository(session=session).delete_retired_binding(
-                tenant_id=tenant_id, binding_id=binding_id, backend_binding_ref=binding.backend_binding_ref
-            ):
-                session.commit()
-
-    @classmethod
-    def collect_retired_workspace(cls, *, tenant_id: str, workspace_id: str) -> None:
-        """Collect an owned retired workspace through its earliest retired binding.
-
-        Missing or active workspaces are a no-op. Attempt every retired binding
-        before propagating errors. Remove ledger rows only after all remote
-        deletions succeed.
-        """
-        with session_factory.create_session() as session:
-            references = AgentWorkspaceRepository(session=session).get_retired_workspace_references(
-                tenant_id=tenant_id, workspace_id=workspace_id
-            )
-        if references is None:
-            return
-        if not references.bindings:
-            raise AgentWorkspaceError(
-                f"RETIRED Workspace has no RETIRED Binding: tenant_id={tenant_id}, workspace_id={workspace_id}"
-            )
-        anchor_id, binding_ref = references.bindings[0]
-
-        failures: list[str] = []
-        first_error: Exception | None = None
-        with cls._client() as client:
-            targets = [(anchor_id, binding_ref, references.backend_workspace_ref, True)] + [
-                (binding_id, backend_binding_ref, None, False)
-                for binding_id, backend_binding_ref in references.bindings[1:]
-            ]
-            for binding_id, backend_binding_ref, target_workspace_ref, destroy_workspace in targets:
-                try:
-                    client.destroy_execution_binding_sync(
-                        DestroyExecutionBindingRequest(
-                            binding_ref=backend_binding_ref,
-                            workspace_ref=target_workspace_ref,
-                            destroy_workspace=destroy_workspace,
-                        )
-                    )
-                except Exception as exc:
-                    failures.append(binding_id)
-                    if first_error is None:
-                        first_error = exc
-                    logger.exception(
-                        "Failed to destroy retired Agent Workspace Binding",
-                        extra={
-                            "tenant_id": tenant_id,
-                            "workspace_id": workspace_id,
-                            "binding_id": binding_id,
-                            "destroy_workspace": destroy_workspace,
-                        },
-                    )
-        if failures:
-            if len(failures) == 1 and first_error is not None:
-                raise first_error
-            raise AgentWorkspaceError(
-                f"Failed to destroy {len(failures)} RETIRED Workspace Binding(s): {', '.join(failures)}"
-            ) from first_error
-
-        with session_factory.create_session() as session:
-            AgentWorkspaceRepository(session=session).delete_retired_workspace(
-                tenant_id=tenant_id, workspace_id=workspace_id, references=references
-            )
-            session.commit()
-
     @staticmethod
     def validate_binding_generation(
         binding: AgentWorkspaceBinding,
@@ -380,16 +281,7 @@ class AgentWorkspaceService:
             agent_config_version_kind=agent_config_version_kind,
         )
 
-    @staticmethod
-    def _client() -> Client:
-        base_url = dify_config.AGENT_BACKEND_BASE_URL
-        if not base_url:
-            raise AgentWorkspaceError("Dify Agent backend is required for Workspace operations")
-        return create_agent_backend_client(
-            base_url=base_url,
-            api_token=dify_config.AGENT_BACKEND_API_TOKEN,
-            timeout=dify_config.AGENT_BACKEND_HOME_SNAPSHOT_TIMEOUT_SECONDS,
-        )
+    _client = staticmethod(create_workspace_client)
 
 
 __all__ = [

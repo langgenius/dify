@@ -2163,6 +2163,27 @@ forbidden_modules =
     services.agent.roster_service
 allow_indirect_imports = True
 
+[importlinter:contract:agent-resource-collection-service-boundary]
+name = Agent resource collection uses detached contracts and injected infrastructure
+type = forbidden
+source_modules =
+    services.agent.resource_collection_service
+    services.agent.resource_collection_store
+forbidden_modules =
+    celery
+    clients
+    configs
+    controllers
+    dify_agent
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
 [importlinter:contract:agent-app-composer-service-boundary]
 name = Agent App Composer depends on injected persistence and tool discovery
 type = forbidden
