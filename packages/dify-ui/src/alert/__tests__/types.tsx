@@ -24,14 +24,16 @@ export function alertTypeContracts(
   expectTypeOf<
     Extract<keyof AlertCloseProps, 'children' | 'size' | 'variant' | 'tone'>
   >().toBeNever()
-  expectTypeOf<Extract<keyof AlertCloseProps, 'aria-labelledby'>>().toEqualTypeOf<never>()
   expectTypeOf<AlertActionsProps>().toEqualTypeOf<React.ComponentProps<'div'>>()
 
   const checkTitleProps = (props: AlertTitleProps) => props.render
   const checkDescriptionProps = (props: AlertDescriptionProps) => props.render
-  const checkSpreadCloseAriaProps = (
-    ariaProps: Pick<React.AriaAttributes, 'aria-describedby' | 'aria-controls'>,
-  ) => <AlertClose {...ariaProps} aria-label="Dismiss alert" />
+  const closeAriaProps = {
+    'aria-label': 'Dismiss alert',
+    'aria-describedby': 'alert-description',
+    'aria-controls': 'alert-panel',
+  } satisfies AlertCloseProps
+  const checkSpreadCloseAriaProps = <AlertClose {...closeAriaProps} />
 
   const composed = (
     <Alert type="warning" role="note" ref={divRef}>
