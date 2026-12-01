@@ -31,6 +31,7 @@ from models.agent_config_entities import (
 from models.agent_soul_state import agent_soul_has_model, backfill_cli_tool_ids
 from models.workflow import Workflow
 from repositories.agent.agent_app_composer_queries import composer_identity, composer_snapshot, read_composer_state
+from repositories.agent.agent_app_queries import get_app_backing_agent
 from repositories.agent.agent_debug_conversations import count_agent_debug_conversation_messages
 from repositories.agent.agent_drafts import (
     agent_soul_matches_active_config,
@@ -42,7 +43,7 @@ from repositories.agent.agent_drafts import (
     save_agent_draft,
 )
 from repositories.agent.agent_roster_queries import find_agent_draft, project_agent_draft_summary
-from repositories.agent.agent_runtime_app import get_or_create_agent_build_conversation
+from repositories.agent.agent_runtime_app import create_hidden_backing_app, get_or_create_agent_build_conversation
 from repositories.file.upload_file_repository import lock_added_upload_file_references
 from repositories.workflow_agent_composer_queries import read_workflow_agent_impact
 from services.agent.app_composer import composer_validation_findings
@@ -62,7 +63,6 @@ from services.agent.knowledge_datasets import (
 )
 from services.agent.knowledge_spaces import sync_agent_app_knowledge_bindings, validate_agent_knowledge_spaces
 from services.agent.retirement_service import WorkflowAgentRetirementService
-from services.agent.roster_service import AgentRosterService
 from services.agent.session_policy import (
     apply_workflow_agent_session_policy_to_node_data,
     merge_workflow_agent_session_policy,
@@ -1138,7 +1138,9 @@ class AgentComposerService:
         icon: str | None = None,
         icon_background: str | None = None,
     ) -> Agent:
-        backing_app = AgentRosterService(session).create_hidden_backing_app_for_workflow_agent(
+        """Stage an inline Agent, its hidden App, and its initial version in the caller's session."""
+        backing_app = create_hidden_backing_app(
+            session,
             tenant_id=tenant_id,
             account_id=account_id,
             name=name or f"Workflow Agent {node_id}",
@@ -1205,6 +1207,7 @@ class AgentComposerService:
         icon: str | None = None,
         icon_background: str | None = None,
     ) -> Agent:
+        """Use the caller's session to create the roster App and configure its backing Agent."""
         account = cls._require_account(session=session, account_id=account_id)
         try:
             app = AppService().create_app(
@@ -1224,7 +1227,7 @@ class AgentComposerService:
         except IntegrityError as exc:
             raise AgentNameConflictError() from exc
 
-        agent = AgentRosterService(session).get_app_backing_agent(tenant_id=tenant_id, app_id=app.id)
+        agent = get_app_backing_agent(session, tenant_id=tenant_id, app_id=app.id)
         if agent is None:
             raise AgentNotFoundError()
 

@@ -1915,39 +1915,27 @@ def test_composer_create_agents_syncs_active_config_has_model(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ) -> None:
+    """Configure both the new inline Agent and the backing Agent loaded from the roster App."""
     session = sqlite_session
     created_apps = []
-    hidden_backing_apps = []
+    roster_app = _app(app_id="app-agent-1", mode=AppMode.AGENT)
     backing_agent = Agent(
         id="roster-agent-1",
         tenant_id="tenant-1",
         name="Ready Agent",
         scope=AgentScope.ROSTER,
         source=AgentSource.AGENT_APP,
-        app_id="app-agent-1",
+        app_id=roster_app.id,
         active_config_snapshot_id="empty-version-1",
     )
+    session.add_all([roster_app, backing_agent])
 
     class FakeAppService:
         def create_app(self, tenant_id, params, account, *, session):
             created_apps.append((tenant_id, params, account))
-            return _app(app_id="app-agent-1")
-
-    class FakeAgentRosterService:
-        def __init__(self, session):
-            self.session = session
-
-        def create_hidden_backing_app_for_workflow_agent(self, **kwargs):
-            hidden_backing_apps.append(kwargs)
-            return _app(app_id="hidden-app-1")
-
-        def get_app_backing_agent(self, *, tenant_id, app_id):
-            assert tenant_id == "tenant-1"
-            assert app_id == "app-agent-1"
-            return backing_agent
+            return roster_app
 
     monkeypatch.setattr(composer_service, "AppService", FakeAppService)
-    monkeypatch.setattr(composer_service, "AgentRosterService", FakeAgentRosterService)
     monkeypatch.setattr(AgentComposerService, "_require_account", lambda **kwargs: _account())
     monkeypatch.setattr(
         AgentComposerService,
@@ -1985,10 +1973,14 @@ def test_composer_create_agents_syncs_active_config_has_model(
 
     assert workflow_agent.active_config_snapshot_id == "version-with-model"
     assert workflow_agent.active_config_has_model is True
-    assert workflow_agent.backing_app_id == "hidden-app-1"
+    assert workflow_agent.backing_app_id is not None
+    hidden_app = session.get_one(App, workflow_agent.backing_app_id)
+    assert hidden_app.tenant_id == "tenant-1"
+    assert hidden_app.name == "Workflow Agent node-1"
+    assert hidden_app.mode == AppMode.AGENT
     assert create_config_version.call_count == 2
     assert all(call.kwargs["home_snapshot_id"] is None for call in create_config_version.call_args_list)
-    assert hidden_backing_apps[0]["name"] == "Workflow Agent node-1"
+    assert roster_agent is backing_agent
     assert roster_agent.active_config_snapshot_id == "version-with-model"
     assert roster_agent.active_config_has_model is True
     assert roster_agent.source == AgentSource.AGENT_APP
@@ -2044,22 +2036,17 @@ def test_composer_create_roster_agent_maps_name_conflict_without_owning_rollback
 
 def test_composer_create_roster_agent_raises_when_backing_agent_missing(
     monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-):
+) -> None:
+    """Reject an App without a backing Agent in the requested workspace."""
     session = sqlite_session
+    roster_app = _app(app_id="app-agent-1", mode=AppMode.AGENT)
+    session.add(roster_app)
 
     class FakeAppService:
         def create_app(self, tenant_id, params, account, *, session):
-            return _app(app_id="app-agent-1")
-
-    class FakeAgentRosterService:
-        def __init__(self, session):
-            self.session = session
-
-        def get_app_backing_agent(self, *, tenant_id, app_id):
-            return None
+            return roster_app
 
     monkeypatch.setattr(composer_service, "AppService", FakeAppService)
-    monkeypatch.setattr(composer_service, "AgentRosterService", FakeAgentRosterService)
     monkeypatch.setattr(AgentComposerService, "_require_account", lambda **kwargs: _account())
 
     with pytest.raises(AgentNotFoundError):
