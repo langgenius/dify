@@ -13,6 +13,7 @@ from uuid import uuid4
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
+from services.file_adapters import build_file_service
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -31,6 +32,7 @@ from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.agent import Agent, AgentKind, AgentScope, AgentSource
 from models.external_agent import ExternalAgentConnectionRevision, ExternalAgentFileLease, ExternalAgentHead
 from repositories.external_agents.file_lifecycle_repository import ExternalFileLifecycleRepository
+from repositories.external_agents.observability_repository import DatabaseTemporaryTestFileRemover
 from repositories.external_agents.test_file_access_repository import ExternalTestFileAccessRepository
 from repositories.external_agents.test_file_repository import ExternalTestFileRepository
 from repositories.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
@@ -72,7 +74,10 @@ class FileURLs:
         """Create real bytes and an owned committed input through actual adapters."""
         blob = FileBlob(filename="input.txt", media_type="text/plain", data=b"input owned bytes")
         adapter = ExternalTestFileUpload(
-            files=self.files, remote=BoundedTransport(FileEgress(b"unused")), limits=FileLimits()
+            files=self.files,
+            copies=DatabaseTemporaryTestFileRemover(sessions=self.sessions, storage=self.storage),
+            remote=BoundedTransport(FileEgress(b"unused")),
+            limits=FileLimits(),
         )
         store = ExternalTestFileRepository(sessions=self.sessions, limits=FileLimits())
         plan = adapter.plan(self.context, blob)
@@ -113,6 +118,7 @@ class FileURLs:
             storage=self.storage,
             files=self.files,
             lifecycle=ExternalFileLifecycleRepository(sessions=self.sessions),
+            copies=DatabaseTemporaryTestFileRemover(sessions=self.sessions, storage=self.storage),
             remote_transport=BoundedTransport(FileEgress(b"unused")),
         )
         part: JsonObject = {
@@ -157,8 +163,7 @@ def urls(
     sessions = sqlite_session_factory
     storage = Storage()
     storage.storage_runner = OpenDALStorage(scheme="fs", root=str(tmp_path))
-    monkeypatch.setattr("services.file_service.storage", storage)
-    monkeypatch.setattr("adapters.external_agents.test_files.storage", storage)
+    monkeypatch.setattr("services.file_adapters.storage", storage)
     with sessions.begin() as session:
         tenant, actor = Tenant(name="Scoped files"), Account(name="Owner", email="scoped-files@example.test")
         session.add_all((tenant, actor))
@@ -234,7 +239,7 @@ def urls(
             access,
             clock,
             storage,
-            FileService(session_factory=sessions),
+            build_file_service(session_factory=sessions),
         )
 
 

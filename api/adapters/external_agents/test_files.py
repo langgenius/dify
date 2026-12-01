@@ -5,11 +5,12 @@ from email.message import Message
 from urllib.parse import unquote, urlsplit, urlunsplit
 from uuid import uuid4
 
+from enums.creator import CreatorUserRole
+from services.entities.upload_file import FileUploadActor
+
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope
-from extensions.ext_storage import storage
 from machinery.context import RequestContext
-from models.enums import CreatorUserRole
 from services.external_agents.file_profile import (
     FILE_EXTENSIONS,
     FILE_MODES,
@@ -19,7 +20,8 @@ from services.external_agents.file_profile import (
     validate_blob,
 )
 from services.external_agents.io_contracts import ExternalIOError, FileBlob, FileWriteReservation
-from services.file_service import FileService, FileUploadActor
+from services.external_agents.retention import TemporaryTestFileRemover
+from services.file_service import FileService
 
 from .gateway import checked_url
 from .transport import BoundedTransport, TransportError
@@ -93,23 +95,26 @@ def _inferred_filename(disposition: str, url: str, media_type: str) -> str:
 
 
 class ExternalTestFileUpload:
-    def __init__(self, *, files: FileService, remote: BoundedTransport, limits: FileLimits) -> None:
+    def __init__(
+        self, *, files: FileService, copies: TemporaryTestFileRemover, remote: BoundedTransport, limits: FileLimits
+    ) -> None:
         self._files, self._remote, self._limits = files, remote, limits
+        self._copies = copies
 
     def plan(self, context: RequestContext, blob: FileBlob) -> FileWriteReservation:
         file_id = str(uuid4())
         return FileWriteReservation(
             file_id=file_id,
-            storage_key=FileService.reserved_upload_key(
+            storage_key=self._files.reserved_upload_key(
                 tenant_id=context.active_workspace_id, file_id=file_id, filename=blob.filename
             ),
         )
 
     def upload(self, context: RequestContext, blob: FileBlob, *, reserved_file_id: str) -> str:
         validate_blob(blob, self._limits)
-        return self._files.upload_file_for_actor(
+        return self._files.upload_file(
             actor=FileUploadActor(id=context.account_id, creator_role=CreatorUserRole.ACCOUNT),
-            resource_tenant_id=context.active_workspace_id,
+            tenant_id=context.active_workspace_id,
             filename=blob.filename,
             content=blob.data,
             mimetype=blob.media_type,
@@ -117,9 +122,9 @@ class ExternalTestFileUpload:
             reserved_file_id=reserved_file_id,
         ).id
 
-    def remove(self, plan: FileWriteReservation) -> None:
-        self._files.delete_file(plan.file_id)
-        storage.delete(plan.storage_key)
+    def remove(self, context: RequestContext, plan: FileWriteReservation) -> None:
+        """Reclaim the exact Test copy after its owned write intent is revoked."""
+        self._copies.remove(tenant_id=context.active_workspace_id, file_id=plan.file_id, storage_key=plan.storage_key)
 
     def fetch(self, context: RequestContext, *, url: str, filename: str | None, media_type: str | None) -> FileBlob:
         """Fetch once under the existing SSRF/TLS policy, inferring optional safe metadata.

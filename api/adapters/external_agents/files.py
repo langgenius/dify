@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import httpx
+from enums.creator import CreatorUserRole
+from services.entities.upload_file import FileUploadActor
 from sqlalchemy.orm import Session, sessionmaker
 
 from services.external_agents.file_profile import (
@@ -29,6 +31,7 @@ from services.external_agents.io_contracts import (
     FileLifecyclePort,
     FileReference,
     FileScope,
+    FileWriteReservation,
     JsonObject,
     StoredFile,
 )
@@ -38,6 +41,7 @@ from .transport import BoundedTransport, TransportError
 
 if TYPE_CHECKING:
     from extensions.ext_storage import Storage
+    from services.external_agents.retention import TemporaryTestFileRemover
     from services.file_service import FileService
 
 logger = logging.getLogger(__name__)
@@ -73,15 +77,17 @@ class DifyFileAdapter:
         storage: "Storage",
         files: "FileService",
         lifecycle: FileLifecyclePort,
+        copies: "TemporaryTestFileRemover",
         remote_transport: BoundedTransport,
         limits: FileLimits = DEFAULT_FILE_LIMITS,
         now: Callable[[], datetime] | None = None,
     ) -> None:
-        """Receive owned DB/storage adapters and a mandatory deletion/idempotency gate."""
+        """Receive owner-scoped IO, lifecycle fencing, and reserved-copy cleanup."""
         self._sessions = sessions
         self._storage = storage
         self._files = files
         self._lifecycle = lifecycle
+        self._copies = copies
         self._remote = remote_transport
         self._limits = limits
         self._now = now or (lambda: datetime.now(UTC))
@@ -233,9 +239,6 @@ class DifyFileAdapter:
 
     def store(self, scope: FileScope, blob: FileBlob, *, artifact_id: str, part_index: int) -> StoredFile:
         """Persist an authorized result through FileService and atomic lifecycle binding."""
-        from models.enums import CreatorUserRole
-        from services.file_service import FileUploadActor
-
         self._lifecycle.ensure_access(scope)
         self._remaining(scope)
         existing = self._lifecycle.find_stored(scope, artifact_id=artifact_id, part_index=part_index)
@@ -261,9 +264,9 @@ class DifyFileAdapter:
         if expected_key != reservation.storage_key:
             raise ExternalIOError("file_materialization_conflict", "The original file materialization differs.")
         try:
-            uploaded = self._files.upload_file_for_actor(
+            uploaded = self._files.upload_file(
                 actor=FileUploadActor(id=scope.actor_id, creator_role=role),
-                resource_tenant_id=scope.tenant_id,
+                tenant_id=scope.tenant_id,
                 filename=blob.filename,
                 content=blob.data,
                 mimetype=blob.media_type,
@@ -274,7 +277,7 @@ class DifyFileAdapter:
             file = StoredFile(
                 file_id=uploaded.id,
                 size=uploaded.size,
-                media_type=uploaded.mime_type,
+                media_type=blob.media_type,
                 value={
                     "dify_model_identity": "__dify__file__",
                     "id": uploaded.id,
@@ -285,7 +288,7 @@ class DifyFileAdapter:
                     "upload_file_id": uploaded.id,
                     "filename": uploaded.name,
                     "extension": uploaded.extension,
-                    "mime_type": uploaded.mime_type,
+                    "mime_type": blob.media_type,
                     "size": uploaded.size,
                 },
             )
@@ -297,20 +300,24 @@ class DifyFileAdapter:
                 try:
                     committed = self._lifecycle.find_stored(scope, artifact_id=artifact_id, part_index=part_index)
                     if committed is None:
-                        self._files.delete_file(reservation.file_id)
-                        self._storage.delete(reservation.storage_key)
-                        self._lifecycle.abort_stored(
-                            scope,
-                            artifact_id=artifact_id,
-                            part_index=part_index,
-                            file_id=reservation.file_id,
-                        )
+                        self._abort_reserved_copy(scope, reservation, artifact_id=artifact_id, part_index=part_index)
                 except Exception:
                     # Failed cleanup must retain the pending cleanup intent.
                     logger.warning("External file compensation remains pending.")
             if isinstance(error, ExternalIOError):
                 raise
             raise ExternalIOError("file_store_failed", "The returned file could not be durably stored.") from None
-        if winner.file_id != file.file_id:
-            self._files.delete_file(uploaded.id)
+        if winner.file_id != file.file_id and reservation.file_id == proposed_id:
+            self._abort_reserved_copy(scope, reservation, artifact_id=artifact_id, part_index=part_index)
         return winner
+
+    def _abort_reserved_copy(
+        self, scope: FileScope, reservation: FileWriteReservation, *, artifact_id: str, part_index: int
+    ) -> None:
+        """Revoke a fresh owned intent before deleting its exact reserved copy.
+
+        The caller must own the fresh reservation. The released intent remains
+        available to retention if deletion fails.
+        """
+        self._lifecycle.abort_stored(scope, artifact_id=artifact_id, part_index=part_index, file_id=reservation.file_id)
+        self._copies.remove(tenant_id=scope.tenant_id, file_id=reservation.file_id, storage_key=reservation.storage_key)

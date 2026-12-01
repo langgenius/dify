@@ -4,13 +4,12 @@ import httpx
 import pytest
 from sqlalchemy import func, select
 
-from adapters.external_agents.test_files import ExternalTestFileUpload
 from adapters.external_agents.transport import BoundedTransport
 from machinery.context import RequestContext
 from models.model import UploadFile
 from services.external_agents.file_profile import FileLimits
 from services.external_agents.io_contracts import ExternalIOError
-from tests.unit_tests.adapters.external_agents.test_files import FileDomain, file_domain
+from tests.unit_tests.adapters.external_agents.test_files import FileDomain, build_test_file_upload, file_domain
 
 __all__ = ["file_domain"]
 
@@ -103,9 +102,9 @@ def test_url_only_uses_one_bounded_get_and_safe_supported_metadata(
     expected_name: str,
     expected_media: str,
 ) -> None:
-    _, files, _, sessions, _ = file_domain
+    _, _, _, sessions, _ = file_domain
     peer = InferencePeer(data, media, disposition)
-    adapter = ExternalTestFileUpload(files=files, remote=BoundedTransport(peer), limits=FileLimits())
+    adapter = build_test_file_upload(file_domain, remote=BoundedTransport(peer), limits=FileLimits())
     blob = adapter.fetch(RequestContext("paste", None, "actor-a", "tenant-a"), url=url, filename=None, media_type=None)
     assert (blob.filename, blob.media_type, blob.data) == (expected_name, expected_media, data)
     assert peer.requests == [("GET", url)]
@@ -128,9 +127,8 @@ def test_url_only_uses_one_bounded_get_and_safe_supported_metadata(
 def test_auto_inference_does_not_trust_spoofed_binary_or_unsupported_response_types(
     file_domain: FileDomain, body: bytes, media: str
 ) -> None:
-    _, files, _, _, _ = file_domain
     peer = InferencePeer(body, media)
-    adapter = ExternalTestFileUpload(files=files, remote=BoundedTransport(peer), limits=FileLimits())
+    adapter = build_test_file_upload(file_domain, remote=BoundedTransport(peer), limits=FileLimits())
     with pytest.raises(ExternalIOError) as error:
         adapter.fetch(
             RequestContext("paste", None, "actor-a", "tenant-a"),
@@ -143,9 +141,8 @@ def test_auto_inference_does_not_trust_spoofed_binary_or_unsupported_response_ty
 
 
 def test_explicit_metadata_overrides_remain_compatible_and_cannot_remove_byte_limits(file_domain: FileDomain) -> None:
-    _, files, _, _, _ = file_domain
     peer = InferencePeer(b"legacy literal body", "application/octet-stream")
-    adapter = ExternalTestFileUpload(files=files, remote=BoundedTransport(peer), limits=FileLimits())
+    adapter = build_test_file_upload(file_domain, remote=BoundedTransport(peer), limits=FileLimits())
     value = adapter.fetch(
         RequestContext("paste", None, "actor-a", "tenant-a"),
         url="https://files.example/report",
@@ -154,8 +151,8 @@ def test_explicit_metadata_overrides_remain_compatible_and_cannot_remove_byte_li
     )
     assert value.filename == "legacy.pdf"
     assert value.media_type == "application/pdf"
-    bounded = ExternalTestFileUpload(
-        files=files,
+    bounded = build_test_file_upload(
+        file_domain,
         remote=BoundedTransport(peer),
         limits=FileLimits(max_document_bytes=5, max_image_bytes=7, max_total_bytes=8),
     )

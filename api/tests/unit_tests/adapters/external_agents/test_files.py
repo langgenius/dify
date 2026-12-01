@@ -11,6 +11,9 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from enums.creator import CreatorUserRole
+from services.entities.upload_file import FileUploadActor
+from services.file_adapters import build_file_service
 from sqlalchemy import Table, create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -21,12 +24,12 @@ from extensions.ext_storage import Storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from machinery.context import RequestContext
 from models import UploadFile
-from models.enums import CreatorUserRole
 from models.external_agent import ExternalAgentContextSlot, ExternalAgentFileLease, ExternalAgentInvocation
 from models.external_agent_trace import ExternalAgentDataTombstone
 from models.model import App, AppMode
 from models.tools import ToolFile
 from repositories.external_agents.file_lifecycle_repository import ExternalFileLifecycleRepository
+from repositories.external_agents.observability_repository import DatabaseTemporaryTestFileRemover
 from services.external_agents.file_profile import FileLimits
 from services.external_agents.io_contracts import (
     ExternalActorRole,
@@ -39,7 +42,7 @@ from services.external_agents.io_contracts import (
     JsonObject,
     StoredFile,
 )
-from services.file_service import FileService, FileUploadActor
+from services.file_service import FileService
 
 type FileDomain = tuple[DifyFileAdapter, FileService, Lifecycle, sessionmaker[Session], FileEgress]
 type SourceLifecycleDomain = tuple[DifyFileAdapter, FileService, sessionmaker[Session], Storage, FileScope, str]
@@ -119,25 +122,40 @@ class FileEgress:
 @pytest.fixture
 def file_domain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[FileDomain]:
     engine = create_engine("sqlite://")
-    table = UploadFile.__table__
-    assert isinstance(table, Table)
-    table.create(engine)
-    tool_table = ToolFile.__table__
-    assert isinstance(tool_table, Table)
-    tool_table.create(engine)
+    for model in (UploadFile, ToolFile, ExternalAgentFileLease):
+        table = model.__table__
+        assert isinstance(table, Table)
+        table.create(engine)
     sessions = sessionmaker(bind=engine, expire_on_commit=False)
     storage = Storage()
     storage.storage_runner = OpenDALStorage(scheme="fs", root=str(tmp_path))
-    # Inject real storage into the legacy FileService seam, not a mock object.
-    monkeypatch.setattr("services.file_service.storage", storage)
-    files = FileService(session_factory=sessions)
+    monkeypatch.setattr("services.file_adapters.storage", storage)
+    files = build_file_service(session_factory=sessions)
     lifecycle = Lifecycle()
     egress = FileEgress(b"%PDF-result")
     adapter = DifyFileAdapter(
-        sessions=sessions, storage=storage, files=files, lifecycle=lifecycle, remote_transport=BoundedTransport(egress)
+        sessions=sessions,
+        storage=storage,
+        files=files,
+        lifecycle=lifecycle,
+        copies=DatabaseTemporaryTestFileRemover(sessions=sessions, storage=storage),
+        remote_transport=BoundedTransport(egress),
     )
     yield adapter, files, lifecycle, sessions, egress
     engine.dispose()
+
+
+def build_test_file_upload(
+    domain: FileDomain, *, remote: BoundedTransport, limits: FileLimits
+) -> ExternalTestFileUpload:
+    """Assemble a test upload adapter using the domain's real SQL and storage."""
+    adapter, files, _, sessions, _ = domain
+    return ExternalTestFileUpload(
+        files=files,
+        copies=DatabaseTemporaryTestFileRemover(sessions=sessions, storage=adapter._storage),
+        remote=remote,
+        limits=limits,
+    )
 
 
 def scope(
@@ -155,9 +173,9 @@ def scope(
 
 def test_read_reconstructs_tenant_and_user_ownership_before_storage(file_domain: FileDomain) -> None:
     adapter, files, _, _, _ = file_domain
-    uploaded = files.upload_file_for_actor(
+    uploaded = files.upload_file(
         actor=FileUploadActor(id="actor-a", creator_role=CreatorUserRole.END_USER),
-        resource_tenant_id="tenant-a",
+        tenant_id="tenant-a",
         filename="report.txt",
         content=b"owned",
         mimetype="text/plain",
@@ -309,9 +327,9 @@ def test_tool_generated_file_uses_its_owned_record_and_bytes(file_domain: FileDo
 def test_storage_growth_after_authorization_does_not_escape_the_byte_cap(file_domain: FileDomain) -> None:
     """A correct DB size does not authorize a larger changed storage object."""
     adapter, files, _, sessions, _ = file_domain
-    uploaded = files.upload_file_for_actor(
+    uploaded = files.upload_file(
         actor=FileUploadActor(id="actor-a", creator_role=CreatorUserRole.END_USER),
-        resource_tenant_id="tenant-a",
+        tenant_id="tenant-a",
         filename="x.txt",
         content=b"a",
         mimetype="text/plain",
@@ -396,16 +414,27 @@ def test_invalid_output_url_is_rejected_before_network_io(file_domain: FileDomai
     assert egress.requests == []
 
 
-def test_overview_upload_plan_save_fetch_and_remove_use_actual_owned_files(
-    file_domain: FileDomain, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_overview_upload_plan_save_fetch_and_remove_use_actual_owned_files(file_domain: FileDomain) -> None:
     """Temporary upload adapters preserve exact owner, reserved ID and byte values."""
-    adapter, files, _, sessions, egress = file_domain
-    monkeypatch.setattr("adapters.external_agents.test_files.storage", adapter._storage)
-    uploads = ExternalTestFileUpload(files=files, remote=BoundedTransport(egress), limits=FileLimits())
+    adapter, _, _, sessions, egress = file_domain
+    uploads = build_test_file_upload(file_domain, remote=BoundedTransport(egress), limits=FileLimits())
     context = RequestContext("upload", None, "actor-a", "tenant-a")
     blob = FileBlob(filename="input.txt", media_type="text/plain", data=b"owned bytes")
     planned = uploads.plan(context, blob)
+    lease_id = str(uuid4())
+    with sessions.begin() as session:
+        session.add(
+            ExternalAgentFileLease(
+                id=lease_id,
+                tenant_id=context.active_workspace_id,
+                owner_id=context.account_id,
+                file_id=planned.file_id,
+                purpose="input",
+                expires_at=(datetime.now(UTC) + timedelta(minutes=5)).replace(tzinfo=None),
+                storage_key=planned.storage_key,
+                write_state="planned",
+            )
+        )
     assert uploads.upload(context, blob, reserved_file_id=planned.file_id) == planned.file_id
     with sessions() as session:
         row = session.get(UploadFile, planned.file_id)
@@ -419,7 +448,14 @@ def test_overview_upload_plan_save_fetch_and_remove_use_actual_owned_files(
     )
     assert fetched == FileBlob(filename="remote.pdf", media_type="application/pdf", data=egress.payload)
     assert [item[0] for item in egress.requests] == ["GET"]
-    uploads.remove(planned)
+    uploads.remove(context, planned)
+    assert adapter._storage.exists(planned.storage_key)
+    with sessions.begin() as session:
+        lease = session.get(ExternalAgentFileLease, lease_id)
+        assert lease is not None
+        lease.released_at = datetime.now(UTC).replace(tzinfo=None)
+        lease.write_state = "aborted"
+    uploads.remove(context, planned)
     assert not adapter._storage.exists(planned.storage_key)
     with sessions() as session:
         assert session.get(UploadFile, planned.file_id) is None
@@ -437,9 +473,9 @@ def test_paste_link_failure_does_not_create_or_forward_a_credential(
     file_domain: FileDomain, status: int, unavailable: bool, url: str, code: str
 ) -> None:
     """Paste-link is a fetch-only capability; failed links never create upload rows."""
-    _, files, _, sessions, egress = file_domain
+    _, _, _, sessions, egress = file_domain
     egress.get_status, egress.unavailable = status, unavailable
-    uploads = ExternalTestFileUpload(files=files, remote=BoundedTransport(egress), limits=FileLimits())
+    uploads = build_test_file_upload(file_domain, remote=BoundedTransport(egress), limits=FileLimits())
     with pytest.raises(ExternalIOError) as error:
         uploads.fetch(
             RequestContext("paste", None, "actor-a", "tenant-a"),
@@ -503,8 +539,8 @@ def source_lifecycle_domain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     sessions = sessionmaker(engine, expire_on_commit=False)
     storage = Storage()
     storage.storage_runner = OpenDALStorage(scheme="fs", root=str(tmp_path))
-    monkeypatch.setattr("services.file_service.storage", storage)
-    files = FileService(session_factory=sessions)
+    monkeypatch.setattr("services.file_adapters.storage", storage)
+    files = build_file_service(session_factory=sessions)
     tenant, actor, consumer_app, consumer, producer = (str(uuid4()) for _ in range(5))
     with sessions.begin() as session:
         session.add(
@@ -543,6 +579,7 @@ def source_lifecycle_domain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         storage=storage,
         files=files,
         lifecycle=ExternalFileLifecycleRepository(sessions=sessions),
+        copies=DatabaseTemporaryTestFileRemover(sessions=sessions, storage=storage),
         remote_transport=BoundedTransport(FileEgress(b"")),
     )
     yield adapter, files, sessions, storage, scope, producer
@@ -554,9 +591,9 @@ def test_revoked_overview_copy_cannot_be_revived_as_production_input_before_phys
     source_lifecycle_domain: SourceLifecycleDomain, revocation: str
 ) -> None:
     adapter, files, sessions, storage, scope, producer = source_lifecycle_domain
-    uploaded = files.upload_file_for_actor(
+    uploaded = files.upload_file(
         actor=FileUploadActor(id=scope.actor_id, creator_role=CreatorUserRole.ACCOUNT),
-        resource_tenant_id=scope.tenant_id,
+        tenant_id=scope.tenant_id,
         filename="old-test.txt",
         content=b"old overview bytes",
         mimetype="text/plain",
@@ -589,9 +626,9 @@ def test_revoked_overview_copy_cannot_be_revived_as_production_input_before_phys
 
 def production_source(domain: SourceLifecycleDomain, *, legacy_noncopy: bool = False) -> tuple[str, str]:
     _adapter, files, sessions, _storage, scope, producer = domain
-    uploaded = files.upload_file_for_actor(
+    uploaded = files.upload_file(
         actor=FileUploadActor(id=scope.actor_id, creator_role=CreatorUserRole.ACCOUNT),
-        resource_tenant_id=scope.tenant_id,
+        tenant_id=scope.tenant_id,
         filename="produced.txt",
         content=b"produced bytes",
         mimetype="text/plain",
@@ -634,9 +671,9 @@ def test_ordinary_shared_original_without_byoa_origin_keeps_existing_file_access
     source_lifecycle_domain: SourceLifecycleDomain,
 ) -> None:
     adapter, files, _sessions, _storage, scope, _producer = source_lifecycle_domain
-    uploaded = files.upload_file_for_actor(
+    uploaded = files.upload_file(
         actor=FileUploadActor(id=str(uuid4()), creator_role=CreatorUserRole.ACCOUNT),
-        resource_tenant_id=scope.tenant_id,
+        tenant_id=scope.tenant_id,
         filename="shared.txt",
         content=b"shared bytes",
         mimetype="text/plain",
@@ -722,6 +759,7 @@ def test_source_parent_revoked_during_storage_read_is_rechecked_before_returning
         storage=ParentRevokingStorage(),
         files=files,
         lifecycle=ExternalFileLifecycleRepository(sessions=sessions),
+        copies=DatabaseTemporaryTestFileRemover(sessions=sessions, storage=storage),
         remote_transport=BoundedTransport(FileEgress(b"")),
     )
     with pytest.raises(ExternalIOError, match="source"):
@@ -734,9 +772,9 @@ def test_overview_input_requires_its_exact_live_bound_lease_but_survives_page_le
     adapter, files, sessions, _storage, scope, _producer = source_lifecycle_domain
     scope = replace(scope, app_id=None)
     lease_id = str(uuid4())
-    uploaded = files.upload_file_for_actor(
+    uploaded = files.upload_file(
         actor=FileUploadActor(id=scope.actor_id, creator_role=CreatorUserRole.ACCOUNT),
-        resource_tenant_id=scope.tenant_id,
+        tenant_id=scope.tenant_id,
         filename="bound.txt",
         content=b"bound input",
         mimetype="text/plain",

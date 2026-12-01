@@ -99,7 +99,7 @@ class TestFileStore(Protocol):
 class TestFileUploadPort(Protocol):
     def plan(self, context: RequestContext, blob: FileBlob) -> FileWriteReservation: ...
     def upload(self, context: RequestContext, blob: FileBlob, *, reserved_file_id: str) -> str: ...
-    def remove(self, plan: FileWriteReservation) -> None: ...
+    def remove(self, context: RequestContext, plan: FileWriteReservation) -> None: ...
     def fetch(self, context: RequestContext, *, url: str, filename: str | None, media_type: str | None) -> FileBlob: ...
 
 
@@ -158,10 +158,11 @@ class ExternalTestService:
                 raise ExternalAgentConflictError("The test file scope expired while uploading.")
             return lease
         except Exception:
-            # A durable intent retains the owned key for cleanup retry.
+            # Revoke the owned write before attempting storage removal.
+            # A durable intent retains the key if either operation fails.
             with suppress(Exception):
-                self._uploads.remove(plan)
-            self._files.abort(context, lease_id=lease.lease_id)
+                self._files.abort(context, lease_id=lease.lease_id)
+                self._uploads.remove(context, plan)
             raise
 
     def paste_link(

@@ -199,11 +199,13 @@ def build_external_agent_services(
     }
     gateway = A2AGateway(BoundedTransport(SSRFRequester(), **transport_settings), credential_decoder=codec)
     remote = BoundedTransport(RemoteFileRequester(), **transport_settings)
+    temporary_copies = DatabaseTemporaryTestFileRemover(sessions=sessions, storage=storage)
     file_adapter = DifyFileAdapter(
         sessions=sessions,
         storage=storage,
         files=files,
         lifecycle=ExternalFileLifecycleRepository(sessions=sessions),
+        copies=temporary_copies,
         remote_transport=remote,
         limits=file_limits,
     )
@@ -293,7 +295,7 @@ def build_external_agent_services(
             statistics=observations,
             clock=clock,
             files=ExternalTestFileRepository(sessions=sessions, limits=file_limits),
-            uploads=ExternalTestFileUpload(files=files, remote=remote, limits=file_limits),
+            uploads=ExternalTestFileUpload(files=files, copies=temporary_copies, remote=remote, limits=file_limits),
             limits=file_limits,
             max_variable_bytes=dify_config.MAX_VARIABLE_SIZE,
         ),
@@ -306,9 +308,7 @@ def build_external_agent_services(
             store=observations, access=observation_access, provider=tracing.provider_configs
         ),
         trace_delivery=trace_delivery,
-        retention=ExternalRetentionService(
-            store=observations, files=DatabaseTemporaryTestFileRemover(sessions=sessions, storage=storage)
-        ),
+        retention=ExternalRetentionService(store=observations, files=temporary_copies),
         settings=settings,
         limits=limits,
         file_limits=file_limits,
