@@ -15,6 +15,7 @@ import { hasPermission } from '@/utils/permission'
 import { AppListCatalog } from './app-list-catalog'
 import { AppListCreationModals } from './app-list-creation-modals'
 import { AppListHeader } from './app-list-header'
+import { AppListPlanNotice } from './app-list-plan-notice'
 import { APP_LIST_SEARCH_DEBOUNCE_MS } from './constants'
 import { useDSLDragDrop } from './hooks/use-dsl-drag-drop'
 import { StudioListNavigation } from './list-navigation'
@@ -196,6 +197,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
             onOpenTagManagement={openTagManagement}
             showCreateButton={canCreateApp}
           />
+          <AppListPlanNotice />
           <AppListCatalog
             appListQuery={appListQuery}
             canCreateApp={canCreateApp}

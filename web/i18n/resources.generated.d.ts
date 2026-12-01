@@ -835,6 +835,11 @@ export default interface Resources {
     'structOutput.required': 'Required'
     'structOutput.structured': 'Structured'
     'structOutput.structuredTip': 'Structured Outputs is a feature that ensures the model will always generate responses that adhere to your supplied JSON Schema'
+    'studio.activeAppLimit.description':
+      | 'Your plan allows up to {{count}} active app.'
+      | 'Your plan allows up to {{count}} active apps.'
+    'studio.activeAppLimit.lockedApps': 'Some apps are disabled.'
+    'studio.activeAppLimit.title': 'Active app limit reached'
     'studio.allApps': 'All Apps'
     'studio.filters.creators': 'Creators'
     'studio.filters.reset': 'Reset'

@@ -1,3 +1,4 @@
+import type { GetFeaturesResponse } from '@dify/contracts/api/console/features/types.gen'
 import { zAppPagination } from '@dify/contracts/api/console/apps/zod.gen'
 import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { createInstance } from 'i18next'
@@ -6,6 +7,7 @@ import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import appMessages from '@/i18n/locales/en-US/app.json'
+import billing from '@/i18n/locales/en-US/billing.json'
 import common from '@/i18n/locales/en-US/common.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import time from '@/i18n/locales/en-US/time.json'
@@ -16,12 +18,24 @@ import { createTestNavigation } from '@/test/next-navigation'
 import { List } from '../list'
 
 vi.unmock('react-i18next')
+
+// TODO(subscription-downgrade-preview): Replace preview cases with real downgrade and permission responses.
+const preview = vi.hoisted(() => ({ enabled: false, canUpgrade: undefined as boolean | undefined }))
+// boundary: Each scenario configures the local preview independently of the checked-in default.
+vi.mock(import('@/features/subscription-downgrade/preview-config'), () => ({
+  subscriptionDowngradePreview: preview,
+}))
+
+beforeEach(() => {
+  preview.enabled = false
+  preview.canUpgrade = undefined
+})
 const testPageUrl = window.location.href
 const currentUrl = () => `${window.location.pathname}${window.location.search}`
 afterEach(() => window.history.replaceState(null, '', testPageUrl))
 
 // The list renders behind the page the user came from, so Back can be checked against it.
-async function setup(listUrl: string) {
+async function setup(listUrl: string, quota?: GetFeaturesResponse['apps']) {
   await page.viewport(1280, 800)
   window.history.replaceState(null, '', '/previous-page')
   window.history.pushState(null, '', listUrl)
@@ -31,7 +45,7 @@ async function setup(listUrl: string) {
       console: {
         apps: { get: () => noApps, starred: { get: () => noApps } },
         explore: { apps: { get: () => ({ recommended_apps: [], categories: [] }) } },
-        features: { get: () => zGetFeaturesResponse.parse({}) },
+        features: { get: () => zGetFeaturesResponse.parse({ apps: quota }) },
         tags: { get: () => [] },
         workspaces: { current: { members: { get: () => ({ accounts: [] }) } } },
       },
@@ -40,15 +54,20 @@ async function setup(listUrl: string) {
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
-    resources: { 'en-US': { app: appMessages, common, navigation, time } },
+    resources: { 'en-US': { app: appMessages, billing, common, navigation, time } },
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
   const { queryClient } = createConsoleQueryWrapper({
     accountProfile: { id: 'user-1' },
     workspacePermissionKeys: ['app.create_and_management'],
-    features: {},
-    systemFeatures: { rbac_enabled: true, enable_learn_app: false },
+    features: quota ? { apps: quota } : {},
+    currentWorkspace: { role: 'owner' },
+    systemFeatures: {
+      deployment_edition: quota ? 'CLOUD' : 'COMMUNITY',
+      rbac_enabled: true,
+      enable_learn_app: false,
+    },
   })
   const { NavigationProvider } = createTestNavigation({ url: listUrl })
   const screen = await render(
@@ -120,3 +139,28 @@ it('closes a dialog opened from a link in place, keeping Back to the previous pa
   await expect.poll(currentUrl).toBe('/apps')
   await goBack('/previous-page')
 })
+
+it('offers pricing to the workspace owner when usage exceeds the app limit', async () => {
+  preview.canUpgrade = false
+  const { screen } = await setup('/apps', { size: 7, limit: 5 })
+  await expect.element(screen.getByText('Active app limit reached')).toBeVisible()
+  await expect.element(screen.getByText('Some apps are disabled.')).not.toBeInTheDocument()
+  await screen.getByRole('button', { name: 'Upgrade', exact: true }).click()
+  await expect.poll(currentUrl).toBe('/apps?pricing=open')
+})
+
+it.each([true, false])(
+  'applies the preview upgrade permission %s below quota',
+  async (canUpgrade) => {
+    preview.enabled = true
+    preview.canUpgrade = canUpgrade
+    const { screen } = await setup('/apps', { size: 2, limit: 5 })
+    await expect.element(screen.getByText('Active app limit reached')).toBeVisible()
+    const upgrade = screen.getByRole('button', { name: 'Upgrade', exact: true })
+    if (canUpgrade) {
+      await expect.element(upgrade).toBeEnabled()
+    } else {
+      await expect.element(upgrade).not.toBeInTheDocument()
+    }
+  },
+)
