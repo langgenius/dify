@@ -33,7 +33,7 @@ jobs:
       has_changes: ${{ steps.collect.outputs.has_changes }}
 
     steps:
-      - name: Resolve target branch
+      - name: Resolve target branch and commit
         id: target
         shell: bash
         env:
@@ -41,27 +41,32 @@ jobs:
           PR_NUMBER: ${{ inputs.pr_number }}
           INPUT_BRANCH: ${{ inputs.branch }}
           WORKFLOW_REF: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
 
           resolved_pr_number=''
+          target_sha=''
           if [[ -n "$PR_NUMBER" ]]; then
             if [[ ! "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
               echo "Invalid pr_number: $PR_NUMBER" >&2
               exit 1
             fi
-            pr_json=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefName,isCrossRepository,state)
-            is_cross_repo=$(jq -r '.isCrossRepository' <<< "$pr_json")
-            if [[ "$is_cross_repo" == 'true' ]]; then
-              echo "Cannot push visual baselines back to a cross-repository fork PR (#$PR_NUMBER)." >&2
-              exit 1
-            fi
-            pr_state=$(jq -r '.state' <<< "$pr_json")
-            if [[ "$pr_state" != 'OPEN' ]]; then
+            pr_json=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}")
+            pr_state=$(jq -r '.state // ""' <<< "$pr_json")
+            if [[ "$pr_state" != 'open' ]]; then
               echo "Refusing to update baselines on non-open PR #$PR_NUMBER (state: $pr_state)." >&2
               exit 1
             fi
-            target_branch=$(jq -r '.headRefName' <<< "$pr_json")
+            head_repo=$(jq -r '.head.repo.full_name // ""' <<< "$pr_json" | tr '[:upper:]' '[:lower:]')
+            base_repo=$(jq -r '.base.repo.full_name // ""' <<< "$pr_json" | tr '[:upper:]' '[:lower:]')
+            current_repo=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+            if [[ -z "$head_repo" || "$head_repo" != "$current_repo" || "$base_repo" != "$current_repo" ]]; then
+              echo "Cannot push visual baselines back to a cross-repository fork PR (#$PR_NUMBER)." >&2
+              exit 1
+            fi
+            target_branch=$(jq -r '.head.ref // ""' <<< "$pr_json")
+            target_sha=$(jq -r '.head.sha // ""' <<< "$pr_json")
             resolved_pr_number="$PR_NUMBER"
           elif [[ -n "$INPUT_BRANCH" ]]; then
             target_branch="$INPUT_BRANCH"
@@ -69,47 +74,90 @@ jobs:
             target_branch="$WORKFLOW_REF"
           fi
 
-          if [[ -z "$target_branch" || "$target_branch" == 'main' || "$target_branch" == 'master' ]]; then
+          if [[ -z "$target_branch" || "$target_branch" == 'main' || "$target_branch" == 'master' || ( -n "$DEFAULT_BRANCH" && "$target_branch" == "$DEFAULT_BRANCH" ) ]]; then
             echo "Refusing to update baselines without a non-default branch target (resolved: '${target_branch}')." >&2
             exit 1
           fi
 
-          if [[ "$target_branch" =~ [[:cntrl:]] || "$target_branch" == -* ]]; then
+          if [[ "$target_branch" =~ [[:cntrl:]] || "$target_branch" == -* ]] || ! git check-ref-format "refs/heads/${target_branch}"; then
             echo "Invalid target branch name: ${target_branch}" >&2
+            exit 1
+          fi
+
+          if [[ -z "$target_sha" ]]; then
+            encoded_branch=$(jq -rn --arg b "$target_branch" '$b | @uri')
+            branch_json=$(gh api "repos/${GITHUB_REPOSITORY}/branches/${encoded_branch}")
+            resolved_name=$(jq -r '.name // ""' <<< "$branch_json")
+            if [[ "$resolved_name" != "$target_branch" ]]; then
+              echo "Resolved branch '${resolved_name}' did not match target '${target_branch}'." >&2
+              exit 1
+            fi
+            target_sha=$(jq -r '.commit.sha // ""' <<< "$branch_json")
+          fi
+
+          if [[ ! "$target_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid resolved target commit SHA: ${target_sha}" >&2
             exit 1
           fi
 
           {
             echo "branch=$target_branch"
             echo "pr_number=$resolved_pr_number"
+            echo "sha=$target_sha"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Checkout target branch
+      - name: Checkout target commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/heads/${{ steps.target.outputs.branch }}
+          ref: ${{ steps.target.outputs.sha }}
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Record checked-out commit
+      - name: Verify checked-out commit
         id: checked_out
         shell: bash
+        env:
+          EXPECTED_SHA: ${{ steps.target.outputs.sha }}
         run: |
           set -euo pipefail
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          actual_sha=$(git rev-parse HEAD)
+          if [[ "$actual_sha" != "$EXPECTED_SHA" ]]; then
+            echo "Checked-out commit ${actual_sha} did not match expected ${EXPECTED_SHA}." >&2
+            exit 1
+          fi
+          echo "sha=$actual_sha" >> "$GITHUB_OUTPUT"
 
-      - name: Setup web environment
-        uses: ./.github/actions/setup-web
+      # Inline toolchain setup without local composite actions or Actions cache reads/writes
+      # so workflow_dispatch never runs untrusted local action YAML or touches default-branch caches.
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          cache-save: 'false'
+          node-version-file: package.json
+          package-manager-cache: false
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-manager: false
+          cache: false
+          cache-save: false
+          cache-toolchain: false
+          run-install: false
+
+      - name: Install web dependencies
+        shell: bash
+        run: vp install --frozen-lockfile
 
       - name: Install Chromium for Browser Mode
         timeout-minutes: 15
         working-directory: ./packages/dify-ui
+        shell: bash
         run: vp exec playwright install --with-deps --only-shell chromium
 
       - name: Regenerate Linux visual regression baselines
-        run: pnpm -C packages/dify-ui test:visual:update
+        working-directory: ./packages/dify-ui
+        shell: bash
+        run: vp run --no-cache test:visual:update
 
       - name: Collect updated visual baseline PNGs
         id: collect
@@ -248,19 +296,25 @@ jobs:
           TARGET_BRANCH: ${{ needs.generate.outputs.target_branch }}
           EXPECTED_HEAD_SHA: ${{ needs.generate.outputs.head_sha }}
           PR_NUMBER: ${{ needs.generate.outputs.pr_number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           APP_TOKEN: ${{ steps.app-token.outputs.token }}
           APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
 
-          if [[ -z "$TARGET_BRANCH" || "$TARGET_BRANCH" == 'main' || "$TARGET_BRANCH" == 'master' ]]; then
+          if [[ -z "$TARGET_BRANCH" || "$TARGET_BRANCH" == 'main' || "$TARGET_BRANCH" == 'master' || ( -n "$DEFAULT_BRANCH" && "$TARGET_BRANCH" == "$DEFAULT_BRANCH" ) ]]; then
             echo "Refusing invalid target branch: '${TARGET_BRANCH}'." >&2
             exit 1
           fi
 
-          if [[ "$TARGET_BRANCH" =~ [[:cntrl:]] || "$TARGET_BRANCH" == -* ]]; then
+          if [[ "$TARGET_BRANCH" =~ [[:cntrl:]] || "$TARGET_BRANCH" == -* ]] || ! git check-ref-format "refs/heads/${TARGET_BRANCH}"; then
             echo "Invalid target branch name: ${TARGET_BRANCH}" >&2
+            exit 1
+          fi
+
+          if [[ ! "$EXPECTED_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid expected head SHA: ${EXPECTED_HEAD_SHA}" >&2
             exit 1
           fi
 
