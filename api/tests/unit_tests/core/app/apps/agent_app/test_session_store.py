@@ -4,17 +4,19 @@ import pytest
 from dify_agent.protocol.snapshot import SessionSnapshot
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.app.apps.agent_app.session_store import AgentAppSessionScope, AgentAppWorkspaceStore
 from core.workflow.file_reference import build_file_reference
 from models.agent import (
     AgentConfigVersionKind,
     AgentWorkingResourceStatus,
+    AgentWorkspace,
     AgentWorkspaceBinding,
     AgentWorkspaceOwnerType,
 )
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, Conversation
-from services.agent.workspace_service import AgentWorkspaceNotFoundError, AgentWorkspaceService
+from services.agent.workspace_service import AgentWorkspaceService
 from services.errors.file import UploadFileReferenceNotFoundError
 from tests.helpers.unit.model_factories import make_upload_file
 
@@ -136,18 +138,32 @@ def test_load_or_create_uses_exact_caller_binding(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ) -> None:
+    """Use the stored participant when the caller's Workspace has another binding."""
     _persist_conversation(sqlite_session, binding_id="binding-1")
-    get_binding = MagicMock(return_value=_binding())
+    binding = _binding()
+    workspace = AgentWorkspace(
+        id=binding.workspace_id,
+        tenant_id=binding.tenant_id,
+        app_id=binding.app_id,
+        owner_type=AgentWorkspaceOwnerType.CONVERSATION,
+        owner_id="conversation-1",
+        owner_scope_key="root",
+        backend_workspace_ref="backend-workspace-1",
+    )
+    decoy = _binding()
+    decoy.id = "other-binding"
+    decoy.backend_binding_ref = "other-backend-binding"
+    sqlite_session.add_all([workspace, decoy, binding])
+    sqlite_session.commit()
+
     create = MagicMock()
     store = AgentAppWorkspaceStore()
-    monkeypatch.setattr(AgentWorkspaceService, "get_active_binding", get_binding)
-    monkeypatch.setattr(AgentWorkspaceService, "validate_binding_generation", MagicMock())
     monkeypatch.setattr(AgentWorkspaceService, "create_binding", create)
 
     stored = store.load_or_create(_scope())
 
     assert stored.binding_id == "binding-1"
-    assert get_binding.call_args.kwargs["binding_id"] == "binding-1"
+    assert stored.backend_binding_ref == "backend-binding-1"
     create.assert_not_called()
 
 
@@ -155,17 +171,17 @@ def test_normal_conversation_pointer_does_not_create_replacement_binding(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ) -> None:
-    _persist_conversation(sqlite_session, binding_id="unavailable-binding")
-    get_binding = MagicMock(return_value=None)
+    """An unavailable participant raises before making a replacement binding."""
+    caller = _persist_conversation(sqlite_session, binding_id="unavailable-binding")
     create = MagicMock()
     store = AgentAppWorkspaceStore()
-    monkeypatch.setattr(AgentWorkspaceService, "get_active_binding", get_binding)
     monkeypatch.setattr(AgentWorkspaceService, "create_binding", create)
 
     with pytest.raises(AgentWorkspaceNotFoundError, match="Caller participant Binding is unavailable"):
         store.load_or_create(_scope())
 
-    assert get_binding.call_args.kwargs["binding_id"] == "unavailable-binding"
+    sqlite_session.refresh(caller)
+    assert caller.agent_workspace_binding_id == "unavailable-binding"
     create.assert_not_called()
 
 

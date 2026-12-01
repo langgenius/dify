@@ -8,6 +8,7 @@ from dify_agent.protocol.snapshot import SessionSnapshot
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.agent.workspace import AgentWorkspaceNotFoundError, WorkspaceOwnerScope
 from core.db.session_factory import session_factory
 from models.agent import (
     AgentConfigDraft,
@@ -17,12 +18,8 @@ from models.agent import (
     AgentWorkspaceOwnerType,
 )
 from models.model import App, Conversation
-from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
-from services.agent.workspace_service import (
-    AgentWorkspaceNotFoundError,
-    AgentWorkspaceService,
-    WorkspaceOwnerScope,
-)
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
+from services.agent.workspace_service import AgentWorkspaceService
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,15 +116,14 @@ class AgentAppWorkspaceStore:
         scope: AgentAppSessionScope,
         binding_id: str,
     ) -> AgentWorkspaceBinding:
-        binding = AgentWorkspaceService.get_active_binding(
-            session=session,
+        binding = AgentWorkspaceRepository(session=session).get_active_binding(
             tenant_id=scope.tenant_id,
             binding_id=binding_id,
             expected_owner_scope=scope.workspace_owner,
         )
         if binding is None or binding.agent_id != scope.agent_id:
             raise AgentWorkspaceNotFoundError("Caller participant Binding is unavailable")
-        AgentWorkspaceService.validate_binding_generation(
+        validate_binding_generation(
             binding,
             base_home_snapshot_id=scope.home_snapshot_id,
             agent_config_version_id=scope.agent_config_snapshot_id,

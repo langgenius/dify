@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.agent.workspace import AgentWorkspaceNotFoundError, WorkspaceOwnerScope
 from models.agent import (
     AgentConfigVersionKind,
     AgentHomeSnapshot,
@@ -15,12 +16,9 @@ from models.agent import (
     AgentWorkspaceBinding,
     AgentWorkspaceOwnerType,
 )
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from services.agent import workspace_service
-from services.agent.workspace_service import (
-    AgentWorkspaceNotFoundError,
-    AgentWorkspaceService,
-    WorkspaceOwnerScope,
-)
+from services.agent.workspace_service import AgentWorkspaceService
 from tests.helpers.unit.config_override import apply_config_overrides
 
 
@@ -246,8 +244,7 @@ def test_get_active_binding_resolves_exact_participant(sqlite_session: Session) 
     sqlite_session.add_all([conversation_workspace, build_workspace, conversation_binding, build_binding])
     sqlite_session.commit()
 
-    resolved = AgentWorkspaceService.get_active_binding(
-        session=sqlite_session,
+    resolved = AgentWorkspaceRepository(session=sqlite_session).get_active_binding(
         tenant_id="tenant-1",
         binding_id=conversation_binding.id,
         expected_owner_scope=_scope(),
@@ -271,8 +268,7 @@ def test_get_active_binding_rejects_wrong_owner(sqlite_session: Session) -> None
     sqlite_session.add_all([build_workspace, build_binding])
     sqlite_session.commit()
 
-    resolved = AgentWorkspaceService.get_active_binding(
-        session=sqlite_session,
+    resolved = AgentWorkspaceRepository(session=sqlite_session).get_active_binding(
         tenant_id="tenant-1",
         binding_id=build_binding.id,
         expected_owner_scope=_scope(),
@@ -288,8 +284,7 @@ def test_retire_non_final_binding_keeps_workspace_active(sqlite_session: Session
     sqlite_session.add_all([workspace, binding, other_binding])
     sqlite_session.commit()
 
-    retired_id = AgentWorkspaceService.retire_binding(
-        session=sqlite_session,
+    retired_id = AgentWorkspaceRepository(session=sqlite_session).retire_binding(
         tenant_id="tenant-1",
         binding_id=binding.id,
     )
@@ -307,7 +302,7 @@ def test_retire_final_binding_retires_workspace(sqlite_session: Session) -> None
     sqlite_session.add_all([workspace, binding])
     sqlite_session.commit()
 
-    AgentWorkspaceService.retire_binding(session=sqlite_session, tenant_id="tenant-1", binding_id=binding.id)
+    AgentWorkspaceRepository(session=sqlite_session).retire_binding(tenant_id="tenant-1", binding_id=binding.id)
 
     assert binding.status is AgentWorkingResourceStatus.RETIRED
     assert workspace.status is AgentWorkingResourceStatus.RETIRED
@@ -321,8 +316,7 @@ def test_retire_workspace_retires_all_active_bindings(sqlite_session: Session) -
     sqlite_session.add_all([workspace, *bindings])
     sqlite_session.commit()
 
-    retired_id = AgentWorkspaceService.retire_workspace(
-        session=sqlite_session,
+    retired_id = AgentWorkspaceRepository(session=sqlite_session).retire_workspace(
         tenant_id="tenant-1",
         workspace_id=workspace.id,
     )
@@ -340,8 +334,7 @@ def test_resolve_active_binding_for_scope_returns_matching_participant(sqlite_se
     sqlite_session.add_all([workspace, binding])
     sqlite_session.commit()
 
-    resolved = AgentWorkspaceService.resolve_active_binding_for_scope(
-        session=sqlite_session,
+    resolved = AgentWorkspaceRepository(session=sqlite_session).resolve_active_binding_for_scope(
         scope=WorkspaceOwnerScope(
             tenant_id="tenant-1",
             app_id="app-1",
@@ -377,8 +370,7 @@ def test_retire_all_for_conversation_retires_only_matching_conversation_workspac
     sqlite_session.add_all([matching, other_conversation, workflow_run])
     sqlite_session.commit()
 
-    retired_ids = AgentWorkspaceService.retire_all_for_conversation(
-        session=sqlite_session,
+    retired_ids = AgentWorkspaceRepository(session=sqlite_session).retire_all_for_conversation(
         tenant_id="tenant-1",
         app_id="app-1",
         conversation_id="conversation-1",
@@ -411,8 +403,7 @@ def test_retire_all_for_app_retires_only_active_workspaces_for_that_app(sqlite_s
     sqlite_session.add_all([active, already_retired, other_app, active_binding, other_binding])
     sqlite_session.commit()
 
-    retired_ids = AgentWorkspaceService.retire_all_for_app(
-        session=sqlite_session,
+    retired_ids = AgentWorkspaceRepository(session=sqlite_session).retire_all_for_app(
         tenant_id="tenant-1",
         app_id="app-1",
     )
@@ -461,9 +452,9 @@ def test_binding_lookups_ignore_bad_metering_configuration_and_remain_tenant_sco
     workspace, binding = _workspace(), _binding()
     sqlite_session.add_all([workspace, binding])
     sqlite_session.commit()
+    workspaces = AgentWorkspaceRepository(session=sqlite_session)
     assert (
-        AgentWorkspaceService.get_active_binding(
-            session=sqlite_session,
+        workspaces.get_active_binding(
             tenant_id=binding.tenant_id,
             binding_id=binding.id,
             expected_owner_scope=_scope(),
@@ -471,16 +462,14 @@ def test_binding_lookups_ignore_bad_metering_configuration_and_remain_tenant_sco
         is binding
     )
     assert (
-        AgentWorkspaceService.resolve_active_binding_for_scope(
-            session=sqlite_session,
+        workspaces.resolve_active_binding_for_scope(
             scope=_scope(),
             agent_id=binding.agent_id,
         )
         is binding
     )
     assert (
-        AgentWorkspaceService.get_active_binding(
-            session=sqlite_session,
+        workspaces.get_active_binding(
             tenant_id="another-tenant",
             binding_id=binding.id,
             expected_owner_scope=_scope(),

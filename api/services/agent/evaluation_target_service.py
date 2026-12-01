@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
+from core.agent.workspace import WorkspaceOwnerScope
 from core.app.apps.agent_app.runtime_request_builder import (
     AgentAppRuntimeBuildContext,
     AgentAppRuntimeRequest,
@@ -28,7 +29,8 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import AppStatus
 from models.model import App, AppMode
-from services.agent.workspace_service import AgentWorkspaceService, WorkspaceOwnerScope
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
+from services.agent.workspace_service import AgentWorkspaceService
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,14 +124,13 @@ class AgentEvaluationTargetService:
             owner_id=run_item_id,
         )
         if binding_id:
-            binding = AgentWorkspaceService.get_active_binding(
-                session=session,
+            binding = AgentWorkspaceRepository(session=session).get_active_binding(
                 tenant_id=tenant_id,
                 binding_id=binding_id,
                 expected_owner_scope=scope,
             )
             if binding is not None and binding.agent_id == target.agent_id:
-                AgentWorkspaceService.validate_binding_generation(
+                validate_binding_generation(
                     binding,
                     base_home_snapshot_id=target.home_snapshot_id,
                     agent_config_version_id=target.config_snapshot_id,

@@ -111,6 +111,46 @@ class AgentWorkspaceRepository:
         with session_factory.begin() as session:
             yield cls(session=session)
 
+    def resolve_active_workspace(self, *, scope: WorkspaceOwnerScope) -> AgentWorkspace | None:
+        """Return the active Workspace matching the full owner scope, if one exists."""
+        return self._session.scalar(
+            select(AgentWorkspace).where(
+                AgentWorkspace.tenant_id == scope.tenant_id,
+                AgentWorkspace.app_id == scope.app_id,
+                AgentWorkspace.owner_type == scope.owner_type,
+                AgentWorkspace.owner_id == scope.owner_id,
+                AgentWorkspace.owner_scope_key == scope.owner_scope_key,
+                AgentWorkspace.status == AgentWorkingResourceStatus.ACTIVE,
+            )
+        )
+
+    def resolve_active_binding_for_scope(
+        self, *, scope: WorkspaceOwnerScope, agent_id: str
+    ) -> AgentWorkspaceBinding | None:
+        """Return the most recent active participant for this Agent and Workspace owner, if present."""
+        return self._session.scalar(
+            select(AgentWorkspaceBinding)
+            .join(
+                AgentWorkspace,
+                (AgentWorkspace.tenant_id == AgentWorkspaceBinding.tenant_id)
+                & (AgentWorkspace.id == AgentWorkspaceBinding.workspace_id),
+            )
+            .where(
+                AgentWorkspaceBinding.tenant_id == scope.tenant_id,
+                AgentWorkspaceBinding.app_id == scope.app_id,
+                AgentWorkspaceBinding.agent_id == agent_id,
+                AgentWorkspaceBinding.status == AgentWorkingResourceStatus.ACTIVE,
+                AgentWorkspace.tenant_id == scope.tenant_id,
+                AgentWorkspace.app_id == scope.app_id,
+                AgentWorkspace.owner_type == scope.owner_type,
+                AgentWorkspace.owner_id == scope.owner_id,
+                AgentWorkspace.owner_scope_key == scope.owner_scope_key,
+                AgentWorkspace.status == AgentWorkingResourceStatus.ACTIVE,
+            )
+            .order_by(AgentWorkspaceBinding.created_at.desc())
+            .limit(1)
+        )
+
     def get_active_binding(
         self,
         *,

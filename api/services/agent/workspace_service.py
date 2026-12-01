@@ -1,9 +1,4 @@
-"""Own Workspace and AgentWorkspaceBinding product lifecycle.
-
-Dify API keeps the lifecycle ledger, and the Agent backend allocates resources.
-Retire methods stage changes in the caller's transaction. The resource collector
-handles physical cleanup after commit.
-"""
+"""Allocate Agent backend resources and stage their Workspace ledger rows."""
 
 from __future__ import annotations
 
@@ -26,82 +21,14 @@ from models.agent import (
     AgentWorkspace,
     AgentWorkspaceBinding,
 )
-from repositories.agent.agent_workspace_repository import (
-    AgentWorkspaceRepository,
-    validate_binding_generation,
-)
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 
 
 class AgentWorkspaceService:
-    """Allocate and manage working-environment resources.
+    """Allocate a participant and stage its Binding in the caller's transaction."""
 
-    A Binding ID is the participant identity. Product callers persist that ID
-    and use :meth:`get_active_binding`; Agent and Workspace attributes are not
-    participant lookup keys.
-    """
-
-    @classmethod
-    def resolve_active_workspace(cls, *, session: Session, scope: WorkspaceOwnerScope) -> AgentWorkspace | None:
-        return session.scalar(
-            select(AgentWorkspace).where(
-                AgentWorkspace.tenant_id == scope.tenant_id,
-                AgentWorkspace.app_id == scope.app_id,
-                AgentWorkspace.owner_type == scope.owner_type,
-                AgentWorkspace.owner_id == scope.owner_id,
-                AgentWorkspace.owner_scope_key == scope.owner_scope_key,
-                AgentWorkspace.status == AgentWorkingResourceStatus.ACTIVE,
-            )
-        )
-
-    @classmethod
-    def get_active_binding(
-        cls,
-        *,
-        session: Session,
-        tenant_id: str,
-        binding_id: str,
-        expected_owner_scope: WorkspaceOwnerScope,
-    ) -> AgentWorkspaceBinding | None:
-        return AgentWorkspaceRepository(session=session).get_active_binding(
-            tenant_id=tenant_id, binding_id=binding_id, expected_owner_scope=expected_owner_scope
-        )
-
-    @classmethod
-    def resolve_active_binding_for_scope(
-        cls,
-        *,
-        session: Session,
-        scope: WorkspaceOwnerScope,
-        agent_id: str,
-    ) -> AgentWorkspaceBinding | None:
-        """Return the ACTIVE participant for a stable Workspace owner scope."""
-
-        return session.scalar(
-            select(AgentWorkspaceBinding)
-            .join(
-                AgentWorkspace,
-                (AgentWorkspace.tenant_id == AgentWorkspaceBinding.tenant_id)
-                & (AgentWorkspace.id == AgentWorkspaceBinding.workspace_id),
-            )
-            .where(
-                AgentWorkspaceBinding.tenant_id == scope.tenant_id,
-                AgentWorkspaceBinding.app_id == scope.app_id,
-                AgentWorkspaceBinding.agent_id == agent_id,
-                AgentWorkspaceBinding.status == AgentWorkingResourceStatus.ACTIVE,
-                AgentWorkspace.tenant_id == scope.tenant_id,
-                AgentWorkspace.app_id == scope.app_id,
-                AgentWorkspace.owner_type == scope.owner_type,
-                AgentWorkspace.owner_id == scope.owner_id,
-                AgentWorkspace.owner_scope_key == scope.owner_scope_key,
-                AgentWorkspace.status == AgentWorkingResourceStatus.ACTIVE,
-            )
-            .order_by(AgentWorkspaceBinding.created_at.desc())
-            .limit(1)
-        )
-
-    @classmethod
+    @staticmethod
     def create_binding(
-        cls,
         *,
         session: Session,
         scope: WorkspaceOwnerScope,
@@ -132,7 +59,7 @@ class AgentWorkspaceService:
             if home_snapshot is None:
                 raise AgentWorkspaceNotFoundError("base Home Snapshot is unavailable")
             home_snapshot_ref = home_snapshot.snapshot_ref
-        workspace = cls.resolve_active_workspace(session=session, scope=scope)
+        workspace = AgentWorkspaceRepository(session=session).resolve_active_workspace(scope=scope)
         workspace_id = workspace.id if workspace is not None else str(uuidv7())
         binding_id = str(uuidv7())
         with create_workspace_client() as client:
@@ -175,52 +102,6 @@ class AgentWorkspaceService:
         )
         session.add(binding)
         return binding
-
-    @classmethod
-    def retire_binding(cls, *, session: Session, tenant_id: str, binding_id: str) -> str | None:
-        """Stage retirement of an active binding in the caller's transaction."""
-        return AgentWorkspaceRepository(session=session).retire_binding(tenant_id=tenant_id, binding_id=binding_id)
-
-    @classmethod
-    def retire_workspace(cls, *, session: Session, tenant_id: str, workspace_id: str) -> str | None:
-        return AgentWorkspaceRepository(session=session).retire_workspace(
-            tenant_id=tenant_id, workspace_id=workspace_id
-        )
-
-    @classmethod
-    def retire_all_for_app(cls, *, session: Session, tenant_id: str, app_id: str) -> list[str]:
-        """Stage retirement of the active tenant workspaces owned by the App."""
-        return AgentWorkspaceRepository(session=session).retire_all_for_app(tenant_id=tenant_id, app_id=app_id)
-
-    @classmethod
-    def retire_all_for_conversation(
-        cls,
-        *,
-        session: Session,
-        tenant_id: str,
-        app_id: str,
-        conversation_id: str,
-    ) -> list[str]:
-        """Retire all ACTIVE conversation-owned Workspaces for one Chatflow conversation."""
-        return AgentWorkspaceRepository(session=session).retire_all_for_conversation(
-            tenant_id=tenant_id, app_id=app_id, conversation_id=conversation_id
-        )
-
-    @staticmethod
-    def validate_binding_generation(
-        binding: AgentWorkspaceBinding,
-        *,
-        base_home_snapshot_id: str | None,
-        agent_config_version_id: str,
-        agent_config_version_kind: AgentConfigVersionKind,
-    ) -> None:
-        """Require an owner-checked binding to match the expected Agent config and Home generation."""
-        validate_binding_generation(
-            binding,
-            base_home_snapshot_id=base_home_snapshot_id,
-            agent_config_version_id=agent_config_version_id,
-            agent_config_version_kind=agent_config_version_kind,
-        )
 
 
 __all__ = [

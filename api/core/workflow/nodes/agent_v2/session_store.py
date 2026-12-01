@@ -11,6 +11,7 @@ from dify_agent.protocol.snapshot import SessionSnapshot
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.agent.workspace import AgentWorkspaceNotFoundError, WorkspaceOwnerScope
 from core.db.session_factory import session_factory
 from core.workflow.node_execution_process_data import (
     AGENT_SESSION_BRANCH_KEY,
@@ -26,12 +27,8 @@ from models.agent import (
     AgentWorkspaceOwnerType,
 )
 from models.workflow import WorkflowNodeExecutionModel
-from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
-from services.agent.workspace_service import (
-    AgentWorkspaceNotFoundError,
-    AgentWorkspaceService,
-    WorkspaceOwnerScope,
-)
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
+from services.agent.workspace_service import AgentWorkspaceService
 
 _CALLER_VISIBILITY_ATTEMPTS = 60
 _CALLER_VISIBILITY_INTERVAL_SECONDS = 0.05
@@ -143,8 +140,7 @@ class WorkflowAgentWorkspaceStore:
     ) -> AgentWorkspaceBinding | None:
         """Look up the participant that pins a Chatflow node's generation."""
 
-        return AgentWorkspaceService.resolve_active_binding_for_scope(
-            session=session,
+        return AgentWorkspaceRepository(session=session).resolve_active_binding_for_scope(
             scope=scope,
             agent_id=agent_id,
         )
@@ -208,8 +204,7 @@ class WorkflowAgentWorkspaceStore:
                 session_generation=session_generation,
                 session_branch=session_branch,
             )
-            binding = AgentWorkspaceService.get_active_binding(
-                session=session,
+            binding = AgentWorkspaceRepository(session=session).get_active_binding(
                 tenant_id=tenant_id,
                 binding_id=binding_id,
                 expected_owner_scope=owner_scope,
@@ -291,8 +286,7 @@ class WorkflowAgentWorkspaceStore:
             else:
                 if stored_workflow_binding_id is None:
                     raise AgentWorkspaceNotFoundError("Workflow node execution caller identity is missing")
-                resolved_binding = AgentWorkspaceService.get_active_binding(
-                    session=session,
+                resolved_binding = AgentWorkspaceRepository(session=session).get_active_binding(
                     tenant_id=scope.tenant_id,
                     binding_id=binding_id,
                     expected_owner_scope=scope.workspace_owner,
@@ -300,7 +294,7 @@ class WorkflowAgentWorkspaceStore:
                 if resolved_binding is None or resolved_binding.agent_id != scope.agent_id:
                     raise AgentWorkspaceNotFoundError("Workflow node participant Binding is unavailable")
                 binding = resolved_binding
-                AgentWorkspaceService.validate_binding_generation(
+                validate_binding_generation(
                     binding,
                     base_home_snapshot_id=home_snapshot_id,
                     agent_config_version_id=scope.agent_config_snapshot_id,
@@ -412,7 +406,7 @@ class WorkflowAgentWorkspaceStore:
                 agent_id=scope.agent_id,
             )
             if existing_binding is not None:
-                AgentWorkspaceService.validate_binding_generation(
+                validate_binding_generation(
                     existing_binding,
                     base_home_snapshot_id=home_snapshot_id,
                     agent_config_version_id=scope.agent_config_snapshot_id,
