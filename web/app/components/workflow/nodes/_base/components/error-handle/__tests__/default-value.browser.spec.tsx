@@ -33,8 +33,10 @@ const codeNode: CodeNodeType = {
   },
 }
 
-function DefaultValues() {
-  const [forms, setForms] = useState<DefaultValueForm[]>(() => getDefaultValue(codeNode))
+function DefaultValues({ initialForms }: { initialForms?: DefaultValueForm[] }) {
+  const [forms, setForms] = useState<DefaultValueForm[]>(
+    () => initialForms ?? getDefaultValue(codeNode),
+  )
   return (
     <>
       <DefaultValue
@@ -79,4 +81,24 @@ it('initializes and edits boolean defaults while preserving their types', async 
       { key: 'flags', type: VarType.arrayBoolean, value: '[true,false]' },
     ]),
   )
+})
+
+it.each([
+  { value: 'true', checked: true },
+  { value: 'false', checked: false },
+  { value: ' \ttrue\r\n', checked: true },
+  { value: 'tru', checked: false },
+])('displays and edits an imported boolean default $value', async ({ value, checked }) => {
+  onTestFinished(guardUnexpectedFetch())
+  const screen = await renderWorkflowBrowserComponent(
+    <DefaultValues initialForms={[{ key: 'flag', type: VarType.boolean, value }]} />,
+  )
+  const flag = screen.getByRole('switch', { name: 'flag', exact: true })
+  await expect.element(flag).toHaveAttribute('aria-checked', String(checked))
+
+  await flag.click()
+  await expect.element(flag).toHaveAttribute('aria-checked', String(!checked))
+  await expect
+    .element(screen.getByRole('status', { name: 'Saved defaults' }))
+    .toHaveTextContent(JSON.stringify([{ key: 'flag', type: VarType.boolean, value: !checked }]))
 })
