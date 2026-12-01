@@ -124,7 +124,7 @@ export const useSegmentListData = (
     }
   }, [segments])
   const prevPathnameRef = useRef(pathname)
-  // Reset list on pathname change
+  // Reset list on pathname change; mount revalidation is owned by the segment query freshness policy.
   useEffect(() => {
     if (prevPathnameRef.current === pathname) return
     prevPathnameRef.current = pathname

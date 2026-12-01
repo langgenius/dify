@@ -10,6 +10,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { ChunkingMode as ChunkingModeEnum } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { segmentImportStatus } from '@/types/dataset'
 import { useSegmentListData } from '../use-segment-list-data'
 
@@ -741,6 +742,85 @@ describe('useSegmentListData', () => {
     })
   })
 
+  describe('Mount and revalidation', () => {
+    it('fetches once on an uncached initial mount without cancelling or invalidating', async () => {
+      const firstLoad = createDeferred<ConsoleSegmentListResponse>()
+      getSegments.mockReturnValueOnce(firstLoad.promise)
+      const { wrapper } = createConsoleQueryWrapper({ queryClient })
+      const clearSelection = vi.fn()
+
+      const { result } = renderHook(
+        () => useSegmentListData({ ...defaultOptions, clearSelection }),
+        { wrapper },
+      )
+
+      expect(getSegments).toHaveBeenCalledTimes(1)
+      expect(mockQueryClient.invalidateQueries).not.toHaveBeenCalled()
+      expect(clearSelection).not.toHaveBeenCalled()
+
+      await act(async () => {
+        firstLoad.resolve({
+          data: [createMockSegment({ id: 'seg-1' })],
+          total: 1,
+          total_pages: 1,
+          page: 1,
+          limit: 10,
+        })
+        await firstLoad.promise
+      })
+
+      await waitFor(() => expect(result.current.segments.map((s) => s.id)).toEqual(['seg-1']))
+      expect(getSegments).toHaveBeenCalledTimes(1)
+      expect(mockQueryClient.invalidateQueries).not.toHaveBeenCalled()
+    })
+
+    it('revalidates cached segments when reopening a document within staleTime', async () => {
+      const preImportList: ConsoleSegmentListResponse = {
+        data: [createMockSegment({ id: 'seg-1', content: 'Pre-import chunk' })],
+        total: 1,
+        total_pages: 1,
+        page: 1,
+        limit: 10,
+      }
+      const postImportList: ConsoleSegmentListResponse = {
+        data: [
+          createMockSegment({ id: 'seg-1', content: 'Pre-import chunk' }),
+          createMockSegment({ id: 'seg-2', content: 'Imported chunk' }),
+        ],
+        total: 2,
+        total_pages: 1,
+        page: 1,
+        limit: 10,
+      }
+      const revalidation = createDeferred<ConsoleSegmentListResponse>()
+      getSegments.mockResolvedValueOnce(preImportList).mockReturnValueOnce(revalidation.promise)
+      const { wrapper } = createConsoleQueryWrapper({ queryClient })
+
+      const firstVisit = renderHook(() => useSegmentListData(defaultOptions), { wrapper })
+      await waitFor(() => expect(firstVisit.result.current.segments).toHaveLength(1))
+      expect(firstVisit.result.current.totalText).toContain('1')
+
+      firstVisit.unmount()
+      mockQueryClient.invalidateQueries.mockClear()
+
+      const reopen = renderHook(() => useSegmentListData(defaultOptions), { wrapper })
+      expect(reopen.result.current.isLoadingSegmentList).toBe(false)
+      expect(reopen.result.current.segments.map((s) => s.id)).toEqual(['seg-1'])
+      expect(getSegments).toHaveBeenCalledTimes(2)
+      expect(mockQueryClient.invalidateQueries).not.toHaveBeenCalled()
+
+      await act(async () => {
+        revalidation.resolve(postImportList)
+        await revalidation.promise
+      })
+
+      await waitFor(() =>
+        expect(reopen.result.current.segments.map((s) => s.id)).toEqual(['seg-1', 'seg-2']),
+      )
+      expect(reopen.result.current.totalText).toContain('2')
+    })
+  })
+
   describe('Effect: pathname change', () => {
     it('clears selection and reloads when navigating to another document', () => {
       const clearSelection = vi.fn()
@@ -758,19 +838,66 @@ describe('useSegmentListData', () => {
   })
 
   describe('Effect: import status', () => {
-    it('reloads the list when an in-progress import completes', () => {
+    it('reloads the list when an in-progress import completes', async () => {
+      const preImportList: ConsoleSegmentListResponse = {
+        data: [createMockSegment({ id: 'seg-1' })],
+        total: 1,
+        total_pages: 1,
+        page: 1,
+        limit: 10,
+      }
+      const postImportList: ConsoleSegmentListResponse = {
+        data: [createMockSegment({ id: 'seg-1' }), createMockSegment({ id: 'seg-2' })],
+        total: 2,
+        total_pages: 1,
+        page: 1,
+        limit: 10,
+      }
+      getSegments.mockResolvedValueOnce(preImportList).mockResolvedValueOnce(postImportList)
+      const { wrapper } = createConsoleQueryWrapper({ queryClient })
       const clearSelection = vi.fn()
-      const { rerender } = renderHook(
-        ({ importStatus }: { importStatus: SegmentImportStatus }) =>
+      const { result, rerender } = renderHook(
+        ({ importStatus }: { importStatus: SegmentImportStatus | undefined }) =>
           useSegmentListData({ ...defaultOptions, clearSelection, importStatus }),
         {
-          wrapper: createWrapper(),
-          initialProps: { importStatus: segmentImportStatus.processing as SegmentImportStatus },
+          wrapper,
+          initialProps: {
+            importStatus: segmentImportStatus.processing as SegmentImportStatus | undefined,
+          },
         },
       )
+      await waitFor(() => expect(result.current.segments.map((s) => s.id)).toEqual(['seg-1']))
       clearSelection.mockClear()
       mockQueryClient.invalidateQueries.mockClear()
+
       rerender({ importStatus: segmentImportStatus.completed })
+
+      expect(clearSelection).toHaveBeenCalledTimes(1)
+      expectSegmentListsRefetched()
+      await waitFor(() =>
+        expect(result.current.segments.map((s) => s.id)).toEqual(['seg-1', 'seg-2']),
+      )
+
+      // Dismissing the completed state back to undefined does not trigger another refresh.
+      clearSelection.mockClear()
+      mockQueryClient.invalidateQueries.mockClear()
+      rerender({ importStatus: undefined })
+      expect(clearSelection).not.toHaveBeenCalled()
+      expect(mockQueryClient.invalidateQueries).not.toHaveBeenCalled()
+      expect(getSegments).toHaveBeenCalledTimes(2)
+    })
+
+    it('clears selection and invalidates when mounted already in completed import status', () => {
+      const clearSelection = vi.fn()
+      renderHook(
+        () =>
+          useSegmentListData({
+            ...defaultOptions,
+            clearSelection,
+            importStatus: segmentImportStatus.completed,
+          }),
+        { wrapper: createWrapper() },
+      )
       expect(clearSelection).toHaveBeenCalledTimes(1)
       expectSegmentListsRefetched()
     })
