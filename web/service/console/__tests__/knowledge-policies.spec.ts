@@ -510,4 +510,24 @@ describe('knowledge space mutation policies', () => {
     expect(isInvalidated(knowledgeTags)).toBe(true)
     expect(isInvalidated(appTags)).toBe(false)
   })
+
+  it.each([
+    ['succeeds', null],
+    ['fails', new Error('failed')],
+  ])('refreshes agent access queries when the workspace toggle %s', async (_, error) => {
+    const access = consoleQuery.knowledgeFs.agentAccess.get.queryKey()
+    const workspace = consoleQuery.knowledgeFs.agentAccess.workspace.get.queryKey()
+    seed(access, workspace)
+
+    await consoleQuery.knowledgeFs.agentAccess.workspace.patch.mutationOptions().onSettled!(
+      undefined as never,
+      error,
+      { body: { enabled: true } },
+      undefined as never,
+      { client: queryClient, meta: undefined },
+    )
+
+    expect(isInvalidated(access)).toBe(true)
+    expect(isInvalidated(workspace)).toBe(true)
+  })
 })

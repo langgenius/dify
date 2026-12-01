@@ -78,6 +78,30 @@ it('skips unchanged bindings and invalidates only the selected tag category', as
     expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
 })
 
+it('refreshes skill lists, skill tags and tag catalog after binding skill tags', async () => {
+  const { queryClient, result } = renderMutation()
+  const skillKeys = [
+    consoleQuery.workspaces.current.skills.get.key({ type: 'query' }),
+    consoleQuery.workspaces.current.skills.get.key({ type: 'infinite' }),
+    consoleQuery.workspaces.current.skills.tags.get.key({ type: 'query' }),
+    tagKey('skill'),
+  ]
+  for (const key of skillKeys) queryClient.setQueryData(key, [])
+
+  await act(async () => {
+    await result.current.mutateAsync({
+      currentTagIds: [],
+      nextTagIds: ['skill-tag-1'],
+      targetId: 'skill-1',
+      type: 'skill',
+    })
+  })
+
+  for (const key of skillKeys) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
+  for (const key of [...appKeys(), tagKey('app'), tagKey('knowledge')])
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
+})
+
 it('refreshes Agent tags, lists and the edited detail after both writes settle on partial failure', async () => {
   const { queryClient, result } = renderMutation()
   const detailKey = (agentId: string) =>

@@ -4,6 +4,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { ConsoleClient } from '../index'
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { invalidateSkillListQueries } from './skills'
 
 // A renamed or deleted tag changes the tag chips on every resource that carries it.
 const taggedResources = ['apps', 'agent', 'datasets', 'knowledgeFs', 'workspaces.current.skills']
@@ -93,4 +94,5 @@ export function invalidateTaggedResources(
       query.apps.starred.get.key(),
       query.apps.recent.get.key(),
     ])
+  if (type === 'skill') return invalidateSkillListQueries(query, client)
 }
