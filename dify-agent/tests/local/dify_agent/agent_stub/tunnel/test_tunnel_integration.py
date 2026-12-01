@@ -12,6 +12,9 @@ from typing import cast
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import httpx2 as httpx
+from pydantic_ai import RunContext
+from pydantic_ai.models.test import TestModel
+from pydantic_ai.usage import RunUsage
 import pytest
 from shellctl.client import ShellctlClient, ShellctlClientError
 from shellctl.shared import CreateTunnelResponse, HealthResponse, RunJobRequest
@@ -57,13 +60,6 @@ class _FakeRuntimeLease:
     commands: ShellCommandProtocol
     layout: RuntimeLayout
     agent_stub_tunnel_target: AgentStubTunnelTarget | None = None
-    handle: str = "sb-test"
-
-
-@dataclass(slots=True)
-class _FakeRunContext:
-    deps: Deps
-    prompt: str = "hello"
 
 
 def _execution_context() -> DifyExecutionContextLayerConfig:
@@ -313,7 +309,6 @@ async def test_shell_capability_tunnel_lifecycle_env_isolation_and_teardown_orde
     async with websockets.serve(ws_handler, "127.0.0.1", 0) as server:
         port = server.sockets[0].getsockname()[1]
         lease = _FakeRuntimeLease(
-            handle="sb-1",
             commands=FakeCommands(),
             layout=RuntimeLayout(home_dir="/home/agent", workspace_dir="/workspace"),
             agent_stub_tunnel_target=AgentStubTunnelTarget(
@@ -343,8 +338,8 @@ async def test_shell_capability_tunnel_lifecycle_env_isolation_and_teardown_orde
                 ),
                 run_id="run-1",
             )
-            deps.resources.leases["runtime"] = cast(RuntimeLease, cast(object, lease))
-            ctx = _FakeRunContext(deps=deps, prompt="hello")
+            deps.resources.leases["runtime"] = lease
+            ctx = RunContext(deps=deps, model=TestModel(), usage=RunUsage())
             cap = ShellCapability("shell")
 
             async def handler() -> object:
@@ -391,7 +386,7 @@ async def test_shell_capability_tunnel_lifecycle_env_isolation_and_teardown_orde
                 ws_done.set()
                 return "done"
 
-            result = await cap.wrap_run(cast(object, ctx), handler=handler)  # pyright: ignore[reportArgumentType]
+            result = await cap.wrap_run(ctx, handler=handler)  # pyright: ignore[reportArgumentType]
             assert result == "done"
 
     assert [p.session_id for p in seen_knowledge_principals] == [None, "kfs-live-1", None]
@@ -555,12 +550,11 @@ async def test_knowledge_fs_start_and_tunnel_mode_masking() -> None:
             run_id="run-kfs",
         )
         lease = _FakeRuntimeLease(
-            handle="sb-kfs",
             commands=FakeProbeCommands(),
             layout=RuntimeLayout(home_dir="/home/agent", workspace_dir="/workspace"),
             agent_stub_tunnel_target=None,
         )
-        deps.resources.leases["runtime"] = cast(RuntimeLease, cast(object, lease))
+        deps.resources.leases["runtime"] = lease
         return deps
 
     async with httpx.AsyncClient() as http_client:
@@ -704,13 +698,13 @@ async def test_binding_file_download_tunnel_only_and_auto_fallback() -> None:
             events.append(f"delete_tunnel:{tunnel_id}")
 
     class _FakeBackend:
-        def __init__(self, lease: object) -> None:
+        def __init__(self, lease: RuntimeLease) -> None:
             self._lease = lease
 
         async def acquire(self, binding_ref: str) -> RuntimeLease:
             del binding_ref
             events.append("acquire_lease")
-            return cast(RuntimeLease, self._lease)
+            return self._lease
 
         async def release(self, lease: RuntimeLease) -> None:
             del lease
