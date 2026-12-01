@@ -17,6 +17,9 @@ export function formTypeContracts(formRef: React.Ref<HTMLFormElement>) {
   expectTypeOf<FormSubmitEventReason>().toEqualTypeOf<'none'>()
   expectTypeOf<FormActions>().toEqualTypeOf<{ validate: (fieldName?: string) => void }>()
   expectTypeOf<FormProps['errors']>().toEqualTypeOf<Record<string, string | string[]> | undefined>()
+  expectTypeOf<FormProps['validationMode']>().toEqualTypeOf<
+    'onSubmit' | 'onBlur' | 'onChange' | undefined
+  >()
   expectTypeOf<
     Parameters<NonNullable<FormProps<WorkspaceFormValues>['onFormSubmit']>>[0]
   >().toEqualTypeOf<WorkspaceFormValues>()

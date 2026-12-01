@@ -29,9 +29,9 @@ export function alertTypeContracts(
 
   const checkTitleProps = (props: AlertTitleProps) => props.render
   const checkDescriptionProps = (props: AlertDescriptionProps) => props.render
-  const checkSpreadCloseAriaProps = (ariaProps: React.AriaAttributes) => (
-    <AlertClose {...ariaProps} aria-label="Dismiss alert" />
-  )
+  const checkSpreadCloseAriaProps = (
+    ariaProps: Pick<React.AriaAttributes, 'aria-describedby' | 'aria-controls'>,
+  ) => <AlertClose {...ariaProps} aria-label="Dismiss alert" />
 
   const composed = (
     <Alert type="warning" role="note" ref={divRef}>
