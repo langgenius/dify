@@ -247,6 +247,20 @@ it('opens the Chatflow starter from the Builder first empty state', async () => 
   expect(api.create).not.toHaveBeenCalled()
 })
 
+it('uses the Builder prompt to name the app in its creation request', async () => {
+  const { screen, router } = await setup('/apps', { features: { dify_builder_enabled: true } })
+  await screen.getByRole('button', { name: 'Create', exact: true }).click()
+  await screen.getByRole('menuitem', { name: 'Workflow' }).click()
+  const starter = screen.getByRole('dialog', { name: 'Build your next workflow' })
+  await starter.getByRole('textbox').fill('请帮我生成一个工单摘要。按优先级分组。')
+  await starter.getByRole('button', { name: 'Send', exact: true }).click()
+
+  await expect.poll(() => router.push.mock.lastCall).toEqual(['/app/created-app/workflow'])
+  expect(api.create).toHaveBeenCalledExactlyOnceWith({
+    body: expect.objectContaining({ mode: 'workflow', name: '工单摘要' }),
+  })
+})
+
 it('honors the Cloud app quota inside the original form', async () => {
   const { screen } = await setup('/apps?create=blank', {
     features: {
