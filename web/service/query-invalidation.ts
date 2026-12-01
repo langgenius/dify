@@ -22,7 +22,7 @@ function invalidateEach(
   client: QueryClient,
   queryKeys: QueryKey[],
   options?: InvalidateQueryKeysOptions,
-): Promise<void> {
+) {
   const exact = options?.exact
   const predicate = options?.predicate
   const refetchType = options?.refetchType
@@ -48,7 +48,7 @@ function invalidateEach(
         ? client.invalidateQueries(filters, invalidateOptions)
         : client.invalidateQueries(filters)
     }),
-  ).then(() => undefined)
+  )
 }
 
 /**
@@ -65,7 +65,7 @@ export function invalidateQueryKeys(
   client: QueryClient,
   queryKeys: QueryKey[],
   options?: InvalidateQueryKeysOptions,
-): Promise<void> {
+) {
   const exact = options?.exact
   const predicate = options?.predicate
   const refetchType = options?.refetchType

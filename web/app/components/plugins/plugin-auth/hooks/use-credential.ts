@@ -53,7 +53,7 @@ export const useInvalidPluginCredentialInfoHook = (pluginPayload: PluginPayload)
         }),
       ],
       options,
-    )
+    ).then(() => {})
   }
 }
 
