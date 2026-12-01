@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -180,21 +181,20 @@ func (s *Service) RunJob(req *RunJobRequest) (*JobResult, error) {
 		return nil, err
 	}
 
+	// Validate req.TunnelID before s.suspend.admit() so an unknown or closed
+	// tunnel ID does not interrupt an in-flight suspension save.
 	var tunnelTokenPath string
 	jobEnv := req.Env
 	if req.TunnelID != "" {
-		if s.tunnels == nil {
-			return nil, NewServerError(404, "tunnel_not_found", fmt.Sprintf("Unknown or closed tunnel id: %s", req.TunnelID))
+		var ok bool
+		if s.tunnels != nil {
+			tunnelTokenPath, ok = s.tunnels.TokenPath(req.TunnelID)
 		}
-		tokenPath, ok := s.tunnels.TokenPath(req.TunnelID)
 		if !ok {
 			return nil, NewServerError(404, "tunnel_not_found", fmt.Sprintf("Unknown or closed tunnel id: %s", req.TunnelID))
 		}
-		tunnelTokenPath = tokenPath
 		copied := make(map[string]string, len(req.Env)+1)
-		for k, v := range req.Env {
-			copied[k] = v
-		}
+		maps.Copy(copied, req.Env)
 		copied[envvar.EnvAgentStubAPIBaseURL] = "unix://" + s.config.ProxySocket() + "?tunnel=" + req.TunnelID
 		delete(copied, envvar.EnvAgentStubAuthJWE)
 		jobEnv = copied

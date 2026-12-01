@@ -142,11 +142,6 @@ func (c *Config) ProxySocket() string {
 	return filepath.Join(c.RuntimeDir, "proxy.sock")
 }
 
-// TunnelsDir returns the directory holding per-tunnel token subdirectories.
-func (c *Config) TunnelsDir() string {
-	return filepath.Join(c.RuntimeDir, "tunnels")
-}
-
 func defaultStateDir() string {
 	if runtime.GOOS == "darwin" {
 		home, _ := os.UserHomeDir()

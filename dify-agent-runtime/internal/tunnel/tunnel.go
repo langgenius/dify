@@ -3,7 +3,7 @@
 //
 // Each tunnel pairs a public tunnel_id (used in REST paths and job env URLs)
 // with a 256-bit local tunnel_token stored only in process memory (indexed by
-// SHA-256) and in a 0600 file protected per-job by Landlock V1.
+// SHA-256) and in a 0600 file protected per-job by Landlock (ABI v2, with v1 fallback).
 package tunnel
 
 import (

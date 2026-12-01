@@ -141,7 +141,7 @@ or `ptrace`.
 
 See [here](./internal/envvar/envvar.go)
 
-Requires Linux ≥ 5.19 (Landlock ABI v2) with Landlock enabled. When path isolation is enabled,
+Requires Linux ≥ 5.13 with Landlock enabled (Linux ≥ 5.19 / Landlock ABI v2 recommended for `REFER`). When path isolation is enabled,
 any Landlock setup error aborts the job with exit code `125` before the user
 script executes. Deployments may explicitly set
 `SHELLCTL_ENABLE_PATH_ISOLATION=false` to disable this restriction.

@@ -49,9 +49,6 @@ func TestConfigPaths(t *testing.T) {
 	if cfg.ProxySocket() != "/tmp/shellctl-test/runtime/proxy.sock" {
 		t.Errorf("unexpected ProxySocket: %s", cfg.ProxySocket())
 	}
-	if cfg.TunnelsDir() != "/tmp/shellctl-test/runtime/tunnels" {
-		t.Errorf("unexpected TunnelsDir: %s", cfg.TunnelsDir())
-	}
 	if cfg.RunnerPath() != "/tmp/shellctl-test/runtime/bin/shellctl-runner" {
 		t.Errorf("unexpected RunnerPath: %s", cfg.RunnerPath())
 	}
