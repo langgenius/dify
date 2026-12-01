@@ -94,6 +94,12 @@ def test_list_for_workspace_uses_join_membership_and_preserves_account_lifecycle
 
     result = WorkspaceMemberQueryRepository(sqlite_session_factory).list_for_workspace(workspace.id)
 
+    repo = WorkspaceMemberQueryRepository(sqlite_session_factory)
+    page, total = repo.member_page(workspace.id, page=2, limit=2, keyword="MeMbEr")
+    assert [member.id for member in page] == ["closed", "pending"]
+    assert total == 5
+    assert repo.member_page(workspace.id, page=1, limit=50, keyword="%") == ((), 0)
+
     by_id = {member.id: member for member in result}
     assert set(by_id) == {"active", "uninitialized", "pending", "banned", "closed"}
     assert by_id["active"] == WorkspaceMemberRecord(

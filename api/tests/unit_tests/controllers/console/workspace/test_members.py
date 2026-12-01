@@ -73,6 +73,23 @@ def _account(*, tenant: Tenant | None = None, account_id: str = "account-1", ema
 
 
 class TestMemberListApi:
+    def test_pagination_forwards_search_and_returns_workspace_count(self, app: Flask) -> None:
+        context = RequestContext(request_id="r", trace_id="t", account_id="actor", active_workspace_id="workspace")
+        service = MagicMock(spec=WorkspaceMemberQueryService)
+        service.list_current_page.return_value = ((), 51)
+        api = MemberListApi()
+        with (
+            app.test_request_context("/?page=2&limit=50&keyword=%20Mia%20"),
+            patch(
+                "controllers.console.workspace.members.application_services",
+                return_value=_ApplicationServicesStub(service),
+            ),
+        ):
+            result, status = unwrap(api.get)(api, request_context=context)
+        assert status == HTTPStatus.OK
+        assert result == {"accounts": [], "total": 51}
+        service.list_current_page.assert_called_once_with(context, page=2, limit=50, keyword="Mia")
+
     def test_get_passes_context_and_serializes_application_result(self, app: Flask) -> None:
         api = MemberListApi()
         method = unwrap(api.get)
