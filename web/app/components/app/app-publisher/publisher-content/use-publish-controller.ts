@@ -13,6 +13,7 @@ import { collaborationManager } from '@/app/components/workflow/collaboration/co
 import { webSocketClient } from '@/app/components/workflow/collaboration/core/websocket-manager'
 import { WorkflowContext } from '@/app/components/workflow/context'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   appWorkflowQueryOptions,
   appWorkflowVersionsInfiniteQueryOptions,
@@ -41,9 +42,9 @@ function refreshAppDeploymentData(queryClient: QueryClient, appId: string) {
       },
     })
 
-  void Promise.all([
-    queryClient.invalidateQueries({ queryKey: workflowVersionsQuery.queryKey }),
-    queryClient.invalidateQueries({ queryKey: environmentDeploymentsQuery.queryKey }),
+  void invalidateQueryKeys(queryClient, [
+    workflowVersionsQuery.queryKey,
+    environmentDeploymentsQuery.queryKey,
   ]).catch((error) => {
     console.warn('[app-publisher] refresh deployment data failed', error)
   })
