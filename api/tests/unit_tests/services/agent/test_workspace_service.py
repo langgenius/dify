@@ -15,6 +15,7 @@ from models.agent import (
     AgentWorkspaceBinding,
     AgentWorkspaceOwnerType,
 )
+from services.agent import workspace_service
 from services.agent.workspace_service import (
     AgentWorkspaceNotFoundError,
     AgentWorkspaceService,
@@ -104,9 +105,8 @@ def test_workspace_client_honors_the_configured_snapshot_timeout(monkeypatch: py
         AGENT_BACKEND_HOME_SNAPSHOT_TIMEOUT_SECONDS=123.5,
     )
 
-    client = AgentWorkspaceService._client()
-
-    assert client._timeout == 123.5
+    with workspace_service.create_workspace_client() as client:
+        assert client._timeout == 123.5
 
 
 def test_create_binding_success_persists_new_workspace_and_binding(
@@ -123,7 +123,7 @@ def test_create_binding_success_persists_new_workspace_and_binding(
     )
     sqlite_session.commit()
     client = _backend_client()
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
+    monkeypatch.setattr(workspace_service, "create_workspace_client", lambda: nullcontext(client))
 
     binding = AgentWorkspaceService.create_binding(
         session=sqlite_session,
@@ -151,7 +151,7 @@ def test_create_binding_without_home_snapshot_uses_backend_default(
     monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
     client = _backend_client()
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
+    monkeypatch.setattr(workspace_service, "create_workspace_client", lambda: nullcontext(client))
 
     binding = AgentWorkspaceService.create_binding(
         session=sqlite_session,
@@ -174,7 +174,7 @@ def test_create_binding_rejects_missing_explicit_home_snapshot_before_backend_ca
     monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
     client = _backend_client()
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
+    monkeypatch.setattr(workspace_service, "create_workspace_client", lambda: nullcontext(client))
 
     with pytest.raises(AgentWorkspaceNotFoundError, match="base Home Snapshot is unavailable"):
         AgentWorkspaceService.create_binding(
@@ -204,7 +204,7 @@ def test_create_second_binding_reuses_existing_workspace(
     sqlite_session.add_all([workspace, first_binding, home])
     sqlite_session.commit()
     client = _backend_client()
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
+    monkeypatch.setattr(workspace_service, "create_workspace_client", lambda: nullcontext(client))
 
     binding = AgentWorkspaceService.create_binding(
         session=sqlite_session,
@@ -435,7 +435,7 @@ def test_binding_creation_ignores_unavailable_metering_configuration(
         AGENT_SANDBOX_METERING_START_AT="invalid",
     )
     client = _backend_client()
-    monkeypatch.setattr(AgentWorkspaceService, "_client", lambda: nullcontext(client))
+    monkeypatch.setattr(workspace_service, "create_workspace_client", lambda: nullcontext(client))
     binding = AgentWorkspaceService.create_binding(
         session=sqlite_session,
         scope=_scope(),

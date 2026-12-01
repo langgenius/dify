@@ -140,7 +140,7 @@ class AgentWorkspaceService:
         workspace = cls.resolve_active_workspace(session=session, scope=scope)
         workspace_id = workspace.id if workspace is not None else str(uuidv7())
         binding_id = str(uuidv7())
-        with cls._client() as client:
+        with create_workspace_client() as client:
             allocation = client.create_execution_binding_sync(
                 CreateExecutionBindingRequest(
                     tenant_id=scope.tenant_id,
@@ -280,8 +280,6 @@ class AgentWorkspaceService:
             agent_config_version_id=agent_config_version_id,
             agent_config_version_kind=agent_config_version_kind,
         )
-
-    _client = staticmethod(create_workspace_client)
 
 
 __all__ = [
