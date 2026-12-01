@@ -38,7 +38,6 @@ export function fileTreeTypeContracts(
   sectionRef: React.Ref<HTMLElement>,
   ulRef: React.Ref<HTMLUListElement>,
   liRef: React.Ref<HTMLLIElement>,
-  divRef: React.Ref<HTMLDivElement>,
   buttonRef: React.Ref<HTMLButtonElement>,
   spanRef: React.Ref<HTMLSpanElement>,
 ) {
@@ -79,7 +78,6 @@ export function fileTreeTypeContracts(
     >
       <FileTreeList ref={ulRef}>
         <FileTreeFolder
-          ref={divRef}
           defaultOpen
           onOpenChange={(open, details) => {
             expectTypeOf(open).toEqualTypeOf<boolean>()
@@ -101,7 +99,6 @@ export function fileTreeTypeContracts(
             <FileTreeLabel ref={spanRef}>src</FileTreeLabel>
           </FileTreeFolderTrigger>
           <FileTreeFolderPanel
-            ref={divRef}
             keepMounted
             hiddenUntilFound={false}
             className={(state) => (state.open ? 'block' : undefined)}
