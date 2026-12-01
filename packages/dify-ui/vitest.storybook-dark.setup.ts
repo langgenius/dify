@@ -1,5 +1,29 @@
+import type { TestContext } from 'vitest'
 import { afterEach, beforeEach, expect } from 'vitest'
 import { captureStoryFailureScreenshot } from './vitest.storybook-screenshot'
+
+type ThemeName = 'light' | 'dark'
+
+type StoryTestContext = {
+  story?: {
+    globals?: { theme?: unknown }
+    parameters?: { themes?: { themeOverride?: unknown } }
+  }
+}
+
+function isThemeName(value: unknown): value is ThemeName {
+  return value === 'light' || value === 'dark'
+}
+
+function resolveExpectedTheme(context: StoryTestContext): ThemeName {
+  const themeOverride = context.story?.parameters?.themes?.themeOverride
+  if (isThemeName(themeOverride)) return themeOverride
+
+  const storyTheme = context.story?.globals?.theme
+  if (isThemeName(storyTheme)) return storyTheme
+
+  return 'dark'
+}
 
 function resolveTokenColor(tokenName: string): string {
   const probe = document.createElement('div')
@@ -17,10 +41,10 @@ function resolveTokenColor(tokenName: string): string {
   }
 }
 
-/** Verify the dark theme attribute, color scheme, and core surface/text CSS tokens. */
-function assertDarkThemeApplied(): void {
-  expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
-  expect(document.documentElement.dataset.theme).toBe('dark')
+/** Verify the active theme attribute, color scheme, and core surface/text CSS tokens. */
+function assertThemeApplied(expectedTheme: ThemeName): void {
+  expect(document.documentElement.getAttribute('data-theme')).toBe(expectedTheme)
+  expect(document.documentElement.dataset.theme).toBe(expectedTheme)
 
   const rootStyle = getComputedStyle(document.documentElement)
   const bodyStyle = getComputedStyle(document.body)
@@ -29,35 +53,45 @@ function assertDarkThemeApplied(): void {
   const resolvedPanelBg = resolveTokenColor('--color-components-panel-bg')
   const resolvedTextPrimary = resolveTokenColor('--color-text-primary')
 
-  expect(rootStyle.colorScheme).toBe('dark')
+  expect(rootStyle.colorScheme).toBe(expectedTheme)
   expect(panelBg).not.toBe('')
-  expect(panelBg).not.toBe('#ffffff')
   expect(textPrimary).not.toBe('')
-  expect(textPrimary).not.toBe('#101828')
   expect(resolvedPanelBg).not.toBe('rgba(0, 0, 0, 0)')
-  expect(resolvedPanelBg).not.toBe('rgb(255, 255, 255)')
   expect(resolvedTextPrimary).not.toBe('rgba(0, 0, 0, 0)')
-  expect(resolvedTextPrimary).not.toBe('rgb(16, 24, 40)')
   expect(resolvedTextPrimary).not.toBe(resolvedPanelBg)
   expect(bodyStyle.backgroundColor).toBe(resolvedPanelBg)
   expect(bodyStyle.color).toBe(resolvedTextPrimary)
+
+  if (expectedTheme === 'dark') {
+    expect(panelBg).not.toBe('#ffffff')
+    expect(textPrimary).not.toBe('#101828')
+    expect(resolvedPanelBg).not.toBe('rgb(255, 255, 255)')
+    expect(resolvedTextPrimary).not.toBe('rgb(16, 24, 40)')
+  } else {
+    expect(panelBg).toBe('#ffffff')
+    expect(textPrimary).toBe('#101828')
+    expect(resolvedPanelBg).toBe('rgb(255, 255, 255)')
+    expect(resolvedTextPrimary).toBe('rgb(16, 24, 40)')
+  }
 }
 
-// Clear any previous attribute before each story so the post-run check proves
-// `withThemeByDataAttribute` itself applied `data-theme="dark"` via `initialGlobals`.
+// Initialize dark mode before each story runs so initial renders, loaders, and layout effects
+// observe dark CSS tokens immediately instead of starting with a missing `data-theme` attribute.
+document.documentElement.dataset.theme = 'dark'
+
 beforeEach(() => {
-  delete document.documentElement.dataset.theme
+  document.documentElement.dataset.theme = 'dark'
 })
 
 // Run in Vitest `afterEach` after `composedStory.run()` finishes and Storybook removes its
 // pause-animations stylesheet, so a failed theme assertion never leaves animations paused for
 // subsequent stories in the file. Explicitly capture a failure screenshot because Vitest's
 // post-test phase already ran before Vitest `afterEach`.
-afterEach(async (context) => {
+afterEach(async (context: TestContext) => {
   if (context.task.result?.state !== 'pass') return
 
   try {
-    assertDarkThemeApplied()
+    assertThemeApplied(resolveExpectedTheme(context as StoryTestContext))
   } catch (error) {
     await captureStoryFailureScreenshot(context)
     throw error
