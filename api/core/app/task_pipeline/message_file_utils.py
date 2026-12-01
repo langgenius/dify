@@ -6,7 +6,7 @@ from core.tools.signature import sign_tool_file
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
 from graphon.file import FileTransferMethod
 from graphon.file import helpers as file_helpers
-from libs.helper import parse_uuid
+from libs.uuid_utils import parse_uuid
 from models.model import MessageFile, UploadFile
 from models.tools import ToolFile
 

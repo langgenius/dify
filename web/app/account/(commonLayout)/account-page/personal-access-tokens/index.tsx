@@ -133,25 +133,25 @@ export default function PersonalAccessTokens() {
                 className="min-h-0 flex-1 scroll-pt-9 overflow-auto rounded-lg border border-divider-regular bg-components-panel-bg"
               >
                 <table
-                  className="w-full min-w-200 table-fixed text-start system-xs-regular text-text-secondary"
+                  className="w-full min-w-200 table-fixed system-xs-regular text-text-secondary"
                   aria-busy={query.isFetching}
                 >
                   <caption className="sr-only">{t(($) => $['personalAccessToken.title'])}</caption>
                   <thead className="sticky top-0 z-10 h-9 bg-components-panel-bg system-xs-medium text-text-tertiary">
                     <tr>
-                      <th className="w-3/16 px-3 text-start font-medium">
+                      <th className="w-3/16 px-3 font-medium">
                         {t(($) => $['resourceAccessToken.name'])}
                       </th>
-                      <th className="w-1/4 px-3 text-start font-medium">
+                      <th className="w-1/4 px-3 font-medium">
                         {t(($) => $['personalAccessToken.access'])}
                       </th>
-                      <th className="w-1/5 px-3 text-start font-medium">
+                      <th className="w-1/5 px-3 font-medium">
                         {t(($) => $['personalAccessToken.status'])}
                       </th>
-                      <th className="px-3 text-start font-medium">
+                      <th className="px-3 font-medium">
                         {t(($) => $['personalAccessToken.expires'])}
                       </th>
-                      <th className="px-3 text-start font-medium">
+                      <th className="px-3 font-medium">
                         {t(($) => $['personalAccessToken.lastUsed'])}
                       </th>
                       <th className="w-24 px-3 text-end font-medium">

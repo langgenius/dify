@@ -132,6 +132,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
       conversationId,
     })
   const [newConversationId, setNewConversationId] = useState('')
+  const [conversationSession, setConversationSession] = useState(0)
   const chatShouldReloadKey = useMemo(() => {
     if (currentConversationId === newConversationId) return ''
     return currentConversationId
@@ -401,6 +402,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
       setClearChatList(true)
       return
     }
+    setConversationSession((session) => session + 1)
     currentChatInstanceRef.current.handleStop()
     const conversationInputs: Record<string, InputValueTypes> = {}
     inputsForms.forEach((item) => {
@@ -507,6 +509,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
     handleNewConversationCompleted,
     newConversationId,
     chatShouldReloadKey,
+    conversationSession,
     handleFeedback,
     currentChatInstanceRef,
     clearChatList,

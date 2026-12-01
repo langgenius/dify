@@ -2,9 +2,9 @@
 
 One provider operation has one quota even when exposed with several aliases,
 credentials or transport routes. The strictest configured limit applies to
-all of its declarations, including otherwise unlimited duplicates. Toolsets
-filter exhausted operations during preparation and still reserve at dispatch
-because a single model response can already contain several parallel calls.
+all of its declarations, including otherwise unlimited duplicates. Exhausted
+operations stay in the model's tool list so later calls receive the same
+structured denial as over-limit calls in a parallel batch.
 """
 
 from __future__ import annotations
@@ -83,13 +83,6 @@ class ToolCallLimitGuard:
             if tool_identity(tool) == identity and tool.max_calls_per_run is not None
         ]
         return cls(identity, min(limits)) if limits else None
-
-    async def available(self, ctx: RunContext[Deps]) -> bool:
-        """Read authoritative usage without reserving or changing run retention."""
-        usage = await ctx.deps.tool_call_limit_store.usage(
-            run_id=ctx.deps.run_id, tool_identity=self.identity, limit=self.limit
-        )
-        return usage.used < usage.limit
 
     async def reserve(self, ctx: RunContext[Deps]) -> ToolCallReservation:
         """After validation, atomically reserve once before the caller dispatches."""

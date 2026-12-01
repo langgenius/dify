@@ -66,6 +66,7 @@ from core.app.entities.queue_entities import (
 from core.tools.entities.common_entities import I18nObjectDict
 from core.tools.tool_file_manager import resolve_extension
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
+from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from extensions.tracing import application_tracing_hooks
 from graphon.file import File, FileTransferMethod, standardize_file_type
@@ -86,7 +87,7 @@ from graphon.model_runtime.errors.invoke import (
 )
 from models.agent import AgentConfigVersionKind
 from models.agent_config_entities import AgentSoulConfig
-from models.enums import CreatorUserRole, MessageFileBelongsTo
+from models.enums import MessageFileBelongsTo
 from models.model import Message, MessageAgentThought, MessageFile
 from models.tools import ToolFile
 from services.agent.knowledge_citations import knowledge_sources_from_tool_part

@@ -221,7 +221,7 @@ const Item: FC<ItemProps> = ({
           (isObj || isStructureOutput
             ? 'bg-components-panel-on-panel-item-bg-hover'
             : 'bg-state-base-hover'),
-        'relative flex h-6 w-full cursor-pointer items-center rounded-md ps-3 outline-hidden focus:outline-hidden focus-visible:outline-hidden',
+        'relative flex h-6 w-full items-center rounded-md ps-3 outline-hidden focus:outline-hidden focus-visible:outline-hidden',
         className,
       )}
       data-selected={isSelected ? 'true' : 'false'}

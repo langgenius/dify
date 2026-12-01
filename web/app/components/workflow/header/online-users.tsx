@@ -101,7 +101,7 @@ const OnlineUsers = () => {
               handle={upgradeDialog}
               onClick={() => upgradeOpened('canvas_avatar')}
               aria-label={collaborationLabel}
-              className="flex h-8 cursor-pointer items-center rounded-full border-[0.5px] border-components-panel-border bg-components-panel-bg px-1.5 shadow-xs shadow-shadow-shadow-3 backdrop-blur-[10px] hover:bg-state-base-hover"
+              className="flex h-8 items-center rounded-full border-[0.5px] border-components-panel-border bg-components-panel-bg px-1.5 shadow-xs shadow-shadow-shadow-3 backdrop-blur-[10px] hover:bg-state-base-hover"
             >
               <AvatarGroup size="sm">
                 <CollaboratorAvatar
@@ -170,7 +170,7 @@ const OnlineUsers = () => {
               <button
                 type="button"
                 aria-label={user.username || fallbackUsername}
-                className="relative flex cursor-pointer rounded-full transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="relative flex rounded-full transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
                 onClick={() => jumpToUserCursor(user.user_id)}
               />
             ),
@@ -224,7 +224,7 @@ const OnlineUsers = () => {
               disabled={isCurrentUser}
               className={cn(
                 'flex w-full items-center gap-2 rounded-lg py-1 ps-2 pe-3 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
-                !isCurrentUser && 'cursor-pointer hover:bg-state-base-hover',
+                !isCurrentUser && 'hover:bg-state-base-hover',
               )}
               onClick={() => {
                 jumpToUserCursor(user.user_id)

@@ -8,7 +8,15 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import TypeAdapter, ValidationError
 
-from libs.uuid_utils import UUIDStr, _create_uuidv7_bytes, uuid_value, uuidv7, uuidv7_boundary, uuidv7_timestamp
+from libs.uuid_utils import (
+    UUIDStr,
+    _create_uuidv7_bytes,
+    parse_uuid,
+    uuid_value,
+    uuidv7,
+    uuidv7_boundary,
+    uuidv7_timestamp,
+)
 
 
 @pytest.mark.parametrize("value", ["ABCD1234-1234-5678-ABCD-1234567890AB", "abcd123412345678abcd1234567890ab"])
@@ -25,13 +33,31 @@ def test_uuid_string_rejects_missing_and_malformed_revisions(value: object) -> N
         TypeAdapter(UUIDStr).validate_python(value)
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("abcd1234-1234-5678-abcd-1234567890ab", "abcd1234-1234-5678-abcd-1234567890ab"),
+        ("ABCD1234-1234-5678-ABCD-1234567890AB", "abcd1234-1234-5678-abcd-1234567890ab"),
+        ("abcd123412345678abcd1234567890ab", "abcd1234-1234-5678-abcd-1234567890ab"),
+        (None, None),
+        ("", None),
+        ("   ", None),
+        ("not-a-uuid", None),
+    ],
+)
+def test_parse_uuid_normalizes_valid_uuids_and_returns_none_otherwise(raw: str | None, expected: str | None) -> None:
+    assert parse_uuid(raw) == expected
+
+
 def test_legacy_uuid_helpers_share_the_same_validation_owner() -> None:
     from libs import helper
 
     assert helper.UUIDStr is UUIDStr
+    assert helper.parse_uuid is parse_uuid
     assert helper.uuid_value is uuid_value
     assert uuid_value("") == ""
     assert helper.normalize_uuid("") == ""
+    assert helper.parse_uuid("ABCD1234-1234-5678-ABCD-1234567890AB") == "abcd1234-1234-5678-abcd-1234567890ab"
     with pytest.raises(ValueError, match="invalid is not a valid uuid"):
         uuid_value("invalid")
 

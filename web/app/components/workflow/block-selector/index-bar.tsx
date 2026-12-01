@@ -26,7 +26,7 @@ export function IndexBar({ letters, itemRefs, className }: IndexBarProps) {
       {letters.map((letter) => (
         <button
           type="button"
-          className="flex h-4 w-5 cursor-pointer items-center justify-center rounded-sm border-0 bg-transparent p-0 outline-hidden hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="flex h-4 w-5 items-center justify-center rounded-sm border-0 bg-transparent p-0 outline-hidden hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
           key={letter}
           onClick={() => handleIndexClick(letter)}
         >

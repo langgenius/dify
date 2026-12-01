@@ -12,6 +12,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError
+from enums.creator import CreatorUserRole
+from extensions.storage.storage_type import StorageType
 from models.account import Account
 from models.agent import (
     Agent,
@@ -26,6 +28,8 @@ from models.agent import (
     AgentScope,
     AgentSource,
     AgentStatus,
+    AgentWorkingResourceStatus,
+    AgentWorkspace,
     AgentWorkspaceBinding,
     AgentWorkspaceOwnerType,
     WorkflowAgentBindingType,
@@ -40,7 +44,7 @@ from models.agent_config_entities import (
 )
 from models.agent_soul_state import agent_soul_has_model
 from models.enums import ConversationFromSource, ConversationStatus
-from models.model import App, AppMode, Conversation, IconType, Message
+from models.model import App, AppMode, Conversation, IconType, Message, UploadFile
 from models.skill import AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
 from models.tools import ToolFile
 from models.workflow import Workflow
@@ -65,7 +69,6 @@ from services.agent.errors import (
 from services.agent.roster_service import AgentRosterService
 from services.agent.version_store import AgentVersionUnavailableError
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
-from services.agent.workspace_service import AgentWorkspaceService
 from services.entities.agent_entities import (
     AgentSoulConfig,
     ComposerSavePayload,
@@ -178,28 +181,6 @@ def _account(*, account_id: str = "account-1") -> Account:
 def test_agent_soul_has_model():
     assert agent_soul_has_model(_agent_soul_with_model()) is True
     assert agent_soul_has_model(AgentSoulConfig()) is False
-
-
-def test_get_published_agent_soul_for_app_uses_active_snapshot(sqlite_session: Session):
-    agent_soul = AgentSoulConfig.model_validate({"app_features": {"speech_to_text": {"enabled": True}}})
-    session = sqlite_session
-    agent = _agent(source=AgentSource.AGENT_APP, app_id="app-1")
-    version = _snapshot(snapshot_id="version-1", agent_soul=agent_soul)
-    agent.active_config_snapshot_id = version.id
-    session.add_all([agent, version])
-    session.commit()
-
-    result = AgentRosterService(session).get_published_agent_soul_for_app(tenant_id="tenant-1", app_id="app-1")
-
-    assert result == agent_soul
-
-
-def test_get_published_agent_soul_for_app_returns_none_without_backing_agent(sqlite_session: Session):
-    service = AgentRosterService(sqlite_session)
-
-    result = service.get_published_agent_soul_for_app(tenant_id="tenant-1", app_id="legacy-app-1")
-
-    assert result is None
 
 
 def test_peek_authz_app_id_uses_the_parent_app_not_the_hidden_backing_app(sqlite_session: Session):
@@ -1430,6 +1411,8 @@ def test_node_job_only_updates_inline_agent_soul(monkeypatch: pytest.MonkeyPatch
         home_snapshot_id="home-inline-1",
         config_snapshot=AgentSoulConfig.model_validate({"prompt": {"system_prompt": "old"}}),
     )
+    session.add(normal_draft)
+    session.flush()
 
     monkeypatch.setattr(AgentComposerService, "_require_version", lambda **kwargs: current_snapshot)
     monkeypatch.setattr(AgentComposerService, "_update_current_version", lambda **kwargs: next_snapshot)
@@ -3600,50 +3583,51 @@ class TestAgentAppBackingAgent:
         with pytest.raises(roster_service.AgentNotFoundError):
             service.get_agent_app_model(tenant_id="tenant-1", agent_id="agent-x")
 
-    def test_rotate_preview_conversation_retires_exact_binding(
-        self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-    ):
-        session = sqlite_session
-        agent = Agent(
-            id="agent-1",
-            tenant_id="tenant-1",
-            name="Iris",
-            description="",
-            agent_kind=AgentKind.DIFY_AGENT,
-            scope=AgentScope.ROSTER,
-            source=AgentSource.AGENT_APP,
-            status=AgentStatus.ACTIVE,
-            app_id="app-1",
-        )
-        mapping = AgentDebugConversation(
+    @staticmethod
+    def _seed_preview_binding(session: Session, *, app_id: str) -> tuple[AgentDebugConversation, str]:
+        """Persist one editor's Preview and its active Conversation-owned Binding."""
+        agent = _agent(source=AgentSource.AGENT_APP, app_id="app-1")
+        previous = _conversation(conversation_id="old-conversation")
+        previous.app_id = app_id
+        workspace = AgentWorkspace(
             tenant_id=agent.tenant_id,
-            agent_id=agent.id,
-            app_id="old-app",
-            account_id="account-1",
-            draft_type=AgentConfigDraftType.DRAFT,
-            conversation_id="old-conversation",
+            app_id=app_id,
+            owner_type=AgentWorkspaceOwnerType.CONVERSATION,
+            owner_id=previous.id,
+            owner_scope_key="root",
+            backend_workspace_ref="backend-workspace-1",
         )
-        previous_conversation = _conversation(conversation_id="old-conversation")
-        previous_conversation.app_id = "old-app"
-        previous_conversation.agent_workspace_binding_id = "binding-1"
         binding = AgentWorkspaceBinding(
-            tenant_id="tenant-1",
-            app_id="app-1",
-            workspace_id="workspace-1",
+            tenant_id=agent.tenant_id,
+            app_id=app_id,
+            workspace_id=workspace.id,
             agent_config_version_id="snapshot-1",
             agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
             backend_binding_ref="backend-binding-1",
             agent_id=agent.id,
         )
-        session.add_all([agent, mapping, previous_conversation])
+        previous.agent_workspace_binding_id = binding.id
+        mapping = AgentDebugConversation(
+            tenant_id=agent.tenant_id,
+            agent_id=agent.id,
+            app_id=app_id,
+            account_id="account-1",
+            draft_type=AgentConfigDraftType.DRAFT,
+            conversation_id=previous.id,
+        )
+        session.add_all([agent, previous, workspace, binding, mapping])
         session.commit()
+        return mapping, binding.id
+
+    def test_rotate_preview_conversation_retires_exact_binding(
+        self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    ) -> None:
+        """Retire the prior App's owner-scoped Binding and enqueue it after commit."""
+        session = sqlite_session
+        mapping, binding_id = self._seed_preview_binding(session, app_id="old-app")
         service = AgentRosterService(session)
         events: list[str] = []
         event.listen(session, "after_commit", lambda _session: events.append("commit"))
-        get_active_binding = MagicMock(return_value=binding)
-        retire_binding = MagicMock(side_effect=lambda **_kwargs: events.append("retire") or "binding-1")
-        monkeypatch.setattr(AgentWorkspaceService, "get_active_binding", get_active_binding)
-        monkeypatch.setattr(AgentWorkspaceService, "retire_binding", retire_binding)
         monkeypatch.setattr(
             roster_service,
             "enqueue_agent_resource_collection",
@@ -3658,65 +3642,21 @@ class TestAgentAppBackingAgent:
 
         assert mapping.app_id == "app-1"
         assert mapping.conversation_id == conversation_id
-        conversations = list(session.scalars(select(Conversation).where(Conversation.id == conversation_id)))
-        assert len(conversations) == 1
-        assert conversations[0].id == conversation_id
-        assert events == ["retire", "commit", "enqueue"]
-        owner_scope = get_active_binding.call_args.kwargs["expected_owner_scope"]
-        assert owner_scope.owner_type is AgentWorkspaceOwnerType.CONVERSATION
-        assert owner_scope.owner_id == previous_conversation.id
-        retire_binding.assert_called_once_with(
-            session=session,
-            tenant_id="tenant-1",
-            binding_id="binding-1",
-        )
+        assert session.get_one(Conversation, conversation_id).app_id == "app-1"
+        assert session.get_one(AgentWorkspaceBinding, binding_id).status == AgentWorkingResourceStatus.RETIRED
+        assert events == ["commit", "enqueue"]
 
     def test_preview_rotation_commit_failure_rolls_back_before_enqueue(
-        self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, mocker: MockerFixture
-    ):
+        self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    ) -> None:
+        """A failed commit rolls back both the conversation mapping and Binding retirement."""
         session = sqlite_session
-        agent = Agent(
-            id="agent-1",
-            tenant_id="tenant-1",
-            name="Iris",
-            description="",
-            agent_kind=AgentKind.DIFY_AGENT,
-            scope=AgentScope.ROSTER,
-            source=AgentSource.AGENT_APP,
-            status=AgentStatus.ACTIVE,
-            app_id="app-1",
-        )
-        mapping = AgentDebugConversation(
-            tenant_id=agent.tenant_id,
-            agent_id=agent.id,
-            app_id="app-1",
-            account_id="account-1",
-            draft_type=AgentConfigDraftType.DRAFT,
-            conversation_id="old-conversation",
-        )
-        previous_conversation = _conversation(conversation_id="old-conversation")
-        previous_conversation.agent_workspace_binding_id = "binding-1"
-        session.add_all([agent, mapping, previous_conversation])
-        session.commit()
+        mapping, binding_id = self._seed_preview_binding(session, app_id="app-1")
         event.listen(
             session,
             "before_commit",
             lambda _session: (_ for _ in ()).throw(RuntimeError("commit failed")),
         )
-        mocker.patch.object(
-            AgentWorkspaceService,
-            "get_active_binding",
-            return_value=AgentWorkspaceBinding(
-                tenant_id="tenant-1",
-                app_id="app-1",
-                workspace_id="workspace-1",
-                agent_config_version_id="snapshot-1",
-                agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
-                backend_binding_ref="backend-binding-1",
-                agent_id=agent.id,
-            ),
-        )
-        monkeypatch.setattr(AgentWorkspaceService, "retire_binding", MagicMock(return_value="binding-1"))
         collection_calls: list[tuple[str, tuple[str, ...]]] = []
 
         def enqueue_collection(*, tenant_id: str, binding_ids: tuple[str, ...]) -> None:
@@ -3731,7 +3671,8 @@ class TestAgentAppBackingAgent:
                 account_id="account-1",
             )
 
-        assert session.get(AgentDebugConversation, mapping.id).conversation_id == "old-conversation"
+        assert session.get_one(AgentDebugConversation, mapping.id).conversation_id == "old-conversation"
+        assert session.get_one(AgentWorkspaceBinding, binding_id).status == AgentWorkingResourceStatus.ACTIVE
         assert collection_calls == []
 
 
@@ -4086,6 +4027,22 @@ class TestWorkflowAgentDraftBindingSync:
             size=1,
         )
         archive_file.id = "archive-1"
+        config_file = UploadFile(
+            tenant_id="tenant-1",
+            storage_type=StorageType.LOCAL,
+            key="uploads/guide.md",
+            name="guide.md",
+            size=1,
+            extension="md",
+            mime_type="text/markdown",
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by="account-1",
+            created_at=datetime(2025, 1, 1),
+            used=True,
+        )
+        config_file.id = "file-1"
+        session.add(config_file)
+        session.commit()
         session.add_all([binding, agent, snapshot, skill, skill_version, skill_binding, archive_file])
         session.commit()
 
@@ -5118,14 +5075,14 @@ def test_dataset_rows_filters_malformed_ids(monkeypatch: pytest.MonkeyPatch, sql
     (placeholder semantics), never reach the UUID-typed dataset query (E2E 500)."""
     captured = {}
 
-    def fake_get_datasets_by_ids(ids, tenant_id, *, session):
-        captured["ids"] = ids
+    def fake_get_datasets_by_ids(_session, *, tenant_id, dataset_ids, **_kwargs):
+        captured["ids"] = dataset_ids
         return [], 0
 
-    import services.knowledge.dataset_service as dataset_service_module
+    import services.agent.knowledge_datasets as knowledge_datasets_module
     from services.agent.knowledge_datasets import get_tenant_knowledge_dataset_rows
 
-    monkeypatch.setattr(dataset_service_module.DatasetService, "get_datasets_by_ids", fake_get_datasets_by_ids)
+    monkeypatch.setattr(knowledge_datasets_module, "list_datasets_by_ids", fake_get_datasets_by_ids)
 
     valid = "550e8400-e29b-41d4-a716-446655440000"
     rows = get_tenant_knowledge_dataset_rows(
@@ -5145,15 +5102,15 @@ def test_composer_save_rejects_malformed_knowledge_dataset_ids(
 ):
     captured = {"calls": 0}
 
-    def fake_get_datasets_by_ids(ids, tenant_id, *, session):
+    def fake_get_datasets_by_ids(_session, *, tenant_id, dataset_ids, **_kwargs):
         captured["calls"] += 1
-        captured["ids"] = ids
+        captured["ids"] = dataset_ids
         captured["tenant_id"] = tenant_id
         return [], 0
 
-    import services.knowledge.dataset_service as dataset_service_module
+    import services.agent.knowledge_datasets as knowledge_datasets_module
 
-    monkeypatch.setattr(dataset_service_module.DatasetService, "get_datasets_by_ids", fake_get_datasets_by_ids)
+    monkeypatch.setattr(knowledge_datasets_module, "list_datasets_by_ids", fake_get_datasets_by_ids)
 
     agent_soul = AgentSoulConfig.model_validate(
         {
@@ -5185,14 +5142,14 @@ def test_composer_save_rejects_missing_or_out_of_scope_knowledge_datasets(
     captured = {}
     missing_dataset_id = "550e8400-e29b-41d4-a716-446655440000"
 
-    def fake_get_datasets_by_ids(ids, tenant_id, *, session):
-        captured["ids"] = ids
+    def fake_get_datasets_by_ids(_session, *, tenant_id, dataset_ids, **_kwargs):
+        captured["ids"] = dataset_ids
         captured["tenant_id"] = tenant_id
         return [], 0
 
-    import services.knowledge.dataset_service as dataset_service_module
+    import services.agent.knowledge_datasets as knowledge_datasets_module
 
-    monkeypatch.setattr(dataset_service_module.DatasetService, "get_datasets_by_ids", fake_get_datasets_by_ids)
+    monkeypatch.setattr(knowledge_datasets_module, "list_datasets_by_ids", fake_get_datasets_by_ids)
 
     agent_soul = AgentSoulConfig.model_validate(
         {

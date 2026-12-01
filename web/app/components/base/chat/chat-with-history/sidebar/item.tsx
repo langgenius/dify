@@ -34,7 +34,7 @@ const Item: FC<ItemProps> = ({
     >
       <button
         type="button"
-        className="min-w-0 grow cursor-pointer appearance-none truncate border-0 bg-transparent p-1 ps-0 text-start"
+        className="min-w-0 grow appearance-none truncate border-0 bg-transparent p-1 ps-0 text-start"
         title={item.name}
         onClick={() => onChangeConversation(item.id)}
       >

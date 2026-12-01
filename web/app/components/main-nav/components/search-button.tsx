@@ -1,38 +1,24 @@
 'use client'
 
-import type { ShortcutPlatform } from '../shortcut-platform'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Kbd } from '@langgenius/dify-ui/kbd'
-import { detectPlatform, useFormatForDisplay } from '@tanstack/react-hotkeys'
-import { useSyncExternalStore } from 'react'
+import {
+  formatHotkey,
+  parseHotkey,
+  useDefaultHotkeysOptions,
+  useFormatForDisplay,
+} from '@tanstack/react-hotkeys'
 import { useTranslation } from 'react-i18next'
 import { gotoAnythingDialogHandle } from '@/app/components/goto-anything/handles'
 import { GOTO_ANYTHING_HOTKEY } from '@/app/components/goto-anything/hotkeys'
 
-function noopSubscribe() {
-  return () => {}
-}
-
-function getPlatformSnapshot() {
-  return detectPlatform()
-}
-
-function useDisplayPlatform(initialPlatform: ShortcutPlatform | null) {
-  return useSyncExternalStore(noopSubscribe, getPlatformSnapshot, () => initialPlatform)
-}
-
-export function MainNavSearchButton({
-  initialPlatform = null,
-}: {
-  initialPlatform?: ShortcutPlatform | null
-}) {
+export function MainNavSearchButton() {
   const formatForDisplay = useFormatForDisplay()
+  const { platform } = useDefaultHotkeysOptions()
   const { t } = useTranslation(['app'])
-  const displayPlatform = useDisplayPlatform(initialPlatform)
-  const ariaKeyShortcuts =
-    displayPlatform === null
-      ? undefined
-      : GOTO_ANYTHING_HOTKEY.replace('Mod', displayPlatform === 'mac' ? 'Meta' : 'Control')
+  const ariaKeyShortcuts = platform
+    ? formatHotkey(parseHotkey(GOTO_ANYTHING_HOTKEY, platform))
+    : undefined
 
   return (
     <DialogTrigger
@@ -49,14 +35,11 @@ export function MainNavSearchButton({
       <span aria-hidden className="i-custom-vender-main-nav-quick-search h-4 w-4" />
       <Kbd
         aria-hidden="true"
-        data-pending={displayPlatform === null ? '' : undefined}
-        className="h-4.5 min-w-0 shrink-0 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary data-pending:invisible"
+        className="h-4.5 min-w-0 shrink-0 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary"
       >
-        {displayPlatform !== null &&
-          formatForDisplay(GOTO_ANYTHING_HOTKEY, {
-            platform: displayPlatform,
-            parts: true,
-          }).map((key) => <span key={key}>{key}</span>)}
+        {formatForDisplay(GOTO_ANYTHING_HOTKEY, { parts: true }).map((key) => (
+          <span key={key}>{key}</span>
+        ))}
       </Kbd>
     </DialogTrigger>
   )

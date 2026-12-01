@@ -23,15 +23,17 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.tools.tool_file_manager import resolve_extension
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
 from core.workflow.node_execution_process_data import WORKFLOW_AGENT_BINDING_ID_KEY
+from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.file import FileTransferMethod
 from graphon.file import helpers as file_helpers
 from libs.datetime_utils import parse_time_range
-from libs.helper import convert_datetime_to_date, escape_like_pattern, parse_uuid, to_timestamp
+from libs.helper import convert_datetime_to_date, escape_like_pattern, to_timestamp
+from libs.uuid_utils import parse_uuid
 from machinery.context import RequestContext
 from models.account import Account
 from models.agent import WorkflowAgentNodeBinding
-from models.enums import CreatorUserRole, FeedbackFromSource, FeedbackRating, MessageStatus
+from models.enums import FeedbackFromSource, FeedbackRating, MessageStatus
 from models.model import App, Conversation, Message, MessageAgentThought, MessageFeedback, MessageFile, UploadFile
 from models.tools import ToolFile
 from models.workflow import (

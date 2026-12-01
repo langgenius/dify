@@ -12,7 +12,6 @@ from contextlib import contextmanager
 from datetime import datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING, Annotated, Any, Protocol, cast, overload, override
-from uuid import UUID
 from zoneinfo import available_timezones
 
 from flask import Request, Response, stream_with_context
@@ -29,7 +28,12 @@ from graphon.file import helpers as file_helpers
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs import uuid_utils
 
+# Keep the established helper imports while the implementation lives in the
+# framework-neutral UUID library used by shared domain contracts.
 UUIDStr = uuid_utils.UUIDStr
+UUIDStrOrEmpty = uuid_utils.UUIDStrOrEmpty
+normalize_uuid = uuid_utils.normalize_uuid
+parse_uuid = uuid_utils.parse_uuid
 uuid_value = uuid_utils.uuid_value
 
 if TYPE_CHECKING:
@@ -245,26 +249,6 @@ def email(email):
 EmailStr = Annotated[str, AfterValidator(email)]
 
 
-def normalize_uuid(value: str | UUID) -> str:
-    if not value:
-        return ""
-
-    try:
-        return uuid_value(value)
-    except ValueError as exc:
-        raise ValueError("must be a valid UUID") from exc
-
-
-def parse_uuid(value: str | None) -> str | None:
-    """Return the canonical lowercase UUID string when `value` parses as a UUID, else `None`."""
-    if not value:
-        return None
-    try:
-        return str(UUID(value))
-    except ValueError:
-        return None
-
-
 def parse_uuid_str_or_none(value: str | None) -> str | None:
     """
     Return None for missing/empty UUID-like values.
@@ -275,9 +259,6 @@ def parse_uuid_str_or_none(value: str | None) -> str | None:
     if value is None or not str(value).strip():
         return None
     return str(value)
-
-
-UUIDStrOrEmpty = Annotated[str, AfterValidator(normalize_uuid)]
 
 
 def alphanumeric(value: str):

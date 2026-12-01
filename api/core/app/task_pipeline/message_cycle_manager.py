@@ -29,13 +29,14 @@ from core.app.entities.task_entities import (
     StreamEvent,
     WorkflowTaskState,
 )
-from core.app.task_pipeline.message_file_utils import normalize_basename, parse_uuid
+from core.app.task_pipeline.message_file_utils import normalize_basename
 from core.db.session_factory import session_factory
 from core.llm_generator.llm_generator import LLMGenerator
 from core.tools.signature import sign_tool_file
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
 from graphon.file import FileTransferMethod
+from libs.uuid_utils import parse_uuid
 from models.enums import MessageFileBelongsTo
 from models.model import App, AppMode, Conversation, MessageAnnotation, MessageFile, UploadFile
 from models.tools import ToolFile
