@@ -48,6 +48,7 @@ export type AppPublisherProps = Pick<PopoverContentProps, 'alignOffset'> & {
   outputTypeConflicts?: Record<string, string[]>
   onRefreshData?: () => void
   workflowToolAvailable?: boolean
+  hasEndUserAuthTools?: boolean
   missingStartNode?: boolean
   hasTriggerNode?: boolean
   startNodeLimitExceeded?: boolean

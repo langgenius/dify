@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type {
   Condition,
   HandleAddSubVariableCondition,
@@ -7,6 +8,7 @@ import type {
   HandleUpdateCondition,
   HandleUpdateSubVariableCondition,
 } from '../../types'
+import type { ConditionWrapProps } from '../condition-wrap'
 import type { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import type { Node, NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -39,7 +41,6 @@ import { FILE_TYPE_OPTIONS, SUB_VARIABLES, TRANSFER_METHOD } from '../../../cons
 import { ComparisonOperator } from '../../types'
 import { comparisonOperatorNotRequireValue, getOperators } from '../../utils'
 import ConditionNumberInput from '../condition-number-input'
-import ConditionWrap from '../condition-wrap'
 import ConditionInput from './condition-input'
 import ConditionOperator from './condition-operator'
 import ConditionVarSelector from './condition-var-selector'
@@ -66,6 +67,7 @@ type ConditionItemProps = {
   availableNodes: Node[]
   numberVariables: NodeOutPutVar[]
   filterVar: (varPayload: Var) => boolean
+  renderConditionWrap?: (props: ConditionWrapProps) => ReactNode
 }
 const ConditionItem = ({
   className,
@@ -87,6 +89,7 @@ const ConditionItem = ({
   availableNodes,
   numberVariables,
   filterVar,
+  renderConditionWrap,
 }: ConditionItemProps) => {
   const containmentOperators: readonly ComparisonOperator[] = [
     ComparisonOperator.contains,
@@ -469,34 +472,35 @@ const ConditionItem = ({
         )}
         {!comparisonOperatorNotRequireValue(condition.comparison_operator) && isSubVariable && (
           <div className="p-1">
-            <ConditionWrap
-              isSubVariable
-              caseId={caseId}
-              conditionId={conditionId}
-              readOnly={!!disabled}
-              cases={condition.sub_variable_condition ? [condition.sub_variable_condition] : []}
-              handleAddSubVariableCondition={onAddSubVariableCondition}
-              handleRemoveSubVariableCondition={onRemoveSubVariableCondition}
-              handleUpdateSubVariableCondition={onUpdateSubVariableCondition}
-              handleToggleSubVariableConditionLogicalOperator={
-                onToggleSubVariableConditionLogicalOperator
-              }
-              nodeId={nodeId}
-              nodesOutputVars={nodesOutputVars}
-              availableNodes={availableNodes}
-              filterVar={filterVar}
-            />
+            {renderConditionWrap?.({
+              isSubVariable: true,
+              caseId,
+              conditionId,
+              readOnly: !!disabled,
+              cases: condition.sub_variable_condition ? [condition.sub_variable_condition] : [],
+              handleAddSubVariableCondition: onAddSubVariableCondition,
+              handleRemoveSubVariableCondition: onRemoveSubVariableCondition,
+              handleUpdateSubVariableCondition: onUpdateSubVariableCondition,
+              handleToggleSubVariableConditionLogicalOperator:
+                onToggleSubVariableConditionLogicalOperator,
+              nodeId,
+              nodesOutputVars,
+              availableNodes,
+              filterVar,
+            })}
           </div>
         )}
       </div>
-      <div
-        className="ms-1 mt-1 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-lg text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive"
+      <button
+        type="button"
+        aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+        className="ms-1 mt-1 flex size-6 shrink-0 items-center justify-center rounded-lg text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         onClick={doRemoveCondition}
       >
-        <RiDeleteBinLine className="size-4" />
-      </div>
+        <RiDeleteBinLine className="size-4" aria-hidden />
+      </button>
     </div>
   )
 }

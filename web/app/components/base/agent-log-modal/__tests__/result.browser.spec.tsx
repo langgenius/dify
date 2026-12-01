@@ -40,7 +40,9 @@ it('shows semantic input, output and execution metadata in keyboard-reachable re
   await expect.element(screen.getByText('User Name')).toBeVisible()
   await expect.element(screen.getByRole('status')).toMatchTextContent('appLog.status.succeeded')
   await expect.element(screen.getByRole('status')).toMatchTextContent('1.235s')
-  await expect.element(screen.getByRole('status')).toMatchTextContent('150 Tokens')
+  await expect
+    .element(screen.getByRole('status'))
+    .toMatchTextContent('agentRoster.external.overview.testRun.tokens:{"value":"150"}')
   await expect.element(screen.getByText('appDebug.agent.agentModeType.functionCall')).toBeVisible()
   await expect.element(screen.getByText('tool1, tool2')).toBeVisible()
   await expect.element(screen.getByText('12', { exact: true })).toBeVisible()

@@ -38,8 +38,12 @@ const AgentLogItem = ({ item, onShowAgentOrToolLog }: AgentLogItemProps) => {
 
   return (
     <div className="rounded-[10px] border-[0.5px] border-components-panel-border bg-background-default">
-      <div
-        className={cn('flex cursor-pointer items-center py-2 ps-1.5 pe-3', expanded && 'pb-1')}
+      <button
+        type="button"
+        className={cn(
+          'flex w-full items-center py-2 ps-1.5 pe-3 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+          expanded && 'pb-1',
+        )}
         onClick={() => setExpanded(!expanded)}
       >
         {expanded ? (
@@ -64,7 +68,7 @@ const AgentLogItem = ({ item, onShowAgentOrToolLog }: AgentLogItemProps) => {
           </div>
         )}
         <NodeStatusIcon status={mergeStatus} />
-      </div>
+      </button>
       {expanded && (
         <div className="p-1 pt-0">
           {!!children?.length && (

@@ -4,20 +4,35 @@ import type {
   ToolProviderListResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { PluginsFromMarketplaceByInfoResponse } from '@dify/contracts/marketplace'
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
+import type { ReactFlowInstance } from 'reactflow'
 import type { AvailableNodesMetaData } from '../../hooks-store/store'
 import type { CodeNodeType } from '../../nodes/code/types'
 import type { HumanInputV2Recipient } from '../../nodes/human-input-v2/types'
+import type { ToolNodeType } from '../../nodes/tool/types'
 import type { CommonEdgeType, CommonNodeType, Edge, Node } from '../../types'
 import type { ChecklistItem } from '../use-checklist'
 import { zWorkflowAgentComposerResponse } from '@dify/contracts/api/console/apps/zod.gen'
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
-import { useState } from 'react'
-import ReactFlow, { ReactFlowProvider, useEdges, useNodes } from 'reactflow'
+import { createRef, useImperativeHandle, useState } from 'react'
+import ReactFlow, {
+  ReactFlowProvider,
+  useEdges,
+  useNodes,
+  useNodesState,
+  useReactFlow,
+} from 'reactflow'
+import { createAppUserAuthDraft } from '@/app/components/plugins/plugin-auth/app-user-auth/draft'
 import { CollectionType } from '@/app/components/tools/types'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import { createExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/defaults'
 import { consoleQuery } from '@/service/console'
+import {
+  createExternalAgentAsset,
+  createExternalAgentCapabilities,
+  createExternalAgentDetail,
+} from '@/test/console/external-agents'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
@@ -27,19 +42,20 @@ import {
   createEdge,
   createNode,
   createStartNode,
+  createTriggerNode,
   resetFixtureCounters,
 } from '../../__tests__/fixtures'
 import { createTestWorkflowStore } from '../../__tests__/workflow-test-env'
-import { WorkflowContext } from '../../context'
 import DatasetsDetailProvider from '../../datasets-detail-store/provider'
 import { EditorResourceScope } from '../../editor-resource/provider'
-import { HooksStoreContext } from '../../hooks-store/provider'
-import { createHooksStore } from '../../hooks-store/store'
+import { createHooksStore, HooksStoreContext } from '../../hooks-store/store'
 import { useWorkflowNodeCatalog } from '../../node-catalog'
 import { CodeLanguage } from '../../nodes/code/types'
 import { ComparisonOperator, LogicalOperator } from '../../nodes/if-else/types'
 import llmDefault from '../../nodes/llm/default'
+import { CUSTOM_NOTE_NODE } from '../../note-node/constants'
 import { useStore } from '../../store'
+import { WorkflowContext } from '../../store/workflow'
 import { BlockEnum, PromptRole, VarType } from '../../types'
 import { initialNodes } from '../../utils/workflow-init'
 import { useChecklist, useChecklistBeforePublish, useWorkflowRunValidation } from '../use-checklist'
@@ -80,6 +96,27 @@ function createChecklistQueryClient(builtInTools: ToolProviderListResponse = [])
   queryClient.setQueryData(consoleQuery.workspaces.current.agentProviders.get.queryKey(), [])
   queryClient.setQueryData(consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }), [])
   queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
+  queryClient.setQueryData(
+    consoleQuery.externalAgents.capabilities.get.queryKey(),
+    createExternalAgentCapabilities({ input_file_modes: ['application/pdf'] }),
+  )
+  for (const asset of [
+    createExternalAgentAsset(),
+    createExternalAgentAsset({
+      id: '44444444-4444-4444-8444-444444444444',
+      name: 'Document Review Agent',
+    }),
+  ]) {
+    const detail = createExternalAgentDetail({ asset })
+    if (asset.id === createExternalAgentAsset().id)
+      detail.connection = { ...detail.connection, card: { defaultInputModes: ['text/plain'] } }
+    queryClient.setQueryData(
+      consoleQuery.externalAgents.byAgentId.get.queryKey({
+        input: { params: { agent_id: asset.id } },
+      }),
+      detail,
+    )
+  }
   return queryClient
 }
 
@@ -101,10 +138,32 @@ function CatalogProvider({ children }: { children: ReactNode }) {
   return <HooksStoreContext value={store}>{children}</HooksStoreContext>
 }
 
+function ControlledGraph({ nodes, edges }: Graph) {
+  const [graphNodes, , onNodesChange] = useNodesState(nodes)
+  return <ReactFlow nodes={graphNodes} edges={edges} onNodesChange={onNodesChange} />
+}
+
+function GraphApi({ graphRef }: { graphRef: RefObject<ReactFlowInstance | null> }) {
+  const graph = useReactFlow()
+  useImperativeHandle(graphRef, () => graph, [graph])
+  return null
+}
+
+function setNodeAuthorization(
+  graph: RefObject<ReactFlowInstance | null>,
+  id: string,
+  data: Partial<ToolNodeType>,
+) {
+  graph.current?.setNodes((nodes) =>
+    nodes.map((node) => (node.id === id ? { ...node, data: { ...node.data, ...data } } : node)),
+  )
+}
+
 function createChecklistWrapper({ nodes, edges }: Graph, options: ChecklistOptions = {}) {
   const queryClient = options.queryClient ?? createChecklistQueryClient()
   const { wrapper: QueryProvider } = createConsoleQueryWrapper({ queryClient })
   const store = createTestWorkflowStore({ nodes })
+  const graph = createRef<ReactFlowInstance>()
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryProvider>
       <EditorResourceScope
@@ -114,7 +173,8 @@ function createChecklistWrapper({ nodes, edges }: Graph, options: ChecklistOptio
           <ReactFlowProvider>
             <CatalogProvider>
               <DatasetsDetailProvider nodes={nodes}>
-                <ReactFlow nodes={nodes} edges={edges} />
+                <ControlledGraph nodes={nodes} edges={edges} />
+                <GraphApi graphRef={graph} />
                 {children}
                 <AppToaster timeout={0} />
               </DatasetsDetailProvider>
@@ -124,11 +184,11 @@ function createChecklistWrapper({ nodes, edges }: Graph, options: ChecklistOptio
       </EditorResourceScope>
     </QueryProvider>
   )
-  return { wrapper, store }
+  return { wrapper, store, graph }
 }
 
 function renderChecklist(nodes: Node[], edges: Edge[], options: ChecklistOptions = {}) {
-  const { wrapper, store } = createChecklistWrapper({ nodes, edges }, options)
+  const { wrapper, store, graph } = createChecklistWrapper({ nodes, edges }, options)
   return {
     ...renderHook(
       () => {
@@ -139,6 +199,7 @@ function renderChecklist(nodes: Node[], edges: Edge[], options: ChecklistOptions
       { wrapper },
     ),
     store,
+    graph,
   }
 }
 
@@ -169,6 +230,51 @@ function createCodeNode() {
     outputs: { result: { type: VarType.number, children: null } },
   } satisfies CodeNodeType
   return createNode({ id: 'code', data })
+}
+
+function buildExternalAgentTaskGraph({
+  agent = createExternalAgentAsset(),
+  outputType,
+}: {
+  agent?: ReturnType<typeof createExternalAgentAsset>
+  outputType?: VarType
+} = {}) {
+  const startNode = createInputNode()
+  const sourceNode = createNode({
+    id: 'source',
+    data: {
+      type: BlockEnum.Code,
+      title: 'Source',
+      desc: '',
+      code_language: CodeLanguage.python3,
+      code: 'def main():\n    return {}',
+      variables: [],
+      outputs: outputType === undefined ? {} : { attachment: { type: outputType, children: null } },
+    } satisfies CodeNodeType,
+  })
+  const externalAgent = createNode({
+    id: 'external-agent',
+    data: {
+      type: BlockEnum.Agent,
+      title: agent.name,
+      desc: '',
+      ...createExternalAgentWorkflowPreviewData(agent),
+      agent_binding: {
+        binding_type: 'roster_agent',
+        agent_id: agent.id,
+        binding_epoch: 'server-epoch',
+      },
+      agent_task: 'Review {{#source.attachment#}}',
+    },
+  })
+
+  return {
+    nodes: [startNode, sourceNode, externalAgent],
+    edges: [
+      createEdge({ source: startNode.id, target: sourceNode.id }),
+      createEdge({ source: sourceNode.id, target: externalAgent.id }),
+    ],
+  }
 }
 
 function buildConnectedGraph() {
@@ -303,7 +409,295 @@ const credentialRequiredProvider = createToolProviderFixture({
   is_team_authorization: false,
 })
 
+function buildUnauthorizedToolGraph(requiredForm?: 'llm' | 'form') {
+  const provider = createToolProviderFixture({
+    ...credentialRequiredProvider,
+    allow_delete: true,
+    tools: [
+      {
+        name: 'search',
+        author: 'Google',
+        label: { en_US: 'Search' },
+        description: { en_US: 'Search repositories' },
+        parameters: requiredForm
+          ? [
+              {
+                name: 'query',
+                label: { en_US: 'Query' },
+                human_description: { en_US: 'Search query' },
+                type: 'string',
+                form: requiredForm,
+                llm_description: 'Search query',
+                required: true,
+                multiple: false,
+                default: '',
+              },
+            ]
+          : [],
+      },
+    ],
+  })
+  return {
+    nodes: [
+      createInputNode(),
+      createNode({
+        id: 'tool',
+        data: {
+          type: BlockEnum.Tool,
+          provider_type: CollectionType.builtIn,
+          provider_id: 'google',
+          provider_name: 'google',
+          tool_name: 'search',
+          tool_parameters: {},
+          tool_configurations: {},
+        },
+      }),
+    ],
+    edges: [createEdge({ source: 'start', target: 'tool' })],
+    options: { queryClient: createChecklistQueryClient([provider]) },
+  }
+}
+
+const validAppUserDraft = {
+  ...createAppUserAuthDraft({ canOAuth: false, canApiKey: true }),
+  description: 'Find repositories',
+}
+
+const validAppUserAuth: Partial<ToolNodeType> = {
+  credential_source: 'end_user',
+  end_user_auth: { allowed_credential_types: ['api-key'], purpose: 'Find repositories' },
+}
+
+function buildReusableToolGraph(requiredForm?: 'llm' | 'form') {
+  const graph = buildUnauthorizedToolGraph(requiredForm)
+  const tool = graph.nodes.find((node) => node.id === 'tool')!
+  return {
+    ...graph,
+    nodes: [
+      ...graph.nodes.map((node) =>
+        node.id === 'tool'
+          ? {
+              ...node,
+              data: {
+                ...node.data,
+                title: 'Reuse consumer',
+                credential_source: 'reuse_node',
+                reuse_node_id: 'auth-source',
+              },
+            }
+          : node,
+      ),
+      createNode({
+        id: 'auth-source',
+        data: { ...tool.data, title: 'Authorization source', ...validAppUserAuth },
+      }),
+    ],
+    edges: [
+      createEdge({ source: 'start', target: 'auth-source' }),
+      createEdge({ source: 'auth-source', target: 'tool' }),
+    ],
+  }
+}
+
 describe('useChecklist', () => {
+  it.each([BlockEnum.TriggerSchedule, BlockEnum.TriggerWebhook, BlockEnum.TriggerPlugin])(
+    'reports the App user authorization conflict on its Tool node with a %s trigger',
+    (triggerType) => {
+      const { nodes, edges, options } = buildUnauthorizedToolGraph()
+      const { result, graph } = renderChecklist(
+        [...nodes, createTriggerNode(triggerType)],
+        edges,
+        options,
+      )
+      act(() => setNodeAuthorization(graph, 'tool', validAppUserAuth))
+      expect(result.current.find((item) => item.id === 'tool')?.errorMessages).toEqual([
+        'workflow.errorMsg.endUserAuthWithTrigger',
+      ])
+    },
+  )
+
+  it('reports the trigger conflict alongside incomplete App user authorization', () => {
+    const { nodes, edges, options } = buildUnauthorizedToolGraph()
+    const { result, graph } = renderChecklist([...nodes, createTriggerNode()], edges, options)
+    act(() =>
+      setNodeAuthorization(graph, 'tool', {
+        credential_source: 'end_user',
+        end_user_auth: { allowed_credential_types: ['oauth2'], purpose: '' },
+      }),
+    )
+    expect(result.current.find((item) => item.id === 'tool')?.errorMessages).toEqual(
+      expect.arrayContaining([
+        'workflow.errorMsg.endUserAuthWithTrigger',
+        'plugin.auth.appUser.clientRequired',
+        'plugin.auth.appUser.descriptionRequired',
+      ]),
+    )
+  })
+
+  it('attributes the trigger conflict to the App user source instead of its Reuse consumer', () => {
+    const { nodes, edges, options } = buildReusableToolGraph()
+    const { result } = renderChecklist([...nodes, createTriggerNode()], edges, options)
+    expect(result.current.find((item) => item.id === 'auth-source')?.errorMessages).toEqual([
+      'workflow.errorMsg.endUserAuthWithTrigger',
+    ])
+    expect(result.current.find((item) => item.id === 'tool')).toBeUndefined()
+  })
+
+  it('clears the conflict when authorization changes to Workspace or the trigger is removed', () => {
+    const { nodes, edges, options } = buildUnauthorizedToolGraph()
+    const { result, graph } = renderChecklist(
+      [...nodes, createTriggerNode(BlockEnum.TriggerWebhook, { id: 'trigger' })],
+      edges,
+      options,
+    )
+    act(() => setNodeAuthorization(graph, 'tool', validAppUserAuth))
+    expect(result.current.find((item) => item.id === 'tool')?.errorMessages).toContain(
+      'workflow.errorMsg.endUserAuthWithTrigger',
+    )
+    act(() => setNodeAuthorization(graph, 'tool', { credential_source: 'workspace' }))
+    expect(result.current.find((item) => item.id === 'tool')?.errorMessages).toEqual([
+      'workflow.errorMsg.authRequired',
+    ])
+    act(() => setNodeAuthorization(graph, 'tool', validAppUserAuth))
+    expect(result.current.find((item) => item.id === 'tool')?.errorMessages).toContain(
+      'workflow.errorMsg.endUserAuthWithTrigger',
+    )
+    act(() => graph.current?.setNodes((current) => current.filter((node) => node.id !== 'trigger')))
+    expect(result.current).toEqual([])
+  })
+
+  it('ignores trigger-shaped data on a non-execution note', () => {
+    const { nodes, edges, options } = buildUnauthorizedToolGraph()
+    const note = createTriggerNode(BlockEnum.TriggerWebhook, { type: CUSTOM_NOTE_NODE })
+    const { result, graph } = renderChecklist([...nodes, note], edges, options)
+    act(() => setNodeAuthorization(graph, 'tool', validAppUserAuth))
+    expect(result.current).toEqual([])
+  })
+
+  it('reports live authorization errors only on the Reuse source', () => {
+    const { nodes, edges, options } = buildReusableToolGraph()
+    const { result, graph } = renderChecklist(nodes, edges, options)
+    expect(result.current).toEqual([])
+    act(() =>
+      setNodeAuthorization(graph, 'auth-source', {
+        ...validAppUserAuth,
+        end_user_auth: { allowed_credential_types: ['api-key'], purpose: ' ' },
+      }),
+    )
+    expect(result.current.find((item) => item.id === 'auth-source')?.errorMessages).toEqual([
+      'plugin.auth.appUser.descriptionRequired',
+    ])
+    expect(result.current.find((item) => item.id === 'tool')).toBeUndefined()
+    act(() =>
+      setNodeAuthorization(graph, 'auth-source', {
+        credential_source: 'workspace',
+        end_user_auth: undefined,
+      }),
+    )
+    expect(result.current.find((item) => item.id === 'auth-source')?.errorMessages).toEqual([
+      'workflow.errorMsg.authRequired',
+    ])
+    expect(result.current.find((item) => item.id === 'tool')).toBeUndefined()
+  })
+
+  it.each(['llm', 'form'] as const)(
+    'keeps the Reuse node own required %s field error while its source requires authorization',
+    (requiredForm) => {
+      const { nodes, edges, options } = buildReusableToolGraph(requiredForm)
+      const { result, graph } = renderChecklist(nodes, edges, options)
+      act(() =>
+        setNodeAuthorization(graph, 'auth-source', {
+          credential_source: 'workspace',
+          end_user_auth: undefined,
+        }),
+      )
+      expect(result.current.find((item) => item.id === 'tool')?.errorMessages).toEqual([
+        'workflow.errorMsg.fieldRequired:{"field":"Query"}',
+      ])
+      expect(result.current.find((item) => item.id === 'auth-source')?.errorMessages).toContain(
+        'workflow.errorMsg.authRequired',
+      )
+    },
+  )
+
+  it.each(['workspace', 'reuse_node'] as const)(
+    'uses saved App user authorization errors and restores errors for %s',
+    (credential_source) => {
+      const { nodes, edges, options } = buildUnauthorizedToolGraph()
+      const { result, graph } = renderChecklist(nodes, edges, options)
+      expect(result.current.find((item) => item.id === 'tool')?.errorMessages).toEqual([
+        'workflow.errorMsg.authRequired',
+      ])
+      act(() =>
+        setNodeAuthorization(graph, 'tool', {
+          credential_source: 'end_user',
+          end_user_auth: { allowed_credential_types: ['oauth2', 'api-key'], purpose: '' },
+        }),
+      )
+      expect(result.current.find((item) => item.id === 'tool')?.errorMessages).toEqual([
+        'plugin.auth.appUser.clientRequired',
+        'plugin.auth.appUser.descriptionRequired',
+      ])
+      act(() => setNodeAuthorization(graph, 'tool', validAppUserAuth))
+      expect(result.current).toEqual([])
+      act(() =>
+        setNodeAuthorization(graph, 'tool', { credential_source, end_user_auth: undefined }),
+      )
+      expect(result.current.find((item) => item.id === 'tool')?.errorMessages).toEqual([
+        credential_source === 'reuse_node'
+          ? 'workflow.panel.selectReuseNode'
+          : 'workflow.errorMsg.authRequired',
+      ])
+    },
+  )
+
+  it.each(['llm', 'form'] as const)(
+    'keeps required tool %s fields in App user mode',
+    (requiredForm) => {
+      const { nodes, edges, options } = buildUnauthorizedToolGraph(requiredForm)
+      const { result, graph } = renderChecklist(nodes, edges, options)
+      act(() => setNodeAuthorization(graph, 'tool', validAppUserAuth))
+      expect(result.current.find((item) => item.id === 'tool')?.errorMessages).toEqual([
+        'workflow.errorMsg.fieldRequired:{"field":"Query"}',
+      ])
+    },
+  )
+
+  it('keeps the saved Workspace authorization while an inactive App user draft exists', () => {
+    const { nodes, edges, options } = buildUnauthorizedToolGraph()
+    const { result, store } = renderChecklist(nodes, edges, options)
+    act(() => {
+      store.getState().setNodeAppUserAuthDraft('tool', 'google', 'google', validAppUserDraft)
+      store.getState().setNodeAuthorizationTab('tool', 'google', 'google', 'app-user-auth')
+    })
+    expect(result.current.find((item) => item.id === 'tool')?.errorMessages).toEqual([
+      'workflow.errorMsg.authRequired',
+    ])
+  })
+
+  it('updates App user checklist errors immediately after saved description edits', () => {
+    const { nodes, edges, options } = buildUnauthorizedToolGraph()
+    const { result, graph } = renderChecklist(nodes, edges, options)
+    act(() =>
+      setNodeAuthorization(graph, 'tool', {
+        credential_source: 'end_user',
+        end_user_auth: { allowed_credential_types: ['oauth2'], purpose: 'Find repositories' },
+      }),
+    )
+    expect(result.current.find((item) => item.id === 'tool')?.errorMessages).toEqual([
+      'plugin.auth.appUser.clientRequired',
+    ])
+    act(() =>
+      setNodeAuthorization(graph, 'tool', {
+        end_user_auth: { allowed_credential_types: ['oauth2'], purpose: ' ' },
+      }),
+    )
+    expect(result.current.find((item) => item.id === 'tool')?.errorMessages).toEqual([
+      'plugin.auth.appUser.clientRequired',
+      'plugin.auth.appUser.descriptionRequired',
+    ])
+  })
+
   it('should return empty list when all nodes are valid and connected', async () => {
     const { nodes, edges } = buildConnectedGraph()
 
@@ -344,6 +738,65 @@ describe('useChecklist', () => {
     expect(warning).toBeDefined()
     expect(warning!.errorMessages).toContain(
       'workflow.errorMsg.fieldRequired:{"field":"workflow.errorMsg.fields.model"}',
+    )
+  })
+
+  it('updates external agent task warnings when the agent or upstream outputs change', async () => {
+    const graph = buildExternalAgentTaskGraph({ outputType: VarType.file })
+    const { wrapper, graph: graphRef } = createChecklistWrapper(graph)
+    const documentReview = createExternalAgentAsset({
+      id: '44444444-4444-4444-8444-444444444444',
+      name: 'Document Review Agent',
+    })
+
+    function ChecklistOutput() {
+      const nodes = useNodes<CommonNodeType>()
+      const edges = useEdges<CommonEdgeType>()
+      const checklist = useChecklist(nodes, edges)
+      const warning = checklist.find((item) => item.id === 'external-agent')
+      return (
+        <output aria-label="External Agent checklist">
+          {JSON.stringify(warning?.errorMessages)}
+        </output>
+      )
+    }
+
+    render(<ChecklistOutput />, { wrapper })
+
+    const updateNodes = (nextGraph: Graph) => act(() => graphRef.current!.setNodes(nextGraph.nodes))
+
+    await waitFor(() =>
+      expect(screen.getByRole('status', { name: 'External Agent checklist' })).toHaveTextContent(
+        JSON.stringify([
+          'agentRoster.external.workflow.task.unsupportedType:{"variable":"attachment","type":"file"}',
+        ]),
+      ),
+    )
+
+    updateNodes(buildExternalAgentTaskGraph({ agent: documentReview, outputType: VarType.file }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('status', { name: 'External Agent checklist' })).toHaveTextContent(
+        '',
+      ),
+    )
+
+    updateNodes(buildExternalAgentTaskGraph({ agent: documentReview, outputType: VarType.number }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('status', { name: 'External Agent checklist' })).toHaveTextContent(
+        JSON.stringify([
+          'agentRoster.external.workflow.task.unsupportedType:{"variable":"attachment","type":"number"}',
+        ]),
+      ),
+    )
+
+    updateNodes(buildExternalAgentTaskGraph({ agent: documentReview }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('status', { name: 'External Agent checklist' })).toHaveTextContent(
+        JSON.stringify(['workflow.errorMsg.invalidVariable']),
+      ),
     )
   })
 
@@ -782,6 +1235,80 @@ describe('useChecklist', () => {
 })
 
 describe('useChecklistBeforePublish', () => {
+  it('blocks publishing with the trigger conflict on the App user authorization source', async () => {
+    const { nodes, edges, options } = buildReusableToolGraph()
+    const { wrapper } = createChecklistWrapper(
+      {
+        nodes: [
+          ...nodes,
+          createTriggerNode(BlockEnum.TriggerWebhook, {
+            id: 'trigger',
+            data: { webhook_url: 'https://example.com/webhook' },
+          }),
+        ],
+        edges: [...edges, createEdge({ source: 'trigger', target: 'auth-source' })],
+      },
+      options,
+    )
+    const { result } = renderHook(() => useChecklistBeforePublish(), { wrapper })
+    await act(async () => expect(await result.current.handleCheckBeforePublish()).toBe(false))
+    expect(
+      screen.getByText('[Authorization source] workflow.errorMsg.endUserAuthWithTrigger'),
+    ).toBeVisible()
+    expect(
+      screen.queryByText('[Reuse consumer] workflow.errorMsg.endUserAuthWithTrigger'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('rejects a deleted Reuse source using the current graph and shows a Reuse error', async () => {
+    const { nodes, edges, options } = buildUnauthorizedToolGraph()
+    const { wrapper, graph } = createChecklistWrapper({ nodes, edges }, options)
+    const { result } = renderHook(
+      () => {
+        const warnings = useChecklist(useNodes<CommonNodeType>(), useEdges<CommonEdgeType>())
+        return { warnings, ...useChecklistBeforePublish() }
+      },
+      { wrapper },
+    )
+    act(() =>
+      setNodeAuthorization(graph, 'tool', {
+        credential_source: 'reuse_node',
+        reuse_node_id: 'removed',
+      }),
+    )
+    expect(result.current.warnings.find((item) => item.id === 'tool')?.errorMessages).toEqual([
+      'workflow.panel.selectReuseNode',
+    ])
+    await act(async () => expect(await result.current.handleCheckBeforePublish()).toBe(false))
+    expect(screen.getByText(/workflow.panel.selectReuseNode/)).toBeVisible()
+  })
+
+  it('blocks publishing on the source authorization error without attributing it to the Reuse node', async () => {
+    const { nodes, edges, options } = buildReusableToolGraph()
+    const { wrapper, graph } = createChecklistWrapper({ nodes, edges }, options)
+    const { result } = renderHook(() => useChecklistBeforePublish(), { wrapper })
+    await act(async () => expect(await result.current.handleCheckBeforePublish()).toBe(true))
+    act(() =>
+      setNodeAuthorization(graph, 'auth-source', {
+        credential_source: 'workspace',
+        end_user_auth: undefined,
+      }),
+    )
+    await act(async () => expect(await result.current.handleCheckBeforePublish()).toBe(false))
+    expect(screen.getByText('[Authorization source] workflow.errorMsg.authRequired')).toBeVisible()
+    expect(
+      screen.queryByText('[Reuse consumer] workflow.errorMsg.authRequired'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('does not reject valid saved App user authorization as missing Workspace authorization', async () => {
+    const { nodes, edges, options } = buildUnauthorizedToolGraph()
+    const { wrapper, graph } = createChecklistWrapper({ nodes, edges }, options)
+    const { result } = renderHook(() => useChecklistBeforePublish(), { wrapper })
+    act(() => setNodeAuthorization(graph, 'tool', validAppUserAuth))
+    await act(async () => expect(await result.current.handleCheckBeforePublish()).toBe(true))
+  })
+
   it.each([
     { name: 'ELSE-only', cases: [], sourceHandle: 'false', canPublish: true },
     {
@@ -864,6 +1391,55 @@ describe('useChecklistBeforePublish', () => {
 })
 
 describe('useWorkflowRunValidation', () => {
+  it('blocks an unconnected external agent with an empty task before running and publishing', async () => {
+    const graph = buildConnectedGraph()
+    const preview = createNode({
+      id: 'external-preview',
+      data: {
+        type: BlockEnum.Agent,
+        title: 'External Agent',
+        ...createExternalAgentWorkflowPreviewData(createExternalAgentAsset()),
+      },
+    })
+    const { wrapper } = createChecklistWrapper({
+      nodes: [...graph.nodes, preview],
+      edges: [
+        createEdge({ source: 'start', target: preview.id }),
+        createEdge({ source: preview.id, target: 'code' }),
+        createEdge({ source: 'code', target: 'end' }),
+      ],
+    })
+    const { result } = renderHook(
+      () => ({
+        nodes: useNodes<CommonNodeType>(),
+        run: useWorkflowRunValidation(),
+        publish: useChecklistBeforePublish(),
+      }),
+      { wrapper },
+    )
+
+    expect(result.current.run.warningNodes).toContainEqual(
+      expect.objectContaining({
+        id: preview.id,
+        errorMessages: expect.arrayContaining([
+          'agentRoster.external.workflow.unconnected',
+          'workflow.errorMsg.fieldRequired:{"field":"workflowAgent.nodes.agent.task.label"}',
+        ]),
+        canNavigate: true,
+      }),
+    )
+    act(() => {
+      expect(result.current.run.validateBeforeRun()).toBe(false)
+    })
+    await act(async () => {
+      expect(await result.current.publish.handleCheckBeforePublish()).toBe(false)
+    })
+    expect(result.current.nodes.find((node) => node.id === preview.id)?.data.selected).toBe(true)
+    expect(
+      await screen.findByText(`[${preview.data.title}] agentRoster.external.workflow.unconnected`),
+    ).toBeVisible()
+  })
+
   it('blocks a run with disconnected nodes and explains why', async () => {
     const { nodes } = buildConnectedGraph()
     const { wrapper } = createChecklistWrapper({ nodes, edges: [] })

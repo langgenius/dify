@@ -22,6 +22,7 @@ from graphon.variables import VariableBase
 from models import AppMode
 from services.workflow.node_defaults import complete_sub_models, editor_defaults, node_data_type
 from services.workflow.output_conflicts import ConflictKind, output_conflicts
+from services.workflow.tool_credential_validation import check_tool_credentials
 from services.workflow_service import WorkflowService
 from services.workflow_variable_reference_validator import SOURCE_HANDLE, branch_handles
 
@@ -328,6 +329,12 @@ def check_graph(graph: Mapping[str, Any], *, mode: AppMode, resources: ResourceC
         parents={node_id: str(raw.get("parentId") or "") for node_id, raw in raw_nodes.items()},
     )
     issues = [issue for check in _CHECKS for issue in check(view)]
+    existing_locations = {(issue.node_id, issue.loc) for issue in issues}
+    issues.extend(
+        GraphIssue(IssueCode.NODE_DATA_INVALID, issue.message, issue.node_id, _data_loc(issue.node_id, *issue.path))
+        for issue in check_tool_credentials(graph, complete=True)
+        if (issue.node_id, _data_loc(issue.node_id, *issue.path)) not in existing_locations
+    )
     if resources is not None:
         for node_id, raw in raw_nodes.items():
             problem = resources(raw)

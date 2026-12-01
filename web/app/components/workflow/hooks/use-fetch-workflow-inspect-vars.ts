@@ -10,6 +10,7 @@ import { editorResourceAtom } from '@/app/components/workflow/editor-resource/st
 import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { fetchAllInspectVars } from '@/service/workflow'
 import {
   conversationVarValuesQueryOptions,
@@ -25,14 +26,11 @@ export const useSetWorkflowVarsWithValue = () => {
   const store = useStoreApi()
   const queryClient = useQueryClient()
   const invalidateConversationVarValues = useCallback(
-    () =>
-      queryClient.invalidateQueries({
-        queryKey: conversationVarValuesQueryOptions(resource).queryKey,
-      }),
+    () => invalidateQueryKeys(queryClient, [conversationVarValuesQueryOptions(resource).queryKey]),
     [queryClient, resource],
   )
   const invalidateSysVarValues = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: sysVarValuesQueryOptions(resource).queryKey }),
+    () => invalidateQueryKeys(queryClient, [sysVarValuesQueryOptions(resource).queryKey]),
     [queryClient, resource],
   )
   const { handleCancelAllNodeSuccessStatus } = useNodesInteractionsWithoutSync()

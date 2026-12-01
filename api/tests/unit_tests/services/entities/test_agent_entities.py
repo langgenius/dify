@@ -2,7 +2,6 @@ import pytest
 from pydantic import ValidationError
 
 from models.agent_config_entities import AgentKnowledgeQueryMode, AgentSoulModelConfig, DeclaredOutputType
-from services.agent.composer_service import AgentComposerService
 from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.errors import AgentSoulLockedError, InvalidComposerConfigError, PlaintextSecretNotAllowedError
 from services.entities.agent_entities import (
@@ -496,17 +495,3 @@ def test_plaintext_secrets_are_rejected() -> None:
 
     with pytest.raises(PlaintextSecretNotAllowedError):
         ComposerConfigValidator.validate_agent_soul(config)
-
-
-def test_workflow_agent_soul_config_strips_agent_app_only_fields() -> None:
-    config = AgentComposerService._workflow_agent_soul_config(
-        {
-            "prompt": {"system_prompt": "answer carefully"},
-            "app_features": {"conversation_opener": {"enabled": True}},
-            "app_variables": [{"name": "company_name", "type": "string"}],
-        }
-    )
-
-    assert config["prompt"]["system_prompt"] == "answer carefully"
-    assert config["app_features"] == {}
-    assert config["app_variables"] == []

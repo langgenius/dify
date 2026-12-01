@@ -239,7 +239,7 @@ function WorkflowInlineAgentEditorContent({
         if (!resource) return
 
         if (resource.kind === 'snippet') {
-          queryClient.setQueryData<WorkflowAgentComposerResponse | undefined>(
+          queryClient.setQueryData(
             consoleQuery.snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.get.queryKey(
               {
                 input: {
@@ -264,7 +264,7 @@ function WorkflowInlineAgentEditorContent({
         }
 
         if (resource.kind === 'app') {
-          queryClient.setQueryData<WorkflowAgentComposerResponse | undefined>(
+          queryClient.setQueryData(
             consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.get.queryKey({
               input: {
                 params: {

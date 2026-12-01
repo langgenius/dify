@@ -21,6 +21,7 @@ import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/ta
 import { useCanManageMCP } from '@/app/components/tools/hooks/use-tool-permissions'
 import ToolCardSkeletonGrid from '@/app/components/tools/provider/tool-card-skeleton'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { toolsContentInsetClassNames, toolsUnifiedContentFrameClassName } from '../content-inset'
 import { selectToolsWithProvider } from '../utils/query-select'
 import NewMCPCard from './create-card'
@@ -67,13 +68,9 @@ const MCPList = ({
   // Refreshes the catalogs after a provider is opened from elsewhere or its tools are fetched.
   const refreshProviders = useCallback(
     () =>
-      Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.workspaces.current.toolProviders.get.key(),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.workspaces.current.tools.mcp.get.key(),
-        }),
+      invalidateQueryKeys(queryClient, [
+        consoleQuery.workspaces.current.toolProviders.get.key(),
+        consoleQuery.workspaces.current.tools.mcp.get.key(),
       ]),
     [queryClient],
   )

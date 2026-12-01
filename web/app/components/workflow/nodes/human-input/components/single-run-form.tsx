@@ -71,7 +71,7 @@ const FormContent = ({ nodeName, data, showBackButton, handleBack, onSubmit }: P
             <BreadcrumbItem className="shrink-0">
               <button
                 type="button"
-                className="flex cursor-pointer items-center gap-1 rounded-sm text-start system-sm-semibold-uppercase text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="flex items-center gap-1 rounded-sm text-start system-sm-semibold-uppercase text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
                 onClick={handleBack}
               >
                 <span className="i-ri-arrow-left-line size-4" aria-hidden />

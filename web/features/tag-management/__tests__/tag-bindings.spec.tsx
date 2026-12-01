@@ -78,6 +78,30 @@ it('skips unchanged bindings and invalidates only the selected tag category', as
     expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
 })
 
+it('refreshes skill lists, skill tags and tag catalog after binding skill tags', async () => {
+  const { queryClient, result } = renderMutation()
+  const skillKeys = [
+    consoleQuery.workspaces.current.skills.get.key({ type: 'query' }),
+    consoleQuery.workspaces.current.skills.get.key({ type: 'infinite' }),
+    consoleQuery.workspaces.current.skills.tags.get.key({ type: 'query' }),
+    tagKey('skill'),
+  ]
+  for (const key of skillKeys) queryClient.setQueryData(key, [])
+
+  await act(async () => {
+    await result.current.mutateAsync({
+      currentTagIds: [],
+      nextTagIds: ['skill-tag-1'],
+      targetId: 'skill-1',
+      type: 'skill',
+    })
+  })
+
+  for (const key of skillKeys) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
+  for (const key of [...appKeys(), tagKey('app'), tagKey('knowledge')])
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
+})
+
 it('refreshes Agent tags, lists and the edited detail after both writes settle on partial failure', async () => {
   const { queryClient, result } = renderMutation()
   const detailKey = (agentId: string) =>
@@ -87,8 +111,23 @@ it('refreshes Agent tags, lists and the edited detail after both writes settle o
     consoleQuery.agent.get.key({ type: 'infinite' }),
     consoleQuery.agent.inviteOptions.get.key({ type: 'infinite' }),
     detailKey('agent-1'),
+    consoleQuery.externalAgents.get.key({ type: 'infinite' }),
+    consoleQuery.externalAgents.byAgentId.get.queryKey({
+      input: { params: { agent_id: 'agent-1' } },
+    }),
   ]
-  const unaffected = [...appKeys(), tagKey('app'), tagKey('knowledge'), detailKey('agent-2')]
+  const unaffected = [
+    ...appKeys(),
+    tagKey('app'),
+    tagKey('knowledge'),
+    detailKey('agent-2'),
+    consoleQuery.externalAgents.byAgentId.get.queryKey({
+      input: { params: { agent_id: 'agent-2' } },
+    }),
+    consoleQuery.externalAgents.byAgentId.tests.byInvocationId.get.queryKey({
+      input: { params: { agent_id: 'agent-1', invocation_id: 'run-1' } },
+    }),
+  ]
   for (const key of [...affected, ...unaffected]) queryClient.setQueryData(key, [])
 
   const removal = createDeferred()

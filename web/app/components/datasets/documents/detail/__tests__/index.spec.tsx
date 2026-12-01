@@ -518,7 +518,7 @@ describe('DocumentDetail', () => {
 
       // The native file-picker input is intentionally hidden.
       await user.upload(
-        document.getElementById('fileUploader') as HTMLInputElement,
+        document.querySelector<HTMLInputElement>('input[type="file"]')!,
         new File(['content\nFirst chunk'], 'chunks.csv', { type: 'text/csv' }),
       )
       const run = screen.getByRole('button', { name: 'datasetDocuments.list.batchModal.run' })
@@ -554,7 +554,7 @@ describe('DocumentDetail', () => {
 
       // The native file-picker input is intentionally hidden.
       await user.upload(
-        document.getElementById('fileUploader') as HTMLInputElement,
+        document.querySelector<HTMLInputElement>('input[type="file"]')!,
         new File(['content\nFirst chunk'], 'chunks.csv', { type: 'text/csv' }),
       )
       const run = screen.getByRole('button', { name: 'datasetDocuments.list.batchModal.run' })
