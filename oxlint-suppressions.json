@@ -1346,14 +1346,6 @@
       "count": 1
     }
   },
-  "web/app/components/rag-pipeline/hooks/use-nodes-sync-draft.ts": {
-    "no-restricted-imports": {
-      "count": 1
-    },
-    "typescript/no-deprecated": {
-      "count": 1
-    }
-  },
   "web/app/components/rag-pipeline/hooks/use-pipeline-run.ts": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -1418,19 +1410,6 @@
       "count": 1
     }
   },
-  "web/app/components/snippets/components/__tests__/snippet-main.spec.tsx": {
-    "typescript/no-deprecated": {
-      "count": 1
-    }
-  },
-  "web/app/components/snippets/hooks/use-nodes-sync-draft.ts": {
-    "dify/require-disable-directive-description": {
-      "count": 1
-    },
-    "typescript/no-deprecated": {
-      "count": 1
-    }
-  },
   "web/app/components/tools/edit-custom-collection-modal/index.tsx": {
     "eslint-react/set-state-in-effect": {
       "count": 4
@@ -1452,14 +1431,6 @@
   "web/app/components/workflow-app/components/workflow-children.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow-app/hooks/use-nodes-sync-draft.ts": {
-    "no-restricted-imports": {
-      "count": 1
-    },
-    "typescript/no-deprecated": {
-      "count": 1
     }
   },
   "web/app/components/workflow-app/hooks/use-workflow-template.ts": {
@@ -2617,7 +2588,7 @@
       "count": 2
     },
     "no-restricted-properties": {
-      "count": 2
+      "count": 1
     },
     "typescript/no-deprecated": {
       "count": 1

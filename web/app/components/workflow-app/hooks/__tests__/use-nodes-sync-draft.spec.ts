@@ -21,7 +21,6 @@ import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
 import { useNodesSyncDraft } from '../use-nodes-sync-draft'
 
-const mockPostWithKeepalive = vi.fn()
 const mockCollaborationIsConnected = vi.fn()
 const mockCollaborationGetIsLeader = vi.fn()
 const mockCollaborationRequestWorkflowSync = vi.fn()
@@ -60,33 +59,23 @@ vi.mock('@/service/console', async (importOriginal) => {
       path: ['apps', 'byAppId', 'workflows', 'draft', 'get'],
       next: () => mockFetchWorkflowDraft(input),
     })
-  const post = (input: { params: { app_id: string }; body: unknown }) =>
+  const post = (input: { params: { app_id: string }; body: unknown }, options?: unknown) =>
     validate({
       context: {},
       input,
       path: ['apps', 'byAppId', 'workflows', 'draft', 'post'],
-      next: () =>
-        mockSyncWorkflowDraft({
+      next: () => {
+        const request = {
           url: `/apps/${input.params.app_id}/workflows/draft`,
           params: input.body,
-        }),
+        }
+        return options ? mockSyncWorkflowDraft(request, options) : mockSyncWorkflowDraft(request)
+      },
     })
   return {
     ...actual,
     consoleClient: { apps: { byAppId: { workflows: { draft: { get, post } } } } },
   }
-})
-
-vi.mock('@/service/fetch', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/fetch')>()
-  return {
-    ...actual,
-    postWithKeepalive: (...args: unknown[]) => mockPostWithKeepalive(...args),
-  }
-})
-vi.mock('@/config', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/config')>()
-  return { ...actual, API_PREFIX: '/api' }
 })
 
 const mockHandleRefreshWorkflowDraft = vi.fn()
@@ -283,10 +272,9 @@ describe('useNodesSyncDraft', () => {
         if (savePath === 'draft sync')
           expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(draftRequest(expectedPayload))
         else
-          expect(mockPostWithKeepalive).toHaveBeenCalledWith(
-            '/api/apps/app-1/workflows/draft',
-            expectedPayload,
-          )
+          expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(draftRequest(expectedPayload), {
+            context: { keepalive: true },
+          })
         canvasNodes.forEach((node) => expect(node.data).toHaveProperty('memory', memory))
       },
     )
@@ -315,11 +303,11 @@ describe('useNodesSyncDraft', () => {
           ],
         }),
       })
-      expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(draftRequest(expectedPayload))
-      expect(mockPostWithKeepalive).toHaveBeenCalledWith(
-        '/api/apps/app-1/workflows/draft',
-        expectedPayload,
-      )
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledTimes(2)
+      expect(mockSyncWorkflowDraft).toHaveBeenNthCalledWith(1, draftRequest(expectedPayload))
+      expect(mockSyncWorkflowDraft).toHaveBeenNthCalledWith(2, draftRequest(expectedPayload), {
+        context: { keepalive: true },
+      })
     })
 
     it('strips temporary entities and private data, uses the latest hash, and stores the result', async () => {
@@ -785,17 +773,17 @@ describe('useNodesSyncDraft', () => {
       )
     })
 
-    it('skips an empty page-close save without opening confirmation', () => {
+    it('skips an empty page-close save without opening confirmation', async () => {
       const { result, store } = renderUseNodesSyncDraft({
         nodes: [],
         initialStoreState: { syncWorkflowDraftIsEmpty: false },
       })
 
-      act(() => {
+      await act(async () => {
         result.current.syncWorkflowDraftWhenPageClose()
       })
 
-      expect(mockPostWithKeepalive).not.toHaveBeenCalled()
+      expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
       expect(store.getState().showConfirm).toBeUndefined()
     })
 
@@ -1035,7 +1023,6 @@ describe('useNodesSyncDraft', () => {
       })
 
       expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
-      expect(mockPostWithKeepalive).not.toHaveBeenCalled()
       expect(callbacks.onError).not.toHaveBeenCalled()
     })
 
@@ -1052,7 +1039,6 @@ describe('useNodesSyncDraft', () => {
         })
 
         expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
-        expect(mockPostWithKeepalive).not.toHaveBeenCalled()
         expect(callbacks.onError).not.toHaveBeenCalled()
         expect(callbacks.onSettled).toHaveBeenCalledOnce()
       } finally {
@@ -1094,7 +1080,7 @@ describe('useNodesSyncDraft', () => {
   })
 
   describe('page close', () => {
-    it('posts the draft with keepalive and leaves out the local start placeholder', () => {
+    it('posts the draft with keepalive and leaves out the local start placeholder', async () => {
       const { result } = renderUseNodesSyncDraft({
         nodes: [
           createNode({ id: 'start-placeholder', data: { type: BlockEnum.StartPlaceholder } }),
@@ -1104,16 +1090,18 @@ describe('useNodesSyncDraft', () => {
         transform: [1, 2, 3],
       })
 
-      act(() => {
+      await act(async () => {
         result.current.syncWorkflowDraftWhenPageClose()
       })
 
-      expect(mockPostWithKeepalive).toHaveBeenCalledWith(
-        '/api/apps/app-1/workflows/draft',
-        expect.objectContaining({
-          graph: { nodes: [savedStartNode], edges: [], viewport: { x: 1, y: 2, zoom: 3 } },
-          hash: 'hash-123',
-        }),
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledExactlyOnceWith(
+        draftRequest(
+          expect.objectContaining({
+            graph: { nodes: [savedStartNode], edges: [], viewport: { x: 1, y: 2, zoom: 3 } },
+            hash: 'hash-123',
+          }),
+        ),
+        { context: { keepalive: true } },
       )
     })
 
@@ -1149,15 +1137,19 @@ describe('useNodesSyncDraft', () => {
         },
         posts: 0,
       },
-    ])('posts $posts keepalive save(s) when $scenario', ({ session, posts }) => {
+    ])('posts $posts keepalive save(s) when $scenario', async ({ session, posts }) => {
       useCollaborationSession(session)
       const { result } = renderUseNodesSyncDraft({ isCollaborationEnabled: true })
 
-      act(() => {
+      await act(async () => {
         result.current.syncWorkflowDraftWhenPageClose()
       })
 
-      expect(mockPostWithKeepalive).toHaveBeenCalledTimes(posts)
+      expect(mockSyncWorkflowDraft).toHaveBeenCalledTimes(posts)
+      if (posts)
+        expect(mockSyncWorkflowDraft).toHaveBeenCalledWith(expect.anything(), {
+          context: { keepalive: true },
+        })
     })
   })
 

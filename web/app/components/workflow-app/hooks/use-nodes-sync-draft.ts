@@ -29,11 +29,9 @@ import { useWorkflowStore } from '@/app/components/workflow/store'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { normalizeWorkflowNodes } from '@/app/components/workflow/utils/normalize-workflow-nodes'
 import { reportRequestError } from '@/app/query-error-toast'
-import { API_PREFIX } from '@/config'
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
 import { isAppDeletingOrDeleted } from '@/service/app-deletion'
 import { consoleClient, consoleQuery } from '@/service/console'
-import { postWithKeepalive } from '@/service/fetch'
 import { useWorkflowRefreshDraft } from './use-workflow-refresh-draft'
 
 const shouldSkipDraftSync = (appId: string | undefined, isWorkflowDataLoaded: boolean) =>
@@ -133,7 +131,6 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
 
     return {
       appId,
-      url: `/apps/${appId}/workflows/draft`,
       params: {
         graph: {
           nodes: normalizeWorkflowNodes(producedNodes, appMode),
@@ -165,7 +162,15 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
 
     // Page-close saves cannot wait for the user's consent to clear the canvas.
     if (postParams && !isEmptyGraph(postParams.params.graph))
-      postWithKeepalive(`${API_PREFIX}${postParams.url}`, postParams.params)
+      void safe(
+        consoleClient.apps.byAppId.workflows.draft.post(
+          {
+            params: { app_id: postParams.appId },
+            body: postParams.params,
+          },
+          { context: { keepalive: true } },
+        ),
+      )
   }, [getPostParams, getNodesReadOnly, isCollaborationEnabled])
 
   const performLocalSync = useCallback(
@@ -194,7 +199,7 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
           isMountedRef.current &&
           !getNodesReadOnly() &&
           (!isCollaborationEnabled || collaborationManager.canPersistLocalGraph()) &&
-          currentParams?.url === baseParams.url &&
+          currentParams?.appId === baseParams.appId &&
           isEmptyGraph(currentParams.params.graph)
         )
       }
