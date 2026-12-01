@@ -7,7 +7,6 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from models import Account
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
@@ -43,7 +42,7 @@ from repositories.agent.agent_drafts import (
     save_agent_draft,
 )
 from repositories.agent.agent_roster_queries import find_agent_draft, project_agent_draft_summary
-from repositories.agent.agent_runtime_app import create_hidden_backing_app
+from repositories.agent.agent_runtime_app import create_workflow_only_agent
 from repositories.file.upload_file_repository import lock_added_upload_file_references
 from repositories.workflow_agent_composer_queries import (
     find_workflow_composer_agent,
@@ -96,11 +95,6 @@ _PUBLISH_SAVE_STRATEGIES = frozenset(
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _image_upload_file_id(*, icon_type: AgentIconType | str | None, icon: str | None) -> str | None:
-    icon_type_value = icon_type.value if isinstance(icon_type, AgentIconType) else icon_type
-    return icon if icon_type_value == AgentIconType.IMAGE.value and icon else None
 
 
 def _validate_composer_payload_for_strategy(payload: ComposerSavePayload) -> None:
@@ -253,107 +247,6 @@ class AgentComposerService:
                 account_id=account_id,
             )
             return state
-
-    @classmethod
-    def copy_workflow_composer_from_roster(
-        cls,
-        *,
-        session: Session,
-        tenant_id: str,
-        app_id: str,
-        node_id: str,
-        account_id: str,
-        source_agent_id: str,
-        source_snapshot_id: str | None = None,
-        idempotency_key: str | None = None,
-    ) -> dict[str, Any]:
-        """Copy a callable roster Agent snapshot into a workflow-owned inline Agent."""
-
-        workflow = cls._get_draft_workflow(session=session, tenant_id=tenant_id, app_id=app_id)
-        binding = cls._require_binding(
-            cls._get_workflow_binding(session=session, tenant_id=tenant_id, workflow_id=workflow.id, node_id=node_id)
-        )
-
-        if binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT and idempotency_key:
-            agent = cls._get_agent_if_present(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
-            version = cls._get_version_if_present(
-                session=session,
-                tenant_id=tenant_id,
-                agent_id=agent.id if agent else None,
-                version_id=binding.current_snapshot_id,
-            )
-            return cls._serialize_workflow_state(
-                session=session,
-                binding=binding,
-                agent=agent,
-                version=version,
-                account_id=account_id,
-                include_draft_files=True,
-            )
-
-        if binding.binding_type != WorkflowAgentBindingType.ROSTER_AGENT:
-            raise InvalidComposerConfigError("Workflow agent node must be bound to a roster agent.")
-        if binding.agent_id != source_agent_id:
-            raise InvalidComposerConfigError("Source agent does not match the current workflow node binding.")
-
-        source_agent = cls._require_agent(session=session, tenant_id=tenant_id, agent_id=source_agent_id)
-        if source_agent.scope != AgentScope.ROSTER or source_agent.status != AgentStatus.ACTIVE:
-            raise InvalidComposerConfigError("Source agent must be an active roster agent.")
-        if not agent_has_workflow_callable_active_snapshot(session=session, agent=source_agent):
-            raise InvalidComposerConfigError("Source agent must have a published config snapshot.")
-        source_version = cls._require_version(
-            session=session,
-            tenant_id=tenant_id,
-            agent_id=source_agent.id,
-            version_id=source_agent.active_config_snapshot_id,
-        )
-        if source_snapshot_id and source_snapshot_id != source_version.id:
-            raise AgentVersionConflictError()
-
-        agent_soul = AgentSoulConfig.model_validate(source_version.config_snapshot_dict)
-        inline_agent = cls._create_workflow_only_agent(
-            session=session,
-            tenant_id=tenant_id,
-            app_id=app_id,
-            workflow_id=workflow.id,
-            node_id=node_id,
-            account_id=account_id,
-            agent_soul=agent_soul,
-            name=source_agent.name,
-            description=source_agent.description,
-            role=source_agent.role,
-            icon_type=source_agent.icon_type,
-            icon=source_agent.icon,
-            icon_background=source_agent.icon_background,
-        )
-        SkillManagementService(session=session).copy_agent_bindings(
-            tenant_id=tenant_id,
-            source_agent_id=source_agent.id,
-            source_snapshot_id=source_version.id,
-            target_agent_id=inline_agent.id,
-            target_snapshot_id=inline_agent.active_config_snapshot_id,
-            user_id=account_id,
-        )
-        binding.binding_type = WorkflowAgentBindingType.INLINE_AGENT
-        binding.agent_id = inline_agent.id
-        binding.current_snapshot_id = inline_agent.active_config_snapshot_id
-        binding.updated_by = account_id
-        session.flush()
-
-        version = cls._require_version(
-            session=session,
-            tenant_id=tenant_id,
-            agent_id=inline_agent.id,
-            version_id=inline_agent.active_config_snapshot_id,
-        )
-        return cls._serialize_workflow_state(
-            session=session,
-            binding=binding,
-            agent=inline_agent,
-            version=version,
-            account_id=account_id,
-            include_draft_files=True,
-        )
 
     @classmethod
     def load_agent_app_composer(cls, *, session: Session, tenant_id: str, app_id: str) -> dict[str, Any]:
@@ -1046,75 +939,7 @@ class AgentComposerService:
             binding.node_job_config = payload.node_job
         return binding
 
-    @classmethod
-    def _create_workflow_only_agent(
-        cls,
-        *,
-        session: Session,
-        tenant_id: str,
-        app_id: str,
-        workflow_id: str,
-        node_id: str,
-        account_id: str,
-        agent_soul: AgentSoulConfig,
-        name: str | None = None,
-        description: str = "",
-        role: str = "",
-        icon_type: AgentIconType | None = None,
-        icon: str | None = None,
-        icon_background: str | None = None,
-    ) -> Agent:
-        """Stage an inline Agent, its hidden App, and its initial version in the caller's session."""
-        backing_app = create_hidden_backing_app(
-            session,
-            tenant_id=tenant_id,
-            account_id=account_id,
-            name=name or f"Workflow Agent {node_id}",
-            description=description,
-            icon_type=icon_type,
-            icon=icon,
-            icon_background=icon_background,
-        )
-        agent = Agent(
-            tenant_id=tenant_id,
-            name=name or f"Workflow Agent {node_id}",
-            description=description,
-            role=role,
-            icon_type=icon_type,
-            icon=icon,
-            icon_background=icon_background,
-            agent_kind=AgentKind.DIFY_AGENT,
-            scope=AgentScope.WORKFLOW_ONLY,
-            source=AgentSource.WORKFLOW,
-            app_id=app_id,
-            backing_app_id=backing_app.id,
-            workflow_id=workflow_id,
-            workflow_node_id=node_id,
-            status=AgentStatus.ACTIVE,
-            created_by=account_id,
-            updated_by=account_id,
-        )
-        session.add(agent)
-        session.flush()
-        lock_added_upload_file_references(
-            session=session,
-            tenant_id=tenant_id,
-            image_icon_id=_image_upload_file_id(icon_type=icon_type, icon=icon),
-        )
-        version = cls._create_config_version(
-            session=session,
-            tenant_id=tenant_id,
-            agent_id=agent.id,
-            account_id=account_id,
-            agent_soul=agent_soul,
-            operation=AgentConfigRevisionOperation.CREATE_VERSION,
-            version_note=None,
-            home_snapshot_id=None,
-        )
-        agent.active_config_snapshot_id = version.id
-        agent.active_config_has_model = agent_soul_has_model(agent_soul)
-        agent.active_config_is_published = True
-        return agent
+    _create_workflow_only_agent = staticmethod(create_workflow_only_agent)
 
     @classmethod
     def _create_roster_agent_for_composer(
