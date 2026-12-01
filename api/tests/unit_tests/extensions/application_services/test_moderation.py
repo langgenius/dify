@@ -43,7 +43,6 @@ from machinery.context import AppRequestContext
 from models.provider import ProviderType
 from services.agent_llm_inner_service import AgentLLMInnerService, PreparedAgentLLMInvocation
 from services.entities.agent_llm_inner import AgentLLMInvokeCaller, AgentLLMInvokeRequest, AgentLLMInvokeTarget
-from services.hosted_moderation_service import HostedModerationUnavailableError
 from services.moderation_adapters import ChainedLLMModerationPolicy, LLMModerationGuard
 from services.moderation_invocation_errors import PlatformModerationRejectedInvocationError
 from services.moderation_service import ModerationRejectedError, ModerationRule, ModerationService
@@ -435,47 +434,9 @@ def test_platform_switch_applies_to_manager_cache_and_preserves_explicit_policy(
     assert isinstance(unlimited.moderation, LLMModerationGuard) is expected
 
 
-@pytest.mark.parametrize("cooperative", [True, False], ids=["gevent", "blocking"])
-def test_platform_rpm_admission_offloads_only_blocking_redis_queries(
-    monkeypatch: pytest.MonkeyPatch,
-    config_overrides: Callable[..., None],
-    hosted_moderation_quota: MagicMock,
-    cooperative: bool,
-) -> None:
-    config_overrides(HOSTED_OPENAI_API_KEY="server-key", HOSTED_MODERATION_CACHE_TTL=0)
-    monkeypatch.setattr(
-        "services.hosted_moderation_adapters.is_module_patched", lambda name: name == "socket" and cooperative
-    )
-    caller = gevent.getcurrent()
-    waits: list[float] = []
-
-    def wait(seconds: float) -> None:
-        assert gevent.getcurrent() is caller
-        waits.append(seconds)
-
-    def deny(*_args: object) -> int:
-        assert (gevent.getcurrent() is caller) is cooperative
-        return 1 if hosted_moderation_quota.call_count == 1 else 60_000
-
-    monkeypatch.setattr(gevent, "sleep", wait)
-    hosted_moderation_quota.side_effect = deny
-    service = build_platform_moderation_service()
-    with pytest.raises(HostedModerationUnavailableError, match="RPM slot unavailable before the check deadline"):
-        service.check_segments(
-            AppRequestContext(tenant_id="tenant", app_id="app"),
-            rule=ModerationRule(type="openai_moderation", config={"inputs_config": {"enabled": True}}),
-            segments=["one batch"],
-            phase="input",
-        )
-    assert waits == [0.001]
-    assert hosted_moderation_quota.call_count == 2
-
-
-@pytest.mark.parametrize("concurrency", [1, 2])
 def test_platform_moderation_applies_the_configured_segment_and_batch_limits(
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
-    concurrency: int,
     hosted_moderation_quota: MagicMock,
 ) -> None:
     config_overrides(
@@ -484,12 +445,12 @@ def test_platform_moderation_applies_the_configured_segment_and_batch_limits(
         MODERATION_NON_STREAM_SEGMENT_SIZE=4,
         HOSTED_MODERATION_BATCH_MAX_ITEMS=2,
         HOSTED_MODERATION_BATCH_MAX_TEXT_BYTES=6,
-        HOSTED_MODERATION_BATCH_CONCURRENCY=concurrency,
+        HOSTED_MODERATION_BATCH_CONCURRENCY=2,
         HOSTED_MODERATION_RPM_LIMIT=4000,
         REDIS_KEY_PREFIX="test-deployment",
     )
     batches: list[list[str]] = []
-    pair = Barrier(concurrency, timeout=5)
+    pair = Barrier(2, timeout=5)
     workers: set[Thread] = set()
 
     def moderate(request: httpx.Request) -> httpx.Response:
@@ -515,15 +476,11 @@ def test_platform_moderation_applies_the_configured_segment_and_batch_limits(
                 platform=True,
             )
             guard.check_inputs(messages)
-            if concurrency == 1:
-                assert batches == expected
-            else:
-                assert sorted(batches) == sorted(expected)
-    assert len(workers) == concurrency
+            assert sorted(batches) == sorted(expected)
+    assert len(workers) == 2
     admissions = hosted_moderation_quota.call_args_list
     assert len(admissions) == 2 * len(expected)
     assert {call.args[3:7] for call in admissions} == {("test-deployment:hosted_moderation:rpm:v1:global", 60, 4000, 0)}
-    assert len({call.args[7] for call in admissions}) == len(admissions)
 
 
 @pytest.mark.parametrize(

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from typing import TYPE_CHECKING
@@ -19,11 +19,7 @@ from libs.helper import RateLimiter
 from machinery.context import AppRequestContext
 from repositories.api_based_extension_repository import APIBasedExtensionRepository
 from services.api_based_extension_adapters import WorkspaceTokenCipher
-from services.hosted_moderation_adapters import (
-    OpenAIHostedModerationClient,
-    RedisHostedModerationVerdictCache,
-    acquire_hosted_moderation_slot,
-)
+from services.hosted_moderation_adapters import OpenAIHostedModerationClient, RedisHostedModerationVerdictCache
 from services.hosted_moderation_service import BatchedHostedModerationService, HostedModerationBatchPool
 from services.moderation_adapters import (
     ChainedLLMModerationPolicy,
@@ -41,21 +37,9 @@ from services.moderation_service import (
 
 if TYPE_CHECKING:
     from core.model_manager import LLMModerationPolicy
-    from services.hosted_moderation_service import HostedModerationDeadline
 
 
 _batch_pools: dict[tuple[int, int], HostedModerationBatchPool] = {}
-
-
-def _hosted_request_admission() -> Callable[[HostedModerationDeadline], None]:
-    """Bind the shared Redis budget without I/O or assumptions about the thread that will send the batch."""
-    limiter = RateLimiter(
-        prefix="hosted_moderation:rpm:v1",
-        max_attempts=dify_config.HOSTED_MODERATION_RPM_LIMIT,
-        time_window=60,
-        redis_client=redis_client,
-    )
-    return partial(acquire_hosted_moderation_slot, limiter)
 
 
 def _hosted_batch_pool(concurrency: int) -> HostedModerationBatchPool:
@@ -75,9 +59,15 @@ def build_platform_moderation_service() -> BatchedHostedModerationService:
     client: OpenAIHostedModerationClient | None = None
     cache: RedisHostedModerationVerdictCache | None = None
     if api_key and api_key.strip():
+        limiter = RateLimiter(
+            prefix="hosted_moderation:rpm:v1",
+            max_attempts=dify_config.HOSTED_MODERATION_RPM_LIMIT,
+            time_window=60,
+            redis_client=redis_client,
+        )
         client = OpenAIHostedModerationClient(
             http_client=ssrf_proxy,
-            acquire_request=_hosted_request_admission(),
+            acquire_slot_ms=partial(limiter.acquire_ms, "global"),
             api_key=api_key,
             base_url=dify_config.HOSTED_OPENAI_API_BASE,
             organization=dify_config.HOSTED_OPENAI_API_ORGANIZATION,

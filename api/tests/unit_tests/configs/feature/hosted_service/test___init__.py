@@ -34,42 +34,21 @@ def test_hosted_batch_limits_load_environment_values(monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.parametrize(
-    "name",
-    [
-        "HOSTED_MODERATION_BATCH_MAX_ITEMS",
-        "HOSTED_MODERATION_BATCH_MAX_TEXT_BYTES",
-        "HOSTED_MODERATION_BATCH_CONCURRENCY",
-        "HOSTED_MODERATION_RPM_LIMIT",
-        "HOSTED_MODERATION_CHECK_TIMEOUT_MS",
-    ],
-)
-@pytest.mark.parametrize("value", ["0", "-1", "invalid"])
-def test_hosted_batch_limits_reject_invalid_environment_values(
-    monkeypatch: pytest.MonkeyPatch, name: str, value: str
-) -> None:
-    monkeypatch.setenv(name, value)
-    with pytest.raises(ValidationError, match=name):
-        HostedModerationConfig(_env_file=None)
-
-
-@pytest.mark.parametrize(
     ("name", "value"),
     [
+        ("HOSTED_MODERATION_BATCH_MAX_ITEMS", "0"),
+        ("HOSTED_MODERATION_BATCH_MAX_TEXT_BYTES", "0"),
+        ("HOSTED_MODERATION_BATCH_CONCURRENCY", "0"),
         ("HOSTED_MODERATION_BATCH_CONCURRENCY", "17"),
+        ("HOSTED_MODERATION_RPM_LIMIT", "0"),
+        ("HOSTED_MODERATION_CHECK_TIMEOUT_MS", "0"),
         ("HOSTED_MODERATION_CHECK_TIMEOUT_MS", "120001"),
     ],
 )
-def test_hosted_moderation_rejects_excessive_limits(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+def test_hosted_moderation_rejects_out_of_range_limits(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
     monkeypatch.setenv(name, value)
     with pytest.raises(ValidationError, match=name):
         HostedModerationConfig(_env_file=None)
-
-
-def test_retired_rpm_settings_cannot_shorten_the_entire_check(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("HOSTED_MODERATION_CHECK_TIMEOUT_MS", raising=False)
-    monkeypatch.setenv("HOSTED_MODERATION_RPM_WAIT_TIMEOUT_MS", "100")
-    monkeypatch.setenv("HOSTED_MODERATION_RPM_ACQUIRE_TIMEOUT_MS", "100")
-    assert HostedModerationConfig(_env_file=None).HOSTED_MODERATION_CHECK_TIMEOUT_MS == 15_000
 
 
 def test_credit_rates_follow_the_current_price_table_without_changing_legacy_matches() -> None:

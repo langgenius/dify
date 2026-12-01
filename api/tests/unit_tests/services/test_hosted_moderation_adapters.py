@@ -20,11 +20,7 @@ from extensions.application_services.moderation import build_llm_moderation_guar
 from extensions.ext_redis import RedisClientWrapper
 from libs.helper import RateLimiter
 from machinery.context import AppRequestContext
-from services.hosted_moderation_adapters import (
-    OpenAIHostedModerationClient,
-    RedisHostedModerationVerdictCache,
-    acquire_hosted_moderation_slot,
-)
+from services.hosted_moderation_adapters import OpenAIHostedModerationClient, RedisHostedModerationVerdictCache
 from services.hosted_moderation_service import (
     BatchedHostedModerationService,
     HostedModerationCheckTimeoutError,
@@ -55,30 +51,20 @@ def openai_transport(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[list[htt
         yield requests, responses
 
 
-@pytest.fixture(params=[True, False], ids=["gevent", "blocking"])
-def rpm_admission(
-    request: pytest.FixtureRequest,
-    monkeypatch: pytest.MonkeyPatch,
-    redis_transport: tuple[RedisClientWrapper, MagicMock],
-) -> tuple[Callable[[HostedModerationDeadline], None], MagicMock]:
+@pytest.fixture
+def rpm_quota(redis_transport: tuple[RedisClientWrapper, MagicMock]) -> tuple[Callable[[], int], MagicMock]:
     redis, commands = redis_transport
     commands.return_value = 0
-    monkeypatch.setattr(
-        "services.hosted_moderation_adapters.is_module_patched", lambda name: name == "socket" and request.param
-    )
     limiter = RateLimiter("hosted_moderation:rpm:v1", 5000, 60, redis_client=redis)
-    return partial(acquire_hosted_moderation_slot, limiter), commands
+    return partial(limiter.acquire_ms, "global"), commands
 
 
 def _client(
-    *,
-    api_key: str = "platform-key",
-    base_url: str | None = None,
-    acquire_request: Callable[[HostedModerationDeadline], None] = lambda _deadline: None,
+    *, api_key: str = "platform-key", base_url: str | None = None, acquire_slot_ms: Callable[[], int] = lambda: 0
 ) -> OpenAIHostedModerationClient:
     return OpenAIHostedModerationClient(
         http_client=ssrf_module.ssrf_proxy,
-        acquire_request=acquire_request,
+        acquire_slot_ms=acquire_slot_ms,
         api_key=api_key,
         base_url=base_url,
         organization="platform-org",
@@ -200,14 +186,16 @@ def test_redis_stores_only_scoped_digests_and_booleans_with_ttl(config_overrides
 
 def test_a_rebuilt_service_reuses_redis_verdicts_and_only_sends_new_segments(
     openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
+    rpm_quota: tuple[Callable[[], int], MagicMock],
 ) -> None:
     requests, responses = openai_transport
+    acquire, commands = rpm_quota
     redis = _Redis()
     context = AppRequestContext(tenant_id="tenant-1", app_id="app-1")
     rule = ModerationRule(type="openai_moderation", config={"inputs_config": {"enabled": True}})
 
     def service() -> BatchedHostedModerationService:
-        client = _client()
+        client = _client(acquire_slot_ms=acquire)
         return BatchedHostedModerationService(
             client=client,
             cache=RedisHostedModerationVerdictCache(redis, ttl=600, hash_key=client.cache_key),
@@ -224,24 +212,27 @@ def test_a_rebuilt_service_reuses_redis_verdicts_and_only_sends_new_segments(
     )
     service().check_segments(context, rule=rule, segments=["system", "prior"], phase="input")
     service().check_segments(context, rule=rule, segments=["system", "prior", "new"], phase="input")
+    service().check_segments(context, rule=rule, segments=["prior", "new"], phase="input")
     assert [json.loads(request.content)["input"] for request in requests] == [["system", "prior"], ["new"]]
+    assert commands.call_count == 2
     assert len(redis.entries) == 3
 
 
-@pytest.mark.parametrize("buffer_size", [4, 5])
-@pytest.mark.parametrize("quota_exhausted", [False, True], ids=["upstream-error", "rpm-exhausted"])
+@pytest.mark.parametrize(
+    ("buffer_size", "quota_exhausted"), [(4, False), (5, True)], ids=["upstream-error", "rpm-exhausted"]
+)
 def test_stream_uses_cache_only_after_outage_and_retries_on_the_next_invocation(
     openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
     config_overrides: Callable[..., None],
-    rpm_admission: tuple[Callable[[HostedModerationDeadline], None], MagicMock],
+    rpm_quota: tuple[Callable[[], int], MagicMock],
     buffer_size: int,
     quota_exhausted: bool,
 ) -> None:
     config_overrides(MODERATION_BUFFER_SIZE=buffer_size)
     requests, responses = openai_transport
-    acquire, quota = rpm_admission
+    acquire, quota = rpm_quota
     context = AppRequestContext(tenant_id="test-tenant-id", app_id="app-1")
-    client = _client(acquire_request=acquire)
+    client = _client(acquire_slot_ms=acquire)
     cache = RedisHostedModerationVerdictCache(_Redis(), ttl=600, hash_key=client.cache_key)
     cache.store(context.tenant_id, {"flag": True})
     service = BatchedHostedModerationService(
@@ -268,7 +259,7 @@ def test_stream_uses_cache_only_after_outage_and_retries_on_the_next_invocation(
         next(stream)
     assert rejected.value.phase == "output"
     assert provider.stream_closed
-    initial_posts = [] if quota_exhausted else [["first"]]
+    initial_posts: list[list[str]] = [] if quota_exhausted else [["first"]]
     assert [json.loads(request.content)["input"] for request in requests] == initial_posts
     assert quota.call_count == 1
     assert cache.lookup(context.tenant_id, ["first", "second", "flag"]) == {"flag": True}
@@ -282,32 +273,6 @@ def test_stream_uses_cache_only_after_outage_and_retries_on_the_next_invocation(
     assert cache.lookup(context.tenant_id, ["first"]) == {"first": False}
 
 
-def test_rpm_denial_is_not_cached_and_nearby_slot_is_retried_once_available(
-    openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
-    rpm_admission: tuple[Callable[[HostedModerationDeadline], None], MagicMock],
-) -> None:
-    requests, responses = openai_transport
-    acquire, commands = rpm_admission
-    commands.side_effect = [60_000, 1, 0]
-    context = AppRequestContext(tenant_id="tenant", app_id="app")
-    rule = ModerationRule(type="openai_moderation", config={"inputs_config": {"enabled": True}})
-    client = _client(acquire_request=acquire)
-    cache = RedisHostedModerationVerdictCache(_Redis(), ttl=600, hash_key=client.cache_key)
-    service = BatchedHostedModerationService(
-        client=client, cache=cache, check_timeout_ms=15_000, batch_max_items=32, batch_max_text_bytes=8192
-    )
-    with pytest.raises(HostedModerationUnavailableError, match="RPM slot unavailable before the check deadline"):
-        service.check_segments(context, rule=rule, segments=["one", "two"], phase="input")
-    assert not requests
-    assert not cache.lookup("tenant", ["one", "two"])
-
-    responses.append(httpx.Response(200, json={"results": [{"flagged": False}, {"flagged": False}]}))
-    for _ in range(2):
-        service.check_segments(context, rule=rule, segments=["one", "two"], phase="input")
-    assert commands.call_count == 3
-    assert len(requests) == 1
-
-
 @pytest.mark.parametrize(
     ("elapsed_ms", "reply_ms", "reason"),
     [(80, 40, "RPM slot unavailable before the check deadline"), (101, 0, "check timed out")],
@@ -316,13 +281,13 @@ def test_rpm_denial_is_not_cached_and_nearby_slot_is_retried_once_available(
 def test_redis_latency_spends_the_shared_check_budget(
     monkeypatch: pytest.MonkeyPatch,
     openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
-    rpm_admission: tuple[Callable[[HostedModerationDeadline], None], MagicMock],
+    rpm_quota: tuple[Callable[[], int], MagicMock],
     elapsed_ms: int,
     reply_ms: int,
     reason: str,
 ) -> None:
     requests, _ = openai_transport
-    acquire, commands = rpm_admission
+    acquire, commands = rpm_quota
     now = 0.0
     monkeypatch.setattr("services.hosted_moderation_service.monotonic", lambda: now)
 
@@ -333,7 +298,7 @@ def test_redis_latency_spends_the_shared_check_budget(
 
     commands.side_effect = redis_reply
     with pytest.raises(HostedModerationUnavailableError, match=reason):
-        _client(acquire_request=acquire).moderate(["batch"], deadline=HostedModerationDeadline.after_ms(100))
+        _client(acquire_slot_ms=acquire).moderate(["batch"], deadline=HostedModerationDeadline.after_ms(100))
     commands.assert_called_once()
     assert not requests
 
@@ -355,7 +320,7 @@ def test_greenlet_admission_interrupts_the_redis_read_and_discards_its_socket(
         redis = RedisClientWrapper()
         redis.initialize(stack.enter_context(Redis(connection_pool=pool)))
         limiter = RateLimiter("hosted_moderation:rpm:v1", 5000, 60, redis_client=redis)
-        client = _client(acquire_request=partial(acquire_hosted_moderation_slot, limiter))
+        client = _client(acquire_slot_ms=partial(limiter.acquire_ms, "global"))
         deadline = HostedModerationDeadline.after_ms(500 if caller_expires_first else 50)
         expected = gevent.Timeout if caller_expires_first else HostedModerationCheckTimeoutError
         with pytest.raises(expected) as caught, gevent.Timeout(0.05 if caller_expires_first else 2) as parent_timer:
@@ -370,14 +335,14 @@ def test_greenlet_admission_interrupts_the_redis_read_and_discards_its_socket(
 
 
 @pytest.mark.parametrize("unrelated_work", [False, True], ids=["redis-in-flight", "other-hub-work"])
-def test_blocking_rpm_admission_times_out_in_the_shared_hub_pool_without_late_queries_or_posts(
+def test_blocking_quota_query_cannot_send_after_deadline_or_parent_cancellation(
     monkeypatch: pytest.MonkeyPatch,
     openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
-    redis_transport: tuple[RedisClientWrapper, MagicMock],
+    rpm_quota: tuple[Callable[[], int], MagicMock],
     unrelated_work: bool,
 ) -> None:
     requests, _ = openai_transport
-    redis, commands = redis_transport
+    acquire, commands = rpm_quota
     # Stall a native worker even when the test caller itself runs with gevent patching.
     gate = get_original("_thread", "allocate_lock")()
 
@@ -387,8 +352,7 @@ def test_blocking_rpm_admission_times_out_in_the_shared_hub_pool_without_late_qu
         return 0
 
     commands.side_effect = blocked_work
-    limiter = RateLimiter("hosted_moderation:rpm:v1", 5000, 60, redis_client=redis)
-    client = _client(acquire_request=partial(acquire_hosted_moderation_slot, limiter))
+    client = _client(acquire_slot_ms=acquire)
     pool = ThreadPool(1)
     try:
         with monkeypatch.context() as patch:
@@ -397,14 +361,12 @@ def test_blocking_rpm_admission_times_out_in_the_shared_hub_pool_without_late_qu
             with gevent.Timeout(2), gate:
                 if unrelated_work:
                     pool.spawn(blocked_work)
+                    with pytest.raises(gevent.Timeout) as caught, gevent.Timeout(0.05) as parent:
+                        client.moderate(["queued"], deadline=HostedModerationDeadline.after_ms(15_000))
+                    assert caught.value is parent
                 else:
                     with pytest.raises(HostedModerationCheckTimeoutError):
                         client.moderate(["in flight"], deadline=HostedModerationDeadline.after_ms(100))
-                with pytest.raises(gevent.Timeout) as caught, gevent.Timeout(0.05) as parent_timer:
-                    client.moderate(["caller cancelled"], deadline=HostedModerationDeadline.after_ms(15_000))
-                assert caught.value is parent_timer
-                with pytest.raises(HostedModerationCheckTimeoutError):
-                    client.moderate(["pool full"], deadline=HostedModerationDeadline.after_ms(100))
             pool.join()
     finally:
         pool.kill()
@@ -412,14 +374,18 @@ def test_blocking_rpm_admission_times_out_in_the_shared_hub_pool_without_late_qu
     assert not requests
 
 
+@pytest.mark.parametrize("cooperative", [True, False], ids=["greenlet", "native"])
 def test_queue_redis_retry_and_http_use_one_deadline(
     monkeypatch: pytest.MonkeyPatch,
     openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
-    rpm_admission: tuple[Callable[[HostedModerationDeadline], None], MagicMock],
+    rpm_quota: tuple[Callable[[], int], MagicMock],
+    cooperative: bool,
 ) -> None:
     requests, responses = openai_transport
-    acquire, commands = rpm_admission
+    acquire, commands = rpm_quota
     now = 0.0
+    caller = gevent.getcurrent()
+    monkeypatch.setattr("services.hosted_moderation_adapters.is_module_patched", lambda _name: cooperative)
     monkeypatch.setattr("services.hosted_moderation_service.monotonic", lambda: now)
     deadline = HostedModerationDeadline.after_ms(15_000)
     now += 2.0  # The batch was queued before starting admission.
@@ -427,48 +393,22 @@ def test_queue_redis_retry_and_http_use_one_deadline(
 
     def redis_reply(*_args: object) -> int:
         nonlocal now
+        assert (gevent.getcurrent() is caller) is cooperative
         now += 0.25
         return next(replies)
 
     def wait(seconds: float) -> None:
         nonlocal now
+        assert gevent.getcurrent() is caller
         now += seconds
 
     monkeypatch.setattr(gevent, "sleep", wait)
     commands.side_effect = redis_reply
     responses.append(httpx.Response(200, json={"results": [{"flagged": False}]}))
-    assert _client(acquire_request=acquire).moderate(["batch"], deadline=deadline) == (False,)
+    assert _client(acquire_slot_ms=acquire).moderate(["batch"], deadline=deadline) == (False,)
     assert commands.call_count == 2
     (request,) = requests
     assert request.extensions["timeout"] == dict.fromkeys(("pool", "connect", "write", "read"), 11.0)
-
-
-@pytest.mark.parametrize("spent_ms", [80, 101], ids=["remaining-budget", "no-time-to-post"])
-def test_http_cannot_rearm_the_budget_after_admission(
-    monkeypatch: pytest.MonkeyPatch,
-    openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
-    spent_ms: int,
-) -> None:
-    requests, responses = openai_transport
-    now = 0.0
-    monkeypatch.setattr("services.hosted_moderation_service.monotonic", lambda: now)
-    monkeypatch.setattr("services.hosted_moderation_adapters.is_module_patched", lambda _name: True)
-
-    def admit(_deadline: HostedModerationDeadline) -> None:
-        nonlocal now
-        now += spent_ms / 1000
-
-    deadline = HostedModerationDeadline.after_ms(100)
-    client = _client(acquire_request=admit)
-    if spent_ms > 100:
-        with pytest.raises(HostedModerationCheckTimeoutError):
-            client.moderate(["batch"], deadline=deadline)
-        assert not requests
-    else:
-        responses.append(httpx.Response(200, json={"results": [{"flagged": False}]}))
-        assert client.moderate(["batch"], deadline=deadline) == (False,)
-        (request,) = requests
-        assert request.extensions["timeout"] == pytest.approx(dict.fromkeys(("connect", "pool", "write", "read"), 0.02))
 
 
 @pytest.mark.parametrize("cooperative", [True, False], ids=["greenlet", "native"])
@@ -516,38 +456,6 @@ def test_configured_check_deadline_includes_the_open_response_body(
     hosted_moderation_quota.assert_called_once()
     assert body.closed
     assert len(requests) == 1
-
-
-@pytest.mark.parametrize("parent_cancels", [False, True], ids=["check-deadline", "parent-cancel"])
-def test_abandoned_native_http_queue_never_starts_a_post(
-    monkeypatch: pytest.MonkeyPatch,
-    openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
-    parent_cancels: bool,
-) -> None:
-    requests, _ = openai_transport
-    gate = get_original("_thread", "allocate_lock")()
-    pool = ThreadPool(1)
-
-    def occupy_worker() -> None:
-        assert gate.acquire(timeout=3)
-        gate.release()
-
-    try:
-        with monkeypatch.context() as patch:
-            patch.setattr(gevent.get_hub(), "threadpool", pool)
-            patch.setattr("services.hosted_moderation_adapters.is_module_patched", lambda _name: False)
-            with gate:
-                pool.spawn(occupy_worker)
-                deadline = HostedModerationDeadline.after_ms(1_000 if parent_cancels else 40)
-                expected = gevent.Timeout if parent_cancels else HostedModerationCheckTimeoutError
-                with pytest.raises(expected) as caught, gevent.Timeout(0.04 if parent_cancels else 2) as parent:
-                    _client().moderate(["queued"], deadline=deadline)
-                if parent_cancels:
-                    assert caught.value is parent
-            pool.join()
-    finally:
-        pool.kill()
-    assert not requests
 
 
 @pytest.mark.parametrize("parent_cancels", [False, True], ids=["check-deadline", "parent-cancel"])

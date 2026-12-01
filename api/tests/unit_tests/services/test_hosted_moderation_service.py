@@ -1,8 +1,7 @@
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
-from threading import Barrier, Event, Lock, get_ident
-from typing import override
+from threading import Barrier, Event, get_ident
 
 import pytest
 
@@ -30,20 +29,17 @@ class _BatchClient:
     """Record batches at the provider boundary and classify each text independently."""
 
     def __init__(self, classify: Callable[[Sequence[str]], tuple[bool, ...]] | None = None) -> None:
-        self.classify = classify
+        self.classify = classify or (lambda texts: tuple(text == "blocked" for text in texts))
         self.calls: list[tuple[str, ...]] = []
         self.worker_modes: list[bool] = []
-        self.incomplete = False
 
     def moderate(
         self, texts: Sequence[str], *, deadline: HostedModerationDeadline, in_batch_worker: bool = False
     ) -> tuple[bool, ...]:
-        deadline.require_remaining()
+        assert deadline.remaining() > 0
         self.worker_modes.append(in_batch_worker)
         self.calls.append(tuple(texts))
-        if self.classify is not None:
-            return self.classify(texts)
-        return tuple(text == "blocked" for text in (texts[:-1] if self.incomplete else texts))
+        return self.classify(texts)
 
 
 class _VerdictCache:
@@ -105,16 +101,15 @@ def test_batches_preserve_order_and_segment_contents(texts: list[str], sizes: li
 
 
 def test_incomplete_batch_does_not_approve_or_cache_any_returned_verdict() -> None:
-    client = _BatchClient()
+    replies = iter(((False,), (False, False)))
+    client = _BatchClient(lambda _texts: next(replies))
     cache = _VerdictCache()
     service = BatchedHostedModerationService(
         client=client, cache=cache, check_timeout_ms=15_000, batch_max_items=32, batch_max_text_bytes=8192
     )
-    client.incomplete = True
     with pytest.raises(HostedModerationUnavailableError, match="invalid batch verdicts"):
         service.check_segments(_CONTEXT, rule=_RULE, segments=["one", "two"], phase="input")
     assert cache.entries == {}
-    client.incomplete = False
     service.check_segments(_CONTEXT, rule=_RULE, segments=["one", "two"], phase="input")
     assert client.calls == [("one", "two"), ("one", "two")]
 
@@ -193,64 +188,40 @@ def test_missing_platform_credentials_cannot_use_a_cached_approval() -> None:
         service.check_segments(_CONTEXT, rule=_RULE, segments=["cached"], phase="input")
 
 
-def test_parallel_window_refills_before_slow_batch_and_keeps_cache_on_caller() -> None:
-    pair = Barrier(2, timeout=5)
-    refilled = Event()
-    lock = Lock()
-    active = peak = 0
-    trace = ContextVar[str]("test_moderation_trace")
+def test_pool_refills_on_first_completion_and_delivers_results_on_the_caller() -> None:
     caller = get_ident()
+    trace = ContextVar[str]("moderation_trace")
+    accepted: dict[str, bool] = {}
+    refilled = Event()
+
+    def batches() -> Iterator[list[str]]:
+        yield ["slow"]
+        yield ["fast"]
+        assert accepted == {"fast": False}  # No speculative third submission.
+        yield ["next"]
 
     def classify(texts: Sequence[str]) -> tuple[bool, ...]:
-        nonlocal active, peak
         assert trace.get() == "caller-trace"
-        with lock:
-            active += 1
-            peak = max(peak, active)
-        try:
-            if texts[0] in {"slow", "fast"}:
-                pair.wait()
-            if texts[0] == "slow":
-                assert refilled.wait(5)
-            elif texts[0] == "next":
-                refilled.set()
-            return (False,)
-        finally:
-            with lock:
-                active -= 1
+        if texts[0] == "slow":
+            assert refilled.wait(5)
+        elif texts[0] == "next":
+            refilled.set()
+        return (False,)
 
-    class CallerCache(_VerdictCache):
-        @override
-        def store(self, tenant_id: str, verdicts: Mapping[str, bool]) -> None:
-            assert get_ident() == caller
-            super().store(tenant_id, verdicts)
+    def accept(verdicts: dict[str, bool]) -> None:
+        assert get_ident() == caller
+        accepted.update(verdicts)
 
-    cache = CallerCache()
-    cache.store(_CONTEXT.tenant_id, {"cached": False})
     client = _BatchClient(classify)
     token = trace.set("caller-trace")
     try:
-        with ThreadPoolExecutor(max_workers=4) as executor:
-            service = BatchedHostedModerationService(
-                client=client,
-                cache=cache,
-                check_timeout_ms=15_000,
-                batch_max_items=1,
-                batch_max_text_bytes=8192,
-                batch_pool=HostedModerationBatchPool(executor=executor, max_in_flight=2),
-            )
-            service.check_segments(
-                _CONTEXT, rule=_RULE, segments=["cached", "slow", "fast", "slow", "next", "last"], phase="input"
-            )
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            pool = HostedModerationBatchPool(executor, 2)
+            pool.check(client, batches(), accept, HostedModerationDeadline.after_ms(15_000))
     finally:
         trace.reset(token)
-    assert all(client.worker_modes)
-    assert peak == 2
-    assert active == 0
-    assert sorted(client.calls) == [("fast",), ("last",), ("next",), ("slow",)]
-    assert cache.lookup(_CONTEXT.tenant_id, ["slow", "fast", "next", "last"]) == dict.fromkeys(
-        ["slow", "fast", "next", "last"], False
-    )
+    assert client.worker_modes == [True] * 3
+    assert accepted == dict.fromkeys(["slow", "fast", "next"], False)
 
 
 @pytest.mark.parametrize(

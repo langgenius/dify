@@ -9,11 +9,12 @@ from collections.abc import Callable, Mapping, Sequence
 from contextvars import copy_context
 from functools import partial
 from itertools import batched
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 import gevent
 import httpx
 from gevent.monkey import is_module_patched
+from gevent.util import wrap_errors
 from pydantic import BaseModel, StrictBool, ValidationError
 from redis import RedisError
 
@@ -24,7 +25,9 @@ from extensions.redis_names import serialize_redis_name
 from services.hosted_moderation_service import HostedModerationCheckTimeoutError, HostedModerationUnavailableError
 
 if TYPE_CHECKING:
-    from libs.helper import RateLimiter
+    from gevent.hub import Hub
+
+    from core.helper.ssrf_proxy import SSRFProxy
     from services.hosted_moderation_service import HostedModerationDeadline
 
 logger = logging.getLogger(__name__)
@@ -36,24 +39,6 @@ _CACHE_NAMESPACE = "hosted_moderation:v1"
 _CACHE_READ_BATCH = 256
 
 
-class ModerationHTTPClient(Protocol):
-    """Send a protected request without redirects and with certificate verification."""
-
-    def post(
-        self,
-        url: str,
-        *,
-        headers: Mapping[str, str],
-        json: Mapping[str, object],
-        timeout: httpx.Timeout,
-        extensions: Mapping[str, object],
-        follow_redirects: bool,
-        ssl_verify: bool,
-        max_retries: int,
-        stream_response: bool,
-    ) -> httpx.Response: ...
-
-
 class _OpenAIFlag(BaseModel):
     flagged: StrictBool
 
@@ -62,70 +47,13 @@ class _OpenAIResponse(BaseModel):
     results: list[_OpenAIFlag]
 
 
-def acquire_hosted_moderation_slot(limiter: RateLimiter, deadline: HostedModerationDeadline) -> None:
-    """Consume one global RPM slot within the sending check's remaining time or raise without authorizing a POST.
-
-    Only blocking Redis I/O leaves the caller; abandoned queued work and a late grant cannot start a request.
-    """
-    waiting = True
-
-    def acquire_once() -> int | None:
-        """Skip abandoned queries; otherwise return the Redis delay, or None if unavailable."""
-        if not waiting or not deadline.remaining():
-            return None
-        try:
-            return limiter.acquire_ms("global")
-        except (RedisError, RuntimeError, ValueError):
-            # The hub logs uncaught thread-pool exceptions, which may contain connection details.
-            return None
-
-    def acquire() -> bool:
-        """Retry only if the advertised delay fits before the original cutoff."""
-        cooperative = is_module_patched("socket")
-        while deadline.remaining():
-            if cooperative:
-                delay_ms = acquire_once()
-            else:
-                try:
-                    delay_ms = hub.threadpool.apply(acquire_once)
-                except RuntimeError as error:
-                    raise HostedModerationUnavailableError("Hosted moderation admission unavailable.") from error
-            remaining = deadline.require_remaining()
-            if delay_ms is None:
-                raise HostedModerationUnavailableError("Hosted moderation RPM limiter unavailable.")
-            if delay_ms == 0:
-                return True
-            delay = delay_ms / 1000
-            if delay >= remaining:
-                raise HostedModerationUnavailableError(
-                    "Hosted moderation RPM slot unavailable before the check deadline."
-                )
-            gevent.sleep(delay)
-        return False
-
-    # Initialize the sending thread's hub before arming a relative timer from the shared deadline.
-    hub = gevent.get_hub()
+def _in_hub_thread[T](hub: Hub, operation: Callable[[], T], unavailable: str) -> T:
+    """Run blocking I/O in the caller's context; report dispatch failure separately from an I/O error."""
+    # The hub logs uncaught worker exceptions, including potentially private connection details.
     try:
-        if not gevent.with_timeout(deadline.require_remaining(), acquire, timeout_value=False):
-            raise HostedModerationCheckTimeoutError()
-    finally:
-        waiting = False
-
-
-def _wait_for_blocking_http(send: Callable[[], tuple[bool, ...]]) -> tuple[bool, ...]:
-    """Borrow a hub thread under the inline caller's timer; send must check its budget before writing."""
-
-    def capture_result() -> tuple[bool, ...] | Exception:
-        try:
-            return send()
-        except Exception as error:
-            # Return errors to the caller: the hub logs uncaught worker exceptions including their causes.
-            return error
-
-    try:
-        result = gevent.get_hub().threadpool.apply(copy_context().run, (capture_result,))
+        result: T | Exception = hub.threadpool.apply(copy_context().run, (wrap_errors((Exception,), operation),))
     except RuntimeError as error:
-        raise HostedModerationUnavailableError("Hosted moderation transport unavailable.") from error
+        raise HostedModerationUnavailableError(unavailable) from error
     if isinstance(result, Exception):
         raise result
     return result
@@ -137,17 +65,17 @@ class OpenAIHostedModerationClient:
     def __init__(
         self,
         *,
-        http_client: ModerationHTTPClient,
-        acquire_request: Callable[[HostedModerationDeadline], None],
+        http_client: SSRFProxy,
+        acquire_slot_ms: Callable[[], int],
         api_key: str,
         base_url: str | None,
         organization: str | None,
     ) -> None:
-        """Bind a nonempty platform key and request admission without making Redis or HTTP requests."""
+        """Bind a platform key and a quota query (0 grants a slot, positive ms means retry) without I/O."""
         if not api_key.strip():
             raise ValueError("A platform OpenAI key is required.")
         self._http_client = http_client
-        self._acquire_request = acquire_request
+        self._acquire_slot_ms = acquire_slot_ms
         base = (base_url or _DEFAULT_OPENAI_BASE).rstrip("/")
         api_base = base if base.endswith("/v1") else f"{base}/v1"
         self._endpoint = f"{api_base}/moderations"
@@ -181,8 +109,8 @@ class OpenAIHostedModerationClient:
                 "Hosted OpenAI moderation requires an HTTPS base URL without user info, query, or fragment."
             )
 
-        deadline.require_remaining()
-        self._acquire_request(deadline)
+        hub = gevent.get_hub()
+        cooperative = is_module_patched("socket")
         waiting = True
 
         def time_left() -> float:
@@ -191,17 +119,44 @@ class OpenAIHostedModerationClient:
                 raise HostedModerationCheckTimeoutError()
             return deadline.require_remaining()
 
-        send = partial(self._send, str(endpoint), texts, time_left)
-        cooperative = is_module_patched("socket")
-        try:
-            if in_batch_worker and not cooperative:
-                return send()
-            run = send if cooperative else partial(_wait_for_blocking_http, send)
-            verdicts = gevent.with_timeout(time_left(), run, timeout_value=None)
-            if verdicts is None:
-                raise HostedModerationCheckTimeoutError()
+        def acquire_once() -> int:
+            """Consume one slot or return the Redis retry delay; skip abandoned native queries."""
             time_left()
-            return verdicts
+            try:
+                return self._acquire_slot_ms()
+            except (RedisError, RuntimeError, ValueError) as error:
+                time_left()
+                raise HostedModerationUnavailableError("Hosted moderation RPM limiter unavailable.") from error
+
+        acquire = (
+            acquire_once
+            if cooperative
+            else partial(_in_hub_thread, hub, acquire_once, "Hosted moderation admission unavailable.")
+        )
+        # Keep gevent cancellation out of third-party `except Exception` handlers during I/O.
+        timer = gevent.Timeout(time_left())
+        try:
+            with timer:
+                while delay_ms := acquire():
+                    delay = delay_ms / 1000
+                    if delay >= time_left():
+                        raise HostedModerationUnavailableError(
+                            "Hosted moderation RPM slot unavailable before the check deadline."
+                        )
+                    gevent.sleep(delay)
+
+                send = partial(self._send, str(endpoint), texts, time_left)
+                verdicts = (
+                    send()
+                    if cooperative or in_batch_worker
+                    else _in_hub_thread(hub, send, "Hosted moderation transport unavailable.")
+                )
+                time_left()
+                return verdicts
+        except gevent.Timeout as error:
+            if error is timer:
+                raise HostedModerationCheckTimeoutError() from None
+            raise
         finally:
             waiting = False
 
@@ -241,7 +196,6 @@ class OpenAIHostedModerationClient:
             raise HostedModerationUnavailableError("OpenAI moderation returned a malformed response.") from None
         if len(parsed.results) != len(texts):
             raise HostedModerationUnavailableError("OpenAI moderation returned the wrong number of verdicts.")
-        time_left()
         return tuple(result.flagged for result in parsed.results)
 
 
