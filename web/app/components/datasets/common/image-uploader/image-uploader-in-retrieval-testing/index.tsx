@@ -61,7 +61,7 @@ const ImageUploaderInRetrievalTesting = ({
       validate={false}
       className={cn('group/file-drop relative flex w-full flex-col', className)}
     >
-      <div className="absolute inset-0.5 z-10 hidden items-center justify-center rounded-lg border-[1.5px] border-dashed border-components-dropzone-border-accent bg-components-dropzone-bg-accent group-data-dragging/file-drop:flex">
+      <div className="pointer-events-none absolute inset-0.5 z-10 hidden items-center justify-center rounded-lg border-[1.5px] border-dashed border-components-dropzone-border-accent bg-components-dropzone-bg-accent group-data-dragging/file-drop:flex">
         <div>{t(($) => $['imageUploader.dropZoneTip'], { ns: 'datasetHitTesting' })}</div>
       </div>
       {textArea}

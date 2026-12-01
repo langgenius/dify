@@ -166,7 +166,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
         }}
         className="group/dsl-drop relative flex h-0 min-h-0 shrink-0 grow flex-col bg-background-body"
       >
-        <div className="absolute inset-0 z-50 m-0.5 hidden rounded-2xl border-2 border-dashed border-components-dropzone-border-accent bg-[rgba(21,90,239,0.14)] p-2 group-data-dragging/dsl-drop:block"></div>
+        <div className="pointer-events-none absolute inset-0 z-50 m-0.5 hidden rounded-2xl border-2 border-dashed border-components-dropzone-border-accent bg-[rgba(21,90,239,0.14)] p-2 group-data-dragging/dsl-drop:block"></div>
 
         <div
           ref={scrollViewportRef}
