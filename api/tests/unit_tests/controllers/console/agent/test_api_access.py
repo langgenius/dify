@@ -140,7 +140,7 @@ from services.entities.app_entities import AppEvent
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
 from tests.helpers.unit.config_override import config_overrides_context
-from tests.helpers.unit.model_factories import make_app, make_upload_file, make_workflow
+from tests.helpers.unit.model_factories import make_app, make_message, make_upload_file, make_workflow
 from tests.helpers.unit.rbac_fakes import RBACDomain
 from tests.unit_tests.services.test_app_task_service import _AppTaskServiceStopredis as _StopRedis
 
@@ -956,7 +956,7 @@ def test_node_composer_checks_edit_and_roster_create_permissions(
 def test_node_composer_get_commits_and_reuses_inline_debug_conversation(
     harness: Harness, node_composer_target: NodeComposerTarget
 ) -> None:
-    """Persist the current editor's Build conversation on first GET and reuse it on repeated GET."""
+    """Persist the editor's Build conversation, then reuse it and report its committed message count."""
     target = node_composer_target
     with harness.sessions.begin() as session:
         backing_app = App(
@@ -1007,7 +1007,9 @@ def test_node_composer_get_commits_and_reuses_inline_debug_conversation(
     assert first.status_code == HTTPStatus.OK, first.get_json()
     conversation_id = first.get_json()["debug_conversation_id"]
     assert conversation_id
-    with harness.sessions() as session:
+    assert first.get_json()["debug_conversation_has_messages"] is False
+    assert first.get_json()["debug_conversation_message_count"] == 0
+    with harness.sessions.begin() as session:
         mapping = session.scalars(mapping_query).one()
         assert mapping.conversation_id == conversation_id
         assert mapping.tenant_id == harness.tenant_id
@@ -1016,10 +1018,26 @@ def test_node_composer_get_commits_and_reuses_inline_debug_conversation(
         conversation = session.get_one(Conversation, conversation_id)
         assert conversation.app_id == backing_app_id
         assert conversation.from_account_id == harness.account_id
+        session.add_all(
+            make_message(
+                message_id=str(uuid4()),
+                app_id=backing_app_id,
+                conversation_id=conversation_id,
+                inputs={},
+                query="Check my draft",
+                message={},
+                answer="The draft is ready.",
+                from_source=conversation.from_source,
+                from_account_id=harness.account_id,
+            )
+            for _ in range(2)
+        )
 
     second = harness.client.get(target.path, headers=harness.headers)
     assert second.status_code == HTTPStatus.OK, second.get_json()
     assert second.get_json()["debug_conversation_id"] == conversation_id
+    assert second.get_json()["debug_conversation_has_messages"] is True
+    assert second.get_json()["debug_conversation_message_count"] == 2
     with harness.sessions() as session:
         assert list(session.scalars(select(Conversation.id).where(Conversation.app_id == backing_app_id))) == [
             conversation_id

@@ -99,6 +99,37 @@ def ensure_workflow_agent_backing_app(session: Session, *, agent: Agent, account
     return backing_app.id
 
 
+def get_or_create_agent_build_conversation(
+    session: Session, *, tenant_id: str, agent_id: str, account_id: str
+) -> str | None:
+    """Resolve the active tenant Agent's Build conversation in the caller's transaction.
+
+    Reuse the editor's valid conversation or stage its replacement and any
+    missing inline backing App. Return None if the Agent or backing App id
+    is unavailable. The caller owns commit and rollback.
+    """
+    agent = session.scalar(
+        select(Agent).where(
+            Agent.tenant_id == tenant_id,
+            Agent.id == agent_id,
+            Agent.status == AgentStatus.ACTIVE,
+        )
+    )
+    if agent is None:
+        return None
+    backing_app_id = ensure_workflow_agent_backing_app(session, agent=agent, account_id=account_id)
+    if not backing_app_id:
+        return None
+    return get_or_create_agent_debug_conversation(
+        session,
+        tenant_id=tenant_id,
+        agent_id=agent.id,
+        backing_app_id=backing_app_id,
+        account_id=account_id,
+        draft_type=AgentConfigDraftType.DEBUG_BUILD,
+    )
+
+
 def find_runtime_resolvable_agent(session: Session, *, tenant_id: str, agent_id: str) -> Agent | None:
     """Load an Agent that is eligible to resolve to a runtime backing App.
 

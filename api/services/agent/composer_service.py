@@ -31,6 +31,7 @@ from models.agent_config_entities import (
 from models.agent_soul_state import agent_soul_has_model, backfill_cli_tool_ids
 from models.workflow import Workflow
 from repositories.agent.agent_app_composer_queries import composer_identity, composer_snapshot, read_composer_state
+from repositories.agent.agent_debug_conversations import count_agent_debug_conversation_messages
 from repositories.agent.agent_drafts import (
     agent_soul_matches_active_config,
     create_composer_snapshot,
@@ -41,6 +42,7 @@ from repositories.agent.agent_drafts import (
     save_agent_draft,
 )
 from repositories.agent.agent_roster_queries import find_agent_draft, project_agent_draft_summary
+from repositories.agent.agent_runtime_app import get_or_create_agent_build_conversation
 from repositories.file.upload_file_repository import lock_added_upload_file_references
 from repositories.workflow_agent_composer_queries import read_workflow_agent_impact
 from services.agent.app_composer import composer_validation_findings
@@ -1558,6 +1560,7 @@ class AgentComposerService:
         account_id: str | None = None,
         include_draft_files: bool,
     ) -> dict[str, Any]:
+        """Render a resolved node binding and its editor state inside the caller's transaction."""
         locked = bool(agent and agent.scope == AgentScope.ROSTER)
         save_options = [ComposerSaveStrategy.NODE_JOB_ONLY.value]
         if locked:
@@ -1578,9 +1581,7 @@ class AgentComposerService:
             account_id=account_id,
         )
         debug_conversation_message_count = (
-            AgentRosterService(session).count_agent_app_debug_conversation_messages(
-                conversation_id=debug_conversation_id
-            )
+            count_agent_debug_conversation_messages(session, conversation_id=debug_conversation_id)
             if debug_conversation_id
             else 0
         )
@@ -1634,7 +1635,10 @@ class AgentComposerService:
         agent: Agent | None,
         account_id: str | None,
     ) -> str | None:
-        """Return the editor's inline debug conversation within the caller-owned transaction."""
+        """Stage an inline Build conversation for an admitted editor or return None for other nodes.
+
+        An unavailable inline Agent raises AgentNotFoundError. The caller owns commit and rollback.
+        """
         if (
             not account_id
             or not agent
@@ -1643,14 +1647,15 @@ class AgentComposerService:
         ):
             return None
 
-        from services.agent.roster_service import AgentRosterService
-
-        return AgentRosterService(session).get_or_create_build_conversation(
+        conversation_id = get_or_create_agent_build_conversation(
+            session,
             tenant_id=tenant_id,
             agent_id=agent.id,
             account_id=account_id,
-            commit=False,
         )
+        if conversation_id is None:
+            raise AgentNotFoundError()
+        return conversation_id
 
     @classmethod
     def _serialize_agent(cls, agent: Agent) -> dict[str, Any]:
