@@ -80,12 +80,6 @@ from services.dify_builder.application.verification import (
     is_execution_policy_blocker,
     result_card,
 )
-from services.dify_builder.business_acceptance import (
-    business_failure_context,
-    clear_task_acceptance,
-    confirm_testdata_contract,
-    record_run_acceptance,
-)
 from services.dify_builder.execution_messages import change_scope_label
 from services.dify_builder.plan import EditPlanNotActionableError, WorkflowPlan, make_plan_card, store_plan
 from services.dify_builder.plan_failure import edit_planning_failed
@@ -125,7 +119,6 @@ def handle_capability_check(
     text, ok = action_string(turn, "text")
     if ok and text:
         if text != fc.goal_text:
-            clear_task_acceptance(fc)
             fc.repair_attempts = 0
             fc.last_repair_error = ""
             fc.last_repair_graph_revision = ""
@@ -274,7 +267,6 @@ def handle_impact_analysis(
         previous_rules = fc.edit_rules
         fc.edit_rules = merge_known_keys(fc.edit_rules, turn.action.payload, keys)
         if fc.edit_rules != previous_rules:
-            clear_task_acceptance(fc)
             # ``last_edit_rejection`` describes the batch the engine refused,
             # and that batch is a function of the rules and the graph. Here --
             # and, besides a brand-new goal in handle_capability_check, ONLY
@@ -729,7 +721,6 @@ def handle_await_testdata(env: Env, turn: Turn, s: Session, fc: DifyBuilderConte
         validate_supplied_values(schema, inputs, require_all=False)
     except (ValueError, TypeError) as exc:
         return input_gate_result(env, s, fc, schema, inputs, PcState.EDIT_AWAIT_TESTDATA, str(exc), actor=turn.actor)
-    confirm_testdata_contract(s, fc, turn.action.payload if turn.action else {}, inputs)
     ti = TestInput(
         session_id=s.id,
         source=mode or "upload",
@@ -789,7 +780,7 @@ def handle_test_affected_paths(env: Env, turn: Turn, s: Session, fc: DifyBuilder
         ],
     )
     progress.activate("edit-prepare-test")
-    graph, _hash = env.dify.read_graph(s.app_id, turn.actor)
+    graph, revision = env.dify.read_graph(s.app_id, turn.actor)
     schema = start_schema(graph, env.dify.get_app_mode(s.app_id, turn.actor))
     if fc.test_input_ref:
         ti = env.repo.get_test_input(fc.test_input_ref)
@@ -848,11 +839,6 @@ def handle_test_affected_paths(env: Env, turn: Turn, s: Session, fc: DifyBuilder
         else:
             progress.fail_step("edit-run-test")
         progress.activate("edit-evaluate-test")
-
-    record_run_acceptance(s, fc, run, ti, graph, _hash)
-    business_failure = business_failure_context(
-        run, s, fc, current_revision=_hash, current_graph_revision=env.dify.graph_revision(graph)
-    )
 
     fc.verify_run_id = run.id
 
@@ -919,7 +905,7 @@ def handle_test_affected_paths(env: Env, turn: Turn, s: Session, fc: DifyBuilder
             run_id_sink=[run.id],
         )
 
-    if status == "succeeded" and business_failure is None:
+    if status == "succeeded":
         test_items = append_card(
             fc,
             result_card(run, reply_language=fc.reply_language),
@@ -985,7 +971,7 @@ def handle_test_affected_paths(env: Env, turn: Turn, s: Session, fc: DifyBuilder
             fc,
             replace(
                 result_card(run, reply_language=fc.reply_language),
-                failure_reason=test_failure_reason(run) if business_failure is None else None,
+                failure_reason=test_failure_reason(run),
             ),
         )
         card, reply = testdata_form(
@@ -1063,11 +1049,11 @@ def handle_test_affected_paths(env: Env, turn: Turn, s: Session, fc: DifyBuilder
     progress.activate("edit-diagnose-failure")
     from services.dify_builder.condition_evidence import diagnose_failure, propose_failure
 
-    diagnosis = diagnose_failure(env, s.app_id, turn.actor, run, graph, task=(s, fc, _hash))
+    diagnosis = diagnose_failure(env, s.app_id, turn.actor, run, graph, reply_language=fc.reply_language)
     guidance = _disconnected_draft_guidance(
         graph, [*fc.edit_target_node_ids, diagnosis.culprit_node_id, first_failed_node(per_node)]
     )
-    note_repair_error(fc, run, business_signature=business_failure.signature if business_failure else "", graph=graph)
+    note_repair_error(fc, run, graph=graph)
     if repair_is_repeating(fc):
         # Same breaker as Build's: the identical engine failure has survived
         # MAX_REPEATED_REPAIRS repairs, so another round would aim at the same
@@ -1078,7 +1064,7 @@ def handle_test_affected_paths(env: Env, turn: Turn, s: Session, fc: DifyBuilder
             fc,
             replace(
                 result_card(run, reply_language=fc.reply_language),
-                failure_reason=test_failure_reason(run) if business_failure is None else None,
+                failure_reason=test_failure_reason(run),
             ),
         )
         execution = progress.finish()
@@ -1101,7 +1087,7 @@ def handle_test_affected_paths(env: Env, turn: Turn, s: Session, fc: DifyBuilder
             run_id_sink=[run.id],
         )
     progress.activate("edit-prepare-repair")
-    intents, risk = propose_failure(env, s.app_id, turn.actor, run, diagnosis, graph, task=(s, fc, _hash))
+    intents, risk = propose_failure(env, s.app_id, turn.actor, run, diagnosis, graph, reply_language=fc.reply_language)
     fc.diagnosis = diagnosis
     fc.staged_repair = list(intents)
     fc.risk = risk
@@ -1111,7 +1097,7 @@ def handle_test_affected_paths(env: Env, turn: Turn, s: Session, fc: DifyBuilder
         fc,
         replace(
             result_card(run, reply_language=fc.reply_language),
-            failure_reason=test_failure_reason(run) if business_failure is None else None,
+            failure_reason=test_failure_reason(run),
         ),
     )
     execution = progress.finish()
@@ -1143,7 +1129,7 @@ def handle_test_affected_paths(env: Env, turn: Turn, s: Session, fc: DifyBuilder
         items=[*test_items, *turn_items],
         run=run,
         run_id_sink=[run.id],
-        checkpoint=Snapshot(session_id=s.id, hash=_hash, graph=graph) if intents else None,
+        checkpoint=Snapshot(session_id=s.id, hash=revision, graph=graph) if intents else None,
     )
 
 
@@ -1187,21 +1173,7 @@ def handle_await_repair(env: Env, turn: Turn, s: Session, fc: DifyBuilderContext
                 list(fc.staged_repair),
                 on_canvas=env.emit_canvas,
                 expected_revision=fc.last_snapshot_hash,
-                failed_run_id=(
-                    env.repo.get_run(fc.verify_run_id).dify_run_id
-                    if fc.verify_run_id
-                    and not (
-                        fc.business_acceptance_contract and env.repo.get_run(fc.verify_run_id).status == "succeeded"
-                    )
-                    else None
-                ),
-                business_failure_run_id=(
-                    fc.verify_run_id
-                    if fc.verify_run_id
-                    and fc.business_acceptance_contract
-                    and env.repo.get_run(fc.verify_run_id).status == "succeeded"
-                    else None
-                ),
+                failed_run_id=env.repo.get_run(fc.verify_run_id).dify_run_id if fc.verify_run_id else None,
             )
         except DraftWouldNotStartError as exc:
             # The fix applied, but apply_repair's preflight found the result

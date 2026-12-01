@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from typing import Any, ClassVar, Literal, override
 
-from core.dify_builder.models import BusinessAcceptanceState, ConversationItem, EntryMode, TaskSummary
+from core.dify_builder.models import ConversationItem, EntryMode, TaskSummary
 from runtime_contracts.builder.execution import (
     EvidenceExecutionMode,
     EvidenceFailurePhase,
@@ -704,8 +704,6 @@ class TestResultCard(_Card, BuilderPresentation):
     dify_run_id: str = ""
     outcome: TestResultOutcome | None = None
     # Machine status only; presentation owners localize any displayed copy.
-    business_acceptance_state: BusinessAcceptanceState | None = None
-    business_acceptance_case_id: str | None = None
     terminal_outputs: dict[str, Any] | None = None
     executed_node_ids: list[str] = field(default_factory=list)
     native_canvas_path: NativeCanvasPath | None = None

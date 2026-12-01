@@ -16,7 +16,6 @@ from core.dify_builder.errors import BadRequestError
 from core.dify_builder.models import Actor, DifyBuilderContext, EntryMode, Session
 from core.dify_builder.state import PcState
 from services.dify_builder.attachment_extraction import ExtractedContext
-from services.dify_builder.business_acceptance import clear_task_acceptance
 from services.dify_builder.task_controls import check_current, generation
 
 MAX_PROMPT_CHARS = 40_000
@@ -280,7 +279,6 @@ class BuilderAttachmentIntake:
         # Supplemental material cannot inherit plan/test approval. Re-enter the
         # current scenario's ordinary cognition and its explicit approval gate.
         if any(row.text or not row.test_candidate for row in rows):
-            clear_task_acceptance(updated)
             updated.test_input_ref = ""
 
             updated.resource_selection = {}

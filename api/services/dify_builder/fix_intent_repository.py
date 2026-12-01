@@ -321,7 +321,6 @@ class SqlFixIntentRepository:
         return task_execution_settlement(sql, session_id, context) != "settled"
 
     def activate(self, actor: Actor, session_id: str, intent_id: str, *, dsl: dict, revision: str) -> FixIntent:
-        from services.dify_builder.business_acceptance import clear_task_acceptance
         from services.dify_builder.task_controls import generation, validate_dsl_binding
         from services.dify_builder.task_lifecycle import advance_task_identity, mark_task_abandoned, task_identity
 
@@ -363,7 +362,6 @@ class SqlFixIntentRepository:
             context.attachment_material = []
             context.last_snapshot_hash = revision
             context.model_config = deepcopy(row.model_config or context.model_config)
-            clear_task_acceptance(context)
             context.failed_run_id = ""
             if row.source["kind"] == "run":
                 native_id = row.source["failed_run_id"]

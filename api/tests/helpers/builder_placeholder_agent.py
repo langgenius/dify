@@ -1,11 +1,4 @@
-"""Legacy deterministic ``DifyBuilderAgent`` used by isolated domain tests.
-
-Port of dify-enterprise/server/pkg/enterprise/biz/dify_builder/placeholder_agent.go.
-
-It is not selectable by production configuration; runtime Builder cognition is
-always provided by ``LlmBuilderAgent``. The deterministic implementation stays
-as a compact fixture for state-machine tests that do not exercise model calls.
-"""
+"""Deterministic Builder agent fixture for state-machine tests without model calls."""
 
 from collections.abc import Callable, Sequence
 from typing import Any

@@ -14,7 +14,6 @@ from core.dify_builder.state import PcState, is_terminal
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from runtime_contracts.builder.presentation import copy_text
 from services.dify_builder.application.ports import ContinuationClassifyingAgent
-from services.dify_builder.business_acceptance import clear_task_acceptance
 from services.dify_builder.task_lifecycle import advance_task_identity
 
 if TYPE_CHECKING:
@@ -39,7 +38,6 @@ def _reset_for_new_task(session: Session, context: DifyBuilderContext, mode: Ent
     context.confirmed_requirement_keys = None
     context.retained_test_input_ref = context.test_input_ref or context.retained_test_input_ref
 
-    clear_task_acceptance(context)
     context.staged_repair = []
     context.change_set = None
     context.repair_attempts = 0

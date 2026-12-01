@@ -1,7 +1,7 @@
 """Pure publication policy and execution presentation; no native graph interpretation."""
 
 from core.dify_builder.contract import TestResultCard, TestResultOutcome, TestResultStatus
-from core.dify_builder.models import BusinessAcceptanceState, PublicationDecision, PublicationReason, Run
+from core.dify_builder.models import PublicationDecision, PublicationReason, Run
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from runtime_contracts.builder.execution import SafetyOutcome
 from runtime_contracts.builder.presentation import copy_text, text_parts
@@ -145,27 +145,11 @@ def _confirmed_result_card(run: Run) -> TestResultCard:
     return card
 
 
-def _project_acceptance(run: Run, card: TestResultCard) -> TestResultCard:
-    """Project typed business state independently of execution and localized prose."""
-    finding = run.verification.business_acceptance if run.verification else {}
-    if finding:
-        from services.dify_builder.business_acceptance import CaseAcceptance
-
-        try:
-            result = CaseAcceptance.model_validate(finding)
-        except ValueError:
-            card.business_acceptance_state = BusinessAcceptanceState.UNVERIFIED
-        else:
-            card.business_acceptance_state = result.state
-            card.business_acceptance_case_id = result.case_id
-    return card
-
-
 def result_card(run: Run, *, reply_language: str = "en-US") -> TestResultCard:
     evidence = run.verification
     summary = evidence.execution_evidence if evidence else None
     if summary is not None and summary.mode == "confirmed_tool":
-        return _project_acceptance(run, _confirmed_result_card(run))
+        return _confirmed_result_card(run)
     card = TestResultCard(
         status=TestResultStatus.SUCCEEDED if run.status == "succeeded" else TestResultStatus.FAILED,
         dify_run_id=run.dify_run_id,
@@ -173,7 +157,6 @@ def result_card(run: Run, *, reply_language: str = "en-US") -> TestResultCard:
         terminal_outputs=evidence.terminal_outputs if evidence else None,
         executed_node_ids=evidence.executed_node_ids if evidence else [],
     )
-    _project_acceptance(run, card)
     summary = evidence.execution_evidence if evidence else None
     if summary:
         card.execution_mode = summary.mode

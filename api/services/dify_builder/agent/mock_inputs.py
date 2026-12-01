@@ -94,7 +94,7 @@ def generate(
         "sample shapes and values. For text-input/paragraph fields carrying JSON, return an actual JSON "
         "object or array as the field value, not an escaped JSON string; the application serializes it once. "
         "Include json_text_fields listing those declared text fields (an empty list for ordinary text). "
-        "These samples are suggestions for user review, not proof of business acceptance. Avoid any values "
+        "These samples are suggestions for user review. Avoid any values "
         "listed as previously-failing. Reply with ONLY strict JSON: "
         '{"inputs": {"<variable>": <value>}, "json_text_fields": ["<JSON text variable>"]}.'
     )

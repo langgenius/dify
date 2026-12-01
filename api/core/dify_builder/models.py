@@ -55,14 +55,6 @@ class PublicationReason(StrEnum):
     STALE_REVISION = "stale_revision"
     REQUIRED_OUTPUT_UNRESOLVED = "required_output_unresolved"
     DEAD_BRANCH_WITHOUT_OUTPUT = "dead_branch_without_output"
-    BUSINESS_ACCEPTANCE_FAILED = "business_acceptance_failed"
-    BUSINESS_ACCEPTANCE_UNVERIFIED = "business_acceptance_unverified"
-
-
-class BusinessAcceptanceState(BuilderStringEnum):
-    PASSED = "passed"
-    FAILED = "failed"
-    UNVERIFIED = "unverified"
 
 
 class TaskSummaryOutcome(BuilderStringEnum):
@@ -153,8 +145,6 @@ class RunVerification:
     no_output_dead_branch: bool
     execution_evidence: ExecutionEvidenceSummary | None = None
     ordinary_draft_run: bool = False
-    # Content-free deterministic findings; empty means no explicit business contract.
-    business_acceptance: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -354,8 +344,6 @@ class TaskTestEvidence:
     sealed: bool = False
     mode: str = ""
     safety_outcome: str = ""
-    business_acceptance_state: BusinessAcceptanceState = BusinessAcceptanceState.UNVERIFIED
-    business_acceptance_case_id: str = ""
 
 
 @dataclass(kw_only=True)
@@ -420,12 +408,6 @@ class DifyBuilderContext:
     # source distinguishes diagnosis origin: "" (run, default) | "checklist".
     source: str = ""
     checklist_errors: list[ChecklistError] = field(default_factory=list)
-
-    # Explicit user-confirmed, task-bound test expectations; existing JSON state.
-    business_acceptance_contract: dict[str, Any] = field(default_factory=dict)
-    business_acceptance_task_id: str = ""
-    business_acceptance_case_id: str = ""
-    business_acceptance_run_refs: dict[str, str] = field(default_factory=dict)
 
     # -- Build fields (Slice 2, additive) --
     goal_text: str = ""

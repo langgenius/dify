@@ -33,9 +33,9 @@ from services.dify_builder.application.handlers_build import (
     handle_plan_approval,
     handle_resource_recommendation,
 )
-from services.dify_builder.application.placeholder_agent import PlaceholderAgent
 from services.dify_builder.application.runner import Env
 from services.dify_builder.initial_draft import build_intents_for_draft, is_initial_chatflow
+from tests.helpers.builder_placeholder_agent import PlaceholderAgent
 from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort, InMemoryRepository
 
 

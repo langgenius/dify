@@ -580,7 +580,6 @@ class FakeDifyPort(DifyPort):
         self.graph: Graph = {"nodes": []}
         self.hash: str = "h0"
         self.applied: list[MutationIntent] = []
-        self.last_business_failure_run_id: str | None = None
         self.published: bool = False
         self.verify_pass: bool = True
         self.run_draft_inputs: Inputs = {}
@@ -612,13 +611,11 @@ class FakeDifyPort(DifyPort):
         *,
         expected_revision: str = "",
         failed_run_id: str | None = None,
-        business_failure_run_id: str | None = None,
         confirmed_resource_ids: Sequence[str] | None = None,
         expected_resource_fingerprints: dict[str, str] | None = None,
         expected_node_resources: dict[str, str] | None = None,
     ) -> ApplyResult:
         self.expected_revision = expected_revision
-        self.last_business_failure_run_id = business_failure_run_id
         self.last_repair_run_id = failed_run_id
         self.applied = copy.deepcopy(intents)
         self.hash = "h1"
@@ -889,13 +886,11 @@ class FakeBuildDifyPort(FakeDifyPort):
         *,
         expected_revision: str = "",
         failed_run_id: str | None = None,
-        business_failure_run_id: str | None = None,
         confirmed_resource_ids: Sequence[str] | None = None,
         expected_resource_fingerprints: dict[str, str] | None = None,
         expected_node_resources: dict[str, str] | None = None,
     ) -> ApplyResult:
         self.expected_revision = expected_revision
-        self.last_business_failure_run_id = business_failure_run_id
         self.last_repair_run_id = failed_run_id
         self.applied.extend(copy.deepcopy(intents))
         before = copy.deepcopy(self.graph)
@@ -1068,7 +1063,7 @@ def saved_test_context(repo: Repository, session_id: str, **overrides: Unpack[Co
 
 
 def failed_verification(dify: FakeDifyPort) -> RunVerification:
-    """Complete business-failure evidence for unit routing only, not native execution proof."""
+    """Supply failed-run verification data for state-machine tests."""
     evidence = successful_verification(dify)
     assert evidence.execution_evidence is not None
     evidence.execution_evidence = evidence.execution_evidence.model_copy(update={"safety_outcome": "native_failed"})

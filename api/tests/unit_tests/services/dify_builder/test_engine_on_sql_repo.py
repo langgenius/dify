@@ -19,10 +19,10 @@ from core.dify_builder.models import (
 )
 from core.dify_builder.state import PcState, canvas_read_only
 from services.dify_builder.application.handlers_fix import fix_registry
-from services.dify_builder.application.placeholder_agent import FIXED_CODE, PlaceholderAgent
 from services.dify_builder.application.ports import Repository
 from services.dify_builder.application.runner import Env, Runner
 from services.dify_builder.repository import SqlDifyBuilderRepository
+from tests.helpers.builder_placeholder_agent import FIXED_CODE, PlaceholderAgent
 from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort
 from tests.unit_tests.services.dify_builder.presentation_helpers import english_text
 

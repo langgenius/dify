@@ -13,8 +13,8 @@ from runtime_contracts.builder.presentation import copy_text
 from services.dify_builder.application.handlers_build import build_registry
 from services.dify_builder.application.handlers_edit import edit_registry
 from services.dify_builder.application.handlers_fix import fix_registry
-from services.dify_builder.application.placeholder_agent import PlaceholderAgent
 from services.dify_builder.application.runner import Runner
+from tests.helpers.builder_placeholder_agent import PlaceholderAgent
 from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, FixtureEnv, InMemoryRepository
 
 

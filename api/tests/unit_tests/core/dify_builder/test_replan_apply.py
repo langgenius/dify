@@ -21,10 +21,10 @@ from core.dify_builder.models import (
 from core.dify_builder.state import PcState
 from services.dify_builder.agent.graph_translate import to_intents
 from services.dify_builder.application.handlers_build import build_registry, handle_plan_approval
-from services.dify_builder.application.placeholder_agent import PlaceholderAgent
 from services.dify_builder.application.runner import Runner
 from services.dify_builder.credentials import REDACTED
 from services.dify_builder.initial_draft import build_intents_for_draft
+from tests.helpers.builder_placeholder_agent import PlaceholderAgent
 from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort, FixtureEnv, InMemoryRepository
 from tests.unit_tests.services.dify_builder.presentation_helpers import english_text
 

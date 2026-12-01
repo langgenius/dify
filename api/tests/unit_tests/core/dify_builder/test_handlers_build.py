@@ -30,9 +30,9 @@ from core.dify_builder.models import (
     Turn,
 )
 from core.dify_builder.state import PcState
-from services.dify_builder.application.placeholder_agent import PlaceholderAgent
 from services.dify_builder.application.ports import DifyBuilderAgent, DifyPort
 from services.dify_builder.application.runner import Handler, Runner, StepResult
+from tests.helpers.builder_placeholder_agent import PlaceholderAgent
 from tests.unit_tests.core.dify_builder.fakes import (
     ContextOverrides,
     FakeBuildDifyPort,

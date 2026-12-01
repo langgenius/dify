@@ -17,8 +17,8 @@ from core.dify_builder.models import (
 )
 from core.dify_builder.state import PcState
 from services.dify_builder.application import handlers_build, handlers_edit, handlers_fix
-from services.dify_builder.application.placeholder_agent import PlaceholderAgent
 from services.dify_builder.application.runner import Env, Handler, StepResult
+from tests.helpers.builder_placeholder_agent import PlaceholderAgent
 from tests.unit_tests.core.dify_builder.fakes import (
     FakeDifyPort,
     InMemoryRepository,

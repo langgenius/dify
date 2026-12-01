@@ -57,7 +57,6 @@ from core.dify_builder.models import (
     NodeEvent,
     NodeOutput,
     PublicationDecision,
-    Risk,
     Run,
     Session,
     Snapshot,
@@ -76,12 +75,8 @@ from services.dify_builder.application.verification import (
     SUCCESS_REPLY,
     has_output_blocker,
     is_execution_policy_blocker,
+    publication_decision,
     result_card,
-)
-from services.dify_builder.business_acceptance import (
-    business_failure_context,
-    confirm_testdata_contract,
-    record_run_acceptance,
 )
 from services.dify_builder.repair_presentation import applied_repair_summary
 from services.dify_builder.test_input_continuity import validate_supplied_values
@@ -269,9 +264,7 @@ def failure_signature(run: Run) -> str:
     return f"|{launch_error}" if launch_error else ""
 
 
-def note_repair_error(
-    fc: DifyBuilderContext, run: Run, *, business_signature: str = "", graph: Graph | None = None
-) -> None:
+def note_repair_error(fc: DifyBuilderContext, run: Run, *, graph: Graph | None = None) -> None:
     """Record this failure's signature and count CONSECUTIVE repeats of it.
 
     ``repair_attempts`` is not a global budget: a different failure means the
@@ -280,9 +273,7 @@ def note_repair_error(
     cause, so the count advances. Call this once per diagnosis, before
     ``repair_is_repeating``.
 
-    Native failures use the Run's engine evidence. A caller may instead pass
-    the signature of a validated current explicit business mismatch; that key
-    comes from its contract/checks, never from an LLM's diagnosis prose.
+    The signature comes from the Run's engine evidence.
     ``graph`` binds the failure to executable progress across recovery; legacy
     callers without a graph retain failure-only convergence. New Tasks clear
     the stored evidence, while same-goal flow restarts preserve it.
@@ -301,7 +292,7 @@ def note_repair_error(
             ],
         }
         revision = executable_graph_revision(executable)
-    signature = business_signature or failure_signature(run)
+    signature = failure_signature(run)
     same_graph = not revision or not fc.last_repair_graph_revision or revision == fc.last_repair_graph_revision
     if signature and signature == fc.last_repair_error and same_graph:
         fc.repair_attempts += 1
@@ -909,21 +900,10 @@ def handle_diagnose(env: Env, turn: Turn, s: Session, fc: DifyBuilderContext) ->
     from services.dify_builder.condition_evidence import diagnose_failure
 
     progress.activate("fix-diagnose-cause")
-    diagnosis = diagnose_failure(env, s.app_id, turn.actor, failed, graph, task=(s, fc, graph_hash))
+    diagnosis = diagnose_failure(env, s.app_id, turn.actor, failed, graph, reply_language=fc.reply_language)
     fc.diagnosis = diagnosis
     fc.last_snapshot_hash = graph_hash
     fc.last_structure_fingerprint = env.dify.structural_fingerprint(graph)
-    business = business_failure_context(
-        failed, s, fc, current_revision=graph_hash, current_graph_revision=env.dify.graph_revision(graph)
-    )
-    repeating_business = False
-    if business is not None:
-        note_repair_error(fc, failed, business_signature=business.signature, graph=graph)
-        repeating_business = repair_is_repeating(fc)
-        if repeating_business:
-            fc.staged_repair = []
-            fc.risk = Risk(level="high", has_external_side_effect=False)
-
     execution = progress.finish()
     items = append_assistant(
         env,
@@ -938,7 +918,7 @@ def handle_diagnose(env: Env, turn: Turn, s: Session, fc: DifyBuilderContext) ->
         execution=execution,
     )
     return StepResult(
-        next=PcState.FIX_AWAIT_APPROVAL if repeating_business else PcState.FIX_PROPOSE,
+        next=PcState.FIX_PROPOSE,
         context=fc,
         items=items,
         checkpoint=Snapshot(session_id=s.id, hash=graph_hash, graph=graph),
@@ -1003,17 +983,7 @@ def handle_apply(env: Env, turn: Turn, s: Session, fc: DifyBuilderContext) -> St
             ),
             failed_run_id=(
                 env.repo.get_run(fc.failed_run_id).dify_run_id
-                if fc.source != "checklist"
-                and fc.failed_run_id
-                and not (fc.business_acceptance_contract and env.repo.get_run(fc.failed_run_id).status == "succeeded")
-                else None
-            ),
-            business_failure_run_id=(
-                fc.failed_run_id
-                if fc.source != "checklist"
-                and fc.failed_run_id
-                and fc.business_acceptance_contract
-                and env.repo.get_run(fc.failed_run_id).status == "succeeded"
+                if fc.source != "checklist" and fc.failed_run_id
                 else None
             ),
         )
@@ -1133,7 +1103,6 @@ def handle_await_testdata(env: Env, turn: Turn, s: Session, fc: DifyBuilderConte
     except (ValueError, TypeError) as exc:
         return input_gate_result(env, s, fc, schema, inputs, PcState.FIX_AWAIT_TESTDATA, str(exc), actor=turn.actor)
 
-    confirm_testdata_contract(s, fc, turn.action.payload if turn.action else {}, inputs)
     ti = TestInput(
         session_id=s.id,
         source=_mode_or_default(mode),
@@ -1176,7 +1145,7 @@ def handle_verify(env: Env, turn: Turn, s: Session, fc: DifyBuilderContext) -> S
         ],
     )
     progress.activate("fix-prepare-validation")
-    graph, _hash = env.dify.read_graph(s.app_id, turn.actor)
+    graph, _ = env.dify.read_graph(s.app_id, turn.actor)
     schema = start_schema(graph, env.dify.get_app_mode(s.app_id, turn.actor))
     ti = None
     inputs: dict[str, Any] = {}
@@ -1233,8 +1202,6 @@ def handle_verify(env: Env, turn: Turn, s: Session, fc: DifyBuilderContext) -> S
         else:
             progress.fail_step("fix-run-validation")
         progress.activate("fix-evaluate-validation")
-
-    record_run_acceptance(s, fc, run, ti, graph, _hash)
 
     fc.verify_run_id = run.id
 
@@ -1370,15 +1337,11 @@ def publication_for_context(env: Env, turn: Turn, s: Session, fc: DifyBuilderCon
         with suppress(NotFoundError):
             run = env.repo.get_run(fc.verify_run_id)
     graph, revision = env.dify.read_graph(s.app_id, turn.actor)
-    from services.dify_builder.business_acceptance import context_publication_decision
-
-    return context_publication_decision(
+    return publication_decision(
         run,
-        s,
-        fc,
+        session_id=s.id,
         current_revision=revision,
         current_graph_revision=env.dify.graph_revision(graph),
-        load_run=env.repo.get_run,
     )
 
 
@@ -1413,7 +1376,7 @@ def handle_await_decision(env: Env, turn: Turn, s: Session, fc: DifyBuilderConte
             return publication_denied(env, s, fc, PcState.FIX_AWAIT_DECISION, decision.reason)
         return StepResult(next=PcState.FIX_PUBLISH, context=fc)
     if kind == "re_fix":
-        if fc.verify_run_id and not fc.business_acceptance_contract:
+        if fc.verify_run_id:
             from services.dify_builder.task_lifecycle import task_identity
 
             try:
@@ -1448,17 +1411,6 @@ def handle_await_decision(env: Env, turn: Turn, s: Session, fc: DifyBuilderConte
                 ):
                     fc.failed_run_id = latest.id
                     fc.retained_test_input_ref = latest.inputs_ref
-        if fc.verify_run_id and fc.business_acceptance_contract:
-            latest = env.repo.get_run(fc.verify_run_id)
-            graph, revision = env.dify.read_graph(s.app_id, turn.actor)
-            if (
-                business_failure_context(
-                    latest, s, fc, current_revision=revision, current_graph_revision=env.dify.graph_revision(graph)
-                )
-                is not None
-            ):
-                fc.failed_run_id = latest.id
-                fc.retained_test_input_ref = latest.inputs_ref
         fc.diagnosis = None
         fc.staged_repair = []
         fc.risk = None

@@ -63,7 +63,7 @@ from services.dify_builder.action_policy import requires_app_revision
 from services.dify_builder.agent.model_resolver import validate_model_config
 from services.dify_builder.application import recovery
 from services.dify_builder.application.ports import Repository
-from services.dify_builder.business_acceptance import context_publication_decision
+from services.dify_builder.application.verification import publication_decision
 from services.dify_builder.receipt_snapshot import apply_receipt_snapshot
 from services.dify_builder.repair_gate import NO_REPAIR_ACTIONS, NO_REPAIR_DECISION_COPY
 
@@ -1754,8 +1754,8 @@ class DifyBuilderService:
             with suppress(NotFoundError):
                 run = self._repo.get_run(fc.verify_run_id)
         revision, graph_revision = self._get_verification_identity_fn(s.app_id, actor)
-        return context_publication_decision(
-            run, s, fc, current_revision=revision, current_graph_revision=graph_revision, load_run=self._repo.get_run
+        return publication_decision(
+            run, session_id=s.id, current_revision=revision, current_graph_revision=graph_revision
         )
 
     def _build_session_view(self, s: Session, fc: DifyBuilderContext) -> SessionView:
@@ -2377,11 +2377,8 @@ class DifyBuilderService:
             if action.kind == "send_edit_goal" and session.current_state == PcState.EDIT_CAPABILITY_CHECK:
                 text = action.payload.get("text")
                 if isinstance(text, str) and text and text != current.goal_text:
-                    from services.dify_builder.business_acceptance import clear_task_acceptance
-
                     # After acquiring the lease, preserve ordinary input before
                     # enqueue. Stop may fence delivery without losing this goal.
-                    clear_task_acceptance(current)
                     current.goal_text = text
                     action.base_version = self._repo.compare_and_advance(
                         session_id, action.base_version, session.current_state, current, []
