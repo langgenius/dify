@@ -10,6 +10,7 @@ from typing import override
 
 import pytest
 import yaml
+from flask import Flask
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
@@ -17,7 +18,8 @@ from core.app.apps.exc import ModerationInvocationError
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.workflow.node_factory import resolve_workflow_node_class
 from core.workflow.system_variables import build_system_variables
-from graphon.engine_events.node import NodeRunFailedEvent
+from core.workflow.workflow_entry import WorkflowEntry
+from graphon.engine_events.node import NodeRunFailedEvent, NodeRunSucceededEvent
 from graphon.enums import WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.llm_entities import LLMUsage
@@ -54,12 +56,17 @@ from services.knowledge_fs.product_dto import (
 )
 from services.knowledge_fs.product_remote import KnowledgeFSOperationUnavailableError
 from services.knowledge_fs.query_images import KnowledgeFSWorkflowQueryImageReference
-from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestItemResponse
+from services.knowledge_fs.retrieval_contracts import (
+    KnowledgeFSRetrievalTestItemResponse,
+    KnowledgeFSRetrievalTestPayload,
+)
 from services.moderation_invocation_errors import (
     ModerationRejectedInvocationError,
     ModerationUnavailableInvocationError,
 )
 from tasks import knowledge_fs_failed_retrieval_tasks as failed_retrieval_dependencies
+from tests.helpers.unit.model_factories import make_workflow
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 
 
@@ -912,6 +919,59 @@ def test_manual_user_metadata_conditions_are_resolved_and_sent_with_legacy_filte
         ],
         "logicalOperator": "and",
     }
+
+
+def test_single_step_uses_numeric_metadata_input_from_debug_form() -> None:
+    data = _node_data(
+        metadata_filtering_mode="manual",
+        metadata_filtering_conditions={
+            "conditions": [
+                {
+                    "id": "condition-1",
+                    "metadata_type": "number",
+                    "name": "score",
+                    "comparison_operator": "=",
+                    "value": "{{#start.min_score#}}",
+                },
+            ],
+        },
+    )
+    workflow = make_workflow(
+        graph={
+            "nodes": [
+                {"id": "start", "data": {"type": "start", "title": "User Input"}},
+                {"id": "retrieval", "data": data},
+            ],
+            "edges": [{"source": "start", "target": "retrieval"}],
+        }
+    )
+    capability = RecordingCapabilityService({"space-a": _response(mode="fast", score=0.7, space="space-a", text="A")})
+    app = Flask(__name__)
+    app.extensions["knowledge_fs_node_dependencies"] = lambda: {
+        "capability_service": capability,
+        "rerank_model_manager": RecordingRerankModelManager(),
+    }
+
+    with app.app_context():
+        _, events = WorkflowEntry.single_step_run(
+            workflow=workflow,
+            node_id="retrieval",
+            user_id=workflow.created_by,
+            user_inputs={"query": "release notes", "#start.min_score#": 7},
+            variable_pool=VariablePool(),
+            knowledge_retrieval=make_knowledge_retriever(),
+            execution_driver=None,
+        )
+        terminal_event = list(events)[-1]
+
+    assert isinstance(terminal_event, NodeRunSucceededEvent), terminal_event
+    [request] = capability.calls
+    payload = request["payload"]
+    assert isinstance(payload, KnowledgeFSRetrievalTestPayload)
+    assert payload.filters is not None
+    assert payload.filters.custom_metadata is not None
+    [condition] = payload.filters.custom_metadata.conditions
+    assert condition.value == 7
 
 
 def test_disabled_user_metadata_conditions_do_not_change_existing_retrievals() -> None:
