@@ -1,5 +1,5 @@
 import type { FC } from 'react'
-import type { Dataset } from './index'
+import type { Dataset } from '../../types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useState } from 'react'
@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { UPDATE_DATASETS_EVENT_EMITTER } from '../../constants'
 import { useSelectOrDelete, useTrigger } from '../../hooks'
-import { DELETE_CONTEXT_BLOCK_COMMAND } from './index'
+import { DELETE_CONTEXT_BLOCK_COMMAND } from './commands'
 
 type ContextBlockComponentProps = {
   nodeKey: string
@@ -23,7 +23,9 @@ const ContextBlockComponent: FC<ContextBlockComponentProps> = ({
   canNotAddContext,
 }) => {
   const { t } = useTranslation(['common'])
-  const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_CONTEXT_BLOCK_COMMAND)
+  const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_CONTEXT_BLOCK_COMMAND, {
+    notifyOnRangeDelete: true,
+  })
   const [triggerRef, open, setOpen] = useTrigger<HTMLButtonElement>()
   const { eventEmitter } = useEventEmitterContextContext()
   const [localDatasets, setLocalDatasets] = useState<Dataset[]>(datasets)
