@@ -180,7 +180,7 @@
   "agentDetail.configure.publishBar.published": "ເຜີຍແຜ່ແລ້ວ",
   "agentDetail.configure.publishBar.publishedAt": "ເຜີຍແຜ່ເມື່ອ {{time}}",
   "agentDetail.configure.publishBar.publishing": "ກຳລັງເຜີຍແຜ່...",
-  "agentDetail.configure.publishBar.saved": "ບັນທຶກແລ້ວ 5 ນາທີກ່ອນ",
+  "agentDetail.configure.publishBar.saved": "ບັນທຶກແລ້ວ",
   "agentDetail.configure.publishBar.savedAt": "ບັນທຶກເມື່ອ {{time}}",
   "agentDetail.configure.publishBar.unpublishedChanges": "ການປ່ຽນແປງທີ່ຍັງບໍ່ໄດ້ເຜີຍແຜ່",
   "agentDetail.configure.publishBar.upToDate": "ເປັນເວີຊັນຫຼ້າສຸດແລ້ວ",

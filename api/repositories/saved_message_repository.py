@@ -4,7 +4,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from models.enums import CreatorUserRole
+from enums.creator import CreatorUserRole
 from models.model import Conversation, Message
 from models.web import SavedMessage
 from repositories.conversation_access import message_actor_scope

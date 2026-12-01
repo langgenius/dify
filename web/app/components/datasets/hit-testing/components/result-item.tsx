@@ -76,7 +76,7 @@ export const ResultItem = memo(({ payload }: ResultItemProps) => {
               type="button"
               aria-expanded={!isFold}
               className={cn(
-                'inline-flex h-6 cursor-pointer items-center space-x-0.5 rounded-lg text-text-secondary select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid',
+                'inline-flex h-6 items-center space-x-0.5 rounded-lg text-text-secondary select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid',
                 isFold && 'bg-workflow-process-bg ps-1',
               )}
               onClick={(e) => {

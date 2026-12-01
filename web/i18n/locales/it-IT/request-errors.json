@@ -40,6 +40,7 @@
   "code.conversation_not_found": "Conversazione non trovata.",
   "code.current_password_incorrect": "La password attuale non è corretta.",
   "code.current_workspace_archived": "Il workspace attuale è stato archiviato.",
+  "code.dataset_concurrent_update": "La base di conoscenze è cambiata durante l’aggiornamento. Aggiorna la pagina e riprova.",
   "code.dataset_name_duplicate": "Esiste già una knowledge base con questo nome. Scegli un altro nome.",
   "code.dataset_not_initialized": "La knowledge base è ancora in fase di inizializzazione o indicizzazione. Attendi un momento e riprova.",
   "code.document_already_finished": "Il documento è già stato elaborato. Aggiorna la pagina o apri i dettagli del documento.",

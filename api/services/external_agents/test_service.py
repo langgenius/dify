@@ -99,7 +99,7 @@ class TestFileStore(Protocol):
 class TestFileUploadPort(Protocol):
     def plan(self, context: RequestContext, blob: FileBlob) -> FileWriteReservation: ...
     def upload(self, context: RequestContext, blob: FileBlob, *, reserved_file_id: str) -> str: ...
-    def remove(self, plan: FileWriteReservation) -> None: ...
+    def remove(self, context: RequestContext, plan: FileWriteReservation) -> None: ...
     def fetch(self, context: RequestContext, *, url: str, filename: str | None, media_type: str | None) -> FileBlob: ...
 
 
@@ -160,7 +160,7 @@ class ExternalTestService:
         except Exception:
             # A durable intent retains the owned key for cleanup retry.
             with suppress(Exception):
-                self._uploads.remove(plan)
+                self._uploads.remove(context, plan)
             self._files.abort(context, lease_id=lease.lease_id)
             raise
 

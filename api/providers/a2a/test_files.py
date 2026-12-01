@@ -10,6 +10,7 @@ from core.app.file_access import FileAccessScope, bind_file_access_scope
 from extensions.ext_storage import storage
 from machinery.context import RequestContext
 from models.enums import CreatorUserRole
+from services.entities.upload_file import FileUploadActor
 from services.external_agents.file_profile import (
     FILE_EXTENSIONS,
     FILE_MODES,
@@ -19,7 +20,7 @@ from services.external_agents.file_profile import (
     validate_blob,
 )
 from services.external_agents.io_contracts import ExternalIOError, FileBlob, FileWriteReservation
-from services.file_service import FileService, FileUploadActor
+from services.file_service import FileService
 
 from .gateway import checked_url
 from .transport import BoundedTransport, TransportError
@@ -107,9 +108,9 @@ class ExternalTestFileUpload:
 
     def upload(self, context: RequestContext, blob: FileBlob, *, reserved_file_id: str) -> str:
         validate_blob(blob, self._limits)
-        return self._files.upload_file_for_actor(
+        return self._files.upload_file(
             actor=FileUploadActor(id=context.account_id, creator_role=CreatorUserRole.ACCOUNT),
-            resource_tenant_id=context.active_workspace_id,
+            tenant_id=context.active_workspace_id,
             filename=blob.filename,
             content=blob.data,
             mimetype=blob.media_type,
@@ -117,9 +118,12 @@ class ExternalTestFileUpload:
             reserved_file_id=reserved_file_id,
         ).id
 
-    def remove(self, plan: FileWriteReservation) -> None:
-        self._files.delete_file(plan.file_id)
-        storage.delete(plan.storage_key)
+    def remove(self, context: RequestContext, plan: FileWriteReservation) -> None:
+        """Reclaim the admitted tenant's temporary upload and any unpublished blob."""
+        tenant_id = context.active_workspace_id
+        self._files.delete_file(tenant_id=tenant_id, file_id=plan.file_id)
+        if not self._files.get_files(tenant_id=tenant_id, file_ids=(plan.file_id,)):
+            storage.delete(plan.storage_key)
 
     def fetch(self, context: RequestContext, *, url: str, filename: str | None, media_type: str | None) -> FileBlob:
         """Fetch once under the existing SSRF/TLS policy, inferring optional safe metadata.

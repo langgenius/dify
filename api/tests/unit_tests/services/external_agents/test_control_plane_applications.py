@@ -246,7 +246,7 @@ class OwnedUploads:
             raise OSError("Simulated object-store acknowledgement loss.")
         return reserved_file_id
 
-    def remove(self, plan: FileWriteReservation) -> None:
+    def remove(self, _context: RequestContext, plan: FileWriteReservation) -> None:
         if self.fail_remove:
             raise OSError("Simulated cleanup outage.")
         self.blobs.pop(plan.file_id, None)

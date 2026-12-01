@@ -19,7 +19,7 @@ from core.file import remote_fetcher
 from core.tools.signature import verify_tool_file_signature
 from graphon.file import helpers as file_helpers
 from models.enums import CreatorUserRole
-from services.file_service import FileUploadActor
+from services.entities.upload_file import FileUploadActor
 from tests.unit_tests.services.external_agents.test_scoped_file_urls import FileURLs, input_link, urls
 
 __all__ = ["urls"]
@@ -73,9 +73,9 @@ def test_ordinary_native_url_keeps_real_byte_delivery_without_flask_context(
     """Ordinary uploads preserve their existing signed capability, without Test leases."""
     monkeypatch.setattr("core.db.session_factory._session_maker", urls.sessions)
     monkeypatch.setattr(remote_fetcher, "storage", urls.storage)
-    uploaded = urls.files.upload_file_for_actor(
+    uploaded = urls.files.upload_file(
         actor=FileUploadActor(id=urls.context.account_id, creator_role=CreatorUserRole.ACCOUNT),
-        resource_tenant_id=urls.context.active_workspace_id,
+        tenant_id=urls.context.active_workspace_id,
         filename="ordinary.txt",
         content=b"ordinary owned bytes",
         mimetype="text/plain",

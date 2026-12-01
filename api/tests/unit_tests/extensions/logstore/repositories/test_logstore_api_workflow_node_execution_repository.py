@@ -20,7 +20,7 @@ from extensions.logstore.repositories.logstore_api_workflow_node_execution_repos
 from graphon.enums import WorkflowNodeExecutionStatus
 from models.enums import CreatorUserRole
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom
-from repositories.factory import DifyAPIRepositoryFactory
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from tests.helpers.unit.config_override import config_overrides_context
 
 
@@ -32,7 +32,7 @@ def logstore_repository() -> LogstoreAPIWorkflowNodeExecutionRepository:
             "LogstoreAPIWorkflowNodeExecutionRepository"
         )
     ):
-        repository = DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(sessionmaker())
+        repository = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(sessionmaker())
     assert isinstance(repository, LogstoreAPIWorkflowNodeExecutionRepository)
     repository._session_maker = None  # These transport-only cases deliberately omit SQL history.
     return repository

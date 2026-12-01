@@ -17,7 +17,7 @@ from libs.token import _real_cookie_name
 from models.account import Account
 from models.model import UploadFile
 from repositories.account.repository import SQLAlchemyAccountRepository
-from repositories.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
+from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
 from services.upload_file_delivery_service import UploadFileDeliveryService
 from tests.helpers.unit.model_factories import make_account, make_upload_file
 

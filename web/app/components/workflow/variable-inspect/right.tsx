@@ -205,15 +205,19 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
                 <Tooltip>
                   <TooltipTrigger
                     render={
-                      <div
-                        className="cursor-pointer rounded-md p-1 hover:bg-state-accent-active"
+                      <button
+                        type="button"
+                        aria-label={t(($) => $['generate.optimizePromptTooltip'], {
+                          ns: 'appGeneration',
+                        })}
+                        className="rounded-md p-1 hover:bg-state-accent-active focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
                         onClick={handleShowPromptGenerator}
                       >
                         <span
                           aria-hidden
                           className="i-ri-sparkling-fill size-4 text-components-input-border-active-prompt-1"
                         />
-                      </div>
+                      </button>
                     }
                   />
                   <TooltipContent>

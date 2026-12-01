@@ -27,6 +27,7 @@ from providers.a2a.files import DifyFileAdapter
 from providers.a2a.test_files import ExternalTestFileUpload
 from providers.a2a.transport import BoundedTransport
 from repositories.external_agents.file_lifecycle_repository import ExternalFileLifecycleRepository
+from services.entities.upload_file import FileUploadActor
 from services.external_agents.file_profile import FileLimits
 from services.external_agents.io_contracts import (
     ExternalActorRole,
@@ -39,7 +40,8 @@ from services.external_agents.io_contracts import (
     JsonObject,
     StoredFile,
 )
-from services.file_service import FileService, FileUploadActor
+from services.file_adapters import build_file_service
+from services.file_service import FileService
 
 type FileDomain = tuple[DifyFileAdapter, FileService, Lifecycle, sessionmaker[Session], FileEgress]
 type SourceLifecycleDomain = tuple[DifyFileAdapter, FileService, sessionmaker[Session], Storage, FileScope, str]
@@ -128,9 +130,10 @@ def file_domain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[Fi
     sessions = sessionmaker(bind=engine, expire_on_commit=False)
     storage = Storage()
     storage.storage_runner = OpenDALStorage(scheme="fs", root=str(tmp_path))
-    # Inject real storage into the legacy FileService seam, not a mock object.
-    monkeypatch.setattr("services.file_service.storage", storage)
-    files = FileService(session_factory=sessions)
+    monkeypatch.setattr("services.file_adapters.storage", storage)
+    # These fixtures create only the BYOA tables, not unrelated owner tables.
+    monkeypatch.setattr("services.file_adapters.upload_file_reference_queries", lambda **_: ())
+    files = build_file_service(session_factory=sessions)
     lifecycle = Lifecycle()
     egress = FileEgress(b"%PDF-result")
     adapter = DifyFileAdapter(
@@ -155,9 +158,9 @@ def scope(
 
 def test_read_reconstructs_tenant_and_user_ownership_before_storage(file_domain: FileDomain) -> None:
     adapter, files, _, _, _ = file_domain
-    uploaded = files.upload_file_for_actor(
+    uploaded = files.upload_file(
         actor=FileUploadActor(id="actor-a", creator_role=CreatorUserRole.END_USER),
-        resource_tenant_id="tenant-a",
+        tenant_id="tenant-a",
         filename="report.txt",
         content=b"owned",
         mimetype="text/plain",
@@ -309,9 +312,9 @@ def test_tool_generated_file_uses_its_owned_record_and_bytes(file_domain: FileDo
 def test_storage_growth_after_authorization_does_not_escape_the_byte_cap(file_domain: FileDomain) -> None:
     """A correct DB size does not authorize a larger changed storage object."""
     adapter, files, _, sessions, _ = file_domain
-    uploaded = files.upload_file_for_actor(
+    uploaded = files.upload_file(
         actor=FileUploadActor(id="actor-a", creator_role=CreatorUserRole.END_USER),
-        resource_tenant_id="tenant-a",
+        tenant_id="tenant-a",
         filename="x.txt",
         content=b"a",
         mimetype="text/plain",
@@ -419,7 +422,7 @@ def test_overview_upload_plan_save_fetch_and_remove_use_actual_owned_files(
     )
     assert fetched == FileBlob(filename="remote.pdf", media_type="application/pdf", data=egress.payload)
     assert [item[0] for item in egress.requests] == ["GET"]
-    uploads.remove(planned)
+    uploads.remove(context, planned)
     assert not adapter._storage.exists(planned.storage_key)
     with sessions() as session:
         assert session.get(UploadFile, planned.file_id) is None
@@ -503,8 +506,10 @@ def source_lifecycle_domain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     sessions = sessionmaker(engine, expire_on_commit=False)
     storage = Storage()
     storage.storage_runner = OpenDALStorage(scheme="fs", root=str(tmp_path))
-    monkeypatch.setattr("services.file_service.storage", storage)
-    files = FileService(session_factory=sessions)
+    monkeypatch.setattr("services.file_adapters.storage", storage)
+    # These fixtures create only the BYOA tables, not unrelated owner tables.
+    monkeypatch.setattr("services.file_adapters.upload_file_reference_queries", lambda **_: ())
+    files = build_file_service(session_factory=sessions)
     tenant, actor, consumer_app, consumer, producer = (str(uuid4()) for _ in range(5))
     with sessions.begin() as session:
         session.add(
@@ -554,9 +559,9 @@ def test_revoked_overview_copy_cannot_be_revived_as_production_input_before_phys
     source_lifecycle_domain: SourceLifecycleDomain, revocation: str
 ) -> None:
     adapter, files, sessions, storage, scope, producer = source_lifecycle_domain
-    uploaded = files.upload_file_for_actor(
+    uploaded = files.upload_file(
         actor=FileUploadActor(id=scope.actor_id, creator_role=CreatorUserRole.ACCOUNT),
-        resource_tenant_id=scope.tenant_id,
+        tenant_id=scope.tenant_id,
         filename="old-test.txt",
         content=b"old overview bytes",
         mimetype="text/plain",
@@ -589,9 +594,9 @@ def test_revoked_overview_copy_cannot_be_revived_as_production_input_before_phys
 
 def production_source(domain: SourceLifecycleDomain, *, legacy_noncopy: bool = False) -> tuple[str, str]:
     _adapter, files, sessions, _storage, scope, producer = domain
-    uploaded = files.upload_file_for_actor(
+    uploaded = files.upload_file(
         actor=FileUploadActor(id=scope.actor_id, creator_role=CreatorUserRole.ACCOUNT),
-        resource_tenant_id=scope.tenant_id,
+        tenant_id=scope.tenant_id,
         filename="produced.txt",
         content=b"produced bytes",
         mimetype="text/plain",
@@ -634,9 +639,9 @@ def test_ordinary_shared_original_without_byoa_origin_keeps_existing_file_access
     source_lifecycle_domain: SourceLifecycleDomain,
 ) -> None:
     adapter, files, _sessions, _storage, scope, _producer = source_lifecycle_domain
-    uploaded = files.upload_file_for_actor(
+    uploaded = files.upload_file(
         actor=FileUploadActor(id=str(uuid4()), creator_role=CreatorUserRole.ACCOUNT),
-        resource_tenant_id=scope.tenant_id,
+        tenant_id=scope.tenant_id,
         filename="shared.txt",
         content=b"shared bytes",
         mimetype="text/plain",
@@ -734,9 +739,9 @@ def test_overview_input_requires_its_exact_live_bound_lease_but_survives_page_le
     adapter, files, sessions, _storage, scope, _producer = source_lifecycle_domain
     scope = replace(scope, app_id=None)
     lease_id = str(uuid4())
-    uploaded = files.upload_file_for_actor(
+    uploaded = files.upload_file(
         actor=FileUploadActor(id=scope.actor_id, creator_role=CreatorUserRole.ACCOUNT),
-        resource_tenant_id=scope.tenant_id,
+        tenant_id=scope.tenant_id,
         filename="bound.txt",
         content=b"bound input",
         mimetype="text/plain",

@@ -40,7 +40,7 @@ const Empty = ({ type, isAgent }: Props) => {
       `addToolModal.${renderType}.title`
   const tipClassName = cn(
     'flex items-center text-[13px] leading-4.5 text-text-tertiary',
-    hasLink && 'cursor-pointer hover:text-text-accent',
+    hasLink && 'hover:text-text-accent',
   )
   const tipContent = renderType && (
     <>

@@ -33,7 +33,7 @@ from providers.a2a.transport import BoundedTransport
 from repositories.external_agents.file_lifecycle_repository import ExternalFileLifecycleRepository
 from repositories.external_agents.test_file_access_repository import ExternalTestFileAccessRepository
 from repositories.external_agents.test_file_repository import ExternalTestFileRepository
-from repositories.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
+from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.external_agents.contracts import (
     ExternalAgentConflictError,
@@ -49,6 +49,7 @@ from services.external_agents.runtime_contracts import ExecutionIdentity, Invoca
 from services.external_agents.test_file_access import ExternalTestFileAccessService
 from services.external_agents.test_file_access import TestFileURL as ScopedURL
 from services.external_agents.test_service import TestFile as InputFile
+from services.file_adapters import build_file_service
 from services.file_service import FileService
 from services.upload_file_delivery_service import UploadFileDeliveryService
 from tests.helpers.unit.config_override import config_overrides_context
@@ -157,7 +158,7 @@ def urls(
     sessions = sqlite_session_factory
     storage = Storage()
     storage.storage_runner = OpenDALStorage(scheme="fs", root=str(tmp_path))
-    monkeypatch.setattr("services.file_service.storage", storage)
+    monkeypatch.setattr("services.file_adapters.storage", storage)
     monkeypatch.setattr("providers.a2a.test_files.storage", storage)
     with sessions.begin() as session:
         tenant, actor = Tenant(name="Scoped files"), Account(name="Owner", email="scoped-files@example.test")
@@ -234,7 +235,7 @@ def urls(
             access,
             clock,
             storage,
-            FileService(session_factory=sessions),
+            build_file_service(session_factory=sessions),
         )
 
 

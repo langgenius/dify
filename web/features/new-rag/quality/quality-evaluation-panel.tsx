@@ -227,7 +227,7 @@ export function EvaluationReport({
       <div className="mt-4 overflow-x-auto">
         <table
           aria-label={t(($) => $['qualityPage.evaluation.reportTitle'], { ns: 'knowledgeQuality' })}
-          className="w-full min-w-190 table-fixed border-collapse text-start"
+          className="w-full min-w-190 table-fixed border-collapse"
         >
           <colgroup>
             <col />
@@ -237,16 +237,16 @@ export function EvaluationReport({
           </colgroup>
           <thead>
             <tr className="h-9 system-2xs-medium-uppercase text-text-tertiary">
-              <th scope="col" className="pe-3 text-start font-medium">
+              <th scope="col" className="pe-3 font-medium">
                 {t(($) => $['qualityPage.question'], { ns: 'knowledgeSpace' })}
               </th>
-              <th scope="col" className="pe-3 text-start font-medium">
+              <th scope="col" className="pe-3 font-medium">
                 {t(($) => $['qualityPage.statusLabel'], { ns: 'knowledgeQuality' })}
               </th>
-              <th scope="col" className="pe-3 text-start font-medium">
+              <th scope="col" className="pe-3 font-medium">
                 {t(($) => $['qualityPage.evaluation.evidenceHit'], { ns: 'knowledgeQuality' })}
               </th>
-              <th scope="col" className="text-start font-medium">
+              <th scope="col" className="font-medium">
                 {t(($) => $['qualityPage.evaluation.duration'], { ns: 'knowledgeQuality' })}
               </th>
             </tr>
@@ -256,10 +256,7 @@ export function EvaluationReport({
               const diff = item.result?.evidence_diff
               return (
                 <tr key={item.id} className="h-12 border-t border-divider-subtle">
-                  <th
-                    scope="row"
-                    className="truncate pe-3 text-start system-sm-medium text-text-primary"
-                  >
+                  <th scope="row" className="truncate pe-3 system-sm-medium text-text-primary">
                     {item.question}
                   </th>
                   <td className="pe-3">
@@ -712,7 +709,7 @@ export function QualityEvaluationPanel({
           <div className="mt-2.5 overflow-x-auto pt-3">
             <table
               aria-label={t(($) => $['qualityPage.evaluationTab'], { ns: 'knowledgeQuality' })}
-              className="w-full min-w-185 table-fixed border-collapse text-start"
+              className="w-full min-w-185 table-fixed border-collapse"
             >
               <colgroup>
                 <col className="w-40.5" />
@@ -724,19 +721,19 @@ export function QualityEvaluationPanel({
               </colgroup>
               <thead>
                 <tr className="h-9 system-2xs-medium-uppercase text-text-tertiary">
-                  <th scope="col" className="pe-3 text-start font-medium">
+                  <th scope="col" className="pe-3 font-medium">
                     {t(($) => $['qualityPage.evaluation.createdAt'], { ns: 'knowledgeQuality' })}
                   </th>
-                  <th scope="col" className="pe-3 text-start font-medium">
+                  <th scope="col" className="pe-3 font-medium">
                     {t(($) => $['qualityPage.statusLabel'], { ns: 'knowledgeQuality' })}
                   </th>
-                  <th scope="col" className="pe-3 text-start font-medium">
+                  <th scope="col" className="pe-3 font-medium">
                     {t(($) => $['qualityPage.evaluation.modeLabel'], { ns: 'knowledgeQuality' })}
                   </th>
-                  <th scope="col" className="pe-3 text-start font-medium">
+                  <th scope="col" className="pe-3 font-medium">
                     {t(($) => $['qualityPage.evaluation.hitRate'], { ns: 'knowledgeQuality' })}
                   </th>
-                  <th scope="col" className="pe-3 text-start font-medium">
+                  <th scope="col" className="pe-3 font-medium">
                     {t(($) => $['qualityPage.evaluation.progress'], { ns: 'knowledgeQuality' })}
                   </th>
                   <td />
@@ -747,7 +744,7 @@ export function QualityEvaluationPanel({
                   <tr key={run.id} className="h-12 border-t border-divider-subtle">
                     <th
                       scope="row"
-                      className="pe-3 text-start system-xs-regular font-normal text-text-secondary"
+                      className="pe-3 system-xs-regular font-normal text-text-secondary"
                     >
                       {formatQualityEvaluationCreatedAt(
                         run.created_at,

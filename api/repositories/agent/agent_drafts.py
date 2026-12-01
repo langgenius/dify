@@ -17,6 +17,7 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from repositories.agent.agent_roster_queries import find_agent_draft
+from repositories.file.upload_file_repository import lock_added_upload_file_references
 from services.agent.build_session_store import AgentBuildAgentNotFoundError, AgentBuildBaseUnavailableError
 
 
@@ -37,6 +38,8 @@ def find_agent_snapshot(
 
 def rebase_workflow_only_normal_draft(
     *,
+    session: Session,
+    tenant_id: str,
     agent: Agent,
     draft: AgentConfigDraft,
     snapshot: AgentConfigSnapshot,
@@ -53,9 +56,16 @@ def rebase_workflow_only_normal_draft(
         or snapshot.id != agent.active_config_snapshot_id
     ):
         return False
+    rebased_soul = AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
+    lock_added_upload_file_references(
+        session=session,
+        tenant_id=tenant_id,
+        previous=draft.config_snapshot_dict,
+        current=rebased_soul.model_dump(mode="json"),
+    )
     draft.base_snapshot_id = snapshot.id
     draft.home_snapshot_id = snapshot.home_snapshot_id
-    draft.config_snapshot = AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
+    draft.config_snapshot = rebased_soul
     draft.updated_by = updated_by
     return True
 
@@ -109,6 +119,8 @@ def get_or_create_agent_draft(
             if active_snapshot is None:
                 raise AgentBuildBaseUnavailableError
             if rebase_workflow_only_normal_draft(
+                session=session,
+                tenant_id=tenant_id,
                 agent=agent,
                 draft=draft,
                 snapshot=active_snapshot,
@@ -162,9 +174,12 @@ def save_agent_draft(
         account_id=account_id,
         created_by=account_id_for_audit,
     )
-    draft.config_snapshot = preserve_omitted_config_files(
-        agent_soul, AgentSoulConfig.model_validate(draft.config_snapshot_dict)
+    previous_payload = draft.config_snapshot_dict
+    resolved_soul = preserve_omitted_config_files(agent_soul, AgentSoulConfig.model_validate(previous_payload))
+    lock_added_upload_file_references(
+        session=session, tenant_id=tenant_id, previous=previous_payload, current=resolved_soul.model_dump(mode="json")
     )
+    draft.config_snapshot = resolved_soul
     if base_snapshot_id is not None:
         draft.base_snapshot_id = base_snapshot_id
     elif draft.base_snapshot_id is None:
@@ -249,6 +264,15 @@ def create_composer_snapshot(
     )
     session.add(version)
     session.flush()
+    previous = find_agent_snapshot(
+        session=session, tenant_id=tenant_id, agent_id=agent_id, version_id=previous_snapshot_id
+    )
+    lock_added_upload_file_references(
+        session=session,
+        tenant_id=tenant_id,
+        previous=previous.config_snapshot_dict if previous is not None else None,
+        current=agent_soul.model_dump(mode="json"),
+    )
     revision = AgentConfigRevision(
         tenant_id=tenant_id,
         agent_id=agent_id,
