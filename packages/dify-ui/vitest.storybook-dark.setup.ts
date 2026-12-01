@@ -129,12 +129,10 @@ beforeAll(() => {
   ]
 })
 
-// Initialize dark mode before each story runs so initial renders, loaders, and layout effects
-// observe dark CSS tokens immediately instead of starting with a missing `data-theme` attribute.
-document.documentElement.dataset.theme = 'dark'
-
+// Clear any previous `data-theme` attribute before each story so this gate fails if
+// Storybook's preview stops applying the resolved theme before initial render.
 beforeEach(() => {
-  document.documentElement.dataset.theme = 'dark'
+  document.documentElement.removeAttribute('data-theme')
   authoredStoryGlobalsById.clear()
 })
 

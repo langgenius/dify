@@ -22,8 +22,12 @@ function resolveThemeAttribute(context: Pick<StoryContext, 'globals' | 'paramete
   return THEME_ATTRIBUTES[themeKey]
 }
 
-function applyThemeAttribute(context: Pick<StoryContext, 'globals' | 'parameters'>): void {
-  if (typeof document === 'undefined') return
+function applyThemeAttribute(
+  context: Pick<StoryContext, 'globals' | 'parameters' | 'viewMode'>,
+): void {
+  // Only sync `<html>` in single-story canvases, isolated docs iframes, and Vitest (`viewMode === 'story'`);
+  // inline Docs stories share one document where arg rerenders must not repaint the page or sibling examples.
+  if (typeof document === 'undefined' || context.viewMode !== 'story') return
   document.documentElement.dataset.theme = resolveThemeAttribute(context)
 }
 
