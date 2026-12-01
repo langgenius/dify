@@ -256,11 +256,20 @@ def find_workflow_composer_binding(
     return session.scalar(stmt.limit(1))
 
 
-def find_workflow_composer_agent(session: Session, *, tenant_id: str, agent_id: str | None) -> Agent | None:
-    """Return the Agent owned by the tenant, or None when the binding cannot resolve it."""
+def find_workflow_composer_agent(
+    session: Session, *, tenant_id: str, agent_id: str | None, for_update: bool = False
+) -> Agent | None:
+    """Load the tenant's Agent, or return None when the ID is absent or unavailable.
+
+    Before a write the caller may lock and refresh the Agent without flushing
+    pending changes. The caller owns the session and its transaction.
+    """
     if not agent_id:
         return None
-    return session.scalar(select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id).limit(1))
+    stmt = select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id)
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True, autoflush=False)
+    return session.scalar(stmt.limit(1))
 
 
 def read_workflow_composer_state(

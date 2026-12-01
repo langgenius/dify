@@ -3,13 +3,11 @@ import logging
 from dataclasses import asdict
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from models import Account
 from models.agent import (
-    APP_BACKED_AGENT_SOURCES,
     Agent,
     AgentConfigDraft,
     AgentConfigDraftType,
@@ -250,7 +248,10 @@ class AgentComposerService:
 
     @classmethod
     def load_agent_app_composer(cls, *, session: Session, tenant_id: str, app_id: str) -> dict[str, Any]:
-        agent = cls._require_agent_app_agent(session=session, tenant_id=tenant_id, app_id=app_id)
+        """Read the legacy App's newest backing Agent or raise AgentNotFoundError."""
+        agent = get_app_backing_agent(session, tenant_id=tenant_id, app_id=app_id, prefer_latest=True)
+        if agent is None:
+            raise AgentNotFoundError()
         return cls._load_agent_composer_for_agent(session=session, agent=agent)
 
     @classmethod
@@ -325,7 +326,7 @@ class AgentComposerService:
             agent_soul=payload.agent_soul,
         )
 
-        agent = cls._get_agent_app_agent(session=session, tenant_id=tenant_id, app_id=app_id)
+        agent = get_app_backing_agent(session, tenant_id=tenant_id, app_id=app_id, prefer_latest=True)
         if not agent:
             agent = Agent(
                 tenant_id=tenant_id,
@@ -1037,28 +1038,6 @@ class AgentComposerService:
     _next_revision = staticmethod(next_composer_revision)
 
     @classmethod
-    def _get_agent_app_agent(cls, *, session: Session, tenant_id: str, app_id: str) -> Agent | None:
-        return session.scalar(
-            select(Agent)
-            .where(
-                Agent.tenant_id == tenant_id,
-                Agent.app_id == app_id,
-                Agent.scope == AgentScope.ROSTER,
-                Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-                Agent.status == AgentStatus.ACTIVE,
-            )
-            .order_by(Agent.created_at.desc())
-            .limit(1)
-        )
-
-    @classmethod
-    def _require_agent_app_agent(cls, *, session: Session, tenant_id: str, app_id: str) -> Agent:
-        agent = cls._get_agent_app_agent(session=session, tenant_id=tenant_id, app_id=app_id)
-        if agent is None:
-            raise AgentNotFoundError()
-        return agent
-
-    @classmethod
     def get_or_create_normal_agent_draft(
         cls,
         *,
@@ -1194,13 +1173,9 @@ class AgentComposerService:
     def _require_agent(
         cls, *, session: Session, tenant_id: str, agent_id: str | None, for_update: bool = False
     ) -> Agent:
-        if not agent_id:
-            raise AgentNotFoundError()
-        stmt = select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id)
-        if for_update:
-            stmt = stmt.with_for_update().execution_options(populate_existing=True, autoflush=False)
-        agent = session.scalar(stmt.limit(1))
-        if not agent:
+        """Require a tenant-owned Agent, locking it in the caller's session when requested."""
+        agent = find_workflow_composer_agent(session, tenant_id=tenant_id, agent_id=agent_id, for_update=for_update)
+        if agent is None:
             raise AgentNotFoundError()
         return agent
 

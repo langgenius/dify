@@ -530,8 +530,17 @@ def test_save_agent_app_composer_creates_agent_when_missing(monkeypatch: pytest.
 
 
 def test_load_agent_app_composer_exposes_draft_save_only(sqlite_session: Session) -> None:
+    """Read the newest active backing Agent and expose its draft save option."""
     session = sqlite_session
+    older_agent = _agent(agent_id="older-agent", name="Older Agent", source=AgentSource.AGENT_APP, app_id="app-1")
+    older_agent.created_at = datetime(2025, 1, 1)
+    older_snapshot = _snapshot(snapshot_id="older-version", agent_id=older_agent.id)
+    older_agent.active_config_snapshot_id = older_snapshot.id
+    session.add_all([older_agent, older_snapshot])
+    session.flush()
+
     agent = _agent(source=AgentSource.AGENT_APP, app_id="app-1")
+    agent.created_at = datetime(2025, 1, 2)
     agent.active_config_snapshot_id = "version-1"
     agent.active_config_is_published = True
     agent.backing_app_id = "app-1"
@@ -547,6 +556,7 @@ def test_load_agent_app_composer_exposes_draft_save_only(sqlite_session: Session
 
     result = AgentComposerService.load_agent_app_composer(session=session, tenant_id="tenant-1", app_id="app-1")
 
+    assert result["agent"]["id"] == agent.id
     assert result["save_options"] == [ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION.value]
     assert result["active_config_is_published"] is True
 
