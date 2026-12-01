@@ -1975,10 +1975,6 @@ export const lintConfig = {
     },
     {
       ...handwrittenApiScope,
-      files: [
-        'web/service/console/policies/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
-        'web/service/webapp/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
-      ],
       excludeFiles: [
         ...handwrittenApiScope.excludeFiles,
         'web/service/query-invalidation.ts',

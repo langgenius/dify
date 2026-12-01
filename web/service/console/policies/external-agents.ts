@@ -98,10 +98,7 @@ export function externalAgentPolicies(
                 // Detail requests for a deleted Agent would return 404 while its page closes.
                 await Promise.all([
                   invalidateQueryKeys(client, [list]),
-                  ...details.map((queryKey) =>
-                    // oxlint-disable-next-line dify/prefer-invalidate-query-keys -- mark deleted Agent details stale without causing a 404 refetch
-                    client.invalidateQueries({ queryKey, refetchType: 'none' }),
-                  ),
+                  invalidateQueryKeys(client, details, { refetchType: 'none' }),
                 ])
               }
             },

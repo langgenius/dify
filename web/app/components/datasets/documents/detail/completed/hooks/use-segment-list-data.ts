@@ -139,8 +139,8 @@ export const useSegmentListData = (
       predicate: (query: Query) => query.state.data !== undefined,
     }
     if (queryClient.getQueryCache().findAll(cachedSegmentFilters).length === 0) return
-    void queryClient.invalidateQueries({
-      ...cachedSegmentFilters,
+    void invalidateQueryKeys(queryClient, [segmentListPrefixKey], {
+      predicate: cachedSegmentFilters.predicate,
       refetchType: 'none',
     })
   }, [queryClient, segmentListPrefixKey])
