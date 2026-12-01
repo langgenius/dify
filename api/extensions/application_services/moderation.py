@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from typing import TYPE_CHECKING
 
+from gevent.monkey import is_module_patched
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
@@ -23,6 +24,7 @@ from services.hosted_moderation_adapters import (
     HostedModerationAdmissionPool,
     OpenAIHostedModerationClient,
     RedisHostedModerationVerdictCache,
+    acquire_gevent_moderation_slot,
 )
 from services.hosted_moderation_service import BatchedHostedModerationService, HostedModerationBatchPool
 from services.moderation_adapters import (
@@ -44,24 +46,32 @@ if TYPE_CHECKING:
 
 
 _batch_pools: dict[tuple[int, int], HostedModerationBatchPool] = {}
-_admission_pools: dict[int, HostedModerationAdmissionPool] = {}
-_ADMISSION_WORKERS = 8
+_blocking_admission_pools: dict[int, HostedModerationAdmissionPool] = {}
+_BLOCKING_ADMISSION_WORKERS = 8
 
 
 def _hosted_request_admission() -> Callable[[], None]:
-    """Bind one shared rolling-minute budget; only the bounded Redis I/O pool is process-local."""
-    pid = os.getpid()
-    pool = _admission_pools.get(pid)
-    if pool is None:
-        executor = ThreadPoolExecutor(max_workers=_ADMISSION_WORKERS, thread_name_prefix="moderation-admission")
-        pool = _admission_pools.setdefault(pid, HostedModerationAdmissionPool(executor, capacity=_ADMISSION_WORKERS))
+    """Bind the shared Redis limiter without I/O; allocate a blocking fallback only for unpatched sockets."""
     limiter = RateLimiter(
         prefix="hosted_moderation:rpm:v1",
         max_attempts=dify_config.HOSTED_MODERATION_RPM_LIMIT,
         time_window=60,
         redis_client=redis_client,
     )
-    return partial(pool.acquire, limiter, timeout_ms=dify_config.HOSTED_MODERATION_RPM_WAIT_TIMEOUT_MS)
+    timeout_ms = dify_config.HOSTED_MODERATION_RPM_WAIT_TIMEOUT_MS
+    if is_module_patched("socket"):
+        return partial(acquire_gevent_moderation_slot, limiter, timeout_ms=timeout_ms)
+
+    pid = os.getpid()
+    pool = _blocking_admission_pools.get(pid)
+    if pool is None:
+        executor = ThreadPoolExecutor(
+            max_workers=_BLOCKING_ADMISSION_WORKERS, thread_name_prefix="moderation-admission"
+        )
+        pool = _blocking_admission_pools.setdefault(
+            pid, HostedModerationAdmissionPool(executor, capacity=_BLOCKING_ADMISSION_WORKERS)
+        )
+    return partial(pool.acquire, limiter, timeout_ms=timeout_ms)
 
 
 def _hosted_batch_pool(concurrency: int) -> HostedModerationBatchPool:

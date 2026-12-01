@@ -1,4 +1,4 @@
-"""Operator-owned OpenAI batch transport and Redis verdict storage for platform moderation."""
+"""Operator-owned OpenAI batch transport, RPM admission and Redis verdict storage for platform moderation."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from threading import BoundedSemaphore
 from time import monotonic, sleep
 from typing import TYPE_CHECKING, Protocol
 
+import gevent
 import httpx
 from pydantic import BaseModel, StrictBool, ValidationError
 from redis import RedisError
@@ -32,6 +33,7 @@ _MODEL = "omni-moderation-latest"
 _MAX_RESPONSE_BYTES = 256 * 1024
 _CACHE_NAMESPACE = "hosted_moderation:v1"
 _CACHE_READ_BATCH = 256
+_RPM_TIMEOUT_MESSAGE = "Hosted moderation RPM admission timed out."
 
 
 class ModerationHTTPClient(Protocol):
@@ -59,8 +61,35 @@ class _OpenAIResponse(BaseModel):
     results: list[_OpenAIFlag]
 
 
+def _try_rpm_slot_until(limiter: RateLimiter, deadline: float, wait: Callable[[float], None]) -> bool:
+    """Return true only for a timely Redis grant; retry a denial only within the original monotonic deadline."""
+    while monotonic() < deadline:
+        try:
+            delay_ms = limiter.acquire_ms("global")
+        except (RedisError, RuntimeError, ValueError) as error:
+            raise HostedModerationUnavailableError("Hosted moderation RPM limiter unavailable.") from error
+        if delay_ms == 0:
+            return monotonic() < deadline
+        delay = delay_ms / 1000
+        if delay >= deadline - monotonic():
+            return False
+        wait(delay)
+    return False
+
+
+def acquire_gevent_moderation_slot(limiter: RateLimiter, *, timeout_ms: int) -> None:
+    """On cooperative sockets, run Redis and quota waits in the calling greenlet under one positive budget.
+
+    Redis failures and expiry make the batch unavailable. An enclosing gevent timeout is not intercepted.
+    """
+    timeout = timeout_ms / 1000
+    deadline = monotonic() + timeout
+    if not gevent.with_timeout(timeout, _try_rpm_slot_until, limiter, deadline, gevent.sleep, timeout_value=False):
+        raise HostedModerationUnavailableError(_RPM_TIMEOUT_MESSAGE)
+
+
 class HostedModerationAdmissionPool:
-    """Bound outstanding Redis operations even if a socket stalls past the caller's admission deadline."""
+    """Isolate blocking Redis calls in unpatched workers so stalled sockets cannot hold callers past their deadline."""
 
     def __init__(self, executor: Executor, *, capacity: int) -> None:
         """Borrow a dedicated executor with positive capacity; no Redis or HTTP work starts here."""
@@ -79,7 +108,7 @@ class HostedModerationAdmissionPool:
         deadline = monotonic() + timeout
         if self._slots.acquire(timeout=timeout):
             try:
-                future = self._executor.submit(self._try_until, limiter, deadline)
+                future = self._executor.submit(_try_rpm_slot_until, limiter, deadline, sleep)
             except RuntimeError as error:
                 self._slots.release()
                 raise HostedModerationUnavailableError("Hosted moderation admission unavailable.") from error
@@ -89,22 +118,7 @@ class HostedModerationAdmissionPool:
                     return
             except TimeoutError:
                 future.cancel()
-            except (RedisError, RuntimeError, ValueError) as error:
-                raise HostedModerationUnavailableError("Hosted moderation RPM limiter unavailable.") from error
-        raise HostedModerationUnavailableError("Hosted moderation RPM admission timed out.")
-
-    @staticmethod
-    def _try_until(limiter: RateLimiter, deadline: float) -> bool:
-        """Consume at most one slot; retry a denial only if Redis's delay fits the remaining budget."""
-        while monotonic() < deadline:
-            delay_ms = limiter.acquire_ms("global")
-            if delay_ms == 0:
-                return True
-            delay = delay_ms / 1000
-            if delay >= deadline - monotonic():
-                return False
-            sleep(delay)
-        return False
+        raise HostedModerationUnavailableError(_RPM_TIMEOUT_MESSAGE)
 
 
 class OpenAIHostedModerationClient:

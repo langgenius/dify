@@ -1,14 +1,18 @@
 import json
 from collections.abc import Callable, Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from functools import partial
 from threading import Event
 from typing import override
 from unittest.mock import MagicMock
 
+import gevent
 import httpx
 import pytest
+from gevent.socket import socketpair
+from redis import Connection, ConnectionPool, Redis
+from redis.driver_info import DriverInfo
 
 from core.helper import ssrf_proxy as ssrf_module
 from extensions.application_services.moderation import build_llm_moderation_guard
@@ -19,6 +23,7 @@ from services.hosted_moderation_adapters import (
     HostedModerationAdmissionPool,
     OpenAIHostedModerationClient,
     RedisHostedModerationVerdictCache,
+    acquire_gevent_moderation_slot,
 )
 from services.hosted_moderation_service import BatchedHostedModerationService, HostedModerationUnavailableError
 from services.moderation_invocation_errors import PlatformModerationRejectedInvocationError
@@ -45,16 +50,20 @@ def openai_transport(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[list[htt
         yield requests, responses
 
 
-@pytest.fixture
+@pytest.fixture(params=["gevent", "blocking"])
 def rpm_admission(
+    request: pytest.FixtureRequest,
     redis_transport: tuple[RedisClientWrapper, MagicMock],
 ) -> Iterator[tuple[Callable[[], None], MagicMock]]:
     redis, commands = redis_transport
     commands.return_value = 0
     limiter = RateLimiter("hosted_moderation:rpm:v1", 5000, 60, redis_client=redis)
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        pool = HostedModerationAdmissionPool(executor, capacity=1)
-        yield partial(pool.acquire, limiter, timeout_ms=100), commands
+    if request.param == "gevent":
+        yield partial(acquire_gevent_moderation_slot, limiter, timeout_ms=100), commands
+    else:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            pool = HostedModerationAdmissionPool(executor, capacity=1)
+            yield partial(pool.acquire, limiter, timeout_ms=100), commands
 
 
 def _client(
@@ -285,7 +294,67 @@ def test_rpm_denial_is_not_cached_and_nearby_slot_is_retried_once_available(
     assert len(requests) == 1
 
 
-def test_stalled_redis_times_out_without_a_late_post_or_unbounded_admission_queue(
+@pytest.mark.parametrize(("elapsed_ms", "reply_ms"), [(80, 40), (101, 0)], ids=["retry-too-late", "grant-too-late"])
+def test_redis_latency_spends_the_original_rpm_budget(
+    monkeypatch: pytest.MonkeyPatch,
+    openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
+    rpm_admission: tuple[Callable[[], None], MagicMock],
+    elapsed_ms: int,
+    reply_ms: int,
+) -> None:
+    requests, _ = openai_transport
+    acquire, commands = rpm_admission
+    now = 0.0
+    monkeypatch.setattr("services.hosted_moderation_adapters.monotonic", lambda: now)
+
+    def redis_reply(*_args: object) -> int:
+        nonlocal now
+        now += elapsed_ms / 1000
+        return reply_ms
+
+    commands.side_effect = redis_reply
+    with pytest.raises(HostedModerationUnavailableError, match="RPM admission timed out"):
+        _client(acquire_request=acquire).moderate(["batch"])
+    commands.assert_called_once()
+    assert not requests
+
+
+@pytest.mark.parametrize("caller_expires_first", [False, True], ids=["admission-timeout", "caller-timeout"])
+def test_greenlet_admission_interrupts_the_redis_read_and_discards_its_socket(
+    monkeypatch: pytest.MonkeyPatch,
+    openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
+    caller_expires_first: bool,
+) -> None:
+    requests, _ = openai_transport
+    local, peer = socketpair()
+    with local, peer, ExitStack() as stack:
+        # Use the real Redis command/response path; the peer deliberately never answers EVAL.
+        monkeypatch.setattr(Connection, "_connect", lambda _self: local)
+        pool = ConnectionPool(protocol=2, max_connections=1, driver_info=DriverInfo(name="", lib_version=""))
+        stack.callback(pool.disconnect)
+        redis = RedisClientWrapper()
+        redis.initialize(stack.enter_context(Redis(connection_pool=pool)))
+        limiter = RateLimiter("hosted_moderation:rpm:v1", 5000, 60, redis_client=redis)
+        client = _client(
+            acquire_request=partial(
+                acquire_gevent_moderation_slot, limiter, timeout_ms=500 if caller_expires_first else 50
+            )
+        )
+        expected = gevent.Timeout if caller_expires_first else HostedModerationUnavailableError
+        with pytest.raises(expected) as caught, gevent.Timeout(0.05 if caller_expires_first else 2) as parent_timer:
+            client.moderate(["batch"])
+        if caller_expires_first:
+            assert caught.value is parent_timer
+        else:
+            assert "RPM admission timed out" in str(caught.value)
+        assert not requests
+        peer.settimeout(1)
+        with peer.makefile("rb") as received:
+            # EOF before pool teardown proves a late reply cannot reach the next borrower.
+            assert b"$4\r\nEVAL\r\n" in received.read()
+
+
+def test_blocking_redis_times_out_without_a_late_post_or_unbounded_admission_queue(
     openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
     redis_transport: tuple[RedisClientWrapper, MagicMock],
 ) -> None:

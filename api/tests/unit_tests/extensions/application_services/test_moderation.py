@@ -4,6 +4,7 @@ from inspect import signature
 from threading import Barrier, Thread, current_thread
 from unittest.mock import MagicMock
 
+import gevent
 import httpx
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -42,6 +43,7 @@ from machinery.context import AppRequestContext
 from models.provider import ProviderType
 from services.agent_llm_inner_service import AgentLLMInnerService, PreparedAgentLLMInvocation
 from services.entities.agent_llm_inner import AgentLLMInvokeCaller, AgentLLMInvokeRequest, AgentLLMInvokeTarget
+from services.hosted_moderation_service import HostedModerationUnavailableError
 from services.moderation_adapters import ChainedLLMModerationPolicy, LLMModerationGuard
 from services.moderation_invocation_errors import PlatformModerationRejectedInvocationError
 from services.moderation_service import ModerationRejectedError, ModerationRule, ModerationService
@@ -431,6 +433,35 @@ def test_platform_switch_applies_to_manager_cache_and_preserves_explicit_policy(
     bundle.configuration.system_configuration.quota_configurations[0].quota_limit = -1
     unlimited = ModelInstance(bundle, "test-model", credentials={})
     assert isinstance(unlimited.moderation, LLMModerationGuard) is expected
+
+
+@pytest.mark.parametrize("cooperative", [True, False], ids=["gevent", "blocking"])
+def test_platform_rpm_admission_runs_inline_only_with_cooperative_sockets(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    hosted_moderation_quota: MagicMock,
+    cooperative: bool,
+) -> None:
+    config_overrides(HOSTED_OPENAI_API_KEY="server-key", HOSTED_MODERATION_CACHE_TTL=0)
+    monkeypatch.setattr(
+        "extensions.application_services.moderation.is_module_patched", lambda name: name == "socket" and cooperative
+    )
+    caller = gevent.getcurrent()
+
+    def deny(*_args: object) -> int:
+        assert (gevent.getcurrent() is caller) is cooperative
+        return 60_000
+
+    hosted_moderation_quota.side_effect = deny
+    service = build_platform_moderation_service()
+    with pytest.raises(HostedModerationUnavailableError, match="RPM admission timed out"):
+        service.check_segments(
+            AppRequestContext(tenant_id="tenant", app_id="app"),
+            rule=ModerationRule(type="openai_moderation", config={"inputs_config": {"enabled": True}}),
+            segments=["one batch"],
+            phase="input",
+        )
+    hosted_moderation_quota.assert_called_once()
 
 
 @pytest.mark.parametrize("concurrency", [1, 2])

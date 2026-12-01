@@ -107,6 +107,12 @@ Use the same RPM setting across processes sharing a counter. Separate Redis data
 prefixes **do not** share a counter: if deployments share a 5000 RPM upstream quota, split
 that budget between them and leave headroom for any other clients. RPM is independent of TPM.
 
+Both runtime paths reuse the application's Redis connection pool. With gevent-patched sockets,
+the greenlet sending the batch applies one deadline to all Redis I/O and retry waits; it does
+not queue a separate admission task. With blocking sockets (e.g. Celery prefork), a process-local
+executor isolates at most eight admission tasks, so the caller can stop waiting even if a Redis
+call is still blocked. Waiting for that executor is part of the same budget.
+
 If the next slot is too far away, the budget expires, or Redis is unavailable, Dify skips
 unchecked platform moderation without sending an unmetered request or caching an approval.
 The guard logs the reason. A stalled Redis operation can conservatively consume an unused
