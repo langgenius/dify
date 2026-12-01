@@ -19,6 +19,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { taskCanCancel, taskCanRetry } from '../../model'
 import { logicalDocumentListFromApi } from '../../models'
 import {
@@ -99,25 +100,23 @@ export function DocumentDetailTasksDrawer({
   const taskProgressStoreRef = useRef<ReturnType<typeof createTaskProgressStore> | null>(null)
   if (!taskProgressStoreRef.current) taskProgressStoreRef.current = createTaskProgressStore()
   const taskProgressStore = taskProgressStoreRef.current
-  // Task controls can change the document and its siblings, so mark both stale with the tasks.
+  // A failed task control can still change the document and its siblings, so mark both stale
+  // with the tasks.
   const refreshDocumentsAndTasks = () =>
     Promise.all([
-      queryClient.invalidateQueries({
-        queryKey:
-          consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.byDocumentId.get.queryKey(
-            {
-              input: {
-                params: { control_space_id: knowledgeSpaceId, document_id: currentDocument.id },
-              },
+      invalidateQueryKeys(queryClient, [
+        consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.byDocumentId.get.queryKey(
+          {
+            input: {
+              params: { control_space_id: knowledgeSpaceId, document_id: currentDocument.id },
             },
-          ),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key({
+          },
+        ),
+        consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key({
           input: { params: { control_space_id: knowledgeSpaceId } },
           type: 'infinite',
         }),
-      }),
+      ]),
       refreshTasks(),
     ])
   const retryDocuments = () => {
@@ -282,7 +281,7 @@ export function DocumentDetailTasksDrawer({
                           task.documentId ? documentTitles.get(task.documentId) : undefined
                         }
                         documentsPending={documentsPending}
-                        onSettled={refreshDocumentsAndTasks}
+                        onFailed={refreshDocumentsAndTasks}
                         retryActionCount={retryActionCount}
                         task={task}
                       />

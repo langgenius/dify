@@ -17,17 +17,17 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Pagination } from '@langgenius/dify-ui/pagination'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { isDefinedError } from '@orpc/client'
 import {
   useMutation,
   usePrefetchQuery,
-  useQueryClient,
   useSuspenseQueries,
   useSuspenseQuery,
 } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { Suspense, useRef, useState } from 'react'
+import { Suspense, useRef, useState, useTransition } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
@@ -45,6 +45,7 @@ import { isContactsManagementEnabled } from '@/features/contacts/management/feat
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { getAccessControlTemplateLanguage, LanguagesSupported } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { hasPermission } from '@/utils/permission'
 import { EditWorkspaceContent } from './edit-workspace-content'
@@ -59,9 +60,11 @@ const revealRow = (row: HTMLTableRowElement | null) => row?.scrollIntoView({ blo
 
 type MembersLanguage = ReturnType<typeof getAccessControlTemplateLanguage>
 
-const membersQueryOptions = (language: MembersLanguage) =>
+const PAGE_SIZE = 50
+
+const membersQueryOptions = (language: MembersLanguage, page = 1) =>
   consoleQuery.workspaces.current.members.get.queryOptions({
-    input: { query: { language } },
+    input: { query: { language, page, limit: PAGE_SIZE } },
     staleTime: 0,
   })
 
@@ -91,6 +94,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
     'navigation',
     'contacts',
   ])
+  const describeRequestError = useRequestErrorDescriber()
   const locale = useLocale()
 
   const { data: userProfileEmail } = useSuspenseQuery({
@@ -99,10 +103,16 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
   })
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
-  const { accounts, features } = useSuspenseQueries({
-    queries: [membersQueryOptions(language), consoleQuery.features.get.queryOptions()],
+  const [page, setPage] = useState(1)
+  const [isPaging, startTransition] = useTransition()
+  const { accounts, total, pendingTotal, features } = useSuspenseQueries({
+    queries: [membersQueryOptions(language, page), consoleQuery.features.get.queryOptions()],
     combine: ([members, featureResult]) => ({
       accounts: members.data.accounts,
+      total: members.data.total ?? members.data.accounts.length,
+      pendingTotal:
+        members.data.pending_total ??
+        members.data.accounts.filter((account) => account.status === 'pending').length,
       features: {
         plan: featureResult.data.billing.subscription.plan,
         members: getCountQuota(featureResult.data.members),
@@ -131,7 +141,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
   )
   const removal = useMutation(
     consoleQuery.workspaces.current.members.byMemberId.delete.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const joinedAccounts = accounts.filter((account) => account.status !== 'pending')
@@ -142,6 +152,16 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
       : null
   const detailsActionsRef = useRef<DialogActions>(null)
 
+  const joinedTotal = total - pendingTotal
+  const invitedTotal = pendingTotal + invitations.length
+  const usedSeats = total + invitations.length
+  const totalPages = Math.max(1, Math.ceil(usedSeats / PAGE_SIZE))
+  if (page > totalPages) setPage(totalPages)
+  const firstInvitation = Math.max(0, (page - 1) * PAGE_SIZE - total)
+  const visibleInvitations = invitations.slice(
+    firstInvitation,
+    Math.max(0, page * PAGE_SIZE - total),
+  )
   const invitees: Invitee[] = [
     ...accounts
       .filter((account) => account.status === 'pending')
@@ -150,39 +170,29 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
         role: account.roles?.[0]?.id ?? account.role,
         roleName: account.roles?.[0]?.name ?? account.role,
       })),
-    ...invitations.map((invitation) => ({
+    ...visibleInvitations.map((invitation) => ({
       email: invitation.email,
       role: invitation.role,
       roleName: invitation.role,
       expiresAt: invitation.expires_at,
     })),
   ]
-  const usedSeats = joinedAccounts.length + invitees.length
   const isMemberFull =
     features.plan !== 'team' && isQuotaReached({ usage: usedSeats, limit: features.members.limit })
   const [revokeDialog] = useState(() => createAlertDialogHandle<Invitee>())
-  const queryClient = useQueryClient()
   const revocation = useMutation(
     consoleQuery.workspaces.byWorkspaceId.members.pendingInvitations.revoke.post.mutationOptions({
-      context: { silent: true },
-      onSettled: () => {
-        void queryClient.invalidateQueries({
-          queryKey: consoleQuery.workspaces.current.members.get.key(),
-        })
-        void queryClient.invalidateQueries({
-          queryKey: consoleQuery.workspaces.byWorkspaceId.members.pendingInvitations.get.key(),
-        })
-        void queryClient.invalidateQueries({ queryKey: consoleQuery.features.get.queryKey() })
-      },
+      meta: { errorToast: false },
     }),
   )
   const isInvitationGone = (error: typeof revocation.error) =>
     isDefinedError(error) && error.code === 'pending_invitation_not_found'
   const revocationError =
     revocation.isError && !isInvitationGone(revocation.error)
-      ? isDefinedError(revocation.error)
-        ? revocation.error.message
-        : t(($) => $['api.actionFailed'], { ns: 'common' })
+      ? describeRequestError(
+          revocation.error,
+          t(($) => $['api.actionFailed'], { ns: 'common' }),
+        )
       : null
   const roleColumnLabel = systemFeatures.rbac_enabled
     ? t(($) => $['members.roles'], { ns: 'workspaceMembers' })
@@ -190,7 +200,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
 
   const roleUpdate = useMutation(
     consoleQuery.workspaces.current.rbac.members.byMemberId.rbacRoles.put.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
 
@@ -262,29 +272,29 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                           <span>/</span>
                           <span>{memberLimit}</span>
                         </div>
-                        {invitees.length > 0 && (
+                        {invitedTotal > 0 && (
                           <div>
                             ·{' '}
                             {t(($) => $['members.seatsIncludingInvited'], {
                               ns: 'workspaceMembers',
-                              count: invitees.length,
+                              count: invitedTotal,
                             })}
                           </div>
                         )}
                       </div>
                     ) : (
                       <div className="flex gap-x-1">
-                        <div className="shrink-0">{joinedAccounts.length}</div>
+                        <div className="shrink-0">{joinedTotal}</div>
                         <div>
                           {t(($) => $['plansCommon.memberAfter'], { ns: 'billing' })}
-                          {locale !== LanguagesSupported[1] && joinedAccounts.length > 1 && 's'}
+                          {locale !== LanguagesSupported[1] && joinedTotal > 1 && 's'}
                         </div>
-                        {invitees.length > 0 && (
+                        {invitedTotal > 0 && (
                           <div>
                             ·{' '}
                             {t(($) => $['members.invitedCount'], {
                               ns: 'workspaceMembers',
-                              count: invitees.length,
+                              count: invitedTotal,
                             })}
                           </div>
                         )}
@@ -309,7 +319,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
               aria-label={t(($) => $['settings.members'], { ns: 'navigation' })}
               className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-state-accent-solid"
             >
-              <table className="w-full min-w-150 table-fixed text-start">
+              <table className="w-full min-w-150 table-fixed">
                 <colgroup>
                   <col className="w-65" />
                   <col className="w-30" />
@@ -318,19 +328,19 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                 </colgroup>
                 <thead>
                   <tr className="border-b border-divider-regular">
-                    <th className="px-3 py-1.75 text-start system-xs-medium-uppercase text-text-tertiary">
+                    <th className="px-3 py-1.75 system-xs-medium-uppercase text-text-tertiary">
                       {t(($) => $['members.name'], { ns: 'workspaceMembers' })}
                     </th>
-                    <th className="py-1.75 text-start system-xs-medium-uppercase text-text-tertiary">
+                    <th className="py-1.75 system-xs-medium-uppercase text-text-tertiary">
                       {t(($) => $['members.lastActive'], { ns: 'workspaceMembers' })}
                     </th>
-                    <th className="px-3 py-1.75 text-start system-xs-medium-uppercase text-text-tertiary">
+                    <th className="px-3 py-1.75 system-xs-medium-uppercase text-text-tertiary">
                       {roleColumnLabel}
                     </th>
                     {canManageMembers && <td />}
                   </tr>
                 </thead>
-                <tbody>
+                <tbody aria-busy={isPaging || undefined}>
                   {joinedAccounts.map((account) => (
                     <MemberRow
                       key={account.id}
@@ -371,6 +381,20 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                 </tbody>
               </table>
             </div>
+            {totalPages > 1 && (
+              <Pagination
+                page={page}
+                totalPages={totalPages}
+                onPageChange={(next) => startTransition(() => setPage(next))}
+                labels={{
+                  previous: t(($) => $['pagination.previous'], { ns: 'common' }),
+                  next: t(($) => $['pagination.next'], { ns: 'common' }),
+                  editPageNumber: (page, totalPages) =>
+                    t(($) => $['pagination.editPageNumber'], { ns: 'common', page, totalPages }),
+                  pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
+                }}
+              />
+            )}
           </div>
           <AlertDialog
             handle={revokeDialog}
@@ -522,7 +546,10 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                           </AlertDialogDescription>
                           {removal.isError && (
                             <p role="alert" className="text-text-destructive">
-                              {t(($) => $['api.actionFailed'], { ns: 'common' })}
+                              {describeRequestError(
+                                removal.error,
+                                t(($) => $['api.actionFailed'], { ns: 'common' }),
+                              )}
                             </p>
                           )}
                         </AlertDialogBody>
@@ -545,7 +572,10 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                         {removal.isError && (
                           <AlertDialogBody>
                             <p role="alert" className="text-text-destructive">
-                              {t(($) => $['api.actionFailed'], { ns: 'common' })}
+                              {describeRequestError(
+                                removal.error,
+                                t(($) => $['api.actionFailed'], { ns: 'common' }),
+                              )}
                             </p>
                           </AlertDialogBody>
                         )}
@@ -604,7 +634,12 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                   />
                 </fieldset>
                 {roleUpdate.isError && (
-                  <p role="alert">{t(($) => $['api.actionFailed'], { ns: 'common' })}</p>
+                  <p role="alert">
+                    {describeRequestError(
+                      roleUpdate.error,
+                      t(($) => $['api.actionFailed'], { ns: 'common' }),
+                    )}
+                  </p>
                 )}
               </form>
             )}

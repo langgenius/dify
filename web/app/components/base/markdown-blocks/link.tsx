@@ -21,14 +21,14 @@ const withFilePreviewAttachment = (href: string) => {
 
 const Link = ({ node, children, ...props }: any) => {
   const { onSend } = useChatContext()
-  const commonClassName = 'cursor-pointer underline decoration-primary-700! decoration-dashed'
+  const commonClassName = 'underline decoration-primary-700! decoration-dashed'
   if (node.properties?.href && node.properties.href?.toString().startsWith('abbr')) {
     const hidden_text = decodeURIComponent(node.properties.href.toString().split('abbr:')[1])
 
     return (
       <button
         type="button"
-        className={`${commonClassName} font-inherit inline appearance-none border-0 bg-transparent p-0 text-inherit`}
+        className={`${commonClassName} inline appearance-none border-0 bg-transparent p-0 text-inherit`}
         onClick={() => onSend?.(hidden_text)}
         title={node.children[0]?.value || ''}
       >

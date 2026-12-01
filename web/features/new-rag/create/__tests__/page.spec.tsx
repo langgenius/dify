@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import {
@@ -625,6 +626,10 @@ const workspacePermissions = (datasetKeys: string[]) => ({
   dataset: { default_permission_keys: datasetKeys, overrides: [] },
   workspace: { permission_keys: [] },
 })
+
+function uploadInput() {
+  return document.querySelector<HTMLInputElement>('input[type="file"]')!
+}
 
 async function renderPage(
   queryClient = createConsoleQueryClient(),
@@ -1378,12 +1383,7 @@ describe('CreateKnowledgePage', () => {
     })
     await renderPage()
     await fillRequiredFields(user)
-    await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
-      new File(['content'], 'guide.txt', { type: 'text/plain' }),
-    )
+    await user.upload(uploadInput(), new File(['content'], 'guide.txt', { type: 'text/plain' }))
 
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' }))
 
@@ -1476,9 +1476,7 @@ describe('CreateKnowledgePage', () => {
     serviceMock.upload.mockRejectedValueOnce(new Error('upload unavailable'))
     await renderPage(queryClient)
     await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
+      uploadInput(),
       new File(['content'], 'handbook.md', { type: 'text/markdown' }),
     )
     await waitFor(() =>
@@ -1551,10 +1549,10 @@ describe('CreateKnowledgePage', () => {
       ),
     )
     await renderPage(queryClient)
-    await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', { selector: 'input[type="file"]' }),
-      [new File(['first'], 'first.md'), new File(['second'], 'second.md')],
-    )
+    await user.upload(uploadInput(), [
+      new File(['first'], 'first.md'),
+      new File(['second'], 'second.md'),
+    ])
     await waitFor(() => expect(serviceMock.stageUpload).toHaveBeenCalledTimes(2))
     expect(screen.queryByText('knowledgeCreate.uploadCompleted')).not.toBeInTheDocument()
     await fillRequiredFields(user)
@@ -1657,14 +1655,11 @@ describe('CreateKnowledgePage', () => {
     expect(screen.getByText(/^knowledgeSources\.pagesSelected/)).toHaveTextContent('1')
     await user.click(uploadFiles)
     expect(uploadFiles).toBeChecked()
-    const uploadInput = screen.getByLabelText('knowledgeSpace.uploadFiles', {
-      selector: 'input[type="file"]',
+    const uploadTrigger = screen.getByRole('button', {
+      name: /knowledgeCreate\.uploadDropZoneTitle/,
     })
-    expect(uploadInput).toBeInTheDocument()
-    expect(uploadInput).not.toHaveAttribute('hidden')
-    expect(uploadInput.nextElementSibling).toHaveClass('peer-focus-visible:ring-2')
-    uploadInput.focus()
-    expect(uploadInput).toHaveFocus()
+    await user.tab()
+    expect(uploadTrigger).toHaveFocus()
     expect(screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' })).toBeDisabled()
   })
 
@@ -1751,7 +1746,7 @@ describe('CreateKnowledgePage', () => {
     await renderPage()
 
     await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', { selector: 'input[type="file"]' }),
+      uploadInput(),
       new File(['content'], 'handbook.md', { type: 'text/markdown' }),
     )
 
@@ -1778,7 +1773,7 @@ describe('CreateKnowledgePage', () => {
       .mockResolvedValueOnce(undefined)
     await renderPage()
     await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', { selector: 'input[type="file"]' }),
+      uploadInput(),
       new File(['content'], 'handbook.md', { type: 'text/markdown' }),
     )
     await waitFor(() => expect(serviceMock.stageUpload).toHaveBeenCalledOnce())
@@ -1812,9 +1807,7 @@ describe('CreateKnowledgePage', () => {
     systemFeaturesStateMock.deploymentEdition = 'CLOUD'
     uploadQuotaMock.mockResolvedValueOnce('taskFailure.documentCountQuotaExceeded')
     await renderPage()
-    const input = screen.getByLabelText('knowledgeSpace.uploadFiles', {
-      selector: 'input[type="file"]',
-    })
+    const input = uploadInput()
     const file = new File(['content'], 'handbook.md', { type: 'text/markdown' })
 
     await user.upload(input, file)
@@ -1826,6 +1819,25 @@ describe('CreateKnowledgePage', () => {
 
     await waitFor(() => expect(serviceMock.stageUpload).toHaveBeenCalledOnce())
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shows the translated error code when staging a file fails', async () => {
+    const user = userEvent.setup()
+    navigationMock.startMode = 'upload'
+    serviceMock.stageUpload.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 409 }), {
+        code: 'invalid_input',
+        message: 'Server says why',
+      }),
+    )
+    await renderPage()
+
+    await user.upload(
+      uploadInput(),
+      new File(['content'], 'handbook.md', { type: 'text/markdown' }),
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('requestErrors.code.invalid_input')
   })
 
   it('does not check document or vector quota when creating an empty space', async () => {
@@ -1850,10 +1862,7 @@ describe('CreateKnowledgePage', () => {
       .mockReturnValueOnce('00000000-0000-4000-8000-000000000002')
     serviceMock.upload.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('Quota full'))
     await renderPage()
-    await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', { selector: 'input[type="file"]' }),
-      [new File(['one'], 'one.txt'), new File(['two'], 'two.txt')],
-    )
+    await user.upload(uploadInput(), [new File(['one'], 'one.txt'), new File(['two'], 'two.txt')])
     await fillRequiredFields(user)
     await user.click(screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' }))
     await screen.findByRole('alert')
@@ -1881,9 +1890,7 @@ describe('CreateKnowledgePage', () => {
 
     expect(screen.getByRole('radio', { name: 'knowledgeSpace.uploadFiles' })).toBeChecked()
     await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
+      uploadInput(),
       new File(['content'], 'handbook.md', { type: 'text/markdown' }),
     )
     await fillRequiredFields(user)
@@ -1916,9 +1923,7 @@ describe('CreateKnowledgePage', () => {
     )
 
     await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
+      uploadInput(),
       new File(['content'], 'handbook.md', { type: 'text/markdown' }),
     )
     expect(await screen.findByText(/knowledgeSpace\.modelCost\.uploadSummary/)).toBeVisible()
@@ -1947,9 +1952,7 @@ describe('CreateKnowledgePage', () => {
     try {
       await renderPage()
       await user.upload(
-        screen.getByLabelText('knowledgeSpace.uploadFiles', {
-          selector: 'input[type="file"]',
-        }),
+        uploadInput(),
         new File(['content'], 'handbook.md', { type: 'text/markdown' }),
       )
 
@@ -2188,15 +2191,18 @@ describe('CreateKnowledgePage', () => {
     )
   })
 
-  it('keeps the preview job available when stopping fails so cancellation can be retried', async () => {
+  it('reports a failed stop and keeps the preview job available so cancellation can be retried', async () => {
     const user = userEvent.setup()
+    const toastError = vi.spyOn(toast, 'error')
     navigationMock.startMode = 'source'
     serviceMock.getWebsitePreview.mockResolvedValue({
       job_id: 'website-preview-1',
       status: 'running',
     })
     serviceMock.cancelWebsitePreview
-      .mockRejectedValueOnce(new Error('cancel response lost'))
+      .mockRejectedValueOnce(
+        createHttpError(new Response(null, { status: 502 }), { message: 'Cancel failed' }),
+      )
       .mockResolvedValueOnce({
         job_id: 'website-preview-1',
         status: 'canceled',
@@ -2218,6 +2224,7 @@ describe('CreateKnowledgePage', () => {
     })
     await user.click(stopButton)
     await waitFor(() => expect(stopButton).toBeEnabled())
+    expect(toastError).toHaveBeenCalledWith('Cancel failed')
 
     await user.click(stopButton)
 
@@ -2226,6 +2233,7 @@ describe('CreateKnowledgePage', () => {
       params: { job_id: 'website-preview-1' },
     })
     expect(screen.getByRole('status')).toHaveTextContent('knowledgeSpace.crawlStopped')
+    toastError.mockRestore()
   })
 
   it('submits selected preview URLs for the server-side crawl import', async () => {
@@ -3004,12 +3012,7 @@ describe('CreateKnowledgePage', () => {
     await fillRequiredFields(user)
     const oversizedFile = new File(['content'], 'oversized.pdf', { type: 'application/pdf' })
     Object.defineProperty(oversizedFile, 'size', { value: 16 * 1024 * 1024 })
-    await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
-      oversizedFile,
-    )
+    await user.upload(uploadInput(), oversizedFile)
 
     expect(screen.getByText('oversized.pdf')).toBeInTheDocument()
     expect(
@@ -3053,15 +3056,13 @@ describe('CreateKnowledgePage', () => {
     uploadPlanMock.plan = 'sandbox'
     await renderPage()
     await fillRequiredFields(user)
-    const input = screen.getByLabelText('knowledgeSpace.uploadFiles', {
-      selector: 'input[type="file"]',
-    })
+    const input = uploadInput()
     expect(input).not.toHaveAttribute('multiple')
     const files = [new File(['one'], 'one.md'), new File(['two'], 'two.md')]
     if (entry === 'picker') fireEvent.change(input, { target: { files } })
     else
-      fireEvent.drop(screen.getByText('knowledgeCreate.uploadDropZoneTitle').closest('label')!, {
-        dataTransfer: { files },
+      fireEvent.drop(screen.getByRole('button', { name: /knowledgeCreate\.uploadDropZoneTitle/ }), {
+        dataTransfer: { types: ['Files'], files },
       })
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'datasetCreation.stepOne.uploader.validation.filesNumber',
@@ -3071,6 +3072,25 @@ describe('CreateKnowledgePage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' })).toBeDisabled()
   })
 
+  it('lists supported and unsupported files from one drop together', async () => {
+    const user = userEvent.setup()
+    navigationMock.startMode = 'upload'
+    await renderPage()
+    await fillRequiredFields(user)
+    fireEvent.drop(screen.getByRole('button', { name: /knowledgeCreate\.uploadDropZoneTitle/ }), {
+      dataTransfer: {
+        types: ['Files'],
+        files: [new File(['ok'], 'ok.md'), new File(['bad'], 'bad.exe')],
+      },
+    })
+
+    expect(await screen.findByText('ok.md')).toBeInTheDocument()
+    expect(screen.getByText('bad.exe')).toBeInTheDocument()
+    expect(
+      screen.getByText(/knowledgeSpace\.documentUploadExclusion\.fileType/),
+    ).toBeInTheDocument()
+  })
+
   it('allows one Sandbox file and blocks accumulated selections before staging', async () => {
     const user = userEvent.setup()
     navigationMock.startMode = 'upload'
@@ -3078,9 +3098,7 @@ describe('CreateKnowledgePage', () => {
     uploadPlanMock.plan = 'sandbox'
     await renderPage()
     await fillRequiredFields(user)
-    const input = screen.getByLabelText('knowledgeSpace.uploadFiles', {
-      selector: 'input[type="file"]',
-    })
+    const input = uploadInput()
     await user.upload(input, new File(['one'], 'one.md'))
     await waitFor(() => expect(input).toBeEnabled())
     await user.upload(input, new File(['two'], 'two.md'))
@@ -3106,9 +3124,7 @@ describe('CreateKnowledgePage', () => {
       .mockReturnValueOnce('00000000-0000-4000-8000-000000000003')
     await renderPage(queryClient)
     await fillRequiredFields(user)
-    const input = screen.getByLabelText('knowledgeSpace.uploadFiles', {
-      selector: 'input[type="file"]',
-    })
+    const input = uploadInput()
     const createButton = screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' })
     await user.upload(input, [
       new File(['one'], 'one.md'),
@@ -3162,9 +3178,7 @@ describe('CreateKnowledgePage', () => {
         }),
     )
     await renderPage()
-    const input = screen.getByLabelText('knowledgeSpace.uploadFiles', {
-      selector: 'input[type="file"]',
-    })
+    const input = uploadInput()
     fireEvent.change(input, { target: { files: [new File(['one'], 'one.md')] } })
     fireEvent.change(input, { target: { files: [new File(['two'], 'two.md')] } })
     await act(async () => resolveQuota(undefined))
@@ -3183,9 +3197,7 @@ describe('CreateKnowledgePage', () => {
       .mockReturnValueOnce('00000000-0000-4000-8000-000000000002')
     await renderPage()
     await fillRequiredFields(user)
-    const input = screen.getByLabelText('knowledgeSpace.uploadFiles', {
-      selector: 'input[type="file"]',
-    })
+    const input = uploadInput()
     expect(input).toHaveAttribute('multiple')
     await user.upload(input, [new File(['one'], 'one.md'), new File(['two'], 'two.md')])
     await waitFor(() => expect(input).toBeEnabled())
@@ -3210,10 +3222,7 @@ describe('CreateKnowledgePage', () => {
       await fillRequiredFields(user)
       const file = new File(['content'], 'boundary.pdf', { type: 'application/pdf' })
       Object.defineProperty(file, 'size', { value: 15 * 1024 * 1024 + extraBytes })
-      await user.upload(
-        screen.getByLabelText('knowledgeSpace.uploadFiles', { selector: 'input[type="file"]' }),
-        file,
-      )
+      await user.upload(uploadInput(), file)
       if (extraBytes) {
         expect(serviceMock.stageUpload).not.toHaveBeenCalled()
         expect(
@@ -3239,10 +3248,7 @@ describe('CreateKnowledgePage', () => {
     const file = new File(['content'], 'handbook.pdf', { type: 'application/pdf' })
     Object.defineProperty(file, 'size', { value: 16 * 1024 * 1024 })
     expect(screen.getByText(/knowledgeSpace\.documentUploadFormats:.*"size":15/)).toBeVisible()
-    await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', { selector: 'input[type="file"]' }),
-      file,
-    )
+    await user.upload(uploadInput(), file)
     expect(serviceMock.stageUpload).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' })).toBeDisabled()
     expect(
@@ -3257,12 +3263,7 @@ describe('CreateKnowledgePage', () => {
     await fillRequiredFields(user)
     const emptyFile = new File([], 'empty.txt', { type: 'text/plain' })
 
-    await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
-      emptyFile,
-    )
+    await user.upload(uploadInput(), emptyFile)
 
     expect(screen.getByText('empty.txt')).toBeInTheDocument()
     expect(screen.getByText('knowledgeSpace.documentUploadExclusion.fileEmpty')).toBeInTheDocument()
@@ -3283,12 +3284,7 @@ describe('CreateKnowledgePage', () => {
     const emptyFile = new File([], 'empty.txt', { type: 'text/plain' })
     const oneByteFile = new File(['x'], 'one-byte.txt', { type: 'text/plain' })
 
-    await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
-      [emptyFile, oneByteFile],
-    )
+    await user.upload(uploadInput(), [emptyFile, oneByteFile])
 
     expect(screen.getByText('empty.txt')).toBeInTheDocument()
     expect(screen.getByText(/knowledgeCreate\.selectedFiles:.*"total":2.*"valid":1/)).toBeVisible()
@@ -3324,19 +3320,14 @@ describe('CreateKnowledgePage', () => {
     serviceMock.upload.mockImplementation(() => new Promise(() => {}))
     await renderPage()
     await fillRequiredFields(user)
-    fireEvent.change(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
-      {
-        target: {
-          files: [
-            new File(['content'], 'handbook.md', { type: 'text/markdown' }),
-            new File(['content'], 'policy.pdf', { type: 'application/pdf' }),
-          ],
-        },
+    fireEvent.change(uploadInput(), {
+      target: {
+        files: [
+          new File(['content'], 'handbook.md', { type: 'text/markdown' }),
+          new File(['content'], 'policy.pdf', { type: 'application/pdf' }),
+        ],
       },
-    )
+    })
     const queue = await screen.findByRole('list', { name: 'knowledgeSpace.uploadFiles' })
     const handbookRow = within(queue).getByText('handbook.md').closest('li')
     const policyRow = within(queue).getByText('policy.pdf').closest('li')
@@ -3383,9 +3374,7 @@ describe('CreateKnowledgePage', () => {
     await renderPage()
     await fillRequiredFields(user)
     await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
+      uploadInput(),
       new File(['content'], 'handbook.md', { type: 'text/markdown' }),
     )
 
@@ -3419,12 +3408,7 @@ describe('CreateKnowledgePage', () => {
     const open = vi.spyOn(globalThis, 'open').mockReturnValue(null)
     await renderPage()
 
-    await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
-      file,
-    )
+    await user.upload(uploadInput(), file)
     await user.click(screen.getByRole('button', { name: 'knowledgeSpace.preview' }))
 
     const preview = await screen.findByRole('dialog', { name: 'handbook.md' })
@@ -3440,9 +3424,7 @@ describe('CreateKnowledgePage', () => {
     await renderPage()
     await fillRequiredFields(user)
     await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
+      uploadInput(),
       new File(['content'], 'handbook.md', { type: 'text/markdown' }),
     )
 
@@ -3520,9 +3502,7 @@ describe('CreateKnowledgePage', () => {
     serviceMock.upload.mockRejectedValueOnce(new Error('upload unavailable'))
     await renderPage()
     await user.upload(
-      screen.getByLabelText('knowledgeSpace.uploadFiles', {
-        selector: 'input[type="file"]',
-      }),
+      uploadInput(),
       new File(['content'], 'handbook.md', { type: 'text/markdown' }),
     )
     await fillRequiredFields(user)

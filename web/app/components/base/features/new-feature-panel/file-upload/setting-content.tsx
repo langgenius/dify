@@ -61,7 +61,7 @@ const SettingContent = ({ imageUpload, onClose, onChange }: SettingContentProps)
         <button
           type="button"
           aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-          className="cursor-pointer border-none bg-transparent p-1 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+          className="border-none bg-transparent p-1 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
           onClick={onClose}
         >
           <span className="i-ri-close-line size-4 text-text-tertiary" aria-hidden="true" />

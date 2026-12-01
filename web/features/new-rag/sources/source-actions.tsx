@@ -28,6 +28,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { getErrorMessage } from '@/utils/error-message'
 import { knowledgeFsRequestFailureMessageKey } from '../knowledge-fs-task-error'
 import { useKnowledgeSpacePermission } from '../space/context'
@@ -79,18 +80,18 @@ export function SourceActions({
   const syncAction = displayStatus === 'error' ? 'retry' : 'sync'
   const sourceUri = getOpenableSourceUri(source.uri)
   const spaceApi = consoleQuery.knowledgeFs.spaces.byControlSpaceId
-  const silentRequest = { context: { silent: true } }
+  const noErrorToast = { meta: { errorToast: false as const } }
   const { mutateAsync: requestSync } = useMutation(
-    spaceApi.sources.bySourceId.sync.post.mutationOptions(silentRequest),
+    spaceApi.sources.bySourceId.sync.post.mutationOptions(noErrorToast),
   )
   const { mutateAsync: requestWorkflowRetry } = useMutation(
-    spaceApi.sourceWorkflows.byRunId.retry.post.mutationOptions(silentRequest),
+    spaceApi.sourceWorkflows.byRunId.retry.post.mutationOptions(noErrorToast),
   )
   const { mutateAsync: requestSourcePatch } = useMutation(
-    spaceApi.sources.bySourceId.patch.mutationOptions(silentRequest),
+    spaceApi.sources.bySourceId.patch.mutationOptions(noErrorToast),
   )
   const { mutateAsync: requestSourceDelete } = useMutation(
-    spaceApi.sources.bySourceId.delete.mutationOptions(silentRequest),
+    spaceApi.sources.bySourceId.delete.mutationOptions(noErrorToast),
   )
 
   const runAction = async <Result,>(
@@ -114,9 +115,9 @@ export function SourceActions({
             : (getErrorMessage(error) ?? t(($) => $.sourcesErrorDescription)),
         )
         try {
-          await queryClient.invalidateQueries({
-            queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key(),
-          })
+          await invalidateQueryKeys(queryClient, [
+            consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key(),
+          ])
         } catch {
           return false
         }
@@ -125,10 +126,9 @@ export function SourceActions({
       onAccepted?.(result)
 
       try {
-        await queryClient.invalidateQueries(
-          {
-            queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key(),
-          },
+        await invalidateQueryKeys(
+          queryClient,
+          [consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key()],
           { throwOnError: true },
         )
       } catch {

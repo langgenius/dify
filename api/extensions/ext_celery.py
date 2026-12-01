@@ -17,6 +17,23 @@ from extensions.workflow_warm_shutdown import setup_workflow_warm_shutdown_handl
 
 logger = logging.getLogger(__name__)
 
+_celery_application_factory: type[Celery] = Celery
+_celery_application_created = False
+
+
+def configure_worker_application_factory(factory: type[Celery]) -> None:
+    """Select an internal worker bootstrap factory before creating any Dify app.
+
+    Ordinary API/worker startup retains Celery and its existing FlaskTask closure.
+    The dedicated cold-spawn bootstrap supplies a process-local reconstruction
+    subclass. Changing factories after construction is rejected so one process
+    cannot silently mix worker serialization or application-context contracts.
+    """
+    global _celery_application_factory
+    if _celery_application_created and factory is not _celery_application_factory:
+        raise RuntimeError("The worker application factory must be selected before Dify initialization.")
+    _celery_application_factory = factory
+
 
 class _CelerySentinelKwargsDict(TypedDict):
     socket_timeout: float | None
@@ -131,6 +148,13 @@ def get_celery_redis_global_keyprefix() -> str | None:
 
 
 def init_app(app: DifyApp) -> Celery:
+    """Register Celery routes and the periodic tasks enabled by deployment settings.
+
+    External Agent workers can consume previously published work in any mode.
+    Beat publishes periodic work only during admission or an explicit drain.
+    """
+    global _celery_application_created
+
     class FlaskTask(Task):
         def __call__(self, *args: object, **kwargs: object) -> object:
             from core.logging.context import init_request_context
@@ -142,12 +166,13 @@ def init_app(app: DifyApp) -> Celery:
 
     broker_transport_options = get_celery_broker_transport_options()
 
-    celery_app = Celery(
+    celery_app = _celery_application_factory(
         app.name,
         task_cls=FlaskTask,
         broker=dify_config.CELERY_BROKER_URL,
         backend=dify_config.CELERY_BACKEND,
     )
+    _celery_application_created = True
 
     celery_app.conf.update(
         result_backend=dify_config.CELERY_RESULT_BACKEND,
@@ -160,6 +185,10 @@ def init_app(app: DifyApp) -> Celery:
         task_ignore_result=True,
         task_annotations=dify_config.CELERY_TASK_ANNOTATIONS,
         task_routes={
+            "tasks.external_agent_task.drain_external_commands": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE},
+            "tasks.external_agent_task.maintain_external_agents": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE},
+            "tasks.external_agent_task.execute_external_trace_delivery": {"queue": dify_config.OPS_TRACE_QUEUE},
+            "tasks.external_agent_task.*": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE},
             "tasks.trace_delivery_task.*": {"queue": dify_config.OPS_TRACE_QUEUE},
             "tasks.application_trace_task.*": {"queue": dify_config.OPS_TRACE_QUEUE},
             "schedule.collect_agent_sandbox_usage.collect_agent_sandbox_usage": {"queue": dify_config.OPS_TRACE_QUEUE},
@@ -198,6 +227,7 @@ def init_app(app: DifyApp) -> Celery:
     setup_workflow_warm_shutdown_handler()
 
     imports = [
+        "tasks.external_agent_task",
         "schedule.collect_agent_sandbox_usage",  # optional background provider accounting
         "tasks.async_workflow_tasks",  # trigger workers
         "tasks.collect_agent_resources_task",  # retired Agent resource collection
@@ -206,6 +236,8 @@ def init_app(app: DifyApp) -> Celery:
         "tasks.workflow_schedule_tasks",  # scheduled workflow execution
         "tasks.generate_summary_index_task",  # summary index generation
         "tasks.regenerate_summary_index_task",  # summary index regeneration
+        "tasks.document_indexing_task",  # document indexing
+        "tasks.duplicate_document_indexing_task",  # duplicate document indexing
         "tasks.rag_pipeline.rag_pipeline_run_task",  # regular RAG pipeline execution
         "tasks.rag_pipeline.priority_rag_pipeline_run_task",  # priority RAG pipeline execution
         "tasks.initialize_created_app_rbac_access_task",  # app access initialization
@@ -224,11 +256,23 @@ def init_app(app: DifyApp) -> Celery:
         "tasks.trace_delivery_task",  # trace delivery and provider export retries
         "tasks.ops_trace_task",  # retired endpoint; old workers must drain pre-upgrade tasks
         "tasks.evaluation_task",  # evaluation run execution
+        "tasks.guest_connection_cleanup_task",  # Guest Connection retention and revocation recovery
     ]
     day = dify_config.CELERY_BEAT_SCHEDULER_TIME
 
     # if you add a new task, please add the switch to CeleryScheduleTasksConfig
     beat_schedule: dict[str, CeleryBeatScheduleEntry] = {}
+    if dify_config.EXTERNAL_AGENTS_ENABLED or dify_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED:
+        beat_schedule["external_agent_commands"] = {
+            "task": "tasks.external_agent_task.drain_external_commands",
+            "schedule": timedelta(seconds=1 if dify_config.EXTERNAL_AGENTS_ENABLED else 5),
+            "options": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE, "expires": 30},
+        }
+        beat_schedule["external_agent_maintenance"] = {
+            "task": "tasks.external_agent_task.maintain_external_agents",
+            "schedule": timedelta(seconds=dify_config.EXTERNAL_AGENTS_SWEEP_SECONDS),
+            "options": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE, "expires": 60},
+        }
     if dify_config.ENABLE_EVALUATION_RUN_RECONCILER:
         beat_schedule["evaluation-run-reconciler"] = {
             "task": "tasks.evaluation_task.reconcile_stale_evaluation_runs",
@@ -306,6 +350,13 @@ def init_app(app: DifyApp) -> Celery:
         beat_schedule["conversation_cleanup_sweeper"] = {
             "task": "tasks.delete_conversation_task.sweep_deleted_conversations",
             "schedule": timedelta(minutes=dify_config.CONVERSATION_CLEANUP_TASK_INTERVAL),
+        }
+    if dify_config.ENABLE_GUEST_CONNECTION_CLEANUP_TASK is True:
+        interval = dify_config.GUEST_CONNECTION_CLEANUP_INTERVAL_MINUTES
+        beat_schedule["guest_connection_cleanup"] = {
+            "task": "tasks.guest_connection_cleanup_task.cleanup_guest_connections",
+            "schedule": timedelta(minutes=interval),
+            "options": {"expires": interval * 60},
         }
     if dify_config.ENABLE_CLEAN_EMBEDDING_CACHE_TASK:
         imports.append("schedule.clean_embedding_cache_task")

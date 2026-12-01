@@ -36,7 +36,7 @@ const AgentLogDetail: FC<AgentLogDetailProps> = ({
         <button
           type="button"
           className={cn(
-            'me-6 cursor-pointer border-x-0 border-t-0 border-b-2 border-transparent bg-transparent px-0 py-3 text-start text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden',
+            'me-6 border-x-0 border-t-0 border-b-2 border-transparent bg-transparent px-0 py-3 text-start text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden',
             currentTab === 'DETAIL' && 'border-[rgb(21,94,239)]! text-text-secondary',
           )}
           data-active={currentTab === 'DETAIL'}
@@ -47,7 +47,7 @@ const AgentLogDetail: FC<AgentLogDetailProps> = ({
         <button
           type="button"
           className={cn(
-            'me-6 cursor-pointer border-x-0 border-t-0 border-b-2 border-transparent bg-transparent px-0 py-3 text-start text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden',
+            'me-6 border-x-0 border-t-0 border-b-2 border-transparent bg-transparent px-0 py-3 text-start text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden',
             currentTab === 'TRACING' && 'border-[rgb(21,94,239)]! text-text-secondary',
           )}
           data-active={currentTab === 'TRACING'}
@@ -87,7 +87,7 @@ function AgentLogContent({
         params: { app_id: appId },
         query: { conversation_id: conversationID, message_id: messageID },
       },
-      context: { silent: true },
+      meta: { errorToast: false },
       retry: false,
       refetchOnWindowFocus: false,
     }),
@@ -104,7 +104,7 @@ function AgentLogContent({
     [runDetail],
   )
 
-  // The request is silent, so its failure is reported here once per error.
+  // The query opts out of the cache toast, so its failure is reported here once per error.
   useEffect(() => {
     if (error) toast.error(error.message)
   }, [error])

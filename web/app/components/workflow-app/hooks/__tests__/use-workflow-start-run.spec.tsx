@@ -13,23 +13,12 @@ import {
 } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { TriggerType } from '@/app/components/workflow/header/test-run-menu'
 import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
-import { useWorkflowStartRunByCanEdit } from '../use-workflow-start-run'
+import { useWorkflowStartRun } from '../use-workflow-start-run'
 
 // Draft persistence and the run stream are owned by their own hooks and suites.
 const mockHandleRun = vi.fn()
 const mockDoSyncWorkflowDraft = vi.fn()
-
-vi.mock('../use-nodes-sync-draft', () => ({
-  useNodesSyncDraftByCanEdit: () => ({
-    doSyncWorkflowDraft: mockDoSyncWorkflowDraft,
-  }),
-}))
-
-vi.mock('../use-workflow-run', () => ({
-  useWorkflowRunByCanEdit: () => ({
-    handleRun: mockHandleRun,
-  }),
-}))
+const useStartRun = () => useWorkflowStartRun(mockHandleRun, mockDoSyncWorkflowDraft)
 
 let workflowStoreState: Partial<Shape>
 let canvasNodes: Node[]
@@ -61,7 +50,7 @@ const createWorkflowStoreState = (overrides: Partial<Shape> = {}): Partial<Shape
   ...overrides,
 })
 
-describe('useWorkflowStartRunByCanEdit', () => {
+describe('useWorkflowStartRun', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     workflowStoreState = createWorkflowStoreState()
@@ -71,7 +60,7 @@ describe('useWorkflowStartRunByCanEdit', () => {
   })
 
   it('should run the workflow immediately when there are no start variables and no image upload input', async () => {
-    const { result } = renderHook(() => useWorkflowStartRunByCanEdit(true), {
+    const { result } = renderHook(useStartRun, {
       resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
     })
 
@@ -90,7 +79,7 @@ describe('useWorkflowStartRunByCanEdit', () => {
   it('should not sync or run when only the start placeholder exists', async () => {
     canvasNodes = toNodes([{ id: 'start-placeholder', data: { type: BlockEnum.StartPlaceholder } }])
 
-    const { result } = renderHook(() => useWorkflowStartRunByCanEdit(true), {
+    const { result } = renderHook(useStartRun, {
       resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
     })
 
@@ -104,12 +93,32 @@ describe('useWorkflowStartRunByCanEdit', () => {
     expect(workflowStore.getState().showInputsPanel).toBe(false)
   })
 
+  it('opens connection setup instead of auto-running when an EndUser tool needs test credentials', async () => {
+    canvasNodes = toNodes([
+      { id: 'start', data: { type: BlockEnum.Start, variables: [] } },
+      {
+        id: 'tool',
+        data: { type: BlockEnum.Tool, credential_source: 'end_user', provider_id: 'provider' },
+      },
+    ])
+    const { result } = renderHook(useStartRun, {
+      resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+    })
+
+    await act(async () => result.current.handleWorkflowStartRunInWorkflow())
+
+    expect(mockDoSyncWorkflowDraft).not.toHaveBeenCalled()
+    expect(mockHandleRun).not.toHaveBeenCalled()
+    expect(workflowStore.getState().showDebugAndPreviewPanel).toBe(true)
+    expect(workflowStore.getState().showInputsPanel).toBe(true)
+  })
+
   it('should open the input panel instead of running immediately when start inputs are required', async () => {
     canvasNodes = toNodes([
       { id: 'inset-s-1', data: { type: BlockEnum.Start, variables: [{ name: 'query' }] } },
     ])
 
-    const { result } = renderHook(() => useWorkflowStartRunByCanEdit(true), {
+    const { result } = renderHook(useStartRun, {
       resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
     })
 
@@ -126,7 +135,7 @@ describe('useWorkflowStartRunByCanEdit', () => {
   it('should open the input panel when image upload is enabled even without start variables', async () => {
     features = { file: { image: { enabled: true } } }
 
-    const { result } = renderHook(() => useWorkflowStartRunByCanEdit(true), {
+    const { result } = renderHook(useStartRun, {
       resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
     })
 
@@ -145,7 +154,7 @@ describe('useWorkflowStartRunByCanEdit', () => {
       showDebugAndPreviewPanel: true,
     })
 
-    const { result } = renderHook(() => useWorkflowStartRunByCanEdit(true), {
+    const { result } = renderHook(useStartRun, {
       resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
     })
 
@@ -163,7 +172,7 @@ describe('useWorkflowStartRunByCanEdit', () => {
       workflowRunningData: baseRunningData({ result: { status: WorkflowRunningStatus.Running } }),
     })
 
-    const { result } = renderHook(() => useWorkflowStartRunByCanEdit(true), {
+    const { result } = renderHook(useStartRun, {
       resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
     })
 
@@ -179,7 +188,7 @@ describe('useWorkflowStartRunByCanEdit', () => {
   it('should configure schedule trigger runs and execute the workflow with schedule options', async () => {
     canvasNodes = toNodes([{ id: 'schedule-1', data: { type: BlockEnum.TriggerSchedule } }])
 
-    const { result } = renderHook(() => useWorkflowStartRunByCanEdit(true), {
+    const { result } = renderHook(useStartRun, {
       resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
     })
 
@@ -208,7 +217,7 @@ describe('useWorkflowStartRunByCanEdit', () => {
     })
     canvasNodes = toNodes([{ id: 'schedule-1', data: { type: BlockEnum.TriggerSchedule } }])
 
-    const { result } = renderHook(() => useWorkflowStartRunByCanEdit(true), {
+    const { result } = renderHook(useStartRun, {
       resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
     })
 
@@ -224,21 +233,21 @@ describe('useWorkflowStartRunByCanEdit', () => {
   it.each([
     {
       title: 'schedule',
-      invoke: (hook: ReturnType<typeof useWorkflowStartRunByCanEdit>) =>
+      invoke: (hook: ReturnType<typeof useWorkflowStartRun>) =>
         hook.handleWorkflowTriggerScheduleRunInWorkflow(undefined),
     },
     {
       title: 'webhook',
-      invoke: (hook: ReturnType<typeof useWorkflowStartRunByCanEdit>) =>
+      invoke: (hook: ReturnType<typeof useWorkflowStartRun>) =>
         hook.handleWorkflowTriggerWebhookRunInWorkflow({ nodeId: '' }),
     },
     {
       title: 'plugin',
-      invoke: (hook: ReturnType<typeof useWorkflowStartRunByCanEdit>) =>
+      invoke: (hook: ReturnType<typeof useWorkflowStartRun>) =>
         hook.handleWorkflowTriggerPluginRunInWorkflow(''),
     },
   ])('should ignore $title trigger execution when the node id is empty', async ({ invoke }) => {
-    const { result } = renderHook(() => useWorkflowStartRunByCanEdit(true), {
+    const { result } = renderHook(useStartRun, {
       resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
     })
 
@@ -253,24 +262,24 @@ describe('useWorkflowStartRunByCanEdit', () => {
   it.each([
     {
       title: 'schedule',
-      invoke: (hook: ReturnType<typeof useWorkflowStartRunByCanEdit>) =>
+      invoke: (hook: ReturnType<typeof useWorkflowStartRun>) =>
         hook.handleWorkflowTriggerScheduleRunInWorkflow('schedule-missing'),
     },
     {
       title: 'webhook',
-      invoke: (hook: ReturnType<typeof useWorkflowStartRunByCanEdit>) =>
+      invoke: (hook: ReturnType<typeof useWorkflowStartRun>) =>
         hook.handleWorkflowTriggerWebhookRunInWorkflow({ nodeId: 'webhook-missing' }),
     },
     {
       title: 'plugin',
-      invoke: (hook: ReturnType<typeof useWorkflowStartRunByCanEdit>) =>
+      invoke: (hook: ReturnType<typeof useWorkflowStartRun>) =>
         hook.handleWorkflowTriggerPluginRunInWorkflow('plugin-missing'),
     },
   ])('does not run when the $title trigger node cannot be found', async ({ invoke }) => {
     const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     canvasNodes = toNodes([{ id: 'other-node', data: { type: BlockEnum.Start } }])
 
-    const { result } = renderHook(() => useWorkflowStartRunByCanEdit(true), {
+    const { result } = renderHook(useStartRun, {
       resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
     })
 
@@ -289,7 +298,7 @@ describe('useWorkflowStartRunByCanEdit', () => {
       title: 'webhook',
       nodeId: 'webhook-1',
       nodeType: BlockEnum.TriggerWebhook,
-      invoke: (hook: ReturnType<typeof useWorkflowStartRunByCanEdit>) =>
+      invoke: (hook: ReturnType<typeof useWorkflowStartRun>) =>
         hook.handleWorkflowTriggerWebhookRunInWorkflow({ nodeId: 'webhook-1' }),
       expectedParams: { node_id: 'webhook-1' },
       expectedOptions: { mode: TriggerType.Webhook, webhookNodeId: 'webhook-1' },
@@ -298,7 +307,7 @@ describe('useWorkflowStartRunByCanEdit', () => {
       title: 'plugin',
       nodeId: 'plugin-1',
       nodeType: BlockEnum.TriggerPlugin,
-      invoke: (hook: ReturnType<typeof useWorkflowStartRunByCanEdit>) =>
+      invoke: (hook: ReturnType<typeof useWorkflowStartRun>) =>
         hook.handleWorkflowTriggerPluginRunInWorkflow('plugin-1'),
       expectedParams: { node_id: 'plugin-1' },
       expectedOptions: { mode: TriggerType.Plugin, pluginNodeId: 'plugin-1' },
@@ -308,7 +317,7 @@ describe('useWorkflowStartRunByCanEdit', () => {
     async ({ nodeId, nodeType, invoke, expectedParams, expectedOptions }) => {
       canvasNodes = toNodes([{ id: nodeId, data: { type: nodeType } }])
 
-      const { result } = renderHook(() => useWorkflowStartRunByCanEdit(true), {
+      const { result } = renderHook(useStartRun, {
         resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
       })
 
@@ -330,7 +339,7 @@ describe('useWorkflowStartRunByCanEdit', () => {
   )
 
   it('should run all triggers and mark the listener state as global', async () => {
-    const { result } = renderHook(() => useWorkflowStartRunByCanEdit(true), {
+    const { result } = renderHook(useStartRun, {
       resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
     })
 
@@ -357,7 +366,7 @@ describe('useWorkflowStartRunByCanEdit', () => {
   })
 
   it('should ignore run-all requests when there are no trigger nodes', async () => {
-    const { result } = renderHook(() => useWorkflowStartRunByCanEdit(true), {
+    const { result } = renderHook(useStartRun, {
       resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
     })
 
@@ -371,7 +380,7 @@ describe('useWorkflowStartRunByCanEdit', () => {
   })
 
   it('should route handleStartWorkflowRun to the chatflow path when chat mode is enabled', async () => {
-    const { result } = renderHook(() => useWorkflowStartRunByCanEdit(true), {
+    const { result } = renderHook(useStartRun, {
       resource: { kind: 'app', appId: 'app-1', mode: 'advanced-chat' },
     })
 

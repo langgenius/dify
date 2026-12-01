@@ -21,6 +21,7 @@ import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/ta
 import { useCanManageMCP } from '@/app/components/tools/hooks/use-tool-permissions'
 import ToolCardSkeletonGrid from '@/app/components/tools/provider/tool-card-skeleton'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { toolsContentInsetClassNames, toolsUnifiedContentFrameClassName } from '../content-inset'
 import { selectToolsWithProvider } from '../utils/query-select'
 import NewMCPCard from './create-card'
@@ -64,16 +65,12 @@ const MCPList = ({
   const list = providers ?? fallbackMCPToolsQuery.data ?? EMPTY_MCP_TOOLS
   const isLoading = isLoadingProviders ?? fallbackMCPToolsQuery.isLoading
   const queryClient = useQueryClient()
-  // MCP writes have no shared policy yet, so the list refreshes the catalogs it reads from.
+  // Refreshes the catalogs after a provider is opened from elsewhere or its tools are fetched.
   const refreshProviders = useCallback(
     () =>
-      Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.workspaces.current.toolProviders.get.key(),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.workspaces.current.tools.mcp.get.key(),
-        }),
+      invalidateQueryKeys(queryClient, [
+        consoleQuery.workspaces.current.toolProviders.get.key(),
+        consoleQuery.workspaces.current.tools.mcp.get.key(),
       ]),
     [queryClient],
   )
@@ -102,10 +99,9 @@ const MCPList = ({
     consoleQuery.workspaces.current.toolProvider.mcp.delete.mutationOptions(),
   )
 
-  const handleCreate = async (provider: ToolWithProvider) => {
+  const handleCreate = (provider: ToolWithProvider) => {
     if (!canManageMCP) return
 
-    await refreshProviders()
     setCurrentProviderID(provider.id)
     setIsTriggerAuthorize(true)
   }
@@ -148,7 +144,6 @@ const MCPList = ({
     })) as MutationResult
     if (res.result !== 'success') return
 
-    await refreshProviders()
     setCurrentProviderID(editingProvider.id)
     setIsTriggerAuthorize(true)
     setEditingProviderID(undefined)
@@ -168,7 +163,6 @@ const MCPList = ({
     })) as MutationResult
     if (res.result !== 'success') return
 
-    await refreshProviders()
     setCurrentProviderID(undefined)
     setDeletingProviderID(undefined)
   }

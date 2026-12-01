@@ -5,40 +5,17 @@ import type {
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { RefObject } from 'react'
 import type { ConfigurableTracingProvider, TracingProviderField } from './providers'
-import type { TracingResource } from './resource'
-import {
-  AlertDialog,
-  AlertDialogCancelButton,
-  AlertDialogConfirmButton,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '@langgenius/dify-ui/alert-dialog'
-import { Button } from '@langgenius/dify-ui/button'
-import {
-  DialogBody,
-  DialogClose,
-  DialogFooter,
-  DialogHeader,
-  DialogHeaderCloseButton,
-  DialogTitle,
-} from '@langgenius/dify-ui/dialog'
-import { Field, FieldDescription, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
-import { Form } from '@langgenius/dify-ui/form'
-import { Input } from '@langgenius/dify-ui/input'
-import { Separator } from '@langgenius/dify-ui/separator'
+import type { NativeTracingResource } from './resource'
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
 import { consoleQuery } from '@/service/console'
+import { ProviderConfigForm } from './provider-config-form'
 import { normalizeDestination, tracingProviders } from './providers'
 
 type ProviderConfigModalProps = {
-  resource: TracingResource
+  resource: NativeTracingResource
   type: ConfigurableTracingProvider
   /** The saved configuration; absent while the provider is not configured yet. */
   config: TraceAppConfigResponse | null | undefined
@@ -48,8 +25,6 @@ type ProviderConfigModalProps = {
   firstInputRef: RefObject<HTMLInputElement | null>
   onSaved: () => void
 }
-
-const I18N_PREFIX = 'tracing.configProvider'
 
 export function ProviderConfigModal({
   resource,
@@ -62,22 +37,34 @@ export function ProviderConfigModal({
 }: ProviderConfigModalProps) {
   const { t } = useTranslation(['app', 'common', 'modelProvider'])
   const createAppConfig = useMutation(
-    consoleQuery.apps.byAppId.traceConfig.post.mutationOptions({ context: { silent: true } }),
+    consoleQuery.apps.byAppId.traceConfig.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const createAgentConfig = useMutation(
-    consoleQuery.agent.byAgentId.traceConfig.post.mutationOptions({ context: { silent: true } }),
+    consoleQuery.agent.byAgentId.traceConfig.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const updateAppConfig = useMutation(
-    consoleQuery.apps.byAppId.traceConfig.patch.mutationOptions({ context: { silent: true } }),
+    consoleQuery.apps.byAppId.traceConfig.patch.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const updateAgentConfig = useMutation(
-    consoleQuery.agent.byAgentId.traceConfig.patch.mutationOptions({ context: { silent: true } }),
+    consoleQuery.agent.byAgentId.traceConfig.patch.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const removeAppConfig = useMutation(
-    consoleQuery.apps.byAppId.traceConfig.delete.mutationOptions({ context: { silent: true } }),
+    consoleQuery.apps.byAppId.traceConfig.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const removeAgentConfig = useMutation(
-    consoleQuery.agent.byAgentId.traceConfig.delete.mutationOptions({ context: { silent: true } }),
+    consoleQuery.agent.byAgentId.traceConfig.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const createConfig = resource.kind === 'agent' ? createAgentConfig : createAppConfig
   const updateConfig = resource.kind === 'agent' ? updateAgentConfig : updateAppConfig
@@ -149,158 +136,44 @@ export function ProviderConfigModal({
       )
   }
 
-  return (
-    <>
-      <DialogHeader>
-        <DialogTitle>
-          {t(($) => $[`${I18N_PREFIX}.title`], { ns: 'app' })}
-          {t(($) => $[`tracing.${type}.title`], { ns: 'app' })}
-        </DialogTitle>
-        <DialogHeaderCloseButton
-          aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-          disabled={pending}
-        />
-      </DialogHeader>
+  const defaultValues = Object.fromEntries(
+    fields.map((field) => [field.name, savedValues?.[field.name] ?? field.defaultValue ?? '']),
+  )
 
-      <Form<TraceConfigPayload['tracing_config']>
-        autoComplete="off"
-        className="contents"
-        onFormSubmit={handleSave}
-      >
-        <DialogBody>
-          <div className="space-y-4">
-            {fields.map((field, index) => {
-              const { label, description } = field
-              const labelText =
-                typeof label === 'string' ? label : t(($) => $[label.key], { ns: 'app' })
-              const keepsSavedSecret =
-                field.secret && !destinationChanged && configuredSecrets.includes(field.name)
-              const required = field.required && !keepsSavedSecret
-              return (
-                <Field key={field.name} disabled={pending} name={field.name}>
-                  <FieldLabel>
-                    {labelText}
-                    {required && (
-                      <span aria-hidden className="text-text-destructive">
-                        *
-                      </span>
-                    )}
-                  </FieldLabel>
-                  <Input
-                    ref={index === 0 ? firstInputRef : undefined}
-                    autoComplete={field.secret ? 'off' : undefined}
-                    type={field.type}
-                    inputMode={field.inputMode}
-                    pattern={field.pattern}
-                    maxLength={field.maxLength}
-                    required={required}
-                    defaultValue={
-                      field.secret ? '' : (savedValues?.[field.name] ?? field.defaultValue ?? '')
-                    }
-                    onValueChange={
-                      field.destination
-                        ? (value) =>
-                            setDestinationDrafts((drafts) => ({ ...drafts, [field.name]: value }))
-                        : undefined
-                    }
-                    placeholder={
-                      keepsSavedSecret
-                        ? t(($) => $[`${I18N_PREFIX}.configuredSecretPlaceholder`], { ns: 'app' })
-                        : (field.placeholder ??
-                          t(($) => $[`${I18N_PREFIX}.placeholder`], { ns: 'app', key: labelText }))
-                    }
-                  />
-                  {description && (
-                    <FieldDescription>{t(($) => $[description], { ns: 'app' })}</FieldDescription>
-                  )}
-                  <FieldError />
-                </Field>
-              )
-            })}
-          </div>
-          {saveError && (
-            <p role="alert" className="mt-4 system-sm-regular text-text-destructive">
-              {saveError.message}
-            </p>
-          )}
-        </DialogBody>
-        <DialogFooter>
-          <a
-            className="me-auto flex items-center space-x-1 text-xs leading-4.5 font-normal text-primary-600"
-            target="_blank"
-            href={tracingProviders[type].docUrl}
-          >
-            <span>
-              {t(($) => $[`${I18N_PREFIX}.viewDocsLink`], {
-                ns: 'app',
-                key: t(($) => $[`tracing.${type}.title`], { ns: 'app' }),
-              })}
-            </span>
-            <span aria-hidden className="i-custom-vender-line-general-link-external-02 size-3" />
-          </a>
-          {isEdit && (
-            <>
-              <AlertDialog
-                onOpenChange={(open, details) => {
-                  if (!open && removeConfig.isPending) details.cancel()
-                }}
-                onOpenChangeComplete={(open) => {
-                  if (!open) removeConfig.reset()
-                }}
-              >
-                <AlertDialogTrigger render={<Button tone="destructive" disabled={pending} />}>
-                  {t(($) => $['operation.remove'], { ns: 'common' })}
-                </AlertDialogTrigger>
-                <AlertDialogContent backdropProps={{ forceRender: true }}>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>
-                      {t(($) => $[`${I18N_PREFIX}.removeConfirmTitle`], {
-                        ns: 'app',
-                        key: t(($) => $[`tracing.${type}.title`], { ns: 'app' }),
-                      })}
-                    </AlertDialogTitle>
-                    <AlertDialogDescription>
-                      {t(
-                        ($) =>
-                          $[
-                            `${I18N_PREFIX}.${inUse ? 'removeConfirmContentInUse' : 'removeConfirmContentNotInUse'}`
-                          ],
-                        { ns: 'app', key: t(($) => $[`tracing.${type}.title`], { ns: 'app' }) },
-                      )}
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  {removeConfig.error && (
-                    <p role="alert" className="px-6 system-sm-regular text-text-destructive">
-                      {removeConfig.error.message}
-                    </p>
-                  )}
-                  <AlertDialogFooter>
-                    <AlertDialogCancelButton disabled={removeConfig.isPending}>
-                      {t(($) => $['operation.cancel'], { ns: 'common' })}
-                    </AlertDialogCancelButton>
-                    <AlertDialogConfirmButton onClick={handleRemove} loading={pending}>
-                      {t(($) => $['operation.remove'], { ns: 'common' })}
-                    </AlertDialogConfirmButton>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-              <Separator orientation="vertical" className="mx-1 h-4.5" />
-            </>
-          )}
-          <DialogClose disabled={pending} render={<Button />}>
-            {t(($) => $['operation.cancel'], { ns: 'common' })}
-          </DialogClose>
-          <Button variant="primary" type="submit" loading={pending}>
-            {t(($) => $[`operation.${isEdit ? 'save' : 'saveAndEnable'}`], {
-              ns: 'common',
-            })}
-          </Button>
-        </DialogFooter>
+  return (
+    <ProviderConfigForm
+      provider={type}
+      defaultValues={defaultValues}
+      configuredSecrets={destinationChanged ? [] : configuredSecrets}
+      firstInputRef={firstInputRef}
+      onDestinationChange={(name, value) =>
+        setDestinationDrafts((drafts) => ({ ...drafts, [name]: value }))
+      }
+      pending={pending}
+      onSave={handleSave}
+      removal={
+        isEdit
+          ? {
+              inUse,
+              onConfirm: handleRemove,
+              pending: removeConfig.isPending,
+              error: removeConfig.error?.message,
+              onDismiss: removeConfig.reset,
+            }
+          : undefined
+      }
+      footer={
         <EncryptedBottom
           front={t(($) => $['modelProvider.encrypted.front'], { ns: 'modelProvider' })}
           back={t(($) => $['modelProvider.encrypted.back'], { ns: 'modelProvider' })}
         />
-      </Form>
-    </>
+      }
+    >
+      {saveError && (
+        <p role="alert" className="mt-4 system-sm-regular text-text-destructive">
+          {saveError.message}
+        </p>
+      )}
+    </ProviderConfigForm>
   )
 }

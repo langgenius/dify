@@ -10,8 +10,7 @@ import { render as baseRender, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ReactFlow, { ReactFlowProvider, useNodes } from 'reactflow'
 import { EditorResourceScope } from '../../editor-resource/provider'
-import { HooksStoreContext } from '../../hooks-store/provider'
-import { createHooksStore } from '../../hooks-store/store'
+import { createHooksStore, HooksStoreContext } from '../../hooks-store/store'
 import { HumanInputMigrationContext } from '../../nodes/human-input-v2/migration/context'
 import { BlockEnum } from '../../types'
 import Blocks from '../blocks'
@@ -395,7 +394,7 @@ describe('Blocks', () => {
     expect(await screen.findByText('Nadia')).toBeInTheDocument()
     expect(screen.getByText('Researcher')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('menuitem', { name: 'Nadia Researcher' }))
+    await user.click(screen.getByRole('button', { name: /Nadia.*Researcher/ }))
 
     expect(onSelect).toHaveBeenCalledWith(BlockEnum.AgentV2, {
       agent_binding: {
@@ -494,11 +493,14 @@ describe('Blocks', () => {
     await user.click(screen.getByRole('button', { name: /Agent/ }))
     expect(await screen.findByText('Nadia')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('menuitem', { name: 'Nadia Researcher' }))
+    await user.click(screen.getByRole('button', { name: /Nadia.*Researcher/ }))
 
-    await waitFor(() =>
-      expect(queryMocks.toastError).toHaveBeenCalledWith('workflow.nodes.agent.modelNotSelected'),
+    expect(screen.getByRole('button', { name: /Nadia.*Researcher/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
     )
+    expect(screen.getByText('workflow.nodes.agent.modelNotSelected')).toBeInTheDocument()
+    expect(queryMocks.toastError).not.toHaveBeenCalled()
     expect(onSelect).not.toHaveBeenCalled()
   })
 
@@ -529,14 +531,14 @@ describe('Blocks', () => {
     )
 
     await user.click(screen.getByRole('button', { name: /Agent/ }))
-    const consoleLink = await screen.findByRole('menuitem', {
+    const consoleLink = await screen.findByRole('link', {
       name: 'agentRoster.roster.nodeSelector.manageInAgentConsole',
     })
     expect(consoleLink).toHaveAttribute('href', '/agents')
     expect(consoleLink).toHaveAttribute('target', '_blank')
     expect(consoleLink).toHaveAttribute('rel', 'noopener noreferrer')
     await user.click(
-      await screen.findByRole('menuitem', {
+      await screen.findByRole('button', {
         name: 'agentRoster.roster.nodeSelector.startFromScratch',
       }),
     )

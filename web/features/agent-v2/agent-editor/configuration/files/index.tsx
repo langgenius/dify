@@ -20,6 +20,7 @@ import { noop } from 'es-toolkit/function'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useCallback, useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { reportRequestError } from '@/app/query-error-toast'
 import { useDocLink } from '@/context/i18n'
 import { agentComposerDraftAtom } from '@/features/agent-v2/agent-composer/store'
 import {
@@ -157,7 +158,6 @@ function AgentFileItem({
             }
           : skipToken,
     }),
-    staleTime: 0,
     refetchOnWindowFocus: false,
   })
   const workflowDownloadQuery = useQuery({
@@ -174,7 +174,6 @@ function AgentFileItem({
             }
           : skipToken,
     }),
-    staleTime: 0,
     refetchOnWindowFocus: false,
   })
   const trialDownloadQuery = useQuery(
@@ -186,7 +185,6 @@ function AgentFileItem({
               query: { version_id: apiContext.versionId },
             }
           : skipToken,
-      staleTime: 0,
       refetchOnWindowFocus: false,
     }),
   )
@@ -233,7 +231,7 @@ function AgentFileItem({
   )
   const downloadFileAction = useCallback(
     (targetFile: AgentFileNode) => {
-      void downloadFile(targetFile).catch(noop)
+      void downloadFile(targetFile).catch((error: unknown) => reportRequestError(error))
     },
     [downloadFile],
   )
@@ -271,7 +269,7 @@ function AgentFileItem({
               aria-current={selected ? 'true' : undefined}
               disabled={file.isMissing}
               className={cn(
-                'group/file-tree-row relative flex h-full min-w-0 flex-1 cursor-pointer items-center rounded-md ps-2 text-start select-none focus-visible:ring-inset',
+                'group/file-tree-row relative flex h-full min-w-0 flex-1 items-center rounded-md ps-2 text-start select-none focus-visible:ring-inset',
                 file.isMissing && 'cursor-default pe-6',
               )}
             />

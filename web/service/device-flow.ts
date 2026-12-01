@@ -7,14 +7,14 @@
 //   /openapi/v1/oauth/device/approve-external  (cookie + per-flow CSRF — POST)
 //
 // The account branch (lookup / approve / deny) uses the generated openapi
-// contract over the shared request layer, which adds the console CSRF header
+// contract over the Console session transport, which adds the console CSRF header
 // and refreshes an expired console session. When the session cannot be
-// refreshed the shared layer leaves the /device page in place, so the page
+// refreshed the transport leaves the /device page in place, so the page
 // still renders its own view for the failure.
 //
 // The SSO branch (approval-context / approve-external) stays on plain fetch:
 // approve-external authenticates with the per-flow token from
-// approval-context in `X-CSRF-Token`, the same header the shared layer fills
+// approval-context in `X-CSRF-Token`, the same header the console transport fills
 // from the console CSRF cookie, and neither route has a console session to
 // refresh. The generated contract does not describe these routes either.
 
@@ -23,8 +23,7 @@ import type { JsonifiedClient } from '@orpc/openapi-client'
 import { device } from '@dify/contracts/api/openapi/orpc.gen'
 import { createORPCClient, ORPCError } from '@orpc/client'
 import { OpenAPILink } from '@orpc/openapi-client/fetch'
-// oxlint-disable-next-line no-restricted-imports -- The device-flow HTTP adapter must reuse the console session's CSRF and refresh handling.
-import { request } from './base'
+import { fetchWithConsoleSession } from './console/browser'
 
 const OPENAPI_PREFIX = '/openapi/v1'
 const DEVICE_BASE = `${OPENAPI_PREFIX}/oauth/device`
@@ -36,14 +35,7 @@ const deviceFlowClient: JsonifiedClient<ContractRouterClient<typeof deviceFlowCo
   createORPCClient(
     new OpenAPILink(deviceFlowContract, {
       url: () => new URL(OPENAPI_PREFIX, window.location.origin),
-      fetch: (input, init) =>
-        // oxlint-disable-next-line typescript/no-deprecated -- Device-flow calls need the shared console CSRF and session refresh transport.
-        request<Response>(input.url, init, {
-          fetchCompat: true,
-          request: input,
-          // The device page owns every failure message; never toast the raw server code.
-          silent: true,
-        }),
+      fetch: (input, init) => fetchWithConsoleSession(input, init),
     }),
   )
 

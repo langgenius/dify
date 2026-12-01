@@ -26,8 +26,10 @@ import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { RETRIEVE_METHOD, RETRIEVE_TYPE } from '@/types/app'
 import { DatasetACLPermission } from '@/utils/permission'
-import { DatasetsDetailContext } from '../../../datasets-detail-store/provider'
-import { createDatasetsDetailStore } from '../../../datasets-detail-store/store'
+import {
+  createDatasetsDetailStore,
+  DatasetsDetailContext,
+} from '../../../datasets-detail-store/store'
 import { BlockEnum, VarType } from '../../../types'
 import AddDataset from '../components/add-dataset'
 import DatasetItem from '../components/dataset-item'
@@ -203,7 +205,6 @@ describe('knowledge-retrieval path', () => {
           datasetId: TEST_DATASET_ID,
           body: expect.objectContaining({ name: 'Updated Dataset' }),
         }),
-        { silent: true },
       )
     })
 

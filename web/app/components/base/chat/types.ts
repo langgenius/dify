@@ -1,9 +1,18 @@
+import type {
+  AgentToolActivity,
+  ToolCallLimitMetadata,
+} from '@dify/contracts/api/console/agent/types.gen'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import type { AgentConfig } from '@/models/debug'
 import type { ModelConfig } from '@/types/app'
-import type { HumanInputFilledFormData, HumanInputFormData, NodeTracing } from '@/types/workflow'
+import type {
+  HumanInputFilledFormData,
+  HumanInputFormData,
+  NodeTracing,
+  WorkflowPausedResponse,
+} from '@/types/workflow'
 
 export type { Inputs } from '@/models/debug'
 
@@ -35,6 +44,7 @@ export type ChatConfig = Omit<ModelConfig, 'model' | 'system_parameters' | 'agen
 export type WorkflowProcess = {
   status: WorkflowRunningStatus
   tracing: NodeTracing[]
+  pauseReasons?: WorkflowPausedResponse['data']['reasons']
   error?: string
   expand?: boolean // for UI
   resultText?: string
@@ -43,12 +53,7 @@ export type WorkflowProcess = {
   humanInputFilledFormDataList?: HumanInputFilledFormData[]
 }
 
-export type WorkflowAgentToolActivityStatus =
-  | 'started'
-  | 'running'
-  | 'succeeded'
-  | 'failed'
-  | 'cancelled'
+export type WorkflowAgentToolActivityStatus = AgentToolActivity['status']
 
 export type WorkflowAgentToolActivity = {
   id: string
@@ -63,6 +68,7 @@ export type WorkflowAgentToolActivity = {
     tool_input: string
     tool_output: string
     node_title: string
+    call_limit?: ToolCallLimitMetadata | null
   }
 }
 

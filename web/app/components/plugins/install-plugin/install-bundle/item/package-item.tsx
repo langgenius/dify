@@ -1,34 +1,26 @@
 'use client'
 import type { FC } from 'react'
-import type { PackageDependency, Plugin, VersionProps } from '../../../types'
+import type { PackageDependency, VersionProps } from '../../../types'
 import * as React from 'react'
 import LoadingError from '../../base/loading-error'
 import { pluginManifestToCardPluginProps } from '../../utils'
 import LoadedItem from './loaded-item'
 
 type Props = Readonly<{
-  checked: boolean
-  onCheckedChange: (plugin: Plugin) => void
+  value: React.ComponentProps<typeof LoadedItem>['value']
   payload: PackageDependency
   isFromMarketPlace?: boolean
   versionInfo: VersionProps
 }>
 
-const PackageItem: FC<Props> = ({
-  payload,
-  checked,
-  onCheckedChange,
-  isFromMarketPlace,
-  versionInfo,
-}) => {
+const PackageItem: FC<Props> = ({ payload, value, isFromMarketPlace, versionInfo }) => {
   if (!payload.value?.manifest) return <LoadingError />
 
   const plugin = pluginManifestToCardPluginProps(payload.value.manifest)
   return (
     <LoadedItem
       payload={{ ...plugin, from: payload.type }}
-      checked={checked}
-      onCheckedChange={onCheckedChange}
+      value={value}
       isFromMarketPlace={isFromMarketPlace}
       versionInfo={versionInfo}
     />
