@@ -117,6 +117,7 @@ from repositories.web_passport_repository import WebPassportRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
+from repositories.workflow_agent_composer_queries import WorkflowComposerRepository
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
 from repositories.workflow_run_archive_repository import WorkflowRunArchiveBundleQueryRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
@@ -140,6 +141,7 @@ from services.agent.observability_contracts import AgentObservability
 from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer_gateway import WorkflowComposerGateway
+from services.agent.workflow_composer_store import WorkflowComposerQuery
 from services.agent_tool_inner_service import AgentToolInnerService
 from services.annotation_command_service import AnnotationCommandService
 from services.annotation_import_service import AnnotationImportLimits, AnnotationImportQuota, AnnotationImportService
@@ -375,6 +377,7 @@ class ApplicationServices:
     snippets: SnippetService
     snippet_generation: SnippetGenerateService
     app_generation: AppGenerateService
+    workflow_composer_query: WorkflowComposerQuery
     workflow_composer: WorkflowComposerGateway
     agent_versions: AgentVersionService
     agent_invite_options: AgentInviteOptionsService
@@ -863,6 +866,7 @@ def build_application_services(
             knowledge_retrieval=knowledge.retrieval,
         ),
         app_generation=app_generation,
+        workflow_composer_query=WorkflowComposerRepository(session_factory=database_client),
         workflow_composer=WorkflowComposerGateway(session_factory=database_client),
         workflow_test_credentials=WorkflowTestCredentialService(
             drafts=AppDefinitionQueryRepository(session_factory=database_client),

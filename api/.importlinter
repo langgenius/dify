@@ -2153,3 +2153,30 @@ forbidden_modules =
     tasks
     werkzeug
 allow_indirect_imports = True
+
+[importlinter:contract:workflow-composer-store-boundary]
+name = Workflow Composer query contracts use detached, framework-neutral values
+type = forbidden
+source_modules =
+    services.agent.workflow_composer_store
+forbidden_modules =
+    controllers
+    extensions
+    flask
+    models.agent
+    models.workflow
+    repositories
+    sqlalchemy
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:workflow-composer-repository-boundary]
+name = Workflow Composer persistence does not depend on Composer service implementations
+type = forbidden
+source_modules =
+    repositories.workflow_agent_composer_queries
+forbidden_modules =
+    controllers
+    services.agent.composer_service
+    services.agent.workflow_composer_gateway
+allow_indirect_imports = True

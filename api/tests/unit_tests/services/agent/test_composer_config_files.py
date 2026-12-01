@@ -25,6 +25,7 @@ from models.model import AppMode, UploadFile
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.file.file_grant_repository import FileGrantRepository
+from repositories.workflow_agent_composer_queries import read_workflow_composer_state
 from services.agent.agent_config_contracts import AgentConfigVersionKind
 from services.agent.composer_service import AgentComposerService
 from services.agent.config_service import (
@@ -360,14 +361,14 @@ def test_inline_composer_shows_file_edits_before_the_next_node_save(
 
     def loaded_file_ids(snapshot_id: str | None = None) -> list[str | None]:
         with sqlite_session_factory() as session:
-            state = AgentComposerService.load_workflow_composer(
+            state = read_workflow_composer_state(
                 session=session,
                 tenant_id=target.tenant_id,
                 app_id=target.app_id,
                 node_id="node-1",
                 snapshot_id=snapshot_id,
             )
-        return [item.file_id for item in AgentSoulConfig.model_validate(state["agent_soul"]).config_files]
+        return [item.file_id for item in AgentSoulConfig.model_validate(state.agent_soul).config_files]
 
     assets.push_files_for_console(**asset_target(target), upload_file_ids=list(target.upload_ids))
     assert loaded_file_ids() == list(target.upload_ids)
