@@ -15,10 +15,9 @@ import type { StreamCallbacks } from '@/service/event-stream'
 import type { EnvironmentVariablePatch } from '@/service/workflow'
 import type { VarInInspect } from '@/types/workflow'
 import { noop } from 'es-toolkit/function'
-import { use } from 'react'
+import { createContext, use } from 'react'
 import { useStore as useZustandStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
-import { HooksStoreContext } from './provider'
 
 export type WorkflowRunCallbacks = StreamCallbacks & {
   onExternalWorkflowSnapshot?: (
@@ -201,6 +200,10 @@ export const createHooksStore = ({
     accessControl,
   }))
 }
+
+type HooksStore = ReturnType<typeof createHooksStore>
+
+export const HooksStoreContext = createContext<HooksStore | null | undefined>(null)
 
 export function useHooksStore<T>(selector: (state: Shape) => T): T {
   const store = use(HooksStoreContext)

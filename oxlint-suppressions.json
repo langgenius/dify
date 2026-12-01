@@ -1466,16 +1466,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/context.tsx": {
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/datasets-detail-store/provider.tsx": {
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/header/test-run-menu-helpers.tsx": {
     "dify/require-disable-directive-description": {
       "count": 1
@@ -1495,11 +1485,6 @@
   "web/app/components/workflow/hooks-store/index.ts": {
     "no-barrel-files/no-barrel-files": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow/hooks-store/provider.tsx": {
-    "react/only-export-components": {
-      "count": 1
     }
   },
   "web/app/components/workflow/hooks-store/store.ts": {
@@ -1577,9 +1562,6 @@
     }
   },
   "web/app/components/workflow/nodes/_base/components/editor/code-editor/index.tsx": {
-    "react/only-export-components": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 1
     }
@@ -1933,7 +1915,7 @@
   },
   "web/app/components/workflow/nodes/llm/components/json-schema-config-modal/visual-editor/context.tsx": {
     "react/only-export-components": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/workflow/nodes/llm/components/json-schema-config-modal/visual-editor/hooks.ts": {

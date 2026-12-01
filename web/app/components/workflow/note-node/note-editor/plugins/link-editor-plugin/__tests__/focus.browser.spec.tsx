@@ -5,9 +5,8 @@ import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { TestLexicalComposer } from '@/test/lexical'
-import NoteEditorContext from '../../../context'
 import Editor from '../../../editor'
-import { createNoteEditorStore } from '../../../store'
+import { createNoteEditorStore, NoteEditorContext } from '../../../store'
 import theme from '../../../theme'
 
 function Harness({ secondLinkUrl }: { secondLinkUrl?: string }) {

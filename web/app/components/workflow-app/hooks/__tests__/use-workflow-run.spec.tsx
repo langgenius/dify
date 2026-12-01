@@ -14,11 +14,11 @@ import { createFeaturesStore } from '@/app/components/base/features/store'
 import { createNode, createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
 import { createTestWorkflowStore } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { CUSTOM_NODE, WORKFLOW_DATA_UPDATE } from '@/app/components/workflow/constants'
-import { WorkflowContext } from '@/app/components/workflow/context'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
 import { TriggerType } from '@/app/components/workflow/header/test-run-menu'
 import { HooksStoreContextProvider } from '@/app/components/workflow/hooks-store/provider'
 import CustomNode from '@/app/components/workflow/nodes'
+import { WorkflowContext } from '@/app/components/workflow/store/workflow'
 import {
   BlockEnum,
   NodeRunningStatus,
