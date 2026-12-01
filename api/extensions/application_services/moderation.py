@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import os
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from typing import TYPE_CHECKING
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -12,11 +15,16 @@ from core.entities.provider_configuration import ProviderModelBundle
 from core.helper.ssrf_proxy import ssrf_proxy
 from extensions.application_services.moderation_policy import platform_moderation_enabled
 from extensions.ext_redis import redis_client
+from libs.helper import RateLimiter
 from machinery.context import AppRequestContext
 from repositories.api_based_extension_repository import APIBasedExtensionRepository
 from services.api_based_extension_adapters import WorkspaceTokenCipher
-from services.hosted_moderation_adapters import OpenAIHostedModerationClient, RedisHostedModerationVerdictCache
-from services.hosted_moderation_service import BatchedHostedModerationService
+from services.hosted_moderation_adapters import (
+    HostedModerationAdmissionPool,
+    OpenAIHostedModerationClient,
+    RedisHostedModerationVerdictCache,
+)
+from services.hosted_moderation_service import BatchedHostedModerationService, HostedModerationBatchPool
 from services.moderation_adapters import (
     ChainedLLMModerationPolicy,
     ExtensionModerationGateway,
@@ -35,14 +43,47 @@ if TYPE_CHECKING:
     from core.model_manager import LLMModerationPolicy
 
 
+_batch_pools: dict[tuple[int, int], HostedModerationBatchPool] = {}
+_admission_pools: dict[int, HostedModerationAdmissionPool] = {}
+_ADMISSION_WORKERS = 8
+
+
+def _hosted_request_admission() -> Callable[[], None]:
+    """Bind one shared rolling-minute budget; only the bounded Redis I/O pool is process-local."""
+    pid = os.getpid()
+    pool = _admission_pools.get(pid)
+    if pool is None:
+        executor = ThreadPoolExecutor(max_workers=_ADMISSION_WORKERS, thread_name_prefix="moderation-admission")
+        pool = _admission_pools.setdefault(pid, HostedModerationAdmissionPool(executor, capacity=_ADMISSION_WORKERS))
+    limiter = RateLimiter(
+        prefix="hosted_moderation:rpm:v1",
+        max_attempts=dify_config.HOSTED_MODERATION_RPM_LIMIT,
+        time_window=60,
+        redis_client=redis_client,
+    )
+    return partial(pool.acquire, limiter, timeout_ms=dify_config.HOSTED_MODERATION_RPM_WAIT_TIMEOUT_MS)
+
+
+def _hosted_batch_pool(concurrency: int) -> HostedModerationBatchPool:
+    """Share fan-out capacity across model assemblies in the current worker, not across forks."""
+    key = (os.getpid(), concurrency)
+    pool = _batch_pools.get(key)
+    if pool is None:
+        # Executors start threads on submit: even racing first callers only use the winning pool.
+        executor = ThreadPoolExecutor(max_workers=concurrency, thread_name_prefix="hosted-moderation")
+        pool = _batch_pools.setdefault(key, HostedModerationBatchPool(executor=executor, max_in_flight=concurrency))
+    return pool
+
+
 def build_platform_moderation_service() -> BatchedHostedModerationService:
-    """Bind platform credentials, batch limits, and optional Redis without I/O or credit effects."""
+    """Bind platform credentials, shared RPM admission, batch limits and optional verdict caching without I/O."""
     api_key = dify_config.HOSTED_OPENAI_API_KEY
     client: OpenAIHostedModerationClient | None = None
     cache: RedisHostedModerationVerdictCache | None = None
     if api_key and api_key.strip():
         client = OpenAIHostedModerationClient(
             http_client=ssrf_proxy,
+            acquire_request=_hosted_request_admission(),
             api_key=api_key,
             base_url=dify_config.HOSTED_OPENAI_API_BASE,
             organization=dify_config.HOSTED_OPENAI_API_ORGANIZATION,
@@ -50,11 +91,13 @@ def build_platform_moderation_service() -> BatchedHostedModerationService:
         ttl = dify_config.HOSTED_MODERATION_CACHE_TTL
         if ttl:
             cache = RedisHostedModerationVerdictCache(redis_client, ttl=ttl, hash_key=client.cache_key)
+    concurrency = dify_config.HOSTED_MODERATION_BATCH_CONCURRENCY
     return BatchedHostedModerationService(
         client=client,
         cache=cache,
         batch_max_items=dify_config.HOSTED_MODERATION_BATCH_MAX_ITEMS,
         batch_max_text_bytes=dify_config.HOSTED_MODERATION_BATCH_MAX_TEXT_BYTES,
+        batch_pool=_hosted_batch_pool(concurrency) if client is not None and concurrency > 1 else None,
     )
 
 

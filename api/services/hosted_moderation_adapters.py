@@ -1,11 +1,16 @@
 """Operator-owned OpenAI batch transport and Redis verdict storage for platform moderation."""
 
+from __future__ import annotations
+
 import hmac
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import Executor
 from itertools import batched
-from typing import Protocol
+from threading import BoundedSemaphore
+from time import monotonic, sleep
+from typing import TYPE_CHECKING, Protocol
 
 import httpx
 from pydantic import BaseModel, StrictBool, ValidationError
@@ -16,6 +21,9 @@ from core.tools.errors import ToolSSRFError
 from extensions.ext_redis import RedisClientWrapper
 from extensions.redis_names import serialize_redis_name
 from services.hosted_moderation_service import HostedModerationUnavailableError
+
+if TYPE_CHECKING:
+    from libs.helper import RateLimiter
 
 logger = logging.getLogger(__name__)
 
@@ -51,16 +59,71 @@ class _OpenAIResponse(BaseModel):
     results: list[_OpenAIFlag]
 
 
+class HostedModerationAdmissionPool:
+    """Bound outstanding Redis operations even if a socket stalls past the caller's admission deadline."""
+
+    def __init__(self, executor: Executor, *, capacity: int) -> None:
+        """Borrow a dedicated executor with positive capacity; no Redis or HTTP work starts here."""
+        if capacity <= 0:
+            raise ValueError("Moderation admission capacity must be positive.")
+        self._executor = executor
+        self._slots = BoundedSemaphore(capacity)
+
+    def acquire(self, limiter: RateLimiter, *, timeout_ms: int) -> None:
+        """Return only with a timely permit; saturation or a Redis failure makes this batch unavailable.
+
+        The deadline covers local contention, Redis I/O and quota waits. A late Redis grant can
+        waste a slot, but no admission worker owns the HTTP client or can send a late request.
+        """
+        timeout = timeout_ms / 1000
+        deadline = monotonic() + timeout
+        if self._slots.acquire(timeout=timeout):
+            try:
+                future = self._executor.submit(self._try_until, limiter, deadline)
+            except RuntimeError as error:
+                self._slots.release()
+                raise HostedModerationUnavailableError("Hosted moderation admission unavailable.") from error
+            future.add_done_callback(lambda _: self._slots.release())
+            try:
+                if future.result(timeout=max(0, deadline - monotonic())) and monotonic() < deadline:
+                    return
+            except TimeoutError:
+                future.cancel()
+            except (RedisError, RuntimeError, ValueError) as error:
+                raise HostedModerationUnavailableError("Hosted moderation RPM limiter unavailable.") from error
+        raise HostedModerationUnavailableError("Hosted moderation RPM admission timed out.")
+
+    @staticmethod
+    def _try_until(limiter: RateLimiter, deadline: float) -> bool:
+        """Consume at most one slot; retry a denial only if Redis's delay fits the remaining budget."""
+        while monotonic() < deadline:
+            delay_ms = limiter.acquire_ms("global")
+            if delay_ms == 0:
+                return True
+            delay = delay_ms / 1000
+            if delay >= deadline - monotonic():
+                return False
+            sleep(delay)
+        return False
+
+
 class OpenAIHostedModerationClient:
     """Classify a batch through an operator-selected OpenAI-compatible endpoint."""
 
     def __init__(
-        self, *, http_client: ModerationHTTPClient, api_key: str, base_url: str | None, organization: str | None
+        self,
+        *,
+        http_client: ModerationHTTPClient,
+        acquire_request: Callable[[], None],
+        api_key: str,
+        base_url: str | None,
+        organization: str | None,
     ) -> None:
-        """Bind a nonempty platform key and optional endpoint settings without making requests."""
+        """Bind a nonempty platform key and request admission without making Redis or HTTP requests."""
         if not api_key.strip():
             raise ValueError("A platform OpenAI key is required.")
         self._http_client = http_client
+        self._acquire_request = acquire_request
         base = (base_url or _DEFAULT_OPENAI_BASE).rstrip("/")
         api_base = base if base.endswith("/v1") else f"{base}/v1"
         self._endpoint = f"{api_base}/moderations"
@@ -76,7 +139,7 @@ class OpenAIHostedModerationClient:
         return self._cache_key
 
     def moderate(self, texts: Sequence[str]) -> tuple[bool, ...]:
-        """Send a nonempty batch; translate expected transport and response failures without exposing payloads."""
+        """Send one nonempty batch only after admission; report backend failures without exposing payloads."""
         if not texts:
             raise ValueError("A moderation batch must not be empty.")
         try:
@@ -88,6 +151,7 @@ class OpenAIHostedModerationClient:
                 "Hosted OpenAI moderation requires an HTTPS base URL without user info, query, or fragment."
             )
 
+        self._acquire_request()
         try:
             response = self._http_client.post(
                 str(endpoint),

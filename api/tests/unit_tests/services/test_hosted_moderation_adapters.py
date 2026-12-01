@@ -1,7 +1,11 @@
 import json
 from collections.abc import Callable, Generator, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from functools import partial
+from threading import Event
 from typing import override
+from unittest.mock import MagicMock
 
 import httpx
 import pytest
@@ -9,8 +13,13 @@ import pytest
 from core.helper import ssrf_proxy as ssrf_module
 from extensions.application_services.moderation import build_llm_moderation_guard
 from extensions.ext_redis import RedisClientWrapper
+from libs.helper import RateLimiter
 from machinery.context import AppRequestContext
-from services.hosted_moderation_adapters import OpenAIHostedModerationClient, RedisHostedModerationVerdictCache
+from services.hosted_moderation_adapters import (
+    HostedModerationAdmissionPool,
+    OpenAIHostedModerationClient,
+    RedisHostedModerationVerdictCache,
+)
 from services.hosted_moderation_service import BatchedHostedModerationService, HostedModerationUnavailableError
 from services.moderation_invocation_errors import PlatformModerationRejectedInvocationError
 from services.moderation_service import ModerationRule
@@ -36,9 +45,24 @@ def openai_transport(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[list[htt
         yield requests, responses
 
 
-def _client(*, api_key: str = "platform-key", base_url: str | None = None) -> OpenAIHostedModerationClient:
+@pytest.fixture
+def rpm_admission(
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
+) -> Iterator[tuple[Callable[[], None], MagicMock]]:
+    redis, commands = redis_transport
+    commands.return_value = 0
+    limiter = RateLimiter("hosted_moderation:rpm:v1", 5000, 60, redis_client=redis)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        pool = HostedModerationAdmissionPool(executor, capacity=1)
+        yield partial(pool.acquire, limiter, timeout_ms=100), commands
+
+
+def _client(
+    *, api_key: str = "platform-key", base_url: str | None = None, acquire_request: Callable[[], None] = lambda: None
+) -> OpenAIHostedModerationClient:
     return OpenAIHostedModerationClient(
         http_client=ssrf_module.ssrf_proxy,
+        acquire_request=acquire_request,
         api_key=api_key,
         base_url=base_url,
         organization="platform-org",
@@ -186,15 +210,19 @@ def test_a_rebuilt_service_reuses_redis_verdicts_and_only_sends_new_segments(
 
 
 @pytest.mark.parametrize("buffer_size", [4, 5])
+@pytest.mark.parametrize("quota_exhausted", [False, True], ids=["upstream-error", "rpm-exhausted"])
 def test_stream_uses_cache_only_after_outage_and_retries_on_the_next_invocation(
     openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
     config_overrides: Callable[..., None],
+    rpm_admission: tuple[Callable[[], None], MagicMock],
     buffer_size: int,
+    quota_exhausted: bool,
 ) -> None:
     config_overrides(MODERATION_BUFFER_SIZE=buffer_size)
     requests, responses = openai_transport
+    acquire, quota = rpm_admission
     context = AppRequestContext(tenant_id="test-tenant-id", app_id="app-1")
-    client = _client()
+    client = _client(acquire_request=acquire)
     cache = RedisHostedModerationVerdictCache(_Redis(), ttl=600, hash_key=client.cache_key)
     cache.store(context.tenant_id, {"flag": True})
     service = BatchedHostedModerationService(client=client, cache=cache, batch_max_items=32, batch_max_text_bytes=8192)
@@ -208,7 +236,10 @@ def test_stream_uses_cache_only_after_outage_and_retries_on_the_next_invocation(
         platform=True,
     )
     instance, provider = make_moderated_model(quota=False, parts=["first", "second", "flag"], moderation=guard)
-    responses.append(httpx.Response(503))
+    if quota_exhausted:
+        quota.return_value = 60_000
+    else:
+        responses.append(httpx.Response(503))
     stream = instance.invoke_llm([], stream=True)
     assert next(stream).delta.message.content == "first"
     assert next(stream).delta.message.content == "second"
@@ -216,14 +247,73 @@ def test_stream_uses_cache_only_after_outage_and_retries_on_the_next_invocation(
         next(stream)
     assert rejected.value.phase == "output"
     assert provider.stream_closed
-    assert [json.loads(request.content)["input"] for request in requests] == [["first"]]
+    initial_posts = [] if quota_exhausted else [["first"]]
+    assert [json.loads(request.content)["input"] for request in requests] == initial_posts
+    assert quota.call_count == 1
     assert cache.lookup(context.tenant_id, ["first", "second", "flag"]) == {"flag": True}
 
     provider.parts = ["first"]
+    quota.return_value = 0
     responses.append(httpx.Response(200, json={"results": [{"flagged": False}]}))
     assert [chunk.delta.message.content for chunk in instance.invoke_llm([], stream=True)] == ["first"]
-    assert [json.loads(request.content)["input"] for request in requests] == [["first"], ["first"]]
+    assert [json.loads(request.content)["input"] for request in requests] == [*initial_posts, ["first"]]
+    assert quota.call_count == 2
     assert cache.lookup(context.tenant_id, ["first"]) == {"first": False}
+
+
+def test_rpm_denial_is_not_cached_and_nearby_slot_is_retried_once_available(
+    openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
+    rpm_admission: tuple[Callable[[], None], MagicMock],
+) -> None:
+    requests, responses = openai_transport
+    acquire, commands = rpm_admission
+    commands.side_effect = [60_000, 1, 0]
+    context = AppRequestContext(tenant_id="tenant", app_id="app")
+    rule = ModerationRule(type="openai_moderation", config={"inputs_config": {"enabled": True}})
+    client = _client(acquire_request=acquire)
+    cache = RedisHostedModerationVerdictCache(_Redis(), ttl=600, hash_key=client.cache_key)
+    service = BatchedHostedModerationService(client=client, cache=cache, batch_max_items=32, batch_max_text_bytes=8192)
+    with pytest.raises(HostedModerationUnavailableError, match="RPM admission timed out"):
+        service.check_segments(context, rule=rule, segments=["one", "two"], phase="input")
+    assert not requests
+    assert not cache.lookup("tenant", ["one", "two"])
+
+    responses.append(httpx.Response(200, json={"results": [{"flagged": False}, {"flagged": False}]}))
+    for _ in range(2):
+        service.check_segments(context, rule=rule, segments=["one", "two"], phase="input")
+    assert commands.call_count == 3
+    assert len(requests) == 1
+
+
+def test_stalled_redis_times_out_without_a_late_post_or_unbounded_admission_queue(
+    openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
+) -> None:
+    requests, _ = openai_transport
+    redis, commands = redis_transport
+    entered, release = Event(), Event()
+
+    def late_permit(*_args: object) -> int:
+        entered.set()
+        assert release.wait(5)
+        return 0
+
+    commands.side_effect = late_permit
+    limiter = RateLimiter("hosted_moderation:rpm:v1", 5000, 60, redis_client=redis)
+    with ThreadPoolExecutor(max_workers=1) as io, ThreadPoolExecutor(max_workers=1) as caller:
+        pool = HostedModerationAdmissionPool(io, capacity=1)
+        client = _client(acquire_request=partial(pool.acquire, limiter, timeout_ms=100))
+        try:
+            first = caller.submit(client.moderate, ["first"])
+            assert entered.wait(2)
+            with pytest.raises(HostedModerationUnavailableError, match="RPM admission timed out"):
+                first.result(timeout=2)
+            with pytest.raises(HostedModerationUnavailableError, match="RPM admission timed out"):
+                client.moderate(["second"])
+        finally:
+            release.set()
+    assert commands.call_count == 1
+    assert not requests
 
 
 def test_redis_failure_is_a_miss_and_cache_writes_are_best_effort() -> None:

@@ -1,9 +1,12 @@
 import json
 from collections.abc import Callable, Generator, Iterable
 from inspect import signature
+from threading import Barrier, Thread, current_thread
+from unittest.mock import MagicMock
 
 import httpx
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
 
@@ -430,8 +433,12 @@ def test_platform_switch_applies_to_manager_cache_and_preserves_explicit_policy(
     assert isinstance(unlimited.moderation, LLMModerationGuard) is expected
 
 
+@pytest.mark.parametrize("concurrency", [1, 2])
 def test_platform_moderation_applies_the_configured_segment_and_batch_limits(
-    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    concurrency: int,
+    hosted_moderation_quota: MagicMock,
 ) -> None:
     config_overrides(
         HOSTED_OPENAI_API_KEY="server-key",
@@ -439,29 +446,46 @@ def test_platform_moderation_applies_the_configured_segment_and_batch_limits(
         MODERATION_NON_STREAM_SEGMENT_SIZE=4,
         HOSTED_MODERATION_BATCH_MAX_ITEMS=2,
         HOSTED_MODERATION_BATCH_MAX_TEXT_BYTES=6,
+        HOSTED_MODERATION_BATCH_CONCURRENCY=concurrency,
+        HOSTED_MODERATION_RPM_LIMIT=4000,
+        REDIS_KEY_PREFIX="test-deployment",
     )
     batches: list[list[str]] = []
+    pair = Barrier(concurrency, timeout=5)
+    workers: set[Thread] = set()
 
     def moderate(request: httpx.Request) -> httpx.Response:
         texts: list[str] = json.loads(request.content)["input"]
         batches.append(texts)
+        workers.add(current_thread())
+        pair.wait()
         return httpx.Response(200, json={"results": [{"flagged": False} for _ in texts]})
 
-    guard = build_llm_moderation_guard(
-        AppRequestContext(tenant_id="test-tenant-id", app_id=""),
-        service=build_platform_moderation_service(),
-        rule=ModerationRule(
-            type="openai_moderation",
-            config={"inputs_config": {"enabled": True}, "outputs_config": {"enabled": False}},
-        ),
-        platform=True,
-    )
     messages = [UserPromptMessage(content=text) for text in ["a", "b", "abcdXY", "\u754c\u754c", "d"]]
+    expected = [["a", "b"], ["abcd", "XY"], ["\u754c\u754c"], ["d"]]
     with httpx.Client(transport=httpx.MockTransport(moderate)) as transport:
         monkeypatch.setattr(ssrf_module, "_get_ssrf_client", lambda _verify: transport)
-        guard.check_inputs(messages)
-
-    assert batches == [["a", "b"], ["abcd", "XY"], ["\u754c\u754c"], ["d"]]
+        for tenant in ("tenant-1", "tenant-2"):
+            batches.clear()
+            guard = build_llm_moderation_guard(
+                AppRequestContext(tenant_id=tenant, app_id=""),
+                service=build_platform_moderation_service(),
+                rule=ModerationRule(
+                    type="openai_moderation",
+                    config={"inputs_config": {"enabled": True}, "outputs_config": {"enabled": False}},
+                ),
+                platform=True,
+            )
+            guard.check_inputs(messages)
+            if concurrency == 1:
+                assert batches == expected
+            else:
+                assert sorted(batches) == sorted(expected)
+    assert len(workers) == concurrency
+    admissions = hosted_moderation_quota.call_args_list
+    assert len(admissions) == 2 * len(expected)
+    assert {call.args[3:7] for call in admissions} == {("test-deployment:hosted_moderation:rpm:v1:global", 60, 4000, 0)}
+    assert len({call.args[7] for call in admissions}) == len(admissions)
 
 
 @pytest.mark.parametrize(
@@ -473,6 +497,8 @@ def test_platform_moderation_applies_the_configured_segment_and_batch_limits(
         "incomplete",
         "api_error",
         "rate_limit",
+        "rpm_exhausted",
+        "rpm_redis_unavailable",
         "timeout",
         "missing_key",
     ],
@@ -482,6 +508,7 @@ def test_platform_guard_uses_openai_and_preserves_quota_and_failure_contracts(
     config_overrides: Callable[..., None],
     caplog: pytest.LogCaptureFixture,
     scenario: str,
+    hosted_moderation_quota: MagicMock,
 ) -> None:
     config_overrides(
         DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
@@ -494,6 +521,10 @@ def test_platform_guard_uses_openai_and_preserves_quota_and_failure_contracts(
         HOSTED_OPENAI_PAID_ENABLED=False,
         MODERATION_NON_STREAM_SEGMENT_SIZE=5,
     )
+    if scenario == "rpm_exhausted":
+        hosted_moderation_quota.return_value = 60_000
+    elif scenario == "rpm_redis_unavailable":
+        hosted_moderation_quota.side_effect = RedisConnectionError("private-redis-error")
     unbound, provider = make_moderated_model(quota=False, parts=["safe"])
     bundle = unbound.provider_model_bundle
     bundle.configuration.using_provider_type = ProviderType.SYSTEM
@@ -541,8 +572,9 @@ def test_platform_guard_uses_openai_and_preserves_quota_and_failure_contracts(
 
     generated = scenario != "input_rejected"
     expected_input = ["setup", "prior", "reply", "abcde", "f"]
-    expected_batches = [] if scenario == "missing_key" else [expected_input]
-    if generated and scenario != "missing_key":
+    no_post = scenario in {"missing_key", "rpm_exhausted", "rpm_redis_unavailable"}
+    expected_batches = [] if no_post else [expected_input]
+    if generated and not no_post:
         expected_batches.append(["safe"])
     if generated:
         (reservation,) = instance.reservations
@@ -551,7 +583,8 @@ def test_platform_guard_uses_openai_and_preserves_quota_and_failure_contracts(
     assert batches == expected_batches
     assert provider.invocations == int(generated)
     assert len(instance.reservations) == int(generated)
-    skipped = scenario in {"incomplete", "api_error", "rate_limit", "timeout", "missing_key"}
+    skipped = no_post or scenario in {"incomplete", "api_error", "rate_limit", "timeout"}
     assert ("Platform moderation unavailable; skipping unchecked segments" in caplog.text) is skipped
     assert "private-provider-error" not in caplog.text
+    assert "private-redis-error" not in caplog.text
     assert "server-key" not in caplog.text
