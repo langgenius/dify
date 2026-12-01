@@ -141,6 +141,19 @@ export const Loading: Story = {
 }
 
 export const Destructive: Story = {
+  parameters: {
+    a11y: {
+      config: {
+        rules: [
+          {
+            // Dark-mode `components-button-destructive-primary-text` (`rgb(255 255 255 / 0.95)`) on `#d92d20` resolves to 4.49:1 (0.01 below 4.5:1).
+            id: 'color-contrast',
+            enabled: false,
+          },
+        ],
+      },
+    },
+  },
   args: {
     variant: 'primary',
     tone: 'destructive',

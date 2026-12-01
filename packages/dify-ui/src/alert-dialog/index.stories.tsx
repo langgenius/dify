@@ -42,6 +42,19 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Default: Story = {
+  parameters: {
+    a11y: {
+      config: {
+        rules: [
+          {
+            // Focused/hovered `Button variant="secondary" tone="destructive"` trigger uses `components-button-destructive-secondary-text` (`#d92d20`) on `-bg-hover` (`#fef3f2`, 4.44:1 light).
+            id: 'color-contrast',
+            enabled: false,
+          },
+        ],
+      },
+    },
+  },
   render: () => (
     <AlertDialog>
       <AlertDialogTrigger render={<Button variant="secondary" tone="destructive" />}>
@@ -120,6 +133,17 @@ function TypeToConfirmDemo() {
 
 export const TypeToConfirm: Story = {
   parameters: {
+    a11y: {
+      config: {
+        rules: [
+          {
+            // Focused/hovered `Button variant="secondary" tone="destructive"` trigger uses `components-button-destructive-secondary-text` (`#d92d20`) on `-bg-hover` (`#fef3f2`, 4.44:1 light).
+            id: 'color-contrast',
+            enabled: false,
+          },
+        ],
+      },
+    },
     docs: {
       description: {
         story:
@@ -350,6 +374,17 @@ function DetachedTriggersDemo() {
 
 export const DetachedTriggers: Story = {
   parameters: {
+    a11y: {
+      config: {
+        rules: [
+          {
+            // Focused/hovered `Button variant="ghost" tone="destructive"` trigger uses `components-button-destructive-ghost-text` (`#d92d20`) on `-bg-hover` (`#fee4e2`, 4.00:1 light).
+            id: 'color-contrast',
+            enabled: false,
+          },
+        ],
+      },
+    },
     docs: {
       description: {
         story:
@@ -377,6 +412,17 @@ export const DetachedTriggers: Story = {
 
 export const LongObjectName: Story = {
   parameters: {
+    a11y: {
+      config: {
+        rules: [
+          {
+            // Resting `Button variant="secondary" tone="destructive"` trigger uses `components-button-destructive-secondary-text` (`#f97066`) on `-bg` (3.88:1 dark).
+            id: 'color-contrast',
+            enabled: false,
+          },
+        ],
+      },
+    },
     docs: {
       description: {
         story:

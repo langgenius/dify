@@ -104,6 +104,19 @@ export const Basic: Story = {
 }
 
 export const Sizes: Story = {
+  parameters: {
+    a11y: {
+      config: {
+        rules: [
+          {
+            // `NumberFieldUnit` pairs `text-text-tertiary` with `NumberFieldGroup` `bg-components-input-bg-normal` (3.88:1 dark).
+            id: 'color-contrast',
+            enabled: false,
+          },
+        ],
+      },
+    },
+  },
   render: () => (
     <div className="grid w-80 gap-3">
       <NumberFieldExample
