@@ -101,6 +101,7 @@ from models.agent import (
     AgentHomeSnapshot,
     AgentScope,
     AgentSource,
+    AgentStatus,
     AgentWorkingResourceStatus,
     AgentWorkspace,
     AgentWorkspaceBinding,
@@ -1053,6 +1054,9 @@ def test_node_composer_get_commits_and_reuses_inline_debug_conversation(
         pytest.param(None, id="owned-historical-snapshot"),
         pytest.param("other-agent", id="other-agents-snapshot"),
         pytest.param("published-binding", id="no-draft-binding"),
+        pytest.param("archived-inline", id="archived-inline-agent"),
+        pytest.param("wrong-inline-node", id="wrong-inline-node"),
+        pytest.param("wrong-roster-scope", id="wrong-roster-scope"),
     ],
 )
 def test_node_composer_get_requires_owned_snapshot_and_draft_binding(
@@ -1068,7 +1072,8 @@ def test_node_composer_get_requires_owned_snapshot_and_draft_binding(
             source=AgentSource.WORKFLOW,
             app_id=target.app_id,
             workflow_id=target.workflow_id,
-            workflow_node_id="node-1",
+            workflow_node_id="other-node" if failure == "wrong-inline-node" else "node-1",
+            status=AgentStatus.ARCHIVED if failure == "archived-inline" else AgentStatus.ACTIVE,
         )
         snapshot_owner = inline_agent
         if failure == "other-agent":
@@ -1092,7 +1097,11 @@ def test_node_composer_get_requires_owned_snapshot_and_draft_binding(
             workflow_id=target.workflow_id,
             workflow_version="2026-01-01 00:00:00" if failure == "published-binding" else Workflow.VERSION_DRAFT,
             node_id="node-1",
-            binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+            binding_type=(
+                WorkflowAgentBindingType.ROSTER_AGENT
+                if failure == "wrong-roster-scope"
+                else WorkflowAgentBindingType.INLINE_AGENT
+            ),
             agent_id=inline_agent.id,
             current_snapshot_id=current_snapshot.id,
             node_job_config=WorkflowNodeJobConfig(),
@@ -1116,10 +1125,16 @@ def test_node_composer_get_requires_owned_snapshot_and_draft_binding(
             assert body["active_config_snapshot"]["id"] == historical_id
             assert body["binding"]["current_snapshot_id"] == historical_id
             assert body["agent_soul"]["prompt"]["system_prompt"] == "Historical prompt"
+            assert stored_agent.backing_app_id
+            assert body["backing_app_id"] == body["agent"]["backing_app_id"] == stored_agent.backing_app_id
+            assert body["hidden_app_backed"] is True
+            assert body["agent"]["hidden_app_backed"] is True
         else:
             assert response.status_code == HTTPStatus.NOT_FOUND, body
-            assert body["code"] == "agent_version_not_found_error"
+            expected_code = "agent_not_found_error" if failure == "archived-inline" else "agent_version_not_found_error"
+            assert body["code"] == expected_code
             assert stored_agent.backing_app_id is None
+            assert session.scalar(select(App.id).where(App.mode == AppMode.AGENT)) is None
             assert session.scalar(select(AgentDebugConversation.id)) is None
             assert session.scalar(select(Conversation.id)) is None
 
