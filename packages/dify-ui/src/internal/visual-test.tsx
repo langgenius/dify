@@ -1,7 +1,7 @@
 import type * as React from 'react'
 import type { Locator } from 'vite-plus/test/browser'
 import type { RenderResult } from 'vitest-browser-react'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, onTestFinished } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { cleanup, render } from 'vitest-browser-react'
 import { cn } from '../cn'
@@ -43,6 +43,48 @@ type VisualMatrixOptions = Omit<VisualCaseOptions, 'render' | 'name'>
 const VISUAL_THEMES: readonly VisualTheme[] = ['light', 'dark']
 const DEFAULT_CANVAS_WIDTH = 640
 const DEFAULT_CANVAS_PADDING = 24
+const FNV_OFFSET_BASIS = 0x811c9dc5
+const FNV_PRIME = 0x01000193
+const textEncoder = new TextEncoder()
+const captureCountsByTest = new Map<string, Map<string, number>>()
+
+function hashScreenshotName(value: string): string {
+  // Hash the raw unsanitized name so distinct inputs (e.g. spaces vs hyphens) do not collide
+  // after Vitest normalizes screenshot filenames.
+  let hash = FNV_OFFSET_BASIS
+  for (const byte of textEncoder.encode(value)) {
+    hash ^= byte
+    hash = Math.imul(hash, FNV_PRIME)
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
+function getTestCaptureCounts(testKey: string): Map<string, number> {
+  const existing = captureCountsByTest.get(testKey)
+  if (existing) {
+    return existing
+  }
+
+  const counts = new Map<string, number>()
+  captureCountsByTest.set(testKey, counts)
+  onTestFinished(() => {
+    if (captureCountsByTest.get(testKey) === counts) {
+      captureCountsByTest.delete(testKey)
+    }
+  })
+  return counts
+}
+
+function resolveScreenshotBaseName(explicitName?: string): string {
+  const currentTestName = expect.getState().currentTestName
+  const rawBaseName = explicitName || currentTestName || 'snapshot'
+  const hash = hashScreenshotName(rawBaseName)
+  const testCounts = getTestCaptureCounts(currentTestName ?? '')
+  const captureIndex = (testCounts.get(rawBaseName) ?? 0) + 1
+  testCounts.set(rawBaseName, captureIndex)
+  const captureSuffix = captureIndex === 1 ? '' : `-${captureIndex}`
+  return `${rawBaseName}-${hash}${captureSuffix}`
+}
 
 function normalizeVisualCase(
   scenario: VisualScenario,
@@ -142,7 +184,7 @@ export async function expectVisualThemes(
     capture = captureDefaultScreenshot,
   } = normalizeVisualCase(scenario, options)
 
-  const baseName = name || expect.getState().currentTestName || 'snapshot'
+  const baseName = resolveScreenshotBaseName(name)
   const previousTheme = document.documentElement.getAttribute('data-theme')
 
   try {

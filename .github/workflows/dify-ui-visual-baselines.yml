@@ -266,9 +266,23 @@ jobs:
       pull-requests: read
 
     steps:
+      - name: Check visual baseline GitHub App credentials
+        id: app-credentials
+        shell: bash
+        env:
+          APP_CLIENT_ID: ${{ vars.DIFY_UI_VISUAL_BASELINES_APP_CLIENT_ID || secrets.DIFY_UI_VISUAL_BASELINES_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.DIFY_UI_VISUAL_BASELINES_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$APP_CLIENT_ID" && -n "$APP_PRIVATE_KEY" ]]; then
+            echo "has_app_credentials=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_app_credentials=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Mint scoped GitHub App token (optional)
         id: app-token
-        if: ${{ (vars.DIFY_UI_VISUAL_BASELINES_APP_CLIENT_ID != '' || secrets.DIFY_UI_VISUAL_BASELINES_APP_CLIENT_ID != '') && secrets.DIFY_UI_VISUAL_BASELINES_APP_PRIVATE_KEY != '' }}
+        if: ${{ steps.app-credentials.outputs.has_app_credentials == 'true' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.DIFY_UI_VISUAL_BASELINES_APP_CLIENT_ID || secrets.DIFY_UI_VISUAL_BASELINES_APP_CLIENT_ID }}
@@ -481,7 +495,7 @@ jobs:
           esac
           EOF
           GIT_PUSH_TOKEN="$push_token" GIT_ASKPASS="$git_askpass" GIT_TERMINAL_PROMPT=0 \
-            git push origin "HEAD:refs/heads/${TARGET_BRANCH}"
+            git push --force-with-lease="refs/heads/${TARGET_BRANCH}:${EXPECTED_HEAD_SHA}" origin "HEAD:refs/heads/${TARGET_BRANCH}"
 
           {
             echo "### dify-ui visual baselines updated on \`${TARGET_BRANCH}\`"

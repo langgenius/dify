@@ -63,7 +63,7 @@ describe('visual-test helper', () => {
         expect(metrics.hasTextClass).toBe(true)
         expect(metrics.mountedCanvasCount).toBe(1)
         expect(metrics.screenshotName).toMatch(
-          new RegExp(`^visual-test helper > matrix > \\w+-${context.theme}$`),
+          new RegExp(`^visual-test helper > matrix > \\w+-[0-9a-f]{8}-${context.theme}$`),
         )
 
         if (context.screenshotName.startsWith('visual-test helper > matrix > defaultCanvas-')) {
@@ -107,15 +107,15 @@ describe('visual-test helper', () => {
             name: 'explicit-override',
             render: () => <span>Explicit</span>,
             capture: ({ screenshotName }) => {
-              expect(screenshotName).toBe('explicit-override-light')
+              expect(screenshotName).toMatch(/^explicit-override-[0-9a-f]{8}-light$/)
             },
           },
         },
         {
           themes: ['light'],
           capture: ({ screenshotName }) => {
-            expect(screenshotName).toBe(
-              'visual-test helper > nested suite baseline naming > suite alpha > shared matrix > sharedScenario-light',
+            expect(screenshotName).toMatch(
+              /^visual-test helper > nested suite baseline naming > suite alpha > shared matrix > sharedScenario-[0-9a-f]{8}-light$/,
             )
           },
         },
@@ -131,8 +131,8 @@ describe('visual-test helper', () => {
         {
           themes: ['light'],
           capture: ({ screenshotName }) => {
-            expect(screenshotName).toBe(
-              'visual-test helper > nested suite baseline naming > suite beta > shared matrix > sharedScenario-light',
+            expect(screenshotName).toMatch(
+              /^visual-test helper > nested suite baseline naming > suite beta > shared matrix > sharedScenario-[0-9a-f]{8}-light$/,
             )
           },
         },
@@ -168,6 +168,7 @@ describe('visual-test helper', () => {
       })
 
     try {
+      let capturedScreenshotName: string | undefined
       const pending = expectVisualThemes(() => <span>Font wait</span>, {
         name: 'font-wait',
         themes: ['light'],
@@ -175,15 +176,17 @@ describe('visual-test helper', () => {
           events.push('play')
         },
         capture: ({ screenshotName }) => {
+          capturedScreenshotName = screenshotName
           events.push(`capture:${screenshotName}`)
         },
       })
 
       await Promise.resolve()
-      expect(events).not.toContain('capture:font-wait-light')
+      expect(events.some((event) => event.startsWith('capture:'))).toBe(false)
       resolveFonts()
       await pending
 
+      expect(capturedScreenshotName).toMatch(/^font-wait-[0-9a-f]{8}-light$/)
       expect(events).toEqual([
         'fonts-ready',
         'raf',
@@ -192,7 +195,7 @@ describe('visual-test helper', () => {
         'fonts-ready',
         'raf',
         'raf',
-        'capture:font-wait-light',
+        `capture:${capturedScreenshotName}`,
       ])
     } finally {
       rafSpy.mockRestore()
@@ -218,5 +221,104 @@ describe('visual-test helper', () => {
     expect(document.body.querySelectorAll('.bg-components-panel-bg')).toHaveLength(0)
 
     document.documentElement.dataset.theme = 'light'
+  })
+
+  it('preserves distinct deterministic screenshot names for open menu and open-menu after sanitization', async () => {
+    const sanitizeVitestScreenshotName = (input: string) =>
+      input
+        .split('/')
+        .map((segment) =>
+          segment
+            .replace(/\s+/g, '-')
+            .replace(/[^\w-]+/g, '')
+            .replace(/-{2,}/g, '-'),
+        )
+        .join('/')
+
+    const capturedNames: string[] = []
+
+    await expectVisualThemes(() => <span>Open menu</span>, {
+      name: 'open menu',
+      themes: ['light'],
+      capture: ({ screenshotName }) => {
+        capturedNames.push(screenshotName)
+      },
+    })
+    await expectVisualThemes(() => <span>Open-menu</span>, {
+      name: 'open-menu',
+      themes: ['light'],
+      capture: ({ screenshotName }) => {
+        capturedNames.push(screenshotName)
+      },
+    })
+    await expectVisualThemes(() => <span>Open menu repeat</span>, {
+      name: 'open menu',
+      themes: ['light'],
+      capture: ({ screenshotName }) => {
+        capturedNames.push(screenshotName)
+      },
+    })
+
+    const [openMenu, openHyphenMenu, repeatedOpenMenu] = capturedNames
+    expect(openMenu).toMatch(/^open menu-[0-9a-f]{8}-light$/)
+    expect(openHyphenMenu).toMatch(/^open-menu-[0-9a-f]{8}-light$/)
+    expect(openMenu).not.toBe(openHyphenMenu)
+    expect(sanitizeVitestScreenshotName(openMenu!)).not.toBe(
+      sanitizeVitestScreenshotName(openHyphenMenu!),
+    )
+    expect(repeatedOpenMenu).toBe(openMenu!.replace(/-light$/, '-2-light'))
+  })
+
+  it('assigns distinct screenshot names to multiple unnamed captures in the same test', async () => {
+    const capturedNames: string[] = []
+
+    await expectVisualThemes((theme) => <span>First {theme}</span>, {
+      capture: ({ screenshotName }) => {
+        capturedNames.push(screenshotName)
+      },
+    })
+    await expectVisualThemes((theme) => <span>Second {theme}</span>, {
+      capture: ({ screenshotName }) => {
+        capturedNames.push(screenshotName)
+      },
+    })
+
+    expect(capturedNames).toHaveLength(4)
+    const [firstLight, firstDark, secondLight, secondDark] = capturedNames
+    expect(firstLight).toMatch(
+      /^visual-test helper > assigns distinct screenshot names to multiple unnamed captures in the same test-[0-9a-f]{8}-light$/,
+    )
+    expect(firstDark).toBe(firstLight!.replace(/-light$/, '-dark'))
+    expect(secondLight).toBe(firstLight!.replace(/-light$/, '-2-light'))
+    expect(secondDark).toBe(firstLight!.replace(/-light$/, '-2-dark'))
+    expect(new Set(capturedNames).size).toBe(4)
+  })
+
+  describe('per-test capture isolation', () => {
+    it('does not leak capture counts when an earlier capture throws', async () => {
+      await expect(
+        expectVisualThemes(() => <span>Throws</span>, {
+          name: 'isolated-capture',
+          themes: ['light'],
+          play: () => {
+            throw new Error('boom')
+          },
+        }),
+      ).rejects.toThrow('boom')
+    })
+
+    it('starts capture indexing fresh in a subsequent test', async () => {
+      let capturedName: string | undefined
+
+      await expectVisualThemes(() => <span>Fresh</span>, {
+        name: 'isolated-capture',
+        themes: ['light'],
+        capture: ({ screenshotName }) => {
+          capturedName = screenshotName
+        },
+      })
+
+      expect(capturedName).toMatch(/^isolated-capture-[0-9a-f]{8}-light$/)
+    })
   })
 })
