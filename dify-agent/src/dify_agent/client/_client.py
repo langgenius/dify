@@ -16,6 +16,7 @@ import inspect
 import json
 import time
 from collections.abc import AsyncIterator, Callable, Iterator
+from io import IncrementalNewlineDecoder
 from json import JSONDecodeError
 from types import TracebackType
 from typing import Any, Self, TypeVar, cast
@@ -101,45 +102,31 @@ class _ReconnectableStreamError(Exception):
 
 
 class _SSELineDecoder:
-    """Split SSE text using only the line endings defined by the SSE specification."""
-
-    _buffer: str
+    """Normalize only CR, LF and CRLF; join an unfinished line once, never on each read."""
 
     def __init__(self) -> None:
-        self._buffer = ""
+        self._newlines = IncrementalNewlineDecoder(None, translate=True)
+        self._fragments: list[str] = []
 
     def decode(self, text: str) -> list[str]:
-        data = self._buffer + text
-        self._buffer = ""
-        lines: list[str] = []
-        start = 0
-        index = 0
-
-        while index < len(data):
-            char = data[index]
-            if char == "\n":
-                lines.append(data[start:index])
-                index += 1
-                start = index
-                continue
-            if char == "\r":
-                if index + 1 == len(data):
-                    break
-                lines.append(data[start:index])
-                index += 2 if data[index + 1] == "\n" else 1
-                start = index
-                continue
-            index += 1
-
-        self._buffer = data[start:]
+        lines = self._newlines.decode(text).split("\n")
+        tail = lines.pop()
+        if lines and self._fragments:
+            self._fragments.append(lines[0])
+            lines[0] = self._finish_line()
+        if tail:
+            self._fragments.append(tail)
         return lines
 
     def flush(self) -> list[str]:
-        if not self._buffer:
-            return []
-        line = self._buffer[:-1] if self._buffer.endswith("\r") else self._buffer
-        self._buffer = ""
-        return [line]
+        # A trailing CR can terminate an empty line even when there are no fragments.
+        final_newline = self._newlines.decode("", final=True)
+        return [self._finish_line()] if final_newline or self._fragments else []
+
+    def _finish_line(self) -> str:
+        line = "".join(self._fragments)
+        self._fragments.clear()
+        return line
 
 
 class _SSEDecoder:
