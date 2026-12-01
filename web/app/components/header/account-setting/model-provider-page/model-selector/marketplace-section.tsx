@@ -116,7 +116,7 @@ function MarketplaceSection({
           </ul>
           <div className="px-1 pb-1">
             <a
-              className="flex cursor-pointer items-center gap-0.5 rounded-md px-3 py-1.5 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+              className="flex items-center gap-0.5 rounded-md px-3 py-1.5 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
               href={marketplace.category(PluginCategoryEnum.model, { theme })}
               target="_blank"
               rel="noopener noreferrer"

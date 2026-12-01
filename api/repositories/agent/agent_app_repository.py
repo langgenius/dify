@@ -83,6 +83,7 @@ from repositories.app.console_repository import (
     find_console_app,
 )
 from repositories.app.response import app_record
+from repositories.file.upload_file_repository import lock_added_upload_file_references
 from repositories.resource_access_token_repository import ResourceAccessTokenCleanupRepository
 from repositories.tag_repository import TagRepository
 from services.agent.agent_app_contracts import (
@@ -947,6 +948,7 @@ class AgentAppRepository:
                 draft.agent_workspace_binding_id = None
 
             soul = AgentSoulConfig.model_validate(shared.config_snapshot_dict)
+            previous_payload = draft.config_snapshot_dict if draft is not None else None
             if draft is None:
                 draft = AgentConfigDraft(
                     tenant_id=tenant_id,
@@ -958,8 +960,11 @@ class AgentAppRepository:
                     config_snapshot=soul,
                 )
                 session.add(draft)
-            else:
-                draft.config_snapshot = soul
+                session.flush()
+            lock_added_upload_file_references(
+                session=session, tenant_id=tenant_id, previous=previous_payload, current=soul.model_dump(mode="json")
+            )
+            draft.config_snapshot = soul
             draft.base_snapshot_id = shared.base_snapshot_id
             draft.home_snapshot_id = shared.home_snapshot_id
             draft.updated_by = account_id

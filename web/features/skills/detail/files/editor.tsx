@@ -9,7 +9,7 @@ import type { ChangeEvent, InputEvent, KeyboardEvent } from 'react'
 import type { SkillDraftMutationCoordinator } from '../mutations'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import dynamic from 'next/dynamic'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -285,39 +285,43 @@ export function SkillFileEditor({
     setExternalContentRevision((revision) => revision + 1)
   }, [draftContent, editableDraftContent])
   const shouldFetchTextFileContent = !!file && isTextFile(file) && file.content == null
-  const textContentQuery = useQuery({
-    queryKey: ['skill-file-text-content', skillId, selectedVersionId, filePath, fileHash],
-    meta: { errorToast: false },
-    queryFn: async () => {
-      if (!filePath) throw new Error('file path is required')
-      const blob = await fetchSkillFileBlob({
-        path: filePath,
-        skillId,
-        versionId: selectedVersionId,
-      })
-      return blob.text()
-    },
-    enabled: shouldFetchTextFileContent,
-  })
+  const textContentQuery = useQuery(
+    queryOptions({
+      queryKey: ['skill-file-text-content', skillId, selectedVersionId, filePath, fileHash],
+      meta: { errorToast: false },
+      queryFn: async () => {
+        if (!filePath) throw new Error('file path is required')
+        const blob = await fetchSkillFileBlob({
+          path: filePath,
+          skillId,
+          versionId: selectedVersionId,
+        })
+        return blob.text()
+      },
+      enabled: shouldFetchTextFileContent,
+    }),
+  )
   const isTextContentUnavailable = shouldFetchTextFileContent && textContentQuery.data == null
   const isTextContentPending = isTextContentUnavailable && textContentQuery.isPending
   const isTextContentError = isTextContentUnavailable && textContentQuery.isError
   const canEdit = !!file && isTextFile(file) && !readonly && !isTextContentUnavailable
   const canPreviewBinaryFile =
     !!file && !isTextFile(file) && (isSkillImageFile(file) || isSkillPdfFile(file))
-  const binaryPreviewQuery = useQuery({
-    queryKey: ['skill-file-blob-preview', skillId, selectedVersionId, filePath, fileHash],
-    meta: { errorToast: false },
-    queryFn: () => {
-      if (!filePath) throw new Error('file path is required')
-      return fetchSkillFileBlob({
-        path: filePath,
-        skillId,
-        versionId: selectedVersionId,
-      })
-    },
-    enabled: canPreviewBinaryFile,
-  })
+  const binaryPreviewQuery = useQuery(
+    queryOptions({
+      queryKey: ['skill-file-blob-preview', skillId, selectedVersionId, filePath, fileHash],
+      meta: { errorToast: false },
+      queryFn: () => {
+        if (!filePath) throw new Error('file path is required')
+        return fetchSkillFileBlob({
+          path: filePath,
+          skillId,
+          versionId: selectedVersionId,
+        })
+      },
+      enabled: canPreviewBinaryFile,
+    }),
+  )
   const downloadMutation = useMutation({
     meta: { errorToast: false },
     mutationFn: () => {
@@ -1094,7 +1098,7 @@ export function SkillFileEditor({
             <button
               type="button"
               aria-label={t(($) => $['skillManagement.detail.builder.open'])}
-              className="flex h-8 w-33.25 cursor-pointer items-center justify-center gap-0.5 rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3 py-2 system-xs-semibold-uppercase text-text-accent shadow-xs outline-hidden backdrop-blur-[5px] hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+              className="flex h-8 w-33.25 items-center justify-center gap-0.5 rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3 py-2 system-xs-semibold-uppercase text-text-accent shadow-xs outline-hidden backdrop-blur-[5px] hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
               onClick={onOpenBuilder}
             >
               <span aria-hidden className="i-ri-box-3-line size-4" />
@@ -1230,7 +1234,7 @@ export function SkillFileEditor({
                           <button
                             type="button"
                             aria-label={t(($) => $['skillManagement.detail.cancelAddMetadata'])}
-                            className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-text-quaternary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                            className="flex size-6 shrink-0 items-center justify-center rounded-md text-text-quaternary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
                             onClick={handleCancelAddMetadata}
                           >
                             <span aria-hidden className="i-ri-delete-bin-line size-3.5" />
@@ -1276,7 +1280,7 @@ export function SkillFileEditor({
                       <div className="flex flex-col items-start px-1">
                         <button
                           type="button"
-                          className="flex h-6 shrink-0 cursor-pointer items-center justify-center gap-px overflow-hidden rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1.5 system-xs-medium text-components-button-secondary-text shadow-xs outline-hidden backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                          className="flex h-6 shrink-0 items-center justify-center gap-px overflow-hidden rounded-md border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-1.5 system-xs-medium text-components-button-secondary-text shadow-xs outline-hidden backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
                           onClick={() => {
                             setMetadataAdding(true)
                             window.requestAnimationFrame(() => metadataKeyInputRef.current?.focus())

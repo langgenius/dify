@@ -34,6 +34,7 @@ from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import AppStatus, ConversationFromSource, CustomizeTokenStrategy
 from models.enums import InvokeFrom as ModelInvokeFrom
+from models.external_agent_trace import ExternalAgentDataTombstone
 from models.model import (
     AccountTrialAppRecord,
     App,
@@ -56,13 +57,15 @@ from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfi
 from repositories.app.workflow_comment_repository import WorkflowCommentRepository
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from repositories.app_statistic_query_repository import AppStatisticQueryRepository
-from repositories.human_input_file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
+from repositories.conversation.message_file_preview_repository import MessageFilePreviewQueryRepository
+from repositories.file.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
+from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
+from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
-from repositories.message_file_preview_repository import MessageFilePreviewQueryRepository
+from repositories.knowledge.external_repository import SQLAlchemyExternalKnowledgeRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
-from repositories.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
-from repositories.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
+from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
 from repositories.workflow_run_archive_repository import WorkflowRunArchiveBundleQueryRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
@@ -129,13 +132,15 @@ from services.installed_app_access_service import (
 )
 from services.installed_app_generation_adapters import AppGenerateServiceRuntime as InstalledAppGenerateServiceRuntime
 from services.installed_app_generation_service import InstalledAppGenerationService
+from services.installed_app_service import InstalledAppListMode
+from services.knowledge.admission.limits import _RECORD_RATE_LIMIT_REQUEST_LUA
 from services.knowledge.api_key_service import DatasetApiKeyService
 from services.knowledge.dataset_access import DatasetAccessService
 from services.knowledge.datasets.adapters import SQLAlchemyDatasetOperations
 from services.knowledge.datasets.application import DatasetApplicationService
 from services.knowledge.document_sync import DocumentSyncApplicationService
 from services.knowledge.documents.application import DatasetDocumentApplicationService
-from services.knowledge.external.adapters import SQLAlchemyExternalKnowledgeOperations
+from services.knowledge.external.adapters import ExternalKnowledgeGateway
 from services.knowledge.external.application import ExternalKnowledgeApplicationService
 from services.knowledge.indexing.adapters.estimate import IndexingEstimateAdapter, SQLAlchemyProcessRuleReader
 from services.knowledge.indexing.adapters.sources import NotionSourceResolver
@@ -397,7 +402,7 @@ def test_build_application_services_preserves_composed_boundaries(
     assert isinstance(services.dataset_api_keys, DatasetApiKeyService)
     assert services.dataset_api_keys._access is services.knowledge.datasets._dataset_access
     assert isinstance(services.oauth_device, OAuthDeviceApplicationService)
-    assert register_script.call_count == 3
+    assert register_script.call_args_list.count(call(_RECORD_RATE_LIMIT_REQUEST_LUA)) == 1
     assert services.conversation_queries._files is services.message_queries._files
 
     assert isinstance(services.installed_apps.generation, InstalledAppGenerationService)
@@ -429,9 +434,10 @@ def test_build_application_services_preserves_composed_boundaries(
     dataset_operations = services.knowledge.datasets._operations
     assert isinstance(dataset_operations, SQLAlchemyDatasetOperations)
     assert dataset_operations._members_service is services.rbac.members
-    external_operations = services.knowledge.external._operations
-    assert isinstance(external_operations, SQLAlchemyExternalKnowledgeOperations)
-    assert external_operations._members is services.rbac.members
+    external_repository = services.knowledge.external._repository
+    assert isinstance(external_repository, SQLAlchemyExternalKnowledgeRepository)
+    assert isinstance(services.knowledge.external._retrieval, ExternalKnowledgeGateway)
+    assert services.knowledge.external._dataset_details is dataset_operations
 
 
 @pytest.mark.parametrize(
@@ -529,7 +535,8 @@ def test_build_application_services_reuses_file_service(
     )
 
     assert isinstance(services.files, FileService)
-    assert services.files._session_maker is sqlite_session_factory
+    assert isinstance(services.files._files, UploadFileRepository)
+    assert services.files._files._session_factory is sqlite_session_factory
     assert services.web_app_runtime._file_service is services.files
 
 
@@ -1848,6 +1855,7 @@ def test_installed_app_management_composition_reads_real_installations_and_curre
             limit=1,
             app_id=None,
             name=None,
+            mode=InstalledAppListMode.ALL,
         )
         assert page.editable is True
         assert page.has_more is False
@@ -1986,6 +1994,9 @@ def test_installed_app_conversations_wire_real_persistence_naming_and_cleanup(
         initialization_password="",
         redis=_redis(),
     )
+    # The real lifecycle callback resolves the composition root lazily, as in
+    # application startup; direct construction must install that same root.
+    monkeypatch.setitem(naming_app.extensions, "application_services", services)
     admitted_app = services.installed_apps.access.get_access(
         installed_app_id=installed_app_ref.id,
         tenant_id=installed_app_ref.tenant_id,
@@ -2020,6 +2031,17 @@ def test_installed_app_conversations_wire_real_persistence_naming_and_cleanup(
     assert len([path for path, _payload in naming_plugin.requests if path.endswith("/llm/invoke")]) == 1
     assert get_credit_usage_metadata() == previous_metadata
     assert queued == [conversation_id]
+    with sqlite_session_factory() as session:
+        assert (
+            session.scalar(
+                select(ExternalAgentDataTombstone.id).where(
+                    ExternalAgentDataTombstone.tenant_id == owner_tenant_id,
+                    ExternalAgentDataTombstone.owner_kind == "conversation",
+                    ExternalAgentDataTombstone.owner_id == conversation_id,
+                )
+            )
+            is not None
+        )
     assert active_connections == 0
 
 
@@ -2171,3 +2193,94 @@ def test_installed_app_visibility_propagates_access_unavailable_with_original_ca
     assert type(caught.value) is WebAppAccessUnavailableError
     assert caught.value.__cause__ is enterprise_error
     assert enterprise_request.call_count == (2 if failure_stage == "permissions" else 1)
+
+
+@pytest.mark.parametrize("edition", list(DeploymentEdition))
+@pytest.mark.parametrize("enabled", [True, False])
+def test_account_passport_exchange_is_controlled_by_configuration_in_every_edition(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    edition: DeploymentEdition,
+    enabled: bool,
+) -> None:
+    from libs.passport import PassportService
+    from models.model import AppModelConfig, EndUser
+    from services.enterprise.enterprise_service import WebAppSettings
+    from services.web_passport_service import WebPassportAccountExchangeDisabledError
+    from tests.helpers.unit.config_override import apply_config_overrides
+
+    apply_config_overrides(
+        monkeypatch,
+        WEBAPP_ACCOUNT_PASSPORT_ENABLED=enabled,
+        SECRET_KEY="test-account-passport-configuration-signing-key",
+    )
+    monkeypatch.setattr(
+        EnterpriseService.WebAppAuth,
+        "get_app_access_mode_by_id",
+        lambda *_args, **_kwargs: WebAppSettings(accessMode="public"),
+    )
+    account = Account(name="Consumer", email="consumer@example.com")
+    sqlite_session.add(account)
+    app_model = App(tenant_id=str(uuid4()), name="Rollout", mode=AppMode.CHAT, enable_site=True, enable_api=False)
+    sqlite_session.add(app_model)
+    sqlite_session.flush()
+    config = AppModelConfig(app_id=app_model.id)
+    sqlite_session.add(config)
+    sqlite_session.flush()
+    app_model.app_model_config_id = config.id
+    sqlite_session.add(
+        Site(
+            app_id=app_model.id,
+            code="rollout-code",
+            title="Rollout",
+            default_language="en-US",
+            customize_token_strategy=CustomizeTokenStrategy.UUID,
+        )
+    )
+    sqlite_session.commit()
+    services = ext_application_services.build_application_services(
+        database_client=sqlite_session_factory,
+        deployment_edition=edition,
+        initialization_password="",
+        redis=_redis(),
+    )
+    token = PassportService().issue(
+        {
+            "sub": "Web API Account Login",
+            "token_source": "webapp_account_login",
+            "auth_type": "internal",
+            "user_id": account.id,
+            "exp": 2_000_000_000,
+        }
+    )
+    if not enabled:
+        with pytest.raises(WebPassportAccountExchangeDisabledError):
+            services.web_passport.issue_for_account(app_code="rollout-code", access_token=token)
+        assert sqlite_session.scalar(select(EndUser.id).where(EndUser.account_id == account.id)) is None
+        return
+
+    result = services.web_passport.issue_for_account(app_code="rollout-code", access_token=token)
+    claims = PassportService().verify(result.access_token)
+    stored = sqlite_session.get(EndUser, claims["end_user_id"])
+    assert stored is not None
+    assert stored.account_id == account.id
+    assert "account_id" not in claims
+    assert "user_id" not in claims
+
+    apply_config_overrides(monkeypatch, WEBAPP_ACCOUNT_PASSPORT_ENABLED=False)
+    reader = ext_application_services.build_application_services(
+        database_client=sqlite_session_factory,
+        deployment_edition=edition,
+        initialization_password="",
+        redis=_redis(),
+    )
+    assert not reader.web_authentication.get_login_status(
+        app_code="rollout-code",
+        user_id=None,
+        access_token=None,
+        app_session_token=result.access_token,
+        account_login_token=token,
+    ).app_logged_in
+    with pytest.raises(WebPassportAccountExchangeDisabledError):
+        reader.web_passport.issue_for_account(app_code="rollout-code", access_token=token)

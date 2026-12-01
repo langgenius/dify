@@ -5,7 +5,9 @@ import json
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from functools import partial
+from unittest.mock import MagicMock, create_autospec
 
 import pytest
 from openpyxl import load_workbook
@@ -31,6 +33,7 @@ from core.evaluation.evaluation_manager import EvaluationManager
 from core.evaluation.exceptions import EvaluationWorkflowVersionNotFoundError
 from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
 from core.rbac import RBACPermission, RBACResourceScope
+from extensions.ext_application_services import ApplicationServices
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.node_events import NodeRunResult
 from libs.datetime_utils import naive_utc_now
@@ -60,6 +63,7 @@ from services.agent.evaluation_target_service import ResolvedAgentEvaluationTarg
 from services.errors.base import NoPermissionError
 from services.errors.evaluation import EvaluationDatasetInvalidError
 from services.evaluation_service import EvaluationService
+from services.knowledge.hit_testing.application import HitTestingApplicationService
 from services.variable_truncator import VariableTruncator
 from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_service import WorkflowService
@@ -88,6 +92,19 @@ def _agent() -> Agent:
         scope=AgentScope.ROSTER,
         source=AgentSource.AGENT_APP,
     )
+
+
+@pytest.fixture
+def evaluation_hit_testing(
+    monkeypatch: pytest.MonkeyPatch, account_application_services: ApplicationServices
+) -> MagicMock:
+    hit_testing = create_autospec(HitTestingApplicationService, instance=True, spec_set=True)
+    services = replace(
+        account_application_services,
+        knowledge=replace(account_application_services.knowledge, hit_testing=hit_testing),
+    )
+    monkeypatch.setattr("extensions.ext_application_services.application_services", lambda: services)
+    return hit_testing
 
 
 def _workflow_with_nodes(nodes: list[tuple[str, dict[str, object]]]) -> Workflow:
@@ -911,8 +928,11 @@ def test_trigger_target_config_is_rejected_before_saving(
 
 
 def test_trigger_target_template_is_rejected_even_with_snippet_input_fields(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    account_application_services: ApplicationServices, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
+    monkeypatch.setattr(
+        "extensions.ext_application_services.application_services", lambda: account_application_services
+    )
     trigger_workflow = _workflow_with_nodes([("schedule-1", {"type": "trigger-schedule"})])
     monkeypatch.setattr(WorkflowService, "__init__", lambda _self: None)
     monkeypatch.setattr(WorkflowService, "get_published_workflow", lambda *_args, **_kwargs: trigger_workflow)
@@ -933,8 +953,11 @@ def test_trigger_target_template_is_rejected_even_with_snippet_input_fields(
 
 
 def test_snippet_template_uses_saved_input_fields_without_a_workflow(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    account_application_services: ApplicationServices, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
+    monkeypatch.setattr(
+        "extensions.ext_application_services.application_services", lambda: account_application_services
+    )
     input_fields = [{"variable": "query", "type": "text-input"}]
     snippet = CustomizedSnippet(
         tenant_id="tenant-1",
@@ -2599,6 +2622,7 @@ def test_start_agent_run_persists_and_dispatches_agent_snapshot(
     assert _dispatched_inputs(dispatched_payload)[0]["inputs"] == {"query": "hello"}
 
 
+@pytest.mark.usefixtures("evaluation_hit_testing")
 def test_run_single_app_target_loads_pinned_workflow_version(
     monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
@@ -2926,12 +2950,11 @@ def test_execute_targets_notifies_started_workers_after_fatal_failure(monkeypatc
     assert stopped == [("run-1", [4, 5])]
 
 
-def test_execute_retrieval_targets_sets_account_tenant_with_worker_session(
+def test_execute_retrieval_targets_preserves_worker_account_and_tenant_scope(
+    evaluation_hit_testing: MagicMock,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ) -> None:
-    from services.hit_testing_service import HitTestingService
-
     account = make_account()
     tenant = make_tenant()
     membership = TenantAccountJoin(
@@ -2942,19 +2965,11 @@ def test_execute_retrieval_targets_sets_account_tenant_with_worker_session(
     dataset = make_dataset()
     sqlite_session.add_all([account, tenant, membership, dataset])
     sqlite_session.commit()
-    retrievals: list[tuple[Session, Account]] = []
+    evaluation_hit_testing.retrieve.return_value = {
+        "query": {"content": "hello"},
+        "records": [{"segment": {"content": "matched content"}, "score": 0.9}],
+    }
     rate_limit_checks: list[str] = []
-
-    def retrieve(**kwargs: object) -> dict[str, list[dict[str, object]]]:
-        thread_session = kwargs["session"]
-        service_account = kwargs["account"]
-        assert isinstance(thread_session, Session)
-        assert isinstance(service_account, Account)
-        retrievals.append((thread_session, service_account))
-        assert service_account.current_tenant_id == tenant.id
-        return {"records": [{"segment": {"content": "matched content"}, "score": 0.9}]}
-
-    monkeypatch.setattr(HitTestingService, "retrieve", retrieve)
     monkeypatch.setattr(
         "services.evaluation_service.enforce_knowledge_rate_limit",
         rate_limit_checks.append,
@@ -2971,7 +2986,11 @@ def test_execute_retrieval_targets_sets_account_tenant_with_worker_session(
     assert errors == [None]
     assert results[0] is not None
     assert results[0].outputs == {"result": [{"content": "matched content", "score": 0.9}]}
-    assert len(retrievals) == 1
+    evaluation_hit_testing.retrieve.assert_called_once()
+    context = evaluation_hit_testing.retrieve.call_args.args[0]
+    assert context.account_id == account.id
+    assert context.active_workspace_id == tenant.id
+    kwargs = evaluation_hit_testing.retrieve.call_args.kwargs
+    assert kwargs["dataset_id"] == dataset.id
+    assert kwargs["request"].query == "hello"
     assert rate_limit_checks == [tenant.id]
-    assert retrievals[0][0] is not sqlite_session
-    assert retrievals[0][1].id == account.id

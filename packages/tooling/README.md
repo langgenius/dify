@@ -255,6 +255,23 @@ compatible with the caller because it defines the default translation namespace.
 The rule has no automatic fix because choosing the dependencies requires reading
 the translation calls.
 
+### TanStack Query Governance Rules
+
+- `dify/no-query-data-type-parameters` forbids explicit generic type arguments on
+  `useQuery`, `useSuspenseQuery`, `useInfiniteQuery`, `useSuspenseInfiniteQuery`,
+  `useMutation`, `getQueryData`, and `setQueryData`. Pass tagged keys from
+  `consoleQuery`, `webAppQuery`, or `queryOptions()` so cache and hook data types are
+  inferred from `DataTag` or `queryFn` / `mutationFn`. Batch prefix operations such as
+  `setQueriesData` and `getQueriesData` are excluded because partial prefix keys do not
+  carry a single `DataTag`.
+- `dify/prefer-invalidate-query-keys` applies to `web/service/console/policies/**` and
+  `web/service/webapp/**` (excluding `web/service/query-invalidation.ts` and
+  `web/service/console/mutation-invalidation.ts`). It forbids direct
+  `.invalidateQueries(...)` calls and directs policies to `invalidateQueryKeys`, which
+  cancels in-flight first loads and unmounted/unobserved queries before invalidating.
+  Intentional special options such as `refetchType: 'none'` should use a documented
+  `oxlint-disable-next-line` directive.
+
 ### Introducing New Plugins or Rules
 
 Prefer a native Oxlint rule. If none exists, verify that the rule works through an Oxlint JS plugin on representative files. Record unsupported code rules as migration gaps instead of adding them to ESLint; reserve the ESLint configuration for non-code languages that Oxlint cannot parse. Do not add the Antfu ESLint config as a dependency or enable rules already covered by Oxlint.
