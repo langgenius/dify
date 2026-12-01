@@ -1,7 +1,8 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, TypedDict, override
+from typing import Any, Protocol, TypedDict, override
 
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -18,6 +19,24 @@ class _ExtensionCredentials:
 
     api_endpoint: str
     api_key: str
+
+
+class _ParsedApiToolConfig(BaseModel):
+    """Parsed configuration payload for ApiExternalDataTool."""
+
+    api_based_extension_id: str | None = None
+
+
+class _TokenDecryptor(Protocol):
+    def __call__(self, tenant_id: str, token: str) -> str: ...
+
+
+class _ExtensionRequestor(Protocol):
+    def request(self, point: APIBasedExtensionPoint, params: dict[str, Any]) -> Mapping[str, Any]: ...
+
+
+class _RequestorFactory(Protocol):
+    def __call__(self, api_endpoint: str, api_key: str) -> _ExtensionRequestor: ...
 
 
 def _load_api_based_extension(
@@ -48,11 +67,7 @@ def _load_api_based_extension(
 
 
 class ApiToolConfig(TypedDict, total=False):
-    """Expected config shape for ApiExternalDataTool.
-
-    Not used directly in method signatures (base class accepts dict[str, Any]);
-    kept here to document the keys this tool reads from config.
-    """
+    """Expected config shape for ApiExternalDataTool."""
 
     api_based_extension_id: str
 
@@ -70,19 +85,23 @@ class ApiExternalDataTool(ExternalDataTool):
         tenant_id: str,
         app_id: str,
         variable: str,
-        config: dict[str, Any] | None = None,
+        config: ApiToolConfig | Mapping[str, Any] | None = None,
         *,
         session_maker: sessionmaker[Session] | None = None,
+        token_decryptor: _TokenDecryptor | None = None,
+        requestor_factory: _RequestorFactory | None = None,
     ) -> None:
-        super().__init__(tenant_id, app_id, variable, config)
+        super().__init__(tenant_id, app_id, variable, dict(config) if config is not None else None)
         self._session_maker = session_maker
+        self._token_decryptor = token_decryptor
+        self._requestor_factory = requestor_factory
 
     @classmethod
     @override
     def validate_config(
         cls,
         tenant_id: str,
-        config: dict[str, Any],
+        config: Mapping[str, Any],
         *,
         session_maker: sessionmaker[Session] | None = None,
     ) -> None:
@@ -93,16 +112,15 @@ class ApiExternalDataTool(ExternalDataTool):
         Postcondition: returns ``None`` only when ``api_based_extension_id`` exists for ``tenant_id``;
         otherwise raises ``ValueError``. Any opened database session is closed before returning or raising.
         """
-        # own validation logic
-        api_based_extension_id = config.get("api_based_extension_id")
-        if not api_based_extension_id:
+        parsed_config = _ParsedApiToolConfig.model_validate(config)
+        if not parsed_config.api_based_extension_id:
             raise ValueError("api_based_extension_id is required")
 
         maker = session_maker or session_factory.get_session_maker()
         if (
             _load_api_based_extension(
                 tenant_id=tenant_id,
-                api_based_extension_id=api_based_extension_id,
+                api_based_extension_id=parsed_config.api_based_extension_id,
                 session_maker=maker,
             )
             is None
@@ -120,16 +138,15 @@ class ApiExternalDataTool(ExternalDataTool):
         execution. Returns the string ``result`` from the extension response, or raises ``ValueError``
         (or ``AssertionError`` when ``api_based_extension_id`` is ``None``) without holding an open session.
         """
-        # get params from config
         if not self.config:
             raise ValueError(f"config is required, config: {self.config}")
-        api_based_extension_id = self.config.get("api_based_extension_id")
-        assert api_based_extension_id is not None, "api_based_extension_id is required"
+        parsed_config = _ParsedApiToolConfig.model_validate(self.config)
+        assert parsed_config.api_based_extension_id is not None, "api_based_extension_id is required"
 
         maker = self._session_maker or session_factory.get_session_maker()
         credentials = _load_api_based_extension(
             tenant_id=self.tenant_id,
-            api_based_extension_id=api_based_extension_id,
+            api_based_extension_id=parsed_config.api_based_extension_id,
             session_maker=maker,
         )
         if credentials is None:
@@ -139,11 +156,13 @@ class ApiExternalDataTool(ExternalDataTool):
             )
 
         # decrypt api_key
-        api_key = encrypter.decrypt_token(tenant_id=self.tenant_id, token=credentials.api_key)
+        decrypt_token = self._token_decryptor or encrypter.decrypt_token
+        api_key = decrypt_token(tenant_id=self.tenant_id, token=credentials.api_key)
 
         try:
             # request api
-            requestor = APIBasedExtensionRequestor(api_endpoint=credentials.api_endpoint, api_key=api_key)
+            requestor_factory = self._requestor_factory or APIBasedExtensionRequestor
+            requestor = requestor_factory(api_endpoint=credentials.api_endpoint, api_key=api_key)
         except Exception as e:
             raise ValueError(f"[External data tool] API query failed, variable: {self.variable}, error: {e}") from e
 
