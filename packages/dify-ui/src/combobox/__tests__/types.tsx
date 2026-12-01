@@ -227,7 +227,7 @@ export function comboboxCreateItemsContracts(
     />
   )
 
-  const groupedItems = createComboboxItems(userGroups, {
+  const groupedItems = createComboboxItems<User, UserId>(userGroups, {
     getValue: (user) => user.id,
     getLabel: (user) => user.name,
   })

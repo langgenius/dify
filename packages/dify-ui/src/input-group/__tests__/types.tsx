@@ -13,7 +13,7 @@ export function inputGroupTypeContracts(
   expectTypeOf<InputGroupAddonProps['align']>().toEqualTypeOf<
     'inline-start' | 'inline-end' | undefined
   >()
-  expectTypeOf<keyof InputGroupInputProps>().not.toMatchTypeOf<'render' | 'size'>()
+  expectTypeOf<Extract<'render' | 'size', keyof InputGroupInputProps>>().toEqualTypeOf<never>()
 
   const composition = (
     <InputGroup {...rootProps}>
