@@ -115,6 +115,7 @@ class RunCall:
     env: Mapping[str, str] | None
     timeout: float
     mode: ShellExecutionMode = "pty"
+    tunnel_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -177,8 +178,9 @@ class FakeCommands:
         env: dict[str, str] | None = None,
         timeout: float,
         mode: ShellExecutionMode = "pty",
+        tunnel_id: str | None = None,
     ):
-        self.run_calls.append(RunCall(script=script, cwd=cwd, env=env, timeout=timeout, mode=mode))
+        self.run_calls.append(RunCall(script=script, cwd=cwd, env=env, timeout=timeout, mode=mode, tunnel_id=tunnel_id))
         if self.run_handler is None:
             raise AssertionError("Unexpected run() call")
         return self.run_handler(script, cwd, env, timeout)
@@ -912,6 +914,38 @@ def test_agent_stub_token_omits_workspace_session_identity() -> None:
     asyncio.run(scenario())
 
     assert seen_session_ids == [None]
+
+
+def test_tunnel_scoped_to_shell_resource_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import asynccontextmanager
+
+    commands = FakeCommands(run_handler=lambda *args: _command_result("job", status="exited", done=True, exit_code=0))
+    layer, _ = _layer(commands=commands)
+    _bind_execution_context(layer)
+    layer.agent_stub_channel_mode = "tunnel"
+    closed = []
+
+    @asynccontextmanager
+    async def channel(**kwargs):
+        assert kwargs["principal_resolver"]().execution_context.agent_id == "agent-1"
+        try:
+            yield "test-tunnel"
+        finally:
+            closed.append(True)
+
+    monkeypatch.setattr(shell_layer_module, "open_agent_stub_channel", channel)
+
+    async def scenario() -> None:
+        with pytest.raises(RuntimeError, match="interrupted"):
+            async with layer.resource_context():
+                await layer.run_remote_script_complete("true", inject_agent_stub_env=True)
+                assert commands.run_calls[-1].tunnel_id == "test-tunnel"
+                assert "DIFY_AGENT_STUB_AUTH_JWE" not in (commands.run_calls[-1].env or {})
+                raise RuntimeError("interrupted")
+        assert layer.agent_stub_tunnel_id is None
+        assert closed == [True]
+
+    asyncio.run(scenario())
 
 
 def test_shell_run_propagates_cancelled_error() -> None:

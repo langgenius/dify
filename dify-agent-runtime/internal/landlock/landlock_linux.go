@@ -25,6 +25,11 @@ func buildRules(cfg *Config) []golandlock.Rule {
 		roPaths = append(roPaths, cfg.JobDir)
 	}
 
+	// Collect individual RO files that exist (e.g., per-tunnel token file).
+	// Missing files are skipped to avoid ENOENT races if a tunnel closes right
+	// as a job starts; subsequent CLI reads will fail cleanly.
+	roFiles := filterExisting(cfg.ROFiles)
+
 	// RW dirs: always include HOME and Cwd, plus configured extra paths.
 	rwDirs := []string{cfg.Home}
 	if cfg.Cwd != "" && cfg.Cwd != cfg.Home {
@@ -40,6 +45,9 @@ func buildRules(cfg *Config) []golandlock.Rule {
 	}
 	if len(roPaths) > 0 {
 		rules = append(rules, golandlock.RODirs(roPaths...))
+	}
+	if len(roFiles) > 0 {
+		rules = append(rules, golandlock.ROFiles(roFiles...))
 	}
 	if len(rwDevFiles) > 0 {
 		rules = append(rules, golandlock.RWFiles(rwDevFiles...))

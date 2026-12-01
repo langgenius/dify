@@ -53,6 +53,7 @@ class _FakeCommands:
         env: dict[str, str] | None = None,
         timeout: float,
         mode: ShellExecutionMode = "pty",
+        tunnel_id: str | None = None,
     ) -> ShellCommandResult:
         del script, cwd, env, timeout
         self.run_modes.append(mode)

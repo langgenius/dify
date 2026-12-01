@@ -385,27 +385,28 @@ async def test_control_plane_maps_config_request_errors(method_name: str) -> Non
     service = AgentStubControlPlaneService(
         codec, config_request_handler=cast(AgentStubConfigRequestHandler, FakeHandler())
     )
+    principal = service.authenticate(authorization=authorization)
 
     with pytest.raises(AgentStubControlPlaneError) as exc_info:
         match method_name:
             case "get_config_manifest":
-                await service.get_config_manifest(authorization=authorization)
+                await service.get_config_manifest(principal=principal)
             case "create_file_download_request":
                 await service.create_file_download_request(
                     request=AgentStubFileDownloadRequest(
                         config=AgentStubConfigDownloadSource(kind="skill", name="alpha"),
                         for_frontend=False,
                     ),
-                    authorization=authorization,
+                    principal=principal,
                 )
             case "inspect_config_skill":
-                await service.inspect_config_skill(name="alpha", authorization=authorization)
+                await service.inspect_config_skill(name="alpha", principal=principal)
             case "push_config":
-                await service.push_config(request=AgentStubConfigPushRequest(), authorization=authorization)
+                await service.push_config(request=AgentStubConfigPushRequest(), principal=principal)
             case "update_config_env":
-                await service.update_config_env(env_text="API_KEY=value\n", authorization=authorization)
+                await service.update_config_env(env_text="API_KEY=value\n", principal=principal)
             case "update_config_note":
-                await service.update_config_note(note="hello", authorization=authorization)
+                await service.update_config_note(note="hello", principal=principal)
             case _:
                 raise AssertionError(f"unexpected method: {method_name}")
 

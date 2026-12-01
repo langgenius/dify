@@ -39,6 +39,7 @@ from agenton.layers.types import AllPromptTypes, AllToolTypes, AllUserPromptType
 from agenton_collections.layers.pydantic_ai import PydanticAIHistoryLayer
 from agenton_collections.layers.plain.basic import PromptLayer
 from agenton_collections.transformers.pydantic_ai import PYDANTIC_AI_TRANSFORMERS
+from dify_agent.agent_stub.tunnel.types import ASGIApp, AgentStubChannelMode
 from dify_agent.agent_stub.shell_env import ShellAgentStubTokenFactory
 from dify_agent.layers.ask_human.layer import DifyAskHumanLayer
 from dify_agent.layers.config.layer import DifyConfigLayer
@@ -72,6 +73,8 @@ def create_default_layer_providers(
     shell_redact_patterns: list[str] | None = None,
     agent_stub_api_base_url: str | None = None,
     agent_stub_token_factory: ShellAgentStubTokenFactory | None = None,
+    agent_stub_channel_mode: AgentStubChannelMode = "auto",
+    embedded_agent_stub_app: ASGIApp | None = None,
 ) -> tuple[DifyAgentLayerProvider, ...]:
     """Return the server provider set of safe config-constructible layers."""
     providers: list[DifyAgentLayerProvider] = [
@@ -96,6 +99,8 @@ def create_default_layer_providers(
                 shell_redact_patterns=shell_redact_patterns or [],
                 agent_stub_api_base_url=agent_stub_api_base_url,
                 agent_stub_token_factory=agent_stub_token_factory,
+                agent_stub_channel_mode=agent_stub_channel_mode,
+                embedded_agent_stub_app=embedded_agent_stub_app,
             ),
         ),
         LayerProvider.from_factory(

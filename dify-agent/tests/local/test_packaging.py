@@ -19,6 +19,7 @@ SERVER_RUNTIME_DEPENDENCIES = {
     "e2b>=2.38.0,<3.0.0",
     "fastapi==0.136.0",
     "graphon==0.5.2",
+    "h2>=4.0.0,<5.0.0",
     "jsonschema>=4.23.0,<5.0.0",
     "jwcrypto>=1.5.6,<2",
     "logfire[fastapi,httpx,redis]>=4.37.0,<5.0.0",
@@ -27,6 +28,7 @@ SERVER_RUNTIME_DEPENDENCIES = {
     "pydantic-settings>=2.12.0,<3.0.0",
     "redis>=7.4.0,<8.0.0",
     "uvicorn[standard]==0.46.0",
+    "websockets>=15.0,<17.0",
 }
 
 DEV_DEPENDENCIES = {

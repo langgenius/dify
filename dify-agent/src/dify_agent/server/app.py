@@ -8,8 +8,9 @@ runtime. Redis persists run records and per-run event streams with configured
 retention only; it is not used as a job queue. Agenton layers and providers
 stay state-only: they borrow the lifespan-owned clients through the runner and
 receive runtime-backend and Shell settings through provider construction rather
-than reading environment variables themselves. The standard server mounts the
-HTTP Agent Stub router. Process-level Logfire instrumentation is configured at
+than reading environment variables themselves. The server mounts the external
+Agent Stub router for direct access and an embedded router for tunnel dispatch
+according to channel settings. Process-level Logfire instrumentation is configured at
 app construction time and only exports remotely when Logfire's default
 environment configuration provides a token.
 """
@@ -24,6 +25,7 @@ from redis.asyncio import Redis
 
 from dify_agent.agent_stub.shell_env import ShellAgentStubTokenFactory
 from dify_agent.agent_stub.server.router import create_agent_stub_router
+from dify_agent.agent_stub.tunnel.types import ASGIApp
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.runtime.compositor_factory import create_default_layer_providers
 from dify_agent.runtime.run_scheduler import RunScheduler
@@ -61,6 +63,17 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
         agent_stub_token_factory = issue_agent_stub_token
     agent_stub_file_request_handler = resolved_settings.create_agent_stub_file_request_handler()
     agent_stub_config_request_handler = resolved_settings.create_agent_stub_config_request_handler()
+    embedded_agent_stub_app: ASGIApp | None = None
+    if resolved_settings.agent_stub_channel_mode != "direct":
+        embedded_app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+        embedded_app.include_router(
+            create_agent_stub_router(
+                token_codec=None,
+                file_request_handler=agent_stub_file_request_handler,
+                config_request_handler=agent_stub_config_request_handler,
+            )
+        )
+        embedded_agent_stub_app = embedded_app
     runtime_backend_profile = resolved_settings.build_runtime_backend_profile()
     layer_providers = create_default_layer_providers(
         plugin_daemon_url=resolved_settings.plugin_daemon_url,
@@ -71,6 +84,8 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
         shell_redact_patterns=resolved_settings.get_shell_redact_patterns(),
         agent_stub_api_base_url=resolved_settings.agent_stub_api_base_url,
         agent_stub_token_factory=agent_stub_token_factory,
+        agent_stub_channel_mode=resolved_settings.agent_stub_channel_mode,
+        embedded_agent_stub_app=embedded_agent_stub_app,
     )
     binding_file_service = (
         BindingFileService(
@@ -78,6 +93,8 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
             agent_stub_api_base_url=resolved_settings.agent_stub_api_base_url,
             agent_stub_token_factory=agent_stub_token_factory,
             download_command_timeout_seconds=resolved_settings.binding_file_download_command_timeout_seconds,
+            agent_stub_channel_mode=resolved_settings.agent_stub_channel_mode,
+            embedded_agent_stub_app=embedded_agent_stub_app,
         )
         if runtime_backend_profile is not None
         else None
@@ -146,13 +163,14 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     control_plane_router.include_router(create_home_snapshots_router(lambda: home_snapshot_service))
     control_plane_router.include_router(create_binding_files_router(lambda: binding_file_service))
     app.include_router(control_plane_router)
-    app.include_router(
-        create_agent_stub_router(
-            token_codec=agent_stub_token_codec,
-            file_request_handler=agent_stub_file_request_handler,
-            config_request_handler=agent_stub_config_request_handler,
+    if resolved_settings.agent_stub_channel_mode != "tunnel" and resolved_settings.agent_stub_api_base_url is not None:
+        app.include_router(
+            create_agent_stub_router(
+                token_codec=agent_stub_token_codec,
+                file_request_handler=agent_stub_file_request_handler,
+                config_request_handler=agent_stub_config_request_handler,
+            )
         )
-    )
     return app
 
 

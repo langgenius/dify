@@ -26,11 +26,12 @@ type StubClient interface {
 
 // NewStubClient creates the HTTP Agent Stub client.
 func NewStubClient(env *Environment) (StubClient, error) {
-	endpoint, err := ParseEndpoint(env.URL)
+	endpoint, err := env.resolveEndpoint()
 	if err != nil {
 		return nil, err
 	}
 	normalizedEnv := *env
 	normalizedEnv.URL = endpoint.URL
+	normalizedEnv.Endpoint = endpoint
 	return newHTTPStubClient(&normalizedEnv), nil
 }

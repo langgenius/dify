@@ -129,6 +129,11 @@ func (c *Config) RunnerPath() string {
 	return filepath.Join(c.RuntimeDir, "bin", "shellctl-runner")
 }
 
+// ProxySocket returns the path to the shared UDS reverse proxy socket.
+func (c *Config) ProxySocket() string {
+	return filepath.Join(c.RuntimeDir, "proxy.sock")
+}
+
 func defaultStateDir() string {
 	if runtime.GOOS == "darwin" {
 		home, _ := os.UserHomeDir()
