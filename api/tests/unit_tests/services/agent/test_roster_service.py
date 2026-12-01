@@ -28,6 +28,8 @@ from models.agent import (
     AgentScope,
     AgentSource,
     AgentStatus,
+    AgentWorkingResourceStatus,
+    AgentWorkspace,
     AgentWorkspaceBinding,
     AgentWorkspaceOwnerType,
     WorkflowAgentBindingType,
@@ -67,7 +69,6 @@ from services.agent.errors import (
 from services.agent.roster_service import AgentRosterService
 from services.agent.version_store import AgentVersionUnavailableError
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
-from services.agent.workspace_service import AgentWorkspaceService
 from services.entities.agent_entities import (
     AgentSoulConfig,
     ComposerSavePayload,
@@ -3582,50 +3583,51 @@ class TestAgentAppBackingAgent:
         with pytest.raises(roster_service.AgentNotFoundError):
             service.get_agent_app_model(tenant_id="tenant-1", agent_id="agent-x")
 
-    def test_rotate_preview_conversation_retires_exact_binding(
-        self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-    ):
-        session = sqlite_session
-        agent = Agent(
-            id="agent-1",
-            tenant_id="tenant-1",
-            name="Iris",
-            description="",
-            agent_kind=AgentKind.DIFY_AGENT,
-            scope=AgentScope.ROSTER,
-            source=AgentSource.AGENT_APP,
-            status=AgentStatus.ACTIVE,
-            app_id="app-1",
-        )
-        mapping = AgentDebugConversation(
+    @staticmethod
+    def _seed_preview_binding(session: Session, *, app_id: str) -> tuple[AgentDebugConversation, str]:
+        """Persist one editor's Preview and its active Conversation-owned Binding."""
+        agent = _agent(source=AgentSource.AGENT_APP, app_id="app-1")
+        previous = _conversation(conversation_id="old-conversation")
+        previous.app_id = app_id
+        workspace = AgentWorkspace(
             tenant_id=agent.tenant_id,
-            agent_id=agent.id,
-            app_id="old-app",
-            account_id="account-1",
-            draft_type=AgentConfigDraftType.DRAFT,
-            conversation_id="old-conversation",
+            app_id=app_id,
+            owner_type=AgentWorkspaceOwnerType.CONVERSATION,
+            owner_id=previous.id,
+            owner_scope_key="root",
+            backend_workspace_ref="backend-workspace-1",
         )
-        previous_conversation = _conversation(conversation_id="old-conversation")
-        previous_conversation.app_id = "old-app"
-        previous_conversation.agent_workspace_binding_id = "binding-1"
         binding = AgentWorkspaceBinding(
-            tenant_id="tenant-1",
-            app_id="app-1",
-            workspace_id="workspace-1",
+            tenant_id=agent.tenant_id,
+            app_id=app_id,
+            workspace_id=workspace.id,
             agent_config_version_id="snapshot-1",
             agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
             backend_binding_ref="backend-binding-1",
             agent_id=agent.id,
         )
-        session.add_all([agent, mapping, previous_conversation])
+        previous.agent_workspace_binding_id = binding.id
+        mapping = AgentDebugConversation(
+            tenant_id=agent.tenant_id,
+            agent_id=agent.id,
+            app_id=app_id,
+            account_id="account-1",
+            draft_type=AgentConfigDraftType.DRAFT,
+            conversation_id=previous.id,
+        )
+        session.add_all([agent, previous, workspace, binding, mapping])
         session.commit()
+        return mapping, binding.id
+
+    def test_rotate_preview_conversation_retires_exact_binding(
+        self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    ) -> None:
+        """Retire the prior App's owner-scoped Binding and enqueue it after commit."""
+        session = sqlite_session
+        mapping, binding_id = self._seed_preview_binding(session, app_id="old-app")
         service = AgentRosterService(session)
         events: list[str] = []
         event.listen(session, "after_commit", lambda _session: events.append("commit"))
-        get_active_binding = MagicMock(return_value=binding)
-        retire_binding = MagicMock(side_effect=lambda **_kwargs: events.append("retire") or "binding-1")
-        monkeypatch.setattr(AgentWorkspaceService, "get_active_binding", get_active_binding)
-        monkeypatch.setattr(AgentWorkspaceService, "retire_binding", retire_binding)
         monkeypatch.setattr(
             roster_service,
             "enqueue_agent_resource_collection",
@@ -3640,65 +3642,21 @@ class TestAgentAppBackingAgent:
 
         assert mapping.app_id == "app-1"
         assert mapping.conversation_id == conversation_id
-        conversations = list(session.scalars(select(Conversation).where(Conversation.id == conversation_id)))
-        assert len(conversations) == 1
-        assert conversations[0].id == conversation_id
-        assert events == ["retire", "commit", "enqueue"]
-        owner_scope = get_active_binding.call_args.kwargs["expected_owner_scope"]
-        assert owner_scope.owner_type is AgentWorkspaceOwnerType.CONVERSATION
-        assert owner_scope.owner_id == previous_conversation.id
-        retire_binding.assert_called_once_with(
-            session=session,
-            tenant_id="tenant-1",
-            binding_id="binding-1",
-        )
+        assert session.get_one(Conversation, conversation_id).app_id == "app-1"
+        assert session.get_one(AgentWorkspaceBinding, binding_id).status == AgentWorkingResourceStatus.RETIRED
+        assert events == ["commit", "enqueue"]
 
     def test_preview_rotation_commit_failure_rolls_back_before_enqueue(
-        self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, mocker: MockerFixture
-    ):
+        self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    ) -> None:
+        """A failed commit rolls back both the conversation mapping and Binding retirement."""
         session = sqlite_session
-        agent = Agent(
-            id="agent-1",
-            tenant_id="tenant-1",
-            name="Iris",
-            description="",
-            agent_kind=AgentKind.DIFY_AGENT,
-            scope=AgentScope.ROSTER,
-            source=AgentSource.AGENT_APP,
-            status=AgentStatus.ACTIVE,
-            app_id="app-1",
-        )
-        mapping = AgentDebugConversation(
-            tenant_id=agent.tenant_id,
-            agent_id=agent.id,
-            app_id="app-1",
-            account_id="account-1",
-            draft_type=AgentConfigDraftType.DRAFT,
-            conversation_id="old-conversation",
-        )
-        previous_conversation = _conversation(conversation_id="old-conversation")
-        previous_conversation.agent_workspace_binding_id = "binding-1"
-        session.add_all([agent, mapping, previous_conversation])
-        session.commit()
+        mapping, binding_id = self._seed_preview_binding(session, app_id="app-1")
         event.listen(
             session,
             "before_commit",
             lambda _session: (_ for _ in ()).throw(RuntimeError("commit failed")),
         )
-        mocker.patch.object(
-            AgentWorkspaceService,
-            "get_active_binding",
-            return_value=AgentWorkspaceBinding(
-                tenant_id="tenant-1",
-                app_id="app-1",
-                workspace_id="workspace-1",
-                agent_config_version_id="snapshot-1",
-                agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
-                backend_binding_ref="backend-binding-1",
-                agent_id=agent.id,
-            ),
-        )
-        monkeypatch.setattr(AgentWorkspaceService, "retire_binding", MagicMock(return_value="binding-1"))
         collection_calls: list[tuple[str, tuple[str, ...]]] = []
 
         def enqueue_collection(*, tenant_id: str, binding_ids: tuple[str, ...]) -> None:
@@ -3713,7 +3671,8 @@ class TestAgentAppBackingAgent:
                 account_id="account-1",
             )
 
-        assert session.get(AgentDebugConversation, mapping.id).conversation_id == "old-conversation"
+        assert session.get_one(AgentDebugConversation, mapping.id).conversation_id == "old-conversation"
+        assert session.get_one(AgentWorkspaceBinding, binding_id).status == AgentWorkingResourceStatus.ACTIVE
         assert collection_calls == []
 
 

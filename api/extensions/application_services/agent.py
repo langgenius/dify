@@ -137,6 +137,7 @@ def build_agent_app_services(
             session_factory=database_client,
             preview_enabled=FeatureService.is_agent_preview_enabled,
             generate=app_generation.generate,
+            collect_resources=enqueue_agent_resource_collection,
         ),
         config_assets=AgentConfigService(configs=configs, files=config_files),
         knowledge=AgentKnowledgeGateway(configs=configs),
