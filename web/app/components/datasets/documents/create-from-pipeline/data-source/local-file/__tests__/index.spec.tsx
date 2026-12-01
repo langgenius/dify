@@ -100,9 +100,7 @@ it.each([
       expect(store.getState().currentLocalFile?.id).toBe('csv-file')
       expect(upload).toHaveBeenCalledOnce()
     } else {
-      expect(
-        await screen.findByText('datasetCreation.stepOne.uploader.validation.typeError'),
-      ).toBeVisible()
+      expect(input).toBeDisabled()
       expect(
         screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
       ).not.toBeInTheDocument()

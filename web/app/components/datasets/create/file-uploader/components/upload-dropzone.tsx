@@ -11,7 +11,6 @@ import { toast } from '@/app/notifications'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { LanguagesSupported } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
-import { getFileExtension } from '@/utils/format'
 import { useFileUploadConfig } from '../hooks/use-file-upload-config'
 
 type UploadDropzoneProps = {
@@ -39,7 +38,7 @@ const UploadDropzone = ({
     enabled: allowedExtensions === undefined,
   })
   const supportTypes = allowedExtensions ?? supportFileTypesResponse?.allowed_extensions ?? []
-  const acceptTypes = supportTypes.map((ext) => `.${ext.toLowerCase()}`)
+  const acceptTypes = supportTypes.map((ext) => `.${ext}`)
   const supportTypesShowNames = supportTypes
     .map((item) => {
       const displayNames: Record<string, string> = {
@@ -56,9 +55,6 @@ const UploadDropzone = ({
     .join(locale !== LanguagesSupported[1] ? ', ' : '、 ')
 
   const isValid = (file: File) => {
-    const isValidType = acceptTypes.includes(`.${getFileExtension(file.name)}`.toLowerCase())
-    if (!isValidType)
-      toast.error(t(($) => $['stepOne.uploader.validation.typeError'], { ns: 'datasetCreation' }))
     const isValidSize = file.size <= fileUploadConfig.file_size_limit * 1024 * 1024
     if (!isValidSize)
       toast.error(
@@ -67,7 +63,7 @@ const UploadDropzone = ({
           size: fileUploadConfig.file_size_limit,
         }),
       )
-    return isValidType && isValidSize
+    return isValidSize
   }
 
   const selectFiles = (files: File[]) => {
@@ -86,15 +82,16 @@ const UploadDropzone = ({
   }
 
   const rejectFiles = (rejections: FileDropRejection[]) => {
-    if (rejections.some(({ reason }) => reason === 'type'))
-      toast.error(t(($) => $['stepOne.uploader.validation.typeError'], { ns: 'datasetCreation' }))
     if (!supportBatchUpload && rejections.some(({ reason }) => reason === 'count'))
       toast.error(t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' }))
+    else if (rejections.some(({ reason }) => reason === 'type'))
+      toast.error(t(($) => $['stepOne.uploader.validation.typeError'], { ns: 'datasetCreation' }))
   }
 
   return (
     <FileDrop
       accept={acceptTypes.join(',')}
+      disabled={!acceptTypes.length}
       multiple={supportBatchUpload}
       maxFiles={fileUploadConfig.batch_count_limit}
       expandDirectories

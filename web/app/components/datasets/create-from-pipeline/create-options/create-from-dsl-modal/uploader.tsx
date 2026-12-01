@@ -4,9 +4,9 @@ import type { FileDropRejection } from '@/app/components/base/file-drop'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import * as React from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
-import { toast } from '@/app/notifications'
 import { formatFileSize } from '@/utils/format'
 
 type Props = Readonly<{
@@ -16,17 +16,22 @@ type Props = Readonly<{
 }>
 const Uploader: FC<Props> = ({ file, updateFile, className }) => {
   const { t } = useTranslation(['app', 'common', 'datasetCreation'])
+  const errorId = useId()
+  const [error, setError] = useState<string | null>(null)
+  const selectFile = (selected: File) => {
+    setError(null)
+    updateFile(selected)
+  }
   const rejectFiles = (rejections: FileDropRejection[]) => {
     if (rejections.some(({ reason }) => reason === 'count'))
-      toast.error(t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' }))
-    else
-      toast.error(t(($) => $['stepOne.uploader.validation.typeError'], { ns: 'datasetCreation' }))
+      setError(t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' }))
+    else setError(t(($) => $['stepOne.uploader.validation.typeError'], { ns: 'datasetCreation' }))
   }
   return (
     <div className={cn('mt-6', className)}>
       <FileDrop
         accept=".pipeline"
-        onFileSelect={updateFile}
+        onFileSelect={selectFile}
         onFilesReject={rejectFiles}
         className="group/dsl-drop"
       >
@@ -39,7 +44,10 @@ const Uploader: FC<Props> = ({ file, updateFile, className }) => {
               />
               <div className="text-text-tertiary">
                 {t(($) => $['dslUploader.button'], { ns: 'app' })}
-                <FileDropTrigger className="inline rounded-sm border-none bg-transparent p-0 ps-1 text-start text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden">
+                <FileDropTrigger
+                  aria-describedby={error ? errorId : undefined}
+                  className="inline rounded-sm border-none bg-transparent p-0 ps-1 text-start text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                >
                   {t(($) => $['dslUploader.browse'], { ns: 'app' })}
                 </FileDropTrigger>
               </div>
@@ -78,6 +86,11 @@ const Uploader: FC<Props> = ({ file, updateFile, className }) => {
           </div>
         )}
       </FileDrop>
+      {error && (
+        <p id={errorId} role="alert" className="mt-2 system-xs-regular text-text-destructive">
+          {error}
+        </p>
+      )}
     </div>
   )
 }

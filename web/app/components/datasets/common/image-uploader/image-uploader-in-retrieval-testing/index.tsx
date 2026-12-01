@@ -29,13 +29,7 @@ const ImageUploaderInRetrievalTesting = ({
   const files = useFileStoreWithSelector((s) => s.files)
   const [previewIndex, setPreviewIndex] = useState(0)
   const [previewImages, setPreviewImages] = useState<ImageInfo[]>([])
-  const {
-    fileUploadConfig,
-    handleFilesSelect,
-    handleFilesReject,
-    handleRemoveFile,
-    handleReUploadFile,
-  } = useUpload()
+  const { handleFilesSelect, handleRemoveFile, handleReUploadFile } = useUpload()
 
   const handleImagePreview = useCallback(
     (fileId: string) => {
@@ -62,10 +56,9 @@ const ImageUploaderInRetrievalTesting = ({
       multiple
       expandDirectories
       disabled={!showUploader}
-      maxFiles={fileUploadConfig.imageFileBatchLimit}
       accept={ACCEPT_TYPES.map((ext) => `.${ext}`).join(',')}
       onFilesSelect={handleFilesSelect}
-      onFilesReject={handleFilesReject}
+      validate={false}
       className={cn('group/file-drop relative flex w-full flex-col', className)}
     >
       <div className="absolute inset-0.5 z-10 hidden items-center justify-center rounded-lg border-[1.5px] border-dashed border-components-dropzone-border-accent bg-components-dropzone-bg-accent group-data-dragging/file-drop:flex">

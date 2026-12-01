@@ -4,29 +4,6 @@ import userEvent from '@testing-library/user-event'
 import * as React from 'react'
 import CSVUploader from '../csv-uploader'
 
-const toastMocks = vi.hoisted(() => ({
-  notify: vi.fn(),
-  dismiss: vi.fn(),
-  update: vi.fn(),
-  promise: vi.fn(),
-}))
-
-vi.mock('@/app/notifications', () => ({
-  toast: {
-    success: (message: string, options?: Record<string, unknown>) =>
-      toastMocks.notify({ type: 'success', message, ...options }),
-    error: (message: string, options?: Record<string, unknown>) =>
-      toastMocks.notify({ type: 'error', message, ...options }),
-    warning: (message: string, options?: Record<string, unknown>) =>
-      toastMocks.notify({ type: 'warning', message, ...options }),
-    info: (message: string, options?: Record<string, unknown>) =>
-      toastMocks.notify({ type: 'info', message, ...options }),
-    dismiss: toastMocks.dismiss,
-    update: toastMocks.update,
-    promise: toastMocks.promise,
-  },
-}))
-
 describe('CSVUploader', () => {
   const updateFile = vi.fn()
 
@@ -74,12 +51,12 @@ describe('CSVUploader', () => {
       dataTransfer: { types: ['Files'], files: [fileA, fileB] },
     })
 
-    await waitFor(() =>
-      expect(toastMocks.notify).toHaveBeenCalledWith({
-        type: 'error',
-        message: 'datasetCreation.stepOne.uploader.validation.count',
-      }),
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'datasetCreation.stepOne.uploader.validation.count',
     )
+    expect(
+      screen.getByRole('button', { name: 'appAnnotation.batchModal.browse' }),
+    ).toHaveAccessibleDescription('datasetCreation.stepOne.uploader.validation.count')
     expect(updateFile).not.toHaveBeenCalled()
   })
 
@@ -91,13 +68,29 @@ describe('CSVUploader', () => {
       dataTransfer: { types: ['Files'], files: [file] },
     })
 
-    await waitFor(() =>
-      expect(toastMocks.notify).toHaveBeenCalledWith({
-        type: 'error',
-        message: 'datasetCreation.stepOne.uploader.validation.typeError',
-      }),
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'datasetCreation.stepOne.uploader.validation.typeError',
     )
     expect(updateFile).not.toHaveBeenCalled()
+  })
+
+  it('clears the error once a valid file is selected', async () => {
+    const user = userEvent.setup()
+    const { container } = renderComponent()
+
+    fireEvent.drop(screen.getByText('appAnnotation.batchModal.csvUploadTitle'), {
+      dataTransfer: {
+        types: ['Files'],
+        files: [new File(['x'], 'notes.txt', { type: 'text/plain' })],
+      },
+    })
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+
+    const file = new File(['data'], 'report.csv', { type: 'text/csv' })
+    await user.upload(container.querySelector<HTMLInputElement>('input[type="file"]')!, file)
+
+    expect(updateFile).toHaveBeenCalledWith(file)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('allows selecting the same file again after removing it', async () => {

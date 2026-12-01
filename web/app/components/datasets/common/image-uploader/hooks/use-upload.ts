@@ -1,5 +1,4 @@
 import type { FileEntity, FileUploadConfig } from '../types'
-import type { FileDropRejection } from '@/app/components/base/file-drop'
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useCallback, useMemo } from 'react'
@@ -9,6 +8,7 @@ import { fileUpload } from '@/app/components/base/file-uploader/utils'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { ACCEPT_TYPES } from '../constants'
 import { useFileStore } from '../store'
 import { getFileType, getFileUploadConfig } from '../utils'
 
@@ -49,8 +49,21 @@ export const useUpload = () => {
 
   const getValidFiles = useCallback(
     (files: File[]) => {
-      const validFiles = files.filter(checkFileSize)
-      if (validFiles.length < files.length) showErrorMessage('size')
+      let validType = true
+      let validSize = true
+      const validFiles = files.filter((file) => {
+        if (!ACCEPT_TYPES.includes(getFileType(file).toLowerCase())) {
+          validType = false
+          return false
+        }
+        if (!checkFileSize(file)) {
+          validSize = false
+          return false
+        }
+        return true
+      })
+      if (!validType) showErrorMessage('type')
+      else if (!validSize) showErrorMessage('size')
       return validFiles
     },
     [checkFileSize, showErrorMessage],
@@ -204,22 +217,14 @@ export const useUpload = () => {
 
   const handleFilesSelect = useCallback(
     (files: File[]) => {
-      handleFileUpload(getValidFiles(files))
+      handleFileUpload(getValidFiles(files.slice(0, fileUploadConfig.imageFileBatchLimit)))
     },
-    [getValidFiles, handleFileUpload],
-  )
-
-  const handleFilesReject = useCallback(
-    (rejections: FileDropRejection[]) => {
-      if (rejections.some(({ reason }) => reason === 'type')) showErrorMessage('type')
-    },
-    [showErrorMessage],
+    [fileUploadConfig, getValidFiles, handleFileUpload],
   )
 
   return {
     fileUploadConfig,
     handleFilesSelect,
-    handleFilesReject,
     handleRemoveFile,
     handleReUploadFile,
   }

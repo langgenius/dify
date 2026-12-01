@@ -1,7 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { toast } from '@/app/notifications'
-import { AppToaster } from '@/app/notifications/app-toaster'
 import RunBatch from '../index'
 
 vi.mock('react-papaparse', async (importOriginal) => ({
@@ -12,18 +10,9 @@ vi.mock('react-papaparse', async (importOriginal) => ({
   }),
 }))
 
-afterEach(() => {
-  toast.dismiss()
-})
-
 const renderRunBatch = () => {
   const onSend = vi.fn()
-  const view = render(
-    <>
-      <RunBatch vars={[{ name: 'prompt' }]} onSend={onSend} isAllFinished />
-      <AppToaster timeout={0} />
-    </>,
-  )
+  const view = render(<RunBatch vars={[{ name: 'prompt' }]} onSend={onSend} isAllFinished />)
   return { ...view, onSend }
 }
 
@@ -36,15 +25,32 @@ const dropFiles = (files: File[]) =>
 it('rejects a dropped file that is not a CSV', async () => {
   renderRunBatch()
   dropFiles([new File(['hello'], 'notes.txt', { type: 'text/plain' })])
-  expect(await screen.findByText('common.fileUploader.fileExtensionNotSupport')).toBeVisible()
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'common.fileUploader.fileExtensionNotSupport',
+  )
   expect(screen.getByRole('button', { name: 'share.generation.run' })).toBeDisabled()
 })
 
 it('rejects several dropped CSV files as a whole', async () => {
   renderRunBatch()
   dropFiles([csv('first.csv'), csv('second.csv')])
-  expect(await screen.findByText('datasetCreation.stepOne.uploader.validation.count')).toBeVisible()
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'datasetCreation.stepOne.uploader.validation.count',
+  )
   expect(screen.getByRole('button', { name: 'share.generation.run' })).toBeDisabled()
+})
+
+it('clears the rejection once a valid CSV is selected', async () => {
+  const user = userEvent.setup()
+  const { container } = renderRunBatch()
+  dropFiles([new File(['hello'], 'notes.txt', { type: 'text/plain' })])
+  expect(await screen.findByRole('alert')).toBeInTheDocument()
+  const input = container.querySelector<HTMLInputElement>('input[type="file"]')!
+  await user.upload(input, csv('rows.csv'))
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'share.generation.run' })).toBeEnabled(),
+  )
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
 it('keeps files dragged outside the drop area from opening in the page while mounted', () => {
