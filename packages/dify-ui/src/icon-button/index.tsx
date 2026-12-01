@@ -1,7 +1,7 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Button as BaseButton } from '@base-ui/react/button'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
@@ -129,7 +129,7 @@ type AccessibleName =
 
 type IconButtonProps = Omit<BaseButton.Props, 'aria-label' | 'aria-labelledby' | 'children'> &
   AccessibleName &
-  VariantProps<typeof iconButtonVariants> & {
+  NonNullableVariantProps<typeof iconButtonVariants> & {
     children: React.ReactElement
   }
 
