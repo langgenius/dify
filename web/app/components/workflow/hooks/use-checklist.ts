@@ -44,6 +44,9 @@ import {
   getAgentToolPublishIssues,
   useAgentToolPresentation,
 } from '@/features/agent-v2/agent-editor/tool-provider-catalog'
+import { toExternalAgentOverview } from '@/features/agent-v2/external-agent/model'
+import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { getExternalAgentNodeIssues } from '@/features/agent-v2/external-agent/workflow-preview/validation'
 import { consoleQuery } from '@/service/console'
 import { fetchDatasets } from '@/service/datasets'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
@@ -75,6 +78,7 @@ import { extractPluginId } from '../utils/plugin'
 import { isNodePluginMissing } from '../utils/plugin-install-check'
 import { getTriggerCheckParams } from '../utils/trigger'
 import { normalizeWorkflowOutputName } from '../utils/variable'
+import { useCollaborativeWorkflow } from './use-collaborative-workflow'
 import useNodesAvailableVarList, {
   useGetNodesAvailableVarList,
 } from './use-nodes-available-var-list'
@@ -136,10 +140,35 @@ const resolveNodeValidator = (
   data: CommonNodeType,
   nodesExtraData: ReturnType<typeof useNodesMetaData>['nodesMap'],
 ): NodeValidator | undefined => {
+  if (isExternalAgentWorkflowPreviewData(data)) return undefined
   const validator = nodesExtraData?.[getNodeCatalogType(data)]?.checkValid
   if (validator) return validator
 
   if (data.type === BlockEnum.Agent && !isAgentV2NodeData(data)) return AgentDefault.checkValid
+}
+
+const getExternalAgentValidationMessages = (
+  { issues, variableIssues }: ReturnType<typeof getExternalAgentNodeIssues>,
+  t: ReturnType<typeof useTranslation>['t'],
+) => {
+  const taskLabel = t(($) => $['nodes.agent.task.label'], { ns: 'workflowAgent' })
+  const describeUnsupportedType = (variable: string, type: string) =>
+    t(($) => $['external.workflow.task.unsupportedType'], { ns: 'agentRoster', variable, type })
+  return [
+    ...issues.map((issue) => {
+      switch (issue) {
+        case 'invalidVariable':
+          return t(($) => $['errorMsg.invalidVariable'], { ns: 'workflow' })
+        case 'taskRequired':
+          return t(($) => $['errorMsg.fieldRequired'], { ns: 'workflow', field: taskLabel })
+        case 'taskInputUnsupported':
+          return describeUnsupportedType(taskLabel, 'text/plain')
+        default:
+          return t(($) => $[`external.workflow.${issue}`], { ns: 'agentRoster' })
+      }
+    }),
+    ...variableIssues.map(({ variable, type }) => describeUnsupportedType(variable, type)),
+  ]
 }
 
 const START_NODE_TYPES: BlockEnum[] = [
@@ -199,7 +228,15 @@ const getDuplicateEndOutputMessages = (
 }
 
 export const useChecklist = (nodes: Node[], edges: Edge[]) => {
-  const { t } = useTranslation(['agentV2', 'common', 'workflow', 'modelProvider', 'plugin'])
+  const { t } = useTranslation([
+    'agentV2',
+    'common',
+    'workflow',
+    'modelProvider',
+    'agentRoster',
+    'workflowAgent',
+    'plugin',
+  ])
   const language = useGetLanguage()
   const workspaceId = useAtomValue(currentWorkspaceIdAtom)
   const contactIds = useMemo(() => getHumanInputContactIds(nodes), [nodes])
@@ -254,6 +291,47 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
   const resource = useAtomValue(editorResourceAtom)
 
   const map = useNodesAvailableVarList(nodes)
+  const externalAgentIds = useMemo(
+    () => [
+      ...new Set(
+        nodes.flatMap((node) =>
+          isExternalAgentWorkflowPreviewData(node.data) && node.data.agent_binding?.agent_id
+            ? [node.data.agent_binding.agent_id]
+            : [],
+        ),
+      ),
+    ],
+    [nodes],
+  )
+  const externalAgentQueries = useMemo(
+    () =>
+      externalAgentIds.map((agent_id) =>
+        consoleQuery.externalAgents.byAgentId.get.queryOptions({
+          input: { params: { agent_id } },
+          select: toExternalAgentOverview,
+        }),
+      ),
+    [externalAgentIds],
+  )
+  const combineExternalAgents = useCallback(
+    (queries: { data?: ReturnType<typeof toExternalAgentOverview>; isError: boolean }[]) =>
+      Object.fromEntries(
+        queries.map((query, index) => [
+          externalAgentIds[index]!,
+          { overview: query.data, detailFailed: !query.data && query.isError },
+        ]),
+      ),
+    [externalAgentIds],
+  )
+  const externalAgents = useQueries({
+    queries: externalAgentQueries,
+    combine: combineExternalAgents,
+  })
+  const externalCapabilities = useQuery(
+    consoleQuery.externalAgents.capabilities.get.queryOptions({
+      enabled: nodes.some((node) => isExternalAgentWorkflowPreviewData(node.data)),
+    }),
+  )
   const inlineAgentNodes = useMemo(
     () =>
       nodes.filter(
@@ -429,6 +507,29 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
 
     for (let i = 0; i < filteredNodes.length; i++) {
       const node = filteredNodes[i]
+      if (node && isExternalAgentWorkflowPreviewData(node.data)) {
+        const agent = externalAgents[node.data.agent_binding?.agent_id ?? '']
+        const { issues, variableIssues } = getExternalAgentNodeIssues(
+          node.data,
+          agent?.overview,
+          externalCapabilities.data?.enabled ?? (externalCapabilities.isError ? false : undefined),
+          map[node.id]!.availableVars,
+          externalCapabilities.data?.input_file_modes,
+          agent?.detailFailed,
+        )
+        const errorMessages = getExternalAgentValidationMessages({ issues, variableIssues }, t)
+        const unConnected = shouldCheckStartNode && !validNodes.some((item) => item.id === node.id)
+        if (errorMessages.length || unConnected)
+          list.push({
+            id: node.id,
+            type: BlockEnum.AgentV2,
+            title: node.data.title,
+            errorMessages,
+            unConnected,
+            canNavigate: true,
+          })
+        continue
+      }
       const authorization = resolveToolAuthorization({ node: node!, nodes })
       const appUserAuthDraft =
         authorization?.status === 'resolved' &&
@@ -466,7 +567,11 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
         )
 
       const toolIcon = getToolIcon(node!.data)
-      if (node!.data.type === BlockEnum.Agent && !isAgentV2NodeData(node!.data)) {
+      if (
+        node!.data.type === BlockEnum.Agent &&
+        !isAgentV2NodeData(node!.data) &&
+        !isExternalAgentWorkflowPreviewData(node!.data)
+      ) {
         const data = node!.data as AgentNodeType
         const isReadyForCheckValid = !!strategyProviders
         const provider = strategyProviders?.find(
@@ -687,6 +792,9 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
     map,
     modelProviders,
     inlineAgentConfigurationIssues,
+    externalAgents,
+    externalCapabilities.data,
+    externalCapabilities.isError,
     inlineAgentToolPresentation.toolDisplayNameById,
     resourceKind,
     contactLookup,
@@ -703,11 +811,18 @@ export const useChecklist = (nodes: Node[], edges: Edge[]) => {
 }
 
 export const useChecklistBeforePublish = () => {
-  const { t } = useTranslation(['common', 'workflow', 'modelProvider'])
+  const { t } = useTranslation([
+    'common',
+    'workflow',
+    'modelProvider',
+    'agentRoster',
+    'workflowAgent',
+  ])
   const language = useGetLanguage()
   const queryClient = useQueryClient()
   const workspaceId = useAtomValue(currentWorkspaceIdAtom)
   const store = useStoreApi()
+  const { setNodes } = useCollaborativeWorkflow()
   const { nodesMap: nodesExtraData } = useNodesMetaData()
   const { data: strategyProviders } = useQuery(
     consoleQuery.workspaces.current.agentProviders.get.queryOptions(),
@@ -892,6 +1007,55 @@ export const useChecklistBeforePublish = () => {
     const map = getNodesAvailableVarList(nodes)
     for (let i = 0; i < filteredNodes.length; i++) {
       const node = filteredNodes[i]
+      if (node && isExternalAgentWorkflowPreviewData(node.data)) {
+        let errorMessage: string | undefined
+        try {
+          const capabilities = await queryClient.query(
+            consoleQuery.externalAgents.capabilities.get.queryOptions(),
+          )
+          const agentId = node.data.agent_binding?.agent_id
+          const overview = agentId
+            ? await queryClient.query(
+                consoleQuery.externalAgents.byAgentId.get.queryOptions({
+                  input: { params: { agent_id: agentId } },
+                  select: toExternalAgentOverview,
+                }),
+              )
+            : undefined
+          const validation = getExternalAgentNodeIssues(
+            node.data,
+            overview,
+            capabilities.enabled,
+            map[node.id]!.availableVars,
+            capabilities.input_file_modes,
+          )
+          errorMessage = getExternalAgentValidationMessages(validation, t)[0]
+        } catch {
+          errorMessage = t(($) => $['external.workflow.detailUnavailable'], { ns: 'agentRoster' })
+        }
+        if (errorMessage) {
+          toast.error(`[${node.data.title}] ${errorMessage}`)
+          setNodes(
+            store
+              .getState()
+              .getNodes()
+              .map((item) => ({
+                ...item,
+                selected: item.id === node.id,
+                data: { ...item.data, selected: item.id === node.id },
+              })),
+            false,
+          )
+          return false
+        }
+        if (shouldCheckStartNode && !validNodes.some((item) => item.id === node.id)) {
+          toast.error(
+            `[${node.data.title}] ${t(($) => $['common.needConnectTip'], { ns: 'workflow' })}`,
+          )
+          return false
+        }
+        continue
+      }
       let moreDataForCheckValid: CheckValidExtraData
       let usedVars: ValueSelector[] = []
       if (node!.data.type === BlockEnum.Tool) {
@@ -926,7 +1090,11 @@ export const useChecklistBeforePublish = () => {
           language,
         )
 
-      if (node!.data.type === BlockEnum.Agent && !isAgentV2NodeData(node!.data)) {
+      if (
+        node!.data.type === BlockEnum.Agent &&
+        !isAgentV2NodeData(node!.data) &&
+        !isExternalAgentWorkflowPreviewData(node!.data)
+      ) {
         const data = node!.data as AgentNodeType
         const isReadyForCheckValid = !!strategyProviders
         const provider = strategyProviders?.find(
@@ -1061,6 +1229,7 @@ export const useChecklistBeforePublish = () => {
     return true
   }, [
     store,
+    setNodes,
     workflowStore,
     getNodesAvailableVarList,
     shouldCheckStartNode,

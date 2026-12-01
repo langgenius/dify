@@ -2209,5 +2209,6 @@ source_modules =
 forbidden_modules =
     controllers
     services.agent.composer_service
+    services.agent.roster_service
     services.agent.workflow_composer_gateway
 allow_indirect_imports = True
