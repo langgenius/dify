@@ -1,0 +1,122 @@
+name: Update dify-ui Visual Baselines
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Pull request number whose branch receives updated Linux visual baselines'
+        required: false
+        type: string
+      branch:
+        description: 'Target branch name (used when pr_number is omitted; defaults to workflow branch)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: dify-ui-visual-baselines-${{ inputs.pr_number || inputs.branch || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update-baselines:
+    name: Update dify-ui Linux Visual Baselines
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve and checkout target branch
+        id: target
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          INPUT_BRANCH: ${{ inputs.branch }}
+          WORKFLOW_REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          if [[ -n "$PR_NUMBER" ]]; then
+            if [[ ! "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+              echo "Invalid pr_number: $PR_NUMBER" >&2
+              exit 1
+            fi
+            pr_json=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefName,isCrossRepository)
+            is_cross_repo=$(jq -r '.isCrossRepository' <<< "$pr_json")
+            if [[ "$is_cross_repo" == 'true' ]]; then
+              echo "Cannot push visual baselines back to a cross-repository fork PR (#$PR_NUMBER)." >&2
+              exit 1
+            fi
+            target_branch=$(jq -r '.headRefName' <<< "$pr_json")
+          elif [[ -n "$INPUT_BRANCH" ]]; then
+            target_branch="$INPUT_BRANCH"
+          else
+            target_branch="$WORKFLOW_REF"
+          fi
+
+          if [[ -z "$target_branch" || "$target_branch" == 'main' || "$target_branch" == 'master' ]]; then
+            echo "Refusing to update baselines without a non-default branch target (resolved: '${target_branch}')." >&2
+            exit 1
+          fi
+
+          git fetch --no-tags origin "refs/heads/${target_branch}:refs/remotes/origin/${target_branch}"
+          git checkout -B "$target_branch" "origin/$target_branch"
+          echo "branch=$target_branch" >> "$GITHUB_OUTPUT"
+
+      - name: Setup web environment
+        uses: ./.github/actions/setup-web
+        with:
+          cache-save: 'false'
+
+      - name: Install Chromium for Browser Mode
+        timeout-minutes: 15
+        working-directory: ./packages/dify-ui
+        run: vp exec playwright install --with-deps --only-shell chromium
+
+      - name: Regenerate Linux visual regression baselines
+        run: pnpm -C packages/dify-ui test:visual:update
+
+      - name: Commit and push updated baselines
+        shell: bash
+        env:
+          TARGET_BRANCH: ${{ steps.target.outputs.branch }}
+        run: |
+          set -euo pipefail
+
+          if ! git status --porcelain -- ':(glob)packages/dify-ui/src/**/__tests__/__screenshots__/**' | grep -q .; then
+            echo "No __screenshots__/ changes detected."
+            {
+              echo "### dify-ui visual baselines"
+              echo ""
+              echo "No baseline changes on \`${TARGET_BRANCH}\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          git add -A -- ':(glob)packages/dify-ui/src/**/__tests__/__screenshots__/**'
+          if git diff --cached --quiet; then
+            echo "No staged __screenshots__/ changes after git add."
+            exit 0
+          fi
+
+          changed_files=$(git diff --cached --name-status)
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit --no-verify -m "test(dify-ui): update Linux visual regression baselines"
+          git push origin "HEAD:refs/heads/${TARGET_BRANCH}"
+
+          {
+            echo "### dify-ui visual baselines updated on \`${TARGET_BRANCH}\`"
+            echo ""
+            echo '```text'
+            echo "$changed_files"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

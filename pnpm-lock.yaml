@@ -225,6 +225,9 @@ catalogs:
     '@floating-ui/react':
       specifier: 0.27.20
       version: 0.27.20
+    '@fontsource-variable/inter':
+      specifier: 5.3.0
+      version: 5.3.0
     '@formatjs/intl-localematcher':
       specifier: 0.10.1
       version: 0.10.1
@@ -1111,6 +1114,9 @@ importers:
       '@egoist/tailwindcss-icons':
         specifier: 'catalog:'
         version: 1.9.2(tailwindcss@4.3.5)
+      '@fontsource-variable/inter':
+        specifier: 'catalog:'
+        version: 5.3.0
       '@iconify-json/ri':
         specifier: 'catalog:'
         version: 1.2.10
@@ -2740,6 +2746,9 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+
+  '@fontsource-variable/inter@5.3.0':
+    resolution: {integrity: sha512-OupL48va4JNofb97w6NYeF9S7W/kHNKM0Er8Dem5nqi4jeOLrVJDoE8tZEpnMJmtkvNbB1EIPPwHcdkF6b1oUA==}
 
   '@formatjs/fast-memoize@3.1.7':
     resolution: {integrity: sha512-zXfhLpvA6T7+efdt9JLbBwZ00tT7NsBMDVnDu8rpHeNNv8KfRZAMo2gkG0k9lK/Nzc//3kJ9pImsfuJxk3KhUA==}
@@ -10111,6 +10120,8 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
+  '@fontsource-variable/inter@5.3.0': {}
+
   '@formatjs/fast-memoize@3.1.7': {}
 
   '@formatjs/intl-localematcher@0.10.1':
@@ -16862,6 +16873,7 @@ time:
   '@eslint-react/eslint-plugin@5.30.6': '2026-11-22T03:43:33.727Z'
   '@eslint/markdown@9.0.0': '2026-11-17T14:47:21.552Z'
   '@floating-ui/react@0.27.20': '2026-07-11T08:41:33.223Z'
+  '@fontsource-variable/inter@5.3.0': '2026-07-19T03:50:25.793Z'
   '@formatjs/intl-localematcher@0.10.1': '2026-10-31T21:52:24.769Z'
   '@heroicons/react@2.2.0': '2024-11-18T15:33:27.317Z'
   '@hey-api/openapi-ts@0.99.0': '2026-06-22T06:38:34.730Z'

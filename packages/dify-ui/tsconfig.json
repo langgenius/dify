@@ -13,7 +13,8 @@
     "vitest.setup.ts",
     "vitest.storybook-dark.setup.ts",
     "vitest.storybook-screenshot.ts",
-    "vitest.storybook.setup.ts"
+    "vitest.storybook.setup.ts",
+    "vitest.visual.setup.ts"
   ],
   "exclude": ["node_modules", "dist", "storybook-static", "coverage"]
 }
