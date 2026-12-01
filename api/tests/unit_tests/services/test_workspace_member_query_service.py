@@ -51,7 +51,9 @@ class RecordingMemberQuery:
         self.workspace_ids.append(workspace_id)
         return self.records
 
-    def member_page(self, workspace_id: str, *, page: int, limit: int, keyword: str):
+    def member_page(
+        self, workspace_id: str, *, page: int, limit: int, keyword: str
+    ) -> tuple[tuple[WorkspaceMemberRecord, ...], int]:
         assert keyword == ""
         self.workspace_ids.append(workspace_id)
         start = (page - 1) * limit
