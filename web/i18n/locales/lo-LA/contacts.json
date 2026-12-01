@@ -146,5 +146,9 @@
   "imPlatform.sync.status.running": "ກຳລັງດຳເນີນ",
   "imPlatform.sync.status.success": "ສຳເລັດ",
   "imPlatform.title": "ຊ່ອງທາງ",
+  "memberRemoval.addPlatformContact": "ເພີ່ມ {{memberName}} ເປັນຜູ້ຕິດຕໍ່ແພລດຟອມນຳ",
+  "memberRemoval.contactRemovalImpact": "{{memberName}} ຈະຖືກລຶບອອກຈາກລາຍຊື່ຕິດຕໍ່ຂອງພື້ນທີ່ເຮັດວຽກນີ້ນຳ.",
+  "memberRemoval.platformContactImpact": "{{memberName}} ຈະປາກົດເປັນຜູ້ຕິດຕໍ່ແພລດຟອມໃນ {{workspaceName}} ແລະຍັງເລືອກເປັນຜູ້ຮັບການແຈ້ງເຕືອນຂອງຂັ້ນຕອນວຽກໄດ້.",
+  "memberRemoval.remove": "ລຶບສະມາຊິກອອກ",
   "platformPicker.addForbidden": "ການເພີ່ມລາຍຊື່ຕິດຕໍ່ຈາກແພລດຟອມຕ້ອງເປີດໃຊ້ການຈັດການ IM ແບບລວມສູນ ແລະ ມີສິດຈັດການລາຍຊື່ຕິດຕໍ່."
 }

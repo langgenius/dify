@@ -146,5 +146,9 @@
   "imPlatform.sync.status.running": "İcra olunur",
   "imPlatform.sync.status.success": "Uğurlu",
   "imPlatform.title": "Kanallar",
+  "memberRemoval.addPlatformContact": "Həmçinin {{memberName}} adlı üzvü platforma kontaktı kimi əlavə et",
+  "memberRemoval.contactRemovalImpact": "{{memberName}} həmçinin bu iş sahəsinin kontakt siyahısından çıxarılacaq.",
+  "memberRemoval.platformContactImpact": "{{memberName}} {{workspaceName}} iş sahəsində platforma kontaktı kimi görünəcək və iş axını bildirişləri üçün yenə seçilə biləcək.",
+  "memberRemoval.remove": "Üzvü çıxar",
   "platformPicker.addForbidden": "Platforma kontaktlarını əlavə etmək üçün ani mesajlaşmanın mərkəzləşdirilmiş idarə edilməsi və kontaktları idarə etmək icazəsi tələb olunur."
 }

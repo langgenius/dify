@@ -146,5 +146,9 @@
   "imPlatform.sync.status.running": "Berjalan",
   "imPlatform.sync.status.success": "Berhasil",
   "imPlatform.title": "Saluran",
+  "memberRemoval.addPlatformContact": "Tambahkan juga {{memberName}} sebagai kontak platform",
+  "memberRemoval.contactRemovalImpact": "{{memberName}} juga akan dihapus dari daftar kontak ruang kerja ini.",
+  "memberRemoval.platformContactImpact": "{{memberName}} akan muncul sebagai kontak platform di {{workspaceName}} dan tetap dapat dipilih untuk menerima notifikasi alur kerja.",
+  "memberRemoval.remove": "Hapus anggota",
   "platformPicker.addForbidden": "Untuk menambahkan kontak platform, pengelolaan pesan instan harus terpusat dan Anda harus memiliki izin untuk mengelola kontak."
 }

@@ -146,5 +146,9 @@
   "imPlatform.sync.status.running": "Wordt uitgevoerd",
   "imPlatform.sync.status.success": "Geslaagd",
   "imPlatform.title": "Kanalen",
+  "memberRemoval.addPlatformContact": "Voeg {{memberName}} ook toe als platformcontact",
+  "memberRemoval.contactRemovalImpact": "{{memberName}} wordt ook verwijderd uit de contacten van deze werkruimte.",
+  "memberRemoval.platformContactImpact": "{{memberName}} wordt in {{workspaceName}} weergegeven als platformcontact en blijft selecteerbaar voor workflowmeldingen.",
+  "memberRemoval.remove": "Lid verwijderen",
   "platformPicker.addForbidden": "Om platformcontacten toe te voegen zijn centraal IM-beheer en toestemming om contacten te beheren vereist."
 }

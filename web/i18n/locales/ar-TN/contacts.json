@@ -146,5 +146,9 @@
   "imPlatform.sync.status.running": "قيد التشغيل",
   "imPlatform.sync.status.success": "نجاح",
   "imPlatform.title": "القنوات",
+  "memberRemoval.addPlatformContact": "إضافة {{memberName}} أيضًا كجهة اتصال على المنصة",
+  "memberRemoval.contactRemovalImpact": "ستتم أيضًا إزالة {{memberName}} من جهات الاتصال في مساحة العمل هذه.",
+  "memberRemoval.platformContactImpact": "سيظهر {{memberName}} كجهة اتصال على المنصة في {{workspaceName}}، وسيظل بالإمكان اختياره لتلقّي إشعارات سير العمل.",
+  "memberRemoval.remove": "إزالة العضو",
   "platformPicker.addForbidden": "تتطلب إضافة جهات اتصال المنصة تفعيل الإدارة المركزية للمراسلة الفورية والحصول على إذن إدارة جهات الاتصال."
 }

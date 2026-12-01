@@ -146,5 +146,9 @@
   "imPlatform.sync.status.running": "În curs",
   "imPlatform.sync.status.success": "Reușit",
   "imPlatform.title": "Canale",
+  "memberRemoval.addPlatformContact": "Adaugă și pe {{memberName}} ca contact al platformei",
+  "memberRemoval.contactRemovalImpact": "{{memberName}} va fi eliminat și din lista de contacte a acestui spațiu de lucru.",
+  "memberRemoval.platformContactImpact": "{{memberName}} va apărea ca contact al platformei în {{workspaceName}} și va putea fi selectat în continuare pentru notificările fluxurilor de lucru.",
+  "memberRemoval.remove": "Elimină membrul",
   "platformPicker.addForbidden": "Adăugarea contactelor de pe platformă necesită gestionarea centralizată a mesageriei instantanee și permisiunea de a gestiona contactele."
 }

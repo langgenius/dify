@@ -146,5 +146,9 @@
   "imPlatform.sync.status.running": "Đang chạy",
   "imPlatform.sync.status.success": "Thành công",
   "imPlatform.title": "Kênh",
+  "memberRemoval.addPlatformContact": "Đồng thời thêm {{memberName}} làm liên hệ nền tảng",
+  "memberRemoval.contactRemovalImpact": "{{memberName}} cũng sẽ bị xóa khỏi danh bạ của không gian làm việc này.",
+  "memberRemoval.platformContactImpact": "{{memberName}} sẽ xuất hiện dưới dạng liên hệ nền tảng trong {{workspaceName}} và vẫn có thể được chọn để nhận thông báo quy trình làm việc.",
+  "memberRemoval.remove": "Xóa thành viên",
   "platformPicker.addForbidden": "Để thêm liên hệ từ nền tảng, cần bật quản lý tin nhắn tức thời tập trung và có quyền quản lý liên hệ."
 }

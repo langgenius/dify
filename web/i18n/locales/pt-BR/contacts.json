@@ -146,5 +146,9 @@
   "imPlatform.sync.status.running": "Em execução",
   "imPlatform.sync.status.success": "Sucesso",
   "imPlatform.title": "Canais",
+  "memberRemoval.addPlatformContact": "Adicionar também {{memberName}} como contato da plataforma",
+  "memberRemoval.contactRemovalImpact": "{{memberName}} também será removido dos contatos deste espaço de trabalho.",
+  "memberRemoval.platformContactImpact": "{{memberName}} aparecerá como contato da plataforma em {{workspaceName}} e ainda poderá ser selecionado para receber notificações de fluxos de trabalho.",
+  "memberRemoval.remove": "Remover membro",
   "platformPicker.addForbidden": "Para adicionar contatos da plataforma, é preciso ter gerenciamento centralizado das mensagens instantâneas e permissão para gerenciar contatos."
 }

@@ -146,5 +146,9 @@
   "imPlatform.sync.status.running": "執行中",
   "imPlatform.sync.status.success": "成功",
   "imPlatform.title": "渠道",
+  "memberRemoval.addPlatformContact": "同時將 {{memberName}} 新增為平台聯絡人",
+  "memberRemoval.contactRemovalImpact": "{{memberName}} 也將從此工作區的聯絡人目錄中移除。",
+  "memberRemoval.platformContactImpact": "{{memberName}} 將顯示為 {{workspaceName}} 的平台聯絡人，仍可選為工作流程通知的收件人。",
+  "memberRemoval.remove": "移除成員",
   "platformPicker.addForbidden": "新增平台聯絡人需要工作區已啟用 IM 集中管理，且你擁有聯絡人管理權限。"
 }
