@@ -5,7 +5,8 @@ import type {
 import type { InfiniteData } from '@tanstack/react-query'
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { getHttpErrorStatus } from '@/service/http-error'
-import { addCreatedKeyToLists, invalidateQueryKeys } from './shared'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { addCreatedKeyToLists } from './shared'
 
 export function datasetPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['datasets'] {
   return {

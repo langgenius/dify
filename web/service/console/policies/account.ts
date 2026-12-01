@@ -7,7 +7,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { ConsoleClient } from '../index'
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { getHttpErrorStatus } from '@/service/http-error'
-import { invalidateQueryKeys } from './shared'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 // Signing in replaces the account, so the redirect waits for its profile to reload from
 // scratch; resetting also drops an earlier 401.

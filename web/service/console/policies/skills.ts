@@ -2,8 +2,8 @@ import type { RouterUtils } from '@orpc/tanstack-query'
 import type { QueryClient, QueryKey } from '@tanstack/react-query'
 import type { ConsoleClient } from '../index'
 import type { ConsoleQuery, WorkspaceCurrentPolicies } from './types'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { setSkillDetailCache } from '../skill-cache'
-import { invalidateQueryKeys } from './shared'
 
 export function skillPolicies(
   consoleQuery: ConsoleQuery,

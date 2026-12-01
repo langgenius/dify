@@ -11,11 +11,12 @@ import {
   markAppDeletionSucceeded,
 } from '@/service/app-deletion'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   syncAppWorkflowVersionCaches,
   syncWorkflowDeploymentCaches,
 } from '../workflow-version-cache'
-import { addCreatedKeyToLists, invalidateQueryKeys } from './shared'
+import { addCreatedKeyToLists } from './shared'
 
 // Readers of an app's published workflow outside the apps domain: evaluation metrics and
 // workflow pickers, roster agents that reference the workflow, and multi-environment deployments.

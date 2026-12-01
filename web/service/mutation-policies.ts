@@ -1,5 +1,4 @@
 import type { CreateRouterUtilsOptions, RouterUtils } from '@orpc/tanstack-query'
-import type { ConsoleClient } from './index'
 import { createTanstackQueryUtils } from '@orpc/tanstack-query'
 
 const MUTATION_CALLBACKS = ['onMutate', 'onSuccess', 'onError', 'onSettled'] as const
@@ -8,6 +7,7 @@ type MutationCallbackName = (typeof MUTATION_CALLBACKS)[number]
 type MutationCallback = (...args: unknown[]) => unknown
 type MutationCallbacks = Partial<Record<MutationCallbackName, MutationCallback>>
 type PolicyTree = { [segment: string]: unknown }
+type TanstackQueryClient = Parameters<typeof createTanstackQueryUtils>[0]
 
 // Index of the `onMutate` result in each callback's arguments.
 const ON_MUTATE_RESULT_INDEX = { onSuccess: 2, onError: 2, onSettled: 3 } as const
@@ -152,12 +152,12 @@ export function withMutationPolicies<TUtils extends object>(
  * `createTanstackQueryUtils` whose mutation policies in `experimental_defaults`
  * always run, whatever callbacks a call site passes.
  */
-export function createPolicyQueryUtils(
-  client: ConsoleClient,
-  options: CreateRouterUtilsOptions<ConsoleClient>,
-): RouterUtils<ConsoleClient> {
+export function createPolicyQueryUtils<TClient extends TanstackQueryClient>(
+  client: TClient,
+  options?: CreateRouterUtilsOptions<TClient>,
+): RouterUtils<TClient> {
   return withMutationPolicies(
     createTanstackQueryUtils(client, options),
-    options.experimental_defaults,
+    options?.experimental_defaults,
   )
 }
