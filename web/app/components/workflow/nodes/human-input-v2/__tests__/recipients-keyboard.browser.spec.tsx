@@ -41,7 +41,10 @@ function Harness({
   )
 }
 
-async function renderRecipients(initial?: HumanInputV2Recipient[]) {
+async function renderRecipients(
+  initial?: HumanInputV2Recipient[],
+  permissionKeys: readonly string[] = [],
+) {
   onTestFinished(
     installFakeApi({
       console: {
@@ -79,7 +82,7 @@ async function renderRecipients(initial?: HumanInputV2Recipient[]) {
     }),
   )
   const client = createTestQueryClient()
-  seedWorkspacePermissionsQuery(client)
+  seedWorkspacePermissionsQuery(client, permissionKeys)
   const store = createStore()
   store.set(queryClientAtom, client)
   const observe = vi.fn()
@@ -226,6 +229,40 @@ it('returns focus to the recipient input when Escape closes contact options', as
   await expect.element(options).not.toBeInTheDocument()
   await expect.element(combobox).toHaveFocus()
   expect(observe).not.toHaveBeenCalled()
+  client.clear()
+})
+
+it('shows instructions and the workspace recipient count before selection', async () => {
+  const { client, observe } = await renderRecipients([], ['contact.view'])
+  const addContact = page.getByRole('button', {
+    name: 'workflow.nodes.humanInputV2.recipients.addContact',
+  })
+  await expect.element(addContact).toBeVisible()
+  expect(contactApi.contacts).not.toHaveBeenCalled()
+  await addContact.click()
+
+  const initiator = page.getByRole('gridcell', {
+    name: 'workflow.nodes.humanInputV2.recipients.type.initiator',
+  })
+  await expect
+    .element(initiator)
+    .toHaveAccessibleDescription('workflow.nodes.humanInputV2.recipients.initiatorDescription')
+  const workspace = page.getByRole('gridcell', { name: 'QA workspace' })
+  await expect.element(workspace.getByText('7')).toBeVisible()
+  await expect
+    .element(workspace.getByText(/recipients.allWorkspaceContactsSubtitle.*QA workspace/))
+    .toBeVisible()
+  expect(contactApi.contacts).toHaveBeenCalledTimes(1)
+
+  const workspaceSource = page.getByRole('radio', {
+    name: 'workflow.nodes.humanInputV2.recipients.contactSource.workspace',
+  })
+  await workspaceSource.click()
+  await expect.element(workspaceSource).toBeChecked()
+  await expect.element(initiator).not.toBeInTheDocument()
+  await expect.element(workspace.getByText('7')).toBeVisible()
+  await workspace.click()
+  expect(observe).toHaveBeenLastCalledWith([{ type: 'all_workspace_contacts' }])
   client.clear()
 })
 

@@ -36,7 +36,7 @@ import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
 import { VariableLabelInEditor } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
 import { VarType } from '@/app/components/workflow/types'
-import { currentWorkspaceAtom, currentWorkspaceIdAtom } from '@/context/workspace-state'
+import { currentWorkspaceAtom } from '@/context/workspace-state'
 import { selectIMCentrallyManaged } from '@/features/contacts/im-capability'
 import { canViewContactsAtom } from '@/features/contacts/permissions'
 import { consoleQuery } from '@/service/console'
@@ -50,7 +50,7 @@ import {
   hasDuplicateRecipients,
   replaceContactRecipient,
 } from '../recipient-utils'
-import { RecipientAvatar } from './recipient-avatar'
+import { InitiatorAvatar, RecipientAvatar } from './recipient-avatar'
 import { RecipientContactPreview } from './recipient-contact-preview'
 
 type RecipientsProps = {
@@ -80,10 +80,10 @@ const RecipientsContent = ({
   isTriggerMode,
   availableNodes = [],
   workspaceId,
-  workspace,
+  workspaceName,
 }: RecipientsProps & {
   workspaceId: string
-  workspace: { name: string; contactCount?: number }
+  workspaceName: string
 }) => {
   const { t } = useTranslation(['workflow', 'contacts', 'common'])
   const describeRequestError = useRequestErrorDescriber()
@@ -97,6 +97,7 @@ const RecipientsContent = ({
   const inputRef = useRef<HTMLInputElement>(null)
   const activeSourceRef = useRef<HTMLButtonElement>(null)
   const variableTriggerRef = useRef<HTMLButtonElement>(null)
+  const canViewContacts = useAtomValue(canViewContactsAtom)
   const contactIds = value.flatMap((recipient) =>
     recipient.type === 'contact' ? [recipient.contact_id] : [],
   )
@@ -150,7 +151,7 @@ const RecipientsContent = ({
           return t(($) => $['nodes.humanInputV2.recipients.type.initiator'], { ns: 'workflow' })
         case 'all_workspace_contacts':
           return (
-            workspace.name ||
+            workspaceName ||
             t(($) => $['nodes.humanInputV2.recipients.allWorkspaceContacts'], { ns: 'workflow' })
           )
         case 'onetime_email':
@@ -219,8 +220,27 @@ const RecipientsContent = ({
     query,
     availableNodes,
     t,
-    workspace.name,
+    workspaceName,
   ])
+  const workspaceContacts = consoleQuery.workspaces.current.humanInput.v2.contacts.get
+  const workspaceCountInput =
+    workspaceId &&
+    canViewContacts &&
+    (value.some((recipient) => recipient.type === 'all_workspace_contacts') ||
+      (open && results.some(({ recipient }) => recipient.type === 'all_workspace_contacts')))
+      ? { query: { group: 'workspace' as const, page: 1, limit: 1 } }
+      : skipToken
+
+  // Optional count badge; it is hidden when the count cannot load.
+  const { data: workspaceContactCount } = useQuery(
+    workspaceContacts.queryOptions({
+      input: workspaceCountInput,
+      queryKey: [...workspaceContacts.queryKey({ input: workspaceCountInput }), { workspaceId }],
+      select: (response) => response.total,
+      meta: { errorToast: false },
+      retry: false,
+    }),
+  )
   const selectedContacts = selectedItems.flatMap((item) => (item.contact ? [item.contact] : []))
   const selectedKeys = selectedItems.map((item) => item.key)
   const isUnavailableInitiator = (recipient: HumanInputV2Recipient) =>
@@ -230,6 +250,17 @@ const RecipientsContent = ({
     { ns: 'workflow' },
   )
   const initiatorUnavailableId = `${nodeId}-initiator-unavailable`
+  const initiatorOptionDescription = isTriggerMode
+    ? initiatorUnavailableMessage
+    : t(($) => $['nodes.humanInputV2.recipients.initiatorDescription'], { ns: 'workflow' })
+  const workspaceOptionDescription = workspaceName
+    ? t(($) => $['nodes.humanInputV2.recipients.allWorkspaceContactsSubtitle'], {
+        ns: 'workflow',
+        workspaceName,
+      })
+    : t(($) => $['nodes.humanInputV2.recipients.allWorkspaceContactsDescription'], {
+        ns: 'workflow',
+      })
   const commit = (next: HumanInputV2Recipient[]) => {
     if (readonly) return
     onChange(next)
@@ -411,20 +442,13 @@ const RecipientsContent = ({
                           .join(' ') || undefined
                       }
                       className={cn(
-                        'rounded-full aria-invalid:bg-state-destructive-hover aria-invalid:text-text-destructive data-[recipient-type=all_workspace_contacts]:bg-util-colors-indigo-indigo-100 data-[recipient-type=dynamic_email]:bg-util-colors-blue-blue-50 data-[recipient-type=dynamic_email]:text-text-accent data-[recipient-type=initiator]:bg-util-colors-indigo-indigo-100 data-[recipient-type=initiator]:text-util-colors-indigo-indigo-700',
+                        'rounded-full aria-invalid:bg-state-destructive-hover aria-invalid:text-text-destructive data-[recipient-type=dynamic_email]:bg-util-colors-blue-blue-50 data-[recipient-type=dynamic_email]:text-text-accent data-[recipient-type=initiator]:bg-util-colors-indigo-indigo-100 data-[recipient-type=initiator]:text-util-colors-indigo-indigo-700',
                         recipient.type === 'all_workspace_contacts' &&
-                          'text-util-colors-indigo-indigo-700',
+                          'bg-util-colors-indigo-indigo-100 text-util-colors-indigo-indigo-700',
                       )}
                       data-recipient-type={recipient.type}
                     >
-                      {recipient.type === 'initiator' && (
-                        <span
-                          className="flex size-4 shrink-0 items-center justify-center rounded-full bg-util-colors-indigo-indigo-500 text-text-primary-on-surface"
-                          aria-hidden
-                        >
-                          <span className="i-ri-account-circle-line size-3" />
-                        </span>
-                      )}
+                      {recipient.type === 'initiator' && <InitiatorAvatar size="xxs" />}
                       {recipient.type === 'onetime_email' && !invalid && (
                         <RecipientAvatar
                           identity={recipient.email.trim().toLocaleLowerCase()}
@@ -443,12 +467,12 @@ const RecipientsContent = ({
                           size="xxs"
                         />
                       )}
-                      {recipient.type === 'all_workspace_contacts' && workspace.name && (
+                      {recipient.type === 'all_workspace_contacts' && workspaceName && (
                         <span aria-hidden>
                           <WorkspaceAvatar
-                            name={workspace.name}
+                            name={workspaceName}
                             size="xs"
-                            className="size-4 rounded-sm"
+                            className="size-4 rounded-full"
                           />
                         </span>
                       )}
@@ -470,9 +494,7 @@ const RecipientsContent = ({
                         </span>
                       )}
                       {recipient.type === 'all_workspace_contacts' &&
-                        workspace.contactCount !== undefined && (
-                          <span>{workspace.contactCount}</span>
-                        )}
+                        workspaceContactCount !== undefined && <span>{workspaceContactCount}</span>}
                       {invalid && !initiatorUnavailable && (
                         <span id={`${nodeId}-invalid-${index}`} className="sr-only">
                           {invalidMessage}
@@ -736,9 +758,20 @@ const RecipientsContent = ({
                   if (event.target instanceof HTMLButtonElement) event.preventBaseUIHandler()
                 }}
               >
-                {(item) => {
+                {(item, index) => {
                   const { contact } = item
+                  const isInitiator = item.recipient.type === 'initiator'
+                  const isWorkspace = item.recipient.type === 'all_workspace_contacts'
+                  const isSpecialRecipient = isInitiator || isWorkspace
                   const initiatorUnavailable = isUnavailableInitiator(item.recipient)
+                  const optionLabelId = isSpecialRecipient
+                    ? `${nodeId}-${item.key}-option-label`
+                    : undefined
+                  const optionDescriptionId = isSpecialRecipient
+                    ? `${nodeId}-${item.key}-option-description`
+                    : undefined
+                  const showWorkspaceCount = isWorkspace && workspaceContactCount !== undefined
+                  const workspaceCountId = `${nodeId}-workspace-option-count`
                   const added = value.some(
                     (recipient) =>
                       getRecipientCanonicalKey(recipient) ===
@@ -755,19 +788,29 @@ const RecipientsContent = ({
                       })),
                     )
                   return (
-                    <ComboboxRow key={item.key} className="flex items-center gap-1">
+                    <ComboboxRow
+                      key={item.key}
+                      className={cn(
+                        'flex items-center gap-1',
+                        isSpecialRecipient &&
+                          results[index - 1]?.recipient.type === 'contact' &&
+                          'relative mt-1 pt-1 before:pointer-events-none before:absolute before:-inset-s-1 before:-inset-e-1 before:top-0 before:border-t before:border-divider-subtle',
+                      )}
+                    >
                       <ComboboxItem<string>
                         value={item.key}
                         disabled={initiatorUnavailable || added || !!conflict}
-                        aria-label={initiatorUnavailable ? item.label : undefined}
+                        aria-labelledby={optionLabelId}
                         aria-describedby={
-                          initiatorUnavailable ? `${initiatorUnavailableId}-option` : undefined
+                          showWorkspaceCount
+                            ? `${optionDescriptionId} ${workspaceCountId}`
+                            : optionDescriptionId
                         }
-                        className={
-                          initiatorUnavailable
-                            ? 'min-w-0 grow data-disabled:opacity-100'
-                            : 'min-w-0 grow'
-                        }
+                        className={cn(
+                          'min-w-0 grow',
+                          isSpecialRecipient && 'py-1 pe-3',
+                          initiatorUnavailable && 'data-disabled:opacity-100',
+                        )}
                       >
                         <span className="flex min-w-0 items-center gap-2">
                           {contact && (
@@ -778,22 +821,44 @@ const RecipientsContent = ({
                               size="sm"
                             />
                           )}
+                          {isInitiator && (
+                            <InitiatorAvatar
+                              size="sm"
+                              className={initiatorUnavailable ? 'opacity-30' : undefined}
+                            />
+                          )}
+                          {isWorkspace && (
+                            <WorkspaceAvatar name={workspaceName} className="rounded-full" />
+                          )}
                           <span className="min-w-0">
-                            <span
-                              className={
-                                initiatorUnavailable
-                                  ? 'block truncate system-sm-medium text-text-disabled'
-                                  : 'block truncate system-sm-medium'
-                              }
-                            >
-                              {contact?.name ?? item.label}
-                            </span>
-                            {initiatorUnavailable && (
+                            <span className="flex items-center gap-0.5">
                               <span
-                                id={`${initiatorUnavailableId}-option`}
+                                id={optionLabelId}
+                                className={cn(
+                                  'block truncate system-sm-medium',
+                                  isSpecialRecipient && 'text-util-colors-indigo-indigo-700',
+                                  initiatorUnavailable && 'text-text-disabled',
+                                )}
+                              >
+                                {contact?.name ?? item.label}
+                              </span>
+                              {showWorkspaceCount && (
+                                <span
+                                  id={workspaceCountId}
+                                  className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-[5px] bg-components-badge-bg-dimm px-1 system-2xs-medium-uppercase text-text-tertiary inset-ring-1 inset-ring-divider-deep"
+                                >
+                                  {workspaceContactCount}
+                                </span>
+                              )}
+                            </span>
+                            {isSpecialRecipient && (
+                              <span
+                                id={optionDescriptionId}
                                 className="block system-xs-regular wrap-break-word text-text-tertiary"
                               >
-                                {initiatorUnavailableMessage}
+                                {isInitiator
+                                  ? initiatorOptionDescription
+                                  : workspaceOptionDescription}
                               </span>
                             )}
                             {contact?.email && (
@@ -868,33 +933,14 @@ const RecipientsContent = ({
 }
 
 const Recipients = (props: RecipientsProps) => {
-  const workspaceId = useAtomValue(currentWorkspaceIdAtom)
-  const workspace = useAtomValue(currentWorkspaceAtom)
-  const canViewContacts = useAtomValue(canViewContactsAtom)
-  const operation = consoleQuery.workspaces.current.humanInput.v2.contacts.get
-  const input =
-    workspaceId &&
-    canViewContacts &&
-    props.value.some((recipient) => recipient.type === 'all_workspace_contacts')
-      ? { query: { group: 'workspace' as const, page: 1, limit: 1 } }
-      : skipToken
-  const count = useQuery(
-    operation.queryOptions({
-      input,
-      queryKey: [...operation.queryKey({ input }), { workspaceId }],
-      select: (response) => response.total,
-      // Optional count badge; it is hidden when the count cannot load.
-      meta: { errorToast: false },
-      retry: false,
-    }),
-  )
+  const { id, name } = useAtomValue(currentWorkspaceAtom)
   return (
     <RecipientsContent
-      key={workspaceId}
+      key={id}
       {...props}
-      readonly={props.readonly || !workspaceId}
-      workspaceId={workspaceId}
-      workspace={{ name: workspace.name, contactCount: canViewContacts ? count.data : undefined }}
+      readonly={props.readonly || !id}
+      workspaceId={id}
+      workspaceName={name}
     />
   )
 }
