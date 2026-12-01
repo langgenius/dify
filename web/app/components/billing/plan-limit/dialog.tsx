@@ -17,10 +17,19 @@ type PlanLimitDialogProps = {
   title: string
   description: string
   open: boolean
+  dismissLabel?: string
+  upgradeLabel?: string | null
   onClose: () => void
 }
 
-export function PlanLimitDialog({ title, description, open, onClose }: PlanLimitDialogProps) {
+export function PlanLimitDialog({
+  title,
+  description,
+  open,
+  onClose,
+  dismissLabel,
+  upgradeLabel,
+}: PlanLimitDialogProps) {
   const descriptionId = useId()
   const { t } = useTranslation(['billing', 'common'])
   return (
@@ -34,11 +43,13 @@ export function PlanLimitDialog({ title, description, open, onClose }: PlanLimit
         </DialogHeader>
         <DialogFooter>
           <DialogClose render={<Button variant="secondary" />}>
-            {t(($) => $['operation.cancel'], { ns: 'common' })}
+            {dismissLabel ?? t(($) => $['operation.cancel'], { ns: 'common' })}
           </DialogClose>
-          <PlanLimitUpgradeButton onOpenPricing={onClose}>
-            {t(($) => $['upgradeBtn.plan'], { ns: 'billing' })}
-          </PlanLimitUpgradeButton>
+          {upgradeLabel !== null && (
+            <PlanLimitUpgradeButton onOpenPricing={onClose}>
+              {upgradeLabel ?? t(($) => $['upgradeBtn.plan'], { ns: 'billing' })}
+            </PlanLimitUpgradeButton>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
