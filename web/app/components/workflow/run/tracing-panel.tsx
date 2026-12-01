@@ -9,7 +9,7 @@ import { use, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import formatNodeList from '@/app/components/workflow/run/utils/format-log'
 import { BlockEnum } from '../types'
-import { useLogs } from './hooks'
+import { useCollapsedNodes, useLogs } from './hooks'
 import SpecialResultPanel from './special-result-panel'
 import TracingList from './tracing-list'
 import { getIterationDurationMap, getIterationResultList } from './utils/format-log/iteration'
@@ -50,6 +50,8 @@ const TracingPanel: FC<TracingPanelProps> = ({
   const container = containerId ? findExecution(treeNodes, containerId) : undefined
   const iteration = container?.node_type === BlockEnum.Iteration ? container : undefined
   const loop = container?.node_type === BlockEnum.Loop ? container : undefined
+  // Keep parallel collapse state above TracingList so it survives unmounting during detail navigation.
+  const { collapsedNodes, toggleCollapse } = useCollapsedNodes()
 
   const logs = useLogs()
 
@@ -91,6 +93,8 @@ const TracingPanel: FC<TracingPanelProps> = ({
           externalTraceRun={externalTraceRun}
           hideNodeInfo={hideNodeInfo}
           hideNodeProcessDetail={hideNodeProcessDetail}
+          collapsedNodes={collapsedNodes}
+          onToggleCollapse={toggleCollapse}
           onShowIterationDetail={setContainerId}
           onShowLoopDetail={setContainerId}
           onShowRetryDetail={logs.handleShowRetryResultList}

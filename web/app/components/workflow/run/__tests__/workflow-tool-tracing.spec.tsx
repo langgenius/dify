@@ -156,6 +156,59 @@ describe('Workflow tool tracing', () => {
     )
   })
 
+  it('preserves parallel-group collapse state across workflow-tool tracing navigation', async () => {
+    const user = userEvent.setup()
+    const first = createNodeTracing({
+      id: 'parallel-first',
+      node_id: 'first',
+      title: 'First',
+      parallel_id: 'parallel',
+      parallel_start_node_id: 'first',
+      index: 0,
+    })
+    const child = createNodeTracing({
+      id: 'parallel-child',
+      node_id: 'child',
+      title: 'Child',
+      parallel_id: 'parallel',
+      parallel_start_node_id: 'first',
+      index: 1,
+    })
+    const tool = createTrace('root-execution', {
+      node_id: 'approval-tool',
+      title: 'Approval tool',
+      index: 2,
+      expand: true,
+    })
+    mockRequest.mockImplementation(() => Promise.resolve(Response.json({ data: [] })))
+
+    renderWithConsoleQuery(
+      <TracingPanel
+        list={[first, child, tool]}
+        workflowRun={{ appId: 'root-app', runId: 'run', status: 'succeeded' }}
+      />,
+    )
+
+    await user.click(
+      screen.getByRole('button', { name: 'workflow.common.parallel-1', expanded: true }),
+    )
+    expect(screen.getByText('Child')).not.toBeVisible()
+
+    await user.click(await screen.findByRole('button', { name: 'runLog.tracing' }))
+    await screen.findByText('common.noData')
+    expect(
+      screen.queryByRole('button', { name: 'workflow.common.parallel-1' }),
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'workflow.singleRun.back' }))
+
+    expect(screen.getByRole('button', { name: 'workflow.common.parallel-1' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+    expect(screen.getByText('Child')).not.toBeVisible()
+  })
+
   it('loads the selected invocation lazily and drills through a child iteration to nested execution details', async () => {
     const user = userEvent.setup()
     const root = createTrace('root-execution', { title: 'Approval tool', expand: true })

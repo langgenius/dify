@@ -8,6 +8,7 @@ import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import formatNodeList from '@/app/components/workflow/run/utils/format-log'
 import { getHoveredParallelId } from './get-hovered-parallel-id'
+import { useCollapsedNodes } from './hooks'
 import NodePanel from './node'
 
 type TracingListProps = {
@@ -16,6 +17,8 @@ type TracingListProps = {
   externalTraceRun?: ExternalTraceRun
   hideNodeInfo?: boolean
   hideNodeProcessDetail?: boolean
+  collapsedNodes?: ReadonlySet<string>
+  onToggleCollapse?: (id: string) => void
   onShowIterationDetail?: (nodeId: string) => void
   onShowLoopDetail?: (nodeId: string) => void
   onShowRetryDetail?: (detail: NodeTracing[]) => void
@@ -28,6 +31,8 @@ const TracingList: FC<TracingListProps> = ({
   externalTraceRun,
   hideNodeInfo = false,
   hideNodeProcessDetail = false,
+  collapsedNodes,
+  onToggleCollapse,
   onShowIterationDetail,
   onShowLoopDetail,
   onShowRetryDetail,
@@ -35,18 +40,11 @@ const TracingList: FC<TracingListProps> = ({
 }) => {
   const { t } = useTranslation(['workflow'])
   const resolvedTreeNodes = treeNodes ?? formatNodeList(list, t)
-  const [collapsedNodes, setCollapsedNodes] = useState<Set<string>>(() => new Set())
+  const { collapsedNodes: activeCollapsedNodes, toggleCollapse } = useCollapsedNodes(
+    collapsedNodes,
+    onToggleCollapse,
+  )
   const [hoveredParallel, setHoveredParallel] = useState<string | null>(null)
-
-  const toggleCollapse = (id: string) => {
-    setCollapsedNodes((prev) => {
-      const newSet = new Set(prev)
-      if (newSet.has(id)) newSet.delete(id)
-      else newSet.add(id)
-
-      return newSet
-    })
-  }
 
   const handleParallelMouseEnter = useCallback((id: string) => {
     setHoveredParallel(id)
@@ -60,7 +58,7 @@ const TracingList: FC<TracingListProps> = ({
     const isParallelFirstNode = !!node.parallelDetail?.isParallelStartNode
     if (isParallelFirstNode) {
       const parallelDetail = node.parallelDetail!
-      const isCollapsed = collapsedNodes.has(node.id)
+      const isCollapsed = activeCollapsedNodes.has(node.id)
       const isHovered = hoveredParallel === node.id
       return (
         <div
