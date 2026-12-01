@@ -22,9 +22,9 @@ import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useDeleteWorkflow, useUpdateWorkflow } from '@/service/use-workflow'
 import {
-  appWorkflowQueryOptions,
   lastRunQueryKey,
   restoreWorkflowMutationOptions,
   workflowVersionHistoryInfiniteOptions,
@@ -87,13 +87,8 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
   const canImportExportDSL = useHooksStore((s) => s.accessControl.canImportExportDSL)
   const queryClient = useQueryClient()
   const invalidAllLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource) }),
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource)]),
     [queryClient, resource],
-  )
-  const invalidateAppWorkflow = useCallback(
-    (appId: string) =>
-      queryClient.invalidateQueries({ queryKey: appWorkflowQueryOptions(appId).queryKey }),
-    [queryClient],
   )
   const { deleteAllInspectVars } = workflowStore.getState()
   const { t } = useTranslation(['billing', 'common', 'workflow', 'workflowHistory'])
@@ -320,7 +315,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
     ],
   )
 
-  const deleteWorkflow = useDeleteWorkflow(resource, { silent: true })
+  const deleteWorkflow = useDeleteWorkflow(resource)
 
   const handleDelete = useCallback(
     async (id: string) => {
@@ -334,7 +329,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
           showBackupDraft()
         }
         deleteAllInspectVars()
-        invalidAllLastRun()
+        // The generated delete mutation leaves the domain's last-run queries to the invalidation fallback.
       } catch (error) {
         toast.error(
           getErrorMessage(error) ??
@@ -344,10 +339,10 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         setDeleteConfirmOpen(false)
       }
     },
-    [deleteWorkflow, t, deleteAllInspectVars, invalidAllLastRun, workflowStore, showBackupDraft],
+    [deleteWorkflow, t, deleteAllInspectVars, workflowStore, showBackupDraft],
   )
 
-  const { mutateAsync: updateWorkflow } = useUpdateWorkflow({ silent: true })
+  const { mutateAsync: updateWorkflow } = useUpdateWorkflow()
 
   const handleUpdateWorkflow = useCallback(
     async (params: { id?: string; title: string; releaseNotes: string }) => {
@@ -355,7 +350,6 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
       if (!id) return
       try {
         await updateWorkflow({ resource, versionId: id, ...rest })
-        if (id === latestVersionId && resource.kind === 'app') invalidateAppWorkflow(resource.appId)
       } catch (error) {
         toast.error(
           getErrorMessage(error) ??
@@ -365,7 +359,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         setEditModalOpen(false)
       }
     },
-    [resource, invalidateAppWorkflow, latestVersionId, t, updateWorkflow],
+    [resource, t, updateWorkflow],
   )
 
   return (
@@ -384,7 +378,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         <button
           type="button"
           aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-          className="flex size-6 cursor-pointer items-center justify-center rounded p-0.5 outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="flex size-6 items-center justify-center rounded p-0.5 outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
           onClick={handleClose}
         >
           <span aria-hidden className="i-ri-close-line size-4 text-text-tertiary" />
@@ -426,7 +420,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
             <button
               type="button"
               aria-busy={isFetching || undefined}
-              className="flex w-full cursor-pointer items-center gap-x-1 rounded outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-wait"
+              className="flex w-full items-center gap-x-1 rounded outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-wait"
               disabled={isFetching}
               onClick={handleNextPage}
             >

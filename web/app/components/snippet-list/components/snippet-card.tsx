@@ -52,17 +52,17 @@ const SnippetCard = ({
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
   const updateSnippetMutation = useMutation(
     consoleQuery.workspaces.current.customizedSnippets.bySnippetId.patch.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const exportSnippetMutation = useMutation(
     consoleQuery.workspaces.current.customizedSnippets.bySnippetId.export.get.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const deleteSnippetMutation = useMutation(
     consoleQuery.workspaces.current.customizedSnippets.bySnippetId.delete.mutationOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const canCreateAndModifySnippet = canCreateAndModifySnippets(workspacePermissionKeys)
@@ -207,7 +207,7 @@ const SnippetCard = ({
                     e.preventDefault()
                   }}
                 >
-                  <div className="flex size-8 cursor-pointer items-center justify-center rounded-md">
+                  <div className="flex size-8 items-center justify-center rounded-md">
                     <span aria-hidden className="i-ri-more-fill size-4 text-text-tertiary" />
                   </div>
                 </MenuTrigger>

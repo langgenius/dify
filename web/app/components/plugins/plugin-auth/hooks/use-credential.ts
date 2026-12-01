@@ -1,6 +1,6 @@
+import type { InvalidateOptions } from '@tanstack/react-query'
 import type { CredentialTypeEnum, PluginPayload } from '../types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback } from 'react'
 import { getToolListQueryKey } from '@/app/components/tools/utils/tool-list-query-key'
 import { consoleQuery } from '@/service/console'
 import {
@@ -8,6 +8,7 @@ import {
   pluginCredentialSchemaQueryOptions,
   pluginOAuthClientSchemaQueryOptions,
 } from '@/service/plugin-credential-queries'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   useAddPluginCredential,
   useDeletePluginCredential,
@@ -41,16 +42,18 @@ export const useInvalidPluginCredentialInfoHook = (pluginPayload: PluginPayload)
   const queryClient = useQueryClient()
   const toolListQueryKey = getToolListQueryKey(providerType)
 
-  return () => {
-    if (category === AuthCategory.tool) {
-      queryClient.invalidateQueries({
-        queryKey:
-          consoleQuery.workspaces.current.toolProvider.builtin.byProvider.credential.info.get.key({
-            input: { params: { provider } },
-          }),
-      })
-    }
-    if (toolListQueryKey) queryClient.invalidateQueries({ queryKey: toolListQueryKey })
+  return (options?: InvalidateOptions) => {
+    if (toolListQueryKey) void invalidateQueryKeys(queryClient, [toolListQueryKey])
+    if (category !== AuthCategory.tool) return
+    return invalidateQueryKeys(
+      queryClient,
+      [
+        consoleQuery.workspaces.current.toolProvider.builtin.byProvider.credential.info.get.key({
+          input: { params: { provider } },
+        }),
+      ],
+      options,
+    ).then(() => {})
   }
 }
 
@@ -79,20 +82,6 @@ export const useGetPluginOAuthUrlHook = (pluginPayload: PluginPayload) => {
 
 export const useGetPluginOAuthClientSchemaHook = (pluginPayload: PluginPayload, enabled = true) => {
   return useQuery(pluginOAuthClientSchemaQueryOptions(pluginPayload, enabled))
-}
-
-export const useInvalidPluginOAuthClientSchemaHook = (pluginPayload: PluginPayload) => {
-  const { category, provider } = pluginPayload
-  const queryClient = useQueryClient()
-  return useCallback(() => {
-    if (category !== AuthCategory.tool || !provider) return Promise.resolve()
-    return queryClient.invalidateQueries({
-      queryKey:
-        consoleQuery.workspaces.current.toolProvider.builtin.byProvider.oauth.clientSchema.get.key({
-          input: { params: { provider } },
-        }),
-    })
-  }, [queryClient, category, provider])
 }
 
 export const useSetPluginOAuthCustomClientHook = (pluginPayload: PluginPayload) => {

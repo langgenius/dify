@@ -29,6 +29,8 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.model import App, AppMode, AppModelConfig, IconType, UploadFile
+from repositories.agent.agent_runtime_app import create_backing_agent_for_app
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.dsl_entities import AgentAppDsl, AgentPackage, AgentPackageMetadata
 from services.agent.dsl_service import AgentDslService
 from services.agent.errors import (
@@ -42,7 +44,6 @@ from services.agent.package_resource_importer import AgentPackageResourceImporte
 from services.agent.roster_package_entities import AgentPackageResources, PackageIcon
 from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.roster_package_reader import RosterAgentPackageReader
-from services.agent.roster_service import AgentRosterService
 from services.app_creation_records import create_installed_app_record, create_site_record
 from services.app_dsl_service import AppDslService
 from services.app_import_source import download_app_import_source
@@ -333,14 +334,15 @@ class RosterAgentPackageImporter:
             session.add(app_model_config)
             app.app_model_config_id = app_model_config.id
 
-            agent = AgentRosterService(session).create_backing_agent_for_app(
+            agent = create_backing_agent_for_app(
+                session,
                 tenant_id=tenant_id,
                 account_id=account.id,
                 app_id=app.id,
                 name=name,
                 description=metadata.description,
                 role=metadata.role,
-                icon_type=app.icon_type,
+                icon_type=AgentIconType(app.icon_type) if app.icon_type is not None else None,
                 icon=app.icon,
                 icon_background=app.icon_background,
                 source=AgentSource.IMPORTED,
@@ -350,6 +352,12 @@ class RosterAgentPackageImporter:
             if metadata.icon_type in {item.value for item in AgentIconType} and is_valid_image_icon(
                 session=session, tenant_id=tenant_id, icon_type=metadata.icon_type, icon=metadata.icon
             ):
+                if metadata.icon and metadata.icon != agent.icon:
+                    lock_and_validate_owned_upload_files_in_session(
+                        session,
+                        tenant_id=tenant_id,
+                        upload_file_ids=(metadata.icon,),
+                    )
                 agent.icon_type = AgentIconType(metadata.icon_type)
                 agent.icon = metadata.icon
                 agent.icon_background = metadata.icon_background

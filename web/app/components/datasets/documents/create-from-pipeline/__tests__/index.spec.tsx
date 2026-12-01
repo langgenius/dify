@@ -127,12 +127,14 @@ function renderPage({
       workspacePermissionKeys: ['dataset.create_and_management'],
     },
   )
+  return { queryClient }
 }
 
 const nextButton = () => screen.getByRole('button', { name: 'datasetCreation.stepOne.button' })
 async function uploadDocument(user: ReturnType<typeof userEvent.setup>) {
+  await screen.findByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' })
   await user.upload(
-    await screen.findByLabelText('datasetCreation.stepOne.uploader.browse'),
+    document.querySelector<HTMLInputElement>('input[type="file"]')!,
     new File(['document'], 'Guide.pdf', { type: 'application/pdf' }),
   )
 }
@@ -140,7 +142,9 @@ async function uploadDocument(user: ReturnType<typeof userEvent.setup>) {
 it('redirects users without document-use permission before offering an upload', async () => {
   renderPage({ permissions: [DatasetACLPermission.Edit] })
   await waitFor(() => expect(api.replace).toHaveBeenCalledWith('/datasets/dataset-1/documents'))
-  expect(screen.queryByLabelText('datasetCreation.stepOne.uploader.browse')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).not.toBeInTheDocument()
   expect(api.upload).not.toHaveBeenCalled()
 })
 
@@ -177,4 +181,25 @@ it('lets paid users advance after an upload even when capacity usage is unknown'
   expect(
     await screen.findByRole('button', { name: 'datasetPipeline.operations.saveAndProcess' }),
   ).toBeEnabled()
+})
+
+it('keeps the uploaded document while the pipeline reloads in the background', async () => {
+  const user = userEvent.setup()
+  const { queryClient } = renderPage()
+  await uploadDocument(user)
+  expect(await screen.findByText('Guide.pdf')).toBeInTheDocument()
+
+  // A refetch that has not landed yet, such as one after a write elsewhere in the pipeline.
+  void queryClient
+    .query({
+      queryKey: consoleQuery.rag.pipelines.byPipelineId.workflows.publish.get.queryKey({
+        input: { params: { pipeline_id: 'pipeline-1' } },
+      }),
+      queryFn: () => new Promise<never>(() => {}),
+      staleTime: 0,
+    })
+    .catch(() => undefined)
+
+  await waitFor(() => expect(screen.getByText('Guide.pdf')).toBeInTheDocument())
+  expect(nextButton()).toBeInTheDocument()
 })

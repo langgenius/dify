@@ -2,6 +2,7 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { DatasourceType, PipelineInputVarType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import {
   createConsoleQueryClient,
   renderWithConsoleQuery as render,
@@ -61,7 +62,7 @@ const detailKey = consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.q
   input: { params },
 })
 function setup(lastRunData: object | null = log) {
-  const queryClient = createConsoleQueryClient()
+  const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
   if (lastRunData) {
     queryClient.setQueryData(logKey, lastRunData)
     mockLog.mockResolvedValue(lastRunData)

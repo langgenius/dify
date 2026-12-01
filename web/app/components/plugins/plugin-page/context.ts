@@ -1,6 +1,5 @@
 'use client'
 
-import type { RefObject } from 'react'
 import type { PLUGIN_TYPE_SEARCH_MAP } from '../marketplace/constants'
 import type { FilterState } from './filter-management'
 import { noop } from 'es-toolkit/function'
@@ -16,7 +15,6 @@ export type PluginPageSelection =
   | { type: 'plugin'; id: string }
 
 type PluginPageContextValue = {
-  containerRef: RefObject<HTMLDivElement | null>
   selectedItem: PluginPageSelection | undefined
   setSelectedItem: (item?: PluginPageSelection) => void
   filters: FilterState
@@ -26,10 +24,7 @@ type PluginPageContextValue = {
   options: Array<{ value: string; text: string }>
 }
 
-const emptyContainerRef: RefObject<HTMLDivElement | null> = { current: null }
-
 export const PluginPageContext = createContext<PluginPageContextValue>({
-  containerRef: emptyContainerRef,
   selectedItem: undefined,
   setSelectedItem: noop,
   filters: {

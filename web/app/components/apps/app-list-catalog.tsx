@@ -59,7 +59,6 @@ type DeleteAppDialogPayload = Pick<AppPartial, 'id' | 'name'> & {
 type AppListCatalogProps = Readonly<{
   appListQuery: AppListQuery
   canCreateApp: boolean
-  dragging: boolean
   hasActiveFilters: boolean
   onCreateBlank: () => void
   onCreateLearnDify?: (app: RecommendedAppResponse) => void
@@ -100,7 +99,6 @@ function CatalogSkeleton() {
 function AppListCatalogContent({
   appListPages,
   canCreateApp,
-  dragging,
   hasActiveFilters,
   hasNextPage,
   isFetchNextPageError,
@@ -129,7 +127,9 @@ function AppListCatalogContent({
     exportSecrets: createAlertDialogHandle(),
   }))
   const deletion = useMutation(
-    consoleQuery.apps.byAppId.delete.mutationOptions({ context: { silent: true } }),
+    consoleQuery.apps.byAppId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const openDeleteDialog = useCallback(
     (app: Pick<AppPartial, 'id' | 'name'>, item: HTMLLIElement | null) =>
@@ -315,9 +315,7 @@ function AppListCatalogContent({
       )}
 
       {canCreateApp && !showFirstEmptyState && (
-        <div
-          className={`flex items-center justify-center gap-2 py-4 ${dragging ? 'text-text-accent' : 'text-text-quaternary'}`}
-        >
+        <div className="flex items-center justify-center gap-2 py-4 text-text-quaternary group-data-dragging/dsl-drop:text-text-accent">
           <span className="i-ri-drag-drop-line size-4" />
           <span className="system-xs-regular">
             {t(($) => $['newApp.dropDSLToCreateApp'], { ns: 'app' })}
@@ -380,7 +378,6 @@ export function AppListCatalog(props: AppListCatalogProps) {
   const {
     appListQuery,
     canCreateApp,
-    dragging,
     hasActiveFilters,
     onCreateBlank,
     onCreateLearnDify,
@@ -433,7 +430,6 @@ export function AppListCatalog(props: AppListCatalogProps) {
     <AppListCatalogContent
       appListPages={appList.data.pages}
       canCreateApp={canCreateApp}
-      dragging={dragging}
       hasActiveFilters={hasActiveFilters}
       hasNextPage={appList.hasNextPage}
       isFetchNextPageError={appList.isFetchNextPageError}

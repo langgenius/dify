@@ -267,8 +267,13 @@ export const CollapsedAncestors: Story = {
 }
 
 export const Dark: Story = {
-  ...Default,
+  render: Default.render,
   globals: { theme: 'dark' },
+  parameters: {
+    docs: {
+      story: { inline: false },
+    },
+  },
 }
 
 export const Typography: Story = {

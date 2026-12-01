@@ -1,14 +1,9 @@
-import type {
-  WorkflowPaginationResponse,
-  WorkflowResponse,
-} from '@dify/contracts/api/console/apps/types.gen'
+import type { WorkflowResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type {
   EnvironmentDeployment,
-  GetEnvironmentDeploymentResponse,
   ListEnvironmentDeploymentsResponse,
   WorkflowVersion,
 } from '@dify/contracts/enterprise-app-deploy/types.gen'
-import type { InfiniteData } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import {
@@ -21,6 +16,7 @@ import {
 import { QueryClient, QueryClientProvider, useMutation } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
 import { consoleQuery } from '@/service/console'
 import { useDeleteWorkflow, useUpdateWorkflow } from '../use-workflow'
 import {
@@ -127,7 +123,7 @@ describe('generated workflow publication', () => {
     vi.clearAllMocks()
   })
 
-  it('publishes a pipeline without a body and refreshes its published workflow and datasets', async () => {
+  it('publishes a pipeline without a body, refreshes its published workflow, and declares datasets', async () => {
     mockRequest.mockReset().mockResolvedValue(Response.json({ result: 'success', created_at: 123 }))
     const queryClient = createQueryClient()
     const publishedKey = consoleQuery.rag.pipelines.byPipelineId.workflows.publish.get.queryKey({
@@ -136,9 +132,8 @@ describe('generated workflow publication', () => {
     const unrelatedKey = consoleQuery.rag.pipelines.byPipelineId.workflows.publish.get.queryKey({
       input: { params: { pipeline_id: 'other' } },
     })
-    const datasetKey = consoleQuery.datasets.get.key()
-    for (const key of [publishedKey, unrelatedKey, datasetKey])
-      queryClient.setQueryData(key, { cached: true })
+    for (const key of [publishedKey, unrelatedKey])
+      queryClient.setQueryData(key, { cached: true } as never)
     const { result } = renderHook(
       () =>
         useMutation(
@@ -154,8 +149,12 @@ describe('generated workflow publication', () => {
     expect(options?.request?.method).toBe('POST')
     expect(await options?.request?.text()).toBe('')
     expect(queryClient.getQueryState(publishedKey)?.isInvalidated).toBe(true)
-    expect(queryClient.getQueryState(datasetKey)?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(unrelatedKey)?.isInvalidated).toBe(false)
+    // Datasets refresh through the invalidation fallback.
+    expect(
+      consoleQuery.rag.pipelines.byPipelineId.workflows.publish.post.mutationOptions().meta
+        ?.alsoInvalidate,
+    ).toContain('datasets')
   })
 
   it('returns the server warning with the publish result', async () => {
@@ -387,24 +386,21 @@ describe('useUpdateWorkflow', () => {
     })
 
     queryClient.setQueryData(publishedWorkflowQuery.queryKey, createWorkflow())
-    queryClient.setQueryData<InfiniteData<WorkflowPaginationResponse>>(
-      workflowVersionsQuery.queryKey,
-      {
-        pageParams: [1],
-        pages: [
-          {
-            has_more: false,
-            items: [createWorkflow(), createWorkflow({ id: 'workflow-2' })],
-            limit: 10,
-            page: 1,
-          },
-        ],
-      },
-    )
-    queryClient.setQueryData<ListEnvironmentDeploymentsResponse>(deploymentsQuery.queryKey, {
+    queryClient.setQueryData(workflowVersionsQuery.queryKey, {
+      pageParams: [1],
+      pages: [
+        {
+          has_more: false,
+          items: [createWorkflow(), createWorkflow({ id: 'workflow-2' })],
+          limit: 10,
+          page: 1,
+        },
+      ],
+    })
+    queryClient.setQueryData(deploymentsQuery.queryKey, {
       environment_deployments: [stagingDeployment, productionDeployment],
     })
-    queryClient.setQueryData<GetEnvironmentDeploymentResponse>(deploymentDetailQuery.queryKey, {
+    queryClient.setQueryData(deploymentDetailQuery.queryKey, {
       environment_deployment: stagingDeployment,
     })
     mockWorkflowResponse.mockResolvedValueOnce(updatedWorkflow)
@@ -421,18 +417,13 @@ describe('useUpdateWorkflow', () => {
       })
     })
 
-    expect(queryClient.getQueryData<WorkflowResponse>(publishedWorkflowQuery.queryKey)).toEqual(
+    expect(queryClient.getQueryData(publishedWorkflowQuery.queryKey)).toEqual(updatedWorkflow)
+    expect(queryClient.getQueryData(workflowVersionsQuery.queryKey)?.pages[0]?.items).toEqual([
       updatedWorkflow,
-    )
-    expect(
-      queryClient.getQueryData<InfiniteData<WorkflowPaginationResponse>>(
-        workflowVersionsQuery.queryKey,
-      )?.pages[0]?.items,
-    ).toEqual([updatedWorkflow, createWorkflow({ id: 'workflow-2' })])
+      createWorkflow({ id: 'workflow-2' }),
+    ])
 
-    const deployments = queryClient.getQueryData<ListEnvironmentDeploymentsResponse>(
-      deploymentsQuery.queryKey,
-    )?.environment_deployments
+    const deployments = queryClient.getQueryData(deploymentsQuery.queryKey)?.environment_deployments
     expect(deployments?.[0]?.deployment?.current_version).toEqual({
       ...oldVersion,
       marked_comment: '',
@@ -451,16 +442,16 @@ describe('useUpdateWorkflow', () => {
     })
 
     expect(
-      queryClient.getQueryData<GetEnvironmentDeploymentResponse>(deploymentDetailQuery.queryKey)
-        ?.environment_deployment.deployment?.current_version,
+      queryClient.getQueryData(deploymentDetailQuery.queryKey)?.environment_deployment.deployment
+        ?.current_version,
     ).toEqual({
       ...oldVersion,
       marked_comment: '',
       marked_name: '',
     })
     expect(
-      queryClient.getQueryData<GetEnvironmentDeploymentResponse>(deploymentDetailQuery.queryKey)
-        ?.environment_deployment.deployment?.latest_operation?.target_version,
+      queryClient.getQueryData(deploymentDetailQuery.queryKey)?.environment_deployment.deployment
+        ?.latest_operation?.target_version,
     ).toEqual({
       ...oldVersion,
       marked_comment: '',
@@ -566,7 +557,7 @@ describe('useUpdateWorkflow', () => {
           },
         },
       })
-    queryClient.setQueryData<ListEnvironmentDeploymentsResponse>(deploymentsQuery.queryKey, {
+    queryClient.setQueryData(deploymentsQuery.queryKey, {
       environment_deployments: [deployment],
     })
     mockWorkflowResponse.mockResolvedValueOnce(
@@ -585,9 +576,9 @@ describe('useUpdateWorkflow', () => {
       })
     })
 
-    expect(
-      queryClient.getQueryData<ListEnvironmentDeploymentsResponse>(deploymentsQuery.queryKey),
-    ).toEqual({ environment_deployments: [deployment] })
+    expect(queryClient.getQueryData(deploymentsQuery.queryKey)).toEqual({
+      environment_deployments: [deployment],
+    })
   })
 })
 
@@ -686,7 +677,7 @@ describe('restoreWorkflowMutationOptions', () => {
       const [url, , options] = mockRequest.mock.calls[0]!
       expect(new URL(url).pathname).toBe(`/console/api${path}/workflows/version-1/restore`)
       expect(options?.request?.method).toBe('POST')
-      expect(options?.silent).toBe(true)
+      expect(restoreWorkflowMutationOptions(resource).meta).toEqual({ errorToast: false })
     },
   )
 })
@@ -737,7 +728,8 @@ describe('workflow editor cache keys', () => {
       const nodeA = lastRunQueryOptions(resource, 'node-a').queryKey
       const nodeB = lastRunQueryOptions(resource, 'node-b').queryKey
       const otherNode = lastRunQueryOptions(other, 'node-a').queryKey
-      for (const key of [nodeA, nodeB, otherNode]) queryClient.setQueryData(key, { id: 'run' })
+      for (const key of [nodeA, nodeB, otherNode])
+        queryClient.setQueryData(key, createNodeTracing({ id: 'run' }))
 
       await queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource, 'node-a') })
       expect(queryClient.getQueryState(nodeA)?.isInvalidated).toBe(true)

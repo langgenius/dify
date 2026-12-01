@@ -2,8 +2,6 @@ import type { FormOption } from '@/app/components/base/form/types'
 import type {
   ParametersSchema,
   PluginTriggerSubscriptionConstructor,
-  TriggerEvent,
-  TriggerEventParameter,
 } from '@/app/components/plugins/types'
 import type {
   TriggerLogEntity,
@@ -13,17 +11,21 @@ import type {
   TriggerSubscriptionBuilder,
   TriggerWithProvider,
 } from '@/app/components/workflow/block-selector/types'
-import type { ConsoleClientContext } from '@/service/console'
 import { mutationOptions } from '@tanstack/react-query'
-import { FormTypeEnum } from '@/app/components/base/form/types'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
 import { CollectionType } from '@/app/components/tools/types'
 import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
 import { consoleClient, consoleQuery } from '@/service/console'
+import {
+  getNumber,
+  getObjectString,
+  getString,
+  normalizeI18nObject,
+  normalizeTriggerCredentialSchema,
+  normalizeTriggerEvent,
+  normalizeTriggerParameterSchema,
+} from '@/service/plugin-normalizers'
 
-type GeneratedEventParameter =
-  import('@dify/contracts/api/console/workspaces/types.gen').EventParameter
-type GeneratedI18nObject = import('@dify/contracts/api/console/workspaces/types.gen').I18nObject
 type GeneratedProviderConfig =
   import('@dify/contracts/api/console/workspaces/types.gen').ProviderConfig
 type GeneratedRequestLog = import('@dify/contracts/api/console/workspaces/types.gen').RequestLog
@@ -40,260 +42,11 @@ type GeneratedTriggerSubscription =
 type TriggerProviderApiEntity =
   import('@/app/components/workflow/block-selector/types').TriggerProviderApiEntity
 
-const getString = (value: unknown) => {
-  return typeof value === 'string' ? value : ''
-}
+const normalizeProviderConfig = (schema: GeneratedProviderConfig): ParametersSchema =>
+  normalizeTriggerParameterSchema(schema, { includeIcon: false })
 
-const getNumber = (value: unknown) => {
-  return typeof value === 'number' ? value : 0
-}
-
-const getObjectString = (value: unknown, key: string) => {
-  if (!value || typeof value !== 'object') return ''
-
-  return getString(Object.entries(value).find(([entryKey]) => entryKey === key)?.[1])
-}
-
-const normalizeI18nObject = (value: GeneratedI18nObject | null | undefined, fallback = '') => {
-  const en = value?.en_US || fallback
-  const zhHans = value?.zh_Hans || en
-  const ja = value?.ja_JP || en
-  const ptBr = value?.pt_BR || en
-
-  return {
-    'en-US': en,
-    'zh-Hans': zhHans,
-    'zh-Hant': en,
-    'pt-BR': ptBr,
-    'es-ES': en,
-    'fr-FR': en,
-    'de-DE': en,
-    'ja-JP': ja,
-    'ko-KR': en,
-    'lo-LA': en,
-    'ru-RU': en,
-    'it-IT': en,
-    'th-TH': en,
-    'uk-UA': en,
-    'vi-VN': en,
-    'ro-RO': en,
-    'pl-PL': en,
-    'hi-IN': en,
-    'tr-TR': en,
-    'fa-IR': en,
-    'sl-SI': en,
-    'id-ID': en,
-    'nl-NL': en,
-    'ar-TN': en,
-    'az-AZ': en,
-    en_US: en,
-    zh_Hans: zhHans,
-    ja_JP: ja,
-    pt_BR: ptBr,
-  }
-}
-
-const normalizeUnknownI18nObject = (value: unknown, fallback = '') => {
-  const en = getObjectString(value, 'en_US') || getObjectString(value, 'en-US') || fallback
-  const zhHans = getObjectString(value, 'zh_Hans') || getObjectString(value, 'zh-Hans') || en
-  const ja = getObjectString(value, 'ja_JP') || getObjectString(value, 'ja-JP') || en
-  const ptBr = getObjectString(value, 'pt_BR') || getObjectString(value, 'pt-BR') || en
-
-  return {
-    'en-US': en,
-    'zh-Hans': zhHans,
-    'zh-Hant': en,
-    'pt-BR': ptBr,
-    'es-ES': en,
-    'fr-FR': en,
-    'de-DE': en,
-    'ja-JP': ja,
-    'ko-KR': en,
-    'lo-LA': en,
-    'ru-RU': en,
-    'it-IT': en,
-    'th-TH': en,
-    'uk-UA': en,
-    'vi-VN': en,
-    'ro-RO': en,
-    'pl-PL': en,
-    'hi-IN': en,
-    'tr-TR': en,
-    'fa-IR': en,
-    'sl-SI': en,
-    'id-ID': en,
-    'nl-NL': en,
-    'ar-TN': en,
-    'az-AZ': en,
-    en_US: en,
-    zh_Hans: zhHans,
-    ja_JP: ja,
-    pt_BR: ptBr,
-  }
-}
-
-const normalizeParameterDefault = (value: unknown) => {
-  if (Array.isArray(value)) return value.filter((item) => typeof item === 'string')
-  if (typeof value === 'string') return value
-  if (value === undefined || value === null) return undefined
-  return String(value)
-}
-
-const normalizeProviderOptions = (options: GeneratedProviderConfig['options']) => {
-  return (
-    options?.map((option) => ({
-      label: normalizeI18nObject(option.label),
-      value: option.value,
-    })) ?? []
-  )
-}
-
-const normalizeEventOptions = (options: GeneratedEventParameter['options']) => {
-  return (
-    options?.map((option) => ({
-      icon: option.icon ?? undefined,
-      label: normalizeI18nObject(option.label),
-      value: option.value,
-    })) ?? []
-  )
-}
-
-const normalizeProviderConfigType = (type: GeneratedProviderConfig['type']): FormTypeEnum => {
-  switch (type) {
-    case FormTypeEnum.appSelector:
-      return FormTypeEnum.appSelector
-    case FormTypeEnum.boolean:
-      return FormTypeEnum.boolean
-    case FormTypeEnum.modelSelector:
-      return FormTypeEnum.modelSelector
-    case FormTypeEnum.multiToolSelector:
-      return FormTypeEnum.multiToolSelector
-    case FormTypeEnum.secretInput:
-      return FormTypeEnum.secretInput
-    case FormTypeEnum.select:
-      return FormTypeEnum.select
-    case FormTypeEnum.textInput:
-      return FormTypeEnum.textInput
-  }
-  return FormTypeEnum.textInput
-}
-
-const normalizeEventParameterFormType = (type: GeneratedEventParameter['type']): FormTypeEnum => {
-  switch (type) {
-    case FormTypeEnum.appSelector:
-      return FormTypeEnum.appSelector
-    case FormTypeEnum.boolean:
-      return FormTypeEnum.boolean
-    case FormTypeEnum.checkbox:
-      return FormTypeEnum.checkbox
-    case FormTypeEnum.dynamicSelect:
-      return FormTypeEnum.dynamicSelect
-    case FormTypeEnum.file:
-      return FormTypeEnum.file
-    case FormTypeEnum.files:
-      return FormTypeEnum.files
-    case FormTypeEnum.modelSelector:
-      return FormTypeEnum.modelSelector
-    case FormTypeEnum.select:
-      return FormTypeEnum.select
-    case 'number':
-      return FormTypeEnum.textNumber
-    case 'string':
-      return FormTypeEnum.textInput
-    case 'array':
-    case 'object':
-      return FormTypeEnum.textInput
-  }
-  return FormTypeEnum.textInput
-}
-
-const normalizeProviderConfig = (schema: GeneratedProviderConfig): ParametersSchema => {
-  return {
-    name: schema.name,
-    label: normalizeI18nObject(schema.label, schema.name),
-    type: normalizeProviderConfigType(schema.type),
-    auto_generate: undefined,
-    template: undefined,
-    scope: schema.scope ?? undefined,
-    required: schema.required ?? false,
-    multiple: schema.multiple ?? false,
-    default: normalizeParameterDefault(schema.default),
-    min: undefined,
-    max: undefined,
-    precision: undefined,
-    options: normalizeProviderOptions(schema.options),
-    description: normalizeI18nObject(undefined),
-  }
-}
-
-const normalizeCredentialSchema = (schema: GeneratedProviderConfig) => {
-  return {
-    name: schema.name,
-    label: normalizeI18nObject(schema.label, schema.name),
-    description: normalizeI18nObject(undefined),
-    type: normalizeProviderConfigType(schema.type),
-    scope: schema.scope ?? undefined,
-    required: schema.required ?? false,
-    default: schema.default ?? undefined,
-    options: normalizeProviderOptions(schema.options),
-    help: normalizeI18nObject(schema.help),
-    url: schema.url ?? '',
-    placeholder: normalizeI18nObject(schema.placeholder),
-  }
-}
-
-const normalizeEventParameterToSchema = (parameter: GeneratedEventParameter): ParametersSchema => {
-  return {
-    name: parameter.name,
-    label: normalizeI18nObject(parameter.label, parameter.name),
-    type: normalizeEventParameterFormType(parameter.type),
-    auto_generate: parameter.auto_generate ?? undefined,
-    template: parameter.template ?? undefined,
-    scope: parameter.scope ?? undefined,
-    required: parameter.required ?? false,
-    multiple: parameter.multiple ?? false,
-    default: normalizeParameterDefault(parameter.default),
-    min: parameter.min ?? undefined,
-    max: parameter.max ?? undefined,
-    precision: parameter.precision ?? undefined,
-    options: normalizeEventOptions(parameter.options),
-    description: normalizeI18nObject(parameter.description),
-  }
-}
-
-const normalizeEventParameter = (parameter: GeneratedEventParameter): TriggerEventParameter => {
-  return {
-    name: parameter.name,
-    label: normalizeI18nObject(parameter.label, parameter.name),
-    type: parameter.type,
-    auto_generate: parameter.auto_generate ?? undefined,
-    template: parameter.template ?? undefined,
-    scope: parameter.scope ?? undefined,
-    required: parameter.required ?? false,
-    multiple: parameter.multiple ?? false,
-    default: parameter.default ?? '',
-    min: parameter.min ?? undefined,
-    max: parameter.max ?? undefined,
-    precision: parameter.precision ?? undefined,
-    options: normalizeEventOptions(parameter.options),
-    description: normalizeI18nObject(parameter.description),
-  }
-}
-
-const normalizeTriggerEvent = (event: GeneratedTriggerProvider['events'][number]): TriggerEvent => {
-  return {
-    name: event.name,
-    identity: {
-      author: event.identity.author,
-      name: event.identity.name,
-      label: normalizeI18nObject(event.identity.label, event.name),
-      provider: event.identity.provider ?? undefined,
-    },
-    description: normalizeI18nObject(event.description, event.name),
-    parameters: event.parameters.map(normalizeEventParameter),
-    output_schema: event.output_schema ?? {},
-  }
-}
+const normalizeCredentialSchema = (schema: GeneratedProviderConfig) =>
+  normalizeTriggerCredentialSchema(schema, { includeIcon: false })
 
 const normalizeSupportedCreationMethod = (
   method: GeneratedTriggerCreationMethod,
@@ -322,7 +75,9 @@ const normalizeSubscriptionConstructor = (
         normalizeCredentialSchema,
       ),
     },
-    parameters: (constructor.parameters ?? []).map(normalizeEventParameterToSchema),
+    parameters: (constructor.parameters ?? []).map((parameter) =>
+      normalizeTriggerParameterSchema(parameter),
+    ),
   }
 }
 
@@ -344,7 +99,7 @@ export const normalizeTriggerProvider = (
     ),
     subscription_constructor: normalizeSubscriptionConstructor(provider.subscription_constructor),
     subscription_schema: (provider.subscription_schema ?? []).map(normalizeProviderConfig),
-    events: provider.events.map(normalizeTriggerEvent),
+    events: provider.events.map((event) => normalizeTriggerEvent(event)),
   }
 }
 
@@ -419,7 +174,7 @@ const normalizeTriggerOAuthConfig = (config: GeneratedTriggerOAuthConfig): Trigg
 const normalizeDynamicOptionLabel = (label: unknown, fallback: string) => {
   if (typeof label === 'string') return label
 
-  return normalizeUnknownI18nObject(label, fallback)
+  return normalizeI18nObject(label, fallback)
 }
 
 const normalizeDynamicOption = (option: unknown): FormOption | null => {
@@ -498,7 +253,7 @@ const normalizeTriggerLog = (log: GeneratedRequestLog): TriggerLogEntity => {
       data: getString(log.request.data),
     },
     response: {
-      status_code: getNumber(log.response.status_code),
+      status_code: getNumber(log.response.status_code) ?? 0,
       headers: normalizeResponseHeaders(log.response.headers),
       data: getString(log.response.data),
     },
@@ -602,20 +357,17 @@ export function triggerSubscriptionsQueryOptions(provider: string, enabled = tru
   )
 }
 
-export function createTriggerSubscriptionBuilderMutationOptions(context?: ConsoleClientContext) {
+export function createTriggerSubscriptionBuilderMutationOptions() {
   return mutationOptions({
     mutationKey:
       consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.builder.create.post.mutationKey(),
     mutationFn: (payload: { provider: string; credential_type?: string }) => {
       const { provider, ...body } = payload
       return consoleClient.workspaces.current.triggerProvider.byProvider.subscriptions.builder.create
-        .post(
-          {
-            params: { provider },
-            body,
-          },
-          { context },
-        )
+        .post({
+          params: { provider },
+          body,
+        })
         .then((response) => ({
           subscription_builder: normalizeTriggerSubscriptionBuilder(response.subscription_builder),
         }))
@@ -623,7 +375,7 @@ export function createTriggerSubscriptionBuilderMutationOptions(context?: Consol
   })
 }
 
-export function updateTriggerSubscriptionBuilderMutationOptions(context?: ConsoleClientContext) {
+export function updateTriggerSubscriptionBuilderMutationOptions() {
   return mutationOptions({
     mutationKey:
       consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.builder.update.bySubscriptionBuilderId.post.mutationKey(),
@@ -637,13 +389,10 @@ export function updateTriggerSubscriptionBuilderMutationOptions(context?: Consol
     }) => {
       const { provider, subscriptionBuilderId, ...body } = payload
       return consoleClient.workspaces.current.triggerProvider.byProvider.subscriptions.builder.update.bySubscriptionBuilderId
-        .post(
-          {
-            params: { provider, subscription_builder_id: subscriptionBuilderId },
-            body,
-          },
-          { context },
-        )
+        .post({
+          params: { provider, subscription_builder_id: subscriptionBuilderId },
+          body,
+        })
         .then(normalizeTriggerSubscriptionBuilder)
     },
   })
@@ -651,6 +400,7 @@ export function updateTriggerSubscriptionBuilderMutationOptions(context?: Consol
 
 export function verifyAndUpdateTriggerSubscriptionBuilderMutationOptions() {
   return mutationOptions({
+    meta: { errorToast: false },
     mutationKey:
       consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.builder.verifyAndUpdate.bySubscriptionBuilderId.post.mutationKey(),
     mutationFn: (payload: {
@@ -664,9 +414,6 @@ export function verifyAndUpdateTriggerSubscriptionBuilderMutationOptions() {
           params: { provider, subscription_builder_id: subscriptionBuilderId },
           body: credentials === undefined ? {} : { credentials },
         },
-        {
-          context: { silent: true },
-        },
       )
     },
   })
@@ -674,6 +421,7 @@ export function verifyAndUpdateTriggerSubscriptionBuilderMutationOptions() {
 
 export function verifyTriggerSubscriptionMutationOptions() {
   return mutationOptions({
+    meta: { errorToast: false },
     mutationKey:
       consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.verify.bySubscriptionId.post.mutationKey(),
     mutationFn: (payload: {
@@ -687,9 +435,6 @@ export function verifyTriggerSubscriptionMutationOptions() {
           params: { provider, subscription_id: subscriptionId },
           body: { credentials: credentials ?? {} },
         },
-        {
-          context: { silent: true },
-        },
       )
     },
   })
@@ -702,7 +447,7 @@ export type BuildTriggerSubscriptionPayload = {
   parameters?: Record<string, unknown>
 }
 
-export function buildTriggerSubscriptionMutationOptions(context?: ConsoleClientContext) {
+export function buildTriggerSubscriptionMutationOptions() {
   return mutationOptions({
     mutationKey:
       consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.builder.build.bySubscriptionBuilderId.post.mutationKey(),
@@ -713,13 +458,12 @@ export function buildTriggerSubscriptionMutationOptions(context?: ConsoleClientC
           params: { provider, subscription_builder_id: subscriptionBuilderId },
           body,
         },
-        { context },
       )
     },
   })
 }
 
-export function deleteTriggerSubscriptionMutationOptions(context?: ConsoleClientContext) {
+export function deleteTriggerSubscriptionMutationOptions() {
   return mutationOptions({
     mutationKey:
       consoleQuery.workspaces.current.triggerProvider.bySubscriptionId.subscriptions.delete.post.mutationKey(),
@@ -728,7 +472,6 @@ export function deleteTriggerSubscriptionMutationOptions(context?: ConsoleClient
         {
           params: { subscription_id: subscriptionId },
         },
-        { context },
       )
     },
   })
@@ -742,7 +485,7 @@ type UpdateTriggerSubscriptionPayload = {
   credentials?: Record<string, unknown>
 }
 
-export function updateTriggerSubscriptionMutationOptions(context?: ConsoleClientContext) {
+export function updateTriggerSubscriptionMutationOptions() {
   return mutationOptions({
     mutationKey:
       consoleQuery.workspaces.current.triggerProvider.bySubscriptionId.subscriptions.update.post.mutationKey(),
@@ -753,7 +496,6 @@ export function updateTriggerSubscriptionMutationOptions(context?: ConsoleClient
           params: { subscription_id: subscriptionId },
           body,
         },
-        { context },
       )
     },
   })
@@ -802,23 +544,21 @@ export function configureTriggerOAuthMutationOptions() {
   })
 }
 
-export function deleteTriggerOAuthMutationOptions(context?: ConsoleClientContext) {
+export function deleteTriggerOAuthMutationOptions() {
   return mutationOptions({
     mutationKey:
       consoleQuery.workspaces.current.triggerProvider.byProvider.oauth.client.delete.mutationKey(),
     mutationFn: (provider: string) => {
-      return consoleClient.workspaces.current.triggerProvider.byProvider.oauth.client.delete(
-        {
-          params: { provider },
-        },
-        { context },
-      )
+      return consoleClient.workspaces.current.triggerProvider.byProvider.oauth.client.delete({
+        params: { provider },
+      })
     },
   })
 }
 
 export function initiateTriggerOAuthMutationOptions() {
   return mutationOptions({
+    meta: { errorToast: false },
     mutationKey:
       consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.oauth.authorize.get.mutationKey(),
     mutationFn: async (provider: string) => {
@@ -826,9 +566,6 @@ export function initiateTriggerOAuthMutationOptions() {
         await consoleClient.workspaces.current.triggerProvider.byProvider.subscriptions.oauth.authorize.get(
           {
             params: { provider },
-          },
-          {
-            context: { silent: true },
           },
         )
       return {
@@ -875,11 +612,10 @@ export function triggerPluginDynamicOptionsQueryOptions(
             provider: payload.provider,
           },
         },
-        context: { silent: true },
+        meta: { errorToast: false },
         select: normalizeDynamicOptionsResponse,
         enabled: isEnabled,
         retry: 0,
-        staleTime: 0,
       },
     )
   }
@@ -895,10 +631,9 @@ export function triggerPluginDynamicOptionsQueryOptions(
         provider_type: 'trigger',
       },
     },
-    context: { silent: true },
+    meta: { errorToast: false },
     select: normalizeDynamicOptionsResponse,
     enabled: isEnabled,
     retry: 0,
-    staleTime: 0,
   })
 }

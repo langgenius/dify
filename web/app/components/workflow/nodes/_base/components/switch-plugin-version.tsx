@@ -1,6 +1,7 @@
 'use client'
 
 import type { PluginVersionsResponse } from '@dify/contracts/marketplace'
+import type { QueryKey } from '@tanstack/react-query'
 import type { FC, ReactNode } from 'react'
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -40,6 +41,7 @@ import { useMarketplace, useMarketplacePluginVersions } from '@/features/marketp
 import useTimestamp from '@/hooks/use-timestamp'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   normalizeInstalledPluginDetail,
   useInvalidateInstalledPluginList,
@@ -70,8 +72,7 @@ export const SwitchPluginVersion: FC<SwitchPluginVersionProps> = (props) => {
   const marketplace = useMarketplace()
   const pluginDetails = useQuery(
     consoleQuery.workspaces.current.plugin.list.installations.ids.post.queryOptions({
-      input: pluginId ? { body: { plugin_ids: [pluginId] } } : skipToken,
-      enabled: canUpdatePlugin,
+      input: canUpdatePlugin && pluginId ? { body: { plugin_ids: [pluginId] } } : skipToken,
       staleTime: 0,
       select: (response) =>
         response.plugins[0] ? normalizeInstalledPluginDetail(response.plugins[0]) : undefined,
@@ -80,10 +81,14 @@ export const SwitchPluginVersion: FC<SwitchPluginVersionProps> = (props) => {
   const pluginDetail = pluginDetails.data
 
   const { t } = useTranslation(['workflowAgent', 'plugin', 'common', 'appLog'])
+  // The dialog shows the upgrade failure inline, so neither request toasts it.
   const { mutateAsync: startMarketplacePluginUpgrade } = useMutation(
-    consoleQuery.workspaces.current.plugin.upgrade.marketplace.post.mutationOptions(),
+    consoleQuery.workspaces.current.plugin.upgrade.marketplace.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const upgrade = useMutation({
+    meta: { errorToast: false },
     mutationFn: async ({ plugin, target }: PluginVersionSelection) => {
       let taskId = acceptedTaskId
       if (!taskId) {
@@ -114,17 +119,16 @@ export const SwitchPluginVersion: FC<SwitchPluginVersionProps> = (props) => {
     },
     onSuccess: (_data, { plugin }) => {
       const category = plugin.declaration.category
-      void queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.plugin.list.installations.ids.post.key(),
-      })
-      void invalidatePluginList(category)
+      const workspace = consoleQuery.workspaces.current
+      const queryKeys: QueryKey[] = [workspace.plugin.list.installations.ids.post.key()]
       if (category === PluginCategoryEnum.agent) {
-        const workspace = consoleQuery.workspaces.current
-        void queryClient.invalidateQueries({ queryKey: workspace.agentProviders.get.key() })
-        void queryClient.invalidateQueries({
-          queryKey: workspace.agentProvider.byProviderName.get.key(),
-        })
+        queryKeys.push(
+          workspace.agentProviders.get.key(),
+          workspace.agentProvider.byProviderName.get.key(),
+        )
       }
+      void invalidateQueryKeys(queryClient, queryKeys)
+      void invalidatePluginList(category)
     },
   })
   const versionMenuLabelId = useId()

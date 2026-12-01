@@ -5,9 +5,11 @@ import type {
   DefaultModel,
   ModelProvider,
 } from './declarations'
+import { ORPCError } from '@orpc/client'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
 import { useCallback, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { useMarketplacePluginsByCollectionId } from '@/app/components/plugins/marketplace/hooks'
 import {
@@ -15,8 +17,11 @@ import {
   useMarketplacePlugins,
 } from '@/app/components/plugins/marketplace/query'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
+import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { getModelLanguage } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useExpandModelProviderList } from './atoms'
 import { CustomConfigurationStatusEnum, ModelStatusEnum, ModelTypeEnum } from './declarations'
 import { modelProviderDetailsQueryOptions } from './utils'
@@ -128,15 +133,15 @@ export const useUpdateModelList = () => {
 
   const updateModelList = useCallback(
     (type: ModelTypeEnum | ModelType) => {
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryKey({
+      void invalidateQueryKeys(queryClient, [
+        consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryKey({
           input: {
             params: {
               model_type: type,
             },
           },
         }),
-      })
+      ])
     },
     [queryClient],
   )
@@ -144,36 +149,22 @@ export const useUpdateModelList = () => {
   return updateModelList
 }
 
-export const useInvalidateDefaultModel = () => {
-  const queryClient = useQueryClient()
-
-  return useCallback(
-    (type: ModelTypeEnum) => {
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.defaultModel.get.queryKey({
-          input: { query: { model_type: type } },
-        }),
-      })
-    },
-    [queryClient],
-  )
-}
 export const useUpdateModelProviders = () => {
   const queryClient = useQueryClient()
 
   const updateModelProviders = useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.workspaces.current.modelProviders.summary.get.key(),
-    })
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.workspaces.current.modelProviders.get.key(),
-    })
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.workspaces.current.modelProviders.summary.get.key(),
+      consoleQuery.workspaces.current.modelProviders.get.key(),
+    ])
   }, [queryClient])
 
   return updateModelProviders
 }
 
+/** Loads the provider's details on demand and reports a failed load once, itself. */
 export const useLazyModelProviderDetail = (providerName: string) => {
+  const { t } = useTranslation(['common'])
   const [enabled, setEnabled] = useState(false)
   const queryClient = useQueryClient()
   const { data, isFetching } = useQuery({
@@ -185,12 +176,20 @@ export const useLazyModelProviderDetail = (providerName: string) => {
   const loadProviderDetail = useCallback(async () => {
     setEnabled(true)
     try {
-      const response = await queryClient.query(modelProviderDetailsQueryOptions())
-      return response.data.find((provider) => provider.provider === providerName)
-    } catch {
+      const response = await queryClient.query({
+        ...modelProviderDetailsQueryOptions(),
+        meta: { errorToast: false },
+      })
+      const detail = response.data.find((provider) => provider.provider === providerName)
+      if (!detail) toast.error(t(($) => $['api.actionFailed'], { ns: 'common' }))
+      return detail
+    } catch (error) {
+      // An HTTP failure carries the server's reason; a request that got no response does not.
+      if (error instanceof ORPCError) reportRequestError(error)
+      else toast.error(t(($) => $['api.actionFailed'], { ns: 'common' }))
       return undefined
     }
-  }, [providerName, queryClient])
+  }, [providerName, queryClient, t])
 
   return {
     providerDetail,
@@ -293,8 +292,7 @@ export const useRefreshModel = () => {
             },
           },
         })
-      queryClient.invalidateQueries({
-        queryKey: modelProviderModelListQueryKey,
+      void invalidateQueryKeys(queryClient, [modelProviderModelListQueryKey], {
         exact: true,
         refetchType: 'none',
       })
@@ -310,8 +308,7 @@ export const useRefreshModel = () => {
         provider.custom_configuration.status === CustomConfigurationStatusEnum.active
       ) {
         expandModelProviderList(provider.provider)
-        queryClient.invalidateQueries({
-          queryKey: modelProviderModelListQueryKey,
+        void invalidateQueryKeys(queryClient, [modelProviderModelListQueryKey], {
           exact: true,
           refetchType: 'active',
         })

@@ -22,9 +22,10 @@ const OptionCard = ({ label, selected, nodeData, onClick }: OptionCardProps) => 
   const iconUrl = provider && resolveDatasourceIcon(provider.declaration.identity.icon)
 
   return (
-    <div
+    <button
+      type="button"
       className={cn(
-        'flex cursor-pointer items-center gap-2 rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg p-3 shadow-shadow-shadow-3',
+        'flex w-full items-center gap-2 rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg p-3 text-start shadow-shadow-shadow-3 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
         selected
           ? 'border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg shadow-xs inset-ring-[0.5px] inset-ring-components-option-card-option-selected-border'
           : 'hover:border-components-option-card-option-border-hover hover:shadow-xs',
@@ -43,7 +44,7 @@ const OptionCard = ({ label, selected, nodeData, onClick }: OptionCardProps) => 
       >
         {label}
       </div>
-    </div>
+    </button>
   )
 }
 
