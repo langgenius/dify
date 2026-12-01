@@ -5,6 +5,7 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { useState } from 'react'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createAppDetailFixture } from '@/test/fixtures/app'
 import { AppPlanLockDialog } from './app-plan-lock-dialog'
 import { AppPlanLockedDetails } from './app-plan-locked-details'
 
@@ -12,7 +13,11 @@ type PreviewProps = Readonly<{
   variant: 'details' | 'recents-owner' | 'recents-editor'
 }>
 
-const title = 'This app is unavailable'
+const lockedApp = createAppDetailFixture({
+  name: 'Code Companion',
+  icon: '🤖',
+  icon_background: '#F0FDF9',
+})
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
 queryClient.setQueryData(
   systemFeaturesQueryOptions().queryKey,
@@ -23,13 +28,9 @@ function Preview({ variant }: PreviewProps) {
   const [dialog] = useState(() => createDialogHandle())
   return (
     <NuqsTestingAdapter>
-      <div className="grid min-h-100 place-items-center bg-background-body p-8">
+      <div className="flex min-h-100 flex-col bg-background-body">
         {variant === 'details' ? (
-          <AppPlanLockedDetails
-            title={title}
-            description="This app can’t be viewed, edited, published, or run due to plan limits."
-            studioLinkLabel="Back to Studio"
-          />
+          <AppPlanLockedDetails app={lockedApp} canExport canUpgrade />
         ) : (
           <AppPlanLockDialog canUpgrade={variant === 'recents-owner'} handle={dialog} defaultOpen />
         )}

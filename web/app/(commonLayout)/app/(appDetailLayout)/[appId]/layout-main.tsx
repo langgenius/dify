@@ -13,8 +13,15 @@ import {
   workspacePermissionKeysAtom,
   workspacePermissionKeysLoadingAtom,
 } from '@/context/permission-state'
-import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
+import {
+  currentWorkspaceAtom,
+  currentWorkspaceLoadingAtom,
+  isCurrentWorkspaceManagerAtom,
+} from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { AppPlanLockedDetails } from '@/features/subscription-downgrade/app-plan-locked-details'
+import { isAppDisabledForDowngradePreview } from '@/features/subscription-downgrade/preview-config'
+import { canManageDowngradeBilling } from '@/features/subscription-downgrade/upgrade-permission'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { redirect, usePathname } from '@/next/navigation'
@@ -92,6 +99,7 @@ const AppDetailLayout: FC<IAppDetailLayoutProps> = (props) => {
   const isLoadingCurrentWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
   const isLoadingWorkspacePermissionKeys = useAtomValue(workspacePermissionKeysLoadingAtom)
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
+  const isWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile.id,
@@ -107,14 +115,15 @@ const AppDetailLayout: FC<IAppDetailLayoutProps> = (props) => {
   )
   const isPermissionContextReady =
     !!currentWorkspace.id && !isLoadingCurrentWorkspace && !isLoadingWorkspacePermissionKeys
+  const permissionOptions = {
+    currentUserId,
+    resourceMaintainer: appDetail?.maintainer,
+    workspacePermissionKeys,
+    isRbacEnabled,
+  }
   const redirectPath =
     appDetail && isPermissionContextReady
-      ? getAppDetailRedirectPath(appDetail, pathname, {
-          currentUserId,
-          resourceMaintainer: appDetail.maintainer,
-          workspacePermissionKeys,
-          isRbacEnabled,
-        })
+      ? getAppDetailRedirectPath(appDetail, pathname, permissionOptions)
       : undefined
 
   useDocumentTitle(
@@ -126,6 +135,21 @@ const AppDetailLayout: FC<IAppDetailLayoutProps> = (props) => {
     throw appDetailError
   }
   if (redirectPath) redirect(redirectPath)
+
+  // TODO(subscription-downgrade-preview): Use the app's lock state once the API provides it.
+  if (appDetail && isPermissionContextReady && isAppDisabledForDowngradePreview(appId)) {
+    const { canImportExportDSL } = getAppACLCapabilities(
+      appDetail.permission_keys,
+      permissionOptions,
+    )
+    return (
+      <AppPlanLockedDetails
+        app={appDetail}
+        canExport={canImportExportDSL}
+        canUpgrade={canManageDowngradeBilling(isWorkspaceManager)}
+      />
+    )
+  }
 
   const isWorkflowPage = pathname.endsWith('/workflow')
   const content =

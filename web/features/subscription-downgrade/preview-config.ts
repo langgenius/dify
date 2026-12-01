@@ -3,8 +3,16 @@ export const subscriptionDowngradePreview: Readonly<{
   enabled: boolean
   canUpgrade?: boolean
   disableFirstApp?: boolean
+  disabledAppId?: string
 }> = {
   enabled: true,
-  canUpgrade: false,
+  canUpgrade: true,
   disableFirstApp: true,
+  disabledAppId: 'c3029e0d-af4d-4b37-af7d-b712a179a95b',
+}
+
+export function isAppDisabledForDowngradePreview(appId: string) {
+  return (
+    subscriptionDowngradePreview.enabled && subscriptionDowngradePreview.disabledAppId === appId
+  )
 }

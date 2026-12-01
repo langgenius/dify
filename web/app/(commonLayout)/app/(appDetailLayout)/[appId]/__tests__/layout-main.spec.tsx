@@ -44,6 +44,12 @@ const render = (
 
 vi.mock('@/next/navigation', () => mockNavigation)
 
+// boundary: Enable the temporary downgrade preview for one fixture app.
+vi.mock(import('@/features/subscription-downgrade/preview-config'), () => ({
+  isAppDisabledForDowngradePreview: (appId: string) => appId === 'locked-app',
+  subscriptionDowngradePreview: { enabled: true, canUpgrade: false },
+}))
+
 const mockUsePathname = mockNavigation.usePathname
 const mockRedirect = mockNavigation.redirect
 
@@ -86,10 +92,36 @@ describe('AppDetailLayout', () => {
           dataset: { default_permission_keys: [], overrides: [] },
         })
       }
-      if (!/\/apps\/app-[12]$/.test(path)) throw new Error(`Unexpected request: ${url}`)
+      if (!/\/apps\/(?:app-[12]|locked-app)$/.test(path))
+        throw new Error(`Unexpected request: ${url}`)
       const response = await mockAppResponse(url)
       return response instanceof Response ? response : Response.json(response)
     })
+  })
+
+  it('replaces the configured app workflow with the locked details and allowed export', async () => {
+    mockPathname = '/app/locked-app/workflow'
+    mockAppResponse.mockResolvedValue(
+      createAppDetail({
+        id: 'locked-app',
+        permission_keys: [AppACLPermission.ViewLayout, AppACLPermission.ImportExportDSL],
+      }),
+    )
+
+    render(
+      <AppDetailLayout appId="locked-app">
+        <div>Workflow editor</div>
+      </AppDetailLayout>,
+    )
+
+    expect(
+      await screen.findByRole('heading', { name: 'app.studio.planLocked.title' }),
+    ).toBeVisible()
+    expect(screen.getByRole('button', { name: 'common.operation.export' })).toBeVisible()
+    expect(
+      screen.getByRole('link', { name: 'app.studio.planLocked.backToStudio' }),
+    ).toHaveAttribute('href', '/apps')
+    expect(screen.queryByText('Workflow editor')).not.toBeInTheDocument()
   })
 
   it('shares the app detail request with the overview observer', async () => {

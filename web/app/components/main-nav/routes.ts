@@ -1,4 +1,6 @@
+import { getAppIdFromPathname } from '@/app/components/app/app-detail-route'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
+import { isAppDisabledForDowngradePreview } from '@/features/subscription-downgrade/preview-config'
 
 type MainNavRouteVisibility = (options: MainNavRouteVisibilityOptions) => boolean
 
@@ -163,8 +165,10 @@ function isSkillDetailPathname(pathname: string) {
 
 export function shouldHideMainNavigation(pathname: string) {
   const [section, namespace, knowledgeSpaceId] = pathname.split('/').filter(Boolean)
+  const appId = getAppIdFromPathname(pathname)
 
   return (
+    (appId !== undefined && isAppDisabledForDowngradePreview(appId)) ||
     (section === 'datasets' && namespace === 'new' && !!knowledgeSpaceId) ||
     isSkillDetailPathname(pathname) ||
     pathname === '/collaboration-demo'
