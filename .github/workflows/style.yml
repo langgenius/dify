@@ -230,7 +230,7 @@ jobs:
         working-directory: .
         run: vp run knip
 
-      - name: Packages circular dependency check
+      - name: Web and packages circular dependency check
         working-directory: .
         run: vp run knip:cycles
 
