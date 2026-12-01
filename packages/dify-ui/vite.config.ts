@@ -6,6 +6,43 @@ import { playwright } from 'vite-plus/test/browser-playwright'
 const dirname = path.dirname(fileURLToPath(import.meta.url))
 const configDir = path.join(dirname, '.storybook')
 const isCI = !!process.env.CI
+// `@storybook/addon-vitest`'s VitestManager sets `VITEST_STORYBOOK=true` and renames every
+// `storybookTest({ configDir })` project to `storybook:<configDir>`. Skip `storybook-dark`
+// inside that managed runner so Vitest does not reject duplicate names before filtering.
+const vitestStorybookEnv = process.env.VITEST_STORYBOOK?.toLowerCase()
+const isStorybookManagedRunner = Boolean(
+  vitestStorybookEnv && vitestStorybookEnv !== 'false' && vitestStorybookEnv !== '0',
+)
+
+/** Create a Storybook Vitest project with scoped failure screenshots enabled. */
+function createStorybookProject({
+  name,
+  initialGlobals,
+  setupFiles,
+}: {
+  name: string
+  initialGlobals?: Record<string, string>
+  setupFiles?: string[]
+}) {
+  return {
+    extends: true as const,
+    plugins: lazyPlugins(async () => {
+      const { storybookTest } = await import('@storybook/addon-vitest/vitest-plugin')
+      return [storybookTest({ configDir, ...(initialGlobals ? { initialGlobals } : {}) })]
+    }),
+    test: {
+      name,
+      // `@storybook/addon-vitest` resets `api.allowWrite` to `false`, which blocks writing failure screenshots.
+      api: { allowWrite: true },
+      browser: {
+        // Vitest 5.1 built-in `screenshotFailures` keys paths by `basename(filepath)` and shares one
+        // `attachmentsDir` across projects, so `vitest.storybook.setup.ts` captures scoped paths instead.
+        screenshotFailures: false,
+      },
+      setupFiles: ['./vitest.storybook.setup.ts', ...(setupFiles ?? [])],
+    },
+  }
+}
 
 export default defineConfig({
   plugins: lazyPlugins(async () => {
@@ -67,16 +104,16 @@ export default defineConfig({
           },
         },
       },
-      {
-        extends: true,
-        plugins: lazyPlugins(async () => {
-          const { storybookTest } = await import('@storybook/addon-vitest/vitest-plugin')
-          return [storybookTest({ configDir })]
-        }),
-        test: {
-          name: 'storybook',
-        },
-      },
+      createStorybookProject({ name: 'storybook' }),
+      ...(isStorybookManagedRunner
+        ? []
+        : [
+            createStorybookProject({
+              name: 'storybook-dark',
+              initialGlobals: { theme: 'dark' },
+              setupFiles: ['./vitest.storybook-dark.setup.ts'],
+            }),
+          ]),
     ],
   },
 })

@@ -253,10 +253,15 @@ jobs:
         run: vp test run --project unit --silent=passed-only $VITEST_SCOPE_ARGS
 
       # Storybook tests share this machine's setup and still report when unit tests fail.
-      - name: Run dify-ui Storybook tests
+      - name: Run dify-ui Storybook tests (light)
         if: ${{ !cancelled() }}
-        run: vp run test:storybook
+        run: vp test run --project storybook
 
+      - name: Run dify-ui Storybook tests (dark)
+        if: ${{ !cancelled() }}
+        run: vp test run --project storybook-dark
+
+      # Recursively uploads unit attachments alongside failure-screenshots/storybook/ and failure-screenshots/storybook-dark/.
       - name: Upload dify-ui test failure artifacts
         if: ${{ failure() && !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
