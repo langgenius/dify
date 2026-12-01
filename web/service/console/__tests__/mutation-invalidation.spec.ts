@@ -165,7 +165,7 @@ describe('mutation invalidation fallback', () => {
       mutationKey: renameApp(),
       onSuccess: () => {
         tick()
-        client.setQueryData<unknown>(appsListKey() as QueryKey, 'patched row')
+        client.setQueryData(appsListKey() as QueryKey, 'patched row')
       },
     })
     await settle()

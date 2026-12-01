@@ -553,7 +553,7 @@ describe('Human Input v2 Message Template', () => {
     await openTest(user)
     const channelQueryKey =
       consoleQuery.workspaces.current.humanInput.v2.testChannels.get.queryKey()
-    const configured = queryClient.getQueryData<HumanInputTestChannelsResponse>(channelQueryKey)
+    const configured = queryClient.getQueryData(channelQueryKey)
 
     await act(async () => {
       queryClient.setQueryData(channelQueryKey, {
@@ -594,7 +594,7 @@ describe('Human Input v2 Message Template', () => {
     expect(mocks.syncDraft).toHaveBeenCalledTimes(1)
 
     const queryKey = consoleQuery.workspaces.current.humanInput.v2.testChannels.get.queryKey()
-    const configured = queryClient.getQueryData<HumanInputTestChannelsResponse>(queryKey)
+    const configured = queryClient.getQueryData(queryKey)
     await act(async () => {
       queryClient.setQueryData(queryKey, {
         channels: configured?.channels.filter((channel) => channel !== 'email') ?? [],

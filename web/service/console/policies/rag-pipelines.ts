@@ -36,7 +36,7 @@ export function ragPipelinePolicies(consoleQuery: ConsoleQuery): ConsolePolicies
                         ),
                       },
                   )
-                  void client.invalidateQueries({ queryKey, exact: true })
+                  void invalidateQueryKeys(client, [queryKey], { exact: true })
                 },
               },
             },

@@ -1296,6 +1296,7 @@ export const lintConfig = {
         '@tanstack/query/no-void-query-fn': 'error',
         '@tanstack/query/mutation-property-order': 'error',
         '@tanstack/query/prefer-query-options': 'error',
+        'dify/no-query-data-type-parameters': 'error',
         'react/exhaustive-deps': 'warn',
         'react/no-array-index-key': 'warn',
         'react/no-clone-element': 'warn',
@@ -1970,6 +1971,21 @@ export const lintConfig = {
       rules: {
         'dify/no-module-scope-clock': 'error',
         'dify/no-mutation-policy-bypass': 'error',
+      },
+    },
+    {
+      ...handwrittenApiScope,
+      files: [
+        'web/service/console/policies/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+        'web/service/webapp/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+      ],
+      excludeFiles: [
+        ...handwrittenApiScope.excludeFiles,
+        'web/service/query-invalidation.ts',
+        'web/service/console/mutation-invalidation.ts',
+      ],
+      rules: {
+        'dify/prefer-invalidate-query-keys': 'error',
       },
     },
     {

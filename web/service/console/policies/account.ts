@@ -141,9 +141,7 @@ export function accountPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['ac
           // Waits for the education status.
           onSuccess: (data, _variables, _onMutateResult, context) => {
             if (data.message !== 'success') return
-            return context.client.invalidateQueries({
-              queryKey: consoleQuery.account.education.get.key(),
-            })
+            return invalidateQueryKeys(context.client, [consoleQuery.account.education.get.key()])
           },
         },
       },

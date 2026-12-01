@@ -52,6 +52,7 @@ export const ensureAccountProfileQuery = (
   profile: Partial<GetAccountProfileResponse> = {},
   meta: Partial<AccountProfileMeta> = {},
 ) => {
+  // oxlint-disable-next-line dify/no-query-data-type-parameters -- consoleQueryKey builds an untagged key so partial console mocks cannot supply a DataTag
   const existingProfile = queryClient.getQueryData<UserProfileWithMeta>(accountProfileQueryKey)
   if (existingProfile === undefined) return seedAccountProfileQuery(queryClient, profile, meta)
 
