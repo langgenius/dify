@@ -157,6 +157,18 @@ def test_localized_email_catalogs_keep_keys_and_placeholders(email_config: Email
                     assert label.strip(), context
 
 
+_FIXED_LOGO_EMAILS = frozenset(
+    {
+        EmailType.ACCOUNT_DELETION_SUCCESS,
+        EmailType.ACCOUNT_DELETION_VERIFICATION,
+        EmailType.QUEUE_MONITOR_ALERT,
+        EmailType.DOCUMENT_CLEAN_NOTIFY,
+    }
+)
+_NO_LOGO_EMAILS = frozenset({EmailType.HUMAN_INPUT_APPROVAL_CODE})
+_DIFY_LOGO_URL = "https://assets.dify.ai/images/logo.png"
+
+
 @pytest.mark.parametrize("email_type", list(EmailType))
 @pytest.mark.parametrize("locale", languages)
 @pytest.mark.parametrize("branding_enabled", [False, True])
@@ -175,7 +187,14 @@ def test_all_builtin_emails_render(
     direction = "rtl" if locale in {"ar-TN", "fa-IR"} else "ltr"
     assert content.subject
     assert f'<html lang="{locale}" dir="{direction}">' in content.html_content
+    assert '<meta charset="UTF-8"' in content.html_content
     assert f'<body dir="{direction}">' in content.html_content
+    if email_type in _NO_LOGO_EMAILS:
+        assert _DIFY_LOGO_URL not in content.html_content
+    elif email_type in _FIXED_LOGO_EMAILS:
+        assert _DIFY_LOGO_URL in content.html_content
+    else:
+        assert (_DIFY_LOGO_URL in content.html_content) is not branding_enabled
     for fragment in expected_html_fragments:
         assert fragment in content.html_content
     if _URL_HTML in expected_html_fragments:
@@ -285,7 +304,10 @@ def test_pilot_tasks_render_localized_subject_and_html(
 def test_localized_template_falls_back_as_a_bundle_and_uses_catalog_locales(email_app: Flask) -> None:
     config = create_default_email_config()
     template = config[EmailType.INVITE_MEMBER]
+    assert template.resolve(None)[0] == "en-US"
     assert template.resolve("zh-CN")[0] == "zh-Hans"
+    assert template.resolve("zh-TW")[0] == "zh-Hant"
+    assert template.resolve("zh_HK")[0] == "zh-Hant"
     assert template.resolve("ja_JP")[0] == "ja-JP"
 
     template.messages["ar-TN"].pop("button")
@@ -302,3 +324,46 @@ def test_localized_template_falls_back_as_a_bundle_and_uses_catalog_locales(emai
     assert content.subject == "Join Dify Workspace Now"
     assert '<html lang="en-US" dir="ltr">' in content.html_content
     assert "Login Here" in content.html_content
+
+
+def test_send_change_email_rejects_invalid_phase(email_config: EmailI18nConfig) -> None:
+    service = EmailI18nService(
+        config=email_config,
+        renderer=FlaskEmailRenderer(),
+        branding_service=MockBrandingService(),
+        sender=MockEmailSender(),
+    )
+    with pytest.raises(ValueError, match="Invalid phase: invalid_phase"):
+        service.send_change_email("en-US", _RECIPIENT, _CODE, "invalid_phase")
+
+
+def test_render_email_rejects_unconfigured_email_type() -> None:
+    service = EmailI18nService(
+        config={},
+        renderer=FlaskEmailRenderer(),
+        branding_service=MockBrandingService(),
+        sender=MockEmailSender(),
+    )
+    with pytest.raises(ValueError, match="No template configured for email type"):
+        service.render_email(EmailType.EMAIL_CODE_LOGIN, "en-US")
+
+
+def test_send_email_raises_before_delivery_when_copy_placeholder_is_missing(
+    email_app: Flask, email_config: EmailI18nConfig
+) -> None:
+    sender = MockEmailSender()
+    service = EmailI18nService(
+        config=email_config,
+        renderer=FlaskEmailRenderer(),
+        branding_service=MockBrandingService(),
+        sender=sender,
+    )
+    with email_app.app_context(), pytest.raises(KeyError, match="WorkspaceName"):
+        service.send_email(EmailType.OWNER_TRANSFER_NEW_NOTIFY, "en-US", _RECIPIENT, template_context={})
+    assert sender.sent_emails == []
+
+
+def test_create_default_email_config_requires_english_subject(tmp_path: Path) -> None:
+    (tmp_path / "en-US.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="Missing English email copy for:"):
+        create_default_email_config(locales_dir=tmp_path)

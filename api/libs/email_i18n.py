@@ -21,6 +21,11 @@ from services.system_feature_service import SystemFeatureService
 
 _DEFAULT_LOCALE = "en-US"
 _RTL_LANGUAGES = frozenset({"ar", "fa"})
+_LOCALE_ALIASES = {
+    "zh-cn": "zh-hans",
+    "zh-tw": "zh-hant",
+    "zh-hk": "zh-hant",
+}
 
 
 class EmailType(StrEnum):
@@ -65,12 +70,11 @@ class LocalizedEmailTemplate:
     template_path: str
     messages: dict[str, dict[str, str]]
 
-    def resolve(self, language_code: str) -> tuple[str, dict[str, str]]:
+    def resolve(self, language_code: str | None) -> tuple[str, dict[str, str]]:
         """Resolve a locale hint to a complete copy bundle and its canonical locale."""
         english = self.messages[_DEFAULT_LOCALE]
-        requested = language_code.strip().replace("_", "-").lower()
-        if requested == "zh-cn":
-            requested = "zh-hans"
+        requested = (language_code or "").strip().replace("_", "-").lower()
+        requested = _LOCALE_ALIASES.get(requested, requested)
         locale = next((locale for locale in self.messages if locale.lower() == requested), _DEFAULT_LOCALE)
         messages = self.messages[locale]
         if all(messages.get(key, "").strip() for key in english):
@@ -166,7 +170,7 @@ class EmailI18nService:
     def send_email(
         self,
         email_type: EmailType,
-        language_code: str,
+        language_code: str | None,
         to: str,
         template_context: dict[str, Any] | None = None,
     ) -> None:
@@ -234,14 +238,14 @@ class EmailI18nService:
     def render_email(
         self,
         email_type: EmailType,
-        language_code: str,
+        language_code: str | None,
         template_context: dict[str, Any] | None = None,
     ) -> EmailContent:
         """Render a configured email without sending it.
 
         The caller supplies the template variables. Subject and body use the
         same resolved locale, which also determines text direction. Missing
-        template variables raise before delivery.
+        copy placeholder variables raise before delivery.
         """
         template = self._config.get(email_type)
         if template is None:
@@ -264,13 +268,11 @@ class EmailI18nService:
         )
 
 
-def create_default_email_config() -> EmailI18nConfig:
+def create_default_email_config(locales_dir: Path | None = None) -> EmailI18nConfig:
     """Load bundled email copy. Every built-in email must have an English subject and template."""
+    catalog_dir = locales_dir if locales_dir is not None else Path(__file__).resolve().parents[1] / "locales" / "email"
     catalog_adapter: TypeAdapter[dict[EmailType, dict[str, str]]] = TypeAdapter(dict[EmailType, dict[str, str]])
-    catalogs = {
-        path.stem: catalog_adapter.validate_json(path.read_bytes())
-        for path in (Path(__file__).resolve().parents[1] / "locales" / "email").glob("*.json")
-    }
+    catalogs = {path.stem: catalog_adapter.validate_json(path.read_bytes()) for path in catalog_dir.glob("*.json")}
     english = catalogs.get(_DEFAULT_LOCALE, {})
     missing = [
         email_type.value for email_type in EmailType if not english.get(email_type, {}).get("subject", "").strip()

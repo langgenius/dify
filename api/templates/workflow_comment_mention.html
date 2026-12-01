@@ -101,7 +101,9 @@
 <body dir="{{ direction }}">
   <div class="container">
     <div class="header">
+      {% if not branding_enabled %}
       <img src="https://assets.dify.ai/images/logo.png" alt="{{ copy.logo_alt }}" />
+      {% endif %}
     </div>
     <p class="title">{{ copy.subject }}</p>
     <div class="description">
