@@ -743,7 +743,8 @@ export const InlineInPopover: Story = {
           {
             // Play leaves the popover open with an option highlighted; dark-mode `text-text-tertiary` on `data-highlighted:bg-state-base-hover` resolves to 4.06:1.
             id: 'color-contrast',
-            enabled: false,
+            selector:
+              '*:not(html[data-theme="dark"] [role="option"][data-highlighted] .text-text-tertiary)',
           },
         ],
       },
@@ -973,7 +974,8 @@ export const ReadOnly: Story = {
           {
             // Play leaves the popup open with an option highlighted; dark-mode `text-text-tertiary` on `data-highlighted:bg-state-base-hover` resolves to 4.06:1.
             id: 'color-contrast',
-            enabled: false,
+            selector:
+              '*:not(html[data-theme="dark"] [role="option"][data-highlighted] .text-text-tertiary)',
           },
         ],
       },

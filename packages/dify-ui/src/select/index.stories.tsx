@@ -151,7 +151,7 @@ export const WithPlaceholder: Story = {
           {
             // `SelectValue` renders placeholder text in a DOM `<span>` with `components-input-text-placeholder` on `components-input-bg-normal` (2.31:1 light, 2.03:1 dark).
             id: 'color-contrast',
-            enabled: false,
+            selector: '*:not(span[data-placeholder])',
           },
         ],
       },

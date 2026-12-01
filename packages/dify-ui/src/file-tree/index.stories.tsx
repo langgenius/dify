@@ -386,7 +386,7 @@ export const States: Story = {
           {
             // Selected row pairs `FileTreeMeta` (`text-text-tertiary`) with `data-selected:bg-state-base-active` (4.16:1 light, 3.31:1 dark).
             id: 'color-contrast',
-            enabled: false,
+            selector: '*:not([data-selected] .text-text-tertiary)',
           },
         ],
       },

@@ -119,7 +119,7 @@ export const FormattedShortcuts: Story = {
           {
             // Dark-mode gray `Kbd` pairs `text-text-tertiary` with `bg-components-kbd-bg-gray` (4.30:1).
             id: 'color-contrast',
-            enabled: false,
+            selector: '*:not(html[data-theme="dark"] kbd.bg-components-kbd-bg-gray)',
           },
         ],
       },

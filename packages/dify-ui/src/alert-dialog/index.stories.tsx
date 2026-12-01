@@ -49,7 +49,7 @@ export const Default: Story = {
           {
             // Focused/hovered `Button variant="secondary" tone="destructive"` trigger uses `components-button-destructive-secondary-text` (`#d92d20`) on `-bg-hover` (`#fef3f2`, 4.44:1 light).
             id: 'color-contrast',
-            enabled: false,
+            selector: '*:not(html[data-theme="light"] button[aria-haspopup="dialog"])',
           },
         ],
       },
@@ -139,7 +139,7 @@ export const TypeToConfirm: Story = {
           {
             // Focused/hovered `Button variant="secondary" tone="destructive"` trigger uses `components-button-destructive-secondary-text` (`#d92d20`) on `-bg-hover` (`#fef3f2`, 4.44:1 light).
             id: 'color-contrast',
-            enabled: false,
+            selector: '*:not(html[data-theme="light"] button[aria-haspopup="dialog"])',
           },
         ],
       },
@@ -380,7 +380,7 @@ export const DetachedTriggers: Story = {
           {
             // Focused/hovered `Button variant="ghost" tone="destructive"` trigger uses `components-button-destructive-ghost-text` (`#d92d20`) on `-bg-hover` (`#fee4e2`, 4.00:1 light).
             id: 'color-contrast',
-            enabled: false,
+            selector: '*:not(html[data-theme="light"] button[aria-haspopup="dialog"])',
           },
         ],
       },
@@ -418,7 +418,7 @@ export const LongObjectName: Story = {
           {
             // Resting `Button variant="secondary" tone="destructive"` trigger uses `components-button-destructive-secondary-text` (`#f97066`) on `-bg` (3.88:1 dark).
             id: 'color-contrast',
-            enabled: false,
+            selector: '*:not(html[data-theme="dark"] button[aria-haspopup="dialog"])',
           },
         ],
       },

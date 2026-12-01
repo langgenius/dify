@@ -174,7 +174,7 @@ export const OptionCards: Story = {
           {
             // Option card descriptions pair `text-text-tertiary` with `components-option-card-option-bg` (4.17:1 dark) and `-selected-bg` (4.30:1 dark).
             id: 'color-contrast',
-            enabled: false,
+            selector: '*:not(html[data-theme="dark"] [role="radio"] .text-text-tertiary)',
           },
         ],
       },

@@ -148,7 +148,8 @@ export const Destructive: Story = {
           {
             // Dark-mode `components-button-destructive-primary-text` (`rgb(255 255 255 / 0.95)`) on `#d92d20` resolves to 4.49:1 (0.01 below 4.5:1).
             id: 'color-contrast',
-            enabled: false,
+            selector:
+              '*:not(html[data-theme="dark"] button.bg-components-button-destructive-primary-bg)',
           },
         ],
       },

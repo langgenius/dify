@@ -111,7 +111,7 @@ export const Sizes: Story = {
           {
             // `NumberFieldUnit` pairs `text-text-tertiary` with `NumberFieldGroup` `bg-components-input-bg-normal` (3.88:1 dark).
             id: 'color-contrast',
-            enabled: false,
+            selector: '*:not(html[data-theme="dark"] [role="group"] span.text-text-tertiary)',
           },
         ],
       },

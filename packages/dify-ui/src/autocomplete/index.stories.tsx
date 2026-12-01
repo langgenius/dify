@@ -969,9 +969,11 @@ export const CommandPalette: Story = {
       config: {
         rules: [
           {
-            // Dark-mode token gaps on auto-highlighted row (`text-text-tertiary` on `bg-state-base-hover`, 4.06:1) and gray `Kbd` (`text-text-tertiary` on `bg-components-kbd-bg-gray`, 4.30:1).
+            // Light-mode token gap on auto-highlighted row `Kbd` (`text-text-tertiary` on `bg-components-kbd-bg-gray` over `data-highlighted:bg-state-base-hover`, 4.25:1);
+            // dark-mode token gaps on auto-highlighted row (`text-text-tertiary` on `bg-state-base-hover`, 4.06:1) and gray `Kbd` (3.82:1 highlighted, 4.30:1 resting).
             id: 'color-contrast',
-            enabled: false,
+            selector:
+              '*:not(html[data-theme="light"] [data-highlighted] kbd, html[data-theme="dark"] [data-highlighted] .text-text-tertiary, html[data-theme="dark"] kbd.bg-components-kbd-bg-gray)',
           },
         ],
       },
