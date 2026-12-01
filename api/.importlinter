@@ -710,7 +710,6 @@ type = forbidden
 source_modules =
     repositories.conversation_repository
     repositories.conversation.lifecycle
-    repositories.agent.agent_workspace_repository
 forbidden_modules =
     services.conversation_service
     services.agent.workspace_service
@@ -2174,6 +2173,7 @@ forbidden_modules =
     clients
     configs
     controllers
+    core
     dify_agent
     extensions
     flask
@@ -2182,6 +2182,29 @@ forbidden_modules =
     sqlalchemy
     tasks
     werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:agent-workspace-repository-boundary]
+name = Agent Workspace persistence does not depend on service implementations
+type = forbidden
+source_modules =
+    repositories.agent.agent_workspace_repository
+forbidden_modules =
+    services.agent.resource_collection_service
+    services.agent.workspace_service
+    services.conversation_service
+allow_indirect_imports = True
+
+[importlinter:contract:agent-resource-collection-task-boundary]
+name = Agent resource collection task delegates persistence to its services
+type = forbidden
+source_modules =
+    tasks.collect_agent_resources_task
+forbidden_modules =
+    models
+    repositories
+    services.agent.workspace_service
+    sqlalchemy
 allow_indirect_imports = True
 
 [importlinter:contract:agent-app-composer-service-boundary]

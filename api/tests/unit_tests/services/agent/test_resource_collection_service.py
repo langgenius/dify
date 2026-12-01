@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from clients.agent_backend.resource_cleanup import AgentResourceCleanupGateway
-from core.agent.workspace import AgentWorkspaceError
 from models.agent import (
     AgentConfigDraft,
     AgentConfigDraftType,
@@ -29,6 +28,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
 from services.agent.resource_collection_service import AgentResourceCollectionService
+from services.agent.resource_collection_store import AgentResourceCollectionError
 from tests.unit_tests.services.agent.test_workspace_service import _binding, _workspace
 
 _RETIRED = AgentWorkingResourceStatus.RETIRED
@@ -218,7 +218,7 @@ def test_collect_retired_workspace_without_retired_binding_raises(
     sqlite_session.add(_workspace(status=_RETIRED))
     sqlite_session.commit()
 
-    with pytest.raises(AgentWorkspaceError, match="tenant_id=tenant-1, workspace_id=workspace-1"):
+    with pytest.raises(AgentResourceCollectionError, match="tenant_id=tenant-1, workspace_id=workspace-1"):
         collector.collect_retired_workspace(tenant_id="tenant-1", workspace_id="workspace-1")
 
     assert backend.bindings == []
@@ -366,7 +366,7 @@ def test_collection_releases_session_and_rechecks_backend_reference(
 
     backend.before_delete = change_reference
 
-    with pytest.raises(AgentWorkspaceError, match="changed during collection"):
+    with pytest.raises(AgentResourceCollectionError, match="changed during collection"):
         _collect(collector, resource)
 
     if resource == "snapshot":
@@ -388,6 +388,52 @@ def test_collection_releases_session_and_rechecks_backend_reference(
         )
         assert stored_binding.backend_binding_ref == ("new-binding-ref" if changed == "binding" else "binding-1-ref")
         assert stored_snapshot.snapshot_ref == ("new-snapshot-ref" if changed == "snapshot" else "snapshot-ref-1")
+
+
+@pytest.mark.parametrize("late_status", [_ACTIVE, _RETIRED])
+def test_workspace_collection_rolls_back_if_a_binding_arrives_during_backend_io(
+    collection: tuple[AgentResourceCollectionService, _CleanupBackend],
+    sqlite_session_factory: sessionmaker[Session],
+    late_status: AgentWorkingResourceStatus,
+) -> None:
+    """Keep the workspace and the collection plan intact until a late binding can be collected."""
+    collector, backend = collection
+    first = _binding(status=_RETIRED)
+    first.created_at = datetime(2026, 7, 23, 10)
+    late = _binding(binding_id="binding-2", agent_id="agent-2", status=late_status)
+    late.created_at = first.created_at + timedelta(minutes=1)
+    with sqlite_session_factory.begin() as session:
+        session.add_all([_workspace(status=_RETIRED), first])
+
+    def insert_late_binding() -> None:
+        """Commit another binding while the backend destroys the first binding and workspace."""
+        with sqlite_session_factory.begin() as session:
+            session.add(late)
+
+    backend.before_delete = insert_late_binding
+    with pytest.raises(AgentResourceCollectionError, match="changed during collection"):
+        collector.collect_retired_workspace(tenant_id="tenant-1", workspace_id="workspace-1")
+    backend.before_delete = None
+
+    with sqlite_session_factory.begin() as session:
+        assert session.get_one(AgentWorkspace, "workspace-1").status is _RETIRED
+        assert session.get_one(AgentWorkspaceBinding, "binding-1").status is _RETIRED
+        stored_late = session.get_one(AgentWorkspaceBinding, "binding-2")
+        assert stored_late.status is late_status
+        stored_late.status = _RETIRED
+
+    collector.collect_retired_workspace(tenant_id="tenant-1", workspace_id="workspace-1")
+    collector.collect_retired_workspace(tenant_id="tenant-1", workspace_id="workspace-1")
+
+    assert [(request.binding_ref, request.destroy_workspace) for request in backend.bindings] == [
+        ("binding-1-ref", True),
+        ("binding-1-ref", True),
+        ("binding-2-ref", False),
+    ]
+    with sqlite_session_factory() as session:
+        assert session.get(AgentWorkspace, "workspace-1") is None
+        assert session.get(AgentWorkspaceBinding, "binding-1") is None
+        assert session.get(AgentWorkspaceBinding, "binding-2") is None
 
 
 def test_home_snapshot_collection_ignores_config_references(

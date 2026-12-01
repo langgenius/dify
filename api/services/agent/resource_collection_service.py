@@ -2,8 +2,11 @@
 
 import logging
 
-from core.agent.workspace import AgentWorkspaceError
-from services.agent.resource_collection_store import AgentResourceCleanupBackend, AgentResourceCollectionStore
+from services.agent.resource_collection_store import (
+    AgentResourceCleanupBackend,
+    AgentResourceCollectionError,
+    AgentResourceCollectionStore,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +47,7 @@ class AgentResourceCollectionService:
         if references is None:
             return
         if not references.bindings:
-            raise AgentWorkspaceError(
+            raise AgentResourceCollectionError(
                 f"RETIRED Workspace has no RETIRED Binding: tenant_id={tenant_id}, workspace_id={workspace_id}"
             )
 
@@ -75,7 +78,7 @@ class AgentResourceCollectionService:
         if failures:
             if len(failures) == 1 and first_error is not None:
                 raise first_error
-            raise AgentWorkspaceError(
+            raise AgentResourceCollectionError(
                 f"Failed to destroy {len(failures)} RETIRED Workspace Binding(s): {', '.join(failures)}"
             ) from first_error
 

@@ -4,6 +4,10 @@ from contextlib import AbstractContextManager
 from typing import NamedTuple, Protocol
 
 
+class AgentResourceCollectionError(RuntimeError):
+    """Collection could not safely finalize a retired resource."""
+
+
 class RetiredBindingReference(NamedTuple):
     """A retired binding and its parent ID when the parent is also retired."""
 
@@ -42,7 +46,7 @@ class AgentResourceCollectionStore(Protocol):
     def delete_retired_workspace(
         self, *, tenant_id: str, workspace_id: str, references: RetiredWorkspaceReferences
     ) -> None:
-        """Remove the retired workspace and collected bindings if their references still match."""
+        """Remove matching retired rows atomically and raise if the workspace still has bindings."""
         ...
 
     def delete_retired_home_snapshot(self, *, tenant_id: str, home_snapshot_id: str, snapshot_ref: str) -> None:

@@ -6,7 +6,7 @@ from sqlalchemy import ColumnElement, delete, or_, select, tuple_
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError, AgentWorkspaceError, WorkspaceOwnerScope
+from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError, WorkspaceOwnerScope
 from libs.datetime_utils import naive_utc_now
 from models.agent import (
     Agent,
@@ -19,7 +19,11 @@ from models.agent import (
     AgentWorkspaceOwnerType,
 )
 from models.workflow import WorkflowNodeExecutionModel
-from services.agent.resource_collection_store import RetiredBindingReference, RetiredWorkspaceReferences
+from services.agent.resource_collection_store import (
+    AgentResourceCollectionError,
+    RetiredBindingReference,
+    RetiredWorkspaceReferences,
+)
 
 
 def validate_binding_generation(
@@ -357,7 +361,7 @@ class AgentResourceCollectionRepository:
             if isinstance(result, CursorResult) and result.rowcount != 0:
                 session.commit()
             elif session.scalar(select(AgentWorkspaceBinding.id).where(*retired_binding)) is not None:
-                raise AgentWorkspaceError(f"Retired Binding {binding_id} changed during collection")
+                raise AgentResourceCollectionError(f"Retired Binding {binding_id} changed during collection")
 
     def delete_retired_workspace(
         self, *, tenant_id: str, workspace_id: str, references: RetiredWorkspaceReferences
@@ -365,8 +369,11 @@ class AgentResourceCollectionRepository:
         """Commit removal of the retired workspace and collected bindings in one transaction.
 
         Call after backend cleanup succeeds. The tenant, retired status and
-        backend references must still match the collection plan. Changed
-        references roll back both deletes and require a later attempt.
+        backend references must still match the collection plan, and no binding
+        for this tenant and workspace may remain visible to the final delete.
+        Remaining bindings or changed references roll back both deletes for
+        retry. Binding inserts that commit after the final check require
+        coordination with the insert path.
         """
         retired_workspace = (
             AgentWorkspace.id == workspace_id,
@@ -379,7 +386,6 @@ class AgentResourceCollectionRepository:
             .where(
                 AgentWorkspaceBinding.tenant_id == tenant_id,
                 AgentWorkspaceBinding.workspace_id == workspace_id,
-                AgentWorkspaceBinding.id.in_([binding_id for binding_id, _ in references.bindings]),
             )
             .exists()
         )
@@ -401,7 +407,7 @@ class AgentResourceCollectionRepository:
                 and result.rowcount == 0
                 and session.scalar(select(AgentWorkspace.id).where(*retired_workspace)) is not None
             ):
-                raise AgentWorkspaceError(f"Retired Workspace {workspace_id} changed during collection")
+                raise AgentResourceCollectionError(f"Retired Workspace {workspace_id} changed during collection")
 
     def delete_retired_home_snapshot(self, *, tenant_id: str, home_snapshot_id: str, snapshot_ref: str) -> None:
         """Commit removal of the exact retired snapshot after backend deletion.
@@ -421,4 +427,6 @@ class AgentResourceCollectionRepository:
             if isinstance(result, CursorResult) and result.rowcount != 0:
                 session.commit()
             elif session.scalar(select(AgentHomeSnapshot.id).where(*retired_snapshot)) is not None:
-                raise AgentWorkspaceError(f"Retired Home Snapshot {home_snapshot_id} changed during collection")
+                raise AgentResourceCollectionError(
+                    f"Retired Home Snapshot {home_snapshot_id} changed during collection"
+                )
