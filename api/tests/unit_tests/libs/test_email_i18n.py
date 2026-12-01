@@ -189,6 +189,9 @@ def test_all_builtin_emails_render(
     assert f'<html lang="{locale}" dir="{direction}">' in content.html_content
     assert '<meta charset="UTF-8"' in content.html_content
     assert f'<body dir="{direction}">' in content.html_content
+    assert "font-family: Inter, -apple-system" in content.html_content
+    assert "max-width: 600px;" in content.html_content
+    assert "<br" not in content.html_content.lower()
     if email_type in _NO_LOGO_EMAILS:
         assert _DIFY_LOGO_URL not in content.html_content
     elif email_type in _FIXED_LOGO_EMAILS:

@@ -1,134 +1,20 @@
-<!DOCTYPE html>
-<html lang="{{ locale }}" dir="{{ direction }}">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{{ copy.document_title }}</title>
-  <style>
-    body {
-      font-family: 'Arial', sans-serif;
-      line-height: 16pt;
-      color: #374151;
-      background-color: #E5E7EB;
-      margin: 0;
-      padding: 0;
-    }
-    .container {
-      width: 504px;
-      min-height: 638px;
-      margin: 40px auto;
-      padding: 0 48px;
-      background-color: #fcfcfd;
-      border-radius: 16px;
-      border: 1px solid #ffffff;
-      box-shadow: 0px 3px 10px -2px rgba(9, 9, 11, 0.08), 0px 2px 4px -2px rgba(9, 9, 11, 0.06);
-    }
-
-    .header {
-      padding-top: 36px;
-      padding-bottom: 24px;
-    }
-
-    .header img {
-      max-width: 63px;
-      height: auto;
-    }
-    .title {
-      margin: 0;
-      padding-top: 8px;
-      padding-bottom: 16px;
-      color: #101828;
-      font-size: 24px;
-      font-family: Inter;
-      font-style: normal;
-      font-weight: 600;
-      line-height: 120%; /* 28.8px */
-    }
-    .button {
-      display: block;
-      padding: 8px 12px;
-      color: white;
-      text-decoration: none;
-      border-radius: 10px;
-      text-align: center;
-      transition: background-color 0.3s ease;
-      border: 0.5px solid rgba(16, 24, 40, 0.04);
-      background-color: #155AEF;
-      box-shadow: 0px -6px 12px -4px rgba(9, 9, 11, 0.08) inset, 0px 0px 1px 0px rgba(255, 255, 255, 0.16) inset, 0px 0.5px 0px 0px rgba(255, 255, 255, 0.08) inset, 0px 2px 2px -1px rgba(0, 0, 0, 0.12), 0px 1px 1px -1px rgba(0, 0, 0, 0.12), 0px 0px 0px 0.5px rgba(9, 9, 11, 0.05);
-      font-family: Inter;
-      font-size: 14px;
-      font-style: normal;
-      font-weight: 600;
-      line-height: 20px; /* 142.857% */
-    }
-    .button:hover {
-      background-color: #004AEB;
-      border: 0.5px solid rgba(16, 24, 40, 0.08);
-      box-shadow: 0px 1px 2px 0px rgba(9, 9, 11, 0.05);
-    }
-    .content {
-      color: #354052;
-      font-family: Inter;
-      font-size: 14px;
-      font-style: normal;
-      font-weight: 400;
-      line-height: 20px; /* 142.857% */
-      letter-spacing: -0.07px;
-    }
-    .content1 {
-      margin: 0;
-      padding-top: 24px;
-      padding-bottom: 12px;
-      font-weight: 500;
-    }
-    .content2 {
-      margin: 0;
-      padding-bottom: 12px;
-    }
-    .list {
-      margin: 0;
-      margin-bottom: 20px;
-      padding: 16px 24px;
-      border-radius: 16px;
-      background-color: #F2F4F7;
-      list-style-type: none;
-      color: #354052;
-      font-family: Inter;
-      font-size: 14px;
-      font-style: normal;
-      font-weight: 500;
-      line-height: 20px; /* 142.857% */
-      letter-spacing: -0.07px;
-    }
-    .list li {
-      margin-bottom: 4px;
-    }
-    .list li:last-of-type {
-      margin-bottom: 0px;
-    }
-  </style>
-</head>
-<body dir="{{ direction }}">
-  <div class="container">
-    <div class="header">
-      <img src="https://assets.dify.ai/images/logo.png" alt="{{ copy.logo_alt }}" />
-    </div>
-    <h1 class="title">{{ copy.heading }}</h1>
-    <div class="content">
-      <p class="content1">{{ copy.greeting }}</p>
-      <p class="content2">{{ copy.reason }}</p>
-      <ul class="list">
+{% extends "_base_email.html" %}
+{% block document_title %}{{ copy.document_title }}{% endblock %}
+{% block content %}
+      <h1 class="title">{{ copy.heading }}</h1>
+      <p class="text">{{ copy.greeting }}</p>
+      <p class="text">{{ copy.reason }}</p>
+      <ul class="card-list">
         {% for dataset_name, document_count in knowledge_details %}
         <li>{{ copy.knowledge_detail.format(dataset_name=dataset_name, document_count=document_count) }}</li>
         {% endfor %}
       </ul>
-      <p class="content2">{{ copy.reenable_hint }}</p>
-      <p style="text-align: center; margin: 0; margin-bottom: 44px;">
+      <p class="text">{{ copy.reenable_hint }}</p>
+      <div class="action">
         <a href="{{ url }}" class="button">{{ copy.button }}</a>
-      </p>
-      <p class="content2">{{ copy.signoff }}</p>
-      <p class="content2">{{ copy.team }}</p>
-    </div>
-  </div>
-</body>
-</html>
+      </div>
+      <div class="signoff">
+        <p class="text">{{ copy.signoff }}</p>
+        <p class="text">{{ copy.team }}</p>
+      </div>
+{% endblock %}
