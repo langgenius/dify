@@ -127,9 +127,27 @@ type AccessibleName =
       'aria-labelledby': string
     }
 
+type IconButtonVariantProps = NonNullableVariantProps<typeof iconButtonVariants>
+type AccentIconButtonVariant = 'secondary-accent' | 'ghost-accent'
+type DestructiveCapableIconButtonVariant = Exclude<
+  NonNullable<IconButtonVariantProps['variant']>,
+  AccentIconButtonVariant
+>
+
+type IconButtonAppearanceProps =
+  | {
+      variant?: DestructiveCapableIconButtonVariant | undefined
+      tone?: NonNullable<IconButtonVariantProps['tone']> | undefined
+    }
+  | {
+      variant: AccentIconButtonVariant
+      tone?: 'default' | undefined
+    }
+
 type IconButtonProps = Omit<BaseButton.Props, 'aria-label' | 'aria-labelledby' | 'children'> &
   AccessibleName &
-  NonNullableVariantProps<typeof iconButtonVariants> & {
+  Omit<IconButtonVariantProps, 'variant' | 'tone'> &
+  IconButtonAppearanceProps & {
     children: React.ReactElement
   }
 

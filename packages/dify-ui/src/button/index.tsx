@@ -113,8 +113,26 @@ const buttonVariants = cva(
   },
 )
 
+type ButtonVariantProps = NonNullableVariantProps<typeof buttonVariants>
+type AccentButtonVariant = 'secondary-accent' | 'ghost-accent'
+type DestructiveCapableButtonVariant = Exclude<
+  NonNullable<ButtonVariantProps['variant']>,
+  AccentButtonVariant
+>
+
+type ButtonAppearanceProps =
+  | {
+      variant?: DestructiveCapableButtonVariant | undefined
+      tone?: NonNullable<ButtonVariantProps['tone']> | undefined
+    }
+  | {
+      variant: AccentButtonVariant
+      tone?: 'default' | undefined
+    }
+
 type ButtonProps = BaseButton.Props &
-  NonNullableVariantProps<typeof buttonVariants> & {
+  Omit<ButtonVariantProps, 'variant' | 'tone'> &
+  ButtonAppearanceProps & {
     /**
      * Marks an action as pending, blocks activation, and keeps the button focusable by default.
      * Keep a non-empty visible label. If that label changes while loading, give it a stable ID and
