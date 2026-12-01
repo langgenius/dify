@@ -65,7 +65,7 @@ export function ProviderPanel({
           value={type}
           aria-label={t(($) => $[`${I18N_PREFIX}.${type}.title`], { ns: 'app' })}
           render={<Button variant="ghost" />}
-          className="absolute inset-0 h-auto w-full cursor-pointer rounded-xl p-0 hover:bg-transparent"
+          className="absolute inset-0 h-auto w-full rounded-xl p-0 hover:bg-transparent"
         />
       )}
       <div className="flex items-center justify-between space-x-1">

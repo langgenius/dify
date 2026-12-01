@@ -70,6 +70,7 @@ const PublishAsKnowledgePipelineModal = ({
   return (
     <Dialog
       open
+      disablePointerDismissal
       onOpenChange={(open) => {
         if (!open) onCancel()
       }}
@@ -90,7 +91,7 @@ const PublishAsKnowledgePipelineModal = ({
           </DialogHeader>
           <DialogBody>
             <div className="mb-5 flex">
-              <Field className="mr-3 grow" name="name">
+              <Field className="me-3 grow" name="name">
                 <FieldLabel>
                   {t(($) => $['common.publishAsPipeline.name'], { ns: 'pipeline' })}
                 </FieldLabel>
@@ -121,7 +122,7 @@ const PublishAsKnowledgePipelineModal = ({
               >
                 <IconPickerTrigger
                   aria-label={`${t(($) => $['operation.edit'], { ns: 'common' })} ${t(($) => $['common.publishAsPipeline.name'], { ns: 'pipeline' })}`}
-                  className="mt-2 shrink-0 cursor-pointer rounded-2xl"
+                  className="mt-2 shrink-0 rounded-2xl"
                 >
                   <IconPickerIcon size="xxl" />
                 </IconPickerTrigger>

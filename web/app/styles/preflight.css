@@ -175,6 +175,16 @@ table {
 }
 
 /*
+Inherit horizontal alignment on table headers so they align with body cells
+and respect ancestor `text-*` utilities and document direction instead of
+falling back to the browser's default centered header alignment.
+*/
+
+th {
+  text-align: inherit;
+}
+
+/*
 1. Change the font styles in all browsers.
 2. Remove the margin in Firefox and Safari.
 3. Remove default padding in all browsers.
