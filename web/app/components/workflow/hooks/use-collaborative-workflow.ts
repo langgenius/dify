@@ -1,7 +1,7 @@
 import type { Edge, Node } from '../types'
-import { useCallback, useEffect, useMemo } from 'react'
+import { use, useCallback, useEffect, useMemo } from 'react'
 import { useStoreApi } from 'reactflow'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { HooksStoreContext } from '@/app/components/workflow/hooks-store'
 import { collaborationManager } from '../collaboration/core/collaboration-manager'
 
 const sanitizeNodeForBroadcast = (node: Node): Node => {
@@ -69,6 +69,20 @@ const discardPendingIfGraphChanged = (): void => {
 // into the next graph and replay onto unrelated nodes.
 let collaborativeWorkflowInstances = 0
 
+// The draft sync that persists replayed edits. Its owner, useNodesSyncDraft,
+// runs above HooksStoreContextProvider because it produces the value the
+// provider stores, so the sync cannot be read back through that context
+// from every instance of this hook. The owner registers it here instead;
+// instances inside the provider fall back to the context value.
+let registeredDraftSync: (() => Promise<unknown>) | null = null
+
+export const registerCollaborativeDraftSync = (sync: () => Promise<unknown>) => {
+  registeredDraftSync = sync
+  return () => {
+    if (registeredDraftSync === sync) registeredDraftSync = null
+  }
+}
+
 type PendingGraphChange<T> = Map<string, T | null>
 
 const collectChangedItems = <T extends { id: string }>(
@@ -113,7 +127,9 @@ const applyPendingChanges = <T extends { id: string }>(
 export const useCollaborativeWorkflow = () => {
   const store = useStoreApi()
   const { setNodes: collabSetNodes, setEdges: collabSetEdges } = collaborationManager
-  const doSyncWorkflowDraft = useHooksStore((s) => s.doSyncWorkflowDraft)
+  // Optional on purpose: the draft-sync owner calls this hook from above
+  // HooksStoreContextProvider, where useHooksStore would throw.
+  const hooksStore = use(HooksStoreContext)
 
   // Applies edits held while the session was not ready, merging them onto
   // the current graph so concurrent remote edits to other nodes survive.
@@ -176,9 +192,11 @@ export const useCollaborativeWorkflow = () => {
   useEffect(() => {
     return collaborationManager.onGraphReadyChange((isReady) => {
       if (!isReady) return
-      if (replayPendingLocalGraph()) void doSyncWorkflowDraft()
+      if (!replayPendingLocalGraph()) return
+      const sync = registeredDraftSync ?? hooksStore?.getState().doSyncWorkflowDraft
+      if (sync) void sync()
     })
-  }, [replayPendingLocalGraph, doSyncWorkflowDraft])
+  }, [replayPendingLocalGraph, hooksStore])
 
   const setNodes = useCallback(
     (

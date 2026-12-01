@@ -17,7 +17,10 @@ import {
   editorCollaborationEnabledAtom,
   workflowAppIdentityAtom,
 } from '@/app/components/workflow/editor-resource/state'
-import { useCollaborativeWorkflow } from '@/app/components/workflow/hooks/use-collaborative-workflow'
+import {
+  registerCollaborativeDraftSync,
+  useCollaborativeWorkflow,
+} from '@/app/components/workflow/hooks/use-collaborative-workflow'
 import {
   useNodesReadOnly,
   useNodesReadOnlyByCanEdit,
@@ -410,6 +413,11 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
       appId,
     ],
   )
+
+  // Replayed collaboration edits are persisted through this sync. This hook
+  // runs above HooksStoreContextProvider, so register the sync directly
+  // instead of letting the replay read it back through that context.
+  useEffect(() => registerCollaborativeDraftSync(doSyncWorkflowDraft), [doSyncWorkflowDraft])
 
   return {
     doSyncWorkflowDraft,

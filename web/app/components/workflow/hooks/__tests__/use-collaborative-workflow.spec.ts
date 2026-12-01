@@ -1,10 +1,16 @@
-import { act, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { createElement } from 'react'
+import ReactFlow, { ReactFlowProvider } from 'reactflow'
 import { createExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/defaults'
 import { createExternalAgentAsset } from '@/test/console/external-agents'
 import { createEdge, createNode } from '../../__tests__/fixtures'
 import { renderWorkflowFlowHook } from '../../__tests__/workflow-test-env'
 import { BlockEnum } from '../../types'
-import { useCollaborativeWorkflow } from '../use-collaborative-workflow'
+import {
+  registerCollaborativeDraftSync,
+  useCollaborativeWorkflow,
+} from '../use-collaborative-workflow'
 
 const mocks = vi.hoisted(() => {
   const readyCallbacks: Array<(isReady: boolean) => void> = []
@@ -65,6 +71,28 @@ const setup = (hooksStoreProps?: { doSyncWorkflowDraft: () => Promise<void> }) =
     nodes: [oldNode, createNode({ id: 'target' })],
     edges: [oldEdge],
     ...(hooksStoreProps ? { hooksStoreProps } : {}),
+  })
+
+// The draft-sync owner (useNodesSyncDraft) calls this hook from above
+// HooksStoreContextProvider, so the hook must also work with no provider
+// in the tree. This setup mirrors that position: ReactFlow only.
+const setupWithoutHooksStore = () =>
+  renderHook(() => useCollaborativeWorkflow(), {
+    wrapper: ({ children }: { children: ReactNode }) =>
+      createElement(
+        ReactFlowProvider,
+        null,
+        createElement(
+          'div',
+          { style: { width: 800, height: 600 } },
+          createElement(ReactFlow, {
+            fitView: true,
+            nodes: [oldNode, createNode({ id: 'target' })],
+            edges: [oldEdge],
+          }),
+          children,
+        ),
+      ),
   })
 
 it('holds local mutations until ready while still accepting graph imports', async () => {
@@ -311,4 +339,37 @@ it('broadcasts external agent configuration and its connections through edits', 
     expect.arrayContaining([expect.objectContaining(editedAgent)]),
     expect.any(String),
   )
+})
+
+it('replays and syncs above the hooks store provider through the registered sync', async () => {
+  mocks.canApplyLocalGraphMutation.mockReturnValue(false)
+  const syncMock = vi.fn().mockResolvedValue(undefined)
+  const unregister = registerCollaborativeDraftSync(syncMock)
+  const { result, unmount } = setupWithoutHooksStore()
+  try {
+    await waitFor(() =>
+      expect(result.current.getState().nodes.map((node) => node.id)).toEqual([
+        'old-node',
+        'target',
+      ]),
+    )
+
+    const targetNode = result.current.getState().nodes.find((node) => node.id === 'target')!
+    const editedNode = createNode({ id: 'old-node', data: { title: 'Edited' } })
+    act(() => {
+      result.current.setNodes([editedNode, targetNode])
+    })
+    expect(result.current.getState().nodes[0]?.data).toMatchObject({ title: 'Old' })
+
+    mocks.canApplyLocalGraphMutation.mockReturnValue(true)
+    act(() => emitGraphReady(true))
+    expect(result.current.getState().nodes).toMatchObject([
+      { id: 'old-node', data: { title: 'Edited' } },
+      { id: 'target' },
+    ])
+    expect(syncMock).toHaveBeenCalledTimes(1)
+  } finally {
+    unregister()
+    unmount()
+  }
 })
