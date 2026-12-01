@@ -436,7 +436,7 @@ def test_platform_switch_applies_to_manager_cache_and_preserves_explicit_policy(
 
 
 @pytest.mark.parametrize("cooperative", [True, False], ids=["gevent", "blocking"])
-def test_platform_rpm_admission_runs_inline_only_with_cooperative_sockets(
+def test_platform_rpm_admission_offloads_only_blocking_redis_queries(
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
     hosted_moderation_quota: MagicMock,
@@ -444,14 +444,20 @@ def test_platform_rpm_admission_runs_inline_only_with_cooperative_sockets(
 ) -> None:
     config_overrides(HOSTED_OPENAI_API_KEY="server-key", HOSTED_MODERATION_CACHE_TTL=0)
     monkeypatch.setattr(
-        "extensions.application_services.moderation.is_module_patched", lambda name: name == "socket" and cooperative
+        "services.hosted_moderation_adapters.is_module_patched", lambda name: name == "socket" and cooperative
     )
     caller = gevent.getcurrent()
+    waits: list[float] = []
+
+    def wait(seconds: float) -> None:
+        assert gevent.getcurrent() is caller
+        waits.append(seconds)
 
     def deny(*_args: object) -> int:
         assert (gevent.getcurrent() is caller) is cooperative
-        return 60_000
+        return 1 if hosted_moderation_quota.call_count == 1 else 60_000
 
+    monkeypatch.setattr(gevent, "sleep", wait)
     hosted_moderation_quota.side_effect = deny
     service = build_platform_moderation_service()
     with pytest.raises(HostedModerationUnavailableError, match="RPM admission timed out"):
@@ -461,7 +467,8 @@ def test_platform_rpm_admission_runs_inline_only_with_cooperative_sockets(
             segments=["one batch"],
             phase="input",
         )
-    hosted_moderation_quota.assert_called_once()
+    assert waits == [0.001]
+    assert hosted_moderation_quota.call_count == 2
 
 
 @pytest.mark.parametrize("concurrency", [1, 2])
@@ -530,6 +537,7 @@ def test_platform_moderation_applies_the_configured_segment_and_batch_limits(
         "rate_limit",
         "rpm_exhausted",
         "rpm_redis_unavailable",
+        "rpm_pool_unavailable",
         "timeout",
         "missing_key",
     ],
@@ -538,6 +546,7 @@ def test_platform_guard_uses_openai_and_preserves_quota_and_failure_contracts(
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
     caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
     scenario: str,
     hosted_moderation_quota: MagicMock,
 ) -> None:
@@ -556,6 +565,11 @@ def test_platform_guard_uses_openai_and_preserves_quota_and_failure_contracts(
         hosted_moderation_quota.return_value = 60_000
     elif scenario == "rpm_redis_unavailable":
         hosted_moderation_quota.side_effect = RedisConnectionError("private-redis-error")
+    elif scenario == "rpm_pool_unavailable":
+        monkeypatch.setattr("services.hosted_moderation_adapters.is_module_patched", lambda _name: False)
+        monkeypatch.setattr(
+            type(gevent.get_hub().threadpool), "apply", MagicMock(side_effect=RuntimeError("no thread"))
+        )
     unbound, provider = make_moderated_model(quota=False, parts=["safe"])
     bundle = unbound.provider_model_bundle
     bundle.configuration.using_provider_type = ProviderType.SYSTEM
@@ -603,7 +617,7 @@ def test_platform_guard_uses_openai_and_preserves_quota_and_failure_contracts(
 
     generated = scenario != "input_rejected"
     expected_input = ["setup", "prior", "reply", "abcde", "f"]
-    no_post = scenario in {"missing_key", "rpm_exhausted", "rpm_redis_unavailable"}
+    no_post = scenario in {"missing_key", "rpm_exhausted", "rpm_redis_unavailable", "rpm_pool_unavailable"}
     expected_batches = [] if no_post else [expected_input]
     if generated and not no_post:
         expected_batches.append(["safe"])
@@ -612,10 +626,14 @@ def test_platform_guard_uses_openai_and_preserves_quota_and_failure_contracts(
         assert reservation.state == ModelQuotaReservationState.COMMITTED
         assert len(reservation.commits) == 1
     assert batches == expected_batches
+    if scenario == "rpm_pool_unavailable":
+        hosted_moderation_quota.assert_not_called()
+        assert "Hosted moderation admission unavailable." in caplog.text
     assert provider.invocations == int(generated)
     assert len(instance.reservations) == int(generated)
     skipped = no_post or scenario in {"incomplete", "api_error", "rate_limit", "timeout"}
     assert ("Platform moderation unavailable; skipping unchecked segments" in caplog.text) is skipped
     assert "private-provider-error" not in caplog.text
     assert "private-redis-error" not in caplog.text
+    assert "private-redis-error" not in capsys.readouterr().err
     assert "server-key" not in caplog.text

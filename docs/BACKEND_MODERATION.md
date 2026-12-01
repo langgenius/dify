@@ -107,11 +107,11 @@ Use the same RPM setting across processes sharing a counter. Separate Redis data
 prefixes **do not** share a counter: if deployments share a 5000 RPM upstream quota, split
 that budget between them and leave headroom for any other clients. RPM is independent of TPM.
 
-Both runtime paths reuse the application's Redis connection pool. With gevent-patched sockets,
-the greenlet sending the batch applies one deadline to all Redis I/O and retry waits; it does
-not queue a separate admission task. With blocking sockets (e.g. Celery prefork), a process-local
-executor isolates at most eight admission tasks, so the caller can stop waiting even if a Redis
-call is still blocked. Waiting for that executor is part of the same budget.
+Both paths reuse the application's Redis client and connection pool. With gevent-patched sockets,
+the sending greenlet queries Redis directly. With blocking sockets (e.g. Celery prefork), it submits
+only the Redis query to its hub's shared thread pool; an in-flight query can occupy a thread until
+Redis I/O finishes. Pool queueing, the Redis round trip, and waiting to retry all count toward the
+same deadline. Expired queued work does not query Redis.
 
 If the next slot is too far away, the budget expires, or Redis is unavailable, Dify skips
 unchecked platform moderation without sending an unmetered request or caching an approval.

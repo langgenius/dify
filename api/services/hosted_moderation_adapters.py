@@ -6,14 +6,13 @@ import hmac
 import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import Executor
 from itertools import batched
-from threading import BoundedSemaphore
-from time import monotonic, sleep
+from time import monotonic
 from typing import TYPE_CHECKING, Protocol
 
 import gevent
 import httpx
+from gevent.monkey import is_module_patched
 from pydantic import BaseModel, StrictBool, ValidationError
 from redis import RedisError
 
@@ -24,6 +23,8 @@ from extensions.redis_names import serialize_redis_name
 from services.hosted_moderation_service import HostedModerationUnavailableError
 
 if TYPE_CHECKING:
+    from gevent.hub import Hub
+
     from libs.helper import RateLimiter
 
 logger = logging.getLogger(__name__)
@@ -33,7 +34,6 @@ _MODEL = "omni-moderation-latest"
 _MAX_RESPONSE_BYTES = 256 * 1024
 _CACHE_NAMESPACE = "hosted_moderation:v1"
 _CACHE_READ_BATCH = 256
-_RPM_TIMEOUT_MESSAGE = "Hosted moderation RPM admission timed out."
 
 
 class ModerationHTTPClient(Protocol):
@@ -61,64 +61,56 @@ class _OpenAIResponse(BaseModel):
     results: list[_OpenAIFlag]
 
 
-def _try_rpm_slot_until(limiter: RateLimiter, deadline: float, wait: Callable[[float], None]) -> bool:
-    """Return true only for a timely Redis grant; retry a denial only within the original monotonic deadline."""
-    while monotonic() < deadline:
+def _try_rpm_slot_until(limiter: RateLimiter, deadline: float, hub: Hub) -> bool:
+    """Retry on the sending greenlet's hub until the monotonic deadline; only a timely Redis grant authorizes a POST."""
+
+    def acquire_once() -> int | None:
+        """Skip expired queued work; otherwise return the Redis delay, or None if unavailable."""
+        if monotonic() >= deadline:
+            return None
         try:
-            delay_ms = limiter.acquire_ms("global")
-        except (RedisError, RuntimeError, ValueError) as error:
-            raise HostedModerationUnavailableError("Hosted moderation RPM limiter unavailable.") from error
-        if delay_ms == 0:
-            return monotonic() < deadline
-        delay = delay_ms / 1000
-        if delay >= deadline - monotonic():
+            return limiter.acquire_ms("global")
+        except (RedisError, RuntimeError, ValueError):
+            # The hub logs uncaught thread-pool exceptions, which may contain connection details.
+            return None
+
+    cooperative = is_module_patched("socket")
+    while monotonic() < deadline:
+        if cooperative:
+            delay_ms = acquire_once()
+        else:
+            try:
+                delay_ms = hub.threadpool.apply(acquire_once)
+            except RuntimeError as error:
+                raise HostedModerationUnavailableError("Hosted moderation admission unavailable.") from error
+        remaining = deadline - monotonic()
+        if remaining <= 0:
             return False
-        wait(delay)
+        if delay_ms is None:
+            raise HostedModerationUnavailableError("Hosted moderation RPM limiter unavailable.")
+        if delay_ms == 0:
+            return True
+        delay = delay_ms / 1000
+        if delay >= remaining:
+            return False
+        gevent.sleep(delay)
     return False
 
 
-def acquire_gevent_moderation_slot(limiter: RateLimiter, *, timeout_ms: int) -> None:
-    """On cooperative sockets, run Redis and quota waits in the calling greenlet under one positive budget.
+def acquire_hosted_moderation_slot(limiter: RateLimiter, *, timeout_ms: int) -> None:
+    """Apply one positive budget to hub pool contention, Redis I/O and quota waits in the sending greenlet.
 
-    Redis failures and expiry make the batch unavailable. An enclosing gevent timeout is not intercepted.
+    Only blocking Redis I/O is offloaded. Redis failure or expiry makes the batch unavailable;
+    an enclosing gevent timeout still propagates.
     """
-    timeout = timeout_ms / 1000
-    deadline = monotonic() + timeout
-    if not gevent.with_timeout(timeout, _try_rpm_slot_until, limiter, deadline, gevent.sleep, timeout_value=False):
-        raise HostedModerationUnavailableError(_RPM_TIMEOUT_MESSAGE)
-
-
-class HostedModerationAdmissionPool:
-    """Isolate blocking Redis calls in unpatched workers so stalled sockets cannot hold callers past their deadline."""
-
-    def __init__(self, executor: Executor, *, capacity: int) -> None:
-        """Borrow a dedicated executor with positive capacity; no Redis or HTTP work starts here."""
-        if capacity <= 0:
-            raise ValueError("Moderation admission capacity must be positive.")
-        self._executor = executor
-        self._slots = BoundedSemaphore(capacity)
-
-    def acquire(self, limiter: RateLimiter, *, timeout_ms: int) -> None:
-        """Return only with a timely permit; saturation or a Redis failure makes this batch unavailable.
-
-        The deadline covers local contention, Redis I/O and quota waits. A late Redis grant can
-        waste a slot, but no admission worker owns the HTTP client or can send a late request.
-        """
-        timeout = timeout_ms / 1000
-        deadline = monotonic() + timeout
-        if self._slots.acquire(timeout=timeout):
-            try:
-                future = self._executor.submit(_try_rpm_slot_until, limiter, deadline, sleep)
-            except RuntimeError as error:
-                self._slots.release()
-                raise HostedModerationUnavailableError("Hosted moderation admission unavailable.") from error
-            future.add_done_callback(lambda _: self._slots.release())
-            try:
-                if future.result(timeout=max(0, deadline - monotonic())) and monotonic() < deadline:
-                    return
-            except TimeoutError:
-                future.cancel()
-        raise HostedModerationUnavailableError(_RPM_TIMEOUT_MESSAGE)
+    deadline = monotonic() + timeout_ms / 1000
+    # A prefork thread may need to initialize its hub before a relative timer can start.
+    hub = gevent.get_hub()
+    remaining = deadline - monotonic()
+    if remaining <= 0 or not gevent.with_timeout(
+        remaining, _try_rpm_slot_until, limiter, deadline, hub, timeout_value=False
+    ):
+        raise HostedModerationUnavailableError("Hosted moderation RPM admission timed out.")
 
 
 class OpenAIHostedModerationClient:
