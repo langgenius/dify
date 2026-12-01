@@ -2,6 +2,7 @@ import type {
   ConsoleSegmentListResponse,
   SegmentResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
+import type { Query } from '@tanstack/react-query'
 import type { FileEntity } from '@/app/components/datasets/common/image-uploader/types'
 import type { SegmentUpdater } from '@/models/datasets'
 import type { SegmentImportStatus } from '@/types/dataset'
@@ -106,13 +107,16 @@ export const useSegmentListData = (
   const { isLoading: isLoadingSegmentList, data: segmentListData } = useQuery(segmentListQuery)
   // Derive segments from query data
   const segments = useMemo(() => segmentListData?.data || [], [segmentListData])
-  const invalidSegmentList = useCallback(() => {
-    void invalidateQueryKeys(queryClient, [
+  const segmentListPrefixKey = useMemo(
+    () =>
       consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
         input: { params: { dataset_id: datasetId, document_id: documentId } },
       }),
-    ])
-  }, [queryClient, datasetId, documentId])
+    [datasetId, documentId],
+  )
+  const invalidSegmentList = useCallback(() => {
+    void invalidateQueryKeys(queryClient, [segmentListPrefixKey])
+  }, [queryClient, segmentListPrefixKey])
   // Scroll to bottom when needed
   useEffect(() => {
     if (segmentListRef.current && needScrollToBottom.current) {
@@ -123,8 +127,25 @@ export const useSegmentListData = (
       needScrollToBottom.current = false
     }
   }, [segments])
+  const hasMountedRef = useRef(false)
+  // On mount, mark already-cached pages and filters stale without cancelling or duplicating an
+  // initial load; `refetchOnMount: 'always'` revalidates the active query while switching back
+  // to any other cached variant refetches it instead of serving stale data.
+  useEffect(() => {
+    if (hasMountedRef.current) return
+    hasMountedRef.current = true
+    const cachedSegmentFilters = {
+      queryKey: segmentListPrefixKey,
+      predicate: (query: Query) => query.state.data !== undefined,
+    }
+    if (queryClient.getQueryCache().findAll(cachedSegmentFilters).length === 0) return
+    void queryClient.invalidateQueries({
+      ...cachedSegmentFilters,
+      refetchType: 'none',
+    })
+  }, [queryClient, segmentListPrefixKey])
   const prevPathnameRef = useRef(pathname)
-  // Reset list on pathname change; mount revalidation is owned by the segment query freshness policy.
+  // Reset list on pathname change
   useEffect(() => {
     if (prevPathnameRef.current === pathname) return
     prevPathnameRef.current = pathname
