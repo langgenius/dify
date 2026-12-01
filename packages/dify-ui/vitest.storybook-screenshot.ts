@@ -2,7 +2,42 @@ import type { RunnerTestCase, TestContext } from 'vitest'
 import { recordArtifact } from 'vitest'
 import { page, server } from 'vitest/browser'
 
-const capturedAttemptsByTask = new WeakMap<RunnerTestCase, Set<string>>()
+type RepeatRetryState = {
+  repeatCount: number
+  retryCountBase: number
+}
+
+const capturedAttemptsByResult = new WeakMap<object, Set<string>>()
+const repeatRetryStateByTaskId = new Map<string, RepeatRetryState>()
+
+/**
+ * Resolve the 0-based retry index within the current repeat so filenames and failure
+ * screenshot artifacts match Vitest's reporter even when `--retry` and `--repeats` combine.
+ */
+function resolveRepeatRetryIndex(task: RunnerTestCase, repeats: number): number {
+  const attempts = task.result?.attempts
+  const totalRetryCount = task.result?.retryCount ?? 0
+
+  if (Array.isArray(attempts)) {
+    const retryIndex = attempts.filter((attempt) => attempt.repeatIndex === repeats).length
+    repeatRetryStateByTaskId.set(task.id, {
+      repeatCount: repeats,
+      retryCountBase: totalRetryCount - retryIndex,
+    })
+    return retryIndex
+  }
+
+  const state = repeatRetryStateByTaskId.get(task.id)
+  if (!state || state.repeatCount !== repeats || totalRetryCount < state.retryCountBase) {
+    repeatRetryStateByTaskId.set(task.id, {
+      repeatCount: repeats,
+      retryCountBase: totalRetryCount,
+    })
+    return 0
+  }
+
+  return totalRetryCount - state.retryCountBase
+}
 
 function normalizeSlashes(value: string): string {
   return value.replaceAll('\\', '/')
@@ -48,19 +83,21 @@ function getFailureScreenshotFilename(
  * package-relative story path so stories in `index.stories.tsx` or across themes never collide.
  */
 export async function captureStoryFailureScreenshot(context: TestContext): Promise<void> {
+  const { task } = context
+  const repeats = task.result?.repeatCount ?? 0
+  const retry = resolveRepeatRetryIndex(task, repeats)
+
   if (document.body.clientHeight <= 0) return
 
-  const { task } = context
-  const retry = task.result?.retryCount ?? 0
-  const repeats = task.result?.repeatCount ?? 0
-  const attemptKey = `${retry}:${repeats}`
+  const attemptKey = `${repeats}:${retry}`
+  const attemptScope = task.result ?? task
 
-  let capturedAttempts = capturedAttemptsByTask.get(task)
+  let capturedAttempts = capturedAttemptsByResult.get(attemptScope)
   if (capturedAttempts?.has(attemptKey)) return
 
   if (!capturedAttempts) {
     capturedAttempts = new Set()
-    capturedAttemptsByTask.set(task, capturedAttempts)
+    capturedAttemptsByResult.set(attemptScope, capturedAttempts)
   }
   capturedAttempts.add(attemptKey)
 

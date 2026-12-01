@@ -1,14 +1,35 @@
 import type { TestContext } from 'vitest'
-import { afterEach, beforeEach, expect } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect } from 'vitest'
 import { captureStoryFailureScreenshot } from './vitest.storybook-screenshot'
 
 type ThemeName = 'light' | 'dark'
 
 type StoryTestContext = {
   story?: {
-    globals?: { theme?: unknown }
+    id?: unknown
     parameters?: { themes?: { themeOverride?: unknown } }
   }
+}
+
+type StorybookBeforeEachContext = {
+  id?: unknown
+  storyGlobals?: { theme?: unknown }
+}
+
+type StorybookProjectAnnotations = {
+  beforeEach?:
+    | Array<(context: StorybookBeforeEachContext) => unknown>
+    | ((context: StorybookBeforeEachContext) => unknown)
+  parameters?: { themes?: { themeOverride?: unknown } }
+}
+
+const registeredProjectAnnotations = new WeakSet<StorybookProjectAnnotations>()
+const authoredStoryGlobalsById = new Map<string, { theme?: unknown }>()
+
+function getGlobalProjectAnnotations(): StorybookProjectAnnotations | undefined {
+  return Reflect.get(globalThis, 'globalProjectAnnotations') as
+    | StorybookProjectAnnotations
+    | undefined
 }
 
 function isThemeName(value: unknown): value is ThemeName {
@@ -16,11 +37,17 @@ function isThemeName(value: unknown): value is ThemeName {
 }
 
 function resolveExpectedTheme(context: StoryTestContext): ThemeName {
+  const projectThemeOverride = getGlobalProjectAnnotations()?.parameters?.themes?.themeOverride
   const themeOverride = context.story?.parameters?.themes?.themeOverride
-  if (isThemeName(themeOverride)) return themeOverride
+  if (themeOverride !== projectThemeOverride && isThemeName(themeOverride)) {
+    return themeOverride
+  }
 
-  const storyTheme = context.story?.globals?.theme
-  if (isThemeName(storyTheme)) return storyTheme
+  // `context.story.globals` merges project-level `initialGlobals`; read `storyGlobals` captured
+  // from Storybook's `beforeEach` context instead so only authored component/story overrides apply.
+  const storyId = typeof context.story?.id === 'string' ? context.story.id : undefined
+  const authoredTheme = storyId ? authoredStoryGlobalsById.get(storyId)?.theme : undefined
+  if (isThemeName(authoredTheme)) return authoredTheme
 
   return 'dark'
 }
@@ -75,12 +102,40 @@ function assertThemeApplied(expectedTheme: ThemeName): void {
   }
 }
 
+beforeAll(() => {
+  const projectAnnotations = getGlobalProjectAnnotations()
+  if (!projectAnnotations) {
+    throw new Error(
+      'Expected Storybook project annotations to be initialized before vitest.storybook-dark.setup.ts.',
+    )
+  }
+
+  if (registeredProjectAnnotations.has(projectAnnotations)) return
+  registeredProjectAnnotations.add(projectAnnotations)
+
+  const existingBeforeEach = Array.isArray(projectAnnotations.beforeEach)
+    ? projectAnnotations.beforeEach
+    : projectAnnotations.beforeEach
+      ? [projectAnnotations.beforeEach]
+      : []
+
+  projectAnnotations.beforeEach = [
+    ...existingBeforeEach,
+    (storyContext) => {
+      if (typeof storyContext.id === 'string' && storyContext.storyGlobals) {
+        authoredStoryGlobalsById.set(storyContext.id, storyContext.storyGlobals)
+      }
+    },
+  ]
+})
+
 // Initialize dark mode before each story runs so initial renders, loaders, and layout effects
 // observe dark CSS tokens immediately instead of starting with a missing `data-theme` attribute.
 document.documentElement.dataset.theme = 'dark'
 
 beforeEach(() => {
   document.documentElement.dataset.theme = 'dark'
+  authoredStoryGlobalsById.clear()
 })
 
 // Run in Vitest `afterEach` after `composedStory.run()` finishes and Storybook removes its
