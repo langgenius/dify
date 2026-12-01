@@ -39,11 +39,12 @@ from services.agent.errors import (
     InvalidComposerConfigError,
     PlaintextSecretNotAllowedError,
 )
-from services.agent.workflow_composer_gateway import (
+from services.agent.workflow_composer_store import (
     WorkflowComposerAppMissingError,
     WorkflowComposerSnippetMissingError,
     WorkflowComposerTarget,
     WorkflowComposerTargetKind,
+    render_workflow_composer_state,
 )
 from services.entities.agent_entities import (
     ComposerSavePayload,
@@ -77,13 +78,32 @@ class SnippetNotFoundError(BaseHTTPException):
 
 @contextmanager
 def _workflow_composer_errors() -> Generator[None]:
-    """Map target admission failures to the existing workflow and snippet responses."""
+    """Map domain failures to the existing workflow and snippet responses."""
     try:
         yield
     except WorkflowComposerAppMissingError as exc:
         raise AppNotFoundError(*exc.args) from exc
     except WorkflowComposerSnippetMissingError as exc:
         raise SnippetNotFoundError from exc
+    except AgentComposerAgentMissingError as exc:
+        raise AgentNotFoundError from exc
+    except AgentComposerSnapshotMissingError as exc:
+        raise AgentVersionNotFoundError from exc
+
+
+def _workflow_composer_response(
+    context: RequestContext, *, target: WorkflowComposerTarget, node_id: str, snapshot_id: str | None
+) -> dict[str, object]:
+    """Render detached Composer state after the owned query has committed and closed its session."""
+    with _workflow_composer_errors():
+        state = application_services().workflow_composer_query.get(
+            tenant_id=context.active_workspace_id,
+            target=target,
+            node_id=node_id,
+            account_id=context.account_id,
+            snapshot_id=snapshot_id,
+        )
+    return dump_response(WorkflowAgentComposerResponse, render_workflow_composer_state(state))
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer")
@@ -100,14 +120,12 @@ class WorkflowAgentComposerApi(Resource):
         self, req_data: WorkflowAgentComposerQuery, context: RequestContext, app_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Return the Composer state for the admitted workflow or snippet node."""
-        with _workflow_composer_errors():
-            result = application_services().workflow_composer.get(
-                context,
-                WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
-                node_id=node_id,
-                snapshot_id=req_data.snapshot_id,
-            )
-        return dump_response(WorkflowAgentComposerResponse, result)
+        return _workflow_composer_response(
+            context,
+            target=WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
+            node_id=node_id,
+            snapshot_id=req_data.snapshot_id,
+        )
 
     @error_responses(
         AgentNameConflictError,
@@ -281,14 +299,12 @@ class SnippetAgentComposerApi(Resource):
         self, req_data: WorkflowAgentComposerQuery, context: RequestContext, snippet_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Return the Composer state for the admitted workflow or snippet node."""
-        with _workflow_composer_errors():
-            result = application_services().workflow_composer.get(
-                context,
-                WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
-                node_id=node_id,
-                snapshot_id=req_data.snapshot_id,
-            )
-        return dump_response(WorkflowAgentComposerResponse, result)
+        return _workflow_composer_response(
+            context,
+            target=WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
+            node_id=node_id,
+            snapshot_id=req_data.snapshot_id,
+        )
 
     @error_responses(
         AgentNameConflictError,

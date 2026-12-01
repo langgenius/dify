@@ -85,7 +85,7 @@ const VarItem: FC<ItemProps> = ({
             <button
               type="button"
               aria-label={t(($) => $['operation.edit'], { ns: 'common' })}
-              className="me-1 flex size-6 cursor-pointer items-center justify-center rounded-md border-none bg-transparent p-0 hover:bg-black/5 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+              className="me-1 flex size-6 items-center justify-center rounded-md border-none bg-transparent p-0 hover:bg-black/5 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
               onClick={onEdit}
             >
               <RiEditLine className="size-4 text-text-tertiary" aria-hidden="true" />
@@ -93,7 +93,7 @@ const VarItem: FC<ItemProps> = ({
             <button
               type="button"
               aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-              className="flex size-6 cursor-pointer items-center justify-center border-none bg-transparent p-0 text-text-tertiary hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-state-destructive-border focus-visible:outline-hidden"
+              className="flex size-6 items-center justify-center border-none bg-transparent p-0 text-text-tertiary hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-state-destructive-border focus-visible:outline-hidden"
               onClick={onRemove}
               onMouseOver={() => setIsDeleting(true)}
               onMouseLeave={() => setIsDeleting(false)}

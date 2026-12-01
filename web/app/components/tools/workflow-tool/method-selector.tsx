@@ -45,7 +45,7 @@ const MethodSelector: FC<MethodSelectorProps> = ({ value, onChange }) => {
             <div className="p-1">
               <button
                 type="button"
-                className="block w-full cursor-pointer rounded-lg border-none bg-transparent py-2.5 ps-3 pe-2 text-start hover:bg-components-panel-on-panel-item-bg-hover"
+                className="block w-full rounded-lg border-none bg-transparent py-2.5 ps-3 pe-2 text-start hover:bg-components-panel-on-panel-item-bg-hover"
                 onClick={() => handleSelect('llm')}
               >
                 <div className="flex items-center gap-1">
@@ -67,7 +67,7 @@ const MethodSelector: FC<MethodSelectorProps> = ({ value, onChange }) => {
               </button>
               <button
                 type="button"
-                className="block w-full cursor-pointer rounded-lg border-none bg-transparent py-2.5 ps-3 pe-2 text-start hover:bg-components-panel-on-panel-item-bg-hover"
+                className="block w-full rounded-lg border-none bg-transparent py-2.5 ps-3 pe-2 text-start hover:bg-components-panel-on-panel-item-bg-hover"
                 onClick={() => handleSelect('form')}
               >
                 <div className="flex items-center gap-1">

@@ -2,9 +2,9 @@ import type { MutationFunctionContext, QueryKey } from '@tanstack/react-query'
 import { MutationCache, MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { createDeferred } from '@/test/deferred'
 import { createMutationInvalidation } from '../mutation-invalidation'
-import { invalidateQueryKeys } from '../policies/shared'
 
 type List = { data: string[] }
 
@@ -105,6 +105,38 @@ describe('invalidation during a first load', () => {
     expect(queryFn).toHaveBeenCalledTimes(2)
     expect(seen.every((data) => data !== undefined)).toBe(true)
     expect(observer.getCurrentResult().data).toEqual({ data: ['after write'] })
+  })
+
+  it('scopes first-load cancellation and invalidation to exact matches when exact is true', async () => {
+    const exactKey = consoleQuery.apps.byAppId.get.queryKey({
+      input: { params: { app_id: 'app-1' } },
+    })
+    const prefixKey: QueryKey = exactKey.slice(0, -1)
+    const { observer, queryFn, responses, client } = mountList(prefixKey)
+    const childResponses: Array<ReturnType<typeof createDeferred<List>>> = []
+    const childFn = vi.fn(() => {
+      const response = createDeferred<List>()
+      childResponses.push(response)
+      return response.promise
+    })
+    const childObserver = new QueryObserver<List>(client, { queryKey: exactKey, queryFn: childFn })
+    unsubscribers.push(childObserver.subscribe(() => undefined))
+    await settle()
+
+    const invalidation = invalidateQueryKeys(client, [prefixKey], { exact: true })
+    await settle()
+    expect(queryFn).toHaveBeenCalledTimes(2)
+    expect(childFn).toHaveBeenCalledTimes(1)
+
+    responses[1]!.resolve({ data: ['prefix after write'] })
+    responses[0]!.resolve({ data: ['prefix before write'] })
+    childResponses[0]!.resolve({ data: ['child initial'] })
+    await invalidation
+    await settle()
+
+    expect(observer.getCurrentResult().data).toEqual({ data: ['prefix after write'] })
+    expect(childObserver.getCurrentResult().data).toEqual({ data: ['child initial'] })
+    expect(client.getQueryState(exactKey)?.isInvalidated).toBe(false)
   })
 })
 

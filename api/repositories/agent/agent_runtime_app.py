@@ -23,6 +23,10 @@ from models.agent_soul_state import agent_soul_has_model
 from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, IconType
 from repositories.agent.agent_debug_conversations import get_or_create_agent_debug_conversation
+from repositories.file.upload_file_repository import (
+    lock_added_upload_file_references,
+    lock_and_validate_owned_upload_files_in_session,
+)
 
 
 def create_hidden_backing_app(
@@ -65,6 +69,9 @@ def create_hidden_backing_app(
     session.add(app)
     session.flush()
 
+    if app.icon_type == IconType.IMAGE and app.icon:
+        lock_and_validate_owned_upload_files_in_session(session, tenant_id=tenant_id, upload_file_ids=(app.icon,))
+
     app_model_config = AppModelConfig(app_id=app.id, created_by=account_id, updated_by=account_id)
     session.add(app_model_config)
     session.flush()
@@ -90,6 +97,37 @@ def ensure_workflow_agent_backing_app(session: Session, *, agent: Agent, account
     agent.backing_app_id = backing_app.id
     session.flush()
     return backing_app.id
+
+
+def get_or_create_agent_build_conversation(
+    session: Session, *, tenant_id: str, agent_id: str, account_id: str
+) -> str | None:
+    """Resolve the active tenant Agent's Build conversation in the caller's transaction.
+
+    Reuse the editor's valid conversation or stage its replacement and any
+    missing inline backing App. Return None if the Agent or backing App id
+    is unavailable. The caller owns commit and rollback.
+    """
+    agent = session.scalar(
+        select(Agent).where(
+            Agent.tenant_id == tenant_id,
+            Agent.id == agent_id,
+            Agent.status == AgentStatus.ACTIVE,
+        )
+    )
+    if agent is None:
+        return None
+    backing_app_id = ensure_workflow_agent_backing_app(session, agent=agent, account_id=account_id)
+    if not backing_app_id:
+        return None
+    return get_or_create_agent_debug_conversation(
+        session,
+        tenant_id=tenant_id,
+        agent_id=agent.id,
+        backing_app_id=backing_app_id,
+        account_id=account_id,
+        draft_type=AgentConfigDraftType.DEBUG_BUILD,
+    )
 
 
 def find_runtime_resolvable_agent(session: Session, *, tenant_id: str, agent_id: str) -> Agent | None:
@@ -202,6 +240,13 @@ def create_backing_agent_for_app(
     )
     session.add(agent)
     session.flush()
+
+    lock_added_upload_file_references(
+        session=session,
+        tenant_id=tenant_id,
+        image_icon_id=icon if icon_type == AgentIconType.IMAGE else None,
+        current=soul.model_dump(mode="json"),
+    )
 
     version = AgentConfigSnapshot(
         tenant_id=tenant_id,

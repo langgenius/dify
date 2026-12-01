@@ -16,7 +16,7 @@ const NoLinkedAppsPanel = () => {
         {t(($) => $['datasetMenus.emptyTip'], { ns: 'common' })}
       </div>
       <a
-        className="mt-2 inline-flex cursor-pointer items-center text-xs text-text-accent"
+        className="mt-2 inline-flex items-center text-xs text-text-accent"
         href={docLink('/use-dify/knowledge/integrate-knowledge-within-application')}
         target="_blank"
         rel="noopener noreferrer"

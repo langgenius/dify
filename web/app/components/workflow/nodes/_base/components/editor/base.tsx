@@ -116,10 +116,7 @@ const Base: FC<Props> = ({
               onClick={handleCopy}
             >
               {!isCopied ? (
-                <span
-                  aria-hidden="true"
-                  className="i-custom-vender-line-files-copy size-4 cursor-pointer"
-                />
+                <span aria-hidden="true" className="i-custom-vender-line-files-copy size-4" />
               ) : (
                 <span aria-hidden="true" className="i-custom-vender-line-files-copy-check size-4" />
               )}

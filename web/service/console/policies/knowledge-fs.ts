@@ -6,7 +6,7 @@ import type { RouterUtils } from '@orpc/tanstack-query'
 import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import type { ConsoleClient } from '../index'
 import type { ConsolePolicies, ConsoleQuery } from './types'
-import { invalidateQueryKeys } from './shared'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 export function knowledgeFsPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['knowledgeFs'] {
   return {
@@ -228,7 +228,7 @@ export function knowledgeFsPolicies(consoleQuery: ConsoleQuery): ConsolePolicies
                         })),
                       },
                   )
-                  void client.invalidateQueries(scope)
+                  void invalidateQueryKeys(client, [scope.queryKey])
                 },
               },
             },
@@ -335,9 +335,7 @@ export function knowledgeFsPolicies(consoleQuery: ConsoleQuery): ConsolePolicies
                   }
                 },
               )
-              void context.client.invalidateQueries({
-                queryKey: consoleQuery.knowledgeFs.spaces.get.key(),
-              })
+              void invalidateQueryKeys(context.client, [consoleQuery.knowledgeFs.spaces.get.key()])
             },
           },
         },

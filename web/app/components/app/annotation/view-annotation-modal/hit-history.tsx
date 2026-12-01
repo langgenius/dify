@@ -55,22 +55,22 @@ export function AnnotationHitHistory({ appId, annotationId }: AnnotationHitHisto
       <table className={cn('w-full min-w-110 border-collapse border-0')}>
         <thead className="system-xs-medium-uppercase text-text-tertiary">
           <tr>
-            <th className="w-5 rounded-s-lg bg-background-section-burn ps-2 pe-1 text-start font-[weight:inherit] whitespace-nowrap">
+            <th className="w-5 rounded-s-lg bg-background-section-burn ps-2 pe-1 font-[weight:inherit] whitespace-nowrap">
               {t(($) => $['hitHistoryTable.query'], { ns: 'appAnnotation' })}
             </th>
-            <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+            <th className="bg-background-section-burn py-1.5 ps-3 font-[weight:inherit] whitespace-nowrap">
               {t(($) => $['hitHistoryTable.match'], { ns: 'appAnnotation' })}
             </th>
-            <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+            <th className="bg-background-section-burn py-1.5 ps-3 font-[weight:inherit] whitespace-nowrap">
               {t(($) => $['hitHistoryTable.response'], { ns: 'appAnnotation' })}
             </th>
-            <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+            <th className="bg-background-section-burn py-1.5 ps-3 font-[weight:inherit] whitespace-nowrap">
               {t(($) => $['hitHistoryTable.source'], { ns: 'appAnnotation' })}
             </th>
-            <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+            <th className="bg-background-section-burn py-1.5 ps-3 font-[weight:inherit] whitespace-nowrap">
               {t(($) => $['hitHistoryTable.score'], { ns: 'appAnnotation' })}
             </th>
-            <th className="w-40 rounded-e-lg bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+            <th className="w-40 rounded-e-lg bg-background-section-burn py-1.5 ps-3 font-[weight:inherit] whitespace-nowrap">
               {t(($) => $['hitHistoryTable.time'], { ns: 'appAnnotation' })}
             </th>
           </tr>

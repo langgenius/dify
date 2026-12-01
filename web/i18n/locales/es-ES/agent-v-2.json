@@ -180,7 +180,7 @@
   "agentDetail.configure.publishBar.published": "Publicado",
   "agentDetail.configure.publishBar.publishedAt": "Publicado {{time}}",
   "agentDetail.configure.publishBar.publishing": "Publicando…",
-  "agentDetail.configure.publishBar.saved": "Guardado hace 5 min",
+  "agentDetail.configure.publishBar.saved": "Guardado",
   "agentDetail.configure.publishBar.savedAt": "Guardado {{time}}",
   "agentDetail.configure.publishBar.unpublishedChanges": "Cambios sin publicar",
   "agentDetail.configure.publishBar.upToDate": "Actualizado",

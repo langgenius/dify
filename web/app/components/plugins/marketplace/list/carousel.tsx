@@ -40,7 +40,7 @@ type NavButtonProps = {
 const NavButton = ({ disabled, label, onClick, iconClassName }: NavButtonProps) => (
   <button
     type="button"
-    className="flex cursor-pointer items-center justify-center rounded-full border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg p-2 shadow-xs backdrop-blur-[5px] transition-all enabled:hover:bg-components-button-secondary-bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+    className="flex items-center justify-center rounded-full border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg p-2 shadow-xs backdrop-blur-[5px] transition-all enabled:hover:bg-components-button-secondary-bg-hover disabled:cursor-not-allowed disabled:opacity-50"
     disabled={disabled}
     onClick={onClick}
     aria-label={label}
