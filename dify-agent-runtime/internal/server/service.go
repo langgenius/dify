@@ -2,8 +2,11 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,7 +15,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/langgenius/dify/dify-agent-runtime/internal/envvar"
 	"github.com/langgenius/dify/dify-agent-runtime/internal/jobmode"
+	"github.com/langgenius/dify/dify-agent-runtime/internal/tunnel"
 )
 
 // Service is the core job lifecycle manager backed by SQLite and tmux.
@@ -20,6 +25,7 @@ type Service struct {
 	config       *Config
 	db           *DB
 	tmux         *TmuxController
+	tunnels      *tunnel.Manager
 	startingJobs map[string]bool
 	mu           sync.Mutex
 	cancelGC     context.CancelFunc
@@ -31,6 +37,7 @@ func NewService(config *Config) *Service {
 	return &Service{
 		config:       config,
 		tmux:         NewTmuxController(config),
+		tunnels:      tunnel.NewManager(config.RuntimeDir),
 		startingJobs: make(map[string]bool),
 	}
 }
@@ -46,7 +53,7 @@ func (s *Service) Initialize() error {
 	return s.GCOnce()
 }
 
-// PrepareRuntime sets up directories, DB schema, runner script, and tmux server.
+// PrepareRuntime sets up directories, tunnel proxy, DB schema, runner script, and tmux server.
 func (s *Service) PrepareRuntime() error {
 	if err := os.MkdirAll(s.config.StateDir, 0700); err != nil {
 		return err
@@ -62,22 +69,35 @@ func (s *Service) PrepareRuntime() error {
 		return err
 	}
 
+	if err := s.tunnels.Start(); err != nil {
+		return err
+	}
+
 	db, err := OpenDB(s.config.DBPath(), s.config.SQLiteBusyTimeoutMs)
 	if err != nil {
+		_ = s.tunnels.Close()
 		return err
 	}
 	s.db = db
 
 	if err := s.db.InitSchema(); err != nil {
+		_ = s.tunnels.Close()
 		return err
 	}
 
 	s.installRunner()
-	return s.tmux.StartServer()
+	if err := s.tmux.StartServer(); err != nil {
+		_ = s.tunnels.Close()
+		return err
+	}
+	return nil
 }
 
-// Shutdown stops background goroutines and closes the database.
+// Shutdown closes active tunnels, stops background goroutines, and closes the database.
 func (s *Service) Shutdown() {
+	if s.tunnels != nil {
+		_ = s.tunnels.Close()
+	}
 	if s.cancelGC != nil {
 		s.cancelGC()
 	}
@@ -87,6 +107,30 @@ func (s *Service) Shutdown() {
 	if s.db != nil {
 		_ = s.db.Close()
 	}
+}
+
+// CreateTunnel allocates a new reverse tunnel and returns its public tunnel_id.
+func (s *Service) CreateTunnel() (string, error) {
+	if s.tunnels == nil {
+		return "", NewServerError(503, "tunnel_unavailable", "Tunnel manager is not initialized")
+	}
+	return s.tunnels.Create()
+}
+
+// ServeTunnelStream attaches a WebSocket stream to tunnelID.
+func (s *Service) ServeTunnelStream(w http.ResponseWriter, r *http.Request, tunnelID string) error {
+	if s.tunnels == nil {
+		return tunnel.ErrTunnelNotFound
+	}
+	return s.tunnels.ServeStream(w, r, tunnelID)
+}
+
+// DeleteTunnel closes and removes a tunnel idempotently.
+func (s *Service) DeleteTunnel(tunnelID string) error {
+	if s.tunnels == nil {
+		return nil
+	}
+	return s.tunnels.Delete(tunnelID)
 }
 
 // StartBackgroundGC starts the periodic GC goroutine.
@@ -136,6 +180,23 @@ func (s *Service) RunJob(req *RunJobRequest) (*JobResult, error) {
 		return nil, err
 	}
 
+	var tunnelTokenPath string
+	jobEnv := req.Env
+	if req.TunnelID != "" {
+		var ok bool
+		if s.tunnels != nil {
+			tunnelTokenPath, ok = s.tunnels.TokenPath(req.TunnelID)
+		}
+		if !ok {
+			return nil, NewServerError(404, "tunnel_not_found", fmt.Sprintf("Unknown or closed tunnel id: %s", req.TunnelID))
+		}
+		copied := make(map[string]string, len(req.Env)+1)
+		maps.Copy(copied, req.Env)
+		copied[envvar.EnvAgentStubAPIBaseURL] = "unix://" + s.config.ProxySocket() + "?tunnel=" + req.TunnelID
+		delete(copied, envvar.EnvAgentStubAuthJWE)
+		jobEnv = copied
+	}
+
 	cols := s.config.DefaultTerminalCols
 	rows := s.config.DefaultTerminalRows
 	if req.Terminal != nil {
@@ -177,15 +238,16 @@ func (s *Service) RunJob(req *RunJobRequest) (*JobResult, error) {
 		s.cleanupStarting(jobID, jobDir)
 		return nil, err
 	}
-	envJSON := "{}"
-	if req.Env != nil {
-		pairs := make([]string, 0, len(req.Env))
-		for k, v := range req.Env {
-			pairs = append(pairs, fmt.Sprintf("%q:%q", k, v))
+	envJSON := []byte("{}")
+	if len(jobEnv) > 0 {
+		encoded, err := json.Marshal(jobEnv)
+		if err != nil {
+			s.cleanupStarting(jobID, jobDir)
+			return nil, err
 		}
-		envJSON = "{" + strings.Join(pairs, ",") + "}"
+		envJSON = encoded
 	}
-	if err := os.WriteFile(envPath, []byte(envJSON), 0600); err != nil {
+	if err := os.WriteFile(envPath, envJSON, 0600); err != nil {
 		s.cleanupStarting(jobID, jobDir)
 		return nil, err
 	}
@@ -228,7 +290,7 @@ func (s *Service) RunJob(req *RunJobRequest) (*JobResult, error) {
 	// Start the mode-specific runtime: PTY manages pane piping and drain, while
 	// stdio tracks the session and materializes completion from exit artifacts.
 	log.Printf("RunJob [%s]: starting job, cwd=%s", jobID, cwd)
-	startErr := s.startJob(jobID, jobDir, cwd, cols, rows, req.Mode)
+	startErr := s.startJob(jobID, jobDir, cwd, cols, rows, req.Mode, tunnelTokenPath)
 	if startErr != nil {
 		log.Printf("RunJob [%s]: start failed: %v", jobID, startErr)
 		reason := "start_failed"
@@ -257,9 +319,9 @@ func (s *Service) RunJob(req *RunJobRequest) (*JobResult, error) {
 	})
 }
 
-func (s *Service) startJob(jobID, jobDir, cwd string, cols, rows int, mode jobmode.Mode) error {
+func (s *Service) startJob(jobID, jobDir, cwd string, cols, rows int, mode jobmode.Mode, tunnelTokenPath string) error {
 	log.Printf("startJob [%s]: creating tmux session", jobID)
-	if err := s.tmux.CreateJobSession(jobID, jobDir, cwd, cols, rows, mode); err != nil {
+	if err := s.tmux.CreateJobSession(jobID, jobDir, cwd, cols, rows, mode, tunnelTokenPath); err != nil {
 		log.Printf("startJob [%s]: tmux session failed: %v", jobID, err)
 		return err
 	}

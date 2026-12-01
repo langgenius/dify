@@ -21,6 +21,7 @@ import httpx2 as httpx
 
 from dify_agent.adapters.shell.protocols import ShellCommandProtocol, ShellProviderError
 from dify_agent.adapters.shell.shellctl import ShellctlClientProtocol, ShellctlCommands
+from dify_agent.agent_stub.tunnel.types import AgentStubTunnelTarget
 from dify_agent.runtime_backend.errors import (
     BindingAcquireError,
     BindingCreateError,
@@ -327,6 +328,7 @@ class EnterpriseExecutionBindingBackend:
             token=self.auth_token,
             client_factory=client_factory,
             owned_transport=http_client,
+            tunnel_headers=headers,
         )
 
 
@@ -347,6 +349,10 @@ class EnterpriseRuntimeLease:
     @property
     def commands(self) -> ShellCommandProtocol:
         return self.data_plane.commands
+
+    @property
+    def agent_stub_tunnel_target(self) -> AgentStubTunnelTarget | None:
+        return self.data_plane.agent_stub_tunnel_target
 
 
 def _is_missing_sandbox(exc: ShellProviderError) -> bool:

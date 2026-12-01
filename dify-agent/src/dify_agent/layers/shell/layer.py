@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Sequence
 import json
 import logging
 import re
@@ -28,7 +29,9 @@ from dify_agent.adapters.shell.protocols import (
     ShellCommandResult,
     ShellPromptObservation,
 )
+from dify_agent.agent_stub.tunnel.channel import open_agent_stub_channel
 from dify_agent.agent_stub.protocol import AGENT_STUB_AUTH_JWE_ENV_VAR
+from dify_agent.agent_stub.tunnel.types import ASGIApp, AgentStubChannelMode
 from dify_agent.agent_stub.shell_env import ShellAgentStubTokenFactory, build_shell_agent_stub_env
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.layers.runtime.layer import DifyRuntimeLayer
@@ -220,6 +223,9 @@ class DifyShellLayer(PydanticAILayer[DifyShellLayerDeps, object, DifyShellLayerC
     shell_redact_patterns: list[str] = field(default_factory=list)
     agent_stub_api_base_url: str | None = None
     agent_stub_token_factory: ShellAgentStubTokenFactory | None = None
+    agent_stub_channel_mode: AgentStubChannelMode = "auto"
+    embedded_agent_stub_app: ASGIApp | None = None
+    agent_stub_tunnel_id: str | None = field(default=None, init=False)
     _job_agent_stub_tokens: dict[str, str] = field(default_factory=dict, init=False, repr=False)
 
     @classmethod
@@ -236,12 +242,16 @@ class DifyShellLayer(PydanticAILayer[DifyShellLayerDeps, object, DifyShellLayerC
         shell_redact_patterns: list[str] | None = None,
         agent_stub_api_base_url: str | None = None,
         agent_stub_token_factory: ShellAgentStubTokenFactory | None = None,
+        agent_stub_channel_mode: AgentStubChannelMode = "auto",
+        embedded_agent_stub_app: ASGIApp | None = None,
     ) -> Self:
         return cls(
             config=config,
             shell_redact_patterns=shell_redact_patterns or [],
             agent_stub_api_base_url=agent_stub_api_base_url,
             agent_stub_token_factory=agent_stub_token_factory,
+            agent_stub_channel_mode=agent_stub_channel_mode,
+            embedded_agent_stub_app=embedded_agent_stub_app,
         )
 
     @property
@@ -275,6 +285,41 @@ class DifyShellLayer(PydanticAILayer[DifyShellLayerDeps, object, DifyShellLayerC
         return f"{_SHELL_LAYER_PREFIX_PROMPT}\n\n{working_location_prompt}"
 
     @override
+    @asynccontextmanager
+    async def resource_context(self) -> AsyncIterator[None]:
+        if self.agent_stub_channel_mode == "direct" or (
+            self.agent_stub_channel_mode == "auto" and self.embedded_agent_stub_app is None
+        ):
+            yield
+            return
+        context_layer = self.deps.execution_context
+        if context_layer is None:
+            if self.agent_stub_channel_mode == "tunnel":
+                raise RuntimeError("Agent Stub tunnel requires an execution context")
+            yield
+            return
+        from dify_agent.agent_stub.server.tokens.agent_stub import AGENT_STUB_TOKEN_SCOPE_CONNECT, AgentStubPrincipal
+
+        execution_context = context_layer.config
+        async with open_agent_stub_channel(
+            channel_mode=self.agent_stub_channel_mode,
+            lease=self._require_resource(),
+            embedded_asgi_app=self.embedded_agent_stub_app,
+            principal_resolver=lambda: AgentStubPrincipal(
+                execution_context=execution_context,
+                session_id=None,
+                scope=[AGENT_STUB_TOKEN_SCOPE_CONNECT],
+                token_id="",
+            ),
+            direct_available=self.agent_stub_api_base_url is not None and self.agent_stub_token_factory is not None,
+        ) as tunnel_id:
+            self.agent_stub_tunnel_id = tunnel_id
+            try:
+                yield
+            finally:
+                self.agent_stub_tunnel_id = None
+
+    @override
     async def on_context_create(self) -> None:
         bootstrap_script = _workspace_bootstrap_script(self.config)
         if not bootstrap_script:
@@ -304,13 +349,19 @@ class DifyShellLayer(PydanticAILayer[DifyShellLayerDeps, object, DifyShellLayerC
         """Start a shell job in the current workspace and return its output and status."""
 
         try:
-            env = self._build_shell_command_env(include_agent_stub_env=True)
-            agent_stub_token = env.get(AGENT_STUB_AUTH_JWE_ENV_VAR)
+            tunnel_id = self.agent_stub_tunnel_id
+            if tunnel_id is not None:
+                env = self._build_shell_command_env(include_agent_stub_env=False)
+                agent_stub_token: str | None = None
+            else:
+                env = self._build_shell_command_env(include_agent_stub_env=True)
+                agent_stub_token = env.get(AGENT_STUB_AUTH_JWE_ENV_VAR)
             result = await self._require_resource().commands.run(
                 _wrap_user_script(script, self.config),
                 cwd=self._require_workspace_cwd(),
                 env=env,
                 timeout=timeout,
+                tunnel_id=tunnel_id,
             )
             observation = await render_prompt_observation_from_result(
                 self._require_resource().commands,
@@ -459,17 +510,23 @@ class DifyShellLayer(PydanticAILayer[DifyShellLayerDeps, object, DifyShellLayerC
         max_output_bytes: int = _REMOTE_COMPLETE_OUTPUT_MAX_BYTES,
         inject_agent_stub_env: bool = False,
     ) -> CompleteRemoteCommandResult:
+        tunnel_id = self.agent_stub_tunnel_id if inject_agent_stub_env else None
+        if tunnel_id is not None:
+            env = self._build_shell_command_env(include_agent_stub_env=False)
+        else:
+            env = self._build_shell_command_env(
+                include_agent_stub_env=inject_agent_stub_env,
+                require_agent_stub_env=inject_agent_stub_env,
+            )
         return await execute_complete_with_commands(
             self._require_resource().commands,
             script,
             cwd=self._require_workspace_cwd(),
-            env=self._build_shell_command_env(
-                include_agent_stub_env=inject_agent_stub_env,
-                require_agent_stub_env=inject_agent_stub_env,
-            ),
+            env=env,
             timeout=timeout,
             max_output_bytes=max_output_bytes,
             mode="stdio",
+            tunnel_id=tunnel_id,
         )
 
     async def run_remote_script(

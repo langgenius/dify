@@ -1,11 +1,21 @@
 """Embeddable router factory for Dify Agent stub endpoints.
 
-Both the standalone stub server and the standard run server mount the same
-router so the Agent Stub protocol, token validation, and file/config
-control-plane behavior stay identical regardless of hosting mode. The factory is
-intentionally settings-agnostic: callers must pass already constructed
-token-codec and request-handler dependencies rather than having this module read
-environment variables or import server settings directly.
+The standalone stub server, the external run server (direct/auto modes), and the
+in-process reverse-tunnel ASGI sub-app all mount this same router so the Agent
+Stub protocol, principal resolution, and file and config control-plane
+behavior stay identical regardless of hosting mode.
+
+Security contract:
+- External HTTP mounts supply a non-None ``token_codec`` to authenticate
+  ``Authorization: Bearer <JWE>`` headers.
+- Embedded in-process reverse-tunnel sub-apps pass ``token_codec=None`` and must
+  never be exposed on an external TCP listener; they accept only the trusted
+  ``AgentStubPrincipal`` injected into the private ASGI scope key by
+  ``AgentStubTunnelClient``, rejecting any unauthenticated HTTP call with 503.
+
+The factory is intentionally settings-agnostic: callers must pass already
+constructed token-codec and request-handler dependencies rather than having this
+module read environment variables or import server settings directly.
 """
 
 from __future__ import annotations

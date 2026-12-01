@@ -391,6 +391,71 @@ def test_create_app_wires_authenticated_agent_stub_file_upload_route(monkeypatch
     assert fake_redis.closed is True
 
 
+def test_create_app_external_and_embedded_agent_stub_routing_matrix(monkeypatch: pytest.MonkeyPatch) -> None:
+    secret = _base64url_secret(b"9" * 32)
+
+    def shell_layer() -> DifyShellLayer:
+        provider = next(p for p in FakeRunScheduler.created[-1].layer_providers if p.type_id == "dify.shell")
+        layer = provider.create_layer(DifyShellLayerConfig())
+        assert isinstance(layer, DifyShellLayer)
+        return layer
+
+    # Case A: tunnel mode (even with agent_stub_api_base_url set) -> external route NOT mounted, embedded app IS built.
+    _patch_app_lifecycle(monkeypatch)
+    app_tunnel = create_app(
+        ServerSettings(
+            _env_file=None,
+            redis_url="redis://example.invalid/0",
+            agent_stub_channel_mode="tunnel",
+            agent_stub_api_base_url="https://stub.example/agent-stub",
+            server_secret_key=secret,
+        )
+    )
+    with TestClient(app_tunnel) as client:
+        assert client.post("/agent-stub/connections", json={"protocol_version": 1, "argv": []}).status_code == 404
+    assert shell_layer().agent_stub_channel_mode == "tunnel"
+    assert shell_layer().embedded_agent_stub_app is not None
+
+    # Case B: auto mode WITHOUT agent_stub_api_base_url -> external route NOT mounted, embedded app IS built.
+    _patch_app_lifecycle(monkeypatch)
+    app_auto_no_url = create_app(
+        ServerSettings(_env_file=None, redis_url="redis://example.invalid/0", agent_stub_channel_mode="auto")
+    )
+    with TestClient(app_auto_no_url) as client:
+        assert client.post("/agent-stub/connections", json={"protocol_version": 1, "argv": []}).status_code == 404
+    assert shell_layer().embedded_agent_stub_app is not None
+
+    # Case C: auto mode WITH agent_stub_api_base_url -> external route IS mounted (401) AND embedded app IS built.
+    _patch_app_lifecycle(monkeypatch)
+    app_auto_with_url = create_app(
+        ServerSettings(
+            _env_file=None,
+            redis_url="redis://example.invalid/0",
+            agent_stub_channel_mode="auto",
+            agent_stub_api_base_url="https://stub.example/agent-stub",
+            server_secret_key=secret,
+        )
+    )
+    with TestClient(app_auto_with_url) as client:
+        assert client.post("/agent-stub/connections", json={"protocol_version": 1, "argv": []}).status_code == 401
+    assert shell_layer().embedded_agent_stub_app is not None
+
+    # Case D: direct mode WITH agent_stub_api_base_url -> external route mounted (401), embedded app None.
+    _patch_app_lifecycle(monkeypatch)
+    app_direct = create_app(
+        ServerSettings(
+            _env_file=None,
+            redis_url="redis://example.invalid/0",
+            agent_stub_channel_mode="direct",
+            agent_stub_api_base_url="https://stub.example/agent-stub",
+            server_secret_key=secret,
+        )
+    )
+    with TestClient(app_direct) as client:
+        assert client.post("/agent-stub/connections", json={"protocol_version": 1, "argv": []}).status_code == 401
+    assert shell_layer().embedded_agent_stub_app is None
+
+
 def test_create_plugin_daemon_http_client_uses_generic_outbound_httpx_construction_args(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

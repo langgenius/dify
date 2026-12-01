@@ -14,6 +14,7 @@ type Config struct {
 	JobDir     string   // Job script directory (RO, auto-set by runner).
 	RWPaths    []string // Additional read-write directories.
 	ROPaths    []string // Read-only + execute directories.
+	ROFiles    []string // Additional read-only individual files (e.g., per-tunnel token).
 	RWDevPaths []string // Device files with read-write access.
 }
 

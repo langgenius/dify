@@ -5,9 +5,9 @@ Outbound HTTP client settings describe the FastAPI lifespan-owned
 Dify API inner calls. Layers and Agenton providers do not own those clients, so
 these settings are process resource limits rather than per-run lifecycle knobs.
 Endpoint URLs and API keys stay service-specific. The Agent Stub also uses this
-settings model directly: the public Agent Stub API base URL, server secret,
-and optional Dify inner API bridge settings live here under the
-``DIFY_AGENT_...`` environment-variable namespace.
+settings model directly: the channel mode, optional public Agent Stub API base
+URL, server secret, and optional Dify inner API bridge settings live here under
+the ``DIFY_AGENT_...`` environment-variable namespace.
 """
 
 import httpx
@@ -21,6 +21,7 @@ from dify_agent.agent_stub.protocol.agent_stub import normalize_agent_stub_api_b
 from dify_agent.agent_stub.server.agent_stub_config import DifyApiAgentStubConfigRequestHandler
 from dify_agent.agent_stub.server.agent_stub_files import DifyApiAgentStubFileRequestHandler
 from dify_agent.agent_stub.server.tokens.agent_stub import AgentStubTokenCodec, decode_server_secret_key
+from dify_agent.agent_stub.tunnel.types import AgentStubChannelMode
 from dify_agent.runtime.event_coalescer import (
     DEFAULT_TEXT_DELTA_FLUSH_INTERVAL_SECONDS,
     DEFAULT_TEXT_DELTA_MAX_CHARS,
@@ -84,6 +85,10 @@ class ServerSettings(BaseSettings):
         le=E2B_MAX_ACTIVE_TIMEOUT_SECONDS,
     )
     e2b_shellctl_port: int = Field(default=5004, ge=1, le=65535)
+    agent_stub_channel_mode: AgentStubChannelMode = Field(
+        default="auto",
+        validation_alias="DIFY_AGENT_STUB_CHANNEL_MODE",
+    )
     agent_stub_api_base_url: str | None = Field(default=None, validation_alias="DIFY_AGENT_STUB_API_BASE_URL")
     sandbox_files_base_url: str | None = Field(
         default=None,
@@ -191,12 +196,20 @@ class ServerSettings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_agent_stub_requirements(self) -> "ServerSettings":
-        """Require Agent Stub settings while allowing deployments without inner API calls."""
-        if self.agent_stub_api_base_url is not None and self.server_secret_key is None:
-            raise ValueError("DIFY_AGENT_SERVER_SECRET_KEY is required when DIFY_AGENT_STUB_API_BASE_URL is set.")
+        """Require Agent Stub settings while allowing tunnel-only and non-inner-API deployments."""
         if (
-            self.agent_stub_api_base_url is not None
-            and self.inner_api_key is not None
+            self.agent_stub_channel_mode != "tunnel"
+            and self.agent_stub_api_base_url is not None
+            and self.server_secret_key is None
+        ):
+            raise ValueError("DIFY_AGENT_SERVER_SECRET_KEY is required when DIFY_AGENT_STUB_API_BASE_URL is set.")
+        has_runtime_backend = self.runtime_backend != "local" or bool(self.local_sandbox_endpoint)
+        if (
+            self.inner_api_key is not None
+            and (
+                self.agent_stub_api_base_url is not None
+                or (self.agent_stub_channel_mode != "direct" and has_runtime_backend)
+            )
             and self.sandbox_files_base_url is None
         ):
             raise ValueError(

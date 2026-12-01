@@ -16,7 +16,7 @@ internal/            - internal implementations
 
 ## Job execution modes
 
-`POST /v1/jobs/run` accepts an optional `mode` field:
+`POST /v1/jobs/run` accepts optional `mode` and `tunnel_id` fields:
 
 - `pty` (default) keeps the interactive tmux PTY path. stdout and stderr are
   merged, sanitized, and written to `output.log`; the job accepts `/input`.
@@ -25,6 +25,12 @@ internal/            - internal implementations
   and pagination read stdout from `output.log`; private diagnostics are written
   to `stderr.log`. A stdio job completes only after both streams reach EOF and
   does not accept `/input`.
+- `tunnel_id` (optional) binds the job to an active reverse tunnel created via
+  `POST /v1/tunnels`. `shellctl` validates the tunnel (returning
+  `404 tunnel_not_found` if unknown or closed), injects
+  `DIFY_AGENT_STUB_API_BASE_URL=unix://<RuntimeDir>/proxy.sock?tunnel=<tunnel_id>`,
+  strips `DIFY_AGENT_STUB_AUTH_JWE` from the job environment, and passes
+  `--ro-file <RuntimeDir>/tunnels/<tunnel_id>/token` to `shellctl-runner`.
 
 The response models are identical in both modes. Use `stdio` for bounded,
 machine-readable control commands and `pty` for interactive jobs.
@@ -39,7 +45,7 @@ Produces binaries in `bin/`:
 
 ### Building docker image
 
-```
+```bash
 docker build -f dify-agent-runtime/docker/Dockerfile \
   --build-context agent=./dify-agent \
   -t dify-agent-runtime:latest \
@@ -48,7 +54,7 @@ docker build -f dify-agent-runtime/docker/Dockerfile \
 
 ### Running docker container
 
-```
+```bash
 docker run -d --name dify-agent-runtime \
   -p 15004:5004 \
   dify-agent-runtime:latest
@@ -77,7 +83,8 @@ Each agent job runs inside a Landlock sandbox that restricts filesystem access:
 | **Read-Write**       | `$HOME` and the job's `cwd` (also used directly as `TMPDIR`, `TMP`, and `TEMP`)                               |
 | **Read-Write (dev)** | `/dev/null`, `/dev/zero`, `/dev/urandom`, `/dev/random`, `/dev/tty`                                           |
 | **Read-Only + Exec** | `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/etc`, `/proc`, `/opt/dify-agent-tools`, `/opt/homebrew`, `/snap` |
-| **Denied**           | Everything else (`/tmp`, other agents' homes, `/var`, `/srv`, etc.)                                           |
+| **Read-Only (file)** | Per-job `--ro-file` paths (e.g., `<RuntimeDir>/tunnels/<tunnel_id>/token` when bound to a reverse tunnel)     |
+| **Denied**           | Everything else (`/tmp`, other agents' homes, sibling tunnel token files, `/var`, `/srv`, etc.)               |
 
 The runner sets `TMPDIR`, `TMP`, and `TEMP` directly to the job's `cwd`. It does not create a separate temp directory, so the active Workspace is both the working directory and temp space.
 
@@ -85,9 +92,31 @@ The runner sets `TMPDIR`, `TMP`, and `TEMP` directly to the job's `cwd`. It does
 
 See [here](./internal/envvar/envvar.go)
 
-Requires Linux ≥ 5.13. On unsupported kernels, a warning is printed to stderr.
+Requires Linux ≥ 5.13. With path isolation enabled on Linux, the runner exits before executing the job if Landlock restrictions cannot be applied.
 
 ## API Routes
+
+### Health & Reverse Tunnel
+
+- `GET /healthz` — unauthenticated health probe returning
+  `{"status": "ok", "capabilities": ["tunnel_v1"]}`.
+- `POST /v1/tunnels` — authenticated endpoint that allocates a 128-bit
+  `tunnel_id` and a 256-bit local `tunnel_token` persisted only in memory
+  (SHA-256 indexed) and at `<RuntimeDir>/tunnels/<tunnel_id>/token` (`0600`).
+  Returns `201 Created` with `{"tunnel_id": "..."}` and never returns
+  `tunnel_token`.
+- `GET /v1/tunnels/{tunnel_id}/stream` — authenticated WebSocket upgrade
+  endpoint carrying a reversed HTTP/2 (`h2c`) connection where `shellctl` acts
+  as the HTTP/2 client and `dify-agent` acts as the HTTP/2 server. Returns
+  `404 tunnel_not_found` for unknown or closed tunnels. Local sandbox CLI
+  requests arrive over the shared `<RuntimeDir>/proxy.sock` Unix domain socket
+  authenticated by `X-Dify-Tunnel-Token` (validated and stripped before
+  forwarding). Supports a 30s reconnect grace window and a 5s pending wait for
+  reconnection; in-flight requests are never auto-retried on disconnect
+  (`502 tunnel_disconnected`).
+- `DELETE /v1/tunnels/{tunnel_id}` — authenticated, idempotent teardown that
+  closes the active stream, removes the token directory, and returns
+  `204 No Content`.
 
 ### Home snapshot
 
@@ -128,6 +157,7 @@ than falling back to it.
 
 ## Dependencies
 
-- Go 1.26
+- Go 1.26 (including standard library `net/http` HTTP/2 client framing for reverse tunnels)
 - `modernc.org/sqlite` (pure-Go SQLite driver, no CGO required)
+- `github.com/coder/websocket` (WebSocket transport for reverse tunnels)
 - tmux (runtime dependency, not a build dependency)
