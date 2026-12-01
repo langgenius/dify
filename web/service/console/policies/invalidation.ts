@@ -30,6 +30,7 @@ export const READ_ONLY_POSTS = [
   'apps.byAppId.workflows.draft.humanInput.nodes.byNodeId.form.preview.post',
   'apps.byAppId.workflows.draft.humanInput.nodes.byNodeId.messageTemplate.test.post',
   'apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.validate.post',
+  'apps.byAppId.workflows.draft.testCredentials.preflight.post',
   'datasets.indexingEstimate.post',
   'datasets.notionIndexingEstimate.post',
   'datasets.byDatasetId.documents.downloadZip.post',
@@ -113,8 +114,21 @@ const isPreviewRun = (variables: unknown) =>
 
 const namedPolicies: ConsolePolicies = {
   login: { post: skip },
-  // Both reload the page once they succeed.
-  workspaces: { info: { post: skip }, switch: { post: skip } },
+  workspaces: {
+    // The first workspace updates the account profile and makes workspace-scoped reads available.
+    activate: {
+      post: {
+        mutationOptions: {
+          meta: {
+            alsoInvalidate: ['account.profile', 'workspaces.get', 'workspaces.current', 'features'],
+          },
+        },
+      },
+    },
+    // Both reload the page once they succeed.
+    info: { post: skip },
+    switch: { post: skip },
+  },
   logout: { post: skip },
   refreshToken: { post: skip },
   emailCodeLogin: { post: skip, validity: { post: skip } },
@@ -126,6 +140,8 @@ const namedPolicies: ConsolePolicies = {
   ruleCodeGenerate: { post: skip },
   ruleStructuredOutputGenerate: { post: skip },
   workflowGenerate: { post: skip, stream: { post: skip }, suggestions: { post: skip } },
+  // Page exit releases test files owned by the departing session, which has no cached queries to refresh.
+  externalAgentTests: { leavePage: { post: skip } },
   // Binding a tag changes the tag's usage counts and the tagged resource's list row.
   tagBindings: { post: tagBinding, remove: { post: tagBinding } },
   agent: {

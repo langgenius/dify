@@ -14,7 +14,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { formatForDisplay } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import NavLink from '@/app/components/app-sidebar/nav-link'
@@ -88,6 +88,7 @@ const getAgentDetailNavigation = (agentId: string): AgentDetailNavItem[] => [
 ]
 
 export function AgentDetailTop({ expand = true, onToggle }: AgentDetailTopProps) {
+  const formatForDisplay = useFormatForDisplay()
   const { t: tApp } = useTranslation(['app'])
   const { t: tCommon } = useTranslation(['navigation', 'agentRoster'])
 

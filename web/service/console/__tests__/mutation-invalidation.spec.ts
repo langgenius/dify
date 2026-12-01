@@ -103,6 +103,43 @@ describe('mutation invalidation fallback', () => {
     expect(datasets).toHaveBeenCalledTimes(1)
   })
 
+  it('refreshes the account and workspace reads after first workspace activation', async () => {
+    const client = createClient()
+    const profile = await mountQuery(client, consoleQuery.account.profile.get.queryKey())
+    const workspaces = await mountQuery(client, consoleQuery.workspaces.get.queryKey())
+    const current = await mountQuery(client, consoleQuery.workspaces.current.summary.get.queryKey())
+    const features = await mountQuery(client, featuresKey())
+    const datasets = await mountQuery(client, datasetsListKey())
+    const { mutationKey, meta } = consoleQuery.workspaces.activate.post.mutationOptions()
+
+    await mutate(client, { mutationKey, meta })
+
+    await vi.waitFor(() => {
+      expect(profile).toHaveBeenCalledTimes(2)
+      expect(workspaces).toHaveBeenCalledTimes(2)
+      expect(current).toHaveBeenCalledTimes(2)
+      expect(features).toHaveBeenCalledTimes(2)
+    })
+    expect(datasets).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not delay or duplicate app refreshes while checking test credentials', async () => {
+    const client = createClient()
+    const app = await mountQuery(client, appDetailKey())
+    const preflight = createDeferred<string>()
+    const { mutationKey, meta } =
+      consoleQuery.apps.byAppId.workflows.draft.testCredentials.preflight.post.mutationOptions()
+    const check = mutate(client, { mutationKey, meta, mutationFn: () => preflight.promise })
+
+    await mutate(client, { mutationKey: renameApp() })
+    await vi.waitFor(() => expect(app).toHaveBeenCalledTimes(2))
+
+    preflight.resolve('ready')
+    await check
+    await settle()
+    expect(app).toHaveBeenCalledTimes(2)
+  })
+
   it('does not hold the mutation until the refresh lands', async () => {
     const client = createClient()
     const refetch = createDeferred<string>()
@@ -128,7 +165,7 @@ describe('mutation invalidation fallback', () => {
       mutationKey: renameApp(),
       onSuccess: () => {
         tick()
-        client.setQueryData<unknown>(appsListKey() as QueryKey, 'patched row')
+        client.setQueryData(appsListKey() as QueryKey, 'patched row')
       },
     })
     await settle()
@@ -286,6 +323,68 @@ describe('mutation invalidation fallback', () => {
     expect(
       (options as { meta?: { invalidateAfterWrites?: false } }).meta?.invalidateAfterWrites,
     ).toBe(false)
+  })
+
+  it("does not refetch a deleted record's own queries and drops the unobserved ones", async () => {
+    const client = createClient()
+    const appsList = await mountQuery(client, appsListKey())
+    const deletedApp = await mountQuery(client, appDetailKey())
+    const deletedTriggers = await mountQuery(
+      client,
+      consoleQuery.apps.byAppId.triggers.get.queryKey({ input: { params: { app_id: 'app-1' } } }),
+    )
+    const otherApp = await mountQuery(
+      client,
+      consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: 'app-2' } } }),
+    )
+    const unobservedKey = consoleQuery.apps.byAppId.workflows.publish.get.queryKey({
+      input: { params: { app_id: 'app-1' } },
+    })
+    client.setQueryData(unobservedKey as QueryKey, { id: 'published' })
+
+    const observer = new MutationObserver<unknown, Error, { params: Record<string, string> }>(
+      client,
+      {
+        mutationKey: consoleQuery.apps.byAppId.delete.mutationKey(),
+        mutationFn: async () => undefined,
+      },
+    )
+    await observer.mutate({ params: { app_id: 'app-1' } })
+    await settle()
+
+    expect(appsList).toHaveBeenCalledTimes(2)
+    expect(otherApp).toHaveBeenCalledTimes(2)
+    expect(deletedApp).toHaveBeenCalledTimes(1)
+    expect(deletedTriggers).toHaveBeenCalledTimes(1)
+    expect(client.getQueryState(appDetailKey())?.isInvalidated).toBe(false)
+    expect(client.getQueryCache().find({ queryKey: unobservedKey, exact: true })).toBeUndefined()
+  })
+
+  it('keeps refreshing the parent record after deleting one of its children', async () => {
+    const client = createClient()
+    const datasetKey = consoleQuery.datasets.byDatasetId.get.queryKey({
+      input: { params: { dataset_id: 'ds-1' } },
+    })
+    const dataset = await mountQuery(client, datasetKey)
+    const deletedDocument = await mountQuery(
+      client,
+      consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.queryKey({
+        input: { params: { dataset_id: 'ds-1', document_id: 'doc-1' } },
+      }),
+    )
+
+    const observer = new MutationObserver<unknown, Error, { params: Record<string, string> }>(
+      client,
+      {
+        mutationKey: consoleQuery.datasets.byDatasetId.documents.byDocumentId.delete.mutationKey(),
+        mutationFn: async () => undefined,
+      },
+    )
+    await observer.mutate({ params: { dataset_id: 'ds-1', document_id: 'doc-1' } })
+    await settle()
+
+    expect(dataset).toHaveBeenCalledTimes(2)
+    expect(deletedDocument).toHaveBeenCalledTimes(1)
   })
 
   it('refreshes the domains a policy declares in alsoInvalidate', async () => {

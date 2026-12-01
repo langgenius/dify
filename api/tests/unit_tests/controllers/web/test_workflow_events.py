@@ -9,14 +9,15 @@ from unittest.mock import ANY, MagicMock, patch
 import pytest
 from flask import Flask
 from sqlalchemy import Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.common.errors import NotFoundError
 from controllers.web.workflow_events import WorkflowEventsApi
 from core.workflow.human_input_policy import HumanInputSurface
+from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from graphon.enums import WorkflowExecutionStatus
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.model import App, AppMode, EndUser
 from models.workflow import WorkflowRun, WorkflowType
 from tests.helpers.unit.model_factories import make_end_user
@@ -27,7 +28,7 @@ def _workflow_app() -> App:
 
 
 def _end_user() -> EndUser:
-    return make_end_user(end_user_id="eu-1")
+    return make_end_user(end_user_id="eu-1", app_id="app-1")
 
 
 def _workflow_run(
@@ -83,10 +84,14 @@ def workflow_database(app: Flask, sqlite_engine: Engine, sqlite_session: Session
 # WorkflowEventsApi
 # ---------------------------------------------------------------------------
 class TestWorkflowEventsApi:
-    @patch("controllers.web.workflow_events.DifyAPIRepositoryFactory")
+    @pytest.fixture(autouse=True)
+    def history_database(self, sqlite_session_factory: sessionmaker[Session]) -> None:
+        self.history_engine = sqlite_session_factory.kw["bind"]
+
+    @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
     @patch("controllers.web.workflow_events.db")
     def test_workflow_run_not_found(self, mock_db: MagicMock, mock_factory: MagicMock, app: Flask) -> None:
-        mock_db.engine = "engine"
+        mock_db.engine = self.history_engine
         mock_repo = MagicMock()
         mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = None
         mock_factory.create_api_workflow_run_repository.return_value = mock_repo
@@ -95,10 +100,10 @@ class TestWorkflowEventsApi:
             with pytest.raises(NotFoundError):
                 WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
 
-    @patch("controllers.web.workflow_events.DifyAPIRepositoryFactory")
+    @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
     @patch("controllers.web.workflow_events.db")
     def test_workflow_run_wrong_app(self, mock_db: MagicMock, mock_factory: MagicMock, app: Flask) -> None:
-        mock_db.engine = "engine"
+        mock_db.engine = self.history_engine
         run = _workflow_run(app_id="other-app")
         mock_repo = MagicMock()
         mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = run
@@ -108,12 +113,12 @@ class TestWorkflowEventsApi:
             with pytest.raises(NotFoundError):
                 WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
 
-    @patch("controllers.web.workflow_events.DifyAPIRepositoryFactory")
+    @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
     @patch("controllers.web.workflow_events.db")
     def test_workflow_run_not_created_by_end_user(
         self, mock_db: MagicMock, mock_factory: MagicMock, app: Flask
     ) -> None:
-        mock_db.engine = "engine"
+        mock_db.engine = self.history_engine
         run = _workflow_run(created_by_role=CreatorUserRole.ACCOUNT)
         mock_repo = MagicMock()
         mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = run
@@ -123,10 +128,10 @@ class TestWorkflowEventsApi:
             with pytest.raises(NotFoundError):
                 WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
 
-    @patch("controllers.web.workflow_events.DifyAPIRepositoryFactory")
+    @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
     @patch("controllers.web.workflow_events.db")
     def test_workflow_run_wrong_end_user(self, mock_db: MagicMock, mock_factory: MagicMock, app: Flask) -> None:
-        mock_db.engine = "engine"
+        mock_db.engine = self.history_engine
         run = _workflow_run(created_by="other-user")
         mock_repo = MagicMock()
         mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = run
@@ -137,12 +142,12 @@ class TestWorkflowEventsApi:
                 WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
 
     @patch("controllers.web.workflow_events.WorkflowResponseConverter")
-    @patch("controllers.web.workflow_events.DifyAPIRepositoryFactory")
+    @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
     @patch("controllers.web.workflow_events.db")
     def test_finished_run_returns_sse_response(
         self, mock_db: MagicMock, mock_factory: MagicMock, mock_converter: MagicMock, app: Flask
     ) -> None:
-        mock_db.engine = "engine"
+        mock_db.engine = self.history_engine
         run = _workflow_run(finished_at=datetime(2024, 1, 1))
         mock_repo = MagicMock()
         mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = run
@@ -158,12 +163,12 @@ class TestWorkflowEventsApi:
 
         assert response.mimetype == "text/event-stream"
 
-    @patch("controllers.web.workflow_events.DifyAPIRepositoryFactory")
+    @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
     @patch("controllers.web.workflow_events.db")
     def test_snapshot_stream_can_continue_across_pauses(
         self, mock_db: MagicMock, mock_factory: MagicMock, app: Flask, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        mock_db.engine = "engine"
+        mock_db.engine = self.history_engine
         run = _workflow_run()
         mock_repo = MagicMock()
         mock_repo.get_workflow_run_by_id_and_tenant_id.return_value = run

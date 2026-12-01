@@ -18,6 +18,30 @@ export type ErrorResponse = {
   status: number
 }
 
+export type WorkspaceActivationPayload = {
+  name: string
+}
+
+export type WorkspaceActivationResponse = {
+  first_workspace_created_at: number | null
+  workspace_id: string
+}
+
+export type AccountNotFoundError = ErrorResponse & {
+  code: 'account_not_found'
+  status: 400
+}
+
+export type LimitExceededError = ErrorResponse & {
+  code: 'limit_exceeded'
+  status: 400
+}
+
+export type NotAllowedCreateWorkspaceError = ErrorResponse & {
+  code: 'not_allowed_create_workspace'
+  status: 400
+}
+
 export type AgentProviderResponse = {
   declaration: AgentProviderEntityWithPlugin
   meta: Meta
@@ -421,6 +445,12 @@ export type HumanInputTestChannelsResponse = {
   channels: Array<DebugChannel>
 }
 
+export type WorkspaceMemberListResponse = {
+  accounts: Array<AccountWithRoleResponse>
+  pending_total?: number | null
+  total?: number | null
+}
+
 export type MemberInvitePayload = {
   emails: Array<string>
   language?: string | null
@@ -443,11 +473,6 @@ export type MemberInviteErrorResponse = {
 
 export type InvalidRoleError = ErrorResponse & {
   code: 'invalid_role'
-  status: 400
-}
-
-export type LimitExceededError = ErrorResponse & {
-  code: 'limit_exceeded'
   status: 400
 }
 
@@ -1410,6 +1435,11 @@ export type BuiltinToolAddPayload = {
   name?: string | null
   type: CredentialType
   visibility?: string | null
+}
+
+export type BuiltinToolProviderCreateResponse = {
+  id: string
+  result: string
 }
 
 export type ToolProviderCredentialInfoApiEntity = {
@@ -4004,10 +4034,12 @@ export type EndpointProviderConfigScope =
   | 'workflow'
 
 export type DefaultValueType =
+  | 'array[boolean]'
   | 'array[file]'
   | 'array[number]'
   | 'array[object]'
   | 'array[string]'
+  | 'boolean'
   | 'number'
   | 'object'
   | 'string'
@@ -4211,6 +4243,12 @@ export type DeleteImBindingResponseWritable = {
   [key: string]: unknown
 }
 
+export type WorkspaceMemberListResponseWritable = {
+  accounts: Array<AccountWithRoleResponseWritable>
+  pending_total?: number | null
+  total?: number | null
+}
+
 export type AccountWithRoleResponseWritable = {
   avatar?: string | null
   created_at?: number | null
@@ -4392,6 +4430,28 @@ export type GetWorkspacesResponses = {
 }
 
 export type GetWorkspacesResponse = GetWorkspacesResponses[keyof GetWorkspacesResponses]
+
+export type PostWorkspacesActivateData = {
+  body: WorkspaceActivationPayload
+  path?: never
+  query?: never
+  url: '/workspaces/activate'
+}
+
+export type PostWorkspacesActivateErrors = {
+  400: AccountNotFoundError | LimitExceededError | NotAllowedCreateWorkspaceError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostWorkspacesActivateError =
+  PostWorkspacesActivateErrors[keyof PostWorkspacesActivateErrors]
+
+export type PostWorkspacesActivateResponses = {
+  200: WorkspaceActivationResponse
+}
+
+export type PostWorkspacesActivateResponse =
+  PostWorkspacesActivateResponses[keyof PostWorkspacesActivateResponses]
 
 export type GetWorkspacesCurrentAgentProviderByProviderNameData = {
   body?: never
@@ -5910,7 +5970,10 @@ export type GetWorkspacesCurrentMembersData = {
   body?: never
   path?: never
   query?: {
+    keyword?: string
     language?: 'en' | 'ja' | 'zh'
+    limit?: number
+    page?: number
   }
   url: '/workspaces/current/members'
 }
@@ -5923,7 +5986,7 @@ export type GetWorkspacesCurrentMembersError =
   GetWorkspacesCurrentMembersErrors[keyof GetWorkspacesCurrentMembersErrors]
 
 export type GetWorkspacesCurrentMembersResponses = {
-  200: AccountWithRoleListResponse
+  200: WorkspaceMemberListResponse
 }
 
 export type GetWorkspacesCurrentMembersResponse =
@@ -9965,7 +10028,7 @@ export type PostWorkspacesCurrentToolProviderBuiltinByProviderAddError =
   PostWorkspacesCurrentToolProviderBuiltinByProviderAddErrors[keyof PostWorkspacesCurrentToolProviderBuiltinByProviderAddErrors]
 
 export type PostWorkspacesCurrentToolProviderBuiltinByProviderAddResponses = {
-  200: SimpleResultResponse
+  200: BuiltinToolProviderCreateResponse
 }
 
 export type PostWorkspacesCurrentToolProviderBuiltinByProviderAddResponse =

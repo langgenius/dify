@@ -1,6 +1,6 @@
 import type { DocumentStatusResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { MutationMeta } from '@tanstack/react-query'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { fetchIndexingStatus, pauseDocIndexing, resumeDocIndexing } from '@/service/datasets'
 
@@ -44,23 +44,27 @@ export const useEmbeddingStatus = ({
     onCompleteRef.current = onComplete
   }, [onComplete])
 
-  const queryKey = useMemo(
-    () => [NAME_SPACE, 'indexing-status', datasetId, documentId] as const,
+  const statusQueryOptions = useMemo(
+    () =>
+      queryOptions({
+        queryKey: [NAME_SPACE, 'indexing-status', datasetId, documentId] as const,
+        queryFn: async (): Promise<DocumentStatusResponse | null> =>
+          fetchIndexingStatus({ datasetId: datasetId!, documentId: documentId! }),
+        refetchInterval: (query) => {
+          const status = query.state.data?.indexing_status
+          if (isTerminalStatus(status)) {
+            return false
+          }
+          return 2500
+        },
+        refetchOnWindowFocus: false,
+      }),
     [datasetId, documentId],
   )
 
-  const query = useQuery<DocumentStatusResponse>({
-    queryKey,
-    queryFn: () => fetchIndexingStatus({ datasetId: datasetId!, documentId: documentId! }),
+  const query = useQuery({
+    ...statusQueryOptions,
     enabled: enabled && !!datasetId && !!documentId,
-    refetchInterval: (query) => {
-      const status = query.state.data?.indexing_status
-      if (isTerminalStatus(status)) {
-        return false
-      }
-      return 2500
-    },
-    refetchOnWindowFocus: false,
   })
 
   const status = query.data?.indexing_status || ''
@@ -85,12 +89,12 @@ export const useEmbeddingStatus = ({
   }, [status, isEmbedding])
 
   const invalidate = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey })
-  }, [queryClient, queryKey])
+    queryClient.invalidateQueries({ queryKey: statusQueryOptions.queryKey })
+  }, [queryClient, statusQueryOptions.queryKey])
 
   const resetStatus = useCallback(() => {
-    queryClient.setQueryData(queryKey, null)
-  }, [queryClient, queryKey])
+    queryClient.setQueryData(statusQueryOptions.queryKey, null)
+  }, [queryClient, statusQueryOptions.queryKey])
 
   return {
     data: query.data,
@@ -121,7 +125,7 @@ export const usePauseIndexing = ({
   onSuccess,
   onError,
 }: UsePauseResumeOptions) => {
-  return useMutation<unknown, Error>({
+  return useMutation({
     mutationKey: [NAME_SPACE, 'pause', datasetId, documentId],
     meta,
     mutationFn: () => pauseDocIndexing({ datasetId: datasetId!, documentId: documentId! }),
@@ -137,7 +141,7 @@ export const useResumeIndexing = ({
   onSuccess,
   onError,
 }: UsePauseResumeOptions) => {
-  return useMutation<unknown, Error>({
+  return useMutation({
     mutationKey: [NAME_SPACE, 'resume', datasetId, documentId],
     meta,
     mutationFn: () => resumeDocIndexing({ datasetId: datasetId!, documentId: documentId! }),

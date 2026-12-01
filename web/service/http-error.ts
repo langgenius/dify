@@ -1,4 +1,17 @@
+import type { CatalogedRequestErrorCode } from './request-error-codes'
 import { ORPCError } from '@orpc/client'
+
+const BOOTSTRAP_REDIRECT_PATHS = {
+  not_setup: '/install',
+  not_init_validated: '/init',
+} as const satisfies Partial<Record<CatalogedRequestErrorCode, string>>
+
+export function getBootstrapRedirectPath(code: string): string | undefined {
+  for (const [bootstrapCode, path] of Object.entries(BOOTSTRAP_REDIRECT_PATHS)) {
+    if (bootstrapCode === code) return path
+  }
+  return undefined
+}
 
 export function getHttpErrorStatus(error: unknown): number | undefined {
   return error instanceof ORPCError ? error.status : undefined

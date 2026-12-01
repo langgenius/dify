@@ -21,7 +21,7 @@ export function AppTrigger({ appDetail, className, ...props }: AppTriggerProps) 
       {...props}
       type="button"
       className={cn(
-        'group flex w-full min-w-0 cursor-pointer items-center rounded-lg bg-components-input-bg-normal p-2 ps-3 text-start hover:bg-state-base-hover-alt disabled:cursor-not-allowed data-popup-open:bg-state-base-hover-alt',
+        'group flex w-full min-w-0 items-center rounded-lg bg-components-input-bg-normal p-2 ps-3 text-start hover:bg-state-base-hover-alt disabled:cursor-not-allowed data-popup-open:bg-state-base-hover-alt',
         appDetail && 'py-1.5 ps-1.5',
         className,
       )}

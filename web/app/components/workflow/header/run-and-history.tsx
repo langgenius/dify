@@ -21,7 +21,7 @@ const PreviewMode = memo(({ disabled = false }: { disabled?: boolean }) => {
       disabled={isDisabled}
       className={cn(
         'flex h-7 items-center rounded-md px-2.5 text-[13px] font-medium text-components-button-secondary-accent-text',
-        isDisabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-state-accent-hover',
+        isDisabled ? 'cursor-not-allowed opacity-50' : 'hover:bg-state-accent-hover',
       )}
       onClick={() => {
         if (!isDisabled) handleWorkflowStartRunInChatflow()

@@ -51,7 +51,7 @@ const ColorPicker = ({ theme, onThemeChange }: ColorPickerProps) => {
         render={
           <button
             type="button"
-            className="flex size-8 cursor-pointer items-center justify-center rounded-md hover:bg-black/5 data-popup-open:bg-black/5"
+            className="flex size-8 items-center justify-center rounded-md hover:bg-black/5 data-popup-open:bg-black/5"
           >
             <div
               className={cn('size-4 rounded-full border border-black/5', THEME_MAP[theme]!.title)}
@@ -62,9 +62,11 @@ const ColorPicker = ({ theme, onThemeChange }: ColorPickerProps) => {
       <PopoverContent side="top" sideOffset={4} className="border-none bg-transparent shadow-none">
         <div className="grid grid-cols-3 grid-rows-2 gap-0.5 rounded-lg border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-lg">
           {COLOR_LIST.map((color) => (
-            <div
+            <button
+              type="button"
+              aria-label={color.key}
               key={color.key}
-              className="group relative flex size-8 cursor-pointer items-center justify-center rounded-md"
+              className="group relative flex size-8 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
               onClick={(e) => {
                 e.stopPropagation()
                 onThemeChange(color.key)
@@ -83,7 +85,7 @@ const ColorPicker = ({ theme, onThemeChange }: ColorPickerProps) => {
                   color.inner,
                 )}
               ></div>
-            </div>
+            </button>
           ))}
         </div>
       </PopoverContent>

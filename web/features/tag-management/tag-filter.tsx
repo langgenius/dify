@@ -151,7 +151,7 @@ export const TagFilter = ({
         <ComboboxTrigger
           aria-label={triggerLabel}
           className={cn(
-            'flex h-8 w-full min-w-0 cursor-pointer items-center gap-1 rounded-lg border-[0.5px] border-transparent bg-components-input-bg-normal py-0 text-start system-sm-regular whitespace-nowrap select-none',
+            'flex h-8 w-full min-w-0 items-center gap-1 rounded-lg border-[0.5px] border-transparent bg-components-input-bg-normal py-0 text-start system-sm-regular whitespace-nowrap select-none',
             iconOnly
               ? 'h-6! w-6! max-w-6! min-w-6! shrink-0 justify-center px-0! py-0!'
               : 'max-w-60 min-w-28 px-2',

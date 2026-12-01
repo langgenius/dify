@@ -1,10 +1,13 @@
 import ssl
+import sys
 import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
 from queue import Empty
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import TypedDict
 from unittest.mock import MagicMock, Mock, patch
 from zoneinfo import ZoneInfo
@@ -13,11 +16,13 @@ import pytest
 from celery import Celery
 from celery.contrib.testing.app import TestApp, setup_default_app
 from celery.exceptions import Retry
+from kombu.message import Message
 from kombu.simple import SimpleQueue
 
-from configs.feature import LoggingConfig
+from configs.feature import CeleryScheduleTasksConfig, LoggingConfig
 from dify_app import DifyApp
 from enums import DeploymentEdition
+from extensions import ext_celery
 from extensions.ext_celery import (
     _enqueue_initial_community_telemetry_heartbeat,
     get_celery_broker_transport_options,
@@ -38,6 +43,103 @@ class _CeleryTaskAnnotation(TypedDict, total=False):
 
     rate_limit: str | float | None
     queue: str | None
+
+
+@pytest.fixture
+def external_worker_application_factory(monkeypatch: pytest.MonkeyPatch) -> Iterator[type[Celery]]:
+    """Load the real dedicated factory while isolating process-start side effects.
+
+    The shared entrypoint boundary supplies actual application objects. Only
+    Billiard's process-wide mode change is intercepted; the selected production
+    Celery class and each Dify constructor execute normally in the tests.
+    """
+    monkeypatch.setattr(ext_celery, "_celery_application_factory", Celery)
+    monkeypatch.setattr(ext_celery, "_celery_application_created", False)
+
+    def select_without_mutating_process_mode(method: str, *, force: bool) -> None:
+        assert method == "spawn"
+        assert force
+
+    monkeypatch.setattr("billiard.set_start_method", select_without_mutating_process_mode)
+    with (
+        setup_default_app(TestApp()),
+        config_overrides_context(
+            CELERY_BROKER_URL="memory://",
+            CELERY_BACKEND="disabled",
+            DISABLE_TELEMETRY=True,
+        ),
+    ):
+        holder = Celery("factory-bootstrap-boundary", broker="memory://", set_as_current=False)
+        shared_entrypoint = ModuleType("celery_entrypoint")
+        shared_entrypoint.__dict__.update(app=DifyApp("factory-bootstrap-boundary"), celery=holder)
+        monkeypatch.setitem(sys.modules, "celery_entrypoint", shared_entrypoint)
+        name = "external_agent_celery_entrypoint"
+        spec = spec_from_file_location(name, Path(__file__).resolve().parents[3] / f"{name}.py")
+        assert spec is not None
+        assert spec.loader is not None
+        module = module_from_spec(spec)
+        monkeypatch.setitem(sys.modules, name, module)
+        try:
+            spec.loader.exec_module(module)
+            factory = module.__dict__["ExternalSpawnCelery"]
+            assert isinstance(factory, type)
+            assert issubclass(factory, Celery)
+            yield factory
+        finally:
+            holder.close()
+
+
+def test_worker_factory_can_be_selected_before_constructing_real_dify_app(
+    external_worker_application_factory: type[Celery],
+) -> None:
+    """Bootstrap selection controls the real constructor without changing normal Celery."""
+    factory = external_worker_application_factory
+    ext_celery.configure_worker_application_factory(factory)
+    application = DifyApp("selected-external-worker")
+    celery_app = init_app(application)
+    try:
+        assert type(celery_app) is factory
+        assert application.extensions["celery"] is celery_app
+        assert celery_app.conf.worker_proc_alive_timeout == 60
+        assert ext_celery._celery_application_created is True
+    finally:
+        celery_app.close()
+
+
+def test_worker_factory_cannot_change_after_constructing_real_dify_app(
+    external_worker_application_factory: type[Celery],
+) -> None:
+    """An initialized process cannot silently switch its serialization/context contract."""
+    factory = external_worker_application_factory
+    application = DifyApp("frozen-external-worker")
+    celery_app = init_app(application)
+    try:
+        with pytest.raises(RuntimeError, match="before Dify initialization"):
+            ext_celery.configure_worker_application_factory(Celery)
+        assert ext_celery._celery_application_factory is factory
+        assert application.extensions["celery"] is celery_app
+        assert type(celery_app) is factory
+    finally:
+        celery_app.close()
+
+
+def test_worker_factory_same_selection_remains_idempotent_after_initialization(
+    external_worker_application_factory: type[Celery],
+) -> None:
+    """Repeating the same bootstrap preserves existing and later application types."""
+    factory = external_worker_application_factory
+    first = init_app(DifyApp("first-external-worker"))
+    second: Celery | None = None
+    try:
+        ext_celery.configure_worker_application_factory(factory)
+        assert ext_celery._celery_application_factory is factory
+        second = init_app(DifyApp("second-external-worker"))
+        assert type(first) is type(second) is factory
+        assert first.conf.worker_proc_alive_timeout == second.conf.worker_proc_alive_timeout == 60
+    finally:
+        first.close()
+        if second is not None:
+            second.close()
 
 
 @pytest.mark.parametrize(
@@ -109,6 +211,130 @@ def test_init_app_uses_validated_logging_timezone(configured: str, iana_name: st
                 )
         finally:
             celery_app.close()
+
+
+@pytest.mark.parametrize(
+    ("enabled", "override_minutes", "expected_minutes"),
+    [(False, None, 60), (True, None, 60), (True, 17, 17)],
+)
+def test_guest_connection_cleanup_schedule_and_worker_queue(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool, override_minutes: int | None, expected_minutes: int
+) -> None:
+    """Check that opt-in Beat uses the hourly default or a supplied override on the retention queue."""
+    monkeypatch.delenv("GUEST_CONNECTION_CLEANUP_INTERVAL_MINUTES", raising=False)
+    interval = (
+        CeleryScheduleTasksConfig().GUEST_CONNECTION_CLEANUP_INTERVAL_MINUTES
+        if override_minutes is None
+        else override_minutes
+    )
+    module = "tasks.guest_connection_cleanup_task"
+    task_name = f"{module}.cleanup_guest_connections"
+    import_module(module)
+    with (
+        setup_default_app(TestApp()),
+        config_overrides_context(
+            CELERY_BROKER_URL="memory://",
+            CELERY_BACKEND="disabled",
+            ENABLE_GUEST_CONNECTION_CLEANUP_TASK=enabled,
+            GUEST_CONNECTION_CLEANUP_INTERVAL_MINUTES=interval,
+            DISABLE_TELEMETRY=True,
+        ),
+        init_app(DifyApp(__name__)) as celery_app,
+    ):
+        assert module in celery_app.conf.imports
+        assert celery_app.tasks[task_name].queue == "retention"
+        schedule = celery_app.conf.beat_schedule
+        if enabled:
+            assert schedule["guest_connection_cleanup"] == {
+                "task": task_name,
+                "schedule": timedelta(minutes=expected_minutes),
+                "options": {"expires": expected_minutes * 60},
+            }
+        else:
+            assert "guest_connection_cleanup" not in schedule
+
+
+@pytest.mark.parametrize(
+    ("enabled", "drain_while_disabled", "command_interval"),
+    [
+        pytest.param(False, False, None, id="disabled"),
+        pytest.param(True, False, 1, id="enabled"),
+        pytest.param(False, True, 5, id="drain-only"),
+    ],
+)
+def test_external_agent_beat_modes_and_isolated_delivery_routes(
+    enabled: bool, drain_while_disabled: bool, command_interval: int | None
+) -> None:
+    """Exercise both timers and confirm existing task routes survive any Beat mode."""
+    with (
+        setup_default_app(TestApp()),
+        config_overrides_context(
+            CELERY_BROKER_URL="memory://",
+            CELERY_BACKEND="disabled",
+            DISABLE_TELEMETRY=True,
+            EXTERNAL_AGENTS_ENABLED=enabled,
+            EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED=drain_while_disabled,
+            EXTERNAL_AGENTS_SWEEP_SECONDS=47,
+            EXTERNAL_AGENTS_QUEUE="external-agents-test-runtime",
+            OPS_TRACE_QUEUE="external-agents-test-export",
+        ),
+    ):
+        app = init_app(DifyApp(__name__))
+        try:
+            schedule = app.conf.beat_schedule
+            runtime_queue = "external-agents-test-runtime"
+            export_queue = "external-agents-test-export"
+            if command_interval is None:
+                assert "external_agent_commands" not in schedule
+                assert "external_agent_maintenance" not in schedule
+            else:
+                assert schedule["external_agent_commands"] == {
+                    "task": "tasks.external_agent_task.drain_external_commands",
+                    "schedule": timedelta(seconds=command_interval),
+                    "options": {"queue": runtime_queue, "expires": 30},
+                }
+                assert schedule["external_agent_maintenance"] == {
+                    "task": "tasks.external_agent_task.maintain_external_agents",
+                    "schedule": timedelta(seconds=47),
+                    "options": {"queue": runtime_queue, "expires": 60},
+                }
+            with app.connection_for_write() as connection:
+                # A real old cleanup envelope stays queued while BYOA publishes
+                # and consumes its own commands. No worker executes either here.
+                legacy_name = "schedule.clean_messages.clean_messages"
+                with SimpleQueue(connection, "retention") as legacy:
+                    before = legacy.qsize()
+                    retained_id = app.send_task(legacy_name, args=(), queue="retention").id
+                    runtime_names = (
+                        "tasks.external_agent_task.drain_external_commands",
+                        "tasks.external_agent_task.maintain_external_agents",
+                        "tasks.external_agent_task.execute_external_command",
+                    )
+                    for name in runtime_names:
+                        app.send_task(name, args=())
+                    export_name = "tasks.external_agent_task.execute_external_trace_delivery"
+                    app.send_task(export_name, args=())
+                    assert legacy.qsize() == before + 1
+                    preserved: list[Message] = []
+                    for _ in range(legacy.qsize()):
+                        message = legacy.get(block=False)
+                        if message.headers["id"] == retained_id:
+                            assert message.headers["task"] == legacy_name
+                            message.ack()
+                        else:
+                            preserved.append(message)
+                    for message in reversed(preserved):
+                        message.reject(requeue=True)
+                for queue, names in ((runtime_queue, runtime_names), (export_queue, (export_name,))):
+                    with SimpleQueue(connection, queue) as inbox:
+                        for name in names:
+                            message = inbox.get(block=False)
+                            assert message.headers["task"] == name
+                            message.ack()
+                        with pytest.raises(Empty):
+                            inbox.get(block=False)
+        finally:
+            app.close()
 
 
 @pytest.fixture
@@ -355,6 +581,10 @@ class TestCelerySslCases:
 
             # Mock all the scheduler configs
             mock_config.CELERY_BEAT_SCHEDULER_TIME = 1
+            mock_config.EXTERNAL_AGENTS_ENABLED = False
+            mock_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED = False
+            mock_config.EXTERNAL_AGENTS_QUEUE = "external_agents"
+            mock_config.EXTERNAL_AGENTS_SWEEP_SECONDS = 30
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False
             mock_config.ENABLE_CONVERSATION_CLEANUP_TASK = False
             mock_config.CONVERSATION_CLEANUP_TASK_INTERVAL = 5
@@ -412,6 +642,10 @@ class TestCelerySslCases:
             mock_config.CELERY_TASK_ANNOTATIONS = dict[str, _CeleryTaskAnnotation]()
 
             mock_config.CELERY_BEAT_SCHEDULER_TIME = 1
+            mock_config.EXTERNAL_AGENTS_ENABLED = False
+            mock_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED = False
+            mock_config.EXTERNAL_AGENTS_QUEUE = "external_agents"
+            mock_config.EXTERNAL_AGENTS_SWEEP_SECONDS = 30
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False
             mock_config.ENABLE_EVALUATION_RUN_RECONCILER = True
             mock_config.ENABLE_CONVERSATION_CLEANUP_TASK = True
