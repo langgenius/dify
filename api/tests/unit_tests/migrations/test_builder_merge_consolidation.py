@@ -12,7 +12,8 @@ from tests.helpers.builder_migration import (
     BUILDER_MAIN_REVISION,
     BUILDER_MERGE_REVISION,
     BUILDER_REVISION,
-    END_USER_AUTH_REVISION,
+    END_USER_AUTH_MERGE_REVISION,
+    EXTERNAL_AGENT_REVISION,
     FINAL_MERGE_REVISION,
     KNOWLEDGE_AGENT_REVISION,
     MIGRATIONS_DIR,
@@ -68,8 +69,11 @@ def test_each_branch_applies_only_the_missing_parent_and_merge(starting: str, pe
 @pytest.mark.parametrize(
     ("starting", "pending"),
     [
-        (BUILDER_MERGE_REVISION, [END_USER_AUTH_REVISION, FINAL_MERGE_REVISION]),
-        (END_USER_AUTH_REVISION, [BUILDER_REVISION, BUILDER_MERGE_REVISION, FINAL_MERGE_REVISION]),
+        (END_USER_AUTH_MERGE_REVISION, [EXTERNAL_AGENT_REVISION, FINAL_MERGE_REVISION]),
+        (
+            EXTERNAL_AGENT_REVISION,
+            [BUILDER_REVISION, BUILDER_MERGE_REVISION, END_USER_AUTH_MERGE_REVISION, FINAL_MERGE_REVISION],
+        ),
     ],
 )
 def test_current_main_and_builder_checkpoints_upgrade_to_same_head(starting: str, pending: list[str]) -> None:
