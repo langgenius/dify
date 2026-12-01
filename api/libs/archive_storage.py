@@ -97,7 +97,7 @@ class ArchiveStorage:
             else:
                 raise ArchiveStorageError(f"Failed to access archive bucket: {e}") from e
 
-    def put_object(self, key: str, data: bytes) -> str:
+    def put_object(self, key: str, data: bytes, *, if_match: str | None = None) -> str:
         """
         Upload an object to the archive storage.
 
@@ -118,6 +118,7 @@ class ArchiveStorage:
                 Key=key,
                 Body=data,
                 ContentMD5=self._content_md5(data),
+                **({"IfMatch": if_match} if if_match is not None else {}),
             )
             etag = response.get("ETag")
             if not etag:
@@ -175,9 +176,9 @@ class ArchiveStorage:
         except BotoCoreError as e:
             raise ArchiveStorageError(f"Failed to download object '{key}': {e}") from e
 
-    def get_object_stream(self, key: str) -> Generator[bytes]:
+    def get_object_stream(self, key: str, *, if_match: str | None = None) -> Generator[bytes]:
         """
-        Stream an object from the archive storage.
+        Stream an object from the archive storage, optionally requiring the ETag observed before verification.
         The response body is closed when iteration ends or the generator is closed.
 
         Args:
@@ -191,7 +192,8 @@ class ArchiveStorage:
             FileNotFoundError: If object does not exist
         """
         try:
-            response = self.client.get_object(Bucket=self.bucket, Key=key)
+            conditions = {"IfMatch": if_match} if if_match is not None else {}
+            response = self.client.get_object(Bucket=self.bucket, Key=key, **conditions)
             body = response["Body"]
             try:
                 yield from body.iter_chunks(chunk_size=1024 * 1024)
@@ -217,12 +219,22 @@ class ArchiveStorage:
         Raises:
             ArchiveStorageError: If storage cannot authoritatively determine object existence
         """
+        return self._head_object(key) is not None
+
+    def get_object_etag(self, key: str) -> str:
+        """Return the opaque S3 ETag for an existing object, including multipart uploads."""
+        metadata = self._head_object(key)
+        if metadata is None:
+            raise FileNotFoundError(f"Archive object not found: {key}")
+        return metadata["ETag"]
+
+    def _head_object(self, key: str) -> dict[str, Any] | None:
+        """Return object metadata, or None only when the object is known to be absent."""
         try:
-            self.client.head_object(Bucket=self.bucket, Key=key)
-            return True
+            return self.client.head_object(Bucket=self.bucket, Key=key)
         except ClientError as e:
             if _is_object_not_found_error(e):
-                return False
+                return None
             raise ArchiveStorageError(f"Failed to check archive object '{key}': {e}") from e
         except BotoCoreError as e:
             raise ArchiveStorageError(f"Failed to check archive object '{key}': {e}") from e

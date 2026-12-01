@@ -28,9 +28,12 @@ class WorkflowRunArchiveBundleQueryRepository(WorkflowRunArchiveBundleStore):
                 WorkflowRunArchiveBundle.bundle_id,
                 WorkflowRunArchiveBundle.workflow_run_count,
                 WorkflowRunArchiveBundle.row_count,
-                WorkflowRunArchiveBundle.archive_bytes,
+                (WorkflowRunArchiveBundle.archive_bytes + WorkflowRunArchiveBundle.supplement_bytes).label(
+                    "archive_bytes"
+                ),
                 WorkflowRunArchiveBundle.archived_at,
                 WorkflowRunArchiveBundle.deletion_status,
+                WorkflowRunArchiveBundle.purging_app_id,
                 WorkflowRunArchiveBundle.id,
             )
             .where(WorkflowRunArchiveBundle.tenant_id == tenant_id)
@@ -56,6 +59,7 @@ class WorkflowRunArchiveBundleQueryRepository(WorkflowRunArchiveBundleStore):
                 archived_at=row.archived_at,
                 deletion_status=WorkflowRunArchiveDeletionStatus(row.deletion_status) if row.deletion_status else None,
                 catalog_id=row.id,
+                purging_app_id=row.purging_app_id,
             )
             for row in rows
         )
@@ -76,9 +80,12 @@ class WorkflowRunArchiveBundleQueryRepository(WorkflowRunArchiveBundleStore):
                 WorkflowRunArchiveBundle.bundle_id,
                 WorkflowRunArchiveBundle.workflow_run_count,
                 WorkflowRunArchiveBundle.row_count,
-                WorkflowRunArchiveBundle.archive_bytes,
+                (WorkflowRunArchiveBundle.archive_bytes + WorkflowRunArchiveBundle.supplement_bytes).label(
+                    "archive_bytes"
+                ),
                 WorkflowRunArchiveBundle.archived_at,
                 WorkflowRunArchiveBundle.deletion_status,
+                WorkflowRunArchiveBundle.purging_app_id,
                 WorkflowRunArchiveBundle.id,
             )
             .where(
@@ -103,6 +110,7 @@ class WorkflowRunArchiveBundleQueryRepository(WorkflowRunArchiveBundleStore):
                 archived_at=row.archived_at,
                 deletion_status=WorkflowRunArchiveDeletionStatus(row.deletion_status) if row.deletion_status else None,
                 catalog_id=row.id,
+                purging_app_id=row.purging_app_id,
             )
             for row in rows
         )

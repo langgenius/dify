@@ -7,14 +7,14 @@ stable download id before packaging archive Parquet objects into one user-facing
 """
 
 import datetime
-import hashlib
+import json
 import logging
 import re
 import tempfile
 import uuid
 import zipfile
 from collections.abc import Callable, Sequence
-from contextlib import ExitStack, closing
+from contextlib import ExitStack
 from functools import partial
 from pathlib import Path
 from typing import IO
@@ -33,6 +33,7 @@ from services.retention.workflow_run.archive_bundle_index import (
     ArchiveBundleManifest,
     ArchiveBundleTableManifestEntry,
     decode_archive_bundle_manifest,
+    download_verified_parquet,
 )
 from services.retention.workflow_run.archive_download_task import (
     MAX_ARCHIVE_DOWNLOAD_ATTEMPTS,
@@ -46,10 +47,15 @@ from services.retention.workflow_run.archive_log_service import (
     WorkflowRunArchiveDownloadTaskStore,
 )
 from services.retention.workflow_run.archive_month_lock import WorkflowRunArchiveMonthLease, WorkflowRunArchiveMonthLock
+from services.retention.workflow_run.bundle_archive_maintenance import WorkflowRunBundleArchiveMaintenance
 from services.retention.workflow_run.constants import (
     ARCHIVE_BUNDLE_FORMAT,
     ARCHIVE_BUNDLE_MANIFEST_NAME,
     ARCHIVE_BUNDLE_SCHEMA_VERSION,
+    OFFLOAD_FILES_TABLE,
+)
+from services.retention.workflow_run.offload_archive import (
+    validate_offload_file,
 )
 
 logger = logging.getLogger(__name__)
@@ -147,7 +153,7 @@ class WorkflowRunArchiveDownloadPreparer:
         download_storage = self._download_storage_provider()
         with tempfile.TemporaryDirectory(prefix="workflow-run-archive-") as directory:
             zip_path = Path(directory) / "archive.zip"
-            self._build_zip_file(archive_storage, task, bundles, zip_path=zip_path, lease=lease)
+            missing_count = self._build_zip_file(archive_storage, task, bundles, zip_path=zip_path, lease=lease)
             file_size = zip_path.stat().st_size
             storage_key = build_archive_download_storage_key(task)
             self._assert_execution_owned(task, lease)
@@ -156,7 +162,9 @@ class WorkflowRunArchiveDownloadPreparer:
                 # Deletion may be requested during upload; it waits for this lease before cleaning the month.
                 self._get_task_bundles(task)
                 self._assert_execution_owned(task, lease)
-                result = self._mark_ready(task, storage_key=storage_key, file_size_bytes=file_size)
+                result = self._mark_ready(
+                    task, storage_key=storage_key, file_size_bytes=file_size, missing_count=missing_count
+                )
                 if result.storage_key != storage_key:
                     download_storage.delete_object(storage_key)
                 return result
@@ -194,31 +202,55 @@ class WorkflowRunArchiveDownloadPreparer:
         *,
         zip_path: Path,
         lease: WorkflowRunArchiveMonthLease,
-    ) -> None:
+    ) -> int:
         """Write ordered monthly CSV entries directly into a disk ZIP, using one temporary Parquet file.
 
-        Indexed manifests and checksums must validate. On failure the caller removes the partial files; source
-        archives stay unchanged. CSV headers, bundle row order and formula escaping match the existing export.
+        Indexed manifests and checksums must validate. On failure the caller removes its temporary files.
+        A legacy source missing an upload yields a partial ZIP with an explicit per-run inventory.
         """
         tables: dict[str, list[ArchiveBundleTableManifestEntry]] = {}
+        local_files: dict[str, Path] = {}
+        missing_files: list[dict[str, str]] = []
         for bundle in bundles:
             self._assert_execution_owned(task, lease)
             object_prefix = _build_archive_bundle_object_prefix(task, bundle)
             _, manifest = _load_and_validate_manifest(storage, task, bundle, object_prefix)
-            for table_name, entry in manifest["tables"].items():
+            bundle_tables = manifest["tables"]
+            offloads = bundle_tables.get("workflow_node_execution_offload")
+            if offloads and offloads["row_count"] and OFFLOAD_FILES_TABLE not in bundle_tables:
+                local = zip_path.parent / f"partial-{len(local_files)}.parquet"
+                entry, missing = WorkflowRunBundleArchiveMaintenance().prepare_legacy_download_files(
+                    storage,
+                    object_prefix,
+                    task.tenant_id,
+                    bundle.catalog_id,
+                    offloads,
+                    bundle_tables["workflow_node_executions"],
+                    local,
+                )
+                if missing:
+                    local_files[entry["object_key"]] = local
+                    missing_files.extend(missing)
+                tables.setdefault(OFFLOAD_FILES_TABLE, []).append(entry)
+            for table_name, entry in bundle_tables.items():
                 tables.setdefault(table_name, []).append(entry)
 
         zip_root = f"workflow-run-logs-{task.year:04d}-{task.month:02d}"
         parquet_path = zip_path.with_suffix(".parquet")
         with zipfile.ZipFile(zip_path, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
+            if missing_files:
+                archive.writestr(f"{zip_root}/missing_offload_files.json", json.dumps(missing_files, indent=2))
             for table_name, entries in sorted(tables.items()):
                 with ExitStack() as outputs:
                     output: IO[bytes] | None = None
                     header_written = False
                     for entry in entries:
                         self._assert_execution_owned(task, lease)
-                        _download_parquet(storage, entry, parquet_path)
-                        if len(_run_archive_cpu_work(lambda: pq.read_schema(parquet_path))) > 0:
+                        source = local_files.get(entry["object_key"])
+                        if source is None:
+                            download_verified_parquet(storage, entry, parquet_path)
+                            source = parquet_path
+                        if len(_run_archive_cpu_work(partial(pq.read_schema, source))) > 0:
                             if output is None:
                                 output = outputs.enter_context(
                                     archive.open(f"{zip_root}/{table_name}.csv", mode="w", force_zip64=True)
@@ -226,13 +258,15 @@ class WorkflowRunArchiveDownloadPreparer:
                             wrote_csv = _run_archive_cpu_work(
                                 partial(
                                     _append_parquet_csv,
-                                    parquet_path,
+                                    source,
                                     output,
                                     include_header=not header_written,
+                                    offload_tenant_id=task.tenant_id if table_name == OFFLOAD_FILES_TABLE else None,
                                 )
                             )
                             header_written = header_written or wrote_csv
         parquet_path.unlink(missing_ok=True)
+        return len(missing_files)
 
     def _mark_processing(self, task: WorkflowRunArchiveDownloadTask) -> WorkflowRunArchiveDownloadTask:
         """With the cache lock and month lease held, persist a new execution or terminalize an exhausted claim."""
@@ -283,13 +317,16 @@ class WorkflowRunArchiveDownloadPreparer:
         *,
         storage_key: str,
         file_size_bytes: int,
+        missing_count: int,
     ) -> WorkflowRunArchiveDownloadTask:
         now = datetime.datetime.now(datetime.UTC)
         ready_task = task.model_copy(
             update={
                 "status": WorkflowRunArchiveDownloadStatus.READY,
-                "file_name": build_archive_download_file_name(task),
+                "file_name": build_archive_download_file_name(task).removesuffix(".zip")
+                + ("-partial.zip" if missing_count else ".zip"),
                 "storage_key": storage_key,
+                "missing_offload_count": missing_count,
                 "file_size_bytes": file_size_bytes,
                 "error": None,
                 "updated_at": now,
@@ -355,7 +392,7 @@ def _select_task_bundles(
     indexed_bundles: Sequence[WorkflowRunArchiveBundleRecord],
     task: WorkflowRunArchiveDownloadTask,
 ) -> list[WorkflowRunArchiveBundleRecord]:
-    if any(bundle.deletion_status is not None for bundle in indexed_bundles):
+    if any(bundle.deletion_status is not None or bundle.purging_app_id is not None for bundle in indexed_bundles):
         raise ValueError("This workflow run archive is being permanently deleted.")
     if task.bundle_refs:
         requested_refs = [(ref.shard, ref.bundle_id) for ref in task.bundle_refs]
@@ -446,28 +483,12 @@ def _validate_manifest(
             )
 
 
-def _download_parquet(storage: ArchiveStorage, entry: ArchiveBundleTableManifestEntry, path: Path) -> None:
-    """Stream one indexed object to disk and verify its size and checksum before decoding; raise on corruption."""
-    checksum = hashlib.md5()
-    size = 0
-    with path.open("wb") as output, closing(storage.get_object_stream(entry["object_key"])) as chunks:
-        for chunk in chunks:
-            size += len(chunk)
-            if size > entry["size_bytes"]:
-                raise ValueError(f"archive object size mismatch for {entry['object_key']}")
-            checksum.update(chunk)
-            output.write(chunk)
-    if size != entry["size_bytes"]:
-        raise ValueError(f"archive object size mismatch for {entry['object_key']}")
-    if checksum.hexdigest() != entry["checksum"]:
-        raise ValueError(f"archive object checksum mismatch for {entry['object_key']}")
-
-
 def _append_parquet_csv(
     path: Path,
     output: IO[bytes],
     *,
     include_header: bool,
+    offload_tenant_id: str | None = None,
 ) -> bool:
     """Append bounded Arrow batches to an open ZIP entry, preserving CSV escaping and optional headers.
 
@@ -479,7 +500,11 @@ def _append_parquet_csv(
         with pa_csv.CSVWriter(
             output, parquet.schema_arrow, write_options=pa_csv.WriteOptions(include_header=include_header)
         ) as writer:
-            for batch in parquet.iter_batches(batch_size=_PARQUET_BATCH_SIZE, use_threads=False):
+            batch_size = 1 if offload_tenant_id is not None else _PARQUET_BATCH_SIZE
+            for batch in parquet.iter_batches(batch_size=batch_size, use_threads=False):
+                if offload_tenant_id is not None:
+                    row = batch.to_pylist()[0]
+                    validate_offload_file(row, row["content"].encode("utf-8"), offload_tenant_id)
                 for column_index, field in enumerate(batch.schema):
                     if pa.types.is_string(field.type) or pa.types.is_large_string(field.type):
                         sanitized = pc.replace_substring_regex(  # pyrefly: ignore[missing-attribute]

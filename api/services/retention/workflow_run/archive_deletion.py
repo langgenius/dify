@@ -9,6 +9,7 @@ from libs.archive_storage import ArchiveStorage, ArchiveStorageError
 from services.retention.workflow_run.archive_bundle_index import (
     ARCHIVE_BUNDLE_ROOT_PREFIX,
     decode_archive_bundle_manifest,
+    replacement_prefix,
 )
 from services.retention.workflow_run.archive_deletion_task import (
     WorkflowRunArchiveDeletionStatus,
@@ -104,6 +105,15 @@ class WorkflowRunArchiveDeleter:
                 prefix=prefix,
                 external_run_cleanup=self._external_run_cleanup,
             )
+
+            if record.purging_app_id:
+                # A month deletion can supersede a crashed app purge before its replacement entered the catalog.
+                target = replacement_prefix(prefix.rstrip("/"), record.purging_app_id)
+                indexed_ids = {item.bundle_id for item in records if item.shard == record.shard}
+                if target.rsplit("=", 1)[1] not in indexed_ids:
+                    for key in _list_scoped_objects(archive_storage, target + "/"):
+                        lease.assert_owned()
+                        archive_storage.delete_object(key)
 
         # The month lease serializes ZIP uploads with this cleanup, including interrupted upload workers.
         # Remove ZIPs before the last durable marker disappears.
