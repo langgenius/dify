@@ -35,6 +35,7 @@ import { toast } from '@/app/notifications'
 import { VALUE_SELECTOR_DELIMITER as DELIMITER } from '@/config'
 import { getExternalAgentSingleRunFormParams } from '@/features/agent-v2/external-agent/workflow-preview/single-run-form-params'
 import { getExternalAgentSingleRunScope } from '@/features/agent-v2/external-agent/workflow-preview/use-single-run'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { lastRunQueryKey } from '@/service/workflow-queries'
 import { useWorkflowRunValidation } from '../../../../../hooks/use-checklist'
 import useInspectVarsCrud from '../../../../../hooks/use-inspect-vars-crud'
@@ -303,7 +304,7 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
   }, [initShowLastRunTab, setInitShowLastRunTab])
   const queryClient = useQueryClient()
   const invalidLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource, id) }),
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource, id)]),
     [queryClient, id, resource],
   )
 
