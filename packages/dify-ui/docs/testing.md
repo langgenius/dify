@@ -43,10 +43,13 @@ Vitest 5 browser locators match string names exactly by default. Assert a contro
 or description when that is the contract. `toHaveTextContent` also checks the full text exactly;
 use `toMatchTextContent` only when the complete text is intentionally outside the test's scope.
 
-Storybook [accessibility testing] uses `a11y.test = 'error'`, so enabled violations fail the test.
-Color contrast is the only globally disabled rule because it is a known design-token gap. Do not
-add another global exception. Keep a temporary exception local to the affected story, and do not
-use a `play` test in place of an accessibility fix.
+Storybook [accessibility testing] uses `a11y.test = 'error'`, so enabled violations fail both light
+and dark runs, including `color-contrast`. Do not add global rule exceptions in
+`.storybook/preview.tsx`. When a known design-token gap cannot be fixed without diverging from the
+package tokens, keep the exception local to the affected story and scope the `color-contrast`
+`selector` to the affected theme (`html[data-theme="light"]` or `html[data-theme="dark"]`) and
+offending elements (for example, `*:not(html[data-theme="dark"] ...)`), rather than setting
+`enabled: false`. Do not use a `play` test in place of an accessibility fix.
 
 ## Type contracts
 

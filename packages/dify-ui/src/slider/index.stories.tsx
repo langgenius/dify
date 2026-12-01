@@ -96,6 +96,19 @@ export const Decimal: Story = {
 }
 
 export const Disabled: Story = {
+  parameters: {
+    a11y: {
+      config: {
+        rules: [
+          {
+            // Disabled slider applies `data-disabled:opacity-30` on root; WCAG 1.4.3 exempts inactive controls, and axe-core does not recognize `data-disabled` on `<output>` (`SliderValue`).
+            id: 'color-contrast',
+            selector: '*:not(output[data-disabled])',
+          },
+        ],
+      },
+    },
+  },
   render: (args) => <SliderDemo {...args} />,
   args: {
     value: 75,

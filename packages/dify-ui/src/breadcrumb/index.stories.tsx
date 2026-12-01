@@ -17,7 +17,6 @@ const meta = {
   component: Breadcrumb,
   parameters: {
     layout: 'centered',
-    a11y: { config: { rules: [{ id: 'color-contrast', enabled: true }] } },
     docs: {
       description: {
         component:
