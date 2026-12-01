@@ -10,13 +10,11 @@ import { useWorkflowInteractions } from '@/app/components/workflow/hooks/use-wor
 import { getTestCredentialNodes } from '@/app/components/workflow/nodes/tool/authorization'
 import { useWorkflowStore } from '@/app/components/workflow/store'
 import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
-import { useNodesSyncDraftByCanEdit } from './use-nodes-sync-draft'
-import { useWorkflowRunByCanEdit } from './use-workflow-run'
 
 type HandleRun = ReturnType<typeof useWorkflowRun>['handleRun']
 type DoSyncWorkflowDraft = ReturnType<typeof useNodesSyncDraft>['doSyncWorkflowDraft']
 
-const useWorkflowStartRunBase = (
+export const useWorkflowStartRun = (
   handleRun: HandleRun,
   doSyncWorkflowDraft: DoSyncWorkflowDraft,
 ) => {
@@ -298,11 +296,4 @@ const useWorkflowStartRunBase = (
     handleWorkflowTriggerPluginRunInWorkflow,
     handleWorkflowRunAllTriggersInWorkflow,
   }
-}
-
-export const useWorkflowStartRunByCanEdit = (canEdit: boolean) => {
-  const { handleRun } = useWorkflowRunByCanEdit(canEdit)
-  const { doSyncWorkflowDraft } = useNodesSyncDraftByCanEdit(canEdit)
-
-  return useWorkflowStartRunBase(handleRun, doSyncWorkflowDraft)
 }

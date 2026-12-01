@@ -19,7 +19,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Menu, MenuContent, MenuItem, MenuSeparator } from '@langgenius/dify-ui/menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
@@ -37,7 +37,6 @@ import {
   emptyGoldenQuestionDraft,
   formatQualityUpdatedAt,
   goldenQuestionPayload,
-  goldenQuestionQueriesKey,
   qualityPageSize,
   visibleQualityTags,
 } from './quality-model'
@@ -196,7 +195,6 @@ export function GoldenQuestionsPanel({ actionSlot }: GoldenQuestionsPanelProps) 
   const { space } = useKnowledgeSpace()
   const canEdit = useKnowledgeSpacePermission('knowledge_space_edit')
   const knowledgeSpaceId = space.control_space_id
-  const queryClient = useQueryClient()
   const [selection, setSelection] = useState<string[]>([])
   const [deleteIds, setDeleteIds] = useState<Set<string>>()
   const [deleteSubmitting, setDeleteSubmitting] = useState(false)
@@ -226,8 +224,6 @@ export function GoldenQuestionsPanel({ actionSlot }: GoldenQuestionsPanelProps) 
   const itemIdSet = new Set(itemIds)
   const selected = selection.filter((id) => itemIdSet.has(id))
 
-  const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: goldenQuestionQueriesKey(knowledgeSpaceId) })
   const openCreate = () => {
     setDialog({
       mode: 'create',
@@ -281,8 +277,7 @@ export function GoldenQuestionsPanel({ actionSlot }: GoldenQuestionsPanelProps) 
       const failedIds = new Set([...ids].filter((id) => !deletedIds.has(id)))
       setSelection((current) => current.filter((id) => !deletedIds.has(id)))
       if (failedIds.size > 0) {
-        // A rejected delete may still have reached the server.
-        await invalidate().catch(() => undefined)
+        // A rejected delete may still have reached the server; the delete policy already invalidates onSettled.
         setDeleteIds(failedIds)
         const rejection = results.find((result) => result.status === 'rejected')
         toast.error(
