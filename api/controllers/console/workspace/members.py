@@ -12,7 +12,12 @@ from werkzeug.exceptions import NotFound
 import services
 from configs import dify_config
 from controllers.common.fields import SimpleResultDataResponse, SimpleResultResponse, VerificationTokenResponse
-from controllers.common.schema import register_enum_models, register_response_schema_models, register_schema_models
+from controllers.common.schema import (
+    query_params_from_model,
+    register_enum_models,
+    register_response_schema_models,
+    register_schema_models,
+)
 from controllers.console import console_ns
 from controllers.console.auth.error import (
     CannotTransferOwnerToSelfError,
@@ -46,6 +51,16 @@ from services.account_service import AccountService, RegisterService, TenantServ
 from services.errors.account import AccountAlreadyInTenantError
 from services.feature_service import FeatureService
 from services.system_feature_service import SystemFeatureService
+
+
+class MemberListQuery(BaseModel):
+    page: int | None = Field(default=None, ge=1, le=2**31 - 1)
+    limit: int | None = Field(default=None, ge=1, le=100)
+    keyword: str | None = Field(default=None, max_length=255)
+
+
+class WorkspaceMemberListResponse(AccountWithRoleListResponse):
+    total: int | None = None
 
 
 class MemberInvitePayload(BaseModel):
@@ -130,6 +145,7 @@ register_response_schema_models(
     console_ns,
     AccountWithRoleResponse,
     AccountWithRoleListResponse,
+    WorkspaceMemberListResponse,
     MemberActionResponse,
     MemberInviteErrorResponse,
     MemberInviteResponse,
@@ -200,12 +216,21 @@ def _check_member_invite_limits(tenant_id: str, new_member_count: int, new_accou
 
 @console_ns.route("/workspaces/current/members")
 class MemberListApi(Resource):
-    """List all members of current tenant."""
+    """List members of the current tenant."""
 
-    @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AccountWithRoleListResponse.__name__])
+    @console_ns.doc(params=query_params_from_model(MemberListQuery))
+    @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[WorkspaceMemberListResponse.__name__])
     @console_account_admission()
     def get(self, request_context: RequestContext):
-        members = application_services().workspace_member_queries.list_current(request_context)
+        queries = application_services().workspace_member_queries
+        query = MemberListQuery.model_validate(request.args.to_dict())
+        total = None
+        if query.model_fields_set:
+            members, total = queries.list_current_page(
+                request_context, page=query.page or 1, limit=query.limit or 50, keyword=(query.keyword or "").strip()
+            )
+        else:
+            members = queries.list_current(request_context)
         serialized_members = [
             {
                 "id": member.id,
@@ -221,7 +246,13 @@ class MemberListApi(Resource):
             }
             for member in members
         ]
-        return dump_response(AccountWithRoleListResponse, {"accounts": serialized_members}), HTTPStatus.OK
+        if total is not None:
+            return dump_response(
+                WorkspaceMemberListResponse, {"accounts": serialized_members, "total": total}
+            ), HTTPStatus.OK
+        return dump_response(
+            WorkspaceMemberListResponse, {"accounts": serialized_members}, include={"accounts"}
+        ), HTTPStatus.OK
 
 
 @console_ns.route("/workspaces/current/members/invite-email")

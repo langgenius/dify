@@ -51,6 +51,12 @@ class RecordingMemberQuery:
         self.workspace_ids.append(workspace_id)
         return self.records
 
+    def member_page(self, workspace_id: str, *, page: int, limit: int, keyword: str):
+        assert keyword == ""
+        self.workspace_ids.append(workspace_id)
+        start = (page - 1) * limit
+        return self.records[start : start + limit], len(self.records)
+
 
 class RecordingRoleResolver:
     def __init__(self, roles: Mapping[str, Sequence[WorkspaceMemberRole]]) -> None:
@@ -136,3 +142,15 @@ def test_list_current_propagates_role_resolution_failure() -> None:
 
     with pytest.raises(RoleResolutionError):
         service.list_current(make_context())
+
+
+def test_list_current_page_only_resolves_roles_for_page_members() -> None:
+    members = RecordingMemberQuery([make_member("a"), make_member("b")])
+    roles = RecordingRoleResolver({})
+    service = WorkspaceMemberQueryService(members=members, roles=roles)
+
+    result, total = service.list_current_page(make_context(), page=2, limit=1, keyword="")
+
+    assert total == 2
+    assert [record.id for record in result] == ["b"]
+    assert [subject.account_id for subject in roles.calls[0][2]] == ["b"]

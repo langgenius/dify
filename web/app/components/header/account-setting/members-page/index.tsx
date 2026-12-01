@@ -2,6 +2,7 @@
 import type { MemberInviteResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { Role } from '@/models/access-control'
 import type { Member } from '@/models/common'
+import { Pagination } from '@langgenius/dify-ui/pagination'
 import { toast } from '@langgenius/dify-ui/toast'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
@@ -18,7 +19,7 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { getAccessControlTemplateLanguage, LanguagesSupported } from '@/i18n-config/language'
 import { useUpdateRolesOfMember } from '@/service/access-control/use-member-roles'
 import { consoleQuery } from '@/service/console'
-import { useMembers } from '@/service/use-common'
+import { memberPageSize, useMembers } from '@/service/use-common'
 import { hasPermission } from '@/utils/permission'
 import EditWorkspaceModal from './edit-workspace-modal'
 import InviteButton from './invite-button'
@@ -40,13 +41,17 @@ const MembersPage = () => {
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const { data, refetch } = useMembers(language)
+  const [page, setPage] = useState(1)
+  const { data, refetch, isError } = useMembers(language, page)
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const [inviteModalVisible, setInviteModalVisible] = useState(false)
   const [invitationResults, setInvitationResults] = useState<
     MemberInviteResponse['invitation_results'] | null
   >(null)
   const accounts = data?.accounts || []
+  const total = data?.total ?? accounts.length
+  const totalPages = Math.max(1, Math.ceil(total / memberPageSize))
+  if (data && page > totalPages) setPage(totalPages)
   const deploymentEdition = systemFeatures.deployment_edition
   const { data: features } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -62,9 +67,7 @@ const MembersPage = () => {
     deploymentEdition === 'CLOUD' && features !== undefined && features.plan !== 'team'
   // A limit of 0 means unlimited.
   const isMemberFull =
-    isNotUnlimitedMemberPlan &&
-    features.members.limit > 0 &&
-    accounts.length >= features.members.limit
+    isNotUnlimitedMemberPlan && features.members.limit > 0 && total >= features.members.limit
   const [editWorkspaceModalVisible, setEditWorkspaceModalVisible] = useState(false)
   const [showTransferOwnershipModal, setShowTransferOwnershipModal] = useState(false)
   const [detailsMember, setDetailsMember] = useState<Member | null>(null)
@@ -147,9 +150,9 @@ const MembersPage = () => {
                 <div className="flex space-x-1">
                   <div>
                     {t(($) => $['plansCommon.member'], { ns: 'billing' })}
-                    {locale !== LanguagesSupported[1] && accounts.length > 1 && 's'}
+                    {locale !== LanguagesSupported[1] && total > 1 && 's'}
                   </div>
-                  <div className="">{accounts.length}</div>
+                  <div className="">{total}</div>
                   <div>/</div>
                   <div>
                     {features.members.limit === 0
@@ -159,10 +162,10 @@ const MembersPage = () => {
                 </div>
               ) : (
                 <div className="flex space-x-1">
-                  <div>{accounts.length}</div>
+                  <div>{total}</div>
                   <div>
                     {t(($) => $['plansCommon.memberAfter'], { ns: 'billing' })}
-                    {locale !== LanguagesSupported[1] && accounts.length > 1 && 's'}
+                    {locale !== LanguagesSupported[1] && total > 1 && 's'}
                   </div>
                 </div>
               )}
@@ -210,6 +213,21 @@ const MembersPage = () => {
               />
             ))}
           </div>
+          {isError && <p role="alert">{t(($) => $['api.actionFailed'], { ns: 'common' })}</p>}
+          {totalPages > 1 && (
+            <Pagination
+              page={page}
+              totalPages={totalPages}
+              onPageChange={setPage}
+              labels={{
+                previous: t(($) => $['pagination.previous'], { ns: 'common' }),
+                next: t(($) => $['pagination.next'], { ns: 'common' }),
+                editPageNumber: (page, totalPages) =>
+                  t(($) => $['pagination.editPageNumber'], { ns: 'common', page, totalPages }),
+                pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
+              }}
+            />
+          )}
         </div>
       </div>
       {invitationResults && (
