@@ -40,7 +40,7 @@ import ssl
 import threading
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, NoReturn, Protocol, cast
+from typing import TYPE_CHECKING, NoReturn, Protocol, cast, runtime_checkable
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx2 as httpx
@@ -48,6 +48,7 @@ from shellctl.client import ShellctlClientError
 
 from dify_agent.adapters.shell.protocols import ShellCommandProtocol
 from dify_agent.adapters.shell.shellctl import ShellctlClientProtocol
+from dify_agent.agent_stub.tunnel.types import AgentStubTunnelTarget
 from dify_agent.runtime_backend.errors import (
     BindingAcquireError,
     BindingCreateError,
@@ -140,6 +141,11 @@ class OpenShellControlPlane(Protocol):
     def create_service_http_client(self, base_url: str) -> httpx.AsyncClient:
         """Build the lease-local data-plane HTTP client for a service URL."""
         ...
+
+
+@runtime_checkable
+class _ServiceConnectionResolver(Protocol):
+    def resolve_service_connection(self, base_url: str) -> tuple[str, dict[str, str], ssl.SSLContext | None]: ...
 
 
 @dataclass(slots=True)
@@ -345,6 +351,20 @@ class OpenShellSDKControlPlane:
 
         return await asyncio.to_thread(self._run_normalizing_not_found, call)
 
+    def resolve_service_connection(self, base_url: str) -> tuple[str, dict[str, str], ssl.SSLContext | None]:
+        """Resolve one exposed service URL into dial URL, Host header, and TLS context.
+
+        Shared between the shellctl HTTP client and reverse tunnel WebSocket
+        dialer so ``*.openshell.localhost`` loopback rewriting and deployment
+        mTLS configuration stay identical on both transports.
+        """
+        return _resolve_service_connection(
+            base_url,
+            tls_ca_path=self.tls_ca_path,
+            tls_client_cert_path=self.tls_client_cert_path,
+            tls_client_key_path=self.tls_client_key_path,
+        )
+
     def create_service_http_client(self, base_url: str) -> httpx.AsyncClient:
         """Build an HTTP client for one exposed service URL.
 
@@ -359,22 +379,8 @@ class OpenShellSDKControlPlane:
         gateway routes on it. ``https`` keeps the returned host for SNI and
         routes through the deployment TLS material.
         """
-        url = _validated_service_url(base_url)
-        parsed = urlsplit(url)
-        headers: dict[str, str] = {}
-        verify: ssl.SSLContext | bool = True
-        if parsed.scheme == "https":
-            context = ssl.create_default_context(cafile=self.tls_ca_path)
-            if self.tls_client_cert_path and self.tls_client_key_path:
-                context.load_cert_chain(self.tls_client_cert_path, self.tls_client_key_path)
-            verify = context
-        else:
-            host = parsed.hostname or ""
-            if not _is_local_service_host(host):
-                raise ValueError("plaintext http service URLs are only accepted for local service hosts")
-            if host not in {"127.0.0.1", "::1", "localhost"}:
-                headers["Host"] = parsed.netloc
-                url = urlunsplit(("http", f"127.0.0.1:{parsed.port or 80}", "/", "", ""))
+        url, headers, ssl_context = self.resolve_service_connection(base_url)
+        verify: ssl.SSLContext | bool = ssl_context if ssl_context is not None else True
         return httpx.AsyncClient(
             base_url=url,
             headers=headers,
@@ -576,6 +582,12 @@ class OpenShellExecutionBindingBackend:
 
     async def _data_plane(self, binding_ref: str, base_url: str, *, token: str) -> ShellctlRuntimeLease:
         http_client = self.control_plane.create_service_http_client(base_url)
+        if isinstance(self.control_plane, _ServiceConnectionResolver):
+            tunnel_base_url, tunnel_headers, tunnel_ssl_context = self.control_plane.resolve_service_connection(
+                base_url
+            )
+        else:
+            tunnel_base_url, tunnel_headers, tunnel_ssl_context = _resolve_service_connection(base_url)
 
         def client_factory() -> ShellctlClientProtocol:
             from shellctl.client import ShellctlClient
@@ -592,6 +604,10 @@ class OpenShellExecutionBindingBackend:
             token=token,
             client_factory=client_factory,
             owned_transport=http_client,
+            tunnel_base_url=tunnel_base_url,
+            tunnel_headers=tunnel_headers,
+            tunnel_ssl_context=tunnel_ssl_context,
+            tunnel_use_env_proxy=False,
         )
 
 
@@ -612,6 +628,37 @@ class OpenShellRuntimeLease:
     @property
     def commands(self) -> ShellCommandProtocol:
         return self.data_plane.commands
+
+    @property
+    def agent_stub_tunnel_target(self) -> AgentStubTunnelTarget | None:
+        return self.data_plane.agent_stub_tunnel_target
+
+
+def _resolve_service_connection(
+    base_url: str,
+    *,
+    tls_ca_path: str | None = None,
+    tls_client_cert_path: str | None = None,
+    tls_client_key_path: str | None = None,
+) -> tuple[str, dict[str, str], ssl.SSLContext | None]:
+    """Validate and resolve an exposed service URL into dial URL, headers, and TLS context."""
+    url = _validated_service_url(base_url)
+    parsed = urlsplit(url)
+    headers: dict[str, str] = {}
+    ssl_context: ssl.SSLContext | None = None
+    if parsed.scheme == "https":
+        context = ssl.create_default_context(cafile=tls_ca_path)
+        if tls_client_cert_path and tls_client_key_path:
+            context.load_cert_chain(tls_client_cert_path, tls_client_key_path)
+        ssl_context = context
+    else:
+        host = parsed.hostname or ""
+        if not _is_local_service_host(host):
+            raise ValueError("plaintext http service URLs are only accepted for local service hosts")
+        if host not in {"127.0.0.1", "::1", "localhost"}:
+            headers["Host"] = parsed.netloc
+            url = urlunsplit(("http", f"127.0.0.1:{parsed.port or 80}", "/", "", ""))
+    return url, headers, ssl_context
 
 
 def _rpc_status_code(exc: BaseException) -> object:

@@ -1,18 +1,27 @@
 import type { HumanInputV2NodeType } from '@/app/components/workflow/nodes/human-input-v2/types'
+import type { ExternalAgentWorkflowPreviewNodeData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { ORPCError } from '@orpc/client'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
+import { useReactFlow } from 'reactflow'
 import {
   createEdge,
   createNode,
   createStartNode,
 } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowHook as renderHook } from '@/app/components/workflow/__tests__/workflow-test-env'
-import { BlockEnum, InputVarType, VarType } from '@/app/components/workflow/types'
+import { useNodeDataUpdate } from '@/app/components/workflow/hooks/use-node-data-update'
+import {
+  BlockEnum,
+  InputVarType,
+  NodeRunningStatus,
+  VarType,
+} from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleClient } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
+import { createDeferred } from '@/test/deferred'
 import useOneStepRun from '../use-one-step-run'
 
 const mockHitlIm = vi.hoisted(() => ({ enabled: true }))
@@ -28,7 +37,8 @@ vi.mock('@/app/components/base/amplitude', () => ({
   trackEvent: vi.fn(),
 }))
 
-const { runTrigger } = vi.hoisted(() => ({
+const { runTrigger, runExternal } = vi.hoisted(() => ({
+  runExternal: vi.fn<typeof consoleClient.apps.byAppId.workflows.draft.nodes.byNodeId.run.post>(),
   runTrigger:
     vi.fn<typeof consoleClient.apps.byAppId.workflows.draft.nodes.byNodeId.trigger.run.post>(),
 }))
@@ -40,6 +50,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'apps.byAppId.workflows.draft.nodes.byNodeId.trigger.run.post': runTrigger,
+      'apps.byAppId.workflows.draft.nodes.byNodeId.run.post': runExternal,
       'apps.byAppId.workflows.draft.nodes.byNodeId.variables.get': async () => ({ items: [] }),
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
@@ -97,6 +108,143 @@ describe('useOneStepRun single-run input vars', () => {
     window.history.replaceState(null, '', originalUrl)
     vi.restoreAllMocks()
     await act(async () => toast.dismiss())
+  })
+
+  it('preserves the asynchronous external execution status and never pretends local Stop cancelled the remote task', async () => {
+    const data: ExternalAgentWorkflowPreviewNodeData = {
+      type: BlockEnum.Agent,
+      title: 'External agent',
+      desc: '',
+      version: '2',
+      agent_node_kind: 'external_a2a',
+      agent_binding: {
+        binding_type: 'roster_agent',
+        agent_id: 'agent-1',
+        binding_epoch: 'epoch-1',
+      },
+      agent_task: 'Review',
+      agent_declared_outputs: [],
+    }
+    runExternal.mockReset().mockResolvedValue({
+      id: 'execution-1',
+      status: 'paused',
+      process_data: { external_invocation_id: 'invocation-1' },
+    })
+    const nodes = [createNode({ id: 'external', data })]
+    const { result } = renderHook(
+      () => ({
+        run: useOneStepRun({
+          id: 'external',
+          resource: { kind: 'app', appId: 'app-id', mode: 'workflow', collaborationEnabled: false },
+          data,
+          defaultRunInputData: {},
+          isRunAfterSingleRun: true,
+          isPaused: false,
+        }),
+        flow: useReactFlow(),
+      }),
+      {
+        resource: { kind: 'app', appId: 'app-id', mode: 'workflow', collaborationEnabled: false },
+        nodes,
+      },
+    )
+    await act(async () => {
+      await result.current.run.handleRun({})
+    })
+    expect(runExternal).toHaveBeenCalledOnce()
+    expect(result.current.run.runResult?.status).toBe('paused')
+    expect(result.current.flow.getNode('external')?.data._singleRunningStatus).toBe(
+      NodeRunningStatus.Paused,
+    )
+    act(() => result.current.run.handleStop())
+    expect(result.current.flow.getNode('external')?.data._singleRunningStatus).toBe(
+      NodeRunningStatus.Paused,
+    )
+  })
+
+  it('does not submit twice or let a prior binding overwrite the current execution', async () => {
+    const resource = {
+      kind: 'app',
+      appId: 'app-id',
+      mode: 'workflow',
+      collaborationEnabled: false,
+    } as const
+    const first: ExternalAgentWorkflowPreviewNodeData = {
+      type: BlockEnum.AgentV2,
+      title: 'External agent',
+      desc: '',
+      version: '2',
+      agent_node_kind: 'external_a2a',
+      agent_binding: {
+        binding_type: 'roster_agent',
+        agent_id: 'agent-1',
+        binding_epoch: 'epoch-1',
+      },
+      agent_task: 'Review',
+    }
+    const next: ExternalAgentWorkflowPreviewNodeData = {
+      ...first,
+      agent_binding: {
+        binding_type: 'roster_agent',
+        agent_id: 'agent-2',
+        binding_epoch: 'epoch-2',
+      },
+    }
+    const firstResponse = createDeferred<Awaited<ReturnType<typeof runExternal>>>()
+    runExternal
+      .mockReset()
+      .mockReturnValueOnce(firstResponse.promise)
+      .mockResolvedValueOnce({
+        id: 'execution-2',
+        status: 'paused',
+        process_data: { external_invocation_id: 'invocation-2' },
+      })
+    const { result, rerender } = renderHook(
+      ({ data }) => ({
+        run: useOneStepRun({
+          id: 'external',
+          resource,
+          data,
+          defaultRunInputData: {},
+          isRunAfterSingleRun: true,
+          isPaused: false,
+        }),
+        flow: useReactFlow(),
+        ...useNodeDataUpdate(),
+      }),
+      {
+        resource,
+        nodes: [createNode({ id: 'external', data: first })],
+        initialProps: { data: first },
+      },
+    )
+
+    let firstRun: Promise<unknown> | undefined
+    await act(async () => {
+      firstRun = result.current.run.handleRun({})
+      await expect(result.current.run.handleRun({})).resolves.toBe(false)
+    })
+    expect(runExternal).toHaveBeenCalledTimes(1)
+
+    act(() => result.current.handleNodeDataUpdate({ id: 'external', data: next }))
+    rerender({ data: next })
+    await act(async () => {
+      await result.current.run.handleRun({})
+      firstResponse.resolve({
+        id: 'execution-1',
+        status: 'succeeded',
+        process_data: { external_invocation_id: 'invocation-1' },
+      })
+      await firstRun
+    })
+
+    expect(runExternal).toHaveBeenCalledTimes(2)
+    expect(result.current.run.runResult?.id).toBe('execution-2')
+    expect(result.current.flow.getNode('external')?.data).toMatchObject({
+      agent_binding: next.agent_binding,
+      _singleRunningStatus: NodeRunningStatus.Paused,
+      _externalSingleRunExecutionId: 'execution-2',
+    })
   })
 
   it('uses value_type when the variable cannot be resolved from output vars', () => {

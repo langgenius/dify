@@ -109,8 +109,10 @@ DIFY_AGENT_E2B_TEMPLATE=${DIFY_AGENT_E2B_TEMPLATE:-difys-default-team/dify-agent
 # DIFY_AGENT_OPENSHELL_DRIVER_CONFIG=
 # Optional comma-separated host:port egress allowlist (no scheme or path).
 # Empty sends no network policy (gateway/driver default egress); when set,
-# sandbox egress is enforced to exactly these endpoints — include the Agent
-# Stub and files endpoints, e.g. agent.example.com:443,dify.example.com:443.
+# sandbox egress is enforced to exactly these endpoints — include the files
+# endpoint (e.g. dify.example.com:443), and include the Agent Stub endpoint
+# only when using direct HTTP(S) mode (reverse-tunnel mode does not need direct
+# sandbox egress to Agent Stub).
 # DIFY_AGENT_OPENSHELL_EGRESS_ALLOW=
 # Required. shellctl path isolation stays off (sandbox Landlock is authoritative).
 # Sent as the Authorization bearer through the gateway's bearer-passthrough
@@ -119,13 +121,21 @@ DIFY_AGENT_E2B_TEMPLATE=${DIFY_AGENT_E2B_TEMPLATE:-difys-default-team/dify-agent
 # DIFY_AGENT_OPENSHELL_SHELLCTL_PORT=5004
 # DIFY_AGENT_OPENSHELL_READY_TIMEOUT_SECONDS=300
 # DIFY_AGENT_OPENSHELL_EXEC_TIMEOUT_SECONDS=120
-# Sandbox-reachable Dify API base for signed /files/* transfers.
+
+# Agent Stub channel mode: auto (default), tunnel, or direct.
+# auto prefers the shellctl reverse tunnel (tunnel_v1) and falls back to direct HTTP(S).
+# tunnel requires the reverse tunnel and never mounts external /agent-stub/* routes.
+# direct uses only direct HTTP(S) with JWE bearer tokens.
+# DIFY_AGENT_STUB_CHANNEL_MODE=auto
+# Sandbox-reachable Dify API base for signed /files/* transfers (required in both tunnel and direct modes when inner API key is set).
 DIFY_AGENT_SANDBOX_FILES_BASE_URL=${DIFY_AGENT_SANDBOX_FILES_BASE_URL:-http://api:5001}
 # Maximum Agent Stub upload and plugin tool BLOB persistence size in MiB;
 # forwarded to Dify API as a signed byte limit.
 # DIFY_AGENT_STUB_UPLOAD_FILE_SIZE_LIMIT=50
+# Direct-mode Agent Stub URL (used in direct mode and as auto fallback; ignored in tunnel mode).
 DIFY_AGENT_STUB_API_BASE_URL=${DIFY_AGENT_STUB_API_BASE_URL:-http://agent_backend:5050/agent-stub}
-# This is security-sensitive: it derives the JWE encryption key for Agent Stub bearer tokens.
+# Security-sensitive root secret used to derive direct-mode Agent Stub JWE keys.
+# Required when DIFY_AGENT_STUB_CHANNEL_MODE != "tunnel" and DIFY_AGENT_STUB_API_BASE_URL is set.
 # Replace this development default in production.
 # Generate one with: python -c 'import secrets; print(secrets.token_urlsafe(32))'
 DIFY_AGENT_SERVER_SECRET_KEY=${DIFY_AGENT_SERVER_SECRET_KEY:-MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY}

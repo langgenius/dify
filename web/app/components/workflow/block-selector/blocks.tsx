@@ -11,6 +11,7 @@ import { Fragment, memo, useCallback, useId, useMemo, useRef, useState } from 'r
 import { useTranslation } from 'react-i18next'
 import { useStoreApi } from 'reactflow'
 import Badge from '@/app/components/base/badge'
+import { createExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/defaults'
 import BlockIcon from '../block-icon'
 import { useHumanInputMigration } from '../nodes/human-input-v2/migration/context'
 import { HumanInputMigrationConfirmation } from '../nodes/human-input-v2/migration/migration-dialog'
@@ -145,6 +146,9 @@ const Blocks = ({
                       agent_node_kind: 'dify_agent',
                       version: '2',
                     })
+                  }
+                  onSelectExternal={(agent) =>
+                    onSelect(BlockEnum.AgentV2, createExternalAgentWorkflowPreviewData(agent))
                   }
                 />
               )

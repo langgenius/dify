@@ -17,7 +17,6 @@ import {
   isAgentV2NodeData,
 } from '@/app/components/workflow/nodes/agent-v2/types'
 import { correctModelProvider } from '@/utils'
-import { getIterationStartNode, getLoopStartNode } from '.'
 import {
   CUSTOM_NODE,
   DEFAULT_RETRY_INTERVAL,
@@ -31,6 +30,7 @@ import { branchNameCorrect } from '../nodes/if-else/utils'
 import { CUSTOM_ITERATION_START_NODE } from '../nodes/iteration-start/constants'
 import { CUSTOM_LOOP_START_NODE } from '../nodes/loop-start/constants'
 import { BlockEnum, ErrorHandleMode } from '../types'
+import { getIterationStartNode, getLoopStartNode } from './node'
 
 const normalizeModelProvider = (provider: unknown) =>
   typeof provider === 'string' ? correctModelProvider(provider) : ''

@@ -142,7 +142,7 @@ from services.agent.observability_contracts import AgentObservability
 from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer_gateway import WorkflowComposerGateway
-from services.agent.workflow_composer_store import WorkflowComposerQuery
+from services.agent.workflow_composer_store import WorkflowComposerStore
 from services.agent_tool_inner_service import AgentToolInnerService
 from services.annotation_command_service import AnnotationCommandService
 from services.annotation_import_service import AnnotationImportLimits, AnnotationImportQuota, AnnotationImportService
@@ -378,7 +378,7 @@ class ApplicationServices:
     snippets: SnippetService
     snippet_generation: SnippetGenerateService
     app_generation: AppGenerateService
-    workflow_composer_query: WorkflowComposerQuery
+    workflow_composer_store: WorkflowComposerStore
     workflow_composer: WorkflowComposerGateway
     agent_versions: AgentVersionService
     agent_invite_options: AgentInviteOptionsService
@@ -873,7 +873,7 @@ def build_application_services(
             knowledge_retrieval=knowledge.retrieval,
         ),
         app_generation=app_generation,
-        workflow_composer_query=WorkflowComposerRepository(session_factory=database_client),
+        workflow_composer_store=WorkflowComposerRepository(session_factory=database_client),
         workflow_composer=WorkflowComposerGateway(session_factory=database_client),
         workflow_test_credentials=WorkflowTestCredentialService(
             drafts=AppDefinitionQueryRepository(session_factory=database_client),

@@ -1,6 +1,6 @@
 import type { WebAppAddress } from './webapp-address'
+import { webAppClient } from './webapp'
 import { webAppLogout as logoutWebApp } from './webapp-auth'
-import { webAppClient } from './webapp-client'
 
 export const webAppLogin = (body: { email: string; password: string; remember_me?: boolean }) =>
   webAppClient.login.post({ body })

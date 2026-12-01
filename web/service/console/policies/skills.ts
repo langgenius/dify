@@ -205,7 +205,7 @@ export function invalidateSkillVersionQueries(
 }
 
 // Refreshes the skill lists and tags; the returned promise waits for the lists only.
-function invalidateSkillListQueries(query: RouterUtils<ConsoleClient>, client: QueryClient) {
+export function invalidateSkillListQueries(query: RouterUtils<ConsoleClient>, client: QueryClient) {
   const lists = invalidateQueryKeys(client, [
     query.workspaces.current.skills.get.key({ type: 'query' }),
     query.workspaces.current.skills.get.key({ type: 'infinite' }),

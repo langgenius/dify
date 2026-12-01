@@ -21,10 +21,9 @@ import { trackEvent } from '@/app/components/base/amplitude'
 import { isReRankModelSelected } from '@/app/components/datasets/common/check-rerank-model'
 import { toast } from '@/app/notifications'
 import { DataSourceProvider } from '@/models/common'
-import { DataSourceType, ProcessMode } from '@/models/datasets'
+import { DataSourceType, IndexingType, ProcessMode } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { getNotionInfo, getWebsiteInfo } from '../creation-params'
-import { IndexingType } from './use-indexing-config'
 import { MAXIMUM_CHUNK_TOKEN_LENGTH } from './use-segmentation-state'
 
 type UseDocumentCreationOptions = {

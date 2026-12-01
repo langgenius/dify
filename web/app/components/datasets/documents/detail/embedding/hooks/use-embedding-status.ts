@@ -3,6 +3,7 @@ import type { MutationMeta } from '@tanstack/react-query'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { fetchIndexingStatus, pauseDocIndexing, resumeDocIndexing } from '@/service/datasets'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 const NAME_SPACE = 'embedding'
 
@@ -89,7 +90,7 @@ export const useEmbeddingStatus = ({
   }, [status, isEmbedding])
 
   const invalidate = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: statusQueryOptions.queryKey })
+    void invalidateQueryKeys(queryClient, [statusQueryOptions.queryKey])
   }, [queryClient, statusQueryOptions.queryKey])
 
   const resetStatus = useCallback(() => {

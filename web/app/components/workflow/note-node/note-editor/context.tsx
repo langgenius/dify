@@ -6,8 +6,8 @@ import { ListItemNode, ListNode } from '@lexical/list'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LexicalExtensionComposer } from '@lexical/react/LexicalExtensionComposer'
 import { $getRoot, defineExtension } from 'lexical'
-import { createContext, memo, useEffect, useRef, useState } from 'react'
-import { createNoteEditorStore } from './store'
+import { memo, useEffect, useRef, useState } from 'react'
+import { createNoteEditorStore, NoteEditorContext } from './store'
 import theme from './theme'
 
 const NoteEditorContentSynchronizer = ({ value }: { value?: string }) => {
@@ -56,9 +56,6 @@ const NoteEditorContentSynchronizer = ({ value }: { value?: string }) => {
   return null
 }
 
-type NoteEditorStore = ReturnType<typeof createNoteEditorStore>
-const NoteEditorContext = createContext<NoteEditorStore | null>(null)
-
 type NoteEditorContextProviderProps = {
   value?: string
   children: React.JSX.Element | string | (React.JSX.Element | string)[]
@@ -100,8 +97,6 @@ export const NoteEditorContextProvider = memo(
   },
 )
 NoteEditorContextProvider.displayName = 'NoteEditorContextProvider'
-
-export default NoteEditorContext
 
 function normalizeEditorState(value?: string): string {
   if (!value) return ''

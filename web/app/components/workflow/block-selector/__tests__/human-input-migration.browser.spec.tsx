@@ -10,6 +10,7 @@ import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import common from '@/i18n/locales/en-US/common.json'
 import workflowHumanInput from '@/i18n/locales/en-US/workflow-human-input.json'
 import workflow from '@/i18n/locales/en-US/workflow.json'
+import { createExternalAgentCapabilities } from '@/test/console/external-agents'
 import { createDeferred } from '@/test/deferred'
 import { installFakeApi } from '@/test/fake-api'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
@@ -260,6 +261,9 @@ it('closes a pinned migration card and lets the user choose an Agent roster acti
             get: () => ({ data: [], has_more: false, limit: 8, page: 1, total: 0 }),
           },
         },
+        externalAgents: {
+          capabilities: { get: () => createExternalAgentCapabilities({ enabled: false }) },
+        },
         tags: { get: () => [] },
       },
     }),
@@ -274,7 +278,7 @@ it('closes a pinned migration card and lets the user choose an Agent roster acti
   const roster = page.getByRole('dialog', { name: 'Select an agent' })
   await expect.element(roster).toBeVisible()
   await expect.poll(() => migrationCard.isConnected).toBe(false)
-  await roster.getByRole('menuitem', { name: 'Start from Scratch' }).click()
+  await roster.getByRole('button', { name: 'Start from Scratch' }).click()
   await expect.element(page.getByRole('dialog', { name: 'Add Node' })).not.toBeInTheDocument()
 })
 

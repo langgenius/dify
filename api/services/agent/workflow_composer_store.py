@@ -1,4 +1,4 @@
-"""Detached state returned by the Workflow and Snippet Composer query."""
+"""Persistence contracts for the Workflow and Snippet Composer."""
 
 from dataclasses import asdict, dataclass
 from enum import StrEnum
@@ -26,6 +26,14 @@ class WorkflowComposerAppMissingError(Exception):
 
 class WorkflowComposerSnippetMissingError(Exception):
     """No snippet exists for the requested workspace."""
+
+
+class WorkflowComposerCopyRejectedError(Exception):
+    """The draft binding or roster source is ineligible for an inline copy."""
+
+
+class WorkflowComposerSourceSnapshotChangedError(Exception):
+    """The caller selected a snapshot that is no longer active for the roster source."""
 
 
 class WorkflowAgentReference(TypedDict):
@@ -68,7 +76,9 @@ class WorkflowComposerState:
     debug_conversation_message_count: int = 0
 
 
-class WorkflowComposerQuery(Protocol):
+class WorkflowComposerStore(Protocol):
+    """Resolve tenant-owned targets and return detached Composer state."""
+
     def get(
         self,
         *,
@@ -79,6 +89,29 @@ class WorkflowComposerQuery(Protocol):
         snapshot_id: str | None,
     ) -> WorkflowComposerState:
         """Load an owned draft node and commit any first-time editor conversation initialization."""
+        ...
+
+    def copy_from_roster(
+        self,
+        *,
+        tenant_id: str,
+        target: WorkflowComposerTarget,
+        node_id: str,
+        account_id: str,
+        source_agent_id: str,
+        source_snapshot_id: str | None,
+        idempotency_key: str | None,
+    ) -> WorkflowComposerState:
+        """Copy the bound active roster Agent's callable snapshot and Skills into an inline Agent.
+
+        A supplied snapshot must match the active version. An already-inline node
+        with a retry key returns its current state and ensures the editor's Build
+        conversation exists. The binding and related writes commit together.
+        """
+        ...
+
+    def impact(self, *, tenant_id: str, target: WorkflowComposerTarget, snapshot_id: str | None) -> WorkflowAgentImpact:
+        """Return the selected snapshot's tenant-scoped references after admitting the target."""
         ...
 
 

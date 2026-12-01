@@ -1,9 +1,11 @@
 import type { CSSProperties, FC, KeyboardEvent, ReactNode } from 'react'
 import type { SimpleSubscription } from '@/app/components/plugins/plugin-detail-panel/subscription-list'
+import type { TracingPanelProps } from '@/app/components/workflow/run/tracing-panel'
 import type { Node } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { RiCloseLine } from '@remixicon/react'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { debounce } from 'es-toolkit/compat'
@@ -45,6 +47,7 @@ import { OldVersionLabel } from '@/app/components/workflow/nodes/human-input/old
 import { useSetWorkflowNodePanelWidth } from '@/app/components/workflow/persistence/local-storage-options'
 import { useLogs } from '@/app/components/workflow/run/hooks'
 import SpecialResultPanel from '@/app/components/workflow/run/special-result-panel'
+import TracingPanel from '@/app/components/workflow/run/tracing-panel'
 import { useStore } from '@/app/components/workflow/store'
 import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
 import {
@@ -55,6 +58,8 @@ import {
   isSupportCustomRunForm,
 } from '@/app/components/workflow/utils'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { useExternalAgentSingleRunCompletion } from '@/features/agent-v2/external-agent/workflow-preview/use-single-run-completion'
 import { consoleQuery } from '@/service/console'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { useAvailableBlocks } from '../../../../hooks/use-available-blocks'
@@ -94,6 +99,8 @@ import ToolAuthorization from './tool-authorization'
 import { TriggerSubscription } from './trigger-subscription'
 import { TabType } from './types'
 
+const renderTracingPanel = (props: TracingPanelProps) => <TracingPanel {...props} />
+
 type BasePanelProps = {
   children: ReactNode
   id: Node['id']
@@ -101,7 +108,7 @@ type BasePanelProps = {
 }
 
 const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
-  const { t } = useTranslation(['common', 'workflow', 'workflowDebug'])
+  const { t } = useTranslation(['common', 'workflow', 'workflowDebug', 'agentRoster'])
   const panelId = useId()
   const language = useLanguage()
   const appId = useAtomValue(editorAppIdAtom)
@@ -113,6 +120,9 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
   const { isConnected, nodePanelPresence } = useCollaboration(appId, canEdit)
   const messageLogItem = useStore((state) => state.messageLogItem)
   const isSingleRunning = data._singleRunningStatus === NodeRunningStatus.Running
+  const isExternalSingleWaiting =
+    isExternalAgentWorkflowPreviewData(data) &&
+    (isSingleRunning || data._singleRunningStatus === NodeRunningStatus.Paused)
 
   const currentUserPresence = useMemo(() => {
     const userId = userProfile?.id || ''
@@ -310,6 +320,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     runInputDataRef,
     runResult,
     setRunResult,
+    completeExternalRun,
     getInputVars,
     toVarInputs,
     tabType,
@@ -332,6 +343,14 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     data,
     defaultRunInputData: nodesMap?.[nodeMetaType]?.defaultRunInputData || {},
     isPaused,
+  })
+  const externalRun = isExternalAgentWorkflowPreviewData(data) ? data : undefined
+  useExternalAgentSingleRunCompletion({
+    resource,
+    nodeId: id,
+    executionId: externalRun?._externalSingleRunExecutionId,
+    createdAt: externalRun?._externalSingleRunCreatedAt,
+    onCompleted: completeExternalRun,
   })
 
   useEffect(() => {
@@ -505,7 +524,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
         >
           <PanelWrap nodeName={data.title} onHide={hideSingleRun}>
             <div className="h-0 grow overflow-y-auto pb-4">
-              <SpecialResultPanel {...passedLogParams} />
+              <SpecialResultPanel {...passedLogParams} renderTracingPanel={renderTracingPanel} />
             </div>
           </PanelWrap>
         </div>
@@ -656,17 +675,52 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
               </div>
             )}
             <div className="flex shrink-0 items-center text-text-tertiary">
-              {isSupportSingleRun && canRun && !nodesReadOnly && (
-                <SingleRunButton
-                  running={isSingleRunning}
-                  disabledReason={singleRunDisabledReason}
-                  className="me-1"
-                  onClick={() => {
-                    if (isSingleRunning) handleStop()
-                    else handleSingleRun()
-                  }}
-                />
-              )}
+              {isSupportSingleRun &&
+                canRun &&
+                !nodesReadOnly &&
+                (isExternalSingleWaiting ? (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <IconButton
+                          aria-label={
+                            isSingleRunning
+                              ? t(($) => $['debug.variableInspect.trigger.stop'], {
+                                  ns: 'workflowDebug',
+                                })
+                              : t(($) => $['panel.runThisStep'], { ns: 'workflow' })
+                          }
+                          disabled
+                          focusableWhenDisabled
+                          className="me-1"
+                        >
+                          <span
+                            aria-hidden
+                            className={cn(
+                              'size-4',
+                              isSingleRunning
+                                ? 'i-custom-vender-line-mediaAndDevices-stop'
+                                : 'i-ri-play-large-line',
+                            )}
+                          />
+                        </IconButton>
+                      }
+                    />
+                    <TooltipContent>
+                      {t(($) => $['external.workflow.waiting'], { ns: 'agentRoster' })}
+                    </TooltipContent>
+                  </Tooltip>
+                ) : (
+                  <SingleRunButton
+                    running={isSingleRunning}
+                    disabledReason={singleRunDisabledReason}
+                    className="me-1"
+                    onClick={() => {
+                      if (isSingleRunning) handleStop()
+                      else handleSingleRun()
+                    }}
+                  />
+                ))}
               <HelpLink nodeType={nodeMetaType} />
               <NodeActionsMenu id={id} data={data} showHelpLink={false} />
               <div className="mx-3 h-3.5 w-px bg-divider-regular" />
@@ -771,6 +825,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
           <TabsPanel value={TabType.lastRun} className="flex flex-1 flex-col overflow-y-auto">
             <LastRun
               nodeId={id}
+              pendingExternalExecutionId={externalRun?._externalSingleRunExecutionId}
               canSingleRun={isSupportSingleRun}
               runningStatus={runningStatus}
               isRunAfterSingleRun={isRunAfterSingleRun}
