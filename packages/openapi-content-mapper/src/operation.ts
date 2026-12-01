@@ -1,7 +1,7 @@
 import type { OpenApiDocument } from './types.js'
 import { assertDocument, record, resolveRef } from './document.js'
 
-export type Parameter = {
+type Parameter = {
   name: string
   in: string
   required: boolean
