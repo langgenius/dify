@@ -6,6 +6,13 @@ import { playwright } from 'vite-plus/test/browser-playwright'
 const dirname = path.dirname(fileURLToPath(import.meta.url))
 const configDir = path.join(dirname, '.storybook')
 const isCI = !!process.env.CI
+// `@storybook/addon-vitest`'s VitestManager sets `VITEST_STORYBOOK=true` and renames every
+// `storybookTest({ configDir })` project to `storybook:<configDir>`. Skip `storybook-dark`
+// inside that managed runner so Vitest does not reject duplicate names before filtering.
+const vitestStorybookEnv = process.env.VITEST_STORYBOOK?.toLowerCase()
+const isStorybookManagedRunner = Boolean(
+  vitestStorybookEnv && vitestStorybookEnv !== 'false' && vitestStorybookEnv !== '0',
+)
 
 export default defineConfig({
   plugins: lazyPlugins(async () => {
@@ -77,17 +84,21 @@ export default defineConfig({
           name: 'storybook',
         },
       },
-      {
-        extends: true,
-        plugins: lazyPlugins(async () => {
-          const { storybookTest } = await import('@storybook/addon-vitest/vitest-plugin')
-          return [storybookTest({ configDir, initialGlobals: { theme: 'dark' } })]
-        }),
-        test: {
-          name: 'storybook-dark',
-          setupFiles: ['./vitest.storybook-dark.setup.ts'],
-        },
-      },
+      ...(isStorybookManagedRunner
+        ? []
+        : [
+            {
+              extends: true as const,
+              plugins: lazyPlugins(async () => {
+                const { storybookTest } = await import('@storybook/addon-vitest/vitest-plugin')
+                return [storybookTest({ configDir, initialGlobals: { theme: 'dark' } })]
+              }),
+              test: {
+                name: 'storybook-dark',
+                setupFiles: ['./vitest.storybook-dark.setup.ts'],
+              },
+            },
+          ]),
     ],
   },
 })
