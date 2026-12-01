@@ -20,7 +20,7 @@ const createCredits = (
   is_exhausted: false,
   exhausted_at: null,
   next_credit_reset_date: 1735603200,
-  pool_type: 'trial',
+  pool_type: 'paid',
   ...overrides,
 })
 let credits: ModelProviderCreditsResponse | undefined
@@ -165,10 +165,12 @@ describe('QuotaPanel', () => {
   it('should show used credits, total credits, and reset date', () => {
     renderQuotaPanel(<QuotaPanel providers={mockProviders} />)
 
-    expect(screen.getByText(/modelProvider\.quota/)).toBeInTheDocument()
+    expect(screen.getByText(/modelProvider\.quotaLabel$/)).toBeInTheDocument()
     expect(screen.getByText('30')).toBeInTheDocument()
     expect(screen.getByText('100')).toBeInTheDocument()
+    expect(screen.getByText('70')).toBeInTheDocument()
     expect(screen.getByText(/modelProvider\.used/)).toBeInTheDocument()
+    expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '30')
     expect(screen.queryByText(/modelProvider\.ranOutDate/)).not.toBeInTheDocument()
     expect(screen.getByText(/modelProvider\.resetDate/)).toBeInTheDocument()
   })
@@ -183,10 +185,11 @@ describe('QuotaPanel', () => {
       })
     })
     await waitFor(() => expect(getCredits).toHaveBeenCalledOnce())
-    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '30')
     expect(screen.getByText('30')).toBeInTheDocument()
     await act(async () => request.resolve(createCredits({ quota_used: 40, remaining_credits: 60 })))
     expect(await screen.findByText('40')).toBeInTheDocument()
+    expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '40')
     expect(screen.queryByText('30')).not.toBeInTheDocument()
   })
 
@@ -198,6 +201,7 @@ describe('QuotaPanel', () => {
       is_exhausted: true,
       exhausted_at: 1733011200,
       next_credit_reset_date: null,
+      pool_type: 'trial',
     })
 
     renderQuotaPanel(<QuotaPanel providers={mockProviders} />)
@@ -206,6 +210,16 @@ describe('QuotaPanel', () => {
     expect(usageNumbers).toHaveLength(2)
     expect(screen.getByText(/modelProvider\.ranOutDate/)).toBeInTheDocument()
     expect(screen.queryByText(/modelProvider\.resetDate/)).not.toBeInTheDocument()
+  })
+
+  it('does not report an exhausted amount when the server balance is unknown', () => {
+    credits = createCredits({ remaining_credits: null, is_exhausted: true })
+
+    renderQuotaPanel(<QuotaPanel providers={mockProviders} />)
+
+    expect(screen.queryByText('0')).not.toBeInTheDocument()
+    expect(screen.queryByRole('meter')).not.toBeInTheDocument()
+    expect(screen.queryByText(/modelProvider\.ranOutDate/)).not.toBeInTheDocument()
   })
 
   it('should show unlimited credits instead of backend sentinel values', () => {
