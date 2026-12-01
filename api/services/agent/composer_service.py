@@ -1173,8 +1173,10 @@ class AgentComposerService:
     def _require_agent(
         cls, *, session: Session, tenant_id: str, agent_id: str | None, for_update: bool = False
     ) -> Agent:
-        """Require a tenant-owned Agent, locking it in the caller's session when requested."""
-        agent = find_workflow_composer_agent(session, tenant_id=tenant_id, agent_id=agent_id, for_update=for_update)
+        """Require a tenant-owned Dify Agent and optionally lock it in the caller's session."""
+        agent = find_workflow_composer_agent(
+            session, tenant_id=tenant_id, agent_id=agent_id, agent_kind=AgentKind.DIFY_AGENT, for_update=for_update
+        )
         if agent is None:
             raise AgentNotFoundError()
         return agent

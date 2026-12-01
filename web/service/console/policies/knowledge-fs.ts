@@ -228,7 +228,7 @@ export function knowledgeFsPolicies(consoleQuery: ConsoleQuery): ConsolePolicies
                         })),
                       },
                   )
-                  void client.invalidateQueries(scope)
+                  void invalidateQueryKeys(client, [scope.queryKey])
                 },
               },
             },
@@ -335,9 +335,7 @@ export function knowledgeFsPolicies(consoleQuery: ConsoleQuery): ConsolePolicies
                   }
                 },
               )
-              void context.client.invalidateQueries({
-                queryKey: consoleQuery.knowledgeFs.spaces.get.key(),
-              })
+              void invalidateQueryKeys(context.client, [consoleQuery.knowledgeFs.spaces.get.key()])
             },
           },
         },

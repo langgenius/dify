@@ -111,13 +111,13 @@ describe('app mutation policies', () => {
 
     await expect(
       success(consoleQuery.apps.byAppId.triggerEnable.post.mutationOptions(), {}, { params }),
-    ).resolves.toBeUndefined()
+    ).resolves.toBeDefined()
     await expect(
       success(consoleQuery.apps.byAppId.modelConfig.post.mutationOptions(), {}, { params }),
     ).resolves.toBeDefined()
     await expect(
       success(consoleQuery.workspaces.customConfig.post.mutationOptions(), {}, { body: {} }),
-    ).resolves.toBeUndefined()
+    ).resolves.toBeDefined()
 
     expect(invalidatedKeys()).toEqual([
       consoleQuery.apps.byAppId.triggers.get.queryKey({ input: { params } }),

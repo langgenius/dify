@@ -1,5 +1,4 @@
 import type { AgentAppDetailWithSite } from '@dify/contracts/api/console/agent/types.gen'
-import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { RouterUtils } from '@orpc/tanstack-query'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ConsoleClient } from '../index'
@@ -314,7 +313,7 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
                     ? { ...previous, server_code: server.server_code }
                     : server,
                 )
-                void client.invalidateQueries({ queryKey, exact: true })
+                void invalidateQueryKeys(client, [queryKey], { exact: true })
               },
             },
           },
@@ -385,7 +384,7 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
                   }),
                   exact: true,
                 })
-              context.client.setQueryData<AppDetailWithSite>(
+              context.client.setQueryData(
                 consoleQuery.apps.byAppId.get.queryKey({ input: { params: variables.params } }),
                 (detail) =>
                   detail
@@ -393,11 +392,11 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
                     : undefined,
               )
 
-              void context.client.invalidateQueries({
-                queryKey: consoleQuery.apps.byAppId.get.queryKey({
+              void invalidateQueryKeys(context.client, [
+                consoleQuery.apps.byAppId.get.queryKey({
                   input: { params: variables.params },
                 }),
-              })
+              ])
             },
           },
         },
@@ -469,7 +468,7 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
                 }),
               )
 
-              context.client.setQueryData<AppDetailWithSite>(
+              context.client.setQueryData(
                 consoleQuery.apps.byAppId.get.queryKey({ input: { params: variables.params } }),
                 (detail) =>
                   detail
@@ -477,11 +476,11 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
                     : undefined,
               )
 
-              void context.client.invalidateQueries({
-                queryKey: consoleQuery.apps.byAppId.get.queryKey({
+              void invalidateQueryKeys(context.client, [
+                consoleQuery.apps.byAppId.get.queryKey({
                   input: { params: variables.params },
                 }),
-              })
+              ])
             },
           },
         },
@@ -542,7 +541,7 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
 
                 const { code } = data
                 if (code !== undefined) {
-                  context.client.setQueryData<AppDetailWithSite>(
+                  context.client.setQueryData(
                     consoleQuery.apps.byAppId.get.queryKey({
                       input: { params: variables.params },
                     }),
@@ -556,11 +555,11 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
                   )
                 }
 
-                void context.client.invalidateQueries({
-                  queryKey: consoleQuery.apps.byAppId.get.queryKey({
+                void invalidateQueryKeys(context.client, [
+                  consoleQuery.apps.byAppId.get.queryKey({
                     input: { params: variables.params },
                   }),
-                })
+                ])
               },
             },
           },
@@ -614,11 +613,11 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
         post: {
           mutationOptions: {
             onSuccess: (_data, { params }, _result, { client }) =>
-              client.invalidateQueries({
-                queryKey: consoleQuery.apps.byAppId.triggers.get.queryKey({
+              invalidateQueryKeys(client, [
+                consoleQuery.apps.byAppId.triggers.get.queryKey({
                   input: { params: { app_id: params.app_id } },
                 }),
-              }),
+              ]),
           },
         },
       },

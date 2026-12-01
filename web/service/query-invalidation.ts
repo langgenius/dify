@@ -1,4 +1,6 @@
-import type { Query, QueryClient, QueryKey } from '@tanstack/react-query'
+import type { InvalidateQueryFilters, Query, QueryClient, QueryKey } from '@tanstack/react-query'
+
+type InvalidateQueryKeysOptions = Pick<InvalidateQueryFilters, 'exact'>
 
 // Fetches `invalidateQueries` would not restart: a first load (it joins that
 // request) or an unobserved query (it is only marked stale, and the read in
@@ -6,8 +8,20 @@ import type { Query, QueryClient, QueryKey } from '@tanstack/react-query'
 const isUnrestartedFetch = (query: Query) =>
   query.state.fetchStatus === 'fetching' && (query.state.data === undefined || !query.isActive())
 
-function invalidateEach(client: QueryClient, queryKeys: QueryKey[]) {
-  return Promise.all(queryKeys.map((queryKey) => client.invalidateQueries({ queryKey })))
+function invalidateEach(
+  client: QueryClient,
+  queryKeys: QueryKey[],
+  options?: InvalidateQueryKeysOptions,
+) {
+  const exact = options?.exact
+  return Promise.all(
+    queryKeys.map((queryKey) =>
+      client.invalidateQueries({
+        queryKey,
+        ...(exact !== undefined && { exact }),
+      }),
+    ),
+  )
 }
 
 /**
@@ -19,13 +33,29 @@ function invalidateEach(client: QueryClient, queryKeys: QueryKey[]) {
  * are restarted by `invalidateQueries` itself, so nothing on screen reverts to
  * earlier data. Without such a fetch the invalidation starts right away, as before.
  */
-export function invalidateQueryKeys(client: QueryClient, queryKeys: QueryKey[]) {
+export function invalidateQueryKeys(
+  client: QueryClient,
+  queryKeys: QueryKey[],
+  options?: InvalidateQueryKeysOptions,
+) {
+  const exact = options?.exact
   const cache = client.getQueryCache()
   const hasUnrestartedFetch = queryKeys.some(
-    (queryKey) => cache.findAll({ queryKey, predicate: isUnrestartedFetch }).length > 0,
+    (queryKey) =>
+      cache.findAll({
+        queryKey,
+        ...(exact !== undefined && { exact }),
+        predicate: isUnrestartedFetch,
+      }).length > 0,
   )
-  if (!hasUnrestartedFetch) return invalidateEach(client, queryKeys)
+  if (!hasUnrestartedFetch) return invalidateEach(client, queryKeys, options)
   return Promise.all(
-    queryKeys.map((queryKey) => client.cancelQueries({ queryKey, predicate: isUnrestartedFetch })),
-  ).then(() => invalidateEach(client, queryKeys))
+    queryKeys.map((queryKey) =>
+      client.cancelQueries({
+        queryKey,
+        ...(exact !== undefined && { exact }),
+        predicate: isUnrestartedFetch,
+      }),
+    ),
+  ).then(() => invalidateEach(client, queryKeys, options))
 }

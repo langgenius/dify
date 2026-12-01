@@ -3,7 +3,13 @@ import type {
   WebAppAuthSearchForWhilteListCandidatesData,
 } from '@dify/contracts/enterprise/types.gen'
 import type { Subject } from '@/models/access-control'
-import { skipToken, useInfiniteQuery, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import {
+  queryOptions,
+  skipToken,
+  useInfiniteQuery,
+  useQuery,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { SubjectType } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
@@ -116,15 +122,17 @@ export const useGetUserCanAccessApp = ({
 }) => {
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const webappAuthEnabled = systemFeatures.webapp_auth.enabled
-  return useQuery({
-    queryKey: [NAME_SPACE, 'user-can-access-app', appId, webappAuthEnabled, isInstalledApp],
-    queryFn: !webappAuthEnabled
-      ? () => ({ result: true })
-      : appId
-        ? () => getUserCanAccess(appId, isInstalledApp)
-        : skipToken,
-    enabled: enabled !== undefined ? enabled : !!appId,
-    staleTime: 0,
-    gcTime: 0,
-  })
+  return useQuery(
+    queryOptions({
+      queryKey: [NAME_SPACE, 'user-can-access-app', appId, webappAuthEnabled, isInstalledApp],
+      queryFn: !webappAuthEnabled
+        ? () => ({ result: true })
+        : appId
+          ? () => getUserCanAccess(appId, isInstalledApp)
+          : skipToken,
+      enabled: enabled !== undefined ? enabled : !!appId,
+      staleTime: 0,
+      gcTime: 0,
+    }),
+  )
 }

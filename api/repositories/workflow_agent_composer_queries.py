@@ -8,6 +8,7 @@ from models.agent import (
     Agent,
     AgentConfigDraftType,
     AgentConfigSnapshot,
+    AgentKind,
     AgentScope,
     AgentStatus,
     WorkflowAgentBindingType,
@@ -144,7 +145,9 @@ def _copy_roster_snapshot_to_binding(
     if binding.agent_id != source_agent_id:
         raise WorkflowComposerCopyRejectedError("Source agent does not match the current workflow node binding.")
 
-    source = find_workflow_composer_agent(session, tenant_id=tenant_id, agent_id=source_agent_id)
+    source = find_workflow_composer_agent(
+        session, tenant_id=tenant_id, agent_id=source_agent_id, agent_kind=AgentKind.DIFY_AGENT
+    )
     if source is None:
         raise AgentComposerAgentMissingError
     if source.scope != AgentScope.ROSTER or source.status != AgentStatus.ACTIVE:
@@ -257,16 +260,24 @@ def find_workflow_composer_binding(
 
 
 def find_workflow_composer_agent(
-    session: Session, *, tenant_id: str, agent_id: str | None, for_update: bool = False
+    session: Session,
+    *,
+    tenant_id: str,
+    agent_id: str | None,
+    agent_kind: AgentKind | None = None,
+    for_update: bool = False,
 ) -> Agent | None:
     """Load the tenant's Agent, or return None when the ID is absent or unavailable.
 
+    Native Composer mutations pass a kind to exclude external Agents.
     Before a write the caller may lock and refresh the Agent without flushing
     pending changes. The caller owns the session and its transaction.
     """
     if not agent_id:
         return None
     stmt = select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id)
+    if agent_kind is not None:
+        stmt = stmt.where(Agent.agent_kind == agent_kind)
     if for_update:
         stmt = stmt.with_for_update().execution_options(populate_existing=True, autoflush=False)
     return session.scalar(stmt.limit(1))

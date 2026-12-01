@@ -99,6 +99,7 @@ from models.agent import (
     AgentConfigVersionKind,
     AgentDebugConversation,
     AgentHomeSnapshot,
+    AgentKind,
     AgentScope,
     AgentSource,
     AgentStatus,
@@ -1210,6 +1211,7 @@ def test_node_composer_copy_validate_and_candidates(
     assert unpublished.status_code == HTTPStatus.BAD_REQUEST, unpublished.get_json()
     assert unpublished.get_json()["code"] == "invalid_composer_config_error"
     with harness.sessions.begin() as session:
+        session.get_one(Agent, source_agent_id).agent_kind = AgentKind.EXTERNAL_A2A
         session.add(
             AgentConfigRevision(
                 tenant_id=harness.tenant_id,
@@ -1219,6 +1221,12 @@ def test_node_composer_copy_validate_and_candidates(
                 operation=AgentConfigRevisionOperation.PUBLISH_DRAFT,
             )
         )
+    external_source = harness.client.post(copy_path, json=payload, headers=harness.headers)
+    assert external_source.status_code == HTTPStatus.NOT_FOUND, external_source.get_json()
+    assert external_source.get_json()["code"] == "agent_not_found_error"
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, source_agent_id).agent_kind = AgentKind.DIFY_AGENT
+
     stale = harness.client.post(
         copy_path, json={**payload, "source_snapshot_id": stale_snapshot_id}, headers=harness.headers
     )
