@@ -23,6 +23,7 @@ from repositories.external_agents.observability_repository import ExternalObserv
 from services.external_agents.contracts import ExternalOrigin
 from services.external_agents.traceability import ReportedCallUsage, TraceLimits
 from services.external_agents.workflow_runtime import ExternalNodeJob
+from services.file_adapters import build_file_service
 from services.workflow_service import WorkflowService
 from tests.unit_tests.adapters.external_agents.test_workflow_node_branches import node_case
 from tests.unit_tests.repositories.external_agents import test_runtime_repository as fixtures
@@ -98,6 +99,7 @@ def test_standalone_terminal_recovers_frozen_inputs_and_known_usage(
         TypeBase.metadata.tables[ExternalAgentTraceUsageSummary.__tablename__].drop(bound_engine(sessions))
     wake = DifyExternalWorkflowWake(
         sessions=sessions,
+        files=build_file_service(session_factory=sessions),
         usage=ExternalObservabilityRepository(sessions=sessions, limits=TraceLimits()),
         enqueue_resume=lambda _run: None,
         now=clock.now,

@@ -62,6 +62,7 @@ from services.external_agents.workflow_runtime import (
     ExternalWorkflowRuntime,
     WorkflowBindingReader,
 )
+from services.file_service import UploadFileCreator
 
 logger = logging.getLogger(__name__)
 
@@ -486,10 +487,12 @@ class DifyExternalWorkflowWake:
         sessions: sessionmaker[Session],
         enqueue_resume: Callable[[str], None],
         usage: ExternalExecutionUsageQuery,
+        files: UploadFileCreator,
         now: Callable[[], datetime] | None = None,
     ) -> None:
         self._sessions, self._enqueue_resume = sessions, enqueue_resume
         self._usage = usage
+        self._files = files
         self._now = now or (lambda: datetime.now(UTC))
 
     def wake(self, scope: RuntimeScope, invocation) -> bool:
@@ -622,10 +625,10 @@ class DifyExternalWorkflowWake:
         frozen inputs and metadata. Replay replaces totals without another Send;
         unavailable usage cannot change business status or inferred token use.
         """
-        from core.repositories import DifyCoreRepositoryFactory
         from graphon.entities import WorkflowNodeExecution
         from models.account import Account
         from models.workflow import WorkflowNodeExecutionTriggeredFrom
+        from repositories.workflow.factory import WorkflowRepositoryFactory
         from services.workflow_draft_variable_service import DraftVariableSaver
 
         job = invocation.job.get("_node_debug")
@@ -724,18 +727,20 @@ class DifyExternalWorkflowWake:
                     node_type=row.node_type,
                     node_execution_id=row.id,
                     user=account,
+                    files=self._files,
                 ).save(
                     process_data={"external_invocation_id": invocation.id},
                     outputs=outputs,
                 )
             if account is None:
                 return True
-            repository = DifyCoreRepositoryFactory.create_workflow_node_execution_repository(
+            repository = WorkflowRepositoryFactory.create_workflow_node_execution_repository(
                 session_factory=self._sessions,
                 tenant_id=scope.tenant_id,
                 user=account,
                 app_id=app_id,
                 triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
+                files=self._files,
             )
             terminal = WorkflowNodeExecution(
                 id=row.id,

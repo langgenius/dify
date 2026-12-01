@@ -81,6 +81,7 @@ from services.external_agents.runtime_contracts import (
 )
 from services.external_agents.traceability import TraceLimits
 from services.external_agents.workflow_runtime import ExternalNodeJob
+from services.file_adapters import build_file_service
 
 type Domain = tuple[ExternalRuntimeRepository, sessionmaker[Session], RuntimeScope, str, str]
 type WorkflowDomain = tuple[Domain, ExecutionIdentity, str, ExternalNodeJob]
@@ -1507,6 +1508,7 @@ def test_external_result_consumption_mirrors_exact_caller_before_async_history_a
         user=account,
         app_id=required_id(scope.app_id),
         triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+        files=build_file_service(session_factory=sessions),
     )
     entity = WorkflowAppGenerateEntity(
         task_id=uid(),
@@ -1632,6 +1634,7 @@ def test_graphon_external_checkpoint_restores_same_execution_and_reads_fixed_res
     resumed_ids = []
     wake = DifyExternalWorkflowWake(
         sessions=sessions,
+        files=build_file_service(session_factory=sessions),
         usage=ExternalObservabilityRepository(sessions=sessions, limits=TraceLimits()),
         enqueue_resume=resumed_ids.append,
         now=clock.now,
@@ -1699,6 +1702,7 @@ def test_wake_delivery_is_not_consumption_and_claimed_resume_crash_fails_at_pers
 
     wake = DifyExternalWorkflowWake(
         sessions=sessions,
+        files=build_file_service(session_factory=sessions),
         usage=ExternalObservabilityRepository(sessions=sessions, limits=TraceLimits()),
         enqueue_resume=publish,
         now=clock.now,
@@ -1806,6 +1810,7 @@ def test_node_debug_returns_pause_then_writes_terminal_last_run_and_draft_variab
     command(new_domain, runtime, clock, "dispatch")
     wake = DifyExternalWorkflowWake(
         sessions=sessions,
+        files=build_file_service(session_factory=sessions),
         usage=ExternalObservabilityRepository(sessions=sessions, limits=TraceLimits()),
         enqueue_resume=lambda _run_id: None,
     )

@@ -7,8 +7,10 @@ import pytest
 from sqlalchemy import event, select
 
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
+from models.base import TypeBase
 from models.external_agent import ExternalAgentHead
 from models.external_agent_trace import ExternalAgentDataTombstone
+from models.knowledge_fs import KnowledgeFSSpaceTagBinding
 from models.model import Tag, TagBinding
 from repositories.tag_repository import TagRepository
 from services.external_agents.contracts import AssetPage
@@ -87,6 +89,9 @@ def test_native_and_disabled_external_share_one_pool_without_mutating_asset_stat
     repository.delete_bindings(control.context.active_workspace_id, TagBindingInput((tag_id,), external, TagKind.AGENT))
     assert repository.list_tags(control.context.active_workspace_id, "agent", None)[0].binding_count == 1
     assert page(control, tag_id).items == ()
+    TypeBase.metadata.create_all(
+        bound_engine(control.database[1]), tables=[TypeBase.metadata.tables[KnowledgeFSSpaceTagBinding.__tablename__]]
+    )
     repository.delete_tag(control.context.active_workspace_id, tag_id)
     with control.database[1]() as session:
         assert session.scalar(select(TagBinding.id).where(TagBinding.tag_id == tag_id)) is None

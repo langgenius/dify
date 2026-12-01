@@ -254,7 +254,9 @@ def build_external_agent_services(
         ),
         outputs=normalizer,
         observer=normalizer,
-        wake=DifyExternalWorkflowWake(sessions=sessions, enqueue_resume=_resume, usage=observations, now=clock.now),
+        wake=DifyExternalWorkflowWake(
+            sessions=sessions, enqueue_resume=_resume, usage=observations, files=files, now=clock.now
+        ),
         clock=clock,
         ids=ids,
         settings=settings,

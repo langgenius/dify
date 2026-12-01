@@ -42,6 +42,7 @@ from services.external_agents.io_contracts import OutputField, OutputFieldKind
 from services.external_agents.protocol import GatewayPort, GatewayReceipt, GatewayReceiptKind
 from services.external_agents.runtime_contracts import RuntimeError
 from services.external_agents.traceability import TraceLimits
+from services.file_adapters import build_file_service
 from tests.unit_tests.repositories.external_agents import test_runtime_repository as runtime_fixtures
 from tests.unit_tests.repositories.external_agents.test_runtime_repository import (
     Clock,
@@ -307,6 +308,7 @@ def test_failed_node_debug_projects_error_handling_to_its_exact_sql_caller(
     command(debug_domain, runtime, clock, "dispatch")
     wake = DifyExternalWorkflowWake(
         sessions=sessions,
+        files=build_file_service(session_factory=sessions),
         usage=ExternalObservabilityRepository(sessions=sessions, limits=TraceLimits()),
         enqueue_resume=lambda _run: None,
         now=clock.now,
@@ -385,6 +387,7 @@ def test_debug_wake_cannot_reanimate_an_expired_owner_or_overwrite_another_invoc
             session.delete(stored(session, Account, scope.initiator_id))
     wake = DifyExternalWorkflowWake(
         sessions=sessions,
+        files=build_file_service(session_factory=sessions),
         usage=ExternalObservabilityRepository(sessions=sessions, limits=TraceLimits()),
         enqueue_resume=lambda _run: None,
         now=clock.now,

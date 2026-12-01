@@ -11,15 +11,13 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from enums.creator import CreatorUserRole
-from services.entities.upload_file import FileUploadActor
-from services.file_adapters import build_file_service
 from sqlalchemy import Table, create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.external_agents.files import DifyFileAdapter
 from adapters.external_agents.test_files import ExternalTestFileUpload
 from adapters.external_agents.transport import BoundedTransport
+from enums.creator import CreatorUserRole
 from extensions.ext_storage import Storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from machinery.context import RequestContext
@@ -30,6 +28,7 @@ from models.model import App, AppMode
 from models.tools import ToolFile
 from repositories.external_agents.file_lifecycle_repository import ExternalFileLifecycleRepository
 from repositories.external_agents.observability_repository import DatabaseTemporaryTestFileRemover
+from services.entities.upload_file import FileUploadActor
 from services.external_agents.file_profile import FileLimits
 from services.external_agents.io_contracts import (
     ExternalActorRole,
@@ -42,6 +41,7 @@ from services.external_agents.io_contracts import (
     JsonObject,
     StoredFile,
 )
+from services.file_adapters import build_file_service
 from services.file_service import FileService
 
 type FileDomain = tuple[DifyFileAdapter, FileService, Lifecycle, sessionmaker[Session], FileEgress]

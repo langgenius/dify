@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from aliyun.log import GetLogsRequest, GetLogsResponse
 from pytest_mock import MockerFixture
+from repositories.factory import DifyAPIRepositoryFactory
 from sqlalchemy.orm import sessionmaker
 
 from extensions.logstore.aliyun_logstore import AliyunLogStore
@@ -20,7 +21,6 @@ from extensions.logstore.repositories.logstore_api_workflow_node_execution_repos
 from graphon.enums import WorkflowNodeExecutionStatus
 from models.enums import CreatorUserRole
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom
-from repositories.factory import DifyAPIRepositoryFactory
 from tests.helpers.unit.config_override import config_overrides_context
 
 

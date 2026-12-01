@@ -13,7 +13,6 @@ from uuid import uuid4
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
-from services.file_adapters import build_file_service
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -35,7 +34,7 @@ from repositories.external_agents.file_lifecycle_repository import ExternalFileL
 from repositories.external_agents.observability_repository import DatabaseTemporaryTestFileRemover
 from repositories.external_agents.test_file_access_repository import ExternalTestFileAccessRepository
 from repositories.external_agents.test_file_repository import ExternalTestFileRepository
-from repositories.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
+from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.external_agents.contracts import (
     ExternalAgentConflictError,
@@ -51,6 +50,7 @@ from services.external_agents.runtime_contracts import ExecutionIdentity, Invoca
 from services.external_agents.test_file_access import ExternalTestFileAccessService
 from services.external_agents.test_file_access import TestFileURL as ScopedURL
 from services.external_agents.test_service import TestFile as InputFile
+from services.file_adapters import build_file_service
 from services.file_service import FileService
 from services.upload_file_delivery_service import UploadFileDeliveryService
 from tests.helpers.unit.config_override import config_overrides_context

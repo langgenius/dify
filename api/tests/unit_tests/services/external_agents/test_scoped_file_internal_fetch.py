@@ -12,7 +12,6 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 from flask import has_app_context
-from services.entities.upload_file import FileUploadActor
 
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope
@@ -20,6 +19,7 @@ from core.file import remote_fetcher
 from core.tools.signature import verify_tool_file_signature
 from graphon.file import helpers as file_helpers
 from models.enums import CreatorUserRole
+from services.entities.upload_file import FileUploadActor
 from tests.unit_tests.services.external_agents.test_scoped_file_urls import FileURLs, input_link, urls
 
 __all__ = ["urls"]

@@ -5,8 +5,6 @@ from threading import Barrier
 
 import pytest
 from flask import Flask, has_app_context
-from graphon.node_events import StreamCompletedEvent
-from graphon.runtime import InitParams, RuntimeState, VariablePool
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -14,6 +12,8 @@ from adapters.external_agents.workflow_node import ExternalAgentNode, task_parts
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.workflow.node_factory import DifyNodeFactory
 from extensions.ext_application_services import ApplicationServices
+from graphon.node_events import StreamCompletedEvent
+from graphon.runtime import InitParams, RuntimeState, VariablePool
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.external_agent import ExternalAgentInvocation
 from models.model import App, AppMode
