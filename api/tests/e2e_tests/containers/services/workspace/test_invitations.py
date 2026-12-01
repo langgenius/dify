@@ -74,9 +74,7 @@ def test_invitation_token_round_trip_and_acceptance(
     send.assert_called_once_with(
         language="en-US", to=invited.email, token=token, inviter_name=owner.name, workspace_name=tenant.name
     )
-    assert services.workspaces.members.get_role(tenant.id, invited.id) == (
-        TenantAccountRole.ADMIN if status == AccountStatus.PENDING else None
-    )
+    assert services.workspaces.members.get_role(tenant.id, invited.id) is None
     lookup = InvitationLookup(workspace_id=None, email=None, token=token)
     checked = services.accounts.activation.check(lookup)
     assert checked.is_valid
@@ -135,6 +133,42 @@ def test_previous_workspace_scoped_token_format_can_be_accepted_and_revoked(
     assert redis_client.get(key) is None
     assert not services.accounts.activation.check(lookup).is_valid
     assert services.workspaces.members.get_role(tenant.id, invited.id) == TenantAccountRole.NORMAL
+
+
+@pytest.mark.usefixtures("flask_app_with_containers")
+def test_subject_revocation_without_an_active_invitation_has_a_bounded_ttl() -> None:
+    workspace_id = str(uuid4())
+    account_id = str(uuid4())
+    state_key = f"member_invite:subject:{workspace_id}:{account_id}:state"
+    store = RedisInvitationTokenStore(redis=redis_client)
+    try:
+        store.revoke_subject(workspace_id, account_id)
+
+        ttl = redis_client.pttl(state_key)
+        assert redis_client.get(state_key) == b"revoked"
+        assert 0 < ttl <= dify_config.INVITE_EXPIRY_HOURS * 60 * 60 * 1000
+    finally:
+        redis_client.delete(state_key)
+
+
+@pytest.mark.usefixtures("flask_app_with_containers")
+def test_subject_revocation_preserves_an_active_invitation_remaining_ttl() -> None:
+    workspace_id = str(uuid4())
+    account_id = str(uuid4())
+    state_key = f"member_invite:subject:{workspace_id}:{account_id}:state"
+    store = RedisInvitationTokenStore(redis=redis_client)
+    try:
+        redis_client.set(state_key, "active-token", px=60_000)
+        ttl_before = redis_client.pttl(state_key)
+
+        store.revoke_subject(workspace_id, account_id)
+
+        ttl_after = redis_client.pttl(state_key)
+        assert redis_client.get(state_key) == b"revoked"
+        assert 0 < ttl_after <= ttl_before
+        assert ttl_after >= ttl_before - 2_000
+    finally:
+        redis_client.delete(state_key)
 
 
 @pytest.mark.parametrize("reason", ["expired", "missing-account", "missing-workspace", "archived", "wrong-email"])

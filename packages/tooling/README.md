@@ -205,6 +205,11 @@ Web uses native Oxlint rules to discourage deprecated APIs and new handwritten r
 - `no-restricted-imports` rejects new value imports from common HTTP packages
   (including Ky, Axios, Undici and Node http/https). Type-only imports remain allowed.
   Existing legacy-service and localStorage import/access restrictions remain active.
+- `no-restricted-properties` also rejects any `randomUUID` property access, such as
+  `crypto.randomUUID()` or `globalThis.crypto?.randomUUID?.()`. Browsers expose it only
+  in secure contexts, so it is undefined on self-hosted consoles opened over plain HTTP.
+  Use `v4` from `uuid`, which calls the native API when available and falls back to
+  `crypto.getRandomValues`. Server-only code may disable the rule inline with a reason.
 
 `typescript/no-deprecated` applies throughout Web, including tests, mocks, stories,
 test infrastructure, and maintenance scripts. The raw transport and HTTP-client import
@@ -249,6 +254,23 @@ transitive dependencies or detect unused namespaces. Keep the first namespace
 compatible with the caller because it defines the default translation namespace.
 The rule has no automatic fix because choosing the dependencies requires reading
 the translation calls.
+
+### TanStack Query Governance Rules
+
+- `dify/no-query-data-type-parameters` forbids explicit generic type arguments on
+  `useQuery`, `useSuspenseQuery`, `useInfiniteQuery`, `useSuspenseInfiniteQuery`,
+  `useMutation`, `getQueryData`, and `setQueryData`. Pass tagged keys from
+  `consoleQuery`, `webAppQuery`, or `queryOptions()` so cache and hook data types are
+  inferred from `DataTag` or `queryFn` / `mutationFn`. Batch prefix operations such as
+  `setQueriesData` and `getQueriesData` are excluded because partial prefix keys do not
+  carry a single `DataTag`.
+- `dify/prefer-invalidate-query-keys` applies to `web/service/console/policies/**` and
+  `web/service/webapp/**` (excluding `web/service/query-invalidation.ts` and
+  `web/service/console/mutation-invalidation.ts`). It forbids direct
+  `.invalidateQueries(...)` calls and directs policies to `invalidateQueryKeys`, which
+  cancels in-flight first loads and unmounted/unobserved queries before invalidating.
+  Intentional special options such as `refetchType: 'none'` should use a documented
+  `oxlint-disable-next-line` directive.
 
 ### Introducing New Plugins or Rules
 
