@@ -10,10 +10,10 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getErrorMessage } from '@/utils/error-message'
 import { GoldenQuestionDialog } from '../quality/golden-question-dialog'
-import { goldenQuestionQueriesKey } from '../quality/quality-model'
 import { newKnowledgeQualityBadCasesPath, newKnowledgeQualityPath } from '../routes'
 import { useKnowledgeSpacePermission } from '../space/context'
 import { QualityActions } from './results'
@@ -114,13 +114,14 @@ export function RetrievalQualityWorkflow() {
       } catch (error) {
         // 409: the trace already has an unresolved bad case, so the record is in the wanted state.
         if (getHttpErrorStatus(error) !== 409) throw error
+        // A successful create leaves the list to the invalidation fallback; this one failed.
+        void invalidateQueryKeys(queryClient, [
+          consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.get.key({
+            input: { params: { control_space_id: knowledgeSpaceId } },
+            type: 'infinite',
+          }),
+        ])
       }
-      void queryClient.invalidateQueries({
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.get.key({
-          input: { params: { control_space_id: knowledgeSpaceId } },
-          type: 'infinite',
-        }),
-      })
       setQualityDecisions((current) => ({ ...current, [resultKey]: 'bad-case' }))
       void refetchTraces()
     } catch (error) {
@@ -145,9 +146,6 @@ export function RetrievalQualityWorkflow() {
           tags: draft.tags,
         },
         params: { control_space_id: knowledgeSpaceId },
-      })
-      await queryClient.invalidateQueries({
-        queryKey: goldenQuestionQueriesKey(knowledgeSpaceId),
       })
       setQualityDecisions((current) => ({ ...current, [promotion.resultKey]: 'golden' }))
       setGoldenPromotion(undefined)

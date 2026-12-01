@@ -10,22 +10,14 @@ import { pluginDeclarationToCardPluginProps } from '../../utils'
 import LoadedItem from './loaded-item'
 
 type Props = Readonly<{
-  checked: boolean
-  onCheckedChange: (plugin: Plugin) => void
+  value: React.ComponentProps<typeof LoadedItem>['value']
   dependency: GitHubItemAndMarketPlaceDependency
   versionInfo: VersionProps
   onFetchedPayload: (payload: Plugin) => void
   onFetchError: () => void
 }>
 
-const Item: FC<Props> = ({
-  checked,
-  onCheckedChange,
-  dependency,
-  versionInfo,
-  onFetchedPayload,
-  onFetchError,
-}) => {
+const Item: FC<Props> = ({ value, dependency, versionInfo, onFetchedPayload, onFetchError }) => {
   const info = dependency.value
   const { data, error } = useQuery(
     consoleQuery.workspaces.current.plugin.upload.github.post.queryOptions({
@@ -55,13 +47,6 @@ const Item: FC<Props> = ({
     if (error) onFetchError()
   }, [error])
   if (!payload) return <Loading />
-  return (
-    <LoadedItem
-      payload={payload}
-      versionInfo={versionInfo}
-      checked={checked}
-      onCheckedChange={onCheckedChange}
-    />
-  )
+  return <LoadedItem payload={payload} versionInfo={versionInfo} value={value} />
 }
 export default React.memo(Item)

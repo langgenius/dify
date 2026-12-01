@@ -57,9 +57,10 @@ describe('NewKnowledgeList card actions', () => {
       await setup()
 
       const cardLink = page.getByRole('link', { name: 'Support knowledge' })
-      const actions = page.getByRole('button', { name: 'common.operation.more' })
+      const actions = page.getByRole('button', { name: /common\.operation\.moreActionsFor/ })
       await expect.element(cardLink.getByRole('button')).not.toBeInTheDocument()
 
+      await user.hover(cardLink)
       await user.click(actions)
 
       await expect
@@ -80,7 +81,8 @@ describe('NewKnowledgeList card actions', () => {
         .mockResolvedValue(spacesPage())
       await setup()
 
-      await user.click(page.getByRole('button', { name: 'common.operation.more' }))
+      await user.hover(page.getByRole('link', { name: 'Support knowledge' }))
+      await user.click(page.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
       await user.click(page.getByRole('menuitem', { name: 'common.operation.delete' }))
       const dialog = page.getByRole('alertdialog')
       const confirmation = dialog.getByRole('textbox')
@@ -116,7 +118,8 @@ describe('NewKnowledgeList card actions', () => {
       )
       await setup()
 
-      await user.click(page.getByRole('button', { name: 'common.operation.more' }))
+      await user.hover(page.getByRole('link', { name: 'Support knowledge' }))
+      await user.click(page.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
       await user.click(page.getByRole('menuitem', { name: 'common.operation.delete' }))
       const dialog = page.getByRole('alertdialog')
       const confirmation = dialog.getByRole('textbox')

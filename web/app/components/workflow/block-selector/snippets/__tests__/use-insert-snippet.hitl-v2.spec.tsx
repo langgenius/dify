@@ -42,13 +42,31 @@ const approval = (id: string, version?: '2') =>
       title: 'Approval',
     },
   })
+const createSnippetWorkflowFixture = (
+  graph: SnippetWorkflowResponse['graph'],
+): SnippetWorkflowResponse => ({
+  conversation_variables: [],
+  created_at: 0,
+  environment_variables: [],
+  features: {},
+  graph,
+  hash: 'hash-1',
+  id: 'snippet-1',
+  marked_comment: '',
+  marked_name: '',
+  rag_pipeline_variables: [],
+  tool_published: false,
+  updated_at: 0,
+  version: '1',
+})
+
 function setup(nodes: Node[], insertedNode: Node) {
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData<Pick<SnippetWorkflowResponse, 'graph'>>(
+  queryClient.setQueryData(
     consoleQuery.snippets.bySnippetId.workflows.publish.get.queryKey({
       input: { params: { snippet_id: 'snippet-1' } },
     }),
-    { graph: { nodes: [insertedNode], edges: [] } },
+    createSnippetWorkflowFixture({ nodes: [insertedNode], edges: [] }),
   )
   return renderWorkflowCanvasHook(
     () => ({

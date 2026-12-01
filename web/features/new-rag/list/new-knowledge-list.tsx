@@ -8,13 +8,7 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  useInfiniteQuery,
-  useMutation,
-  useQueries,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQueries, useQuery } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import { createParser, parseAsString, useQueryState } from 'nuqs'
@@ -96,7 +90,6 @@ function isUnavailableError(error: unknown) {
 export function NewKnowledgeList() {
   const { t } = useTranslation(['knowledgeSpace', 'dataset'])
   const { t: tCommon } = useTranslation(['common'])
-  const queryClient = useQueryClient()
   const listRef = useRef<HTMLElement>(null)
   const [deleteDialog] = useState(() =>
     createAlertDialogHandle<{
@@ -280,9 +273,9 @@ export function NewKnowledgeList() {
             onValueChange={(value) => void setSearchValue(value || null)}
           />
         </div>
-        {canCreate && (
-          <div className="flex items-center gap-1">
-            {storageLimit === null ? (
+        <div className="flex items-center gap-2">
+          {canCreate &&
+            (storageLimit === null ? (
               <Link
                 href="/datasets/new/create"
                 className={cn(
@@ -304,9 +297,8 @@ export function NewKnowledgeList() {
                 <span>{createLabel}</span>
                 <span aria-hidden className="i-ri-arrow-down-s-line size-4 shrink-0" />
               </Button>
-            )}
-          </div>
-        )}
+            ))}
+        </div>
       </header>
       {storageLimit !== null && (
         <KnowledgeStorageLimitDialog
@@ -496,11 +488,6 @@ export function NewKnowledgeList() {
         type="knowledge"
         show={showTagManagementDialog}
         onClose={() => setShowTagManagementDialog(false)}
-        onTagsChange={() => {
-          void queryClient.invalidateQueries({
-            queryKey: consoleQuery.knowledgeFs.spaces.get.key(),
-          })
-        }}
       />
     </section>
   )

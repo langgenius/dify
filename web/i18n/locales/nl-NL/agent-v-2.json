@@ -180,7 +180,7 @@
   "agentDetail.configure.publishBar.published": "Gepubliceerd",
   "agentDetail.configure.publishBar.publishedAt": "Gepubliceerd {{time}}",
   "agentDetail.configure.publishBar.publishing": "Publiceren…",
-  "agentDetail.configure.publishBar.saved": "5 min geleden opgeslagen",
+  "agentDetail.configure.publishBar.saved": "Opgeslagen",
   "agentDetail.configure.publishBar.savedAt": "Opgeslagen {{time}}",
   "agentDetail.configure.publishBar.unpublishedChanges": "Niet-gepubliceerde wijzigingen",
   "agentDetail.configure.publishBar.upToDate": "Up-to-date",

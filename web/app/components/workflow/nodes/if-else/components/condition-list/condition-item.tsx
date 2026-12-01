@@ -489,14 +489,16 @@ const ConditionItem = ({
           </div>
         )}
       </div>
-      <div
-        className="ms-1 mt-1 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-lg text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive"
+      <button
+        type="button"
+        aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+        className="ms-1 mt-1 flex size-6 shrink-0 items-center justify-center rounded-lg text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         onClick={doRemoveCondition}
       >
-        <RiDeleteBinLine className="size-4" />
-      </div>
+        <RiDeleteBinLine className="size-4" aria-hidden />
+      </button>
     </div>
   )
 }

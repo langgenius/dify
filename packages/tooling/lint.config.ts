@@ -439,6 +439,25 @@ export const stylingContractRules = {
             '"{{className}}" is outside the {{component}} styling contract. The part owns its spacing and position.',
         },
         {
+          pattern: '^CoachmarkPopup$',
+          allow: ['min-h-*'],
+          message:
+            '"{{className}}" is outside the CoachmarkPopup styling contract. The popup owns its surface, width, spacing and focus ring; callers may only reserve a minimum height.',
+        },
+        {
+          pattern: '^CoachmarkActions$',
+          allow: ['items-*'],
+          message:
+            '"{{className}}" is outside the CoachmarkActions styling contract. The row owns its spacing and wrapping; callers may only change the cross-axis alignment.',
+        },
+        {
+          pattern:
+            '^(CoachmarkPortal|CoachmarkSpotlight|CoachmarkPositioner|CoachmarkArrow|CoachmarkTitle|CoachmarkStepLabel|CoachmarkDescription|CoachmarkClose)$',
+          allow: [],
+          message:
+            '"{{className}}" is outside the {{component}} styling contract. The part owns its appearance and position.',
+        },
+        {
           pattern: '^(Dialog|AlertDialog)Content$',
           allow: [
             'w-*',
@@ -1277,6 +1296,7 @@ export const lintConfig = {
         '@tanstack/query/no-void-query-fn': 'error',
         '@tanstack/query/mutation-property-order': 'error',
         '@tanstack/query/prefer-query-options': 'error',
+        'dify/no-query-data-type-parameters': 'error',
         'react/exhaustive-deps': 'warn',
         'react/no-array-index-key': 'warn',
         'react/no-clone-element': 'warn',
@@ -1466,6 +1486,7 @@ export const lintConfig = {
         'web/**/*.story.{jsx,tsx}',
       ],
       rules: {
+        'dify/no-redundant-cursor-pointer': 'error',
         'dify/require-title-for-truncated-text': 'warn',
       },
     },
@@ -1950,6 +1971,21 @@ export const lintConfig = {
       rules: {
         'dify/no-module-scope-clock': 'error',
         'dify/no-mutation-policy-bypass': 'error',
+      },
+    },
+    {
+      ...handwrittenApiScope,
+      files: [
+        'web/service/console/policies/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+        'web/service/webapp/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+      ],
+      excludeFiles: [
+        ...handwrittenApiScope.excludeFiles,
+        'web/service/query-invalidation.ts',
+        'web/service/console/mutation-invalidation.ts',
+      ],
+      rules: {
+        'dify/prefer-invalidate-query-keys': 'error',
       },
     },
     {

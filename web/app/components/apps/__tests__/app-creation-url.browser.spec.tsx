@@ -1,8 +1,8 @@
 import type { GetFeaturesResponse } from '@dify/contracts/api/console/features/types.gen'
 import { zAppPagination } from '@dify/contracts/api/console/apps/zod.gen'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { createInstance } from 'i18next'
 import { NuqsAdapter } from 'nuqs/adapters/react'
+import { act } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -11,6 +11,7 @@ import billing from '@/i18n/locales/en-US/billing.json'
 import common from '@/i18n/locales/en-US/common.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import time from '@/i18n/locales/en-US/time.json'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { installFakeApi } from '@/test/fake-api'
@@ -45,7 +46,7 @@ async function setup(listUrl: string, quota?: GetFeaturesResponse['apps']) {
       console: {
         apps: { get: () => noApps, starred: { get: () => noApps } },
         explore: { apps: { get: () => ({ recommended_apps: [], categories: [] }) } },
-        features: { get: () => zGetFeaturesResponse.parse({ apps: quota }) },
+        features: { get: () => createFeaturesFixture(quota ? { apps: quota } : {}) },
         tags: { get: () => [] },
         workspaces: { current: { members: { get: () => ({ accounts: [] }) } } },
       },
@@ -129,16 +130,26 @@ it('closes a creation dialog when browser Back leaves its entry', async () => {
   await expect.element(templates).not.toBeInTheDocument()
 })
 
-it('closes a dialog opened from a link in place, keeping Back to the previous page', async () => {
-  const { screen, goBack } = await setup('/apps?create=blank&mode=workflow')
-  const blank = screen.getByRole('dialog', { name: 'Create from Blank' })
-  await expect.element(blank.getByRole('heading', { name: 'Workflow', level: 4 })).toBeVisible()
+it.each([
+  { mode: 'workflow', selectedType: 'Workflow', otherType: 'Chatflow' },
+  { mode: 'advanced-chat', selectedType: 'Chatflow', otherType: 'Workflow' },
+])(
+  'preselects $selectedType from a creation link and closes in place, keeping Back to the previous page',
+  async ({ mode, selectedType, otherType }) => {
+    const { screen, goBack } = await setup(`/apps?create=blank&mode=${mode}`)
+    const blank = screen.getByRole('dialog', { name: 'Create from Blank' })
+    // Both type cards are always visible; the preview heading reflects the actual selection.
+    await expect.element(blank.getByRole('heading', { name: selectedType, level: 4 })).toBeVisible()
+    await expect
+      .element(blank.getByRole('heading', { name: otherType, level: 4 }))
+      .not.toBeInTheDocument()
 
-  await userEvent.keyboard('{Escape}')
-  await expect.element(blank).not.toBeInTheDocument()
-  await expect.poll(currentUrl).toBe('/apps')
-  await goBack('/previous-page')
-})
+    await userEvent.keyboard('{Escape}')
+    await expect.element(blank).not.toBeInTheDocument()
+    await expect.poll(currentUrl).toBe('/apps')
+    await goBack('/previous-page')
+  },
+)
 
 it('offers pricing to the workspace owner when usage exceeds the app limit', async () => {
   preview.canUpgrade = false
@@ -184,4 +195,19 @@ it('replaces a direct creation link with the app limit dialog at quota', async (
     .not.toBeInTheDocument()
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect.poll(currentUrl).toBe('/apps')
+})
+
+it('ignores dropped app files while Studio creation is at quota', async () => {
+  const { screen } = await setup('/apps', { size: 5, limit: 5 })
+  const create = screen.getByRole('button', { name: 'Create', exact: true })
+  await expect.element(create).toHaveAttribute('aria-haspopup', 'dialog')
+  const studio = screen.getByRole('region', { name: 'Studio' }).element()
+  const dataTransfer = new DataTransfer()
+  dataTransfer.items.add(new File(['kind: app'], 'app.yaml', { type: 'application/yaml' }))
+  await act(() => {
+    studio.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }))
+  })
+  await expect
+    .element(screen.getByRole('dialog', { name: /Import App|App limit reached/ }))
+    .not.toBeInTheDocument()
 })

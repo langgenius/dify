@@ -13,6 +13,7 @@ import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { knowledgeFsMetadataFieldsQueryOptions } from '@/service/knowledge-fs/metadata'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { getErrorMessage } from '@/utils/error-message'
 import { newKnowledgeDocumentsPath } from '../../../routes'
 import {
@@ -128,20 +129,12 @@ function DocumentMetadataCardContent() {
     [editing, entries, resolvedDrafts],
   )
 
-  const invalidateMetadataQueries = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey:
-          consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.byDocumentId.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.metadata.get.key(),
-      }),
+  const invalidateMetadataQueries = () =>
+    invalidateQueryKeys(queryClient, [
+      consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.byDocumentId.get.key(),
+      consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
+      consoleQuery.knowledgeFs.spaces.byControlSpaceId.metadata.get.key(),
     ])
-  }
 
   const createFieldMutation = useMutation({
     meta: { errorToast: false },
@@ -169,9 +162,9 @@ function DocumentMetadataCardContent() {
     onError: (error) => {
       // A failed creation may still have reached the server. Refresh the catalog so a retry
       // reports the existing field instead of skipping creation for a field that may not exist.
-      void queryClient.invalidateQueries({
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.metadata.get.key(),
-      })
+      void invalidateQueryKeys(queryClient, [
+        consoleQuery.knowledgeFs.spaces.byControlSpaceId.metadata.get.key(),
+      ])
       toast.error(
         getErrorMessage(error) ?? t(($) => $['settings.saveFailed'], { ns: 'knowledgeSpace' }),
       )
@@ -183,8 +176,6 @@ function DocumentMetadataCardContent() {
     },
   })
 
-  // The call site awaits a wider refresh (including the metadata catalog) before leaving edit
-  // mode, so it owns onSuccess instead of the shared document patch policy.
   const saveMutation = useMutation(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.documents.byDocumentId.patch.mutationOptions({
       meta: { errorToast: false },
@@ -192,11 +183,6 @@ function DocumentMetadataCardContent() {
         toast.error(
           getErrorMessage(error) ?? t(($) => $['settings.saveFailed'], { ns: 'knowledgeSpace' }),
         )
-      },
-      onSuccess: async () => {
-        await invalidateMetadataQueries()
-        cancelEditing()
-        toast.success(tCommon(($) => $['api.actionSuccess']))
       },
     }),
   )
@@ -236,10 +222,19 @@ function DocumentMetadataCardContent() {
       cancelEditing()
       return
     }
-    saveMutation.mutate({
-      body: { expectedRowVersion: editBaseline.rowVersion, patch },
-      params: { control_space_id: controlSpaceId, document_id: document.id },
-    })
+    // Runs after the policy's refresh, so edit mode closes on the saved values.
+    saveMutation.mutate(
+      {
+        body: { expectedRowVersion: editBaseline.rowVersion, patch },
+        params: { control_space_id: controlSpaceId, document_id: document.id },
+      },
+      {
+        onSuccess: () => {
+          cancelEditing()
+          toast.success(tCommon(($) => $['api.actionSuccess']))
+        },
+      },
+    )
   }
 
   const creating = createFieldMutation.isPending
@@ -291,7 +286,7 @@ function DocumentMetadataCardContent() {
                   <button
                     type="button"
                     aria-label={`${tCommon(($) => $['operation.remove'])} ${item.name}`}
-                    className="shrink-0 cursor-pointer rounded-md border-0 bg-transparent p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden disabled:cursor-not-allowed disabled:text-text-disabled disabled:hover:bg-transparent"
+                    className="shrink-0 rounded-md border-0 bg-transparent p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden disabled:cursor-not-allowed disabled:text-text-disabled disabled:hover:bg-transparent"
                     disabled={saving}
                     onClick={() => removeDraft(item.id)}
                   >
