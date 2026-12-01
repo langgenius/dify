@@ -285,7 +285,7 @@ uv run --project api --no-sync python -m pytest -c api/pytest.ini -o addopts='' 
   api/tests/unit_tests/services/external_agents \
   api/tests/unit_tests/repositories/external_agents \
   api/tests/unit_tests/migrations/test_external_agent_backend.py \
-  api/tests/unit_tests/extensions/test_external_agents_celery.py
+  api/tests/unit_tests/extensions/test_ext_celery.py
 uv run --project api --no-sync python -m ruff check \
   api/services/external_agents api/repositories/external_agents api/adapters/external_agents
 ```
