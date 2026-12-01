@@ -65,10 +65,15 @@ export const shareQueryKeys = {
     [NAME_SPACE, 'conversationName', address, params] as const,
 }
 
-const getWebAppQueryContext = () => {
+const getWebAppAddressContext = () => {
   const address = resolveWebAppAddress()
   return address ? { address } : undefined
 }
+
+const getWebAppQueryContext = () => ({
+  ...getWebAppAddressContext(),
+  authSession: getWebAppAuthSessionSnapshot(),
+})
 
 export const webAppAccessModeQueryOptions = (code: string | null) =>
   webAppQuery.webapp.accessMode.get.queryOptions({
@@ -212,7 +217,8 @@ export const shareConversationNameQueryOptions = (
 export const humanInputFormQueryOptions = (token: string) =>
   webAppQuery.form.humanInput.byFormToken.get.queryOptions({
     input: token ? { params: { form_token: token } } : skipToken,
-    context: getWebAppQueryContext(),
+    // Human-input forms are standalone token-addressed public pages, independent of WebApp accounts.
+    context: getWebAppAddressContext(),
     retry: false,
     select: (data) => data as unknown as HumanInputFormData,
   })

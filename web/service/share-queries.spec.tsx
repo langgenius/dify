@@ -1,7 +1,9 @@
+import type { WebAppSiteResponse } from '@dify/contracts/api/web/types.gen'
 import type { ReactNode } from 'react'
 import type { AppConversationData, ConversationItem } from '@/models/share'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
+import { ACCESS_TOKEN_LOCAL_STORAGE_NAME } from '@/config'
 import { httpErrorFromResponse } from '@/service/http-error'
 import {
   AppSourceType,
@@ -23,7 +25,11 @@ import {
   webAppMetaQueryOptions,
 } from './share-queries'
 import { webAppQuery } from './webapp'
-import { getWebAppAuthSessionSnapshot, setWebAppAccessToken } from './webapp-auth'
+import {
+  getWebAppAuthSessionSnapshot,
+  setWebAppAccessToken,
+  subscribeWebAppAuthSession,
+} from './webapp-auth'
 
 vi.mock('./share', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./share')>()
@@ -206,6 +212,86 @@ describe('webAppQuery-backed share query options and hooks', () => {
       expect(queryClient.getQueryState(paramsKey)?.status).toBe('success')
       expect(queryClient.getQueryState(statusKey)?.status).toBe('success')
     })
+  })
+
+  it('isolates cached /site, /meta, and access-mode queries across account switches even during the five-minute freshness window', async ({
+    onTestFinished,
+  }) => {
+    localStorage.clear()
+    sessionStorage.clear()
+    onTestFinished(() => {
+      localStorage.clear()
+      sessionStorage.clear()
+    })
+    onTestFinished(subscribeWebAppAuthSession(() => undefined))
+
+    window.history.replaceState({}, '', '/chat/account-isolated-app')
+    setWebAppAccessToken('account-a-token', 'end_user')
+
+    const freshClient = new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+          staleTime: 5 * 60 * 1000,
+        },
+      },
+    })
+    onTestFinished(() => freshClient.clear())
+
+    const createSitePayload = (endUserId: string): WebAppSiteResponse => ({
+      app_id: 'account-isolated-app',
+      can_replace_logo: false,
+      custom_config: null,
+      enable_site: true,
+      end_user_id: endUserId,
+      mode: 'chat',
+      plan: 'basic',
+      site: { chat_color_theme_inverted: false, title: 'Isolated App' },
+    })
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(createSitePayload('end-user-a')))
+      .mockResolvedValueOnce(Response.json(createSitePayload('end-user-b')))
+
+    const accountAInfoOptions = webAppInfoQueryOptions()
+    const accountAMetaKey = webAppMetaQueryOptions().queryKey
+    const accountAAccessModeKey = webAppAccessModeQueryOptions('account-isolated-app').queryKey
+    const formKeyBeforeSwitch = humanInputFormQueryOptions('tok-1').queryKey
+
+    await expect(freshClient.query(accountAInfoOptions)).resolves.toMatchObject({
+      end_user_id: 'end-user-a',
+    })
+
+    // Simulate another tab updating the account token.
+    localStorage.setItem(ACCESS_TOKEN_LOCAL_STORAGE_NAME, 'account-b-token')
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: ACCESS_TOKEN_LOCAL_STORAGE_NAME,
+        oldValue: 'account-a-token',
+        newValue: 'account-b-token',
+        storageArea: localStorage,
+      }),
+    )
+
+    const accountBInfoOptions = webAppInfoQueryOptions()
+    expect(accountBInfoOptions.queryKey).not.toEqual(accountAInfoOptions.queryKey)
+    expect(webAppMetaQueryOptions().queryKey).not.toEqual(accountAMetaKey)
+    expect(webAppAccessModeQueryOptions('account-isolated-app').queryKey).not.toEqual(
+      accountAAccessModeKey,
+    )
+    expect(humanInputFormQueryOptions('tok-1').queryKey).toEqual(formKeyBeforeSwitch)
+
+    // Executing pre-switch options after an account change is aborted by the transport.
+    await expect(freshClient.query({ ...accountAInfoOptions, staleTime: 0 })).rejects.toMatchObject(
+      { name: 'AbortError' },
+    )
+
+    // Querying with fresh options on the same QueryClient never reuses Account A's /site response.
+    await expect(freshClient.query(accountBInfoOptions)).resolves.toMatchObject({
+      end_user_id: 'end-user-b',
+    })
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
   })
 })
 
