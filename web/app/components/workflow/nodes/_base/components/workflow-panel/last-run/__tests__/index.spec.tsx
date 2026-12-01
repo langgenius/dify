@@ -117,8 +117,9 @@ it('reports a last run that fails to load', async () => {
 it('shows saved execution data while paused overrides its completed status', async () => {
   setup({ runningStatus: NodeRunningStatus.Succeeded, isPaused: true })
   expect(await screen.findByDisplayValue(/Saved answer/)).toHaveAttribute('readonly')
-  expect(screen.getByRole('status')).toHaveTextContent('appLog.status.stopped')
-  expect(screen.getByRole('status')).toHaveTextContent('9 Tokens')
+  const status = screen.getByRole('status')
+  expect(status).toHaveTextContent('appLog.status.stopped')
+  expect(status).toHaveTextContent('agentRoster.external.overview.testRun.tokens:{"value":"9"}')
 })
 
 it('respects a stopped single-run status', () => {

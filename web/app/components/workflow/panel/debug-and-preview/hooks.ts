@@ -27,8 +27,10 @@ import {
   getProcessedFiles,
   getProcessedFilesFromResponse,
 } from '@/app/components/base/file-uploader/utils'
+import { mergeExternalRunTracing } from '@/app/components/workflow-app/hooks/external-run-tracing'
 import { CUSTOM_NODE } from '@/app/components/workflow/constants'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
+import { isExternalAgentWaiting } from '@/app/components/workflow/nodes/agent-v2/execution'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { streamEvents } from '@/service/event-stream'
@@ -505,7 +507,32 @@ export const useChat = (
             ...responseItem.workflowProcess!,
             status: data.status as WorkflowRunningStatus,
             error: data.error,
+            pauseReasons: undefined,
           }
+          updateCurrentQAOnTree({
+            placeholderQuestionId,
+            questionItem,
+            responseItem,
+            parentId: params.parent_message_id,
+          })
+        },
+        onExternalWorkflowSnapshot: (run, executions) => {
+          responseItem.workflowProcess = {
+            ...responseItem.workflowProcess!,
+            status: run.status as WorkflowRunningStatus,
+            error: run.error ?? undefined,
+            pauseReasons:
+              run.status === 'paused' && executions.some(isExternalAgentWaiting)
+                ? responseItem.workflowProcess?.pauseReasons
+                : undefined,
+            tracing: mergeExternalRunTracing(responseItem.workflowProcess?.tracing, executions),
+          }
+          if (run.outputs && typeof run.outputs === 'object' && !Array.isArray(run.outputs)) {
+            const values = Object.values(run.outputs)
+            if (values.length === 1 && typeof values[0] === 'string')
+              responseItem.content = values[0]
+          }
+          handleResponding(run.status === 'paused' || run.status === 'running')
           updateCurrentQAOnTree({
             placeholderQuestionId,
             questionItem,
@@ -699,8 +726,12 @@ export const useChat = (
             parentId: params.parent_message_id,
           })
         },
-        onWorkflowPaused: ({ data: _data }) => {
-          responseItem.workflowProcess!.status = WorkflowRunningStatus.Paused
+        onWorkflowPaused: ({ data }) => {
+          responseItem.workflowProcess = {
+            ...responseItem.workflowProcess!,
+            status: WorkflowRunningStatus.Paused,
+            pauseReasons: data.reasons,
+          }
           updateCurrentQAOnTree({
             placeholderQuestionId,
             questionItem,
@@ -985,9 +1016,13 @@ export const useChat = (
             updateHumanInputFormTimeout(responseItem, humanInputFormTimeoutData)
           })
         },
-        onWorkflowPaused: () => {
+        onWorkflowPaused: ({ data }) => {
           updateChatTreeNode(messageId, (responseItem) => {
-            responseItem.workflowProcess!.status = WorkflowRunningStatus.Paused
+            responseItem.workflowProcess = {
+              ...responseItem.workflowProcess!,
+              status: WorkflowRunningStatus.Paused,
+              pauseReasons: data.reasons,
+            }
           })
         },
         onAgentLog: ({ data }) => {
