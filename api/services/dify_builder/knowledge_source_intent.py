@@ -155,6 +155,32 @@ def user_source(context: DifyBuilderContext) -> dict | None:
         return None
 
 
+def has_knowledge_requirement(context: DifyBuilderContext) -> bool:
+    """Check the user's goal and submitted answers for a native knowledge source.
+
+    Modern sessions consider confirmed values only. Legacy sessions without
+    confirmation metadata still use the stored requirements.
+    """
+    from services.dify_builder.plan import has_knowledge_source_cue, validated_confirmed_requirement_keys
+
+    confirmed = validated_confirmed_requirement_keys(context.confirmed_requirement_keys)
+    requirements = (
+        context.requirements
+        if confirmed is None
+        else {key: context.requirements[key] for key in confirmed if key in context.requirements}
+    )
+    if has_knowledge_source_cue(context.goal_text, requirements):
+        return True
+    source = user_source(context)
+    return source is not None and any(
+        answer.get("type") in {"bool", "checkbox"}
+        and answer.get("value") is True
+        and isinstance(label := answer.get("label"), str)
+        and has_knowledge_source_cue(label, {})
+        for answer in source["answers"]
+    )
+
+
 def record_source_intent(context: DifyBuilderContext, value: object) -> None:
     """Bind newly parsed cognition to current source; never rebind an old result.
 
@@ -175,7 +201,7 @@ def record_source_intent(context: DifyBuilderContext, value: object) -> None:
                 intent = parse_source_intent({"state": value.get("state"), "evidence": value.get("evidence")}, source)
         else:
             intent = parse_source_intent(value, source)
-    if intent is not None:
+    if intent is not None and (intent["state"] != "required" or has_knowledge_requirement(context)):
         required = established_source_required(context) or intent["state"] == "required"
         context.knowledge_source_intent = {
             **intent,

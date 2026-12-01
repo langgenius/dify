@@ -79,13 +79,6 @@ function LinkedAppsContent({ connection }: { connection: EndUserConnection }) {
         const next = page.has_more ? page.next_cursor : null
         return next && next !== cursor && !cursors.includes(next) ? next : undefined
       },
-      queryKey: [
-        ...webAppQuery.me.connections.byConnectionKey.apps.get.key({
-          type: 'infinite',
-          input: input(undefined),
-        }),
-        authSession,
-      ],
       context: { authSession },
       meta: { errorToast: false },
       retry: false,

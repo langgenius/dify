@@ -8,6 +8,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { FileDrop } from '@/app/components/base/file-drop'
 import { toast } from '@/app/notifications'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
@@ -17,6 +18,7 @@ import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { knowledgeFsRequestFailureMessageKey } from '../../knowledge-fs-task-error'
 import { DocumentUploadForm } from '../../upload/form'
 import {
+  DOCUMENT_UPLOAD_ACCEPT,
   documentUploadIssue,
   DOCUMENT_UPLOAD_FILE_SIZE_LIMIT_MB as fileSizeLimitMb,
 } from '../../upload/policy'
@@ -88,9 +90,7 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
   const uploadRequest = useAtomValueRawSync(documentUploadAtom)
   const setUploadRequest = useSetAtom(documentUploadAtom)
   const [formInitialFiles, setFormInitialFiles] = useState<File[]>([])
-  const [fileDragActive, setFileDragActive] = useState(false)
   const formRef = useRef<DocumentUploadFormHandle>(null)
-  const fileDragDepthRef = useRef(0)
   const {
     completedUploadCount,
     discardAllStagedFiles,
@@ -137,15 +137,13 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
   }, [resetProgress, setUploadRequest])
 
   const openUpload = useCallback(
-    (files: File[] = []) => {
+    (files: File[]) => {
       if (!supportBatchUpload && files.length > 1) {
         toast.error(
           tDatasetCreation(($) => $['stepOne.uploader.validation.filesNumber'], { filesNumber: 1 }),
         )
         return
       }
-      fileDragDepthRef.current = 0
-      setFileDragActive(false)
       resetProgress()
       setFormInitialFiles(files)
       void setUploadRequest('1')
@@ -332,46 +330,26 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
     [close, uploadFiles],
   )
 
+  const deliverFiles = (files: File[]) => {
+    if (formOpen) formRef.current?.addFiles(files)
+    else openUpload(files)
+  }
+
   return (
-    <section
-      className={cn(
-        'relative flex min-h-full w-full shrink-0 flex-col gap-4 px-6 pt-3',
-        bulkActionsVisible ? 'pb-[calc(7rem+env(safe-area-inset-bottom,0px))]' : 'pb-6',
-      )}
-      onDragEnter={(event) => {
-        const types = Array.from(event.dataTransfer.types ?? [])
-        if (types.length && !types.includes('Files')) return
-        event.preventDefault()
-        if (!canUpload || uploading) return
-        fileDragDepthRef.current += 1
-        setFileDragActive(true)
-      }}
-      onDragLeave={() => {
-        if (!fileDragDepthRef.current) return
-        fileDragDepthRef.current -= 1
-        if (!fileDragDepthRef.current) setFileDragActive(false)
-      }}
-      onDragOver={(event) => {
-        const types = Array.from(event.dataTransfer.types ?? [])
-        if (types.length && !types.includes('Files')) return
-        event.preventDefault()
-        event.dataTransfer.dropEffect = canUpload && !uploading ? 'copy' : 'none'
-      }}
-      onDrop={(event) => {
-        const types = Array.from(event.dataTransfer.types ?? [])
-        if (types.length && !types.includes('Files')) return
-        const handledByChild = event.defaultPrevented
-        event.preventDefault()
-        fileDragDepthRef.current = 0
-        setFileDragActive(false)
-        // The inner form handles selection, but the surface still owns drag cleanup.
-        if (handledByChild) return
-        if (!canUpload || uploading) return
-        const files = [...event.dataTransfer.files]
-        if (!files.length) return
-        if (formOpen) formRef.current?.addFiles(files)
-        else openUpload(files)
-      }}
+    <FileDrop
+      render={
+        <section
+          className={cn(
+            'group/upload relative flex min-h-full w-full shrink-0 flex-col gap-4 px-6 pt-3',
+            bulkActionsVisible ? 'pb-[calc(7rem+env(safe-area-inset-bottom,0px))]' : 'pb-6',
+          )}
+        />
+      }
+      accept={DOCUMENT_UPLOAD_ACCEPT}
+      multiple={supportBatchUpload}
+      disabled={!canUpload || uploading}
+      validate={false}
+      onFilesSelect={deliverFiles}
     >
       {!uploadAvailable && (
         <span id="documents-upload-unavailable" className="sr-only">
@@ -396,7 +374,9 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
       ) : (
         children
       )}
-      {fileDragActive && canUpload && <DocumentDropOverlay fileSizeLimitMb={fileSizeLimitMb} />}
-    </section>
+      <div className="hidden group-data-dragging/upload:contents">
+        <DocumentDropOverlay fileSizeLimitMb={fileSizeLimitMb} />
+      </div>
+    </FileDrop>
   )
 }

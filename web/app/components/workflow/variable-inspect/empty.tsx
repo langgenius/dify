@@ -22,7 +22,7 @@ const Empty: FC = () => {
           {t(($) => $['debug.variableInspect.emptyTip'], { ns: 'workflowDebug' })}
         </div>
         <a
-          className="cursor-pointer system-xs-regular text-text-accent"
+          className="system-xs-regular text-text-accent"
           href={docLink('/use-dify/debug/variable-inspect')}
           target="_blank"
           rel="noopener noreferrer"

@@ -311,7 +311,7 @@ def native_adapter(
     rows = [native_row("producer"), native_row("branch")]
     with (
         patch("services.dify_builder.dify_port.set_login_user"),
-        patch("services.dify_builder.dify_port.DifyAPIRepositoryFactory") as repositories,
+        patch("services.dify_builder.dify_port.WorkflowRepositoryFactory") as repositories,
         patch("services.dify_builder.dify_port.WorkflowService") as workflow_service,
         patch("services.dify_builder.dify_port._sync_graph_only") as sync,
     ):

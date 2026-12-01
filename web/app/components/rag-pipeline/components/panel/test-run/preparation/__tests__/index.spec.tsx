@@ -256,7 +256,7 @@ const back = () =>
 const selectItem = async (id: string, user: ReturnType<typeof userEvent.setup>) => {
   if (id === 'local') {
     await user.upload(
-      screen.getByLabelText('datasetCreation.stepOne.uploader.browse'),
+      globalThis.document.querySelector<HTMLInputElement>('input[type="file"]')!,
       new File(['text'], 'guide.txt', { type: 'text/plain' }),
     )
   } else if (id === 'website') {
@@ -306,7 +306,7 @@ it('waits for upload completion before opening processing and preserves the sour
   api.upload.mockReturnValueOnce(uploading.promise)
   const { user } = await setup()
   await user.upload(
-    screen.getByLabelText('datasetCreation.stepOne.uploader.browse'),
+    globalThis.document.querySelector<HTMLInputElement>('input[type="file"]')!,
     new File(['text'], 'guide.txt', { type: 'text/plain' }),
   )
   expect(next()).toBeDisabled()

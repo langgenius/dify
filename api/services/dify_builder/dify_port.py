@@ -82,7 +82,7 @@ from models.dify_builder import DifyBuilderRun, DifyBuilderSession, DifyBuilderS
 from models.enums import CreatorUserRole
 from models.model import App
 from models.workflow import Workflow, WorkflowRun
-from repositories.factory import DifyAPIRepositoryFactory
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from runtime_contracts.builder.execution import (
     BuilderExecutionPolicyError,
     BuilderExecutionRefusal,
@@ -463,7 +463,7 @@ class WorkflowServiceDifyPort:
             app = load_app(session, app_id, actor)
             tenant_id = app.tenant_id
 
-        node_execs = DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(
+        node_execs = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
             sessionmaker(bind=db.engine)
         ).get_executions_by_workflow_run(tenant_id, app_id, run_id)
 
@@ -495,7 +495,7 @@ class WorkflowServiceDifyPort:
             tenant_id = app.tenant_id
         if not run_id:
             return None, [], ""
-        run_row = DifyAPIRepositoryFactory.create_api_workflow_run_repository(
+        run_row = WorkflowRepositoryFactory.create_api_workflow_run_repository(
             sessionmaker(bind=db.engine)
         ).get_workflow_run_by_id(tenant_id=tenant_id, app_id=app_id, run_id=run_id)
         if run_row is None:
@@ -504,7 +504,7 @@ class WorkflowServiceDifyPort:
             raise NotFoundError("failed Run not found")
         if _unwrap_status(run_row.status) != "failed":
             return None, [], run_row.error or ""
-        rows = DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(
+        rows = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
             sessionmaker(bind=db.engine)
         ).get_executions_by_workflow_run(tenant_id, app_id, run_id)
         # Validate every row before reading even one inputs/outputs property.
@@ -1336,7 +1336,7 @@ class WorkflowServiceDifyPort:
         run_id = str(final.get("id") or stream_run_id or "")
 
         run_row = (
-            DifyAPIRepositoryFactory.create_api_workflow_run_repository(
+            WorkflowRepositoryFactory.create_api_workflow_run_repository(
                 sessionmaker(bind=db.engine)
             ).get_workflow_run_by_id(tenant_id=tenant_id, app_id=app_id, run_id=run_id)
             if run_id
@@ -1346,7 +1346,7 @@ class WorkflowServiceDifyPort:
         # Backend diagnosis still uses persisted node-execution rows to build
         # ``per_node[].outputs``; the frontend consumes the full event stream.
         node_execs = (
-            DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(
+            WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
                 sessionmaker(bind=db.engine)
             ).get_executions_by_workflow_run(tenant_id, app_id, run_id)
             if run_id

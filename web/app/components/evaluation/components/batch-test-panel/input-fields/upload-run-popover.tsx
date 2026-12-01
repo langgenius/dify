@@ -1,10 +1,10 @@
-import type { ChangeEvent, DragEvent } from 'react'
 import type { InputField } from './input-fields-utils'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useRef } from 'react'
+import { useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 import { getExampleValue } from './input-fields-utils'
 
 type UploadRunPopoverProps = {
@@ -19,9 +19,75 @@ type UploadRunPopoverProps = {
   isFileUploading: boolean
   isRunDisabled: boolean
   isRunning: boolean
-  onUploadFile: (file: File | undefined) => void
+  onUploadFile: (file: File) => void
   onClearUploadedFile: () => void
   onRun: () => void
+}
+
+function UploadRunDropzone({ onUploadFile }: Pick<UploadRunPopoverProps, 'onUploadFile'>) {
+  const { t } = useTranslation(['evaluation'])
+  const { t: tCommon } = useTranslation(['common', 'datasetCreation'])
+  const errorId = useId()
+  const [error, setError] = useState<string | null>(null)
+  const describedBy = error ? errorId : undefined
+
+  return (
+    <div>
+      <FileDrop
+        accept=".xlsx,.csv"
+        onFileSelect={(file) => {
+          setError(null)
+          onUploadFile(file)
+        }}
+        onFilesReject={(rejections) => {
+          setError(
+            rejections.some(({ reason }) => reason === 'count')
+              ? tCommon(($) => $['stepOne.uploader.validation.count'], {
+                  ns: 'datasetCreation',
+                })
+              : tCommon(($) => $['stepOne.uploader.validation.typeError'], {
+                  ns: 'datasetCreation',
+                }),
+          )
+        }}
+        className="flex min-h-20 w-full items-center justify-center gap-3 rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg p-3 text-start hover:border-components-button-secondary-border data-dragging:border-components-dropzone-border-accent data-dragging:bg-components-dropzone-bg-accent"
+      >
+        <FileDropTrigger
+          aria-describedby={describedBy}
+          className="flex shrink-0 rounded-sm p-3 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        >
+          <span aria-hidden="true" className="i-ri-file-upload-line h-6 w-6 text-text-tertiary" />
+          <span className="sr-only">{t(($) => $['batch.uploadTitle'])}</span>
+        </FileDropTrigger>
+        <div className="min-w-0 flex-1 text-start">
+          <div className="system-md-regular text-text-secondary">
+            <Trans
+              i18nKey={($) => $['batch.uploadDropzone']}
+              ns="evaluation"
+              components={{ strong: <span className="system-md-semibold" /> }}
+            />
+          </div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1 system-xs-regular text-text-tertiary">
+            <FileDropTrigger
+              aria-describedby={describedBy}
+              className="rounded-sm text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            >
+              {t(($) => $['batch.uploadDropzoneUploadButton'])}
+            </FileDropTrigger>
+            <span aria-hidden="true" className="text-text-quaternary">
+              ·
+            </span>
+            <span>{t(($) => $['batch.uploadHint'])}</span>
+          </div>
+        </div>
+      </FileDrop>
+      {error && (
+        <p id={errorId} role="alert" className="mt-2 system-xs-regular text-text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  )
 }
 
 const UploadRunPopover = ({
@@ -42,19 +108,7 @@ const UploadRunPopover = ({
 }: UploadRunPopoverProps) => {
   const { t } = useTranslation(['evaluation'])
   const { t: tCommon } = useTranslation(['common'])
-  const fileInputRef = useRef<HTMLInputElement>(null)
   const previewFields = inputFields
-
-  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    onUploadFile(event.target.files?.[0])
-    event.target.value = ''
-  }
-
-  const handleDropFile = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault()
-    onUploadFile(event.dataTransfer.files?.[0])
-  }
-
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
@@ -73,13 +127,6 @@ const UploadRunPopover = ({
         {/* The body scrolls on short viewports so the run actions stay visible. */}
         <div className="flex min-h-0 flex-1 flex-col bg-components-panel-bg">
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-            <input
-              ref={fileInputRef}
-              hidden
-              type="file"
-              accept=".xlsx,.csv"
-              onChange={handleFileChange}
-            />
             {currentFileName ? (
               <div className="flex h-20 items-center gap-3 rounded-lg border border-components-panel-border bg-components-panel-on-panel-item-bg px-3">
                 <div className="flex p-3">
@@ -123,45 +170,7 @@ const UploadRunPopover = ({
                 </div>
               </div>
             ) : (
-              <div
-                className="flex min-h-20 w-full items-center justify-center gap-3 rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg p-3 text-start hover:border-components-button-secondary-border"
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={handleDropFile}
-              >
-                <button
-                  type="button"
-                  className="flex shrink-0 p-3"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <span
-                    aria-hidden="true"
-                    className="i-ri-file-upload-line h-6 w-6 text-text-tertiary"
-                  />
-                  <span className="sr-only">{t(($) => $['batch.uploadTitle'])}</span>
-                </button>
-                <div className="min-w-0 flex-1 text-start">
-                  <div className="system-md-regular text-text-secondary">
-                    <Trans
-                      i18nKey={($) => $['batch.uploadDropzone']}
-                      ns="evaluation"
-                      components={{ strong: <span className="system-md-semibold" /> }}
-                    />
-                  </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-1 system-xs-regular text-text-tertiary">
-                    <button
-                      type="button"
-                      className="text-text-accent hover:underline"
-                      onClick={() => fileInputRef.current?.click()}
-                    >
-                      {t(($) => $['batch.uploadDropzoneUploadButton'])}
-                    </button>
-                    <span aria-hidden="true" className="text-text-quaternary">
-                      ·
-                    </span>
-                    <span>{t(($) => $['batch.uploadHint'])}</span>
-                  </div>
-                </div>
-              </div>
+              <UploadRunDropzone onUploadFile={onUploadFile} />
             )}
 
             {!!previewFields.length && (

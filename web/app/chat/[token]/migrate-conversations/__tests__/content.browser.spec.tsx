@@ -3,7 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { onTestFinished } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
 import { PASSPORT_LOCAL_STORAGE_NAME } from '@/config'
-import { route, setupFakeApi } from '@/test/fake-api'
+import { apiError, route, setupFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/next-navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import MigrateConversationsContent from '../content'
@@ -34,6 +34,10 @@ const fake = setupFakeApi({
       name: 'Reader',
       avatar: null,
       avatar_url: null,
+    })),
+    route('GET', 'public', '/parameters', () => ({
+      account_login_enabled: true,
+      console_web_url: 'https://accounts.example',
     })),
     route('POST', 'public', '/migration/claimable-passports', () => ({
       data: [
@@ -127,6 +131,29 @@ it('returns directly to the Chatbot when no anonymous connections or conversatio
 
   await expect.poll(() => destinations).toEqual([new URL(target, window.location.origin).href])
   await expect.element(screen.getByRole('radio')).not.toBeInTheDocument()
+  expect(claim()).not.toHaveBeenCalled()
+  expect(window.localStorage.getItem(passportKey)).toBe('anonymous-chatbot')
+})
+
+it('starts account sign-in for an expired migration session and preserves the original destination', async () => {
+  conversationCount = 0
+  fake.route('GET', 'public', '/account/profile').mockImplementationOnce(() => {
+    throw apiError({ status: 401, message: 'Account login required.' })
+  })
+  preventDocumentNavigation()
+  const screen = await showMigration()
+
+  const signIn = screen.getByRole('button', { name: 'share.auth.signIn' })
+  await expect.element(signIn).toBeEnabled()
+  expect(destinations).toEqual([])
+  await signIn.click()
+
+  await expect.poll(() => destinations).toHaveLength(1)
+  const login = new URL(destinations[0]!)
+  expect(`${login.origin}${login.pathname}`).toBe('https://accounts.example/signin')
+  expect(login.searchParams.get('app_code')).toBe('chatbot-app')
+  expect(login.searchParams.get('redirect_url')).toBe(target)
+  expect(login.searchParams.get('code_challenge_method')).toBe('S256')
   expect(claim()).not.toHaveBeenCalled()
   expect(window.localStorage.getItem(passportKey)).toBe('anonymous-chatbot')
 })

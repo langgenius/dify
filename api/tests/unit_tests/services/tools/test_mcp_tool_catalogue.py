@@ -8,6 +8,7 @@ import json
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from typing import NoReturn, NotRequired, TypedDict
+from unittest.mock import create_autospec
 from uuid import uuid4
 
 import pytest
@@ -32,6 +33,7 @@ from services.dify_builder.resource_grounding import (
     resource_fingerprint,
     validate_changed_resources,
 )
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.unit_tests.services.dify_builder.installed_tool_inventory import (
     ACCOUNT_A,
     ACCOUNT_B,
@@ -297,6 +299,7 @@ def test_bound_mcp_graph_uses_native_tool_adapter_and_end_returns_transport_outp
     from graphon.nodes.tool.tool_node import ToolNode
     from graphon.runtime import RuntimeState, VariablePool
     from services.dify_builder.agent.build import bind_resources
+    from services.file_service import UploadFileCreator
     from tests.unit_tests.services.dify_builder.installed_tool_inventory import InventoryDatabase
     from tests.workflow_test_utils import build_test_graph_init_params
 
@@ -339,7 +342,12 @@ def test_bound_mcp_graph_uses_native_tool_adapter_and_end_returns_transport_outp
     pool.add(["start", "question"], "How does Azure work?")
     state = RuntimeState(workflow_id="controlled-workflow", variable_pool=pool, start_at=time.perf_counter())
     init = build_test_graph_init_params(tenant_id=TENANT_ID, user_id=ACCOUNT_A, graph_config=graph_config)
-    factory = DifyNodeFactory(init_params=init, runtime_state=state)
+    factory = DifyNodeFactory(
+        init_params=init,
+        runtime_state=state,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=create_autospec(UploadFileCreator, instance=True),
+    )
     graph = Graph.init(graph_config=graph_config, node_factory=factory, root_node_id="start")
     start_node = graph.nodes["start"]
     assert isinstance(start_node, StartNode)
@@ -404,7 +412,10 @@ def test_native_mcp_adapter_rechecks_current_owned_provider_before_dispatch(
 
     bind_database(monkeypatch, sqlite_engine)
     add_provider(sqlite_engine)
-    runtime = DifyToolNodeRuntime(build_test_run_context(tenant_id=TENANT_ID, user_id=ACCOUNT_A))
+    runtime = DifyToolNodeRuntime(
+        build_test_run_context(tenant_id=TENANT_ID, user_id=ACCOUNT_A),
+        knowledge_retrieval=make_knowledge_retriever(),
+    )
     node_data = ToolNodeData.model_validate(
         {
             "type": "tool",

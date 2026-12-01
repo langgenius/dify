@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { ConsoleQuery, WorkspaceCurrentPolicies } from './types'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { pluginTaskListInput, upsertStartedPluginTask } from '../plugin-task-cache'
-import { invalidateQueryKeys } from './shared'
 
 // MCP edits and deletes report a refused write in the body as `result: 'error'`.
 const isSuccessResult = (data: unknown) =>

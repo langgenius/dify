@@ -293,7 +293,7 @@ function DocumentMetadataCardContent() {
                   <button
                     type="button"
                     aria-label={`${tCommon(($) => $['operation.remove'])} ${item.name}`}
-                    className="shrink-0 cursor-pointer rounded-md border-0 bg-transparent p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden disabled:cursor-not-allowed disabled:text-text-disabled disabled:hover:bg-transparent"
+                    className="shrink-0 rounded-md border-0 bg-transparent p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden disabled:cursor-not-allowed disabled:text-text-disabled disabled:hover:bg-transparent"
                     disabled={saving}
                     onClick={() => removeDraft(item.id)}
                   >

@@ -2189,12 +2189,17 @@ export const byMemberId = {
   updateRole,
 }
 
+/**
+ * Return the legacy roster or, when pagination/search is requested, a bounded page with its total
+ */
 export const get29 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getWorkspacesCurrentMembers',
     path: '/workspaces/current/members',
+    summary:
+      'Return the legacy roster or, when pagination/search is requested, a bounded page with its total',
     tags: ['console'],
   })
   .input(z.object({ query: zGetWorkspacesCurrentMembersQuery.optional() }).optional())

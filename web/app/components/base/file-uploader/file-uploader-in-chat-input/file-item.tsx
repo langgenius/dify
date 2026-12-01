@@ -72,7 +72,7 @@ export function FileItem({
             <DialogTrigger
               disabled={disabled}
               title={name}
-              className="line-clamp-2 w-full cursor-pointer text-start system-xs-medium break-all text-text-tertiary"
+              className="line-clamp-2 w-full text-start system-xs-medium break-all text-text-tertiary"
             >
               {name}
             </DialogTrigger>
@@ -120,7 +120,7 @@ export function FileItem({
           <button
             type="button"
             aria-label={t(($) => $['operation.retry'], { ns: 'common' })}
-            className="size-4 cursor-pointer border-none bg-transparent p-0 text-text-tertiary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden disabled:cursor-not-allowed disabled:text-text-disabled"
+            className="size-4 border-none bg-transparent p-0 text-text-tertiary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden disabled:cursor-not-allowed disabled:text-text-disabled"
             disabled={disabled || !onReUpload}
             onClick={() => onReUpload?.(id)}
           >

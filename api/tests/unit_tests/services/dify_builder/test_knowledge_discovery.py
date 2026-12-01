@@ -114,7 +114,6 @@ def test_named_knowledge_empty_model_selection_never_invents_a_preference(
     )
     assert isinstance(options, ResourceDiscovery)
     assert options == []
-    assert options.knowledge_requires_clarification is True
     assert options.knowledge_source_unavailable is False
 
 
@@ -246,7 +245,7 @@ def test_reconfirmation_rechecks_permission_even_after_preference_was_recorded(m
 
 def test_knowledge_catalogue_failure_without_selected_id_cannot_approve() -> None:
     ctx = DifyBuilderContext(
-        goal_text="Use selected knowledge", resource_selection={"knowledge_source_unavailable": True}
+        goal_text="Use the workspace knowledge base", resource_selection={"knowledge_source_unavailable": True}
     )
     result, _, _, _ = confirm(ReconciliationAgent(PLAN), offered=[], ids=[], context=ctx)
     assert result.current_state == PcState.BUILD_GOAL_ANALYSIS
@@ -350,7 +349,7 @@ def decision_dialog(*, selected: bool = False) -> tuple[Runner, InMemoryReposito
     repo.create_session(
         session,
         DifyBuilderContext(
-            goal_text="Knowledge may be omitted only if I explicitly change the goal",
+            goal_text="Use the workspace knowledge base unless I explicitly change the goal",
             requirements={"language": "Chinese"},
             resource_selection={"offered_knowledge_ids": [KNOWLEDGE]},
         ),
@@ -408,7 +407,8 @@ def test_refusing_goal_change_keeps_current_actionable_form_and_does_not_repeat_
     assert view.active_interaction.valid_at_version == result.version
     assert view.active_interaction.card.payload["fields"][0]["key"] == key
     # Retention is an accepted choice, not the original unanswered question.
-    assert view.active_interaction.card.payload["values"] == {key: context.form_fields[0]["options"][0]}
+    assert view.active_interaction.card.payload["values"] == {}
+    assert view.active_interaction.card.payload["fields"][0]["options"] == [context.form_fields[0]["options"][1]]
     assert len([item for item in repo.list_conversation(sid) if item.kind == "form"]) == 2
     assert _internal_action_allowed(result.current_state, context, "message")
     assert _internal_action_allowed(result.current_state, context, "stop")
@@ -421,8 +421,7 @@ def test_refusing_goal_change_keeps_current_actionable_form_and_does_not_repeat_
     service._prepare_action(sid, Actor(account_id="actor", tenant_id="tenant"), action)
     repeated = runner.advance(sid, Turn(actor=Actor(account_id="actor", tenant_id="tenant"), action=action))
     repeated_items = repo.list_conversation(sid)
-    assert repeated_items[:-1] == conversation
-    assert repeated_items[-1].kind == "interaction_response"
+    assert repeated_items == conversation
     assert repeated.version == result.version + 1
     _, repeated_context = repo.get_session(sid)
     repeated_view = service._build_session_view(repeated, repeated_context)
@@ -745,7 +744,8 @@ def test_legacy_goal_form_requires_its_original_generation_before_task_scope_upg
         assert stored.resource_selection["knowledge_decision_pending"]["scope_kind"] == "logical_task"
         card = repo.list_conversation(sid)[-2]
         assert card.kind == "form"
-        assert card.payload["values"] == {pending["card_key"]: pending["options"][0]}
+        assert card.payload["values"] == {}
+        assert card.payload["fields"][0]["options"] == [pending["options"][1]]
         assert not stored.checkpoint_id
         assert not stored.verify_run_id
 
@@ -825,8 +825,8 @@ def test_decision_is_rejected_after_goal_task_or_actor_changes(option: int) -> N
     ("goal", "source_error", "model_need", "expected"),
     [
         ("必须使用知识库回答", None, False, PcState.BUILD_GOAL_ANALYSIS),
-        ("基于公司的产品文档回答", None, True, PcState.BUILD_GOAL_ANALYSIS),
-        ("Answer a question", "inventory_unavailable", False, PcState.BUILD_GOAL_ANALYSIS),
+        ("Uppercase the input with native code", None, True, PcState.BUILD_PLAN_APPROVAL),
+        ("Answer a question", "inventory_unavailable", False, PcState.BUILD_PLAN_APPROVAL),
         ("Uppercase the input with native code", None, False, PcState.BUILD_PLAN_APPROVAL),
     ],
 )
@@ -889,7 +889,7 @@ def test_excluded_resource_list_reaches_formal_plan_without_a_knowledge_waiver(
 
 
 @pytest.mark.parametrize("guard", ["offered", "knowledge_source_unavailable", "knowledge_requires_clarification"])
-def test_excluded_resource_list_never_disables_server_or_model_source_guards(guard: str) -> None:
+def test_unselected_knowledge_signals_do_not_expand_an_excluded_goal(guard: str) -> None:
     plan = WorkflowPlan("Selected resource", "Input", "Output", ["Use selected resource"], used_resource_ids=[MODEL])
     context = DifyBuilderContext(
         goal_text=CAPTURED_AGENT_GOAL,
@@ -899,9 +899,9 @@ def test_excluded_resource_list_never_disables_server_or_model_source_guards(gua
     result, stored, _, _ = confirm(
         ReconciliationAgent(plan), offered=[KNOWLEDGE] if guard == "offered" else [], ids=[MODEL], context=context
     )
-    assert result.current_state == PcState.BUILD_GOAL_ANALYSIS
-    assert "knowledge_decision_pending" in stored.resource_selection
-    assert not stored.checkpoint_id
+    assert result.current_state == PcState.BUILD_PLAN_APPROVAL
+    assert "knowledge_decision_pending" not in stored.resource_selection
+    assert stored.checkpoint_id
 
 
 def test_no_extra_components_resource_list_reaches_plan_without_changing_the_original_goal() -> None:

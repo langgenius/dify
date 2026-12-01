@@ -15,7 +15,7 @@ type SuggestedActionButton = {
 }
 
 type SuggestedActionProps = PropsWithChildren<
-  Pick<ComponentProps<'button'>, 'aria-description'> & {
+  Pick<ComponentProps<'button'>, 'aria-describedby' | 'aria-description'> & {
     icon?: ReactNode
     link?: string
     disabled?: boolean
@@ -34,6 +34,7 @@ const SuggestedAction = ({
   disabled = false,
   focusableWhenDisabled = false,
   description,
+  'aria-describedby': ariaDescribedBy,
   'aria-description': ariaDescription,
   endIcon,
   actionButton,
@@ -53,7 +54,7 @@ const SuggestedAction = ({
           !actionButton && 'opacity-30',
           focusableWhenDisabled && 'focus-visible:ring-2 focus-visible:ring-state-accent-solid',
         )
-      : 'cursor-pointer hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+      : 'hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
     !actionButton && className,
   )
   const content = (
@@ -101,7 +102,8 @@ const SuggestedAction = ({
   )
   const accessibilityProps = {
     'aria-labelledby': labelId,
-    'aria-describedby': description && !ariaDescription ? descriptionId : undefined,
+    'aria-describedby':
+      ariaDescribedBy ?? (description && !ariaDescription ? descriptionId : undefined),
     'aria-description': ariaDescription,
   }
 
@@ -179,7 +181,7 @@ const SuggestedAction = ({
           'flex w-9 shrink-0 items-center justify-center rounded-e-lg border-s-[0.5px] border-divider-subtle text-text-tertiary outline-hidden transition-colors',
           disabled
             ? 'cursor-not-allowed'
-            : 'cursor-pointer hover:bg-state-base-hover hover:text-text-accent focus-visible:bg-state-base-hover focus-visible:text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+            : 'hover:bg-state-base-hover hover:text-text-accent focus-visible:bg-state-base-hover focus-visible:text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid',
         )}
         onClick={actionButton.onClick}
       >

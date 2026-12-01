@@ -158,7 +158,7 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
           <button
             type="button"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="cursor-pointer border-none bg-transparent p-1 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="border-none bg-transparent p-1 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
             onClick={() => handleCancelDebugAndPreviewPanel()}
           >
             <span className="i-ri-close-line size-4 text-text-tertiary" aria-hidden="true" />
@@ -172,7 +172,7 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
               type="button"
               aria-pressed={currentTab === 'INPUT'}
               className={cn(
-                'me-6 cursor-pointer border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary',
+                'me-6 border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
                 currentTab === 'INPUT' && 'border-[rgb(21,94,239)]! text-text-secondary',
               )}
               onClick={() => switchTab('INPUT')}
@@ -185,7 +185,7 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
             aria-pressed={currentTab === 'RESULT'}
             disabled={!workflowRunningData}
             className={cn(
-              'me-6 cursor-pointer border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary',
+              'me-6 border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
               currentTab === 'RESULT' && 'border-[rgb(21,94,239)]! text-text-secondary',
               !workflowRunningData && 'cursor-not-allowed! opacity-30',
             )}
@@ -198,7 +198,7 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
             aria-pressed={currentTab === 'DETAIL'}
             disabled={!workflowRunningData}
             className={cn(
-              'me-6 cursor-pointer border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary',
+              'me-6 border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
               currentTab === 'DETAIL' && 'border-[rgb(21,94,239)]! text-text-secondary',
               !workflowRunningData && 'cursor-not-allowed! opacity-30',
             )}
@@ -211,7 +211,7 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
             aria-pressed={currentTab === 'TRACING'}
             disabled={!workflowRunningData}
             className={cn(
-              'me-6 cursor-pointer border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary',
+              'me-6 border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
               currentTab === 'TRACING' && 'border-[rgb(21,94,239)]! text-text-secondary',
               !workflowRunningData && 'cursor-not-allowed! opacity-30',
             )}

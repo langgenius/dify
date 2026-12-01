@@ -17,7 +17,7 @@ const FileUploaderInChatInput = ({ fileConfig, readonly }: FileUploaderInChatInp
         type="button"
         aria-label={t(($) => $['fileUploader.uploadFromComputer'], { ns: 'common' })}
         className={cn(
-          'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg p-1.5 text-text-tertiary',
+          'inline-flex size-8 shrink-0 items-center justify-center rounded-lg p-1.5 text-text-tertiary',
           'hover:bg-state-base-hover hover:text-text-secondary',
           'focus-visible:ring-inset',
           'data-popup-open:bg-state-base-hover',

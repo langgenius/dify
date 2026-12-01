@@ -2226,7 +2226,7 @@ export type GetDifyBuilderSessionsBySessionIdStreamData = {
 }
 
 export type GetDifyBuilderSessionsBySessionIdStreamErrors = {
-  404: DifyBuilderErrorResponse | ErrorResponse
+  404: DifyBuilderErrorResponse
   default: ErrorResponse
 }
 

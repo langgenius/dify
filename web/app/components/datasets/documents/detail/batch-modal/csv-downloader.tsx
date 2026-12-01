@@ -44,10 +44,10 @@ const CSVDownload: FC<{ docForm: ChunkingMode }> = ({ docForm }) => {
           <table className="w-full table-fixed border-separate border-spacing-0 rounded-lg border border-divider-subtle text-xs">
             <thead className="text-text-secondary">
               <tr>
-                <th className="h-9 border-b border-divider-subtle ps-3 pe-2 text-start font-[weight:inherit]">
+                <th className="h-9 border-b border-divider-subtle ps-3 pe-2 font-[weight:inherit]">
                   {t(($) => $['list.batchModal.question'], { ns: 'datasetDocuments' })}
                 </th>
-                <th className="h-9 border-b border-divider-subtle ps-3 pe-2 text-start font-[weight:inherit]">
+                <th className="h-9 border-b border-divider-subtle ps-3 pe-2 font-[weight:inherit]">
                   {t(($) => $['list.batchModal.answer'], { ns: 'datasetDocuments' })}
                 </th>
               </tr>
@@ -76,7 +76,7 @@ const CSVDownload: FC<{ docForm: ChunkingMode }> = ({ docForm }) => {
           <table className="w-full table-fixed border-separate border-spacing-0 rounded-lg border border-divider-subtle text-xs">
             <thead className="text-text-secondary">
               <tr>
-                <th className="h-9 border-b border-divider-subtle ps-3 pe-2 text-start font-[weight:inherit]">
+                <th className="h-9 border-b border-divider-subtle ps-3 pe-2 font-[weight:inherit]">
                   {t(($) => $['list.batchModal.contentTitle'], { ns: 'datasetDocuments' })}
                 </th>
               </tr>

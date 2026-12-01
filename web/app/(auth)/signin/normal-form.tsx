@@ -284,7 +284,7 @@ function NormalForm() {
               {hasEmailCodeLogin && hasEmailPasswordLogin && (
                 <button
                   type="button"
-                  className="w-full cursor-pointer py-1 text-center"
+                  className="w-full py-1 text-center"
                   onClick={() => {
                     setSelectedAuthType(authType === 'code' ? 'password' : 'code')
                   }}

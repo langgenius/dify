@@ -1,6 +1,7 @@
 import type { WorkflowResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { SessionRunEvents } from '../../session/types'
 import type { CanvasEventData } from '../../types'
+import { queryOptions } from '@tanstack/react-query'
 import { act, waitFor } from '@testing-library/react'
 import { createWorkflowAppStore as createWorkflowStore } from '@/app/components/workflow-app/__tests__/workflow-store'
 import { WorkflowContext } from '@/app/components/workflow/context'
@@ -84,7 +85,11 @@ const setup = (appId = 'app-1') => {
   const queryClient = createConsoleQueryClient()
   const workflowStore = createWorkflowStore()
   const publishedQuery = appWorkflowQueryOptions(appId)
-  queryClient.setQueryData<WorkflowResponse | null>(publishedQuery.queryKey, null)
+  const unpublishedQuery = queryOptions({
+    queryKey: [...publishedQuery.queryKey],
+    queryFn: async (): Promise<WorkflowResponse | null> => null,
+  })
+  queryClient.setQueryData(unpublishedQuery.queryKey, null)
   renderWithConsoleQuery(
     <WorkflowContext value={workflowStore}>
       <DifyBuilderProvider

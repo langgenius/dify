@@ -139,7 +139,7 @@ export function SkillReferencesList({
         <button
           type="button"
           className={cn(
-            'flex h-7 cursor-pointer items-center justify-center rounded-md px-2 system-xs-medium text-text-accent outline-hidden hover:bg-state-accent-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+            'flex h-7 items-center justify-center rounded-md px-2 system-xs-medium text-text-accent outline-hidden hover:bg-state-accent-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
             !compact && 'w-full',
           )}
           onClick={() => setExpanded(true)}

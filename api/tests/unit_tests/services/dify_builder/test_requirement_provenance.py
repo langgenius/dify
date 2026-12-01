@@ -133,7 +133,7 @@ def test_only_present_offered_payload_keys_are_confirmed_and_current_values_are_
 
 
 @pytest.mark.parametrize(
-    "goal", ["根据公司文档回答", "使用知识库", "如果需要使用知识库", "不使用知识库，但是使用知识检索"]
+    "goal", ["根据公司的知识库文档回答", "使用知识库", "如果需要使用知识库", "不使用知识库，但是使用知识检索"]
 )
 def test_raw_goal_without_complete_explicit_exclusion_keeps_full_requirements_guard(goal: str) -> None:
     env, session, context = setup_context()
@@ -144,8 +144,8 @@ def test_raw_goal_without_complete_explicit_exclusion_keeps_full_requirements_gu
     assert agent.requests == []
 
 
-@pytest.mark.parametrize("provenance", [None, "answer", {}, [1], [""], ["missing"]])
-def test_unknown_malformed_or_missing_key_provenance_never_drops_the_source_guard(provenance: object) -> None:
+@pytest.mark.parametrize("provenance", [None, "answer", {}, [1], [""]])
+def test_unknown_or_malformed_provenance_keeps_legacy_source_evidence(provenance: object) -> None:
     _, _, context = setup_context()
     context.__dict__["confirmed_requirement_keys"] = provenance
     result, _, agent, _ = _confirm(context)
@@ -153,13 +153,13 @@ def test_unknown_malformed_or_missing_key_provenance_never_drops_the_source_guar
     assert agent.requests == []
 
 
-def test_missing_confirmed_key_fails_closed_even_without_another_source_value() -> None:
+def test_missing_confirmed_key_does_not_invent_a_source_requirement() -> None:
     _, _, context = setup_context()
     context.requirements = {"style": "brief"}
     context.confirmed_requirement_keys = ["missing"]
     result, _, agent, _ = _confirm(context)
-    assert result.current_state == PcState.BUILD_GOAL_ANALYSIS
-    assert agent.requests == []
+    assert result.current_state == PcState.BUILD_PLAN_APPROVAL
+    assert len(agent.requests) == 1
 
 
 @pytest.mark.parametrize(
@@ -171,13 +171,17 @@ def test_missing_confirmed_key_fails_closed_even_without_another_source_value() 
         {"blocked_capability": "knowledge_retrieval_phase_two"},
     ],
 )
-def test_fresh_provenance_never_waives_other_server_source_guards(selection: dict[str, object]) -> None:
+def test_confirmed_goal_is_blocked_only_by_previously_selected_knowledge(selection: dict[str, object]) -> None:
     env, session, context = setup_context()
     handle_capability_check(env, Turn(actor=Actor(account_id="actor", tenant_id="tenant")), session, context)
     context.resource_selection = selection
     result, _, agent, _ = _confirm(context)
-    assert result.current_state == PcState.BUILD_GOAL_ANALYSIS
-    assert agent.requests == []
+    if selection.get("blocked_capability"):
+        assert result.current_state == PcState.BUILD_GOAL_ANALYSIS
+        assert agent.requests == []
+    else:
+        assert result.current_state == PcState.BUILD_PLAN_APPROVAL
+        assert len(agent.requests) == 1
 
 
 @pytest.mark.parametrize("keys", [None, [], ["answer"]])

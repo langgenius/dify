@@ -115,7 +115,7 @@ const ExamplePrompts = ({ mode, onSelect }: Props) => {
             ns: 'workflowGenerator',
           })}
           title={t(($) => $['workflowGenerator.examples.refresh'], { ns: 'workflowGenerator' })}
-          className="flex size-4 cursor-pointer items-center justify-center rounded text-text-quaternary outline-hidden hover:text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:opacity-50"
+          className="flex size-4 items-center justify-center rounded text-text-quaternary outline-hidden hover:text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:opacity-50"
           onClick={() => {
             void fetchSuggestions()
           }}
@@ -140,7 +140,7 @@ const ExamplePrompts = ({ mode, onSelect }: Props) => {
               <button
                 key={prompt}
                 type="button"
-                className="cursor-pointer rounded-md border-[0.5px] border-divider-regular bg-components-button-secondary-bg px-2 py-1 system-xs-regular text-text-secondary outline-hidden hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                className="rounded-md border-[0.5px] border-divider-regular bg-components-button-secondary-bg px-2 py-1 system-xs-regular text-text-secondary outline-hidden hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
                 onClick={() => onSelect(prompt)}
               >
                 {prompt}

@@ -67,6 +67,16 @@ it('exposes the document entry as a named link reachable by keyboard', async () 
   expect(link).toHaveFocus()
 })
 
+it.each([true, false])(
+  'describes the entry as unavailable only when embedding_available=%s is false',
+  (embeddingAvailable) => {
+    setup({ embedding_available: embeddingAvailable })
+    const link = screen.getByRole('link', { name: 'Test Dataset' })
+    if (embeddingAvailable) expect(link).not.toHaveAccessibleDescription()
+    else expect(link).toHaveAccessibleDescription('dataset.cornerLabel.unavailable')
+  },
+)
+
 it.each([
   {
     label: 'external recall',
@@ -102,8 +112,10 @@ it('explains preview-only access while keeping tags visible and editing unavaila
     tags: [{ id: 'tag-1', name: 'Research', type: 'knowledge' }],
   })
   expect(screen.queryByRole('link', { name: 'Preview Only Dataset' })).not.toBeInTheDocument()
-  expect(await screen.findByRole('combobox', { name: 'Research' })).toBeDisabled()
-  expect(screen.queryByRole('button', { name: 'common.operation.more' })).not.toBeInTheDocument()
+  expect(await screen.findByRole('combobox', { name: /^Research/ })).toBeDisabled()
+  expect(
+    screen.queryByRole('button', { name: /common\.operation\.moreActionsFor/ }),
+  ).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Preview Only Dataset' }))
   expect(await screen.findByText('app.noAccessResourcePermission')).toBeInTheDocument()
   expect(api.push).not.toHaveBeenCalled()
@@ -120,7 +132,7 @@ it.each([
   'binds tags using $label without navigating to the dataset',
   async ({ permissionKeys, workspaceKeys }) => {
     const { user, onSuccess } = setup({ permission_keys: permissionKeys }, workspaceKeys)
-    const trigger = screen.getByRole('combobox', { name: 'common.tag.addTag' })
+    const trigger = screen.getByRole('combobox', { name: /^common\.tag\.addTag/ })
     await user.click(trigger)
     await user.click(await screen.findByRole('option', { name: 'Research' }))
     await user.click(trigger)
@@ -137,7 +149,7 @@ it.each([
 
 it('withholds tag editing without either dataset edit or workspace tag management permission', async () => {
   const { user } = setup({ permission_keys: [DatasetACLPermission.Readonly] })
-  const trigger = screen.getByRole('combobox', { name: 'common.tag.noTag' })
+  const trigger = screen.getByRole('combobox', { name: /^common\.tag\.noTag/ })
   expect(trigger).toBeDisabled()
   await user.click(trigger)
   expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
@@ -146,7 +158,7 @@ it('withholds tag editing without either dataset edit or workspace tag managemen
 
 it('opens access configuration from the real card menu', async () => {
   const { user } = setup({ permission_keys: [DatasetACLPermission.AccessConfig] })
-  await user.click(screen.getByRole('button', { name: 'common.operation.more' }))
+  await user.click(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
   await user.click(
     await screen.findByRole('menuitem', { name: 'navigation.settings.resourceAccess' }),
   )
