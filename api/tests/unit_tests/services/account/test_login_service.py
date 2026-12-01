@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Literal
 
 import pytest
 
@@ -213,9 +214,12 @@ class FakeAccountProvisioning:
         check_normalized_email: bool,
         status: str,
         initialized: bool,
+        registration: Literal["self_signup"] | None,
     ) -> AccountSnapshot:
         assert check_normalized_email
-        self.account_only_calls.append({"email": email, "status": status, "initialized": initialized})
+        self.account_only_calls.append(
+            {"email": email, "status": status, "initialized": initialized, "registration": registration}
+        )
         return AccountSnapshot(
             id="end-user-account",
             name=name,
@@ -433,6 +437,7 @@ def test_cloud_email_login_prepares_a_workspace_for_the_console_session(existing
     assert dependencies.accounts_provisioning.calls == []
     if not existing_account:
         assert dependencies.accounts_provisioning.account_only_calls[0]["status"] == "uninitialized"
+        assert dependencies.accounts_provisioning.account_only_calls[0]["registration"] == "self_signup"
 
 
 def test_password_login_issues_session_and_resets_failures() -> None:
@@ -1225,7 +1230,9 @@ def test_end_user_email_login_does_not_provision_workspace(existing: bool) -> No
     assert deps.workspaces_provisioning.account_ids == []
     assert deps.accounts_provisioning.calls == []
     assert deps.accounts_provisioning.account_only_calls == (
-        [] if existing else [{"email": "user@example.com", "status": "uninitialized", "initialized": False}]
+        []
+        if existing
+        else [{"email": "user@example.com", "status": "uninitialized", "initialized": False, "registration": None}]
     )
 
 

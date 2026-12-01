@@ -141,10 +141,16 @@ it('keeps successful images while offering retry for only the failed upload', as
   const success = imageFile('success.png')
   const failing = imageFile('retry.png')
   await userEvent.upload(input(), [success, failing])
-  expect(nameOf((await first.arrived).body.file)).toBe('success.png')
-  expect(nameOf((await second.arrived).body.file)).toBe('retry.png')
-  first.resolve(uploaded('22222222-2222-4222-8222-222222222222', success))
-  second.reject(networkError())
+  // Parallel uploads can reach the fake API in either order.
+  const [firstRequest, secondRequest] = await Promise.all([first.arrived, second.arrived])
+  const firstName = nameOf(firstRequest.body.file)
+  expect(new Set([firstName, nameOf(secondRequest.body.file)])).toEqual(
+    new Set([success.name, failing.name]),
+  )
+  const [successfulUpload, failedUpload] =
+    firstName === success.name ? [first, second] : [second, first]
+  successfulUpload.resolve(uploaded('22222222-2222-4222-8222-222222222222', success))
+  failedUpload.reject(networkError())
   const retry = page.getByRole('button', { name: 'Retry retry.png' })
   await expect.element(retry).toBeVisible()
   await expect.element(page.getByRole('alert')).toHaveTextContent('Image upload failed. Try again.')

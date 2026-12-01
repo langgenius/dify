@@ -164,7 +164,8 @@ def reserve_model_quota_for_configuration(
     Custom routes incur no hosted charge. A System route must offer its selected quota
     or raise QuotaExceededError without reserving credits. Only an active, typed model
     offered by that bucket qualifies for zero-credit admission without settlement.
-    Billing evaluates the live balance for positive metered credit charges.
+    Tokener routes retain the selected bucket for admission but reserve no legacy credits;
+    Billing evaluates the live balance for positive legacy credit charges.
     """
     tenant_id = provider_configuration.tenant_id
     provider = provider_configuration.provider.provider
@@ -183,6 +184,9 @@ def reserve_model_quota_for_configuration(
         return reservation
 
     quota_configuration = provider_configuration.require_current_system_quota()
+    if provider_configuration.system_configuration.tokener_funded:
+        # The redirected invocation has one settlement owner, Tokener.
+        return reservation
 
     credit_cost = quota_configuration.hosted_credit_cost(model)
     if credit_cost == 0:
@@ -256,7 +260,7 @@ def reserve_llm_quota_for_model(
 
 
 def ensure_llm_quota_available_for_model(*, tenant_id: str, provider: str, model: str) -> None:
-    """Check the LLM's resolved route without reserving credits; binding rejects an ineligible zero-credit offer."""
+    """Check the LLM's route without reserving credits; Tokener retains its own balance enforcement."""
     provider_configuration = configuration_for_model(
         _get_provider_configuration(tenant_id=tenant_id, provider=provider), ModelType.LLM, model
     )
@@ -264,7 +268,7 @@ def ensure_llm_quota_available_for_model(*, tenant_id: str, provider: str, model
         return
 
     quota = provider_configuration.require_current_system_quota()
-    if quota.hosted_credit_cost(model) == 0:
+    if provider_configuration.system_configuration.tokener_funded or quota.hosted_credit_cost(model) == 0:
         return
 
     provider_model = provider_configuration.get_provider_model(
@@ -363,11 +367,13 @@ def _deduct_used_model_quota(
     app_type: CreditUsageAppTypeInput = None,
     created_by: CreditUsageCreatedByInput = None,
 ) -> None:
-    """Apply a resolved model quota charge against the current provider quota bucket."""
+    """Apply only a legacy System quota charge; Tokener settles its own invocations."""
     if provider_configuration.using_provider_type != ProviderType.SYSTEM:
         return
 
     system_configuration = provider_configuration.system_configuration
+    if system_configuration.tokener_funded:
+        return
     if used_quota is not None and system_configuration.current_quota_type is not None:
         metadata: dict[str, object] = {"provider": provider}
         if model is not None:

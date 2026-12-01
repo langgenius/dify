@@ -227,6 +227,7 @@ class AccountLifecycleRegistrationGateway(AccountRegistrationGateway):
                     ip_address=ip_address,
                     check_normalized_email=True,
                     status="uninitialized",
+                    registration="self_signup",
                 )
             else:
                 account = self._accounts.create_account_and_tenant(

@@ -396,6 +396,7 @@ class TestCelerySslCases:
 
             # Mock all the scheduler configs
             mock_config.CELERY_BEAT_SCHEDULER_TIME = 1
+            mock_config.ENABLE_TOKENER_BOOTSTRAP_RECOVERY_TASK = False
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False
             mock_config.ENABLE_CONVERSATION_CLEANUP_TASK = False
             mock_config.CONVERSATION_CLEANUP_TASK_INTERVAL = 5
@@ -437,6 +438,7 @@ class TestCelerySslCases:
                 # Check that SSL is also applied to Redis backend
                 assert "redis_backend_use_ssl" in celery_app.conf
                 assert celery_app.conf["redis_backend_use_ssl"] is not None
+                assert "tokener_bootstrap_recovery_sweeper" not in celery_app.conf["beat_schedule"]
 
         def test_celery_init_registers_required_agent_and_conversation_tasks(self) -> None:
             mock_config = MagicMock()
@@ -453,6 +455,8 @@ class TestCelerySslCases:
             mock_config.CELERY_TASK_ANNOTATIONS = dict[str, _CeleryTaskAnnotation]()
 
             mock_config.CELERY_BEAT_SCHEDULER_TIME = 1
+            mock_config.ENABLE_TOKENER_BOOTSTRAP_RECOVERY_TASK = True
+            mock_config.TOKENER_BOOTSTRAP_RECOVERY_TASK_INTERVAL = 3
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False
             mock_config.ENABLE_EVALUATION_RUN_RECONCILER = True
             mock_config.ENABLE_CONVERSATION_CLEANUP_TASK = True
@@ -510,6 +514,12 @@ class TestCelerySslCases:
             assert celery_app.conf["beat_schedule"]["evaluation-run-reconciler"]["task"] == (
                 "tasks.evaluation_task.reconcile_stale_evaluation_runs"
             )
+            assert "tasks.bootstrap_tokener_tenant_task" in celery_app.conf["imports"]
+            assert celery_app.conf["beat_schedule"]["tokener_bootstrap_recovery_sweeper"] == {
+                "task": "tasks.bootstrap_tokener_tenant_task.sweep_pending_tokener_integrations_task",
+                "schedule": timedelta(minutes=3),
+                "options": {"queue": "plugin"},
+            }
 
 
 class TestCommunityTelemetryCeleryCases:

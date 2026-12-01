@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from types import SimpleNamespace
-from unittest.mock import ANY, MagicMock, patch
+from unittest.mock import ANY, patch
 from uuid import UUID
 
 import pytest
@@ -150,21 +150,23 @@ def test_ensure_llm_quota_available_for_model_raises_when_provider_is_missing() 
 
 
 def test_ensure_llm_quota_available_for_model_ignores_custom_provider_configuration() -> None:
-    provider_configuration = SimpleNamespace(
+    provider_configuration = _provider_configuration(
         using_provider_type=ProviderType.CUSTOM,
-        get_provider_model=MagicMock(),
+        system_configuration=SystemConfiguration(enabled=False),
     )
-    provider_manager = MagicMock()
-    provider_manager.get_configurations.return_value.get.return_value = provider_configuration
-
-    with patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager):
+    with (
+        patch(
+            "core.app.llm.quota.create_plugin_provider_manager", return_value=_provider_manager(provider_configuration)
+        ),
+        patch.object(ProviderConfiguration, "get_provider_model", autospec=True) as get_provider_model,
+    ):
         ensure_llm_quota_available_for_model(
             tenant_id="tenant-id",
             provider="openai",
             model="gpt-4o",
         )
 
-    provider_configuration.get_provider_model.assert_not_called()
+    get_provider_model.assert_not_called()
 
 
 def test_reserve_llm_quota_uses_exact_credit_pool_reservation() -> None:
@@ -234,6 +236,53 @@ def test_reserve_llm_quota_uses_exact_credit_pool_reservation() -> None:
         meta={"request_id": "11111111-1111-5111-8111-111111111111"},
     )
     assert credit_reservation.state == CreditPoolReservationState.COMMITTED
+
+
+@pytest.mark.parametrize(
+    ("model_type", "model"), [(ModelType.LLM, "gpt-4o"), (ModelType.TEXT_EMBEDDING, "text-embedding-3-small")]
+)
+def test_tokener_funded_system_invocations_do_not_reserve_or_settle_legacy_credits(
+    model_type: ModelType, model: str, config_overrides: Callable[..., None]
+) -> None:
+    config_overrides(HOSTED_MODEL_CREDIT_CONFIG=f"{model}:0")
+    provider_configuration = _provider_configuration(
+        using_provider_type=ProviderType.SYSTEM,
+        system_configuration=SystemConfiguration(
+            enabled=True,
+            tokener_funded=True,
+            current_quota_type=ProviderQuotaType.TRIAL,
+            quota_configurations=[
+                QuotaConfiguration(
+                    quota_used=0,
+                    is_valid=True,
+                    quota_type=ProviderQuotaType.TRIAL,
+                    quota_unit=QuotaUnit.CREDITS,
+                    quota_limit=100,
+                )
+            ],
+        ),
+    )
+    with (
+        patch(
+            "core.app.llm.quota.create_plugin_provider_manager", return_value=_provider_manager(provider_configuration)
+        ),
+        patch("core.app.llm.quota.CreditPoolService.reserve_credits") as reserve,
+        patch("core.app.llm.quota.CreditPoolService.deduct_credits_capped") as deduct,
+    ):
+        reservation = reserve_model_quota_for_model(
+            tenant_id="tenant-id", provider="openai", model_type=model_type, model=model
+        )
+        reservation.commit()
+        reservation.release()
+        if model_type == ModelType.LLM:
+            ensure_llm_quota_available_for_model(tenant_id="tenant-id", provider="openai", model=model)
+            deduct_llm_quota_for_model(
+                tenant_id="tenant-id", provider="openai", model=model, usage=LLMUsage.empty_usage()
+            )
+    assert reservation.state == LLMQuotaReservationState.COMMITTED
+    assert reservation.credit_pool_reservation is None
+    reserve.assert_not_called()
+    deduct.assert_not_called()
 
 
 @pytest.mark.parametrize("quota_type", [ProviderQuotaType.TRIAL, ProviderQuotaType.PAID])

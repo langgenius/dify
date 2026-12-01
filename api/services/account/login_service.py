@@ -3,7 +3,7 @@
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from datetime import datetime
-from typing import Never, Protocol
+from typing import Literal, Never, Protocol
 
 from constants.languages import get_valid_language, language_timezone_mapping
 from services import account_errors
@@ -123,6 +123,7 @@ class AccountOnlyRegistrationGateway(Protocol):
         check_normalized_email: bool,
         status: str,
         initialized: bool,
+        registration: Literal["self_signup"] | None,
     ) -> AccountSnapshot: ...
 
 
@@ -393,6 +394,7 @@ class ConsoleAuthenticationService:
                         check_normalized_email=True,
                         status="uninitialized",
                         initialized=False,
+                        registration="self_signup" if command.mode == LoginMode.CONSOLE else None,
                     )
                 except account_errors.SeatsLimitExceededError as exc:
                     raise account_errors.LoginSeatLimitError from exc

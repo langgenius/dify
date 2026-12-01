@@ -3,11 +3,11 @@
 from collections.abc import Callable
 from contextlib import suppress
 from datetime import datetime
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import uuid4
 
 from constants.languages import get_valid_language, language_timezone_mapping
-from services.account.contracts import AccountCreation, SetupInput
+from services.account.contracts import AccountCreation, SetupInput, TokenerSignupEnrollment
 from services.account.login_service import AccountSessionGateway, ConsoleAuthSecurityGateway
 from services.account_errors import (
     AccountEmailDomainSuspendedError,
@@ -53,6 +53,8 @@ class AccountLifecycleStore(Protocol):
 
 
 class AccountLifecyclePolicy(Protocol):
+    def signup_enrollment(self) -> TokenerSignupEnrollment | None: ...
+
     def is_registration_allowed(self) -> bool: ...
 
     def has_account_capacity(self) -> bool: ...
@@ -74,6 +76,8 @@ class AccountWorkspaceProvisioner(Protocol):
     ) -> CreatedWorkspace | None: ...
 
     def create_registered_account_with_owner_workspace(self, creation: AccountCreation) -> str: ...
+
+    def create_registration_owner_workspace(self, account_id: str) -> None: ...
 
 
 class AccountService:
@@ -145,6 +149,7 @@ class AccountService:
         *,
         status: str = "active",
         initialized: bool = False,
+        registration: Literal["self_signup"] | None = None,
         account_id: str | None = None,
     ) -> AccountSnapshot:
         if not self._policies.is_registration_allowed() and not is_setup:
@@ -178,6 +183,7 @@ class AccountService:
                 check_normalized_email=check_normalized_email,
                 status=status,
                 initialized_at=self._now() if initialized else None,
+                tokener_signup=self._policies.signup_enrollment() if registration == "self_signup" else None,
                 id=account_id or str(uuid4()),
             )
         )
@@ -225,6 +231,7 @@ class AccountService:
                 password=self._passwords.hash(password) if password else None,
                 ip_address=ip_address,
                 check_normalized_email=check_normalized_email,
+                tokener_signup=self._policies.signup_enrollment(),
             )
         )
         account = self._accounts.get(account_id)
@@ -244,6 +251,7 @@ class AccountService:
         timezone: str | None = None,
         ip_address: str | None = None,
         check_normalized_email: bool = True,
+        registration: Literal["self_signup"] | None = None,
     ) -> AccountSnapshot:
         try:
             account = self.create_account(
@@ -257,6 +265,7 @@ class AccountService:
                 check_normalized_email=check_normalized_email,
                 status=status or "active",
                 initialized=True,
+                registration=registration if create_workspace_required and not is_setup else None,
             )
             try:
                 if (
@@ -269,7 +278,10 @@ class AccountService:
                     # creating the account and skipping its workspace when
                     # capacity is exhausted.
                     with suppress(WorkspacesLimitExceededError):
-                        self._workspaces.create_owner_workspace(account.id)
+                        if registration == "self_signup" and not is_setup:
+                            self._workspaces.create_registration_owner_workspace(account.id)
+                        else:
+                            self._workspaces.create_owner_workspace(account.id)
             finally:
                 self._policies.try_join_default_workspace(account.id)
             return account

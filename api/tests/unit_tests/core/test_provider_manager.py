@@ -22,6 +22,8 @@ from core.entities.provider_entities import (
     CustomProviderConfiguration,
     ModelSettings,
     ProviderQuotaType,
+    QuotaUnit,
+    RestrictModel,
     SystemConfiguration,
 )
 from core.errors.error import ProviderTokenNotInitError
@@ -2138,6 +2140,85 @@ def test_get_all_provider_load_balancing_configs_populates_cache_and_groups_conf
     assert [record.provider_name for record in result["openai"]] == ["openai"]
     assert [record.provider_name for record in result["anthropic"]] == ["anthropic"]
     assert "other-provider" not in result
+
+
+def test_tokener_profile_reuses_hosted_catalog_without_legacy_credits(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from core.entities.provider_entities import TokenerHostedModelCredentials
+    from core.errors.error import ModelCurrentlyNotSupportError
+    from core.plugin.impl.model import PluginModelClient
+    from core.plugin.plugin_service import PluginService
+    from models.account import Tenant
+    from models.model_billing import TenantModelBillingProfile
+    from services.billing_service import BillingService
+    from services.credit_pool_service import CreditPoolService
+    from tests.helpers.unit.config_override import apply_config_overrides
+
+    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+
+    tenant = Tenant(name="Native source isolation")
+    sqlite_session.add(tenant)
+    sqlite_session.flush()
+    sqlite_session.add(TenantModelBillingProfile(tenant_id=tenant.id, model_billing_source="tokener"))
+    sqlite_session.commit()
+    provider = _build_plugin_provider_declaration(PluginInstallationSource.Marketplace)
+    permitted = RestrictModel(model="gpt-4o-mini", model_type=ModelType.LLM)
+    monkeypatch.setattr(
+        provider_manager_module.ext_hosting_provider.hosting_configuration,
+        "provider_map",
+        {
+            provider.provider: HostingProvider(
+                enabled=True,
+                credentials={"api_key": "never-send-source-fixture"},
+                quota_unit=QuotaUnit.CREDITS,
+                quotas=[TrialHostingQuota(restrict_models=[permitted])],
+            )
+        },
+    )
+
+    def installed(
+        _cls: type[PluginService], tenant_id: str, client: PluginModelClient
+    ) -> list[PluginModelProviderDeclaration]:
+        assert tenant_id == tenant.id
+        assert isinstance(client, PluginModelClient)
+        return [provider]
+
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("native signup must not initialize or read hosted SYSTEM quotas")
+
+    monkeypatch.setattr(PluginService, "fetch_plugin_model_providers", classmethod(installed))
+    # The billing cohort comes from the real repository while the legacy
+    # catalog must not read either the subscription or its balance.
+    monkeypatch.setattr(BillingService, "get_info", forbidden)
+    monkeypatch.setattr(CreditPoolService, "get_pool_if_available", forbidden)
+    monkeypatch.setattr(PluginService, "is_plugin_verified", classmethod(lambda *_args: True))
+    manager = ProviderManager(
+        model_runtime=create_plugin_model_runtime(tenant_id=tenant.id), session_maker=sqlite_session_factory
+    )
+    configuration = manager.get_configurations(tenant.id).get(provider.provider)
+    assert configuration is not None
+    assert configuration.preferred_provider_type == ProviderType.SYSTEM
+    assert configuration.using_provider_type == ProviderType.SYSTEM
+    assert configuration.system_configuration.tokener_funded
+    credentials = configuration.get_current_credentials(ModelType.LLM, permitted.model)
+    assert isinstance(credentials, TokenerHostedModelCredentials)
+    assert dict(credentials) == {}
+    with pytest.raises(ModelCurrentlyNotSupportError, match="not allowed"):
+        configuration.get_current_credentials(ModelType.TEXT_EMBEDDING, permitted.model)
+    assert (
+        list(
+            sqlite_session.scalars(
+                select(Provider).where(
+                    Provider.tenant_id == tenant.id,
+                    Provider.provider_type == ProviderType.SYSTEM,
+                )
+            )
+        )
+        == []
+    )
 
 
 def test_get_provider_model_available_credentials_lists_matching_credentials_newest_first(

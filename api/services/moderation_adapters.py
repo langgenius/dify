@@ -216,8 +216,9 @@ type ModerationCheck = Callable[[Iterable[str], ModerationPhase], None]
 class LLMModerationGuard:
     """Enforce model moderation without changing the request or response text.
 
-    Only recognized platform backend failures allow unchecked segments through.
-    After an outage, the rest of the current stream uses cached verdicts only.
+    Only recognized platform backend failures on routes allowing degraded
+    moderation let unchecked segments through. In that case the rest of the
+    current stream uses cached verdicts only.
     A rejected segment is never delivered. The guard closes the provider stream
     and never retries model generation or refunds completed usage.
     """
@@ -233,12 +234,13 @@ class LLMModerationGuard:
         stream_segment_size: int,
         platform: bool = False,
         check_cached: ModerationCheck | None = None,
+        allow_platform_unavailable: bool = True,
     ) -> None:
         """Bind a tenant, phase enablement, and positive segment limits without I/O.
 
-        Disabled phases do no work. On a platform backend outage, streaming
-        switches to the cache-only checker if supplied; otherwise it has no
-        further verdicts to enforce. Explicit policies always propagate failures.
+        Disabled phases do no work. When the platform route allows degraded
+        moderation, an outage switches streaming to the cache-only checker if
+        supplied. Explicit policies always propagate failures.
         """
         if not tenant_id:
             raise ValueError("Moderation requires a tenant scope.")
@@ -253,6 +255,7 @@ class LLMModerationGuard:
         self._non_stream_segment_size = non_stream_segment_size
         self._stream_segment_size = stream_segment_size
         self._platform = platform
+        self._allow_platform_unavailable = platform and allow_platform_unavailable
 
     @property
     def tenant_id(self) -> str:
@@ -260,7 +263,7 @@ class LLMModerationGuard:
         return self._tenant_id
 
     def check_inputs(self, prompt_messages: Sequence[PromptMessage]) -> None:
-        """Enforce input verdicts before model/quota effects, unless the platform backend is unavailable.
+        """Enforce input verdicts before model/quota effects, subject to the route's outage policy.
 
         Platform policies preserve independent message boundaries;
         explicitly supplied policies retain the joined prompt representation.
@@ -296,7 +299,7 @@ class LLMModerationGuard:
             )
             raise rejection from error
         except Exception as error:
-            if self._platform and isinstance(error, HostedModerationUnavailableError):
+            if self._allow_platform_unavailable and isinstance(error, HostedModerationUnavailableError):
                 logger.warning(
                     "Platform moderation unavailable; skipping unchecked segments. tenant_id=%s phase=%s reason=%s",
                     self._tenant_id,
@@ -310,7 +313,7 @@ class LLMModerationGuard:
         return True
 
     def check_output(self, response: LLMResult | Generator) -> LLMResult | Generator:
-        """Return the original result or a guarded stream; only platform unavailability is recoverable.
+        """Return the original result or a guarded stream; recover only on routes allowing platform outages.
 
         Model invocation and accounting must already be complete or owned by the
         supplied stream. No model retry or accounting refund occurs on rejection.
@@ -346,9 +349,9 @@ class LLMModerationGuard:
     def _check_stream_segments(self, response: Generator[LLMResultChunk]) -> Generator[LLMResultChunk]:
         """Check each buffer before release and close the stream on every exit.
 
-        After a platform outage, keep enforcing cached flags but make no more
-        upstream checks in this stream. Tool names are collected separately so
-        repeated names do not interrupt argument fragments within a buffer.
+        After an allowed platform outage, keep enforcing cached flags without
+        further upstream checks in this stream. Tool names are collected
+        separately so repeated names do not interrupt argument fragments.
         """
         check: ModerationCheck | None = self._check
         segment_size = self._stream_segment_size

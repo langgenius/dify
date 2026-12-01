@@ -25,6 +25,8 @@ from models.account import (
 )
 from models.dataset import Dataset
 from models.model import App
+from models.model_billing import TenantModelBillingProfile
+from models.tokener import AccountTokenerSignupIntent, TenantTokenerIntegration
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
@@ -108,7 +110,7 @@ class WorkspaceRepository(
         """
         with self._session_factory() as session:
             try:
-                result = self._prepare_provisioning(
+                result, commit_required = self._prepare_provisioning(
                     session,
                     prepare,
                     owner_id=owner_id,
@@ -120,7 +122,7 @@ class WorkspaceRepository(
             except BaseException:
                 session.rollback()
                 raise
-            if result is None:
+            if not commit_required:
                 session.rollback()
                 return None
             try:
@@ -148,7 +150,8 @@ class WorkspaceRepository(
         only_if_no_active_workspace: bool,
         first_workspace_after_joining: str | None,
         before_commit: Callable[[], None],
-    ) -> CreatedWorkspace | None:
+    ) -> tuple[CreatedWorkspace | None, bool]:
+        """Prepare a new workspace or explicitly retire a skipped signup intent."""
         owner = None
         if account is not None:
             owner_id = SQLAlchemyAccountRepository.add(account, session=session).id
@@ -159,7 +162,11 @@ class WorkspaceRepository(
         if first_workspace_after_joining is not None and (
             owner is None or owner.status != AccountStatus.ACTIVE or owner.first_workspace_created_at is not None
         ):
-            return None
+            return None, False
+        signup_intent = (
+            session.get(AccountTokenerSignupIntent, owner_id, with_for_update=True) if owner_id is not None else None
+        )
+        pending_intent = signup_intent if signup_intent is not None and signup_intent.consumed_at is None else None
         if only_if_no_active_workspace or first_workspace_after_joining is not None:
             active_workspace_ids = session.scalars(
                 select(Tenant.id)
@@ -168,9 +175,22 @@ class WorkspaceRepository(
                 .limit(2)
             ).all()
             if only_if_no_active_workspace and active_workspace_ids:
-                return None
+                if pending_intent is not None:
+                    # Another membership won; retire the intent without converting any workspace.
+                    pending_intent.consumed_at = naive_utc_now()
+                    session.flush()
+                    before_commit()
+                    return None, True
+                return None, False
             if first_workspace_after_joining is not None and active_workspace_ids != [first_workspace_after_joining]:
-                return None
+                return None, False
+        eligible_intent = (
+            pending_intent
+            if (account is not None or only_if_no_active_workspace)
+            and first_workspace_after_joining is None
+            and (owner is None or owner.first_workspace_created_at is None)
+            else None
+        )
         creation = prepare()
         tenant = Tenant(name=creation.name, encrypt_public_key=creation.encrypt_public_key)
         tenant.id = creation.id
@@ -191,6 +211,19 @@ class WorkspaceRepository(
                     include_plugins=[],
                 )
             )
+        if eligible_intent is not None:
+            session.add_all(
+                [
+                    TenantModelBillingProfile(tenant_id=tenant.id, model_billing_source="tokener"),
+                    TenantTokenerIntegration(
+                        tenant_id=tenant.id, plugin_unique_identifier=eligible_intent.plugin_unique_identifier
+                    ),
+                ]
+            )
+        if pending_intent is not None:
+            # Ordinary and invite-created workspaces stay legacy and retire the intent.
+            pending_intent.consumed_at = naive_utc_now()
+            pending_intent.consumed_tenant_id = tenant.id if eligible_intent is not None else None
         session.flush()
         if owner_id is not None:
             session.execute(
@@ -208,7 +241,7 @@ class WorkspaceRepository(
                 .values(status=AccountStatus.ACTIVE, initialized_at=tenant.created_at)
             )
         before_commit()
-        return CreatedWorkspace(
+        result = CreatedWorkspace(
             tenant.id,
             tenant.name,
             tenant.plan,
@@ -218,6 +251,7 @@ class WorkspaceRepository(
             tenant.encrypt_public_key,
             dict(tenant.custom_config_dict),
         )
+        return result, True
 
     def get_activation(self, account_id: str) -> WorkspaceActivation:
         """Read only this Account's durable origin and first usable membership."""

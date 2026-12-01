@@ -10,10 +10,16 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from core.entities.provider_configuration import ProviderModelBundle
 from core.helper.ssrf_proxy import ssrf_proxy
-from extensions.application_services.moderation_policy import platform_moderation_enabled
+from extensions.application_services.moderation_policy import (
+    platform_moderation_configured,
+    platform_moderation_enabled,
+)
 from extensions.ext_redis import redis_client
+from graphon.model_runtime.entities.model_entities import ModelType
 from machinery.context import AppRequestContext
+from models.provider import ProviderType
 from repositories.api_based_extension_repository import APIBasedExtensionRepository
+from repositories.tokener_bootstrap_repository import TokenerBootstrapRepository
 from services.api_based_extension_adapters import WorkspaceTokenCipher
 from services.hosted_moderation_adapters import OpenAIHostedModerationClient, RedisHostedModerationVerdictCache
 from services.hosted_moderation_service import BatchedHostedModerationService
@@ -33,6 +39,33 @@ from services.moderation_service import (
 
 if TYPE_CHECKING:
     from core.model_manager import LLMModerationPolicy
+
+
+def _managed_tokener_moderation_enabled(bundle: ProviderModelBundle, credential_id: str | None) -> bool:
+    """Select a native managed credential without changing shared hosted admission.
+
+    Only a durably bound credential of an enrolled workspace qualifies. Source
+    provider credits are handled by the generic SYSTEM policy.
+    """
+    configuration = bundle.configuration
+    if (
+        not platform_moderation_configured()
+        or bundle.model_type_instance.model_type != ModelType.LLM
+        or configuration.using_provider_type != ProviderType.CUSTOM
+        or credential_id is None
+        or configuration.provider.provider != dify_config.TOKENER_PROVIDER_NAME
+    ):
+        return False
+
+    from core.db.session_factory import session_factory
+    from extensions.application_services.model_billing import build_model_billing_profiles
+
+    if not build_model_billing_profiles().resolve(configuration.tenant_id).uses_tokener:
+        return False
+    bound_id, _active = TokenerBootstrapRepository(sessions=session_factory.create_session).bound_credential(
+        configuration.tenant_id, configuration.provider.provider
+    )
+    return bound_id is not None and credential_id == bound_id
 
 
 def build_platform_moderation_service() -> BatchedHostedModerationService:
@@ -59,11 +92,14 @@ def build_platform_moderation_service() -> BatchedHostedModerationService:
 
 
 def bind_hosted_llm_moderation(
-    bundle: ProviderModelBundle, *, policy: LLMModerationPolicy | None
+    bundle: ProviderModelBundle, *, policy: LLMModerationPolicy | None, credential_id: str | None = None
 ) -> LLMModerationPolicy | None:
-    """Bind both phases when enabled without I/O; explicit policies supplement rather than replace them."""
-    if not platform_moderation_enabled(bundle):
+    """Bind both phases for hosted or bound native credentials; Tokener routes fail closed on outages."""
+    system_hosted = platform_moderation_enabled(bundle)
+    native_tokener = not system_hosted and _managed_tokener_moderation_enabled(bundle, credential_id)
+    if not (system_hosted or native_tokener):
         return policy
+    tokener_route = native_tokener or (system_hosted and bundle.configuration.system_configuration.tokener_funded)
     guard = build_llm_moderation_guard(
         AppRequestContext(tenant_id=bundle.configuration.tenant_id, app_id=""),
         service=build_platform_moderation_service(),
@@ -75,6 +111,7 @@ def bind_hosted_llm_moderation(
             },
         ),
         platform=True,
+        allow_platform_unavailable=not tokener_route,
     )
     return ChainedLLMModerationPolicy((guard, policy)) if policy is not None else guard
 
@@ -89,15 +126,21 @@ def build_moderation_service(*, database_client: sessionmaker[Session]) -> Moder
 
 
 def build_llm_moderation_guard(
-    context: AppRequestContext, *, service: ModerationSegmentChecker, rule: ModerationRule, platform: bool = False
+    context: AppRequestContext,
+    *,
+    service: ModerationSegmentChecker,
+    rule: ModerationRule,
+    platform: bool = False,
+    allow_platform_unavailable: bool = True,
 ) -> LLMModerationGuard:
     """Bind an admitted scope and snapshot of a rule for model assembly.
 
     Missing or malformed phase enablement fails during assembly. Disabled phases
     do not inspect content, and disabled output moderation preserves live streaming.
     Platform rejection rendering is reserved for a trusted OpenAI service and
-    matching rule. Only the platform batch service supplies a cache-only checker
-    that can enforce existing verdicts without retrying an unavailable backend.
+    matching rule. An outage-tolerant platform batch service can enforce
+    cached verdicts without retrying an unavailable backend. A strict route
+    still uses the batch service normally but propagates its failure instead.
     """
     rule = rule.model_copy(deep=True)
     if platform and rule.type != "openai_moderation":
@@ -110,7 +153,7 @@ def build_llm_moderation_guard(
         service.check_segments(context, rule=rule, segments=segments, phase=phase)
 
     check_cached: ModerationCheck | None = None
-    if platform and isinstance(service, BatchedHostedModerationService):
+    if platform and allow_platform_unavailable and isinstance(service, BatchedHostedModerationService):
 
         def check_cache_only(segments: Iterable[str], phase: ModerationPhase) -> None:
             """Enforce existing verdicts without making or caching a new classification."""
@@ -127,4 +170,5 @@ def build_llm_moderation_guard(
         stream_segment_size=dify_config.MODERATION_BUFFER_SIZE,
         platform=platform,
         check_cached=check_cached,
+        allow_platform_unavailable=allow_platform_unavailable,
     )

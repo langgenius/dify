@@ -17,11 +17,9 @@ from werkzeug.exceptions import Forbidden
 
 from configs import dify_config
 from core.entities.provider_entities import ProviderQuotaType
-from enums import (
-    CloudPlan,
-    DeploymentEdition,
-)
+from enums import CloudPlan, DeploymentEdition
 from enums.creator import CreatorUserRole
+from enums.model_billing import ModelBillingSource, TenantTokenerIntegrationStatus
 from events.tenant_event import tenant_was_created
 from extensions.ext_redis import RedisClientWrapper
 from libs.helper import RateLimiter, TokenManager
@@ -36,6 +34,8 @@ from models.account import (
 )
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.account.adapters import RedisInvitationTokenStore
+from services.account.contracts import TokenerSignupEnrollment
+from services.account.signup_adapter import configured_signup_enrollment
 from services.account_security_gateway import RedisAccountEmailSecurityGateway
 from services.billing_service import BillingService
 from services.credit_pool_service import CreditPoolService
@@ -46,6 +46,7 @@ from services.entities.account_activation_entities import InvitationToken, Pendi
 from services.entities.account_entities import AccountSnapshot
 from services.entities.upload_file import FileUploadActor
 from services.errors.base import NoPermissionError
+from services.errors.billing import BillingError
 from services.errors.enterprise import EnterpriseAPIError
 from services.errors.workspace import (
     InvalidWorkspaceMemberRoleError,
@@ -558,20 +559,54 @@ class DeploymentWorkspaceFeatureGateway(WorkspaceFeatureGateway):
     @override
     def get_features(self, workspace_id: str) -> WorkspaceFeatures:
         features = FeatureService.get_features(workspace_id, exclude_vector_space=True)
-        credits = EffectiveCreditPool()
-        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
-            credits = self._credit_pool(
-                workspace_id, CloudPlan(features.billing.subscription.plan), features.next_credit_reset_date
+        credits = self._billing_context(workspace_id)
+        if FeatureService.supports_workspace_subscription_billing():
+            plan = CloudPlan(features.billing.subscription.plan)
+            credits = (
+                replace(credits, plan=plan)
+                if credits.model_billing_source == ModelBillingSource.TOKENER
+                else self._credit_pool(workspace_id, plan, features.next_credit_reset_date)
             )
         return WorkspaceFeatures(can_replace_logo=features.can_replace_logo, credits=credits)
 
     @override
     def get_effective_credit_pool(self, workspace_id: str) -> EffectiveCreditPool:
-        """Display known credit metadata without inventing a subscription or balance during an outage."""
+        """Read credits for the resolved billing source, without making up balances during outages."""
+        context = self._billing_context(workspace_id)
+        if context.model_billing_source == ModelBillingSource.TOKENER:
+            return context
+        if not FeatureService.supports_workspace_subscription_billing():
+            return context
         billing = ProviderCatalogBilling(workspace_id).subscription
         if billing is None:
-            return EffectiveCreditPool()
+            return context
         return self._credit_pool(workspace_id, CloudPlan(billing.subscription.plan), billing.next_credit_reset_date)
+
+    @staticmethod
+    def _billing_context(workspace_id: str) -> EffectiveCreditPool:
+        profile = FeatureService.get_model_billing_resolution(workspace_id)
+        return EffectiveCreditPool(
+            model_billing_source=profile.model_billing_source,
+            tokener_bootstrap_status=profile.tokener_bootstrap_status.value
+            if profile.tokener_bootstrap_status
+            else None,
+        )
+
+    def get_model_provider_credits(self, workspace_id: str) -> EffectiveCreditPool:
+        """Enrich only a ready native cohort, never query its legacy credit pool."""
+        context = self.get_effective_credit_pool(workspace_id)
+        if (
+            not FeatureService.supports_workspace_subscription_billing()
+            or context.model_billing_source != ModelBillingSource.TOKENER
+            or context.tokener_bootstrap_status != TenantTokenerIntegrationStatus.READY.value
+        ):
+            return context
+        try:
+            metering = BillingService.get_tokener_metering(workspace_id)
+        except BillingError:
+            logger.warning("Tokener metering is unavailable for tenant %s", workspace_id)
+            return context
+        return replace(context, tokener_metering=metering)
 
     @staticmethod
     def _credit_pool(workspace_id: str, plan: CloudPlan, reset_date: int | None) -> EffectiveCreditPool:
@@ -675,6 +710,9 @@ class WorkspaceProvisioningEffectsGateway:
                 for category in TenantPluginAutoUpgradeCategory
             },
         )
+
+    def signup_enrollment(self) -> TokenerSignupEnrollment | None:
+        return configured_signup_enrollment()
 
     def bind_owner(self, workspace_id: str, account_id: str) -> None:
         if not dify_config.RBAC_ENABLED:
