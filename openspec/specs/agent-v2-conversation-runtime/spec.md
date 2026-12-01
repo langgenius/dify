@@ -4,6 +4,8 @@
 
 Define configuration selection and conversation ownership for standalone Agent V2 chat in Console Preview, the published Web App, and the Service API. Workflow nodes are covered by [Workflow Execution](../agent-v2-workflow-execution/spec.md). This spec does not define the standalone Agent backend protocol. See [Lifecycle](../agent-v2-lifecycle/spec.md#terminology) for draft and snapshot terminology.
 
+For standalone backend behavior, see [Backend Run](../agent-v2-backend-run/spec.md) and [Backend Session](../agent-v2-backend-session/spec.md).
+
 ## Requirements
 
 ### Requirement: Select Published Configuration for Public Conversations

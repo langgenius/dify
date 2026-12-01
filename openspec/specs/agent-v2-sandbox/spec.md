@@ -4,6 +4,8 @@
 
 Define the product contract for accessing runtime files, preserving Build Home state, and retiring Agent V2 sandbox resources. A Home Snapshot is an immutable version of a Home; a Workspace is a mutable runtime resource for a product scope; a Binding represents a participant with a private Home and resumable session. An operation lease grants temporary access to an existing Binding. These runtime resources are distinct from files uploaded as Agent configuration. See [Runtime Resources](../../../dify-agent/docs/dify-agent/concepts/runtime-resources/index.md) for the backend protocol and capability matrix.
 
+See [Backend Resources](../agent-v2-backend-resources/spec.md) for the standalone service's resource behavior.
+
 ## Requirements
 
 ### Requirement: Authorize the Exact Working Directory Context

@@ -4,6 +4,12 @@
 
 Define how editors open and configure Agent V2, and how model, prompt, tools, knowledge, files, and advanced settings remain available after saving. This capability also covers speech input when configured.
 
+See [Backend Composition](../agent-v2-backend-composition/spec.md) for how the standalone backend uses the configured model, tools, and knowledge during a run.
+
+See [Agent V2 Skills](../agent-v2-skills/spec.md) for Skill package validation and runtime selection.
+
+See [Agent V2 Composer](../agent-v2-composer/spec.md) and [Agent V2 Configuration Assets](../agent-v2-config-assets/spec.md) for product-side save and asset behavior.
+
 ## Requirements
 
 ### Requirement: Preserve Newer Edits During Publication

@@ -6,6 +6,10 @@ Define how the Workflow and Chatflow editors offer the Agent V2 node, and how ex
 
 See [Agent V2 Lifecycle terminology](../agent-v2-lifecycle/spec.md#terminology) for draft and snapshot definitions.
 
+For standalone backend behavior, see [Backend Run](../agent-v2-backend-run/spec.md) and [Backend Session](../agent-v2-backend-session/spec.md).
+
+See [Agent V2 Composer](../agent-v2-composer/spec.md) for draft editing and binding conversion.
+
 ## Requirements
 
 ### Requirement: Agent V2 Node Identity and Availability
