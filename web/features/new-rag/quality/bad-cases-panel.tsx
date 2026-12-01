@@ -13,6 +13,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { getErrorMessage } from '@/utils/error-message'
 import { newKnowledgeRetrievalTestPath } from '../routes'
 import { useKnowledgeSpace, useKnowledgeSpacePermission } from '../space/context'
@@ -27,12 +28,12 @@ import { QualityRowMenuTrigger } from './quality-row-menu-trigger'
 
 // A rejected update may still have dismissed the case; the caller confirmed it did.
 const refreshBadCases = (queryClient: QueryClient, knowledgeSpaceId: string) =>
-  queryClient.invalidateQueries({
-    queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.get.key({
+  invalidateQueryKeys(queryClient, [
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.get.key({
       input: { params: { control_space_id: knowledgeSpaceId } },
       type: 'infinite',
     }),
-  })
+  ])
 
 function BadCaseReason({
   question,

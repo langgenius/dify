@@ -30,7 +30,7 @@ import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { consoleQuery } from '@/service/console'
 import { AgentIcon } from './agent-icon'
 import { AGENTS } from './agents'
-import { grantName, useInvalidateAgentAccess } from './grants'
+import { grantName } from './grants'
 import { knowledgeBaseSummary, useKnowledgeBaseOptions } from './knowledge-base-options'
 import {
   CreateTokenDialog,
@@ -362,7 +362,6 @@ function WorkspaceSection({
   const isManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const switchLabelId = useId()
   const switchHintId = useId()
-  const invalidate = useInvalidateAgentAccess()
   const workspace = useQuery({
     ...consoleQuery.knowledgeFs.agentAccess.workspace.get.queryOptions({
       meta: { errorToast: false },
@@ -372,7 +371,6 @@ function WorkspaceSection({
   const toggle = useMutation(
     consoleQuery.knowledgeFs.agentAccess.workspace.patch.mutationOptions({
       meta: { errorToast: false },
-      onSettled: () => invalidate(),
     }),
   )
   if (!isManager) return null
