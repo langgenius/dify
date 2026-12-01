@@ -101,7 +101,10 @@ class PublishAnnotationImport(Protocol):
 
 
 def parse_annotation_csv(stream: IO[bytes], *, min_records: int, max_records: int) -> list[AnnotationImportRecord]:
-    """Keep the existing bounded parser, literal NA handling and positional column contract."""
+    """Read a seekable CSV stream and return bounded question/answer pairs from its first two columns.
+
+    Raise AnnotationImportValidationError if the parser infers an undeclared row index.
+    """
     stream.seek(0)
     first_chunk = stream.read(8192)
     stream.seek(0)
@@ -116,6 +119,11 @@ def parse_annotation_csv(stream: IO[bytes], *, min_records: int, max_records: in
     if len(dataframe.columns) < 2:
         raise AnnotationImportValidationError(
             "Invalid CSV format. The file must contain at least 2 columns (question and answer)."
+        )
+    if not isinstance(dataframe.index, pd.RangeIndex):
+        raise AnnotationImportValidationError(
+            "The first data row has more fields than the CSV header. "
+            "Check for extra delimiters or missing column names."
         )
     records: list[AnnotationImportRecord] = []
     for index, row in dataframe.iterrows():
