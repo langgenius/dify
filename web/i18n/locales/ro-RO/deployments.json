@@ -129,6 +129,7 @@
   "studio.pauseNotice.accessPoint": "Execuțiile noi sunt întrerupte. Execuțiile existente și alte cereri rămân disponibile. Poți modifica în continuare configurația aici.",
   "studio.pauseNotice.deploy": "Implementarea nu va relua serviciul.",
   "studio.pauseNotice.goToDeploy": "Mergi la Implementare",
+  "studio.pauseNotice.publish": "Publicarea nu va relua serviciul.",
   "studio.pauseNotice.title": "Acest mediu este întrerupt",
   "studio.pausedBy": "Întrerupt de {{name}} · {{time}}",
   "studio.pausedFromDashboard": "Întrerupt din panoul de administrare · {{time}}",

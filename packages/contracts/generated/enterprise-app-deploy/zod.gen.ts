@@ -66,6 +66,7 @@ export const zAppDeploymentStatus = z.enum([
   'APP_DEPLOYMENT_STATUS_UNDEPLOYING',
   'APP_DEPLOYMENT_STATUS_FAILED',
   'APP_DEPLOYMENT_STATUS_ABNORMAL',
+  'APP_DEPLOYMENT_STATUS_PAUSED',
 ])
 
 export const zDashboardAppTriggerType = z.enum([
@@ -177,15 +178,6 @@ export const zRouteTargetKind = z.enum([
   'ROUTE_TARGET_KIND_DIRECT_UPSTREAM',
 ])
 
-export const zAppEnvironment = z.object({
-  id: z.string(),
-  display_name: z.string(),
-  description: z.string(),
-  status: zEnvironmentStatus,
-  in_use: z.boolean(),
-  suspended_at: z.number().optional(),
-})
-
 export const zAppIcon = z.object({
   type: z.string().optional(),
   value: z.string().optional(),
@@ -214,6 +206,11 @@ export const zCheckSourceVersionDeletableRequest = z.object({
 export const zCheckSourceVersionDeletableResponse = z.object({
   deletable: z.boolean().optional(),
   reason: z.string().optional(),
+})
+
+export const zCompleteAppDeletionRequest = z.object({
+  tenantId: z.string().optional(),
+  appId: z.string().optional(),
 })
 
 export const zCreateEnvironmentRequest = z.object({
@@ -622,6 +619,11 @@ export const zGetAppRunnerLogSummaryResponse = z.object({
   lookbackStart: z.iso.datetime(),
 })
 
+export const zGetBuiltInSuspensionInnerResponse = z.object({
+  suspended: z.boolean().optional(),
+  suspendedAt: z.iso.datetime().optional(),
+})
+
 export const zGetEnvironmentActivityResponse = z.object({
   data: z.array(zEnvironmentActivity),
 })
@@ -655,10 +657,6 @@ export const zGetWebAppPermissionResponse = z.object({
   result: z.boolean().optional(),
 })
 
-export const zListAppEnvironmentsResponse = z.object({
-  data: z.array(zAppEnvironment),
-})
-
 export const zListEnvironmentApiKeysResponse = z.object({
   data: z.array(zEnvironmentApiKey),
 })
@@ -668,15 +666,14 @@ export const zListEnvironmentTriggersResponse = z.object({
 })
 
 export const zMintServiceApiFileGrantRequest = z.object({
-  tenantId: z.string().optional(),
-  appId: z.string().optional(),
-  environmentId: z.string().optional(),
   user: z.string().optional(),
+  token: z.string().optional(),
 })
 
 export const zMintServiceApiFileGrantResponse = z.object({
   grant: z.string().optional(),
   expiresAt: z.string().optional(),
+  decision: z.string().optional(),
 })
 
 export const zNamedRef = z.object({
@@ -740,6 +737,45 @@ export const zOperator = z.object({
   display_name: z.string(),
 })
 
+export const zAppEnvironment = z.object({
+  id: z.string(),
+  display_name: z.string(),
+  description: z.string(),
+  status: zEnvironmentStatus,
+  in_use: z.boolean(),
+  suspended_at: z.number().optional(),
+  suspended_by: zOperator.optional(),
+})
+
+export const zBuiltInSuspension = z.object({
+  suspended: z.boolean(),
+  suspended_at: z.number().optional(),
+  suspended_by: zOperator.optional(),
+})
+
+export const zDashboardBuiltInSuspension = z.object({
+  suspended: z.boolean(),
+  suspendedAt: z.iso.datetime().optional(),
+  suspendedBy: zOperator.optional(),
+})
+
+export const zDashboardResumeBuiltInAppResponse = z.object({
+  suspension: zDashboardBuiltInSuspension,
+})
+
+export const zDashboardSuspendBuiltInAppResponse = z.object({
+  suspension: zDashboardBuiltInSuspension,
+})
+
+export const zGetBuiltInSuspensionResponse = z.object({
+  suspension: zBuiltInSuspension,
+})
+
+export const zListAppEnvironmentsResponse = z.object({
+  data: z.array(zAppEnvironment),
+  built_in_suspension: zBuiltInSuspension.optional(),
+})
+
 export const zPluginTriggerResultsRequest = z.object({
   tenantId: z.string().optional(),
   triggerId: z.string().optional(),
@@ -748,6 +784,7 @@ export const zPluginTriggerResultsRequest = z.object({
   variables: z.record(z.string(), z.unknown()).optional(),
   error: z.string().optional(),
   cancelled: z.boolean().optional(),
+  admission_epoch: z.string().optional(),
 })
 
 export const zPluginTriggerTarget = z.object({
@@ -755,6 +792,7 @@ export const zPluginTriggerTarget = z.object({
   revision_id: z.string().optional(),
   event_key: z.string().optional(),
   node: z.record(z.string(), z.unknown()).optional(),
+  admission_epoch: z.string().optional(),
 })
 
 export const zPluginTriggerTargetsResponse = z.object({
@@ -786,6 +824,10 @@ export const zRerunTriggerLogRequest = z.object({
   log_id: z.string().optional(),
 })
 
+export const zRerunTriggerLogResponse = z.object({
+  event_id: z.string().optional(),
+})
+
 export const zResolveApiTokenRouteRequest = z.object({
   token: z.string().optional(),
 })
@@ -807,14 +849,15 @@ export const zResolveApiTokenRouteResponse = z.object({
   directUpstream: z.string().optional(),
   decision: z.string().optional(),
   suspended: z.boolean().optional(),
+  admissionEpoch: z.string().optional(),
 })
 
 export const zGetMcpServerRouteResponse = z.object({
   route: zResolveApiTokenRouteResponse.optional(),
   appMode: z.string().optional(),
   endUserId: z.string().optional(),
-  routeGeneration: z.string().optional(),
   toolName: z.string().optional(),
+  codeVersion: z.string().optional(),
 })
 
 export const zResolveWebAppRouteRequest = z.object({
@@ -844,6 +887,11 @@ export const zResolveWebAppRouteResponse = z.object({
   fileGrant: z.string().optional(),
   fileGrantExpiresAt: z.string().optional(),
   suspended: z.boolean().optional(),
+  admissionEpoch: z.string().optional(),
+})
+
+export const zResumeBuiltInAppResponse = z.object({
+  suspension: zBuiltInSuspension,
 })
 
 export const zResumeDeploymentResponse = z.object({
@@ -959,6 +1007,10 @@ export const zSourceVersionDeployment = z.object({
 
 export const zBatchGetSourceVersionDeploymentsResponse = z.object({
   items: z.array(zSourceVersionDeployment).optional(),
+})
+
+export const zSuspendBuiltInAppResponse = z.object({
+  suspension: zBuiltInSuspension,
 })
 
 export const zSuspendDeploymentResponse = z.object({
@@ -1180,6 +1232,9 @@ export const zDashboardAppDeployment = z.object({
     .optional(),
   deployedAt: z.iso.datetime().optional(),
   access: zDashboardAppAccess,
+  suspendedAt: z.iso.datetime().optional(),
+  suspendedBy: zOperator.optional(),
+  deploymentId: z.string().optional(),
 })
 
 export const zDeploymentOperation = z.object({
@@ -1441,6 +1496,33 @@ export const zUpdateEnvironmentResponseWritable = z.object({
 
 export const zUpdateEnvironmentTriggerNodeResponseWritable = z.record(z.string(), z.unknown())
 
+export const zConsoleDeploymentServiceGetBuiltInSuspensionPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * OK
+ */
+export const zConsoleDeploymentServiceGetBuiltInSuspensionResponse = zGetBuiltInSuspensionResponse
+
+export const zConsoleDeploymentServiceResumeBuiltInAppPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * OK
+ */
+export const zConsoleDeploymentServiceResumeBuiltInAppResponse = zResumeBuiltInAppResponse
+
+export const zConsoleDeploymentServiceSuspendBuiltInAppPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * OK
+ */
+export const zConsoleDeploymentServiceSuspendBuiltInAppResponse = zSuspendBuiltInAppResponse
+
 export const zConsoleDeploymentServiceListAppEnvironmentsPath = z.object({
   app_id: z.string(),
 })
@@ -1634,7 +1716,7 @@ export const zConsoleAccessServiceRerunTriggerLogPath = z.object({
 /**
  * OK
  */
-export const zConsoleAccessServiceRerunTriggerLogResponse = zDeleteEnvironmentApiKeyResponse
+export const zConsoleAccessServiceRerunTriggerLogResponse = zRerunTriggerLogResponse
 
 export const zConsoleAccessServiceListEnvironmentTriggersPath = z.object({
   app_id: z.string(),

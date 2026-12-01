@@ -17,6 +17,7 @@ type ServiceApiAccessPointCardProps = {
   availability: AccessPointAvailability
   canManage: boolean
   highlighted?: boolean
+  paused?: boolean
 }
 
 export function ServiceApiAccessPointCard({
@@ -24,6 +25,7 @@ export function ServiceApiAccessPointCard({
   availability,
   canManage,
   highlighted,
+  paused = false,
 }: ServiceApiAccessPointCardProps) {
   const { t } = useTranslation(['common'])
   const toggleApiMutation = useMutation(
@@ -47,7 +49,7 @@ export function ServiceApiAccessPointCard({
       ? pendingEnabled
       : appInfo.enable_api
   const running = availability === 'available' && optimisticEnabled
-  const status = getAccessPointStatus(availability, running)
+  const status = getAccessPointStatus(availability, running, paused)
 
   const handleEnabledChange = (enabled: boolean) => {
     if (!canManage) return

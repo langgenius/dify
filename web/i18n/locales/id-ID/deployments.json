@@ -127,6 +127,7 @@
   "studio.pauseNotice.accessPoint": "Proses baru dijeda. Proses yang ada dan permintaan lain tetap tersedia. Anda masih dapat mengubah konfigurasi di sini.",
   "studio.pauseNotice.deploy": "Deployment tidak akan melanjutkan layanan.",
   "studio.pauseNotice.goToDeploy": "Buka Deployment",
+  "studio.pauseNotice.publish": "Publikasi tidak akan melanjutkan layanan.",
   "studio.pauseNotice.title": "Lingkungan ini dijeda",
   "studio.pausedBy": "Dijeda oleh {{name}} · {{time}}",
   "studio.pausedFromDashboard": "Dijeda dari dasbor admin · {{time}}",

@@ -23,6 +23,8 @@ from controllers.common.schema import (
 from controllers.console.app.wraps import with_session
 from controllers.service_api import service_api_ns
 from controllers.service_api.app.error import (
+    AppDeploymentSuspendedError,
+    AppDeploymentSuspensionUnavailableError,
     CompletionRequestError,
     NotWorkflowAppError,
     ProviderModelCurrentlyNotSupportError,
@@ -61,6 +63,12 @@ from models.model import App, AppMode, EndUser
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.app_definition_query_service import ServiceApiEndUserAuthError
 from services.app_task_service import AppTaskService
+from services.errors.app import (
+    AppDeploymentSuspendedError as AppDeploymentSuspendedServiceError,
+)
+from services.errors.app import (
+    AppDeploymentSuspensionCheckError as AppDeploymentSuspensionCheckServiceError,
+)
 from services.errors.app import (
     IsDraftWorkflowError,
     WorkflowIdFormatError,
@@ -287,6 +295,8 @@ class WorkflowRunDetailApi(Resource):
 @service_api_ns.route("/workflows/run")
 class WorkflowRunApi(Resource):
     @error_responses(
+        AppDeploymentSuspendedError,
+        AppDeploymentSuspensionUnavailableError,
         CompletionRequestError,
         InvokeRateLimitHttpError,
         NotWorkflowAppError,
@@ -383,6 +393,10 @@ class WorkflowRunApi(Resource):
             return helper.compact_generate_response(response)
         except ServiceApiEndUserAuthError as error:
             raise Forbidden(str(error)) from error
+        except AppDeploymentSuspendedServiceError as caught_error:
+            raise AppDeploymentSuspendedError() from caught_error
+        except AppDeploymentSuspensionCheckServiceError as caught_error:
+            raise AppDeploymentSuspensionUnavailableError() from caught_error
         except TriggerWorkflowServiceModeUnavailableServiceError as caught_error:
             raise TriggerWorkflowServiceModeUnavailableError() from caught_error
         except ProviderTokenNotInitError as ex:
@@ -405,6 +419,8 @@ class WorkflowRunApi(Resource):
 @service_api_ns.route("/workflows/<string:workflow_id>/run")
 class WorkflowRunByIdApi(Resource):
     @error_responses(
+        AppDeploymentSuspendedError,
+        AppDeploymentSuspensionUnavailableError,
         CompletionRequestError,
         InvokeRateLimitHttpError,
         NotWorkflowAppError,
@@ -526,6 +542,10 @@ class WorkflowRunByIdApi(Resource):
             return helper.compact_generate_response(response)
         except ServiceApiEndUserAuthError as error:
             raise Forbidden(str(error)) from error
+        except AppDeploymentSuspendedServiceError as caught_error:
+            raise AppDeploymentSuspendedError() from caught_error
+        except AppDeploymentSuspensionCheckServiceError as caught_error:
+            raise AppDeploymentSuspensionUnavailableError() from caught_error
         except TriggerWorkflowServiceModeUnavailableServiceError as caught_error:
             raise TriggerWorkflowServiceModeUnavailableError() from caught_error
         except WorkflowNotFoundError as ex:

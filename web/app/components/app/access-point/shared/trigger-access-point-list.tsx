@@ -55,6 +55,7 @@ export function TriggerAccessPointRow({
   triggerType,
   providerName,
   enabled,
+  paused = false,
   canManageAccessPoint,
   triggerPlugins,
   onEnabledChange,
@@ -63,18 +64,24 @@ export function TriggerAccessPointRow({
   triggerType?: string
   providerName?: string
   enabled: boolean
+  paused?: boolean
   canManageAccessPoint: boolean
   triggerPlugins: TriggerWithProvider[]
   onEnabledChange: (enabled: boolean) => void
 }) {
-  const { t } = useTranslation(['agentV2', 'appOverview'])
-  const statusLabel = enabled
-    ? t(($) => $['agentDetail.access.status.inService'], {
-        ns: 'agentV2',
+  const { t } = useTranslation(['agentV2', 'appOverview', 'deployments'])
+  const isPaused = enabled && paused
+  const statusLabel = isPaused
+    ? t(($) => $['studio.suspended'], {
+        ns: 'deployments',
       })
-    : t(($) => $['overview.status.disable'], {
-        ns: 'appOverview',
-      })
+    : enabled
+      ? t(($) => $['agentDetail.access.status.inService'], {
+          ns: 'agentV2',
+        })
+      : t(($) => $['overview.status.disable'], {
+          ns: 'appOverview',
+        })
 
   return (
     <div className="flex min-h-11 items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-state-base-hover">
@@ -89,10 +96,14 @@ export function TriggerAccessPointRow({
       </span>
       <span
         className={`flex shrink-0 items-center gap-1 system-xs-semibold-uppercase ${
-          enabled ? 'text-text-secondary' : 'text-text-tertiary'
+          isPaused
+            ? 'text-util-colors-orange-orange-700'
+            : enabled
+              ? 'text-text-secondary'
+              : 'text-text-tertiary'
         }`}
       >
-        <StatusDot size="small" status={enabled ? 'success' : 'disabled'} />
+        <StatusDot size="small" status={isPaused ? 'warning' : enabled ? 'success' : 'disabled'} />
         {statusLabel}
       </span>
       <Switch

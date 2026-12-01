@@ -46,7 +46,7 @@ def test_app_query_history_skips_external_user_ids(sqlite_session_factory: sessi
     with sqlite_session_factory.begin() as session:
         session.add(_dataset("dataset", "workspace"))
 
-    repository = SQLAlchemyRetrievalRepository(sqlite_session_factory)
+    repository = SQLAlchemyRetrievalRepository(session_factory=sqlite_session_factory)
     valid_user = "00000000-0000-4000-8000-000000000003"
     for user_id in ("external-user", valid_user):
         repository.record_app_query(

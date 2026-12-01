@@ -15,10 +15,6 @@ vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path: string) => `https://docs.example.test/en${path}`,
 }))
 
-vi.mock('@/service/use-triggers', () => ({
-  useAllTriggerPlugins: () => ({ data: [] }),
-}))
-
 vi.mock('@/app/notifications', () => {
   const toast = vi.fn()
   return { toast: Object.assign(toast, { error: vi.fn(), success: vi.fn() }) }
@@ -49,6 +45,8 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init)
     const url = new URL(request.url)
+    if (request.method === 'GET' && url.pathname.endsWith('/workspaces/current/triggers'))
+      return Response.json([])
     const route = /\/enterprise\/app-deploy\/apps\/app-1\/environments\/staging\/(.+)$/.exec(
       url.pathname,
     )?.[1]

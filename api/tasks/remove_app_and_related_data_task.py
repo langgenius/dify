@@ -61,6 +61,7 @@ from models.workflow import (
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.api_token_service import ApiTokenCache
 from services.app_storage_cleanup_service import cleanup_app_storage, cleanup_app_uploads
+from services.enterprise.app_deploy_suspension import complete_app_deletion, supports_built_in_suspension
 from services.external_agents.retention import ExternalDeletionKind
 
 logger = logging.getLogger(__name__)
@@ -111,6 +112,20 @@ def _schedule_app_network_access_group_binding_cleanup(tenant_id: str, app_id: s
         kwargs={"tenant_id": tenant_id, "app_id": app_id},
         countdown=NETWORK_ACCESS_BINDING_CLEANUP_DELAY_SECONDS,
     )
+
+
+@shared_task(queue="app_deletion", bind=True, max_retries=24)
+def cleanup_enterprise_app_deploy_suspension_task(self, tenant_id: str, app_id: str) -> None:
+    """Retry idempotent Enterprise suspension cleanup after the App deletion commits."""
+    try:
+        complete_app_deletion(tenant_id=tenant_id, app_id=app_id)
+    except Exception as error:
+        countdown = _network_access_binding_cleanup_retry_delay(self.request.retries)
+        logger.exception(
+            "Failed to clean up Enterprise app deploy built-in suspension",
+            extra={"tenant_id": tenant_id, "app_id": app_id, "retry_countdown": countdown},
+        )
+        raise self.retry(exc=error, countdown=countdown) from error
 
 
 _MAX_REPORTED_CLEANUP_FAILURES = 5
@@ -237,6 +252,13 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str) -> None:
         "network access group binding",
         lambda: _schedule_app_network_access_group_binding_cleanup(tenant_id, app_id),
     )
+    if supports_built_in_suspension():
+        run.step(
+            "Enterprise built-in suspension",
+            lambda: cleanup_enterprise_app_deploy_suspension_task.apply_async(
+                kwargs={"tenant_id": tenant_id, "app_id": app_id}
+            ),
+        )
     run.step("app storage", lambda: cleanup_app_storage(tenant_id, app_id))
     # Delete related data
     run.step("evaluation data", lambda: _delete_app_evaluation_data(tenant_id, app_id))

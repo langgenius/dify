@@ -3,7 +3,10 @@
 import type { WorkflowVersion } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { Node } from '@/app/components/workflow/types'
 import { RuntimeState } from '@dify/contracts/enterprise-app-deploy/types.gen'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getAccessPointHref } from '@/app/components/app/access-point/routes'
@@ -15,7 +18,9 @@ import { consoleQuery } from '@/service/console'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import { AccessPointIcon } from '../shared/access-point-icon'
 import { RuntimeStateIndicator } from '../shared/runtime-state'
+import { PausedStateIndicator } from '../shared/suspension-notice'
 import { VersionLabel } from '../shared/version-label'
+import { builtInSuspensionAtom } from '../state'
 
 function Divider() {
   return (
@@ -37,6 +42,30 @@ export const BuiltInEnvironmentCard = memo(
         input: { params: { app_id: appId } },
       }),
     )
+    const builtInSuspension = useAtomValue(builtInSuspensionAtom)
+    const queryClient = useQueryClient()
+    const invalidate = () =>
+      queryClient.invalidateQueries({
+        queryKey: consoleQuery.enterprise.appDeploy.deploymentService.key(),
+      })
+    const suspend = useMutation(
+      consoleQuery.enterprise.appDeploy.deploymentService.suspendBuiltInApp.mutationOptions({
+        onSuccess: invalidate,
+      }),
+    )
+    const resume = useMutation(
+      consoleQuery.enterprise.appDeploy.deploymentService.resumeBuiltInApp.mutationOptions({
+        onSuccess: invalidate,
+      }),
+    )
+    const suspendedAt = builtInSuspension?.suspended_at
+    const suspended = Boolean(builtInSuspension?.suspended || suspendedAt)
+    const suspensionPending = suspend.isPending || resume.isPending
+    const handleToggleSuspension = () => {
+      const input = { params: { app_id: appId } }
+      if (suspended) resume.mutate(input)
+      else suspend.mutate(input)
+    }
     const publishedNodes = Array.isArray(publishedWorkflow?.graph.nodes)
       ? (publishedWorkflow.graph.nodes as Node[])
       : []
@@ -66,7 +95,12 @@ export const BuiltInEnvironmentCard = memo(
     return (
       <section
         aria-labelledby="built-in-environment-title"
-        className="shrink-0 rounded-[14px] bg-background-section p-1"
+        className={cn(
+          'shrink-0 rounded-[14px] p-1',
+          suspended
+            ? 'border border-state-warning-active bg-state-warning-hover'
+            : 'bg-background-section',
+        )}
       >
         <div className="flex flex-col gap-2.5 rounded-[10px] border-[0.5px] border-divider-subtle bg-components-panel-bg p-4">
           {/* Icon */}
@@ -101,6 +135,7 @@ export const BuiltInEnvironmentCard = memo(
                     key={accessPoint}
                     accessPoint={accessPoint}
                     active={activeAccessPoints[accessPoint]}
+                    paused={suspended}
                     href={
                       canViewAccessPoint
                         ? getAccessPointHref(appId, 'built-in', accessPoint)
@@ -110,11 +145,37 @@ export const BuiltInEnvironmentCard = memo(
                 ))}
               </div>
             </div>
+            <Button
+              size="small"
+              variant="secondary"
+              disabled={suspensionPending}
+              focusableWhenDisabled
+              className="ms-auto shrink-0 gap-1 px-2"
+              onClick={handleToggleSuspension}
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  suspended ? 'i-ri-play-circle-line' : 'i-ri-pause-circle-line',
+                  'size-3.5 shrink-0',
+                )}
+              />
+              {suspended ? t(($) => $['studio.resume']) : t(($) => $['studio.suspend'])}
+            </Button>
           </div>
         </div>
         {/* Status and updated time */}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5">
-          <RuntimeStateIndicator runtimeState={RuntimeState.RUNTIME_STATE_RUNNING} />
+          <span role="status" aria-atomic="true">
+            {suspended ? (
+              <PausedStateIndicator
+                suspendedAt={suspendedAt}
+                suspendedBy={builtInSuspension?.suspended_by}
+              />
+            ) : (
+              <RuntimeStateIndicator runtimeState={RuntimeState.RUNTIME_STATE_RUNNING} />
+            )}
+          </span>
           <p className="system-xs-regular wrap-break-word text-text-tertiary">
             {publishedWorkflow
               ? t(($) => $['studio.updatedAtBy'], {

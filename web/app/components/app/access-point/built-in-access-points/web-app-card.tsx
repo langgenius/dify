@@ -69,6 +69,7 @@ type WebAppAccessPointCardProps = {
   canDeploy: boolean
   canManageAccessPoint: boolean
   highlighted?: boolean
+  paused?: boolean
   showAccessControl: boolean
   onSaveSiteConfig: (params: AppSiteUpdatePayload) => Promise<boolean>
   workflow: PublishedWorkflow
@@ -80,6 +81,7 @@ export function WebAppAccessPointCard({
   canDeploy,
   canManageAccessPoint,
   highlighted,
+  paused = false,
   onSaveSiteConfig,
   showAccessControl,
   workflow,
@@ -182,7 +184,7 @@ export function WebAppAccessPointCard({
     })
   }
 
-  const status = getAccessPointStatus(siteAvailability, running)
+  const status = getAccessPointStatus(siteAvailability, running, paused)
   const statusLabel = useAccessPointStatusLabel(status)
 
   return (

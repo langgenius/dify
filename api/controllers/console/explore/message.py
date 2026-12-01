@@ -35,6 +35,10 @@ from controllers.console.explore.error import (
 from controllers.console.explore.installed_app_admission import get_installed_app
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
+from controllers.web.error import (
+    AppDeploymentSuspendedError,
+    AppDeploymentSuspensionUnavailableError,
+)
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from extensions.ext_application_services import application_services
 from fields.conversation_fields import ResultResponse
@@ -48,6 +52,12 @@ from models.enums import FeedbackRating
 from services.account_errors import AccountNotFoundError
 from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.entities.message_entities import MessageAccount
+from services.errors.app import (
+    AppDeploymentSuspendedError as AppDeploymentSuspendedServiceError,
+)
+from services.errors.app import (
+    AppDeploymentSuspensionCheckError as AppDeploymentSuspensionCheckServiceError,
+)
 from services.errors.app import MoreLikeThisDisabledError
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.base import BaseServiceError
@@ -105,6 +115,10 @@ def _message_errors[**P, R](view: Callable[P, R]) -> Callable[P, R]:
             raise ConversationNotFoundHTTPError() from error
         except FeedbackRatingRequiredError as error:
             raise MessageFeedbackRatingRequiredError() from error
+        except AppDeploymentSuspendedServiceError as error:
+            raise AppDeploymentSuspendedError() from error
+        except AppDeploymentSuspensionCheckServiceError as error:
+            raise AppDeploymentSuspensionUnavailableError() from error
         except MoreLikeThisDisabledError as error:
             raise AppMoreLikeThisDisabledError() from error
         except SuggestedQuestionsAfterAnswerDisabledError as error:
@@ -192,6 +206,8 @@ class MessageFeedbackApi(Resource):
 )
 class MessageMoreLikeThisApi(Resource):
     @error_responses(
+        AppDeploymentSuspendedError,
+        AppDeploymentSuspensionUnavailableError,
         AppMoreLikeThisDisabledError,
         AppUnavailableError,
         CompletionRequestError,

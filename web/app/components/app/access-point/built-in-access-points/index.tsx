@@ -6,6 +6,8 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
+import { SuspensionNotice } from '@/app/components/app/deploy/shared/suspension-notice'
+import { useEnvironmentSuspended } from '@/app/components/app/deploy/shared/use-environment-suspended'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
@@ -17,6 +19,7 @@ import { getHttpErrorStatus } from '@/service/http-error'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import { useAccessPointActions } from '../shared/use-access-point-actions'
 import { getPublishedWorkflowState, isAdvancedApp } from '../shared/utils'
+import { BUILT_IN_ENVIRONMENT_ID } from '../state'
 import { MCPAccessPointCard } from './mcp-card'
 import { ServiceApiAccessPointCard } from './service-api-card'
 import { TriggerAccessPointCard } from './trigger-card'
@@ -29,6 +32,7 @@ type BuiltInAccessPointsProps = {
   canManageAccessPoint: boolean
   canReleaseAndVersion: boolean
   highlightedAccessPoint?: AccessPoint | null
+  showEnvironmentTabs?: boolean
 }
 
 export function BuiltInAccessPoints({
@@ -38,6 +42,7 @@ export function BuiltInAccessPoints({
   canManageAccessPoint,
   canReleaseAndVersion,
   highlightedAccessPoint,
+  showEnvironmentTabs = false,
 }: BuiltInAccessPointsProps) {
   const { t } = useTranslation(['common', 'deployments'])
   const docLink = useDocLink()
@@ -74,6 +79,12 @@ export function BuiltInAccessPoints({
     }),
   )
   const actions = useAccessPointActions(appId, canManageAccessPoint)
+  const isEnterprise = systemFeatures.deployment_edition === 'ENTERPRISE'
+  const suspensionQueryEnabled = showEnvironmentTabs || isEnterprise
+  const paused = useEnvironmentSuspended(appId, BUILT_IN_ENVIRONMENT_ID, {
+    enabled: suspensionQueryEnabled,
+    preferListQuery: showEnvironmentTabs,
+  })
 
   if (!appInfo) return <LoadingPlaceholder />
 
@@ -110,7 +121,15 @@ export function BuiltInAccessPoints({
       : 'available'
 
   return (
-    <div className="flex h-full flex-col gap-2">
+    <div className="flex h-full flex-col gap-3">
+      <SuspensionNotice
+        appId={appId}
+        environmentId={BUILT_IN_ENVIRONMENT_ID}
+        accessPoint
+        canDeploy={canDeploy && isAdvancedApp(appInfo)}
+        enabled={suspensionQueryEnabled}
+        preferListQuery={showEnvironmentTabs}
+      />
       {isUnpublished && !builtInLoading && !builtInError && (
         <div className="flex flex-col items-start gap-2 rounded-xl bg-background-section-burn p-3">
           <div className="flex flex-col gap-0.5">
@@ -151,6 +170,7 @@ export function BuiltInAccessPoints({
           availability={appCardAvailability}
           canDeploy={canDeploy}
           canManageAccessPoint={canManageAccessPoint}
+          paused={paused}
           showAccessControl={systemFeatures.webapp_auth.enabled}
           onSaveSiteConfig={actions.saveSiteConfig}
           workflow={workflow}
@@ -161,6 +181,7 @@ export function BuiltInAccessPoints({
           availability={appCardAvailability}
           canManage={canManageAccessPoint}
           highlighted={highlightedAccessPoint === 'serviceApi'}
+          paused={paused}
         />
         <MCPAccessPointCard
           appInfo={appInfo}
@@ -168,6 +189,7 @@ export function BuiltInAccessPoints({
           workflow={workflow}
           availability={mcpAvailability}
           highlighted={highlightedAccessPoint === 'mcp'}
+          paused={paused}
         />
         {workflowState.isWorkflowApp && (
           <TriggerAccessPointCard
@@ -175,6 +197,7 @@ export function BuiltInAccessPoints({
             availability={triggerAvailability}
             canManageAccessPoint={canManageAccessPoint}
             highlighted={highlightedAccessPoint === 'trigger'}
+            paused={paused}
           />
         )}
       </div>

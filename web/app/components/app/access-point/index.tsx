@@ -92,6 +92,7 @@ function AccessPointContent({
               canManageAccessPoint={canManageAccessPoint}
               canReleaseAndVersion={canReleaseAndVersion}
               highlightedAccessPoint={selectedHighlightedAccessPoint}
+              showEnvironmentTabs={showEnvironmentTabs}
             />
           ) : (
             <DeployedEnvironmentAccessPoints

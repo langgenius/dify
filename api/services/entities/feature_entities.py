@@ -208,7 +208,6 @@ class SystemFeatureModel(FeatureResponseModel):
         description="Deployment-level API gate for Agent trace collection, independent of workspace and provider "
         "configuration. Does not indicate Agent runtime, worker, or provider health or confirm trace delivery.",
     )
-    enable_app_deploy: bool = False
     sso_enforced_for_signin: bool = False
     sso_enforced_for_signin_protocol: SSOProtocol | None = None
     enable_marketplace: bool = False

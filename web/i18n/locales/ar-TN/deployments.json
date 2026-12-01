@@ -135,6 +135,7 @@
   "studio.pauseNotice.accessPoint": "عمليات التشغيل الجديدة متوقفة مؤقتًا. تظل العمليات الحالية والطلبات الأخرى متاحة. لا يزال بإمكانك تغيير الإعدادات هنا.",
   "studio.pauseNotice.deploy": "لن يؤدي النشر إلى استئناف الخدمة.",
   "studio.pauseNotice.goToDeploy": "الانتقال إلى النشر",
+  "studio.pauseNotice.publish": "لن يؤدي النشر إلى استئناف الخدمة.",
   "studio.pauseNotice.title": "هذه البيئة متوقفة مؤقتًا",
   "studio.pausedBy": "أوقفه {{name}} مؤقتًا · {{time}}",
   "studio.pausedFromDashboard": "أُوقف مؤقتًا من لوحة الإدارة · {{time}}",

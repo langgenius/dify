@@ -127,6 +127,7 @@
   "studio.pauseNotice.accessPoint": "新しい実行は一時停止中です。既存の実行とその他のリクエストは引き続き利用でき、設定も変更できます。",
   "studio.pauseNotice.deploy": "デプロイしてもサービスは再開されません。",
   "studio.pauseNotice.goToDeploy": "デプロイへ移動",
+  "studio.pauseNotice.publish": "公開してもサービスは再開されません。",
   "studio.pauseNotice.title": "この環境は一時停止中です",
   "studio.pausedBy": "{{name}} が一時停止 · {{time}}",
   "studio.pausedFromDashboard": "管理ダッシュボードで一時停止 · {{time}}",

@@ -127,6 +127,7 @@
   "studio.pauseNotice.accessPoint": "새 실행이 일시 중지되었습니다. 기존 실행과 다른 요청은 계속 사용할 수 있으며 설정도 변경할 수 있습니다.",
   "studio.pauseNotice.deploy": "배포해도 서비스가 재개되지 않습니다.",
   "studio.pauseNotice.goToDeploy": "배포로 이동",
+  "studio.pauseNotice.publish": "게시해도 서비스가 재개되지 않습니다.",
   "studio.pauseNotice.title": "이 환경은 일시 중지되었습니다",
   "studio.pausedBy": "{{name}}님이 일시 중지 · {{time}}",
   "studio.pausedFromDashboard": "관리 대시보드에서 일시 중지 · {{time}}",

@@ -131,6 +131,7 @@
   "studio.pauseNotice.accessPoint": "Новые запуски приостановлены. Существующие запуски и другие запросы остаются доступны. Здесь по-прежнему можно изменять настройки.",
   "studio.pauseNotice.deploy": "Развертывание не возобновит работу сервиса.",
   "studio.pauseNotice.goToDeploy": "Перейти к развертыванию",
+  "studio.pauseNotice.publish": "Публикация не возобновит работу сервиса.",
   "studio.pauseNotice.title": "Эта среда приостановлена",
   "studio.pausedBy": "Приостановлено пользователем {{name}} · {{time}}",
   "studio.pausedFromDashboard": "Приостановлено в панели администратора · {{time}}",

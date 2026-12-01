@@ -127,6 +127,7 @@
   "studio.pauseNotice.accessPoint": "اجراهای جدید متوقف شده‌اند. اجراهای موجود و درخواست‌های دیگر همچنان در دسترس هستند. می‌توانید تنظیمات را اینجا تغییر دهید.",
   "studio.pauseNotice.deploy": "استقرار، سرویس را از سر نمی‌گیرد.",
   "studio.pauseNotice.goToDeploy": "رفتن به استقرار",
+  "studio.pauseNotice.publish": "انتشار، سرویس را از سر نمی‌گیرد.",
   "studio.pauseNotice.title": "این محیط موقتاً متوقف شده است",
   "studio.pausedBy": "توسط {{name}} متوقف شده · {{time}}",
   "studio.pausedFromDashboard": "از داشبورد مدیریت متوقف شده · {{time}}",

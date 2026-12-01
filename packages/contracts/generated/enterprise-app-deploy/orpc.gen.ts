@@ -54,6 +54,8 @@ import {
   zConsoleDeploymentServiceDeployWorkflowBody,
   zConsoleDeploymentServiceDeployWorkflowPath,
   zConsoleDeploymentServiceDeployWorkflowResponse,
+  zConsoleDeploymentServiceGetBuiltInSuspensionPath,
+  zConsoleDeploymentServiceGetBuiltInSuspensionResponse,
   zConsoleDeploymentServiceGetEnvironmentDeploymentPath,
   zConsoleDeploymentServiceGetEnvironmentDeploymentResponse,
   zConsoleDeploymentServiceGetWorkflowDeploymentOptionsPath,
@@ -64,13 +66,50 @@ import {
   zConsoleDeploymentServiceListEnvironmentDeploymentsResponse,
   zConsoleDeploymentServicePrecheckWorkflowDeploymentPath,
   zConsoleDeploymentServicePrecheckWorkflowDeploymentResponse,
+  zConsoleDeploymentServiceResumeBuiltInAppPath,
+  zConsoleDeploymentServiceResumeBuiltInAppResponse,
   zConsoleDeploymentServiceResumeDeploymentPath,
   zConsoleDeploymentServiceResumeDeploymentResponse,
+  zConsoleDeploymentServiceSuspendBuiltInAppPath,
+  zConsoleDeploymentServiceSuspendBuiltInAppResponse,
   zConsoleDeploymentServiceSuspendDeploymentPath,
   zConsoleDeploymentServiceSuspendDeploymentResponse,
   zConsoleDeploymentServiceUndeployWorkflowPath,
   zConsoleDeploymentServiceUndeployWorkflowResponse,
 } from './zod.gen.ts'
+
+export const getBuiltInSuspension = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'ConsoleDeploymentService_GetBuiltInSuspension',
+    path: '/enterprise/app-deploy/apps/{app_id}/built-in/suspension',
+    tags: ['ConsoleDeploymentService'],
+  })
+  .input(z.object({ params: zConsoleDeploymentServiceGetBuiltInSuspensionPath }))
+  .output(zConsoleDeploymentServiceGetBuiltInSuspensionResponse)
+
+export const resumeBuiltInApp = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'ConsoleDeploymentService_ResumeBuiltInApp',
+    path: '/enterprise/app-deploy/apps/{app_id}/built-in:resume',
+    tags: ['ConsoleDeploymentService'],
+  })
+  .input(z.object({ params: zConsoleDeploymentServiceResumeBuiltInAppPath }))
+  .output(zConsoleDeploymentServiceResumeBuiltInAppResponse)
+
+export const suspendBuiltInApp = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'ConsoleDeploymentService_SuspendBuiltInApp',
+    path: '/enterprise/app-deploy/apps/{app_id}/built-in:suspend',
+    tags: ['ConsoleDeploymentService'],
+  })
+  .input(z.object({ params: zConsoleDeploymentServiceSuspendBuiltInAppPath }))
+  .output(zConsoleDeploymentServiceSuspendBuiltInAppResponse)
 
 export const listAppEnvironments = oc
   .route({
@@ -177,6 +216,9 @@ export const precheckWorkflowDeployment = oc
   .output(zConsoleDeploymentServicePrecheckWorkflowDeploymentResponse)
 
 export const deploymentService = {
+  getBuiltInSuspension,
+  resumeBuiltInApp,
+  suspendBuiltInApp,
   listAppEnvironments,
   listEnvironmentDeployments,
   getEnvironmentDeployment,

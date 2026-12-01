@@ -129,6 +129,7 @@
   "studio.pauseNotice.accessPoint": "Les nouvelles exécutions sont en pause. Les exécutions existantes et les autres requêtes restent disponibles. Vous pouvez toujours modifier la configuration ici.",
   "studio.pauseNotice.deploy": "Le déploiement ne reprendra pas le service.",
   "studio.pauseNotice.goToDeploy": "Aller au déploiement",
+  "studio.pauseNotice.publish": "La publication ne reprendra pas le service.",
   "studio.pauseNotice.title": "Cet environnement est en pause",
   "studio.pausedBy": "Mis en pause par {{name}} · {{time}}",
   "studio.pausedFromDashboard": "Mis en pause depuis le tableau de bord administrateur · {{time}}",

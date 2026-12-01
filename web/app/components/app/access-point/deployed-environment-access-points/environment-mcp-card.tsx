@@ -28,6 +28,7 @@ type EnvironmentMcpCardProps = {
   environmentId: string
   canManageAccessPoint: boolean
   highlighted?: boolean
+  paused?: boolean
 }
 
 export function EnvironmentMcpCard({
@@ -35,6 +36,7 @@ export function EnvironmentMcpCard({
   environmentId,
   canManageAccessPoint,
   highlighted,
+  paused = false,
 }: EnvironmentMcpCardProps) {
   const { t } = useTranslation(['appOverview', 'common', 'deployments', 'tools'])
   const queryClient = useQueryClient()
@@ -87,7 +89,9 @@ export function EnvironmentMcpCard({
     : unavailable
       ? 'unavailable'
       : enabled
-        ? 'inService'
+        ? paused
+          ? 'paused'
+          : 'inService'
         : 'disabled'
   const statusLabel = useAccessPointStatusLabel(status)
   const usable = !loading && !unavailable

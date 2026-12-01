@@ -36,7 +36,6 @@ async function renderSection({
   seedAccountProfileQuery(queryClient, { id: 'user-1' })
   seedSystemFeatures(queryClient, {
     rbac_enabled: rbacEnabled,
-    enable_app_deploy: false,
   })
   seedFeatures(queryClient, {
     evaluation_enabled: evaluation === 'enabled',
@@ -86,7 +85,6 @@ async function renderPrefetchSection({
   seedSystemFeatures(queryClient, {
     deployment_edition: 'COMMUNITY',
     rbac_enabled: true,
-    enable_app_deploy: false,
   })
   seedFeatures(queryClient, {
     evaluation_enabled: evaluationEnabled,

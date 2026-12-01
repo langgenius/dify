@@ -129,6 +129,7 @@
   "studio.pauseNotice.accessPoint": "Novas execuções estão pausadas. As execuções existentes e outras solicitações continuam disponíveis. Você ainda pode alterar a configuração aqui.",
   "studio.pauseNotice.deploy": "A implantação não retomará o serviço.",
   "studio.pauseNotice.goToDeploy": "Ir para Implantação",
+  "studio.pauseNotice.publish": "A publicação não retomará o serviço.",
   "studio.pauseNotice.title": "Este ambiente está pausado",
   "studio.pausedBy": "Pausado por {{name}} · {{time}}",
   "studio.pausedFromDashboard": "Pausado pelo painel administrativo · {{time}}",

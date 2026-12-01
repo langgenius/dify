@@ -127,6 +127,7 @@
   "studio.pauseNotice.accessPoint": "Nieuwe uitvoeringen zijn gepauzeerd. Bestaande uitvoeringen en andere verzoeken blijven beschikbaar. Je kunt de configuratie hier nog wijzigen.",
   "studio.pauseNotice.deploy": "Een implementatie hervat de service niet.",
   "studio.pauseNotice.goToDeploy": "Naar Implementatie",
+  "studio.pauseNotice.publish": "Publiceren hervat de service niet.",
   "studio.pauseNotice.title": "Deze omgeving is gepauzeerd",
   "studio.pausedBy": "Gepauzeerd door {{name}} · {{time}}",
   "studio.pausedFromDashboard": "Gepauzeerd vanuit het beheerdersdashboard · {{time}}",

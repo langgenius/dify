@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { AccessPointCard } from '@/app/components/base/access-point/card'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
-import { useAllTriggerPlugins } from '@/service/use-triggers'
+import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { getErrorMessage } from '@/utils/error-message'
 import { TriggerAccessPointList, TriggerAccessPointRow } from '../shared/trigger-access-point-list'
 import { useAccessPointStatusLabel } from '../shared/use-access-point-status-label'
@@ -22,9 +22,14 @@ function EnvironmentTriggerItem({
   appId,
   environmentId,
   canManageAccessPoint,
+  paused = false,
   trigger,
   triggerPlugins,
-}: EnvironmentProps & { trigger: EnvironmentTrigger; triggerPlugins: TriggerWithProvider[] }) {
+}: EnvironmentProps & {
+  paused?: boolean
+  trigger: EnvironmentTrigger
+  triggerPlugins: TriggerWithProvider[]
+}) {
   const { t } = useTranslation(['common'])
   const queryClient = useQueryClient()
   const nodeId = trigger.node_id ?? ''
@@ -56,6 +61,7 @@ function EnvironmentTriggerItem({
       triggerType={trigger.trigger_type}
       providerName={trigger.provider_name}
       enabled={status === 'enabled'}
+      paused={paused}
       canManageAccessPoint={canManageAccessPoint}
       triggerPlugins={triggerPlugins}
       onEnabledChange={(nextEnabled) =>
@@ -73,7 +79,8 @@ export function EnvironmentTriggerCard({
   environmentId,
   canManageAccessPoint,
   highlighted,
-}: EnvironmentProps & { highlighted?: boolean }) {
+  paused = false,
+}: EnvironmentProps & { highlighted?: boolean; paused?: boolean }) {
   const { t } = useTranslation(['common', 'deployments', 'navigation'])
   const queryClient = useQueryClient()
   const access = consoleQuery.enterprise.appDeploy.accessService
@@ -81,7 +88,7 @@ export function EnvironmentTriggerCard({
   const settingQueryOptions = access.getEnvironmentTrigger.queryOptions({ input })
   const settingQuery = useQuery(settingQueryOptions)
   const triggersQuery = useQuery(access.listEnvironmentTriggers.queryOptions({ input }))
-  const { data: triggerPlugins = [] } = useAllTriggerPlugins()
+  const { data: triggerPlugins = [] } = useQuery(allTriggerPluginsQueryOptions())
   // Unlike Built-in, a deployed environment runs triggers only after this switch is on.
   const settingMutation = useMutation(
     access.updateEnvironmentTrigger.mutationOptions({
@@ -109,7 +116,9 @@ export function EnvironmentTriggerCard({
     : unavailable
       ? 'unavailable'
       : enabled
-        ? 'inService'
+        ? paused
+          ? 'paused'
+          : 'inService'
         : 'disabled'
   const statusLabel = useAccessPointStatusLabel(status)
 
@@ -141,6 +150,7 @@ export function EnvironmentTriggerCard({
             appId={appId}
             environmentId={environmentId}
             canManageAccessPoint={canManageAccessPoint}
+            paused={paused}
             trigger={trigger}
             triggerPlugins={triggerPlugins}
           />

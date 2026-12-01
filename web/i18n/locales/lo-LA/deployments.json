@@ -127,6 +127,7 @@
   "studio.pauseNotice.accessPoint": "ການເຮັດວຽກໃໝ່ຖືກຢຸດຊົ່ວຄາວ. ການເຮັດວຽກທີ່ມີຢູ່ແລະຄຳຮ້ອງອື່ນຍັງໃຊ້ໄດ້. ທ່ານຍັງປ່ຽນການຕັ້ງຄ່າໄດ້ທີ່ນີ້.",
   "studio.pauseNotice.deploy": "ການນຳໃຊ້ຈະບໍ່ເຮັດໃຫ້ບໍລິການສືບຕໍ່.",
   "studio.pauseNotice.goToDeploy": "ໄປທີ່ການນຳໃຊ້",
+  "studio.pauseNotice.publish": "ການເຜີຍແຜ່ຈະບໍ່ເຮັດໃຫ້ບໍລິການສືບຕໍ່.",
   "studio.pauseNotice.title": "ສະພາບແວດລ້ອມນີ້ຖືກຢຸດຊົ່ວຄາວ",
   "studio.pausedBy": "ຢຸດຊົ່ວຄາວໂດຍ {{name}} · {{time}}",
   "studio.pausedFromDashboard": "ຢຸດຊົ່ວຄາວຈາກແດຊບອດຜູ້ດູແລ · {{time}}",

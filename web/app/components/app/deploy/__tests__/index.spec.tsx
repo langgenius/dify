@@ -1,6 +1,7 @@
 import type { WorkflowResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type {
   AppEnvironment,
+  BuiltInSuspension,
   EnvironmentDeployment,
   EnvironmentDeploymentOperation,
   GetWorkflowDeploymentOptionsResponse,
@@ -709,11 +710,13 @@ function render(
     appEnvironments = APP_ENVIRONMENTS,
     environmentDeployments = APP_ENVIRONMENT_DEPLOYMENTS,
     publishedWorkflowVersions = PUBLISHED_WORKFLOW_VERSIONS,
+    builtInSuspension,
     seedAppEnvironments = true,
     seedLatestPublishedWorkflow = true,
     errorToasts = false,
   }: {
     appEnvironments?: AppEnvironment[]
+    builtInSuspension?: BuiltInSuspension
     environmentDeployments?: EnvironmentDeployment[]
     publishedWorkflowVersions?: WorkflowResponse[]
     seedAppEnvironments?: boolean
@@ -738,6 +741,7 @@ function render(
   if (seedAppEnvironments) {
     queryClient.setQueryData(appEnvironmentsQueryOptions.queryKey, {
       data: appEnvironments,
+      built_in_suspension: builtInSuspension,
     })
   }
   queryClient.setQueryData(appEnvironmentDeploymentsQueryOptions.queryKey, {
@@ -2512,5 +2516,69 @@ describe('AppDeploy', () => {
 
     expect(await screen.findByText('Published 17 days ago by Alice')).toBeInTheDocument()
     expect(screen.getByText('Production-ready workflow')).toBeInTheDocument()
+  })
+
+  it('pauses and resumes the built-in environment and shows pause attribution on hover', async () => {
+    const user = userEvent.setup()
+    vi.mocked(globalThis.fetch).mockImplementation(async () => Response.json({}))
+
+    const { unmount } = render(<AppDeploy />)
+    const builtInSection = screen
+      .getByRole('heading', { name: 'deployments.studio.builtInTitle' })
+      .closest('section')
+    if (!builtInSection) throw new Error('Built-in environment section was not rendered')
+
+    await user.click(
+      within(builtInSection).getByRole('button', { name: 'deployments.studio.suspend' }),
+    )
+    await waitFor(() =>
+      expect(
+        vi.mocked(globalThis.fetch).mock.calls.some(([input, init]) => {
+          const request = new Request(input, init)
+          return (
+            request.method === 'POST' &&
+            request.url.includes('/enterprise/app-deploy/apps/app-1/built-in:suspend')
+          )
+        }),
+      ).toBe(true),
+    )
+    unmount()
+    vi.mocked(globalThis.fetch).mockClear()
+
+    render(<AppDeploy />, {
+      builtInSuspension: {
+        suspended: true,
+        suspended_at: 1_710_000_000,
+        suspended_by: {
+          display_name: 'Admin',
+          id: 'admin-1',
+          type: OperatorType.OPERATOR_TYPE_DASHBOARD_ACCOUNT,
+        },
+      },
+    })
+    const pausedSection = screen
+      .getByRole('heading', { name: 'deployments.studio.builtInTitle' })
+      .closest('section')
+    if (!pausedSection) throw new Error('Built-in environment section was not rendered')
+
+    await user.hover(
+      within(pausedSection).getByRole('button', { name: 'deployments.studio.suspended' }),
+    )
+    expect(await screen.findByText(/deployments\.studio\.pausedFromDashboard/)).toBeInTheDocument()
+
+    await user.click(
+      within(pausedSection).getByRole('button', { name: 'deployments.studio.resume' }),
+    )
+    await waitFor(() =>
+      expect(
+        vi.mocked(globalThis.fetch).mock.calls.some(([input, init]) => {
+          const request = new Request(input, init)
+          return (
+            request.method === 'POST' &&
+            request.url.includes('/enterprise/app-deploy/apps/app-1/built-in:resume')
+          )
+        }),
+      ).toBe(true),
+    )
   })
 })

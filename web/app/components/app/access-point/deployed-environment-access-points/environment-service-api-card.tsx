@@ -13,6 +13,7 @@ type EnvironmentServiceApiCardProps = {
   environmentId: string
   canManageAccessPoint: boolean
   highlighted?: boolean
+  paused?: boolean
   // The serving version starts from triggers, which rules this access point out, as in Built-in.
   servesTriggers?: boolean
 }
@@ -22,6 +23,7 @@ export function EnvironmentServiceApiCard({
   environmentId,
   canManageAccessPoint,
   highlighted,
+  paused = false,
   servesTriggers = false,
 }: EnvironmentServiceApiCardProps) {
   const { t } = useTranslation(['common'])
@@ -65,7 +67,9 @@ export function EnvironmentServiceApiCard({
     : !available
       ? 'unavailable'
       : running
-        ? 'inService'
+        ? paused
+          ? 'paused'
+          : 'inService'
         : 'disabled'
 
   const handleEnabledChange = (enabled: boolean) => {

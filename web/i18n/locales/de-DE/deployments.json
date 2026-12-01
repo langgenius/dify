@@ -127,6 +127,7 @@
   "studio.pauseNotice.accessPoint": "Neue Ausführungen sind pausiert. Bestehende Ausführungen und andere Anfragen bleiben verfügbar. Die Konfiguration kann weiterhin geändert werden.",
   "studio.pauseNotice.deploy": "Eine Bereitstellung setzt den Dienst nicht fort.",
   "studio.pauseNotice.goToDeploy": "Zur Bereitstellung",
+  "studio.pauseNotice.publish": "Eine Veröffentlichung setzt den Dienst nicht fort.",
   "studio.pauseNotice.title": "Diese Umgebung ist pausiert",
   "studio.pausedBy": "Von {{name}} pausiert · {{time}}",
   "studio.pausedFromDashboard": "Im Admin-Dashboard pausiert · {{time}}",

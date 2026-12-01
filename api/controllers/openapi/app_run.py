@@ -60,6 +60,8 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject
 from controllers.openapi.human_input_form import with_form_hints
 from controllers.service_api.app.error import (
+    AppDeploymentSuspendedError,
+    AppDeploymentSuspensionUnavailableError,
     AppUnavailableError,
     CompletionRequestError,
     ConversationCompletedError,
@@ -82,6 +84,12 @@ from graphon.model_runtime.errors.invoke import InvokeError
 from models.model import App, AppMode
 from services.app_task_service import WorkflowStopOutcome
 from services.entities.upload_file import FileUploadActor
+from services.errors.app import (
+    AppDeploymentSuspendedError as AppDeploymentSuspendedServiceError,
+)
+from services.errors.app import (
+    AppDeploymentSuspensionCheckError as AppDeploymentSuspensionCheckServiceError,
+)
 from services.errors.app import (
     IsDraftWorkflowError,
     WorkflowIdFormatError,
@@ -110,6 +118,10 @@ def _translate_service_errors() -> Generator[None]:
         raise NotFound(str(ex)) from ex
     except (IsDraftWorkflowError, WorkflowIdFormatError) as ex:
         raise BadRequest(str(ex)) from ex
+    except AppDeploymentSuspendedServiceError as caught_error:
+        raise AppDeploymentSuspendedError() from caught_error
+    except AppDeploymentSuspensionCheckServiceError as caught_error:
+        raise AppDeploymentSuspensionUnavailableError() from caught_error
     except TriggerWorkflowServiceModeUnavailableServiceError as caught_error:
         raise TriggerWorkflowServiceModeUnavailableError() from caught_error
     except services.errors.conversation.ConversationNotExistsError as caught_error:

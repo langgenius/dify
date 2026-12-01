@@ -879,4 +879,45 @@ describe('PublisherEnvironmentFlow', () => {
       await screen.findByRole('button', { name: 'Deploy another version' }),
     ).toBeInTheDocument()
   })
+
+  it('renders the paused notice below environment tabs when the environment is suspended', () => {
+    const queryClient = createFlowQueryClient('staging', true)
+    const appEnvironmentsQuery =
+      consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
+        input: { params: { app_id: 'app-1' } },
+      })
+    queryClient.setQueryData(appEnvironmentsQuery.queryKey, {
+      data: [
+        {
+          description: '',
+          display_name: 'Staging',
+          id: 'staging',
+          in_use: true,
+          status: EnvironmentStatus.ENVIRONMENT_STATUS_READY,
+          suspended_at: 1_710_000_000,
+        },
+      ],
+    })
+
+    render(
+      <PublisherEnvironmentFlow
+        appId="app-1"
+        canViewAccessPoint
+        deployment={createDeployment()}
+        environmentId="staging"
+        environmentName="Staging"
+        environmentTabs={<div>Environment tabs</div>}
+        isEnvironmentInUse
+        isDeploymentError={false}
+        isDeploymentLoading={false}
+        latestVersion={latestVersion}
+        onGoToPublish={vi.fn()}
+      />,
+      { queryClient },
+    )
+
+    const tabs = screen.getByText('Environment tabs')
+    const notice = screen.getByText('deployments.studio.pauseNotice.title')
+    expect(tabs.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
 })

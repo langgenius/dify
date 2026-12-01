@@ -127,6 +127,7 @@
   "studio.pauseNotice.accessPoint": "การรันใหม่ถูกหยุดชั่วคราว การรันที่มีอยู่และคำขออื่นยังใช้งานได้ คุณยังเปลี่ยนการกำหนดค่าได้ที่นี่",
   "studio.pauseNotice.deploy": "การปรับใช้จะไม่ทำให้บริการกลับมาทำงาน",
   "studio.pauseNotice.goToDeploy": "ไปที่การปรับใช้",
+  "studio.pauseNotice.publish": "การเผยแพร่จะไม่ทำให้บริการกลับมาทำงาน",
   "studio.pauseNotice.title": "สภาพแวดล้อมนี้หยุดชั่วคราว",
   "studio.pausedBy": "หยุดชั่วคราวโดย {{name}} · {{time}}",
   "studio.pausedFromDashboard": "หยุดชั่วคราวจากแดชบอร์ดผู้ดูแลระบบ · {{time}}",

@@ -127,6 +127,7 @@
   "studio.pauseNotice.accessPoint": "已暫停新執行。現有執行和其他請求仍可使用，你仍可以在此修改設定。",
   "studio.pauseNotice.deploy": "部署不會恢復服務。",
   "studio.pauseNotice.goToDeploy": "前往部署",
+  "studio.pauseNotice.publish": "發布不會恢復服務。",
   "studio.pauseNotice.title": "此環境已暫停",
   "studio.pausedBy": "由 {{name}} 暫停 · {{time}}",
   "studio.pausedFromDashboard": "從管理後台暫停 · {{time}}",

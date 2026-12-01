@@ -63,12 +63,10 @@ vi.mock('@/service/console', async (importOriginal) => {
 function renderAppDetailSection({
   mode = 'workflow',
   pathname = '/app/app-1/overview',
-  enableAppDeploy = true,
   workflow = { id: 'wf-1', type: 'workflow' },
 }: {
   mode?: AppDetailWithSite['mode']
   pathname?: string
-  enableAppDeploy?: boolean
   workflow?: AppDetailWithSite['workflow']
 } = {}) {
   navigationState.pathname = pathname
@@ -77,7 +75,6 @@ function renderAppDetailSection({
   seedSystemFeatures(queryClient, {
     deployment_edition: 'COMMUNITY',
     rbac_enabled: true,
-    enable_app_deploy: enableAppDeploy,
   })
   seedFeatures(queryClient, {
     evaluation_enabled: true,

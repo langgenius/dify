@@ -131,6 +131,7 @@
   "studio.pauseNotice.accessPoint": "Nowe uruchomienia są wstrzymane. Istniejące uruchomienia i inne żądania pozostają dostępne. Nadal możesz zmieniać konfigurację tutaj.",
   "studio.pauseNotice.deploy": "Wdrożenie nie wznowi usługi.",
   "studio.pauseNotice.goToDeploy": "Przejdź do wdrożeń",
+  "studio.pauseNotice.publish": "Publikacja nie wznowi usługi.",
   "studio.pauseNotice.title": "To środowisko jest wstrzymane",
   "studio.pausedBy": "Wstrzymane przez {{name}} · {{time}}",
   "studio.pausedFromDashboard": "Wstrzymane w panelu administratora · {{time}}",

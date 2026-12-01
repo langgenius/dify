@@ -127,6 +127,7 @@
   "studio.pauseNotice.accessPoint": "Yeni icralar dayandırılıb. Mövcud icralar və digər sorğular əlçatandır. Burada konfiqurasiyanı dəyişə bilərsiniz.",
   "studio.pauseNotice.deploy": "Yerləşdirmə xidməti bərpa etməyəcək.",
   "studio.pauseNotice.goToDeploy": "Yerləşdirməyə keç",
+  "studio.pauseNotice.publish": "Dərc etmə xidməti bərpa etməyəcək.",
   "studio.pauseNotice.title": "Bu mühit dayandırılıb",
   "studio.pausedBy": "{{name}} tərəfindən dayandırılıb · {{time}}",
   "studio.pausedFromDashboard": "İdarəçi panelindən dayandırılıb · {{time}}",

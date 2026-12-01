@@ -44,6 +44,7 @@ type EnvironmentWebAppCardProps = {
   environmentId: string
   canManageAccessPoint: boolean
   highlighted?: boolean
+  paused?: boolean
   // The serving version starts from triggers, which rules this access point out, as in Built-in.
   servesTriggers?: boolean
 }
@@ -53,6 +54,7 @@ export function EnvironmentWebAppCard({
   environmentId,
   canManageAccessPoint,
   highlighted,
+  paused = false,
   servesTriggers = false,
 }: EnvironmentWebAppCardProps) {
   const { t } = useTranslation([
@@ -145,7 +147,9 @@ export function EnvironmentWebAppCard({
     : !available
       ? 'unavailable'
       : running
-        ? 'inService'
+        ? paused
+          ? 'paused'
+          : 'inService'
         : 'disabled'
   const statusLabel = useAccessPointStatusLabel(status)
   const accessLabel =

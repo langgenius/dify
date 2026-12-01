@@ -4,6 +4,7 @@ import type { AccessPoint } from '@/models/app-access-point'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { SuspensionNotice } from '@/app/components/app/deploy/shared/suspension-notice'
+import { useEnvironmentSuspended } from '@/app/components/app/deploy/shared/use-environment-suspended'
 import { useDocLink } from '@/context/i18n'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
@@ -36,6 +37,7 @@ export function DeployedEnvironmentAccessPoints({
       select: (server) => Boolean(server.trigger_workflow),
     }),
   )
+  const paused = useEnvironmentSuspended(appId, environmentId)
 
   return (
     <div className="flex flex-col gap-3">
@@ -51,6 +53,7 @@ export function DeployedEnvironmentAccessPoints({
           environmentId={environmentId}
           canManageAccessPoint={canManageAccessPoint}
           highlighted={highlightedAccessPoint === 'webApp'}
+          paused={paused}
           servesTriggers={servesTriggers}
         />
         <EnvironmentServiceApiCard
@@ -58,6 +61,7 @@ export function DeployedEnvironmentAccessPoints({
           environmentId={environmentId}
           canManageAccessPoint={canManageAccessPoint}
           highlighted={highlightedAccessPoint === 'serviceApi'}
+          paused={paused}
           servesTriggers={servesTriggers}
         />
         <EnvironmentMcpCard
@@ -65,12 +69,14 @@ export function DeployedEnvironmentAccessPoints({
           environmentId={environmentId}
           canManageAccessPoint={canManageAccessPoint}
           highlighted={highlightedAccessPoint === 'mcp'}
+          paused={paused}
         />
         <EnvironmentTriggerCard
           appId={appId}
           environmentId={environmentId}
           canManageAccessPoint={canManageAccessPoint}
           highlighted={highlightedAccessPoint === 'trigger'}
+          paused={paused}
         />
       </div>
 

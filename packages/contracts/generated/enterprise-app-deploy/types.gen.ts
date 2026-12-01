@@ -77,6 +77,7 @@ export const AppDeploymentStatus = {
   APP_DEPLOYMENT_STATUS_UNDEPLOYING: 'APP_DEPLOYMENT_STATUS_UNDEPLOYING',
   APP_DEPLOYMENT_STATUS_FAILED: 'APP_DEPLOYMENT_STATUS_FAILED',
   APP_DEPLOYMENT_STATUS_ABNORMAL: 'APP_DEPLOYMENT_STATUS_ABNORMAL',
+  APP_DEPLOYMENT_STATUS_PAUSED: 'APP_DEPLOYMENT_STATUS_PAUSED',
 } as const
 
 export type AppDeploymentStatus = (typeof AppDeploymentStatus)[keyof typeof AppDeploymentStatus]
@@ -249,6 +250,7 @@ export type AppEnvironment = {
   status: EnvironmentStatus
   in_use: boolean
   suspended_at?: number
+  suspended_by?: Operator
 }
 
 export type AppIcon = {
@@ -282,6 +284,12 @@ export type BatchGetSourceVersionDeploymentsResponse = {
   items?: Array<SourceVersionDeployment>
 }
 
+export type BuiltInSuspension = {
+  suspended: boolean
+  suspended_at?: number
+  suspended_by?: Operator
+}
+
 export type CheckAppDeletableRequest = {
   appId?: string
 }
@@ -299,6 +307,11 @@ export type CheckSourceVersionDeletableRequest = {
 export type CheckSourceVersionDeletableResponse = {
   deletable?: boolean
   reason?: string
+}
+
+export type CompleteAppDeletionRequest = {
+  tenantId?: string
+  appId?: string
 }
 
 export type CreateEnvironmentRequest = {
@@ -379,6 +392,9 @@ export type DashboardAppDeployment = {
   versionsBehind?: number
   deployedAt?: string
   access: DashboardAppAccess
+  suspendedAt?: string
+  suspendedBy?: Operator
+  deploymentId?: string
 }
 
 export type DashboardAppEnvironment = {
@@ -421,6 +437,20 @@ export type DashboardAppTrigger = {
 export type DashboardAppTriggerChannel = {
   enabled: boolean
   triggers: Array<DashboardAppTrigger>
+}
+
+export type DashboardBuiltInSuspension = {
+  suspended: boolean
+  suspendedAt?: string
+  suspendedBy?: Operator
+}
+
+export type DashboardResumeBuiltInAppResponse = {
+  suspension: DashboardBuiltInSuspension
+}
+
+export type DashboardSuspendBuiltInAppResponse = {
+  suspension: DashboardBuiltInSuspension
 }
 
 export type DeleteEnvironmentApiKeyResponse = {
@@ -842,6 +872,15 @@ export type GetAppRunnerLogSummaryResponse = {
   lookbackStart: string
 }
 
+export type GetBuiltInSuspensionInnerResponse = {
+  suspended?: boolean
+  suspendedAt?: string
+}
+
+export type GetBuiltInSuspensionResponse = {
+  suspension: BuiltInSuspension
+}
+
 export type GetEnvironmentActivityResponse = {
   data: Array<EnvironmentActivity>
 }
@@ -871,8 +910,8 @@ export type GetMcpServerRouteResponse = {
   route?: ResolveApiTokenRouteResponse
   appMode?: string
   endUserId?: string
-  routeGeneration?: string
   toolName?: string
+  codeVersion?: string
 }
 
 export type GetWebAppAccessModeResponse = {
@@ -895,6 +934,7 @@ export type GetWorkflowDeploymentOptionsResponse = {
 
 export type ListAppEnvironmentsResponse = {
   data: Array<AppEnvironment>
+  built_in_suspension?: BuiltInSuspension
 }
 
 export type ListAppRunnerLogAppsResponse = {
@@ -954,15 +994,14 @@ export type ListTriggerLogsResponse = {
 }
 
 export type MintServiceApiFileGrantRequest = {
-  tenantId?: string
-  appId?: string
-  environmentId?: string
   user?: string
+  token?: string
 }
 
 export type MintServiceApiFileGrantResponse = {
   grant?: string
   expiresAt?: string
+  decision?: string
 }
 
 export type NamedRef = {
@@ -992,6 +1031,7 @@ export type PluginTriggerResultsRequest = {
   }
   error?: string
   cancelled?: boolean
+  admission_epoch?: string
 }
 
 export type PluginTriggerTarget = {
@@ -1001,6 +1041,7 @@ export type PluginTriggerTarget = {
   node?: {
     [key: string]: unknown
   }
+  admission_epoch?: string
 }
 
 export type PluginTriggerTargetsResponse = {
@@ -1036,6 +1077,10 @@ export type RerunTriggerLogRequest = {
   log_id?: string
 }
 
+export type RerunTriggerLogResponse = {
+  event_id?: string
+}
+
 export type ResolveApiTokenRouteRequest = {
   token?: string
 }
@@ -1053,6 +1098,7 @@ export type ResolveApiTokenRouteResponse = {
   directUpstream?: string
   decision?: string
   suspended?: boolean
+  admissionEpoch?: string
 }
 
 export type ResolveWebAppRouteRequest = {
@@ -1078,6 +1124,11 @@ export type ResolveWebAppRouteResponse = {
   fileGrant?: string
   fileGrantExpiresAt?: string
   suspended?: boolean
+  admissionEpoch?: string
+}
+
+export type ResumeBuiltInAppResponse = {
+  suspension: BuiltInSuspension
 }
 
 export type ResumeDeploymentResponse = {
@@ -1131,6 +1182,10 @@ export type SourceVersionDeployment = {
 export type SourceVersionDeploymentEnvironment = {
   id?: string
   name?: string
+}
+
+export type SuspendBuiltInAppResponse = {
+  suspension: BuiltInSuspension
 }
 
 export type SuspendDeploymentResponse = {
@@ -1376,6 +1431,54 @@ export type UpdateEnvironmentResponseWritable = {
 export type UpdateEnvironmentTriggerNodeResponseWritable = {
   [key: string]: unknown
 }
+
+export type ConsoleDeploymentServiceGetBuiltInSuspensionData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/enterprise/app-deploy/apps/{app_id}/built-in/suspension'
+}
+
+export type ConsoleDeploymentServiceGetBuiltInSuspensionResponses = {
+  200: GetBuiltInSuspensionResponse
+}
+
+export type ConsoleDeploymentServiceGetBuiltInSuspensionResponse =
+  ConsoleDeploymentServiceGetBuiltInSuspensionResponses[keyof ConsoleDeploymentServiceGetBuiltInSuspensionResponses]
+
+export type ConsoleDeploymentServiceResumeBuiltInAppData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/enterprise/app-deploy/apps/{app_id}/built-in:resume'
+}
+
+export type ConsoleDeploymentServiceResumeBuiltInAppResponses = {
+  200: ResumeBuiltInAppResponse
+}
+
+export type ConsoleDeploymentServiceResumeBuiltInAppResponse =
+  ConsoleDeploymentServiceResumeBuiltInAppResponses[keyof ConsoleDeploymentServiceResumeBuiltInAppResponses]
+
+export type ConsoleDeploymentServiceSuspendBuiltInAppData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/enterprise/app-deploy/apps/{app_id}/built-in:suspend'
+}
+
+export type ConsoleDeploymentServiceSuspendBuiltInAppResponses = {
+  200: SuspendBuiltInAppResponse
+}
+
+export type ConsoleDeploymentServiceSuspendBuiltInAppResponse =
+  ConsoleDeploymentServiceSuspendBuiltInAppResponses[keyof ConsoleDeploymentServiceSuspendBuiltInAppResponses]
 
 export type ConsoleDeploymentServiceListAppEnvironmentsData = {
   body?: never
@@ -1669,7 +1772,7 @@ export type ConsoleAccessServiceRerunTriggerLogData = {
 }
 
 export type ConsoleAccessServiceRerunTriggerLogResponses = {
-  200: DeleteEnvironmentApiKeyResponse
+  200: RerunTriggerLogResponse
 }
 
 export type ConsoleAccessServiceRerunTriggerLogResponse =

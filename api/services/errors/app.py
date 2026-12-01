@@ -57,6 +57,30 @@ class TriggerWorkflowServiceModeUnavailableError(Exception):
         super().__init__(TRIGGER_WORKFLOW_SERVICE_MODE_UNAVAILABLE_MESSAGE)
 
 
+APP_DEPLOYMENT_SUSPENDED_CODE = "deployment_suspended"
+APP_DEPLOYMENT_SUSPENDED_MESSAGE = "The app has been suspended."
+APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_CODE = "service_unavailable"
+APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_MESSAGE = "App suspension status could not be verified. Please try again later."
+
+
+class AppDeploymentSuspendedError(Exception):
+    """Raised when a Built-in Environment app is paused in Enterprise AppDeploy."""
+
+    error_code = APP_DEPLOYMENT_SUSPENDED_CODE
+
+    def __init__(self, message: str = APP_DEPLOYMENT_SUSPENDED_MESSAGE) -> None:
+        super().__init__(message)
+
+
+class AppDeploymentSuspensionCheckError(Exception):
+    """Raised when Built-in suspension status cannot be verified (fail-closed)."""
+
+    error_code = APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_CODE
+
+    def __init__(self, message: str = APP_DEPLOYMENT_SUSPENSION_UNAVAILABLE_MESSAGE) -> None:
+        super().__init__(message)
+
+
 class QuotaExceededError(ValueError):
     """Raised when billing quota is exceeded for a feature."""
 

@@ -10,7 +10,12 @@ from core.workflow.nodes.trigger_schedule.entities import ScheduleConfig, Trigge
 from core.workflow.nodes.trigger_schedule.exc import ScheduleConfigError, ScheduleExecutionError
 from graphon.entities.graph_config import NodeConfigDict
 from libs.schedule_utils import calculate_next_run_at, convert_12h_to_24h
-from services.errors.app import QuotaExceededError
+from services.enterprise.app_deploy_suspension import ensure_built_in_not_suspended
+from services.errors.app import (
+    AppDeploymentSuspendedError,
+    AppDeploymentSuspensionCheckError,
+    QuotaExceededError,
+)
 from services.trigger.schedule_store import SchedulePublicationWriter, TriggerScheduleStore
 
 logger = logging.getLogger(__name__)
@@ -221,6 +226,18 @@ class TriggerScheduleService:
         """
         execution = self._schedules.get_for_execution(schedule_id)
         schedule = execution.schedule
+        try:
+            ensure_built_in_not_suspended(tenant_id=schedule.tenant_id, app_id=schedule.app_id)
+        except AppDeploymentSuspendedError:
+            logger.info("App %s is suspended, skipping schedule trigger %s", schedule.app_id, schedule_id)
+            return
+        except AppDeploymentSuspensionCheckError:
+            logger.warning(
+                "Built-in suspension check unavailable for app %s, skipping schedule trigger %s",
+                schedule.app_id,
+                schedule_id,
+            )
+            return
         try:
             charge = self._reserve(schedule.tenant_id)
         except QuotaExceededError:

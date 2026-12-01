@@ -127,6 +127,7 @@
   "studio.pauseNotice.accessPoint": "नए रन रुके हुए हैं। मौजूदा रन और अन्य अनुरोध उपलब्ध हैं। आप यहाँ कॉन्फ़िगरेशन बदल सकते हैं।",
   "studio.pauseNotice.deploy": "डिप्लॉय करने से सेवा फिर शुरू नहीं होगी।",
   "studio.pauseNotice.goToDeploy": "डिप्लॉय पर जाएँ",
+  "studio.pauseNotice.publish": "प्रकाशित करने से सेवा फिर शुरू नहीं होगी।",
   "studio.pauseNotice.title": "यह परिवेश रुका हुआ है",
   "studio.pausedBy": "{{name}} द्वारा रोका गया · {{time}}",
   "studio.pausedFromDashboard": "एडमिन डैशबोर्ड से रोका गया · {{time}}",

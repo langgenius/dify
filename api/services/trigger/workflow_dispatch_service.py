@@ -17,7 +17,12 @@ from services.async_workflow_service import (
     TriggerWorkflowQuery,
     WorkflowQueuePublisher,
 )
-from services.errors.app import QuotaExceededError
+from services.enterprise.app_deploy_suspension import ensure_built_in_not_suspended
+from services.errors.app import (
+    AppDeploymentSuspendedError,
+    AppDeploymentSuspensionCheckError,
+    QuotaExceededError,
+)
 from services.quota_service import QuotaCharge, unlimited
 from services.trigger.event_service import TriggerEventService
 from services.trigger.subscription_binding_service import TriggerSubscriber, TriggerSubscriptionBindingQuery
@@ -107,7 +112,35 @@ class PluginTriggerWorkflowDispatchService:
             user_id=user_id,
         )
 
+        app_allowed: dict[str, bool] = {}
+
         for plugin_trigger in subscribers:
+            allowed = app_allowed.get(plugin_trigger.app_id)
+            if allowed is None:
+                try:
+                    ensure_built_in_not_suspended(
+                        tenant_id=subscription.tenant_id,
+                        app_id=plugin_trigger.app_id,
+                    )
+                    allowed = True
+                except AppDeploymentSuspendedError:
+                    logger.info(
+                        "App %s is suspended, skipping plugin trigger %s",
+                        plugin_trigger.app_id,
+                        plugin_trigger.id,
+                    )
+                    allowed = False
+                except AppDeploymentSuspensionCheckError:
+                    logger.warning(
+                        "Built-in suspension check unavailable for app %s, skipping plugin trigger %s",
+                        plugin_trigger.app_id,
+                        plugin_trigger.id,
+                    )
+                    allowed = False
+                app_allowed[plugin_trigger.app_id] = allowed
+            if not allowed:
+                continue
+
             workflow = workflows.get(plugin_trigger.app_id)
             if not workflow:
                 logger.error(

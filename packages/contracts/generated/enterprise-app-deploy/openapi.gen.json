@@ -5,6 +5,114 @@
     "version": "1"
   },
   "paths": {
+    "/enterprise/app-deploy/apps/{app_id}/built-in/suspension": {
+      "get": {
+        "tags": [
+          "ConsoleDeploymentService"
+        ],
+        "operationId": "ConsoleDeploymentService_GetBuiltInSuspension",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.GetBuiltInSuspensionResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-client-path": [
+          "enterprise",
+          "appDeploy",
+          "deploymentService",
+          "getBuiltInSuspension"
+        ]
+      }
+    },
+    "/enterprise/app-deploy/apps/{app_id}/built-in:resume": {
+      "post": {
+        "tags": [
+          "ConsoleDeploymentService"
+        ],
+        "operationId": "ConsoleDeploymentService_ResumeBuiltInApp",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.ResumeBuiltInAppResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-client-path": [
+          "enterprise",
+          "appDeploy",
+          "deploymentService",
+          "resumeBuiltInApp"
+        ]
+      }
+    },
+    "/enterprise/app-deploy/apps/{app_id}/built-in:suspend": {
+      "post": {
+        "tags": [
+          "ConsoleDeploymentService"
+        ],
+        "operationId": "ConsoleDeploymentService_SuspendBuiltInApp",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.SuspendBuiltInAppResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-client-path": [
+          "enterprise",
+          "appDeploy",
+          "deploymentService",
+          "suspendBuiltInApp"
+        ]
+      }
+    },
     "/enterprise/app-deploy/apps/{app_id}/environments": {
       "get": {
         "tags": [
@@ -835,7 +943,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.DeleteEnvironmentApiKeyResponse"
+                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.RerunTriggerLogResponse"
                 }
               }
             }
@@ -1450,6 +1558,88 @@
   },
   "components": {
     "schemas": {
+      "dify.enterprise.api.appdeploy.v1.GetBuiltInSuspensionResponse": {
+        "required": [
+          "suspension"
+        ],
+        "type": "object",
+        "properties": {
+          "suspension": {
+            "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.BuiltInSuspension"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.BuiltInSuspension": {
+        "required": [
+          "suspended"
+        ],
+        "type": "object",
+        "properties": {
+          "suspended": {
+            "type": "boolean"
+          },
+          "suspended_at": {
+            "type": "number",
+            "format": "double"
+          },
+          "suspended_by": {
+            "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.Operator"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.Operator": {
+        "required": [
+          "type",
+          "id",
+          "display_name"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/OperatorType"
+          },
+          "id": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          }
+        }
+      },
+      "OperatorType": {
+        "format": "enum",
+        "enum": [
+          "OPERATOR_TYPE_UNSPECIFIED",
+          "OPERATOR_TYPE_END_USER",
+          "OPERATOR_TYPE_ACCOUNT",
+          "OPERATOR_TYPE_SERVICE_ACCOUNT",
+          "OPERATOR_TYPE_SYSTEM",
+          "OPERATOR_TYPE_DASHBOARD_ACCOUNT"
+        ],
+        "type": "string"
+      },
+      "dify.enterprise.api.appdeploy.v1.ResumeBuiltInAppResponse": {
+        "required": [
+          "suspension"
+        ],
+        "type": "object",
+        "properties": {
+          "suspension": {
+            "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.BuiltInSuspension"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.SuspendBuiltInAppResponse": {
+        "required": [
+          "suspension"
+        ],
+        "type": "object",
+        "properties": {
+          "suspension": {
+            "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.BuiltInSuspension"
+          }
+        }
+      },
       "dify.enterprise.api.appdeploy.v1.ListAppEnvironmentsResponse": {
         "required": [
           "data"
@@ -1461,6 +1651,9 @@
             "items": {
               "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.AppEnvironment"
             }
+          },
+          "built_in_suspension": {
+            "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.BuiltInSuspension"
           }
         }
       },
@@ -1492,6 +1685,9 @@
           "suspended_at": {
             "type": "number",
             "format": "double"
+          },
+          "suspended_by": {
+            "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.Operator"
           }
         }
       },
@@ -1773,6 +1969,14 @@
             "type": "string"
           },
           "log_id": {
+            "type": "string"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.RerunTriggerLogResponse": {
+        "type": "object",
+        "properties": {
+          "event_id": {
             "type": "string"
           }
         }
@@ -2073,37 +2277,6 @@
           }
         },
         "description": "SimpleAccount mirrors the account shape Dify's console API returns, so a\n client can render an account the same way whichever API it came from."
-      },
-      "dify.enterprise.api.appdeploy.v1.Operator": {
-        "required": [
-          "type",
-          "id",
-          "display_name"
-        ],
-        "type": "object",
-        "properties": {
-          "type": {
-            "$ref": "#/components/schemas/OperatorType"
-          },
-          "id": {
-            "type": "string"
-          },
-          "display_name": {
-            "type": "string"
-          }
-        }
-      },
-      "OperatorType": {
-        "format": "enum",
-        "enum": [
-          "OPERATOR_TYPE_UNSPECIFIED",
-          "OPERATOR_TYPE_END_USER",
-          "OPERATOR_TYPE_ACCOUNT",
-          "OPERATOR_TYPE_SERVICE_ACCOUNT",
-          "OPERATOR_TYPE_SYSTEM",
-          "OPERATOR_TYPE_DASHBOARD_ACCOUNT"
-        ],
-        "type": "string"
       },
       "dify.enterprise.api.appdeploy.v1.EnvironmentDeploymentOperation": {
         "required": [

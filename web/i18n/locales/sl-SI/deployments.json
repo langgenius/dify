@@ -131,6 +131,7 @@
   "studio.pauseNotice.accessPoint": "Novi zagoni so začasno ustavljeni. Obstoječi zagoni in druge zahteve ostajajo na voljo. Tukaj lahko še vedno spremenite nastavitve.",
   "studio.pauseNotice.deploy": "Namestitev ne bo nadaljevala storitve.",
   "studio.pauseNotice.goToDeploy": "Pojdi na namestitev",
+  "studio.pauseNotice.publish": "Objava ne bo nadaljevala storitve.",
   "studio.pauseNotice.title": "To okolje je začasno ustavljeno",
   "studio.pausedBy": "Začasno ustavil {{name}} · {{time}}",
   "studio.pausedFromDashboard": "Začasno ustavljeno na skrbniški plošči · {{time}}",

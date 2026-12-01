@@ -31,6 +31,7 @@ from services.end_user_connection_execution_adapters import (
     prepare_installed_connection_execution,
     prepare_web_connection_execution,
 )
+from services.enterprise.app_deploy_suspension import ensure_built_in_not_suspended
 from services.errors.app import (
     QuotaExceededError,
     TriggerWorkflowServiceModeUnavailableError,
@@ -54,6 +55,15 @@ _MANUAL_WORKFLOW_INVOKE_SOURCES = frozenset(
         InvokeFrom.OPENAPI,
         InvokeFrom.SERVICE_API,
         InvokeFrom.WEB_APP,
+    }
+)
+_BUILT_IN_SUSPENSION_INVOKE_SOURCES = frozenset(
+    {
+        InvokeFrom.SERVICE_API,
+        InvokeFrom.OPENAPI,
+        InvokeFrom.WEB_APP,
+        InvokeFrom.EXPLORE,
+        InvokeFrom.TRIGGER,
     }
 )
 
@@ -158,6 +168,9 @@ class AppGenerateService:
             ends; core's default when None
         :return:
         """
+        if invoke_from in _BUILT_IN_SUSPENSION_INVOKE_SOURCES:
+            ensure_built_in_not_suspended(tenant_id=app_model.tenant_id, app_id=app_model.id)
+
         used_at = naive_utc_now()
         result = self._run_with_guardrails(
             app_model=app_model,

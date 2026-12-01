@@ -80,13 +80,19 @@ export function PublisherEnvironmentFlow({
     >
       {({ deploymentActionsDisabled, deployVersion, showVersionSelection }) => (
         <div>
-          <SuspensionNotice appId={appId} environmentId={environmentId} className="px-4 pt-2" />
           <PublisherEnvironmentSummarySection
             deployment={deployment}
             deploymentActionsDisabled={deploymentActionsDisabled}
             environmentTabs={environmentTabs}
             isEnvironmentInUse={isEnvironmentInUse}
             latestVersion={latestVersion}
+            suspensionNotice={
+              <SuspensionNotice
+                appId={appId}
+                environmentId={environmentId}
+                enabled={isEnvironmentInUse || Boolean(deployment)}
+              />
+            }
             onDeployLatest={() => {
               if (latestVersion) deployVersion(latestVersion)
             }}

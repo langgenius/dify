@@ -131,6 +131,7 @@
   "studio.pauseNotice.accessPoint": "Нові запуски призупинено. Наявні запуски та інші запити залишаються доступними. Тут і далі можна змінювати налаштування.",
   "studio.pauseNotice.deploy": "Розгортання не відновить роботу сервісу.",
   "studio.pauseNotice.goToDeploy": "Перейти до розгортання",
+  "studio.pauseNotice.publish": "Публікація не відновить роботу сервісу.",
   "studio.pauseNotice.title": "Це середовище призупинено",
   "studio.pausedBy": "Призупинено користувачем {{name}} · {{time}}",
   "studio.pausedFromDashboard": "Призупинено на панелі адміністратора · {{time}}",

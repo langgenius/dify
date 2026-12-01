@@ -4,20 +4,12 @@ import type { DeploymentVersion } from '../utils/version'
 import type { OpenUndeployDialog } from './types'
 import type { AccessPoint } from '@/models/app-access-point'
 import { RuntimeState } from '@dify/contracts/enterprise-app-deploy/types.gen'
-import {
-  Popover,
-  PopoverContent,
-  PopoverDescription,
-  PopoverTrigger,
-} from '@langgenius/dify-ui/popover'
-import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { memo } from 'react'
-import { useTranslation } from 'react-i18next'
 import { getAccessPointHref } from '@/app/components/app/access-point/routes'
-import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { ACCESS_POINT_ORDER } from '@/models/app-access-point'
 import { AccessPointIcon } from '../shared/access-point-icon'
 import { RuntimeStateIndicator } from '../shared/runtime-state'
+import { PausedStateIndicator } from '../shared/suspension-notice'
 import { VersionLabel } from '../shared/version-label'
 import { ActivityCell } from './activity-cell'
 import { EnvironmentRowActions } from './row-actions'
@@ -38,24 +30,8 @@ export const EnvironmentRow = memo(
     onOpenDeployment: OpenDeploymentDialog
     onOpenUndeploy: OpenUndeployDialog
   }) => {
-    const { t } = useTranslation(['deployments'])
-    const { formatTimeFromNow } = useFormatTimeFromNow()
     const suspendedAt = row.deployment?.suspended_at
     const suspendedBy = row.deployment?.suspended_by
-    const suspensionDescription = suspendedAt
-      ? t(
-          ($) =>
-            $[
-              suspendedBy?.type === 'OPERATOR_TYPE_DASHBOARD_ACCOUNT'
-                ? 'studio.pausedFromDashboard'
-                : 'studio.pausedBy'
-            ],
-          {
-            name: suspendedBy?.display_name ?? '--',
-            time: formatTimeFromNow(suspendedAt * 1000),
-          },
-        )
-      : undefined
     const runtimeState = row.deployment
       ? row.deployment.runtimeState
       : RuntimeState.RUNTIME_STATE_UNDEPLOYED
@@ -89,25 +65,7 @@ export const EnvironmentRow = memo(
           <span role="status" aria-atomic="true">
             <span className="sr-only">{row.environment.display_name}: </span>
             {suspendedAt ? (
-              <Popover>
-                <PopoverTrigger
-                  openOnHover
-                  render={
-                    <button
-                      type="button"
-                      className="inline-flex items-center gap-1 rounded-xs system-xs-semibold-uppercase text-util-colors-orange-orange-700 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-                    >
-                      <StatusDot size="small" status="warning" />
-                      <span className="underline decoration-dotted underline-offset-2">
-                        {t(($) => $['studio.suspended'])}
-                      </span>
-                    </button>
-                  }
-                />
-                <PopoverContent className="px-3 py-2 system-xs-regular text-text-secondary">
-                  <PopoverDescription>{suspensionDescription}</PopoverDescription>
-                </PopoverContent>
-              </Popover>
+              <PausedStateIndicator suspendedAt={suspendedAt} suspendedBy={suspendedBy} />
             ) : (
               <RuntimeStateIndicator runtimeState={runtimeState} />
             )}
@@ -126,6 +84,7 @@ export const EnvironmentRow = memo(
                 key={accessPoint}
                 accessPoint={accessPoint}
                 active={isAccessPointActive(accessPoint)}
+                paused={Boolean(suspendedAt)}
                 href={
                   canViewAccessPoint
                     ? getAccessPointHref(appId, row.environment.id, accessPoint)

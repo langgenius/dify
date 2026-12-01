@@ -46,9 +46,11 @@ export function AccessPointCard({
   title,
 }: AccessPointCardProps) {
   const titleId = useId()
-  const isEnabled = status === 'inService'
+  const isEnabled = status === 'inService' || status === 'paused'
   const isLoading = status === 'loading'
-  const showSwitch = (status === 'disabled' || status === 'inService') && Boolean(onEnabledChange)
+  const showSwitch =
+    (status === 'disabled' || status === 'inService' || status === 'paused') &&
+    Boolean(onEnabledChange)
   const hasSwitchDisabledReason = switchDisabled && Boolean(switchDisabledReason)
   const Heading = headingLevel === 3 ? 'h3' : 'h2'
   const switchControl = (
@@ -103,13 +105,25 @@ export function AccessPointCard({
               aria-live="polite"
               className={cn(
                 'flex shrink-0 items-center gap-1 system-xs-semibold-uppercase',
-                status === 'inService' ? 'text-text-secondary' : 'text-text-tertiary',
+                status === 'paused'
+                  ? 'text-util-colors-orange-orange-700'
+                  : status === 'inService'
+                    ? 'text-text-secondary'
+                    : 'text-text-tertiary',
               )}
             >
               {isLoading ? (
                 <StatusDotSkeleton className="animate-pulse motion-reduce:animate-none" />
               ) : (
-                <StatusDot status={status === 'inService' ? 'success' : 'disabled'} />
+                <StatusDot
+                  status={
+                    status === 'inService'
+                      ? 'success'
+                      : status === 'paused'
+                        ? 'warning'
+                        : 'disabled'
+                  }
+                />
               )}
               {statusLabel}
             </span>

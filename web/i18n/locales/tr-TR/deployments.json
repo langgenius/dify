@@ -127,6 +127,7 @@
   "studio.pauseNotice.accessPoint": "Yeni çalıştırmalar duraklatıldı. Mevcut çalıştırmalar ve diğer istekler kullanılabilir. Burada yapılandırmayı değiştirmeye devam edebilirsiniz.",
   "studio.pauseNotice.deploy": "Dağıtım hizmeti devam ettirmez.",
   "studio.pauseNotice.goToDeploy": "Dağıtıma git",
+  "studio.pauseNotice.publish": "Yayınlama hizmeti devam ettirmez.",
   "studio.pauseNotice.title": "Bu ortam duraklatıldı",
   "studio.pausedBy": "{{name}} tarafından duraklatıldı · {{time}}",
   "studio.pausedFromDashboard": "Yönetici panelinden duraklatıldı · {{time}}",

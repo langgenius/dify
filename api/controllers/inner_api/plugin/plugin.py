@@ -2,6 +2,7 @@ import re
 
 from flask_restx import Resource
 from sqlalchemy.orm import Session
+from werkzeug.exceptions import Forbidden, ServiceUnavailable
 
 from configs import dify_config
 from controllers.console.app.wraps import with_session
@@ -46,6 +47,7 @@ from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs.helper import length_prefixed_response
 from models import Account, Tenant
 from models.model import EndUser
+from services.errors.app import AppDeploymentSuspendedError, AppDeploymentSuspensionCheckError
 from services.file_request_service import FileRequestService
 from services.plugin.datasource_backwards_invocation import PluginDatasourceBackwardsInvocation
 
@@ -487,17 +489,22 @@ class PluginInvokeAppApi(Resource):
     @with_session
     def post(self, session: Session, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestInvokeApp):
         """Invoke an app after the invocation owner verifies tenant ownership before model work."""
-        response = application_services().plugin_apps.invoke_app(
-            session=session,
-            app_id=payload.app_id,
-            user_id=user_model.id,
-            tenant_id=tenant_model.id,
-            conversation_id=payload.conversation_id,
-            query=payload.query,
-            stream=payload.response_mode == "streaming",
-            inputs=payload.inputs,
-            files=payload.files,
-        )
+        try:
+            response = application_services().plugin_apps.invoke_app(
+                session=session,
+                app_id=payload.app_id,
+                user_id=user_model.id,
+                tenant_id=tenant_model.id,
+                conversation_id=payload.conversation_id,
+                query=payload.query,
+                stream=payload.response_mode == "streaming",
+                inputs=payload.inputs,
+                files=payload.files,
+            )
+        except AppDeploymentSuspendedError as exc:
+            raise Forbidden(str(exc)) from exc
+        except AppDeploymentSuspensionCheckError as exc:
+            raise ServiceUnavailable(str(exc)) from exc
 
         return length_prefixed_response(0xF, BaseBackwardsInvocation.convert_to_event_stream(response))
 

@@ -127,6 +127,7 @@
   "studio.pauseNotice.accessPoint": "Các lượt chạy mới đang tạm dừng. Các lượt chạy hiện có và yêu cầu khác vẫn khả dụng. Bạn vẫn có thể thay đổi cấu hình tại đây.",
   "studio.pauseNotice.deploy": "Triển khai sẽ không tiếp tục dịch vụ.",
   "studio.pauseNotice.goToDeploy": "Đến Triển khai",
+  "studio.pauseNotice.publish": "Xuất bản sẽ không tiếp tục dịch vụ.",
   "studio.pauseNotice.title": "Môi trường này đang tạm dừng",
   "studio.pausedBy": "Được tạm dừng bởi {{name}} · {{time}}",
   "studio.pausedFromDashboard": "Được tạm dừng từ bảng quản trị · {{time}}",
