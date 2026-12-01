@@ -21,6 +21,7 @@ import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { createEmptyDataset } from '@/service/datasets'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import s from './index.module.css'
 
@@ -39,7 +40,7 @@ const EmptyDatasetCreationContent = ({
   const describeRequestError = useRequestErrorDescriber()
   const queryClient = useQueryClient()
   const invalidDatasetList = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: consoleQuery.datasets.get.key() })
+    void invalidateQueryKeys(queryClient, [consoleQuery.datasets.get.key()])
   }, [queryClient])
   const submit = async () => {
     if (isSubmitting) return

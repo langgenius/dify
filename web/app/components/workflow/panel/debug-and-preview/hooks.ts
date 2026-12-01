@@ -32,6 +32,7 @@ import { editorResourceAtom } from '@/app/components/workflow/editor-resource/st
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { streamEvents } from '@/service/event-stream'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { submitHumanInputForm } from '@/service/workflow'
 import { workflowRunEventsRequest } from '@/service/workflow-events'
 import { lastRunQueryKey } from '@/service/workflow-queries'
@@ -73,7 +74,7 @@ export const useChat = (
   const canRun = useHooksStore((s) => s.accessControl.canRun)
   const queryClient = useQueryClient()
   const invalidAllLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource) }),
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource)]),
     [queryClient, resource],
   )
   const { fetchInspectVars } = useSetWorkflowVarsWithValue()

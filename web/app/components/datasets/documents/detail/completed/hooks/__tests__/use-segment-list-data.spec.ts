@@ -430,7 +430,7 @@ describe('useSegmentListData', () => {
   })
 
   describe('onDelete', () => {
-    it('should call deleteSegment and resetList on success', async () => {
+    it('should call deleteSegment and leave list refresh to the invalidation fallback on success', async () => {
       const clearSelection = vi.fn()
       mockDeleteSegment.mockResolvedValue({ result: 'success' })
 
@@ -453,7 +453,7 @@ describe('useSegmentListData', () => {
         params: { dataset_id: 'test-dataset-id', document_id: 'test-document-id' },
         query: { segment_id: ['seg-1'] },
       })
-      expectSegmentListsRefetched()
+      expect(mockQueryClient.invalidateQueries).not.toHaveBeenCalled()
       expect(mockNotify).toHaveBeenCalledWith({
         type: 'success',
         message: 'common.actionMsg.modifiedSuccessfully',
@@ -485,7 +485,7 @@ describe('useSegmentListData', () => {
         query: { segment_id: ['seg-1', 'seg-2'] },
       })
       expect(clearSelection).toHaveBeenCalled()
-      expectSegmentListsRefetched()
+      expect(mockQueryClient.invalidateQueries).not.toHaveBeenCalled()
     })
 
     it('should notify error on failure', async () => {

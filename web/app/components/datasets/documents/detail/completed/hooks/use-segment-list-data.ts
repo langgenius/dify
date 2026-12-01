@@ -13,6 +13,7 @@ import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { ChunkingMode } from '@/models/datasets'
 import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { segmentImportStatus } from '@/types/dataset'
 import { getErrorMessage } from '@/utils/error-message'
 import { formatNumber } from '@/utils/format'
@@ -106,11 +107,11 @@ export const useSegmentListData = (
   // Derive segments from query data
   const segments = useMemo(() => segmentListData?.data || [], [segmentListData])
   const invalidSegmentList = useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
         input: { params: { dataset_id: datasetId, document_id: documentId } },
       }),
-    })
+    ])
   }, [queryClient, datasetId, documentId])
   // Scroll to bottom when needed
   useEffect(() => {
@@ -122,8 +123,11 @@ export const useSegmentListData = (
       needScrollToBottom.current = false
     }
   }, [segments])
+  const prevPathnameRef = useRef(pathname)
   // Reset list on pathname change
   useEffect(() => {
+    if (prevPathnameRef.current === pathname) return
+    prevPathnameRef.current = pathname
     clearSelection()
     invalidSegmentList()
   }, [pathname])

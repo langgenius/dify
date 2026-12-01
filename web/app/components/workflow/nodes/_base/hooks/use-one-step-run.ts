@@ -61,6 +61,7 @@ import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { streamEvents } from '@/service/event-stream'
 import { markErrorHandled } from '@/service/handled-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { fetchNodeInspectVars, singleNodeRun } from '@/service/workflow'
 import { lastRunQueryKey } from '@/service/workflow-queries'
 import useInspectVarsCrud from '../../../hooks/use-inspect-vars-crud'
@@ -368,7 +369,7 @@ const useOneStepRun = <T>({
   )
   const queryClient = useQueryClient()
   const invalidLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource, id) }),
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource, id)]),
     [queryClient, id, resource],
   )
   const [runResult, doSetRunResult] = useState<NodeTracing | null>(null)
