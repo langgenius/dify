@@ -2,7 +2,7 @@
 import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { readString } from 'react-papaparse'
 import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
@@ -13,8 +13,9 @@ type Props = Readonly<{
 }>
 
 const CSVReader: FC<Props> = ({ onParsed }) => {
-  const { t } = useTranslation(['share', 'common'])
+  const { t } = useTranslation(['share', 'common', 'datasetCreation'])
   const [acceptedFile, setAcceptedFile] = useState<File>()
+  const activeReaderRef = useRef<FileReader | null>(null)
 
   useEffect(() => {
     const keepFileOnPage = (event: DragEvent) => {
@@ -28,36 +29,53 @@ const CSVReader: FC<Props> = ({ onParsed }) => {
     }
   }, [])
 
+  useEffect(
+    () => () => {
+      activeReaderRef.current?.abort()
+      activeReaderRef.current = null
+    },
+    [],
+  )
+
   const handleFileSelect = (file: File) => {
+    activeReaderRef.current?.abort()
     setAcceptedFile(file)
     const reader = new FileReader()
+    activeReaderRef.current = reader
     reader.addEventListener('load', () => {
+      activeReaderRef.current = null
       readString<string[]>(String(reader.result), {
         complete: (results) => onParsed(results.data),
       })
+    })
+    reader.addEventListener('error', () => {
+      activeReaderRef.current = null
+      setAcceptedFile(undefined)
+      toast.error(t(($) => $['fileUploader.uploadFromComputerReadError'], { ns: 'common' }))
     })
     reader.readAsText(file, 'utf-8')
   }
 
   return (
     <FileDrop
-      accept="text/csv, .csv, application/vnd.ms-excel"
-      multiple
-      maxFiles={1}
-      onFilesSelect={([file]) => handleFileSelect(file!)}
+      accept=".csv,text/csv"
+      onFileSelect={handleFileSelect}
       onFilesReject={(rejections) => {
-        if (rejections.some(({ reason }) => reason === 'type'))
-          toast.error(t(($) => $['fileUploader.fileExtensionNotSupport'], { ns: 'common' }))
+        toast.error(
+          rejections.some(({ reason }) => reason === 'count')
+            ? t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' })
+            : t(($) => $['fileUploader.fileExtensionNotSupport'], { ns: 'common' }),
+        )
       }}
       className={cn(
         'flex h-20 items-center rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg system-sm-regular',
         acceptedFile &&
-          'border-solid border-components-panel-border bg-components-panel-on-panel-item-bg px-6 hover:border-components-panel-bg-blur hover:bg-components-panel-on-panel-item-bg-hover',
+          'border-solid border-components-panel-border bg-components-panel-on-panel-item-bg hover:border-components-panel-bg-blur hover:bg-components-panel-on-panel-item-bg-hover',
         'data-dragging:border data-dragging:border-components-dropzone-border-accent data-dragging:bg-components-dropzone-bg-accent',
       )}
     >
       {acceptedFile ? (
-        <FileDropTrigger className="flex w-full items-center space-x-2 rounded-sm text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden">
+        <FileDropTrigger className="flex size-full items-center space-x-2 rounded-xl px-6 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden">
           <span aria-hidden className="i-custom-public-files-csv h-8.5 w-8 shrink-0" />
           <span className="flex w-0 grow">
             <span className="max-w-[calc(100%-30px)] truncate text-text-secondary">

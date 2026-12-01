@@ -2,16 +2,12 @@
 
 import { mergeProps } from '@langgenius/dify-ui/merge-props'
 import { useRender } from '@langgenius/dify-ui/use-render'
-import { createContext, use, useRef, useState } from 'react'
+import { createContext, use, useCallback, useMemo, useRef, useState } from 'react'
 import { expandDataTransferItems, matchesAccept } from './utils'
 
-type FileDropEventDetails = (
+type FileDropEventDetails =
   | { reason: 'drop'; event: DragEvent }
   | { reason: 'input-change'; event: Event }
-) & {
-  /** Every file in this selection, accepted or not, in the order they arrived. */
-  files: File[]
-}
 
 type FileDropRejection = {
   file: File
@@ -29,29 +25,45 @@ type FileDropSharedProps = Omit<useRender.ComponentProps<'div', FileDropState>, 
   disabled?: boolean
   /** Replaces each dropped folder with the files inside it, recursively. */
   expandDirectories?: boolean
-  onFilesReject?: (rejections: FileDropRejection[], eventDetails: FileDropEventDetails) => void
 }
 
 type FileDropSingleProps = {
   multiple?: false
   maxFiles?: never
-  /** Receives exactly one file. A selection of several accepted files is rejected as a whole. */
+  validate?: true
+  /** Receives exactly one file. Any multi-file selection is rejected as a whole with `count`. */
   onFileSelect: (file: File, eventDetails: FileDropEventDetails) => void
   onFilesSelect?: never
+  onFilesReject?: (rejections: FileDropRejection[], eventDetails: FileDropEventDetails) => void
 }
 
 type FileDropMultipleProps = {
-  multiple?: boolean
+  multiple: boolean
   /** Applies when `multiple` is set: files past the limit are rejected, the first ones are kept. */
   maxFiles?: number
+  validate?: true
   onFileSelect?: never
   onFilesSelect: (files: File[], eventDetails: FileDropEventDetails) => void
+  onFilesReject?: (rejections: FileDropRejection[], eventDetails: FileDropEventDetails) => void
 }
 
-type FileDropProps = FileDropSharedProps & (FileDropSingleProps | FileDropMultipleProps)
+type FileDropUnvalidatedProps = {
+  multiple?: boolean
+  maxFiles?: never
+  /**
+   * Passes every dropped or picked file through `onFilesSelect` without `accept` or count filtering.
+   * `accept` and `multiple` still configure the native file picker.
+   */
+  validate: false
+  onFileSelect?: never
+  onFilesSelect: (files: File[], eventDetails: FileDropEventDetails) => void
+  onFilesReject?: never
+}
 
-type FileDropContextValue = {
-  disabled: boolean
+type FileDropProps = FileDropSharedProps &
+  (FileDropSingleProps | FileDropMultipleProps | FileDropUnvalidatedProps)
+
+type FileDropContextValue = FileDropState & {
   openPicker: () => void
 }
 
@@ -85,6 +97,7 @@ function FileDrop({
   disabled = false,
   multiple,
   maxFiles,
+  validate = true,
   expandDirectories,
   onFileSelect,
   onFilesSelect,
@@ -96,23 +109,33 @@ function FileDrop({
   const dragTargetsRef = useRef<EventTarget[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const selectFiles = (
-    files: File[],
-    source: { reason: 'drop'; event: DragEvent } | { reason: 'input-change'; event: Event },
-  ) => {
+  const selectFiles = (files: File[], eventDetails: FileDropEventDetails) => {
     if (!files.length) return
-    const eventDetails: FileDropEventDetails = { ...source, files }
+    if (!validate) {
+      onFilesSelect?.(files, eventDetails)
+      return
+    }
+    if (!multiple && files.length > 1) {
+      onFilesReject?.(
+        files.map((file) => ({ file, reason: 'count' as const })),
+        eventDetails,
+      )
+      return
+    }
     const rejections: FileDropRejection[] = []
     let accepted = files.filter((file) => {
       if (matchesAccept(file, accept)) return true
       rejections.push({ file, reason: 'type' })
       return false
     })
-    const limit = multiple ? maxFiles : 1
-    if (limit !== undefined && accepted.length > limit) {
-      const overflow = multiple ? accepted.slice(limit) : accepted
-      rejections.push(...overflow.map((file) => ({ file, reason: 'count' as const })))
-      accepted = multiple ? accepted.slice(0, limit) : []
+    if (multiple && maxFiles !== undefined) {
+      const limit = Math.max(0, maxFiles)
+      if (accepted.length > limit) {
+        rejections.push(
+          ...accepted.slice(limit).map((file) => ({ file, reason: 'count' as const })),
+        )
+        accepted = accepted.slice(0, limit)
+      }
     }
     if (accepted.length) {
       if (onFilesSelect) onFilesSelect(accepted, eventDetails)
@@ -121,15 +144,17 @@ function FileDrop({
     if (rejections.length) onFilesReject?.(rejections, eventDetails)
   }
 
-  const context: FileDropContextValue = {
-    disabled,
-    openPicker: () => inputRef.current?.click(),
-  }
+  const openPicker = useCallback(() => inputRef.current?.click(), [])
+  const state: FileDropState = { dragging: dragging && !disabled, disabled }
+  const context = useMemo(
+    () => ({ dragging: state.dragging, disabled, openPicker }),
+    [state.dragging, disabled, openPicker],
+  )
 
   const element = useRender({
     render,
     defaultTagName: 'div',
-    state: { dragging: dragging && !disabled, disabled },
+    state,
     props: mergeProps<'div'>(
       {
         onDragEnter(event) {
@@ -202,16 +227,18 @@ function FileDrop({
   return <FileDropContext value={context}>{element}</FileDropContext>
 }
 
-type FileDropTriggerProps = useRender.ComponentProps<'button'>
+type FileDropTriggerProps = useRender.ComponentProps<'button', FileDropState>
 
 /** Opens the system file picker. It is the keyboard and screen reader path to the drop area. */
 function FileDropTrigger({ render, ...elementProps }: FileDropTriggerProps) {
-  const { disabled, openPicker } = useFileDropContext()
+  const context = useFileDropContext()
+  const disabled = context.disabled || !!elementProps.disabled
   return useRender({
     render,
     defaultTagName: 'button',
-    props: mergeProps<'button'>({ type: 'button', onClick: openPicker }, elementProps, {
-      disabled: disabled || elementProps.disabled,
+    state: { dragging: context.dragging, disabled },
+    props: mergeProps<'button'>({ type: 'button', onClick: context.openPicker }, elementProps, {
+      disabled,
     }),
   })
 }

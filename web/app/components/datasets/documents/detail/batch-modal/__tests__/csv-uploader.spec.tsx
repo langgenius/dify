@@ -164,3 +164,21 @@ it.each([1, 2])('accepts one dropped file and rejects multiple files (%s)', asyn
     )
   }
 })
+
+it('shows a type error and keeps the file when a non-CSV file is dropped', async () => {
+  const { updateFile } = setup()
+  // Synthetic drops exercise the OS file-data contract, not native drag gesture generation.
+  fireEvent.drop(screen.getByText(/batchModal.csvUploadTitle/), {
+    dataTransfer: { types: ['Files'], files: [createFile('records.txt')] },
+  })
+  await waitFor(() =>
+    expect(toastMocks.call).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'error',
+        message: 'datasetCreation.stepOne.uploader.validation.typeError',
+      }),
+    ),
+  )
+  expect(mockUpload).not.toHaveBeenCalled()
+  expect(updateFile).not.toHaveBeenCalled()
+})

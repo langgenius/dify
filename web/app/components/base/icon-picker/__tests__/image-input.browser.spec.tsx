@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { page, userEvent } from 'vite-plus/test/browser'
+import { cdp, page, server, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { dropFixtureFile } from '@/test/browser-file-drag'
 import { setupFakeApi } from '@/test/fake-api'
@@ -174,4 +174,33 @@ it('accepts an external file drop on nested content without consuming text drags
   await expect
     .element(page.getByRole('status', { name: 'Outside drop' }))
     .toHaveTextContent('Dragged text')
+})
+
+it('rejects several dropped images with the single-file count error', async () => {
+  await page.viewport(640, 600)
+  await openPicker()
+  const target = page.getByRole('button', { name: 'common.imageInput.browse' })
+  await expect.element(target).toBeVisible()
+  await target.hover()
+  const bounds = target.element().getBoundingClientRect()
+  // Supply an OS-style payload; Chromium strips Files from page-authored drag sources.
+  const fixture = `${server.config.root}/test/fixtures/media/preview.gif`
+  const data = { items: [], files: [fixture, fixture], dragOperationsMask: 1 }
+  for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
+    await cdp().send('Input.dispatchDragEvent', {
+      type,
+      x: bounds.x + bounds.width / 2,
+      y: bounds.y + bounds.height / 2,
+      data,
+    })
+  }
+  await expect
+    .element(page.getByRole('alert'))
+    .toHaveTextContent('datasetCreation.stepOne.uploader.validation.count')
+  await expect
+    .element(page.getByRole('img', { name: 'app.iconPicker.image' }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(page.getByRole('button', { name: 'app.iconPicker.ok' }))
+    .not.toBeInTheDocument()
 })

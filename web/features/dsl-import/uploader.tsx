@@ -100,7 +100,10 @@ export function Uploader({
         toast.error(
           t(($) => $['dslUploader.invalidFileType'], {
             ns: 'app',
-            types: accept.replaceAll(',', ', '),
+            types: accept
+              .split(',')
+              .map((extension) => extension.trim())
+              .join(', '),
           }),
         )
       }}

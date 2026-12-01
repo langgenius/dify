@@ -77,7 +77,9 @@ it('reveals the entire upload drop zone on expansion without moving the panel or
     await expect
       .element(screen.getByText('billing.upgrade.uploadMultiplePages.title'))
       .toBeInTheDocument()
-    const dropzone = screen.getByRole('button', { name: 'knowledgeSpace.uploadFiles' }).element()
+    const dropzone = screen
+      .getByRole('button', { name: /knowledgeCreate\.uploadDropZoneTitle/ })
+      .element()
     await expect
       .poll(() => {
         const box = dropzone.getBoundingClientRect()

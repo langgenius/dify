@@ -47,7 +47,7 @@ export function ImportSkillDialogForm({
       </DialogHeader>
       <DialogBody>
         <FileDrop
-          accept=".zip,.skill,application/zip"
+          accept=".zip,.skill"
           disabled={importing}
           onFileSelect={(selectedFile) => {
             setFile(selectedFile)

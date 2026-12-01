@@ -15,7 +15,11 @@ import FeatureBar from '@/app/components/base/features/new-feature-panel/feature
 import { FileDrop } from '@/app/components/base/file-drop'
 import { FileListInChatInput } from '@/app/components/base/file-uploader'
 import { useFile } from '@/app/components/base/file-uploader/hooks'
-import { FileContextProvider, useFileStore } from '@/app/components/base/file-uploader/store'
+import {
+  FileContextProvider,
+  useStore as useFilesStore,
+  useFileStore,
+} from '@/app/components/base/file-uploader/store'
 import VoiceInput from '@/app/components/base/voice-input'
 import { toast } from '@/app/notifications'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -113,6 +117,7 @@ const ChatInputArea = ({
   const [showVoiceInput, setShowVoiceInput] = useState(false)
   if ((disabled || readonly) && showVoiceInput) setShowVoiceInput(false)
   const filesStore = useFileStore()
+  const fileCount = useFilesStore((state) => state.files.length)
   const { handleClipboardPasteFile, handleLocalFileUpload } = useFile(visionConfig, false)
   const { checkInputsForm } = useCheckInputsForms()
   const historyRef = useRef([''])
@@ -305,22 +310,23 @@ const ChatInputArea = ({
   const shouldShowFooterNotice = footerNotice !== undefined && footerNotice !== null
   const shouldShowFooterNoticeTooltip =
     footerNoticeTooltip !== undefined && footerNoticeTooltip !== null
+  const fileLimit = visionConfig.number_limits
+  const multipleFiles = !!fileLimit && fileLimit > 1
   return (
     <>
       <FileDrop
-        disabled={disabled}
-        multiple={!!visionConfig.number_limits && visionConfig.number_limits > 1}
-        onFilesSelect={(dropped) => {
-          const { files } = filesStore.getState()
-          const limit = visionConfig.number_limits
-          dropped.forEach((file, index) => {
-            if (!limit || files.length + index < limit) handleLocalFileUpload(file)
-          })
-        }}
+        disabled={disabled || !visionConfig.enabled || (!!fileLimit && fileCount >= fileLimit)}
+        multiple={multipleFiles}
+        maxFiles={fileLimit ? fileLimit - fileCount : undefined}
+        onFilesSelect={(dropped) => dropped.forEach(handleLocalFileUpload)}
         onFilesReject={() => {
-          toast.error(t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' }))
+          if (!multipleFiles)
+            toast.error(t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' }))
         }}
-        className="pointer-events-auto relative z-10 overflow-hidden rounded-xl border border-components-chat-input-border bg-components-panel-bg-blur pb-2.25 shadow-md data-disabled:pointer-events-none data-disabled:border-components-panel-border data-disabled:opacity-50 data-disabled:shadow-none data-dragging:border-dashed data-dragging:border-components-option-card-option-selected-border"
+        className={cn(
+          'pointer-events-auto relative z-10 overflow-hidden rounded-xl border border-components-chat-input-border bg-components-panel-bg-blur pb-2.25 shadow-md data-dragging:border-dashed data-dragging:border-components-option-card-option-selected-border',
+          disabled && 'pointer-events-none border-components-panel-border opacity-50 shadow-none',
+        )}
       >
         <div className="px-2.25 pt-2.25">
           <FileListInChatInput fileConfig={visionConfig!} disabled={disabled} />

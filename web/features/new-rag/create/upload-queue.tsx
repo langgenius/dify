@@ -69,50 +69,42 @@ export function CreateUploadQueue({
 
   const addFiles = (files: File[]) => onChange(mergeFiles(uploads, files, fileSizeLimitMb))
 
-  const trigger = (
-    <FileDropTrigger
-      ref={revealDropzone}
-      aria-label={t(($) => $.uploadFiles)}
-      className={cn(
-        'flex min-h-16 w-full scroll-mb-4 flex-col items-center justify-center gap-1 rounded-[10px] border border-dashed border-divider-regular bg-background-section px-4 py-2 text-center outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-state-accent-solid motion-reduce:transition-none',
-        'disabled:cursor-not-allowed disabled:opacity-60',
-        'hover:not-disabled:border-components-option-card-option-selected-border hover:not-disabled:bg-state-base-hover',
-        'group-data-dragging:border-components-option-card-option-selected-border group-data-dragging:bg-state-base-hover',
-      )}
-    >
-      <span className="flex items-center gap-1.5 system-xs-medium text-text-primary">
-        <span
-          aria-hidden
-          className={cn(
-            'size-5 text-text-tertiary',
-            uploading
-              ? 'i-ri-loader-2-line animate-spin motion-reduce:animate-none'
-              : 'i-ri-upload-cloud-2-line',
-          )}
-        />
-        {uploading
-          ? t(($) => $.uploadingFiles, { ns: 'knowledgeCreate' })
-          : t(($) => $.uploadDropZoneTitle, { ns: 'knowledgeCreate' })}
-      </span>
-      <span className="system-2xs-medium text-text-tertiary">
-        {t(($) => $.documentUploadFormats, { size: fileSizeLimitMb })}
-      </span>
-    </FileDropTrigger>
-  )
-
   return (
     <div className="mx-[14.5px] mt-[-3.5px] mb-[14.5px] space-y-3">
       <FileDrop
         multiple={supportBatchUpload}
         accept={DOCUMENT_UPLOAD_ACCEPT}
         disabled={disabled}
-        className="group"
-        onFilesSelect={(_, { files }) => addFiles(files)}
-        onFilesReject={(rejections, { files }) => {
-          if (rejections.length === files.length) addFiles(files)
-        }}
+        validate={false}
+        onFilesSelect={addFiles}
       >
-        {trigger}
+        <FileDropTrigger
+          ref={revealDropzone}
+          className={cn(
+            'flex min-h-16 w-full scroll-mb-4 flex-col items-center justify-center gap-1 rounded-[10px] border border-dashed border-divider-regular bg-background-section px-4 py-2 text-center outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-state-accent-solid motion-reduce:transition-none',
+            'disabled:cursor-not-allowed disabled:opacity-60',
+            'hover:not-disabled:border-components-option-card-option-selected-border hover:not-disabled:bg-state-base-hover',
+            'data-dragging:border-components-option-card-option-selected-border data-dragging:bg-state-base-hover',
+          )}
+        >
+          <span className="flex items-center gap-1.5 system-xs-medium text-text-primary">
+            <span
+              aria-hidden
+              className={cn(
+                'size-5 text-text-tertiary',
+                uploading
+                  ? 'i-ri-loader-2-line animate-spin motion-reduce:animate-none'
+                  : 'i-ri-upload-cloud-2-line',
+              )}
+            />
+            {uploading
+              ? t(($) => $.uploadingFiles, { ns: 'knowledgeCreate' })
+              : t(($) => $.uploadDropZoneTitle, { ns: 'knowledgeCreate' })}
+          </span>
+          <span className="system-2xs-medium text-text-tertiary">
+            {t(($) => $.documentUploadFormats, { size: fileSizeLimitMb })}
+          </span>
+        </FileDropTrigger>
       </FileDrop>
 
       <DocumentUploadPlanNotice fileSizeLimitMb={fileSizeLimitMb} />

@@ -1655,8 +1655,10 @@ describe('CreateKnowledgePage', () => {
     expect(screen.getByText(/^knowledgeSources\.pagesSelected/)).toHaveTextContent('1')
     await user.click(uploadFiles)
     expect(uploadFiles).toBeChecked()
-    const uploadTrigger = screen.getByRole('button', { name: 'knowledgeSpace.uploadFiles' })
-    uploadTrigger.focus()
+    const uploadTrigger = screen.getByRole('button', {
+      name: /knowledgeCreate\.uploadDropZoneTitle/,
+    })
+    await user.tab()
     expect(uploadTrigger).toHaveFocus()
     expect(screen.getByRole('button', { name: 'knowledgeCreate.createAndProcess' })).toBeDisabled()
   })
@@ -3059,7 +3061,7 @@ describe('CreateKnowledgePage', () => {
     const files = [new File(['one'], 'one.md'), new File(['two'], 'two.md')]
     if (entry === 'picker') fireEvent.change(input, { target: { files } })
     else
-      fireEvent.drop(screen.getByRole('button', { name: 'knowledgeSpace.uploadFiles' }), {
+      fireEvent.drop(screen.getByRole('button', { name: /knowledgeCreate\.uploadDropZoneTitle/ }), {
         dataTransfer: { types: ['Files'], files },
       })
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -3075,7 +3077,7 @@ describe('CreateKnowledgePage', () => {
     navigationMock.startMode = 'upload'
     await renderPage()
     await fillRequiredFields(user)
-    fireEvent.drop(screen.getByRole('button', { name: 'knowledgeSpace.uploadFiles' }), {
+    fireEvent.drop(screen.getByRole('button', { name: /knowledgeCreate\.uploadDropZoneTitle/ }), {
       dataTransfer: {
         types: ['Files'],
         files: [new File(['ok'], 'ok.md'), new File(['bad'], 'bad.exe')],

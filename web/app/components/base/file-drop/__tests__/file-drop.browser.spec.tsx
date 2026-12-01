@@ -52,6 +52,24 @@ it('stays highlighted while a file drag moves across its children', async () => 
   await expect.element(area).not.toHaveAttribute('data-dragging')
 })
 
+it('claims a file drag over it so the browser allows the drop', async () => {
+  const { area } = await renderDrop()
+  const over = dispatchDrag(area.element(), 'dragover', [csv()])
+
+  expect(over.defaultPrevented).toBe(true)
+})
+
+it('marks its trigger while a file drag is over the area', async () => {
+  const { screen, area } = await renderDrop()
+  const trigger = screen.getByRole('button', { name: 'browse' })
+
+  dispatchDrag(area.element(), 'dragenter', [csv()])
+  await expect.element(trigger).toHaveAttribute('data-dragging')
+
+  dispatchDrag(area.element(), 'drop', [csv()])
+  await expect.element(trigger).not.toHaveAttribute('data-dragging')
+})
+
 it('lets drags without files pass through', async () => {
   const { area } = await renderDrop()
   const enter = dispatchDrag(area.element(), 'dragenter', 'selected text')
@@ -85,10 +103,17 @@ it('delivers one accepted file and reports wrong types and extra files', async (
     pair.map((item) => ({ file: item, reason: 'count' })),
     expect.objectContaining({ reason: 'drop' }),
   )
+
+  const mixed = [csv('ok.csv'), text]
+  dispatchDrag(area.element(), 'drop', mixed)
+  expect(onFilesReject).toHaveBeenLastCalledWith(
+    mixed.map((item) => ({ file: item, reason: 'count' })),
+    expect.objectContaining({ reason: 'drop' }),
+  )
   expect(onFileSelect).toHaveBeenCalledTimes(1)
 })
 
-it('reports a mixed drop after delivering its accepted part, with the whole selection attached', async () => {
+it('reports a mixed drop after delivering its accepted part', async () => {
   const calls: string[] = []
   const onFilesSelect = vi.fn(() => calls.push('select'))
   const onFilesReject = vi.fn(() => calls.push('reject'))
@@ -98,10 +123,13 @@ it('reports a mixed drop after delivering its accepted part, with the whole sele
   dispatchDrag(area.element(), 'drop', files)
 
   expect(calls).toEqual(['select', 'reject'])
-  expect(onFilesSelect).toHaveBeenCalledWith([files[1]], expect.objectContaining({ files }))
+  expect(onFilesSelect).toHaveBeenCalledWith(
+    [files[1]],
+    expect.objectContaining({ reason: 'drop' }),
+  )
   expect(onFilesReject).toHaveBeenCalledWith(
     [{ file: files[0], reason: 'type' }],
-    expect.objectContaining({ files }),
+    expect.objectContaining({ reason: 'drop' }),
   )
 })
 
@@ -193,9 +221,11 @@ it('refuses drops and disables the picker when disabled', async () => {
   const over = dispatchDrag(area.element(), 'dragover', [csv()])
   dispatchDrag(area.element(), 'drop', [csv()])
 
-  expect(over.dataTransfer?.dropEffect).toBe('none')
+  expect(over.defaultPrevented).toBe(true)
   await expect.element(area).not.toHaveAttribute('data-dragging')
-  await expect.element(screen.getByRole('button', { name: 'browse' })).toBeDisabled()
+  const trigger = screen.getByRole('button', { name: 'browse' })
+  await expect.element(trigger).toBeDisabled()
+  await expect.element(trigger).toHaveAttribute('data-disabled')
   expect(onFileSelect).not.toHaveBeenCalled()
 })
 
@@ -228,4 +258,68 @@ it('ignores drops inside content portalled out of it', async () => {
 
   expect(over.defaultPrevented).toBe(false)
   expect(onFileSelect).not.toHaveBeenCalled()
+})
+
+it('rejects all files when maxFiles is zero or negative', async () => {
+  const onFilesSelect = vi.fn()
+  const { area, onFilesReject } = await renderDrop({
+    multiple: true,
+    maxFiles: -1,
+    onFilesSelect,
+  })
+  const files = [csv('a.csv'), csv('b.csv')]
+
+  dispatchDrag(area.element(), 'drop', files)
+
+  expect(onFilesSelect).not.toHaveBeenCalled()
+  expect(onFilesReject).toHaveBeenCalledWith(
+    files.map((file) => ({ file, reason: 'count' })),
+    expect.objectContaining({ reason: 'drop' }),
+  )
+})
+
+it('passes every file through without filtering when validate is false', async () => {
+  const onFilesSelect = vi.fn()
+  const screen = await render(
+    <FileDrop
+      accept=".csv"
+      validate={false}
+      onFilesSelect={onFilesSelect}
+      render={<section aria-label="Upload area" />}
+    >
+      <FileDropTrigger>browse</FileDropTrigger>
+    </FileDrop>,
+  )
+  const area = screen.getByRole('region', { name: 'Upload area' })
+  const input = area.element().querySelector<HTMLInputElement>('input[type="file"]')!
+  expect(input).toHaveAttribute('accept', '.csv')
+
+  const files = [csv('a.csv'), new File(['x'], 'notes.txt', { type: 'text/plain' })]
+  dispatchDrag(area.element(), 'drop', files)
+
+  expect(onFilesSelect).toHaveBeenCalledWith(files, expect.objectContaining({ reason: 'drop' }))
+})
+
+it('reads dropped items when expanding directories and applies the same rules', async () => {
+  const onFilesSelect = vi.fn()
+  const { area, onFilesReject } = await renderDrop({
+    multiple: true,
+    expandDirectories: true,
+    onFilesSelect,
+  })
+  // Items added by a script have no file system entry, so they are read as plain files.
+  const files = [csv(), new File(['x'], 'notes.txt', { type: 'text/plain' })]
+
+  dispatchDrag(area.element(), 'drop', files)
+
+  await vi.waitFor(() =>
+    expect(onFilesSelect).toHaveBeenCalledWith(
+      [files[0]],
+      expect.objectContaining({ reason: 'drop' }),
+    ),
+  )
+  expect(onFilesReject).toHaveBeenCalledWith(
+    [{ file: files[1], reason: 'type' }],
+    expect.objectContaining({ reason: 'drop' }),
+  )
 })

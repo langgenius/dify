@@ -119,7 +119,7 @@ const UploadRunPopover = ({
                         }),
                   )
                 }}
-                className="flex min-h-20 w-full items-center justify-center gap-3 rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg p-3 text-start hover:border-components-button-secondary-border"
+                className="flex min-h-20 w-full items-center justify-center gap-3 rounded-xl border border-dashed border-components-dropzone-border bg-components-dropzone-bg p-3 text-start hover:border-components-button-secondary-border data-dragging:border-components-dropzone-border-accent data-dragging:bg-components-dropzone-bg-accent"
               >
                 <FileDropTrigger className="flex shrink-0 rounded-sm p-3 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden">
                   <span

@@ -34,11 +34,12 @@ const UploadDropzone = ({
   const locale = useLocale()
   const isCloudEdition = useAtomValue(deploymentEditionAtom) === 'CLOUD'
   const fileUploadConfig = useFileUploadConfig(supportBatchUpload)
-  const { data: supportFileTypesResponse } = useQuery(
-    consoleQuery.files.supportType.get.queryOptions(),
-  )
+  const { data: supportFileTypesResponse } = useQuery({
+    ...consoleQuery.files.supportType.get.queryOptions(),
+    enabled: allowedExtensions === undefined,
+  })
   const supportTypes = allowedExtensions ?? supportFileTypesResponse?.allowed_extensions ?? []
-  const acceptTypes = supportTypes.map((ext) => `.${ext}`)
+  const acceptTypes = supportTypes.map((ext) => `.${ext.toLowerCase()}`)
   const supportTypesShowNames = supportTypes
     .map((item) => {
       const displayNames: Record<string, string> = {

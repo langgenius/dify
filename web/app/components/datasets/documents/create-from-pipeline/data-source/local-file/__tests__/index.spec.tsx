@@ -82,18 +82,12 @@ it.each([
   { allowedExtensions: ['csv'], accept: '.csv', canUpload: true },
   { allowedExtensions: [], accept: '', canUpload: false },
 ])(
-  'preserves the pipeline format override $allowedExtensions after supported formats load',
+  'uses the pipeline format override $allowedExtensions without fetching default supported formats',
   async ({ allowedExtensions, accept, canUpload }) => {
-    const { user, store, queryClient } = setup({ allowedExtensions })
+    const { user, store } = setup({ allowedExtensions })
     const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
     expect(input).toHaveAttribute('accept', accept)
-    await waitFor(() =>
-      expect(queryClient.getQueryData(consoleQuery.files.supportType.get.queryKey())).toEqual({
-        allowed_extensions: ['pdf'],
-      }),
-    )
-    expect(supportedFormats).toHaveBeenCalledOnce()
-    expect(input).toHaveAttribute('accept', accept)
+    expect(supportedFormats).not.toHaveBeenCalled()
     await user.upload(input, new File(['row'], 'data.csv', { type: 'text/csv' }))
     if (canUpload) {
       await waitFor(() =>

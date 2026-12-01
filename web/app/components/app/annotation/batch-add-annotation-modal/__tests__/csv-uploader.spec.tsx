@@ -83,6 +83,23 @@ describe('CSVUploader', () => {
     expect(updateFile).not.toHaveBeenCalled()
   })
 
+  it('should show a type error and keep the file when a non-CSV file is dropped', async () => {
+    const file = new File(['content'], 'notes.txt', { type: 'text/plain' })
+    renderComponent()
+
+    fireEvent.drop(screen.getByText('appAnnotation.batchModal.csvUploadTitle'), {
+      dataTransfer: { types: ['Files'], files: [file] },
+    })
+
+    await waitFor(() =>
+      expect(toastMocks.notify).toHaveBeenCalledWith({
+        type: 'error',
+        message: 'datasetCreation.stepOne.uploader.validation.typeError',
+      }),
+    )
+    expect(updateFile).not.toHaveBeenCalled()
+  })
+
   it('allows selecting the same file again after removing it', async () => {
     const user = userEvent.setup()
     const file = new File(['data'], 'report.csv', { type: 'text/csv' })
