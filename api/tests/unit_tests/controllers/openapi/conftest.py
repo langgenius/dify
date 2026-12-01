@@ -41,7 +41,7 @@ def openapi_handler(view: Callable[..., object]) -> Callable[..., object]:
     return handler
 
 
-def openapi_endpoint_spec(view: object) -> EndpointSpec:
+def openapi_endpoint_spec(view: Callable[..., object]) -> EndpointSpec:
     """Read the validated spec for route-wiring assertions."""
     assert isinstance(view, _DecoratedEndpoint)
     spec = view.__spec__
