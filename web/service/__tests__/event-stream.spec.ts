@@ -5,8 +5,8 @@ import { toast } from '@/app/notifications'
 import { consoleClient } from '../console'
 import { sendCompletionMessage } from '../debug'
 import { streamEvents, streamGeneratorEvents } from '../event-stream'
+import { webAppClient } from '../webapp'
 import { setWebAppAccessToken, setWebAppPassport } from '../webapp-auth'
-import { webAppClient } from '../webapp-client'
 import { generateWorkflowStream } from '../workflow-generator'
 
 const refreshAccessTokenOrReLoginMock = vi.hoisted(() => vi.fn())

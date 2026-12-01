@@ -24,9 +24,7 @@ import type {
   StreamSender,
 } from './event-stream'
 import type { OnUploadProgress } from './xhr-fetch'
-import type { LegacyHumanInputFormData as HumanInputFormData } from '@/features/human-input/form/types'
-import type { AccessMode } from '@/models/access-control'
-import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/models/share'
+import type { AppConversationData, ConversationItem } from '@/models/share'
 import type { HumanInputFormData as WorkflowHumanInputFormData } from '@/types/workflow'
 import { zWebAppHumanInputV2SubmitPayload } from '@dify/contracts/api/web/zod.gen'
 import { WEB_APP_SHARE_CODE_HEADER_NAME } from '@/config'
@@ -39,9 +37,9 @@ import {
 import { consoleClient } from '@/service/console'
 import { request } from './base'
 import { streamEvents } from './event-stream'
+import { webAppClient } from './webapp'
 import { resolveWebAppAddress } from './webapp-address'
 import { getOrCreateWebAppSessionId, getWebAppAccessToken } from './webapp-auth'
-import { webAppClient } from './webapp-client'
 
 export const AppSourceType = {
   webApp: 'webApp',
@@ -206,10 +204,6 @@ export const stopWorkflowMessage = async (
       params: { app_id: installedAppId, task_id: taskId },
     })
   return webAppClient.workflows.tasks.byTaskId.stop.post({ params: { task_id: taskId } })
-}
-
-export const fetchAppInfo = async () => {
-  return webAppClient.site.get() as Promise<AppData>
 }
 
 const selectConversation = (conversation: SimpleConversation): ConversationItem => ({
@@ -381,17 +375,6 @@ export const fetchMembersOAuth2SSOUrl = async (appCode: string, redirectUrl: str
   return webAppClient.enterprise.sso.members.oAuth2Login({
     query: { app_code: appCode, redirect_url: redirectUrl },
   })
-}
-
-export const fetchAppMeta = async (appSourceType: AppSourceType, installedAppId = '') => {
-  if (appSourceType === AppSourceType.installedApp) {
-    const response = await consoleClient.installedApps.byInstalledAppId.meta.get({
-      params: { installed_app_id: installedAppId },
-    })
-    return { tool_icons: response.tool_icons ?? {} }
-  }
-  if (appSourceType === AppSourceType.webApp) return webAppClient.meta.get() as Promise<AppMeta>
-  return unsupportedTrialAppRequest<AppMeta>()
 }
 
 export const updateFeedback = async (
@@ -589,18 +572,6 @@ export const getUserCanAccess = async (appId: string, isInstalledApp: boolean) =
     })
 
   return webAppClient.webapp.permission.get({ query: { appId } })
-}
-
-export const getAppAccessModeByAppCode = (appCode: string) => {
-  return webAppClient.webapp.accessMode.get({ query: { appCode } }) as Promise<{
-    accessMode: AccessMode
-  }>
-}
-
-export const getHumanInputForm = (token: string) => {
-  return webAppClient.form.humanInput.byFormToken.get({
-    params: { form_token: token },
-  }) as Promise<HumanInputFormData>
 }
 
 type HumanInputFormUploadTokenResponse = {

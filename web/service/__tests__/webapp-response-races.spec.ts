@@ -10,8 +10,8 @@ import { createDeferred } from '@/test/deferred'
 import { request } from '../base'
 import { streamEvents } from '../event-stream'
 import * as requestGuard from '../request-guard'
+import { webAppClient } from '../webapp'
 import { getWebAppPassport, setWebAppAccessToken, setWebAppPassport } from '../webapp-auth'
-import { webAppClient } from '../webapp-client'
 import { workflowRunEventsRequest } from '../workflow-events'
 
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))

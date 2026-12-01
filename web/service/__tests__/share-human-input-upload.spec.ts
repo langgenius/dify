@@ -1,3 +1,4 @@
+import { QueryClient } from '@tanstack/react-query'
 import { captureAppAccessScope, handleAppAccessError } from '@/features/app-access-error/state'
 import { createHttpError } from '@/service/http-error'
 
@@ -19,8 +20,9 @@ vi.mock('../base', () => ({
     _init: unknown,
     options: { request: Request; onUploadProgress?: unknown; timeout?: false },
   ) => {
+    const routePath = new URL(url).pathname.replace(/^\/api/, '')
     // The HITL upload contract: record the token header, multipart or JSON fields and progress hook.
-    if (url === '/human-input-forms/files') {
+    if (routePath === '/human-input-forms/files') {
       const contentType = options.request.headers.get('content-type') ?? ''
       const body = contentType.startsWith('multipart/form-data')
         ? Object.fromEntries((await options.request.formData()).entries())
@@ -35,7 +37,7 @@ vi.mock('../base', () => ({
     }
     const text = await options.request.text()
     const result = await mockPublicRequest(
-      url,
+      routePath,
       options.request.method,
       ...(text ? [JSON.parse(text)] : []),
     )
@@ -64,12 +66,14 @@ describe('human input form upload services', () => {
   })
 
   it('should preserve the legacy underscore definition and submit endpoints', async () => {
-    const { getHumanInputForm, submitHumanInputForm } = await import('../share')
+    const { submitHumanInputForm } = await import('../share')
+    const { humanInputFormQueryOptions } = await import('../share-queries')
+    const queryClient = new QueryClient()
     mockPublicRequest
       .mockResolvedValueOnce({ form_content: 'review' })
       .mockResolvedValueOnce(undefined)
 
-    await getHumanInputForm('legacy-form-token')
+    await queryClient.query(humanInputFormQueryOptions('legacy-form-token'))
     await submitHumanInputForm('legacy-form-token', {
       inputs: { response: 'approved' },
       action: 'approve',

@@ -25,6 +25,7 @@ vi.mock('./base', () => ({
 vi.mock('./webapp-auth', () => ({
   getOrCreateWebAppSessionId: vi.fn(() => 'webapp-session-1'),
   getWebAppAccessToken: vi.fn(() => ''),
+  getWebAppAuthSessionSnapshot: vi.fn(() => 0),
 }))
 
 const {
@@ -45,7 +46,6 @@ const {
   fetchSuggestedQuestions,
   fetchConversations,
   generationConversationName,
-  fetchAppMeta,
   fetchChatList,
   textToAudioStream,
   fetchWebSAMLSSOUrl,
@@ -59,7 +59,11 @@ const {
 const publicRequestCalls = () =>
   request.mock.calls
     .filter(([, , options]) => options?.isPublicAPI)
-    .map(([url, , options]) => [url, options?.request?.method])
+    .map(([url, , options]) => {
+      const parsed = new URL(url)
+      expect(parsed.pathname).toMatch(/^\/api\//)
+      return [`${parsed.pathname.replace(/^\/api/, '')}${parsed.search}`, options?.request?.method]
+    })
 
 describe('fetchAccessToken', () => {
   const originalUrl = window.location.href
@@ -82,7 +86,9 @@ describe('fetchAccessToken', () => {
     const secondRequest = fetchAccessToken({ appCode: 'environment-app' })
 
     await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1))
-    expect(publicRequestCalls()).toEqual([['/passport?user_id=webapp-session-1', 'GET']])
+    expect(publicRequestCalls()).toEqual([
+      ['/environment/environment-app/passport?user_id=webapp-session-1', 'GET'],
+    ])
     expect(request.mock.calls[0]?.[2]?.request?.headers.get('X-App-Code')).toBe('environment-app')
 
     resolveRequest(Response.json({ access_token: 'passport' }))
@@ -117,7 +123,9 @@ describe('fetchAccessToken', () => {
 
     await fetchAccessToken({ appCode: 'environment-app', userId: 'iframe-user-123' })
 
-    expect(publicRequestCalls()).toEqual([['/passport?user_id=iframe-user-123', 'GET']])
+    expect(publicRequestCalls()).toEqual([
+      ['/environment/environment-app/passport?user_id=iframe-user-123', 'GET'],
+    ])
     expect(new URL(request.mock.calls[0]![2]!.request!.url).pathname).toBe(
       '/api/environment/environment-app/passport',
     )
@@ -143,7 +151,10 @@ describe('getUserCanAccess', () => {
   beforeEach(() => {
     request.mockReset()
     getMock.mockReset()
+    window.history.replaceState({}, '', '/chat/shared-app')
   })
+
+  afterEach(() => window.history.replaceState({}, '', '/'))
 
   it.each([true, false])('preserves the installed app permission result (%s)', async (allowed) => {
     request.mockResolvedValueOnce(Response.json({ result: allowed }))
@@ -193,6 +204,7 @@ describe('console commands shared with public apps', () => {
   })
 
   it('keeps public task cancellation on the public transport and ignores an absent workflow task', async () => {
+    window.history.replaceState({}, '', '/chat/shared-app')
     await stopChatMessageResponding('app', 'chat-task', AppSourceType.webApp)
     await stopWorkflowMessage('app', 'workflow-task', AppSourceType.webApp)
     await stopWorkflowMessage('app', '', AppSourceType.installedApp, 'installed')
@@ -202,6 +214,7 @@ describe('console commands shared with public apps', () => {
     ])
     expect(request).toHaveBeenCalledTimes(2)
     expect(publicPost).not.toHaveBeenCalled()
+    window.history.replaceState({}, '', '/')
   })
 
   it('uses the installed app identity for conversation commands and preserves the rename input', async () => {
@@ -305,6 +318,7 @@ describe('console message queries and feedback', () => {
   })
 
   it('keeps suggested questions and feedback for public apps on the public transport', async () => {
+    window.history.replaceState({}, '', '/chat/shared-app')
     request
       .mockResolvedValueOnce(Response.json({ data: [] }))
       .mockResolvedValueOnce(Response.json({ result: 'success' }))
@@ -317,6 +331,7 @@ describe('console message queries and feedback', () => {
     expect(await request.mock.calls[1]?.[2]?.request?.json()).toEqual({ rating: 'like' })
     expect(getMock).not.toHaveBeenCalled()
     expect(publicPost).not.toHaveBeenCalled()
+    window.history.replaceState({}, '', '/')
   })
 })
 
@@ -356,19 +371,12 @@ it('adapts nullable installed-app conversation introductions and preserves pagin
   expect(await request.mock.calls[1]?.[2]?.request?.json()).toEqual({ auto_generate: true })
 })
 
-it('loads installed-app metadata and initial chat history without sending the old ignored cursor', async () => {
-  request.mockReset().mockResolvedValueOnce(Response.json({}))
-  await expect(fetchAppMeta(AppSourceType.installedApp, 'installed-1')).resolves.toEqual({
-    tool_icons: {},
-  })
-  expect(new URL(request.mock.calls[0]![0]).pathname).toBe(
-    '/console/api/installed-apps/installed-1/meta',
-  )
-  request.mockResolvedValueOnce(Response.json({ data: [], has_more: false, limit: 20 }))
+it('loads installed-app initial chat history without sending the old ignored cursor', async () => {
+  request.mockReset().mockResolvedValueOnce(Response.json({ data: [], has_more: false, limit: 20 }))
   await expect(
     fetchChatList('conversation-1', AppSourceType.installedApp, 'installed-1'),
   ).resolves.toEqual({ data: [], has_more: false, limit: 20 })
-  const url = new URL(request.mock.calls[1]![0])
+  const url = new URL(request.mock.calls[0]![0])
   expect(url.pathname).toBe('/console/api/installed-apps/installed-1/messages')
   expect(Object.fromEntries(url.searchParams)).toEqual({
     conversation_id: 'conversation-1',
@@ -493,6 +501,7 @@ it('preserves input defaults when adapting app parameters to UI config', () => {
 
 describe('public app requests through the generated WebApp client', () => {
   beforeEach(() => {
+    window.history.replaceState({}, '', '/chat/shared-app')
     request
       .mockReset()
       .mockImplementation(async (_url, _init, options) =>
@@ -503,6 +512,8 @@ describe('public app requests through the generated WebApp client', () => {
     getMock.mockReset()
     publicPost.mockReset()
   })
+
+  afterEach(() => window.history.replaceState({}, '', '/'))
 
   it('sends conversation commands and history reads on the public transport', async () => {
     await fetchConversations(AppSourceType.webApp, '', 'cursor-1', true, 50)
@@ -536,22 +547,23 @@ describe('public app requests through the generated WebApp client', () => {
     expect(publicRequestCalls()).toEqual([['/saved-messages', 'GET']])
   })
 
-  it('reads app metadata from the current Web App address', async () => {
+  it('scopes public requests to the current environment Web App address', async () => {
     window.history.replaceState({}, '', '/environment/chat/environment-app')
-    request.mockResolvedValueOnce(Response.json({ tool_icons: {} }))
-    await fetchAppMeta(AppSourceType.webApp)
-    expect(publicRequestCalls()).toEqual([['/meta', 'GET']])
+    await fetchSavedMessage(AppSourceType.webApp)
+    expect(publicRequestCalls()).toEqual([['/environment/environment-app/saved-messages', 'GET']])
     expect(
       request.mock.calls.map(([, , options]) => new URL(options!.request!.url).pathname),
-    ).toEqual(['/api/environment/environment-app/meta'])
-    window.history.replaceState({}, '', '/')
+    ).toEqual(['/api/environment/environment-app/saved-messages'])
   })
 })
 
 describe('web app saved messages and trial app limits', () => {
   beforeEach(() => {
+    window.history.replaceState({}, '', '/chat/shared-app')
     request.mockReset().mockImplementation(async () => Response.json({ result: 'success' }))
   })
+
+  afterEach(() => window.history.replaceState({}, '', '/'))
 
   it('saves a web app message through the public contract', async () => {
     await saveMessage('message-1', AppSourceType.webApp)
@@ -572,7 +584,6 @@ describe('web app saved messages and trial app limits', () => {
       () => generationConversationName(AppSourceType.tryApp, 'trial-1', 'c-1'),
     ],
     ['fetchChatList', () => fetchChatList('c-1', AppSourceType.tryApp, 'trial-1')],
-    ['fetchAppMeta', () => fetchAppMeta(AppSourceType.tryApp, 'trial-1')],
     [
       'updateFeedback',
       () =>
