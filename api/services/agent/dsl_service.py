@@ -39,11 +39,13 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
+from models.agent_soul_state import agent_soul_has_model
 from models.model import App, AppModelConfig, UploadFile
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
 from models.tools import ToolFile
 from models.workflow import Workflow
-from services.agent.agent_soul_state import agent_soul_has_model
+from repositories.external_agents.workflow_bindings import project_external_bindings
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.dependency_service import extract_agent_soul_dependencies
 from services.agent.dsl_entities import (
     AGENT_NODE_JOB_DSL_KEY,
@@ -57,7 +59,12 @@ from services.agent.dsl_entities import (
 from services.agent.knowledge_datasets import get_tenant_knowledge_dataset_rows
 from services.agent.package_resource_exporter import AgentPackageResourceExporter
 from services.agent.roster_service import AgentRosterService
+from services.agent.session_policy import (
+    apply_workflow_agent_session_policy_to_node_data,
+    merge_workflow_agent_session_policy,
+)
 from services.entities.dsl_entities import DslImportWarning
+from services.file_reference_parser import trusted_upload_file_ids
 
 
 class AgentPackageImportResult(BaseModel):
@@ -138,9 +145,17 @@ class AgentDslService:
         graph: Mapping[str, Any],
         resource_exporter: AgentPackageResourceExporter | None = None,
     ) -> tuple[dict[str, Any], dict[str, AgentPackage]]:
-        """Replace persisted bindings with portable packages, optionally collecting their assets."""
+        """Replace owned bindings with portable packages and their saved node policies.
 
-        portable_graph = copy.deepcopy(dict(graph))
+        Preconditions: workflow and graph belong to the admitted export owner.
+        Postconditions: exported modes match persisted jobs; the source graph and
+        its live session resources remain unchanged. Missing bindings fail before
+        a portable package can be returned.
+        """
+
+        portable_graph = project_external_bindings(
+            session=self.session, workflow=workflow, graph=copy.deepcopy(dict(graph)), portable=True
+        )
         agent_nodes = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(portable_graph))
         if not agent_nodes:
             return portable_graph, {}
@@ -197,9 +212,9 @@ class AgentDslService:
                 "binding_type": binding.binding_type.value,
                 AGENT_PACKAGE_REF_KEY: package_ref,
             }
-            node_data[AGENT_NODE_JOB_DSL_KEY] = WorkflowNodeJobConfig.model_validate(
-                binding.node_job_config_dict
-            ).model_dump(mode="json")
+            node_job = WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict)
+            node_data[AGENT_NODE_JOB_DSL_KEY] = node_job.model_dump(mode="json")
+            apply_workflow_agent_session_policy_to_node_data(node_data=node_data, node_job=node_job)
 
         return portable_graph, packages
 
@@ -293,7 +308,14 @@ class AgentDslService:
         raw_packages: Mapping[str, Any],
         account: Account,
     ) -> tuple[dict[str, Any], list[DslImportWarning], set[str]]:
-        """Materialize every packaged Agent as a node-owned inline Agent."""
+        """Materialize packaged Agents and destination-owned session policies.
+
+        Preconditions: workflow is the admitted destination draft in the caller's
+        transaction; portable packages pass their schema validation. Postconditions:
+        every imported node keeps its saved mode with a new server generation,
+        graph and binding agree, and source live session resources are untouched.
+        Invalid package references raise ValueError before the caller commits.
+        """
 
         graph = copy.deepcopy(dict(portable_graph))
         packages = {key: AgentPackage.model_validate(value) for key, value in raw_packages.items()}
@@ -341,21 +363,34 @@ class AgentDslService:
             )
 
             node_job = WorkflowNodeJobConfig.model_validate(node_data.get(AGENT_NODE_JOB_DSL_KEY) or {})
-            self.session.add(
-                WorkflowAgentNodeBinding(
-                    tenant_id=workflow.tenant_id,
-                    app_id=workflow.app_id,
-                    workflow_id=workflow.id,
-                    workflow_version=workflow.version,
-                    node_id=node_id,
-                    binding_type=WorkflowAgentBindingType.INLINE_AGENT,
-                    agent_id=imported.agent.id,
-                    current_snapshot_id=imported.snapshot.id,
-                    node_job_config=node_job,
-                    created_by=account.id,
-                    updated_by=account.id,
-                )
+            node_job = merge_workflow_agent_session_policy(
+                previous=None,
+                node_job=node_job,
+                requested_enabled=node_job.continue_agent_session,
             )
+            apply_workflow_agent_session_policy_to_node_data(node_data=node_data, node_job=node_job)
+            binding = WorkflowAgentNodeBinding(
+                tenant_id=workflow.tenant_id,
+                app_id=workflow.app_id,
+                workflow_id=workflow.id,
+                workflow_version=workflow.version,
+                node_id=node_id,
+                binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+                agent_id=imported.agent.id,
+                current_snapshot_id=imported.snapshot.id,
+                node_job_config=node_job,
+                created_by=account.id,
+                updated_by=account.id,
+            )
+            self.session.add(binding)
+            self.session.flush()
+            node_job_file_ids = trusted_upload_file_ids(node_job.model_dump(mode="json"))
+            if node_job_file_ids:
+                lock_and_validate_owned_upload_files_in_session(
+                    self.session,
+                    tenant_id=workflow.tenant_id,
+                    upload_file_ids=tuple(node_job_file_ids),
+                )
             node_data["agent_binding"] = {
                 "binding_type": WorkflowAgentBindingType.INLINE_AGENT.value,
                 "agent_id": imported.agent.id,
@@ -766,6 +801,13 @@ class AgentDslService:
         )
         self.session.add(snapshot)
         self.session.flush()
+        upload_file_ids = trusted_upload_file_ids(soul.model_dump(mode="json"))
+        if upload_file_ids:
+            lock_and_validate_owned_upload_files_in_session(
+                self.session,
+                tenant_id=tenant_id,
+                upload_file_ids=tuple(upload_file_ids),
+            )
         revision = AgentConfigRevision(
             tenant_id=tenant_id,
             agent_id=agent.id,

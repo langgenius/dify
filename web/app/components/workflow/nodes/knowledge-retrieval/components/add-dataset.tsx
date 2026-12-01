@@ -28,7 +28,7 @@ const AddDataset: FC<Props> = ({ selectedIds, modal, onChange }) => {
       <button
         type="button"
         aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${t(($) => $['nodes.knowledgeRetrieval.knowledge'], { ns: 'workflow' })}`}
-        className="cursor-pointer rounded-md border-none bg-transparent p-1 outline-hidden select-none hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+        className="rounded-md border-none bg-transparent p-1 outline-hidden select-none hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
         onClick={() => setIsShowModal(true)}
       >
         <span aria-hidden="true" className="i-ri-add-line size-4 text-text-tertiary" />

@@ -3,13 +3,14 @@ from __future__ import annotations
 import json
 import sys
 import uuid
-from dataclasses import replace
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field, replace
+from inspect import unwrap
 from io import BytesIO
-from types import SimpleNamespace
-from unittest.mock import Mock
 
 import pytest
-from flask import Flask
+from flask import Flask, Response
+from flask_restx import Resource
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import event
 from sqlalchemy.orm import Session
@@ -18,7 +19,7 @@ from werkzeug.exceptions import BadRequest, NotFound, TooManyRequests
 
 from constants.oauth_bearer import TokenType
 from controllers.openapi import app_run
-from controllers.openapi._errors import AppModeMismatch
+from controllers.openapi._errors import AppModeMismatch, TestCredentialsNotReady
 from controllers.openapi._models import (
     AdvancedChatRunPayload,
     ChatRunPayload,
@@ -45,10 +46,16 @@ from models import Account
 from models.enums import CreatorUserRole
 from models.model import App, AppMode, EndUser, UploadFile
 from services.app_task_service import AppTaskControlService
+from services.entities.upload_file import FileUploadActor
 from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError as TriggerWorkflowServiceModeUnavailableServiceError,
 )
 from services.errors.llm import InvokeRateLimitError
+from services.workflow_test_credentials import (
+    TestCredentialNotReadyError,
+    TestCredentialReadiness,
+    TestCredentialState,
+)
 from tests.helpers.unit.model_factories import make_upload_file
 from tests.unit_tests.services.test_app_task_service import _AppTaskServiceStopredis as _StopRedis
 
@@ -59,7 +66,7 @@ Both render through the ErrorBody formatter: TooManyRequests -> code "too_many_r
 """
 
 
-def test_translate_maps_app_concurrency_to_too_many_requests():
+def test_translate_maps_app_concurrency_to_too_many_requests() -> None:
     # Regression guard: this used to fall through to a 500 (it was not caught here).
     with pytest.raises(TooManyRequests) as exc:
         with _translate_service_errors():
@@ -67,7 +74,7 @@ def test_translate_maps_app_concurrency_to_too_many_requests():
     assert exc.value.code == 429
 
 
-def test_translate_maps_workflow_quota_to_rate_limit_error():
+def test_translate_maps_workflow_quota_to_rate_limit_error() -> None:
     with pytest.raises(InvokeRateLimitHttpError) as exc:
         with _translate_service_errors():
             raise InvokeRateLimitError("workflow quota exhausted")
@@ -75,7 +82,7 @@ def test_translate_maps_workflow_quota_to_rate_limit_error():
     assert exc.value.code == 429
 
 
-def test_translate_maps_trigger_workflow_to_stable_unavailable_error():
+def test_translate_maps_trigger_workflow_to_stable_unavailable_error() -> None:
     with pytest.raises(TriggerWorkflowServiceModeUnavailableError) as exc:
         with _translate_service_errors():
             raise TriggerWorkflowServiceModeUnavailableServiceError()
@@ -83,7 +90,7 @@ def test_translate_maps_trigger_workflow_to_stable_unavailable_error():
     assert exc.value.code == 403
 
 
-def test_translate_maps_value_error_to_a_fixed_bad_request():
+def test_translate_maps_value_error_to_a_fixed_bad_request() -> None:
     # Regression guard: an unpublished workflow used to surface as a detail-less 500.
     # The service message names internals, so the client gets a fixed text.
     with pytest.raises(BadRequest) as exc:
@@ -91,6 +98,32 @@ def test_translate_maps_value_error_to_a_fixed_bad_request():
             raise ValueError("variable 'secret_key' of node 42 is missing")
     assert exc.value.code == 400
     assert exc.value.description == "invalid run input"
+
+
+def test_translate_keeps_unready_test_credentials_out_of_the_generic_rejection() -> None:
+    # An unselected builder test credential is a state of the draft, not a malformed
+    # body: collapsing it into "invalid run input" hides the one action that fixes it.
+    readiness = TestCredentialReadiness(
+        credentials=(
+            TestCredentialState(
+                node_id="node-a", node_ids=("node-a",), credential_id=None, check=None, status="disconnected"
+            ),
+            TestCredentialState(
+                node_id="node-b", node_ids=("node-b",), credential_id="cred", check=None, status="connected"
+            ),
+        )
+    )
+
+    with pytest.raises(TestCredentialsNotReady) as exc:
+        with _translate_service_errors():
+            raise TestCredentialNotReadyError(readiness)
+
+    assert exc.value.code == 400
+    assert exc.value.error_code == "test_credentials_not_ready"
+    assert exc.value.hint is not None
+    assert [(detail.type, detail.loc) for detail in exc.value.details or []] == [
+        ("disconnected", ["credentials", "node-a"])
+    ]
 
 
 """Tests for the /openapi/v1 run routes: per-mode bodies and handlers, task stop."""
@@ -118,6 +151,11 @@ def _make_account() -> Account:
     return account
 
 
+def _post_handler(api: Resource) -> Callable[..., Response]:
+    # The per-mode run resources are created dynamically, so pyrefly only sees `Resource`.
+    return unwrap(api.post)  # pyrefly: ignore[missing-attribute]
+
+
 def _subject(token_type: TokenType = TokenType.OAUTH_ACCOUNT) -> Subject:
     return subject_from_auth(
         AuthContext(
@@ -142,12 +180,14 @@ def _subject(token_type: TokenType = TokenType.OAUTH_ACCOUNT) -> Subject:
         pytest.param(ChatRunPayload, {"inputs": {}, "query": "hi", "conversation_id": "not-a-uuid"}, id="chat.bad_cid"),
     ],
 )
-def test_per_mode_payloads_reject_what_the_mode_does_not_take(model: type[BaseModel], payload: dict):
+def test_per_mode_payloads_reject_what_the_mode_does_not_take(
+    model: type[BaseModel], payload: dict[str, object]
+) -> None:
     with pytest.raises(ValidationError):
         model.model_validate(payload)
 
 
-def test_chat_payload_normalizes_conversation_id():
+def test_chat_payload_normalizes_conversation_id() -> None:
     assert ChatRunPayload(inputs={}, query="hi", conversation_id="   ").conversation_id is None
     cid = str(uuid.uuid4())
     assert ChatRunPayload(inputs={}, query="hi", conversation_id=cid).conversation_id == cid
@@ -166,7 +206,7 @@ def test_stop_task_enforces_resolved_caller_ownership(
     token_type: TokenType,
     mode: AppMode,
     owns_task: bool,
-):
+) -> None:
     import services.app_task_service as task_module
 
     subject = _subject(token_type)
@@ -189,10 +229,10 @@ def test_stop_task_enforces_resolved_caller_ownership(
     allowed = owns_task or subject.caller_role == CreatorUserRole.ACCOUNT
     with app.test_request_context(f"/openapi/v1/apps/app-1/tasks/{task_id}:stop", method="POST"):
         if allowed:
-            assert api.post.__handler__(api, ctx, app_id="app-1", task_id=task_id) == TaskStopResponse(result="success")
+            assert unwrap(api.post)(api, ctx, app_id="app-1", task_id=task_id) == TaskStopResponse(result="success")
         else:
             with pytest.raises(NotFound, match="Task not found"):
-                api.post.__handler__(api, ctx, app_id="app-1", task_id=task_id)
+                unwrap(api.post)(api, ctx, app_id="app-1", task_id=task_id)
     if allowed:
         assert redis.values[f"generate_task_stopped:{task_id}"] == b"1"
     else:
@@ -220,14 +260,62 @@ class _SealableContext:
         return self._values[name]
 
 
-def _generate_stub(monkeypatch: pytest.MonkeyPatch, chunks: list[str]) -> Mock:
-    generate_mock = Mock(return_value=iter(chunks))
+@dataclass
+class _GenerationRecorder:
+    chunks: list[str]
+    calls: list[dict[str, object]] = field(default_factory=list)
 
-    class GenerateService:
-        generate = generate_mock
+    def generate(self, **kwargs: object) -> Iterator[str]:
+        self.calls.append(kwargs)
+        return iter(self.chunks)
 
-    monkeypatch.setattr(sys.modules["controllers.openapi.app_run"], "AppGenerateService", GenerateService)
-    return generate_mock
+
+@dataclass(frozen=True)
+class _GenerationServices:
+    app_generation: _GenerationRecorder
+
+
+@dataclass(frozen=True)
+class _WorkspaceRef:
+    id: str
+
+
+@dataclass
+class _UploadFileRecorder:
+    session: Session
+    operations: list[str]
+
+    def upload_file(
+        self,
+        *,
+        filename: str,
+        content: bytes,
+        mimetype: str,
+        actor: FileUploadActor,
+        tenant_id: str,
+    ) -> UploadFile:
+        assert not self.session.in_transaction()
+        assert content in {b"pdf", b"jpg"}
+        assert actor.id == _TEST_ACCOUNT_ID
+        assert tenant_id == _TEST_TENANT_ID
+        self.operations.append("upload")
+        return make_upload_file(
+            file_id=f"uf-{filename}",
+            extension=filename.rsplit(".", 1)[-1],
+            mime_type=mimetype,
+        )
+
+
+@dataclass(frozen=True)
+class _FileServices:
+    files: _UploadFileRecorder
+
+
+def _generate_stub(monkeypatch: pytest.MonkeyPatch, chunks: list[str]) -> _GenerationRecorder:
+    generation = _GenerationRecorder(chunks)
+    services = _GenerationServices(app_generation=generation)
+    monkeypatch.setattr(sys.modules["controllers.openapi.app_run"], "application_services", lambda: services)
+    return generation
 
 
 def _ctx(mode: AppMode, session: Session | None = None) -> _SealableContext:
@@ -238,59 +326,49 @@ def _ctx(mode: AppMode, session: Session | None = None) -> _SealableContext:
         caller=_make_account(),
         session=session or Session(),
         subject=_subject(),
+        workspace=_WorkspaceRef(id=_TEST_TENANT_ID),
     )
 
 
 def test_run_reads_everything_off_the_context_before_streaming(
     app: Flask, monkeypatch: pytest.MonkeyPatch, unbound_session: Session
 ) -> None:
-    generate_mock = _generate_stub(monkeypatch, ["event: a\n\n", "event: b\n\n"])
+    generation = _generate_stub(monkeypatch, ["event: a\n\n", "event: b\n\n"])
     commits: list[Session] = []
     event.listen(unbound_session, "after_commit", commits.append)
     ctx = _ctx(AppMode.ADVANCED_CHAT, unbound_session)
     api = AdvancedChatRunApi()
     body = AdvancedChatRunPayload(inputs={}, query="hi")
     with app.test_request_context(f"/openapi/v1/apps/{_TEST_APP_ID}/advanced-chat:run", method="POST"):
-        response = api.post.__handler__(api, ctx, app_id=_TEST_APP_ID, body=body)
+        response = _post_handler(api)(api, ctx, app_id=_TEST_APP_ID, body=body)
         ctx.seal()
-        body = "".join(response.response)
+        body = "".join(part.decode() if isinstance(part, bytes) else part for part in response.response)
 
     assert body == "event: a\n\nevent: b\n\n"
-    assert generate_mock.call_args.kwargs["streaming"] is True
+    assert generation.calls[0]["streaming"] is True
     assert commits == []
 
 
-def test_per_mode_route_refuses_an_app_of_another_mode(app: Flask, monkeypatch: pytest.MonkeyPatch):
-    generate_mock = _generate_stub(monkeypatch, [])
+def test_per_mode_route_refuses_an_app_of_another_mode(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    generation = _generate_stub(monkeypatch, [])
     api = ChatRunApi()
     body = ChatRunPayload(inputs={}, query="hi")
     with app.test_request_context(f"/openapi/v1/apps/{_TEST_APP_ID}/chat:run", method="POST"):
         with pytest.raises(AppModeMismatch):
-            api.post.__handler__(api, _ctx(AppMode.WORKFLOW), app_id=_TEST_APP_ID, body=body)
-    generate_mock.assert_not_called()
+            _post_handler(api)(api, _ctx(AppMode.WORKFLOW), app_id=_TEST_APP_ID, body=body)
+    assert generation.calls == []
 
 
 def test_run_hands_the_generator_file_mappings_for_inputs_and_attachments(
     app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-):
-    generate_mock = _generate_stub(monkeypatch, [])
-    upload_service = Mock()
+) -> None:
+    generation = _generate_stub(monkeypatch, [])
     operations: list[str] = []
     sqlite_session.begin()
     event.listen(sqlite_session, "after_commit", lambda _session: operations.append("commit"))
-
-    def upload_file(*, filename: str, content: bytes, mimetype: str, user: Account) -> UploadFile:
-        assert not sqlite_session.in_transaction()
-        operations.append("upload")
-        return make_upload_file(
-            file_id=f"uf-{filename}",
-            extension=filename.rsplit(".", 1)[-1],
-            mime_type=mimetype,
-        )
-
-    upload_service.upload_file.side_effect = upload_file
+    upload_service = _UploadFileRecorder(session=sqlite_session, operations=operations)
     monkeypatch.setattr(
-        sys.modules["controllers.openapi._files"], "application_services", lambda: SimpleNamespace(files=upload_service)
+        sys.modules["controllers.openapi._files"], "application_services", lambda: _FileServices(files=upload_service)
     )
     body = CompletionRunPayload(
         inputs={},
@@ -299,11 +377,12 @@ def test_run_hands_the_generator_file_mappings_for_inputs_and_attachments(
     )
     api = CompletionRunApi()
     with app.test_request_context(f"/openapi/v1/apps/{_TEST_APP_ID}/completion:run", method="POST"):
-        api.post.__handler__(api, _ctx(AppMode.COMPLETION, sqlite_session), app_id=_TEST_APP_ID, body=body)
+        _post_handler(api)(api, _ctx(AppMode.COMPLETION, sqlite_session), app_id=_TEST_APP_ID, body=body)
 
     # The read transaction ends before the first object-storage write (api/AGENTS.md).
     assert operations == ["commit", "upload", "upload"]
-    args = generate_mock.call_args.kwargs["args"]
+    args = generation.calls[0]["args"]
+    assert isinstance(args, dict)
     assert args["inputs"]["doc"] == {
         "transfer_method": "local_file",
         "upload_file_id": "uf-r.pdf",
@@ -314,7 +393,7 @@ def test_run_hands_the_generator_file_mappings_for_inputs_and_attachments(
     assert {"attachments", "auto_generate_name"}.isdisjoint(args)
 
 
-def test_chat_route_hints_the_reply_on_message_end(app: Flask, monkeypatch: pytest.MonkeyPatch):
+def test_chat_route_hints_the_reply_on_message_end(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     message = 'data: {"event": "message", "answer": "hi"}\n\n'
     end = {"event": "message_end", "conversation_id": "c1", "message_id": "m1", "created_at": 1, "id": "m1"}
     end["task_id"] = "t1"
@@ -322,7 +401,7 @@ def test_chat_route_hints_the_reply_on_message_end(app: Flask, monkeypatch: pyte
     api = ChatRunApi()
     body = ChatRunPayload(inputs={}, query="hi")
     with app.test_request_context(f"/openapi/v1/apps/{_TEST_APP_ID}/chat:run", method="POST"):
-        response = api.post.__handler__(api, _ctx(AppMode.CHAT), app_id=_TEST_APP_ID, body=body)
+        response = _post_handler(api)(api, _ctx(AppMode.CHAT), app_id=_TEST_APP_ID, body=body)
         chunks = list(response.response)
     assert chunks[0] == message
     assert json.loads(chunks[1][len("data: ") :])["hints"] == [
@@ -334,13 +413,15 @@ def test_chat_route_hints_the_reply_on_message_end(app: Flask, monkeypatch: pyte
     ]
 
 
-def test_chat_route_passes_a_message_end_without_conversation_through(app: Flask, monkeypatch: pytest.MonkeyPatch):
+def test_chat_route_passes_a_message_end_without_conversation_through(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
     end = 'data: {"event": "message_end", "message_id": "m1", "created_at": 1, "id": "m1", "task_id": "t1"}\n\n'
     _generate_stub(monkeypatch, [end])
     api = ChatRunApi()
     body = ChatRunPayload(inputs={}, query="hi")
     with app.test_request_context(f"/openapi/v1/apps/{_TEST_APP_ID}/chat:run", method="POST"):
-        response = api.post.__handler__(api, _ctx(AppMode.CHAT), app_id=_TEST_APP_ID, body=body)
+        response = _post_handler(api)(api, _ctx(AppMode.CHAT), app_id=_TEST_APP_ID, body=body)
         assert list(response.response) == [end]
 
 

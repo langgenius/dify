@@ -74,9 +74,10 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
       >
         <div className="w-90 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-xs">
           <div className="p-1">
-            <div
+            <button
+              type="button"
               className={cn(
-                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 pl-3 hover:bg-state-base-hover',
+                'relative flex w-full items-center gap-1 rounded-lg p-1 ps-3 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
                 webAppDeliveryInfo.disabled &&
                   'cursor-not-allowed bg-transparent hover:bg-transparent',
               )}
@@ -113,21 +114,22 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                 </div>
               </div>
               {webAppDeliveryInfo.added && (
-                <div className="absolute top-3.25 right-3 system-xs-regular text-text-tertiary">
+                <div className="absolute inset-e-3 top-3.25 system-xs-regular text-text-tertiary">
                   {t(($) => $[`${i18nPrefix}.deliveryMethod.added`], { ns: 'workflowHumanInput' })}
                 </div>
               )}
               {webAppDeliveryInfo.isTriggerMode && !webAppDeliveryInfo.added && (
-                <div className="absolute top-3.25 right-3 system-xs-regular text-text-tertiary">
+                <div className="absolute inset-e-3 top-3.25 system-xs-regular text-text-tertiary">
                   {t(($) => $[`${i18nPrefix}.deliveryMethod.notAvailableInTriggerMode`], {
                     ns: 'workflowHumanInput',
                   })}
                 </div>
               )}
-            </div>
-            <div
+            </button>
+            <button
+              type="button"
               className={cn(
-                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 pl-3 hover:bg-state-base-hover',
+                'relative flex w-full items-center gap-1 rounded-lg p-1 ps-3 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
                 (emailDeliveryInfo.added || humanInputEmailDeliveryEnabled === undefined) &&
                   'cursor-not-allowed bg-transparent hover:bg-transparent',
               )}
@@ -169,15 +171,15 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                 </div>
               </div>
               {emailDeliveryInfo.added && (
-                <div className="absolute top-3.25 right-3 system-xs-regular text-text-tertiary">
+                <div className="absolute inset-e-3 top-3.25 system-xs-regular text-text-tertiary">
                   {t(($) => $[`${i18nPrefix}.deliveryMethod.added`], { ns: 'workflowHumanInput' })}
                 </div>
               )}
-            </div>
+            </button>
             {/* Slack */}
             <div
               className={cn(
-                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 pl-3 hover:bg-state-base-hover',
+                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 ps-3 hover:bg-state-base-hover',
                 'cursor-not-allowed bg-transparent hover:bg-transparent',
               )}
             >
@@ -204,14 +206,14 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                   })}
                 </div>
               </div>
-              <div className="absolute top-2 right-2">
+              <div className="absolute inset-e-2 top-2">
                 <Badge className="h-4">COMING SOON</Badge>
               </div>
             </div>
             {/* Teams */}
             <div
               className={cn(
-                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 pl-3 hover:bg-state-base-hover',
+                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 ps-3 hover:bg-state-base-hover',
                 'cursor-not-allowed bg-transparent hover:bg-transparent',
               )}
             >
@@ -238,14 +240,14 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                   })}
                 </div>
               </div>
-              <div className="absolute top-2 right-2">
+              <div className="absolute inset-e-2 top-2">
                 <Badge className="h-4">COMING SOON</Badge>
               </div>
             </div>
             {/* Discord */}
             <div
               className={cn(
-                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 pl-3 hover:bg-state-base-hover',
+                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 ps-3 hover:bg-state-base-hover',
                 'cursor-not-allowed bg-transparent hover:bg-transparent',
               )}
             >
@@ -272,7 +274,7 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                   })}
                 </div>
               </div>
-              <div className="absolute top-2 right-2">
+              <div className="absolute inset-e-2 top-2">
                 <Badge className="h-4">COMING SOON</Badge>
               </div>
             </div>

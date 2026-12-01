@@ -9,9 +9,9 @@ from typing import cast, override
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
-from models.enums import CreatorUserRole
 from models.knowledge_fs import (
     KnowledgeFSControlSpace,
     KnowledgeFSControlSpaceState,
@@ -19,12 +19,15 @@ from models.knowledge_fs import (
     KnowledgeFSStagedUploadStatus,
 )
 from models.model import Account, UploadFile
-from services import file_service as file_service_module
+from services import file_adapters
+from services.entities.upload_file import FileUploadActor, UploadFileRecord
 from services.errors.file import FileTooLargeError, UnsupportedFileTypeError
+from services.file_scan import FileScanService, ScanErrorCode, ScanOutcome, ScanScope
 from services.knowledge_fs import staged_upload_service as staged_upload_module
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.object_storage import KnowledgeFSObjectStorageService
 from services.knowledge_fs.product_dto import (
+    KnowledgeFSDocumentStagedUploadAcceptedResponse,
     KnowledgeFSDocumentStagedUploadPayload,
     KnowledgeFSUploadSessionCreateResponse,
     KnowledgeFSUploadSessionMutationResponse,
@@ -34,6 +37,7 @@ from services.knowledge_fs.staged_upload_service import (
     KnowledgeFSStagedUploadConflictError,
     KnowledgeFSStagedUploadInvalidError,
     KnowledgeFSStagedUploadNotFoundError,
+    KnowledgeFSStagedUploadScanBlockedError,
     KnowledgeFSStagedUploadService,
     KnowledgeFSStagedUploadTooLargeError,
 )
@@ -81,15 +85,15 @@ class FakeStorage:
         return sorted(key for key in self.objects if key.startswith(path))
 
 
-class FakeFileService:
+class FakeUploadFileCreator:
     """Records upload requests and returns the configured upload or raises the configured error."""
 
-    def __init__(self, *, upload_file: UploadFile | None = None) -> None:
+    def __init__(self, *, upload_file: UploadFileRecord | None = None) -> None:
         self.result = upload_file
         self.failure: Exception | None = None
         self.upload_calls: list[dict[str, object]] = []
 
-    def upload_file(self, **kwargs: object) -> UploadFile:
+    def upload_file(self, **kwargs: object) -> UploadFileRecord:
         self.upload_calls.append(kwargs)
         if self.failure is not None:
             raise self.failure
@@ -180,6 +184,31 @@ def _upload_file(
     return upload_file
 
 
+def _upload_file_record(
+    *,
+    tenant_id: str = _TENANT_ID,
+    account_id: str = _ACCOUNT_ID,
+    upload_file_id: str = _UPLOAD_FILE_ID,
+    name: str = "guide.pdf",
+    mime_type: str = "application/pdf",
+) -> UploadFileRecord:
+    return UploadFileRecord(
+        id=upload_file_id,
+        tenant_id=tenant_id,
+        storage_type=StorageType.LOCAL.value,
+        key=_SOURCE_PATH,
+        name=name,
+        size=len(_BODY),
+        extension=name.rsplit(".", 1)[-1],
+        mime_type=mime_type,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by=account_id,
+        created_at=datetime(2026, 8, 10, tzinfo=UTC),
+        hash=None,
+        source_url="",
+    )
+
+
 def _control_space(
     *,
     control_space_id: str = _CONTROL_SPACE_ID,
@@ -255,22 +284,21 @@ def service_context(
     service = KnowledgeFSStagedUploadService(
         sqlite_session_factory,
         facade=cast(KnowledgeFSDataFacade, facade),
+        files=FakeUploadFileCreator(),
         object_storage=KnowledgeFSObjectStorageService(backend=backend),
     )
     return service, facade, backend
 
 
-def test_stage_persists_workspace_owned_upload(
-    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_stage_persists_workspace_owned_upload(sqlite_session_factory: sessionmaker[Session]) -> None:
     upload_file = _upload_file()
     with sqlite_session_factory.begin() as session:
         session.add(upload_file)
-    file_service = FakeFileService(upload_file=upload_file)
-    monkeypatch.setattr(staged_upload_module, "FileService", lambda _: file_service)
+    files = FakeUploadFileCreator(upload_file=_upload_file_record())
     service = KnowledgeFSStagedUploadService(
         sqlite_session_factory,
         facade=cast(KnowledgeFSDataFacade, FakeFacade()),
+        files=files,
     )
     account = _account()
 
@@ -287,14 +315,13 @@ def test_stage_persists_workspace_owned_upload(
     assert response.content_type == "application/pdf"
     assert response.size_bytes == len(_BODY)
     assert response.status == "uploaded"
-    assert file_service.upload_calls == [
+    assert files.upload_calls == [
         {
             "filename": "guide.pdf",
             "content": _BODY,
             "mimetype": "application/pdf",
-            "user": account,
+            "actor": FileUploadActor(id=account.id, creator_role=CreatorUserRole.ACCOUNT),
             "tenant_id": _TENANT_ID,
-            "source": "knowledge_fs",
             "default_file_size_limit": 15,
         }
     ]
@@ -314,7 +341,6 @@ def test_stage_persists_workspace_owned_upload(
 )
 def test_stage_canonicalizes_content_type_from_the_supported_extension(
     sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
     file_name: str,
     content_type: str,
     expected_content_type: str,
@@ -325,11 +351,11 @@ def test_stage_canonicalizes_content_type_from_the_supported_extension(
     upload_file.mime_type = expected_content_type
     with sqlite_session_factory.begin() as session:
         session.add(upload_file)
-    file_service = FakeFileService(upload_file=upload_file)
-    monkeypatch.setattr(staged_upload_module, "FileService", lambda _: file_service)
+    files = FakeUploadFileCreator(upload_file=_upload_file_record(name=file_name, mime_type=expected_content_type))
     service = KnowledgeFSStagedUploadService(
         sqlite_session_factory,
         facade=cast(KnowledgeFSDataFacade, FakeFacade()),
+        files=files,
     )
     account = _account()
 
@@ -343,14 +369,13 @@ def test_stage_canonicalizes_content_type_from_the_supported_extension(
     )
 
     assert response.content_type == expected_content_type
-    assert file_service.upload_calls == [
+    assert files.upload_calls == [
         {
             "filename": file_name,
             "content": _BODY,
             "mimetype": expected_content_type,
-            "user": account,
+            "actor": FileUploadActor(id=account.id, creator_role=CreatorUserRole.ACCOUNT),
             "tenant_id": _TENANT_ID,
-            "source": "knowledge_fs",
             "default_file_size_limit": 15,
         }
     ]
@@ -379,14 +404,15 @@ def test_stage_accepts_knowledge_fs_document_formats_with_the_real_file_service(
     body: bytes,
 ) -> None:
     backend = FakeStorage()
-    monkeypatch.setattr(file_service_module, "storage", backend)
+    monkeypatch.setattr(file_adapters, "storage", backend)
     monkeypatch.setattr(staged_upload_module, "storage", backend)
-    monkeypatch.setattr(file_service_module.file_helpers, "get_signed_file_url", lambda **_: "signed")
+    monkeypatch.setattr(file_adapters.file_helpers, "get_signed_file_url", lambda **_: "signed")
     account = Account(name="KnowledgeFS tester", email="knowledge-fs@example.com")
     account.id = _ACCOUNT_ID
     service = KnowledgeFSStagedUploadService(
         sqlite_session_factory,
         facade=cast(KnowledgeFSDataFacade, FakeFacade()),
+        files=file_adapters.build_file_service(session_factory=sqlite_session_factory),
     )
 
     response = service.stage(
@@ -414,14 +440,15 @@ def test_stage_rejects_an_unsupported_filename_with_the_real_file_service(
     sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, file_name: str
 ) -> None:
     backend = FakeStorage()
-    monkeypatch.setattr(file_service_module, "storage", backend)
+    monkeypatch.setattr(file_adapters, "storage", backend)
     monkeypatch.setattr(staged_upload_module, "storage", backend)
-    monkeypatch.setattr(file_service_module.file_helpers, "get_signed_file_url", lambda **_: "signed")
+    monkeypatch.setattr(file_adapters.file_helpers, "get_signed_file_url", lambda **_: "signed")
     account = Account(name="KnowledgeFS tester", email="knowledge-fs@example.com")
     account.id = _ACCOUNT_ID
     service = KnowledgeFSStagedUploadService(
         sqlite_session_factory,
         facade=cast(KnowledgeFSDataFacade, FakeFacade()),
+        files=file_adapters.build_file_service(session_factory=sqlite_session_factory),
     )
 
     with pytest.raises(KnowledgeFSStagedUploadInvalidError, match="invalid"):
@@ -437,14 +464,12 @@ def test_stage_rejects_an_unsupported_filename_with_the_real_file_service(
     assert backend.objects == {}
 
 
-def test_stage_rejects_empty_and_maps_file_service_errors(
-    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    file_service = FakeFileService()
-    monkeypatch.setattr(staged_upload_module, "FileService", lambda _: file_service)
+def test_stage_rejects_empty_and_maps_file_service_errors(sqlite_session_factory: sessionmaker[Session]) -> None:
+    files = FakeUploadFileCreator()
     service = KnowledgeFSStagedUploadService(
         sqlite_session_factory,
         facade=cast(KnowledgeFSDataFacade, FakeFacade()),
+        files=files,
     )
     account = _account()
 
@@ -458,7 +483,7 @@ def test_stage_rejects_empty_and_maps_file_service_errors(
             file_size_limit_mb=15,
         )
 
-    file_service.failure = FileTooLargeError("too large")
+    files.failure = FileTooLargeError("too large")
     with pytest.raises(KnowledgeFSStagedUploadTooLargeError):
         service.stage(
             tenant_id=_TENANT_ID,
@@ -469,12 +494,12 @@ def test_stage_rejects_empty_and_maps_file_service_errors(
             file_size_limit_mb=1,
         )
 
-    file_service.failure = UnsupportedFileTypeError("unsupported")
+    files.failure = UnsupportedFileTypeError("unsupported")
     with pytest.raises(KnowledgeFSStagedUploadInvalidError, match="invalid"):
         service.stage(
             tenant_id=_TENANT_ID,
             account=account,
-            file_name="guide.exe",
+            file_name="guide.pdf",
             content_type="application/octet-stream",
             body=_BODY,
             file_size_limit_mb=15,
@@ -491,8 +516,7 @@ def test_stage_removes_file_when_staging_row_cannot_commit(
     if persisted_upload_file:
         with sqlite_session_factory.begin() as session:
             session.add(upload_file)
-    file_service = FakeFileService(upload_file=upload_file)
-    monkeypatch.setattr(staged_upload_module, "FileService", lambda _: file_service)
+    files = FakeUploadFileCreator(upload_file=_upload_file_record())
     backend = FakeStorage()
     backend.save(_SOURCE_PATH, _BODY)
     monkeypatch.setattr(staged_upload_module, "storage", backend)
@@ -510,6 +534,7 @@ def test_stage_removes_file_when_staging_row_cannot_commit(
     service = KnowledgeFSStagedUploadService(
         cast(sessionmaker[Session], session_maker_with_failure),
         facade=cast(KnowledgeFSDataFacade, FakeFacade()),
+        files=files,
     )
 
     with pytest.raises(RuntimeError, match="database unavailable"):
@@ -1010,3 +1035,104 @@ def test_claim_response_rejects_incomplete_persisted_identifiers() -> None:
     staged = _staged_upload()
     with pytest.raises(KnowledgeFSStagedUploadConflictError, match="completion is incomplete"):
         staged_upload_module._claim_response(staged)
+
+
+class _FileScan(FileScanService):
+    """A ``FileScanService`` with scripted outcomes."""
+
+    def __init__(self, *outcomes: ScanOutcome) -> None:
+        self.outcomes = list(outcomes)
+        self.calls: list[dict[str, object]] = []
+
+    @override
+    def scan_upload_file(
+        self, *, tenant_id: str, upload_file_id: str, scope: ScanScope, wait_for_result: bool = True
+    ) -> ScanOutcome:
+        self.calls.append(
+            {
+                "tenant_id": tenant_id,
+                "upload_file_id": upload_file_id,
+                "scope": scope,
+                "wait_for_result": wait_for_result,
+            }
+        )
+        return self.outcomes.pop(0)
+
+
+def _scanning_service(
+    service_context: tuple[KnowledgeFSStagedUploadService, FakeFacade, FakeStorage],
+    monkeypatch: pytest.MonkeyPatch,
+    *outcomes: ScanOutcome,
+) -> tuple[KnowledgeFSStagedUploadService, FakeFacade, _FileScan]:
+    service, facade, _ = service_context
+    file_scan = _FileScan(*outcomes)
+    monkeypatch.setattr(service, "_file_scan", file_scan)
+    return service, facade, file_scan
+
+
+def _claim(service: KnowledgeFSStagedUploadService) -> KnowledgeFSDocumentStagedUploadAcceptedResponse:
+    return service.claim(
+        tenant_id=_TENANT_ID,
+        account_id=_ACCOUNT_ID,
+        control_space_id=_CONTROL_SPACE_ID,
+        payload=KnowledgeFSDocumentStagedUploadPayload(upload_id=_STAGED_UPLOAD_ID),
+    )
+
+
+def test_claim_rejected_by_the_malware_scan_never_reaches_knowledge_fs(
+    sqlite_session_factory: sessionmaker[Session],
+    service_context: tuple[KnowledgeFSStagedUploadService, FakeFacade, FakeStorage],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    blocked = ScanOutcome(
+        allowed=False,
+        status="infected",
+        code=ScanErrorCode.MALWARE_DETECTED,
+        file_name="guide.pdf",
+        threats=("Evil.A",),
+    )
+    service, facade, file_scan = _scanning_service(service_context, monkeypatch, blocked)
+    _seed(sqlite_session_factory, upload_file=_upload_file())
+
+    with pytest.raises(KnowledgeFSStagedUploadScanBlockedError) as error:
+        _claim(service)
+
+    assert error.value.outcome is blocked
+    assert facade.create_calls == []
+    assert facade.complete_calls == []
+    assert file_scan.calls == [
+        {
+            "tenant_id": _TENANT_ID,
+            "upload_file_id": _UPLOAD_FILE_ID,
+            "scope": ScanScope("knowledge_fs_space", _CONTROL_SPACE_ID),
+            "wait_for_result": False,
+        }
+    ]
+    with sqlite_session_factory() as session:
+        persisted = session.get(KnowledgeFSStagedUpload, _STAGED_UPLOAD_ID)
+        assert persisted is not None
+        assert persisted.status is KnowledgeFSStagedUploadStatus.FAILED
+        assert persisted.last_error_code == "file_scan_malware_detected"
+
+
+def test_claim_can_be_repeated_until_a_running_scan_finishes(
+    sqlite_session_factory: sessionmaker[Session],
+    service_context: tuple[KnowledgeFSStagedUploadService, FakeFacade, FakeStorage],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pending = ScanOutcome(allowed=False, status="unavailable", code=ScanErrorCode.PENDING, file_name="guide.pdf")
+    clean = ScanOutcome(allowed=True, status="clean")
+    service, facade, file_scan = _scanning_service(service_context, monkeypatch, pending, clean)
+    _seed(sqlite_session_factory, upload_file=_upload_file())
+
+    with pytest.raises(KnowledgeFSStagedUploadScanBlockedError) as error:
+        _claim(service)
+    assert error.value.outcome.retryable
+    assert facade.create_calls == []
+
+    response = _claim(service)
+
+    assert response.status == "accepted"
+    assert len(file_scan.calls) == 2
+    assert len(facade.create_calls) == 1
+    assert len(facade.complete_calls) == 1

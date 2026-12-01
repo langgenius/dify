@@ -38,12 +38,15 @@ import { KnowledgeSettingsPage } from '../page'
 
 const serviceMock = vi.hoisted(() => ({
   deleteSpace: vi.fn(),
+  getFileScanPolicy: vi.fn(),
+  getFileScanProviders: vi.fn(),
   getMigration: vi.fn(),
   getSpace: vi.fn(),
   getSpaces: vi.fn(),
   patchExternalAccess: vi.fn(),
   patchSettings: vi.fn(),
   patchSpace: vi.fn(),
+  putFileScanPolicy: vi.fn(),
   replaceMembers: vi.fn(),
 }))
 
@@ -78,7 +81,10 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'fileScan.providers.get': serviceMock.getFileScanProviders,
       'knowledgeFs.spaces.get': serviceMock.getSpaces,
+      [`${space}.fileScanPolicy.get`]: serviceMock.getFileScanPolicy,
+      [`${space}.fileScanPolicy.put`]: serviceMock.putFileScanPolicy,
       [`${space}.delete`]: serviceMock.deleteSpace,
       [`${space}.externalAccess.get`]: async () => knowledgeQueryMock.externalAccess,
       [`${space}.externalAccess.put`]: serviceMock.patchExternalAccess,
@@ -227,6 +233,7 @@ const settings = {
 const externalAccess = {
   agent_enabled: true,
   mcp_enabled: true,
+  personal_agent_enabled: true,
   revision: 2,
   service_api_enabled: true,
   workflow_enabled: true,
@@ -285,6 +292,7 @@ function KnowledgeSpaceList({ keyword }: { keyword: string }) {
 async function renderForm({
   accountProfile = {},
   externalAccess: externalAccessOverride = externalAccess,
+  fileScanEnabled = false,
   members = [],
   listKeywords = [],
   permissions = [],
@@ -302,6 +310,7 @@ async function renderForm({
     timezone: string
   }>
   externalAccess?: typeof externalAccess
+  fileScanEnabled?: boolean
   members?: AccountWithRoleResponse[]
   listKeywords?: string[]
   permissions?: KnowledgeFsPermissionResponse[]
@@ -350,6 +359,8 @@ async function renderForm({
         timezone: 'Asia/Shanghai',
         ...accountProfile,
       },
+      // The form reads the workspace features to decide whether to offer the malware scan.
+      features: { enable_file_scan: fileScanEnabled },
       queryClient,
     },
   )
@@ -447,7 +458,12 @@ describe('KnowledgeSettingsPage workflows', () => {
     serviceMock.patchExternalAccess.mockImplementation(
       async ({ body }: { body: KnowledgeFsExternalAccessPayload }) => {
         const current = knowledgeQueryMock.externalAccess!
-        const saved = { ...current, ...body, revision: current.revision + 1 }
+        const saved = {
+          ...current,
+          ...body,
+          personal_agent_enabled: body.personal_agent_enabled ?? current.personal_agent_enabled,
+          revision: current.revision + 1,
+        }
         knowledgeQueryMock.externalAccess = saved
         return saved
       },
@@ -521,6 +537,133 @@ describe('KnowledgeSettingsPage workflows', () => {
         name: 'knowledgeSettings.settings.saveChanges',
       }),
     ).toBeDisabled()
+  })
+
+  describe('file security scan', () => {
+    const policyOff = {
+      enabled: false,
+      provider_id: null,
+      on_unavailable: 'block',
+      on_unscannable: 'block',
+    }
+    const pageSaveButton = () =>
+      screen.getByRole('button', { name: 'knowledgeSettings.settings.saveChanges' })
+
+    async function renderFormWithFileScan() {
+      serviceMock.getFileScanPolicy.mockResolvedValue(policyOff)
+      serviceMock.getFileScanProviders.mockResolvedValue({
+        data: [
+          {
+            id: 'scanner-1',
+            name: 'Office scanner',
+            provider_type: 'cloudmersive',
+            config: {},
+            credentials_set: { api_key: true },
+            status: 'active',
+            last_error: null,
+            last_tested_at: null,
+            created_at: 1_780_000_000,
+            policy_count: 0,
+          },
+        ],
+      })
+      serviceMock.putFileScanPolicy.mockImplementation(
+        async ({ body }: { body: typeof policyOff }) => body,
+      )
+      await renderForm({ fileScanEnabled: true })
+      const enable = await screen.findByRole('switch', { name: 'fileScan.policy.enable' })
+      await waitFor(() => expect(enable).toBeEnabled())
+      return enable
+    }
+
+    it('saves the scan policy with the page Save button and has no button of its own', async () => {
+      const user = userEvent.setup()
+      const enable = await renderFormWithFileScan()
+      expect(pageSaveButton()).toBeDisabled()
+
+      await user.click(enable)
+      expect(
+        screen.queryByRole('button', { name: 'common.operation.save' }),
+      ).not.toBeInTheDocument()
+      expect(serviceMock.putFileScanPolicy).not.toHaveBeenCalled()
+
+      // Scanning cannot be turned on without a scanner: nothing is sent.
+      await user.click(pageSaveButton())
+      expect(await screen.findByText('fileScan.policy.scannerRequired')).toBeInTheDocument()
+      expect(toastMock.error).toHaveBeenCalledWith('fileScan.policy.scannerRequired')
+      expect(serviceMock.putFileScanPolicy).not.toHaveBeenCalled()
+
+      await user.click(screen.getByRole('combobox', { name: 'fileScan.policy.scanner' }))
+      await user.click(await screen.findByRole('option', { name: /Office scanner/ }))
+      await user.click(pageSaveButton())
+
+      await waitFor(() => {
+        expect(serviceMock.putFileScanPolicy).toHaveBeenCalledWith({
+          body: { ...policyOff, enabled: true, provider_id: 'scanner-1' },
+          params: { control_space_id: 'space-1' },
+        })
+      })
+      await waitFor(() =>
+        expect(toastMock.success).toHaveBeenCalledWith('common.api.actionSuccess'),
+      )
+      // Only the scan policy changed, so the other settings are not written.
+      expectNoWrites()
+    })
+
+    it('stops the save and keeps the other changes when the scan policy is rejected', async () => {
+      const user = userEvent.setup()
+      const enable = await renderFormWithFileScan()
+      serviceMock.putFileScanPolicy.mockRejectedValue(
+        createHttpError(new Response(null, { status: 400 }), { code: 'bad_request' }),
+      )
+
+      const nameInput = screen.getByRole('textbox', { name: 'datasetSettings.form.name' })
+      await user.clear(nameInput)
+      await user.type(nameInput, 'Updated camera specs')
+      await user.click(enable)
+      await user.click(screen.getByRole('combobox', { name: 'fileScan.policy.scanner' }))
+      await user.click(await screen.findByRole('option', { name: /Office scanner/ }))
+      await user.click(pageSaveButton())
+
+      await waitFor(() =>
+        expect(toastMock.error).toHaveBeenCalledWith('fileScan.policy.saveFailed'),
+      )
+      expect(serviceMock.patchSpace).not.toHaveBeenCalled()
+      expect(nameInput).toHaveValue('Updated camera specs')
+      expect(pageSaveButton()).toBeEnabled()
+    })
+
+    it('shows the translated error code when the scan policy save fails', async () => {
+      const user = userEvent.setup()
+      const enable = await renderFormWithFileScan()
+      serviceMock.putFileScanPolicy.mockRejectedValue(
+        createHttpError(new Response(null, { status: 400 }), {
+          code: 'invalid_input',
+          message: 'Server says why',
+        }),
+      )
+
+      await user.click(enable)
+      await user.click(screen.getByRole('combobox', { name: 'fileScan.policy.scanner' }))
+      await user.click(await screen.findByRole('option', { name: /Office scanner/ }))
+      await user.click(pageSaveButton())
+
+      await waitFor(() =>
+        expect(toastMock.error).toHaveBeenCalledWith('requestErrors.code.invalid_input'),
+      )
+    })
+
+    it('drops the scan policy changes on Cancel', async () => {
+      const user = userEvent.setup()
+      const enable = await renderFormWithFileScan()
+
+      await user.click(enable)
+      await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
+
+      await waitFor(() => expect(enable).not.toBeChecked())
+      expect(pageSaveButton()).toBeDisabled()
+      expect(serviceMock.putFileScanPolicy).not.toHaveBeenCalled()
+    })
   })
 
   it('saves a changed knowledge name through the generated space mutation', async () => {
@@ -752,6 +895,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     await waitFor(() => {
       expect(serviceMock.patchExternalAccess).toHaveBeenCalledWith({
         body: {
+          personal_agent_enabled: true,
           agent_enabled: false,
           mcp_enabled: true,
           service_api_enabled: false,
@@ -808,6 +952,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     await waitFor(() => {
       expect(serviceMock.patchExternalAccess).toHaveBeenCalledWith({
         body: {
+          personal_agent_enabled: true,
           agent_enabled: false,
           mcp_enabled: true,
           service_api_enabled: false,
@@ -847,6 +992,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     await waitFor(() => {
       expect(serviceMock.patchExternalAccess).toHaveBeenCalledWith({
         body: {
+          personal_agent_enabled: true,
           agent_enabled: true,
           mcp_enabled: true,
           service_api_enabled: false,
@@ -856,6 +1002,35 @@ describe('KnowledgeSettingsPage workflows', () => {
       })
     })
     await waitFor(() => expect(workflowAccessSwitch).toHaveAttribute('aria-checked', 'true'))
+  })
+
+  it('blocks personal agents for this knowledge base without touching the other channels', async () => {
+    const user = userEvent.setup()
+    await renderForm()
+
+    const personalAgentSwitch = screen.getByRole('switch', {
+      name: 'knowledgeSettings.settings.personalAgentLabel',
+    })
+    expect(personalAgentSwitch).toHaveAttribute('aria-checked', 'true')
+    expect(personalAgentSwitch).toHaveAccessibleDescription(
+      'knowledgeSettings.settings.personalAgentDescription',
+    )
+    await user.click(personalAgentSwitch)
+    expectNoWrites()
+    await saveChanges(user)
+
+    await waitFor(() => {
+      expect(serviceMock.patchExternalAccess).toHaveBeenCalledWith({
+        body: {
+          agent_enabled: true,
+          mcp_enabled: true,
+          personal_agent_enabled: false,
+          service_api_enabled: true,
+          workflow_enabled: true,
+        },
+        params: { control_space_id: 'space-1' },
+      })
+    })
   })
 
   it('shows a partially enabled API channel as on and disables both channels directly', async () => {
@@ -880,6 +1055,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     await waitFor(() => {
       expect(serviceMock.patchExternalAccess).toHaveBeenCalledWith({
         body: {
+          personal_agent_enabled: true,
           agent_enabled: false,
           mcp_enabled: true,
           service_api_enabled: false,
@@ -1007,6 +1183,24 @@ describe('KnowledgeSettingsPage workflows', () => {
     expect(serviceMock.deleteSpace).toHaveBeenCalledTimes(2)
   })
 
+  it('shows the translated error code when deletion fails', async () => {
+    const user = userEvent.setup()
+    serviceMock.deleteSpace.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 400 }), {
+        code: 'invalid_input',
+        message: 'Server says why',
+      }),
+    )
+    await renderForm()
+    await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
+    const dialog = await screen.findByRole('alertdialog')
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.fill' }))
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'requestErrors.code.invalid_input',
+    )
+  })
+
   it('keeps the deletion dialog modal until the pending deletion settles', async () => {
     const user = userEvent.setup()
     let finishDeletion = () => {}
@@ -1057,6 +1251,35 @@ describe('KnowledgeSettingsPage workflows', () => {
     await user.click(saveButton)
     await waitFor(() => expect(serviceMock.patchSpace).toHaveBeenCalledTimes(2))
     expect(toastMock.success).toHaveBeenCalledWith('common.api.actionSuccess')
+  })
+
+  it('shows the server message when reloading the settings on Cancel fails', async () => {
+    const user = userEvent.setup()
+    await renderForm()
+
+    const nameInput = screen.getByRole('textbox', { name: 'datasetSettings.form.name' })
+    await user.type(nameInput, ' draft')
+    serviceMock.getSpace.mockRejectedValue(
+      createHttpError(new Response(null, { status: 400 }), { message: 'Server says why' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
+
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith('Server says why'))
+  })
+
+  it('shows the server message when saving fails without a mapped error', async () => {
+    const user = userEvent.setup()
+    serviceMock.patchSpace.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 400 }), { message: 'Server says why' }),
+    )
+    await renderForm()
+
+    const nameInput = screen.getByRole('textbox', { name: 'datasetSettings.form.name' })
+    await user.clear(nameInput)
+    await user.type(nameInput, 'Camera specs draft')
+    await user.click(screen.getByRole('button', { name: 'knowledgeSettings.settings.saveChanges' }))
+
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith('Server says why'))
   })
 
   it('shows an error toast for a failed retrieval settings update without submitting basic info', async () => {
@@ -1951,6 +2174,7 @@ describe('KnowledgeSettingsPage workflows', () => {
     })
     expect(serviceMock.patchExternalAccess).toHaveBeenCalledExactlyOnceWith({
       body: {
+        personal_agent_enabled: true,
         agent_enabled: false,
         service_api_enabled: false,
         workflow_enabled: false,
@@ -2109,8 +2333,12 @@ describe('KnowledgeSettingsPage workflows', () => {
 
     finishSave()
     await waitFor(() => expect(toastMock.success).toHaveBeenCalledOnce())
-    expect(name).toBeEnabled()
-    expect(name).toHaveValue('Saving camera specs')
+    // The save lock test waits for the settled form. The transient snapshot is tracked separately.
+    // https://github.com/langgenius/dify/issues/45658
+    await waitFor(() => {
+      expect(name).toBeEnabled()
+      expect(name).toHaveValue('Saving camera specs')
+    })
     expect(serviceMock.patchSpace).toHaveBeenCalledOnce()
   })
 

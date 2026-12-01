@@ -8,6 +8,7 @@ import { useLocale } from '#i18n'
 import { focusOnArrival } from '@/app/components/auth-shell/focus-on-arrival'
 import Countdown from '@/app/components/signin/countdown'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { useRouter, useSearchParams } from '@/next/navigation'
 import { sendWebAppResetPasswordCode, verifyWebAppResetPasswordCode } from '@/service/common'
@@ -42,7 +43,7 @@ export default function CheckCode() {
         router.push(`/webapp-reset-password/set-password?${params.toString()}`)
       }
     } catch (error) {
-      console.error(error)
+      reportRequestError(error)
     } finally {
       setIsLoading(false)
     }
@@ -57,7 +58,7 @@ export default function CheckCode() {
         router.replace(`/webapp-reset-password/check-code?${params.toString()}`)
       }
     } catch (error) {
-      console.error(error)
+      reportRequestError(error)
     }
   }
 
@@ -107,7 +108,7 @@ export default function CheckCode() {
       <button
         type="button"
         onClick={() => router.back()}
-        className="flex h-9 cursor-pointer appearance-none items-center justify-center text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="flex h-9 appearance-none items-center justify-center text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
       >
         <span className="inline-block rounded-full p-1">
           <RiArrowLeftLine aria-hidden size={12} />

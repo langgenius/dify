@@ -311,3 +311,46 @@ exit 1
 		t.Fatalf("expected tmux invocation to pass --ro-file %s, got:\n%s", wantTokenPath, string(tmuxCalls))
 	}
 }
+
+func TestRunJobTunnelIDAndSuspendLatchInteraction(t *testing.T) {
+	svc, _ := newTunnelTestService(t, "")
+	cwd := t.TempDir()
+
+	// 1) Invalid tunnel_id must fail with 404 without interrupting an in-flight suspension save.
+	interrupted := false
+	if err := svc.suspend.begin(func() (bool, error) { return false, nil }, func() { interrupted = true }); err != nil {
+		t.Fatalf("suspend.begin: %v", err)
+	}
+	_, err := svc.RunJob(&RunJobRequest{
+		Script:   "true",
+		Cwd:      &cwd,
+		TunnelID: "missing-tunnel",
+		Mode:     jobmode.Stdio,
+	})
+	se, ok := err.(*ServerError)
+	if !ok || se.StatusCode != 404 || se.Code != "tunnel_not_found" {
+		t.Fatalf("RunJob with missing tunnel err = %v, want 404 tunnel_not_found", err)
+	}
+	if interrupted {
+		t.Fatal("invalid tunnel_id must not interrupt in-flight suspension save")
+	}
+
+	// 2) Once the suspension latch is sealed, even a valid tunnel_id must fail with 503 sandbox_suspending.
+	if !svc.suspend.seal() {
+		t.Fatal("expected suspend.seal() to succeed")
+	}
+	tunnelID, err := svc.CreateTunnel()
+	if err != nil {
+		t.Fatalf("CreateTunnel: %v", err)
+	}
+	_, err = svc.RunJob(&RunJobRequest{
+		Script:   "true",
+		Cwd:      &cwd,
+		TunnelID: tunnelID,
+		Mode:     jobmode.Stdio,
+	})
+	se, ok = err.(*ServerError)
+	if !ok || se.StatusCode != 503 || se.Code != "sandbox_suspending" {
+		t.Fatalf("RunJob on sealed sandbox err = %v, want 503 sandbox_suspending", err)
+	}
+}
