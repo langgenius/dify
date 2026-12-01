@@ -362,7 +362,7 @@ export function WorkflowToolDrawer({
                 <div className="flex items-center justify-between gap-3">
                   <IconPickerTrigger
                     aria-label={t(($) => $['createTool.changeIcon'], { ns: 'tools' })}
-                    className="shrink-0 cursor-pointer rounded-[10px]"
+                    className="shrink-0 rounded-[10px]"
                   >
                     <IconPickerIcon size="large" />
                   </IconPickerTrigger>

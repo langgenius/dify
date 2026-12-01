@@ -258,7 +258,7 @@ lease after cleanup; unfinished planned intents remain auditable. `cleanup_after
 
 ## Migration, validation and rollback
 
-The first public BYOA revision is `c3025byoa1124`, a single child of the upstream main head `f8b6e2c4a901`.
+The first public BYOA revision is `c3025byoa1124`, a single child of the upstream main head `6ef794ace1e2`.
 It creates the complete 17-table schema, including nullable `external_agent_trace_targets.capture_policy`, and adds
 the three external binding columns. Upgrade uses explicit DDL rather than mutable application model imports.
 Existing Native bindings keep their original values and receive an empty external job configuration; the portable

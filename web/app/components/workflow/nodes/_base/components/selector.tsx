@@ -59,18 +59,22 @@ const TypeSelector: FC<Props> = ({
       ref={ref}
     >
       {trigger ? (
-        <div
+        <button
+          type="button"
+          disabled={readonly}
           onClick={() => setShowOption((isShown) => !isShown)}
-          className={cn(!readonly && 'cursor-pointer')}
+          className="block w-full text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
         >
           {trigger}
-        </div>
+        </button>
       ) : (
-        <div
+        <button
+          type="button"
+          disabled={readonly}
           onClick={() => setShowOption((isShown) => !isShown)}
           className={cn(
             showOption && 'bg-state-base-hover',
-            'flex h-5 cursor-pointer items-center rounded-md ps-1 pe-0.5 text-xs font-semibold text-text-secondary hover:bg-state-base-hover',
+            'flex h-5 w-full items-center rounded-md ps-1 pe-0.5 text-start text-xs font-semibold text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
           )}
         >
           <div
@@ -84,7 +88,7 @@ const TypeSelector: FC<Props> = ({
             {!noValue ? item?.label : placeholder}
           </div>
           {!readonly && <span aria-hidden className={cn(dropdownIconClassName, 'size-3')} />}
-        </div>
+        </button>
       )}
 
       {showOption && !readonly && (
@@ -95,7 +99,8 @@ const TypeSelector: FC<Props> = ({
           )}
         >
           {list.map((item) => (
-            <div
+            <button
+              type="button"
               key={item.value}
               onClick={() => {
                 setShowOption(false)
@@ -104,7 +109,7 @@ const TypeSelector: FC<Props> = ({
               className={cn(
                 itemClassName,
                 uppercase && 'uppercase',
-                'flex h-7.5 min-w-11 cursor-pointer items-center justify-between rounded-lg px-3 text-[13px] font-medium text-text-secondary hover:bg-state-base-hover',
+                'flex h-7.5 w-full min-w-11 items-center justify-between rounded-lg px-3 text-start text-[13px] font-medium text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
               )}
             >
               <div>{item.label}</div>
@@ -114,7 +119,7 @@ const TypeSelector: FC<Props> = ({
                   className="i-custom-vender-line-general-check size-4 text-text-primary"
                 />
               )}
-            </div>
+            </button>
           ))}
         </div>
       )}

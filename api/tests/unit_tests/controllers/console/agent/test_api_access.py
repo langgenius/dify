@@ -73,6 +73,7 @@ from controllers.console.app.completion import (
     AgentChatMessageApi,
     AgentChatMessageStopApi,
 )
+from controllers.console.app.message import AgentChatMessageListApi
 from controllers.console.wraps import _is_setup_completed
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.impl import base as plugin_http
@@ -95,11 +96,15 @@ from models.agent import (
     AgentConfigRevision,
     AgentConfigRevisionOperation,
     AgentConfigSnapshot,
+    AgentConfigVersionKind,
     AgentDebugConversation,
     AgentHomeSnapshot,
     AgentScope,
     AgentSource,
     AgentWorkingResourceStatus,
+    AgentWorkspace,
+    AgentWorkspaceBinding,
+    AgentWorkspaceOwnerType,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
@@ -123,7 +128,7 @@ from models.model import ApiToken, App, AppMode, AppModelConfig, Conversation, U
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot
 from models.snippet import CustomizedSnippet, SnippetType
 from models.workflow import Workflow, WorkflowType
-from repositories.app.agent_app_repository import AgentAppRepository
+from repositories.agent.agent_app_repository import AgentAppRepository
 from services.agent.app_composer import AgentAppComposer
 from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.console_runtime import AgentConsoleRuntime
@@ -148,7 +153,9 @@ class Harness:
     tenant_id: str
     headers: dict[str, str]
 
-    def create_agent(self, *, published: bool = False, tenant_id: str | None = None) -> tuple[str, str]:
+    def create_agent(
+        self, *, published: bool = False, tenant_id: str | None = None, name: str = "Agent"
+    ) -> tuple[str, str]:
         tenant_id = tenant_id or self.tenant_id
         with self.sessions.begin() as session:
             app = App(
@@ -166,7 +173,7 @@ class Harness:
             session.flush()
             agent = Agent(
                 tenant_id=tenant_id,
-                name="Agent",
+                name=name,
                 app_id=app.id,
                 created_by=self.account_id,
                 scope=AgentScope.ROSTER,
@@ -265,6 +272,7 @@ def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
         api.add_resource(AgentInviteOptionsApi, "/agent/invite-options")
         api.add_resource(AgentLogsApi, "/agent/<uuid:agent_id>/logs")
         api.add_resource(AgentLogMessagesApi, "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages")
+        api.add_resource(AgentChatMessageListApi, "/agent/<uuid:agent_id>/chat-messages")
         api.add_resource(AgentLogSourcesApi, "/agent/<uuid:agent_id>/log-sources")
         api.add_resource(AgentStatisticsSummaryApi, "/agent/<uuid:agent_id>/statistics/summary")
         api.add_resource(AgentAppCopyApi, "/agent/<uuid:agent_id>/copy")
@@ -1459,6 +1467,7 @@ class _AgentGenerator:
     calls: list[_AgentGenerationCall] = field(default_factory=list)
     events: list[str] = field(default_factory=list)
     closed_streams: int = 0
+    collected_bindings: list[tuple[str, tuple[str, ...]]] = field(default_factory=list)
 
     def __call__(
         self,
@@ -1498,10 +1507,21 @@ def agent_generator(harness: Harness) -> _AgentGenerator:
     with app.app_context():
         services = application_services()
     generator = _AgentGenerator()
+
+    def collect_resources(*, tenant_id: str, binding_ids: tuple[str, ...]) -> None:
+        """Only observe retirement after it is visible to an independent transaction."""
+        with harness.sessions() as session:
+            for binding_id in binding_ids:
+                binding = session.get_one(AgentWorkspaceBinding, binding_id)
+                assert binding.tenant_id == tenant_id
+                assert binding.status == AgentWorkingResourceStatus.RETIRED
+        generator.collected_bindings.append((tenant_id, binding_ids))
+
     runtime = AgentConsoleRuntime(
         session_factory=harness.sessions,
         preview_enabled=FeatureService.is_agent_preview_enabled,
         generate=generator,
+        collect_resources=collect_resources,
     )
     app.extensions["application_services"] = replace(services, agent_apps=replace(services.agent_apps, runtime=runtime))
     return generator
@@ -1555,6 +1575,107 @@ def test_agent_preview_chat_creates_and_reuses_conversation(harness: Harness, ag
         assert session.get_one(Conversation, conversation_id).name == "Generation 2"
 
 
+def _attach_preview_binding(
+    session: Session, *, tenant_id: str, app_id: str, conversation_id: str, agent_id: str
+) -> str:
+    """Stage an active Binding owned by the prior Preview conversation."""
+    workspace = AgentWorkspace(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        owner_type=AgentWorkspaceOwnerType.CONVERSATION,
+        owner_id=conversation_id,
+        owner_scope_key="root",
+        backend_workspace_ref="preview-workspace",
+    )
+    binding = AgentWorkspaceBinding(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        workspace_id=workspace.id,
+        agent_id=agent_id,
+        agent_config_version_id=str(uuid4()),
+        agent_config_version_kind=AgentConfigVersionKind.DRAFT,
+        backend_binding_ref="preview-binding",
+    )
+    session.get_one(Conversation, conversation_id).agent_workspace_binding_id = binding.id
+    session.add_all([workspace, binding])
+    return binding.id
+
+
+@pytest.mark.parametrize("has_binding", [False, True], ids=["without-binding", "with-binding"])
+def test_agent_preview_rotation_schedules_collection_only_for_a_retired_binding(
+    harness: Harness, agent_generator: _AgentGenerator, has_binding: bool
+) -> None:
+    """Rotate the Preview mapping and, if present, collect its prior Binding after commit."""
+    agent_id, app_id = harness.create_agent()
+    path = f"/console/api/agent/{agent_id}/chat-messages"
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
+        response = harness.client.post(
+            path, headers=harness.headers, json={"inputs": {}, "query": "First preview"}, buffered=True
+        )
+        assert response.status_code == HTTPStatus.OK, response.get_data(as_text=True)
+        with harness.sessions.begin() as session:
+            preview = session.scalars(
+                select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)
+            ).one()
+            preview_id = preview.id
+            prior_id = preview.conversation_id
+            assert session.get_one(Conversation, prior_id).agent_workspace_binding_id is None
+            binding_id = None
+            if has_binding:
+                binding_id = _attach_preview_binding(
+                    session, tenant_id=harness.tenant_id, app_id=app_id, conversation_id=prior_id, agent_id=agent_id
+                )
+
+        rotated = harness.client.post(
+            path, headers=harness.headers, json={"inputs": {}, "query": "Next preview"}, buffered=True
+        )
+
+    assert rotated.status_code == HTTPStatus.OK, rotated.get_data(as_text=True)
+    expected_collections = [(harness.tenant_id, (binding_id,))] if binding_id is not None else []
+    assert agent_generator.collected_bindings == expected_collections
+    with harness.sessions() as session:
+        new_id = session.get_one(AgentDebugConversation, preview_id).conversation_id
+        assert new_id != prior_id
+        assert session.get_one(Conversation, new_id).app_id == app_id
+        assert agent_generator.calls[-1].args["conversation_id"] == new_id
+
+
+def test_agent_preview_rotation_rolls_back_for_another_agents_binding(
+    harness: Harness, agent_generator: _AgentGenerator
+) -> None:
+    """A Binding for another Agent prevents rotation even with a matching Conversation owner."""
+    agent_id, app_id = harness.create_agent()
+    other_agent_id, _ = harness.create_agent(name="Other Agent")
+    path = f"/console/api/agent/{agent_id}/chat-messages"
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
+        started = harness.client.post(
+            path, headers=harness.headers, json={"inputs": {}, "query": "First preview"}, buffered=True
+        )
+        assert started.status_code == HTTPStatus.OK, started.get_data(as_text=True)
+        with harness.sessions.begin() as session:
+            preview = session.scalars(
+                select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)
+            ).one()
+            preview_id = preview.id
+            prior_id = preview.conversation_id
+            binding_id = _attach_preview_binding(
+                session, tenant_id=harness.tenant_id, app_id=app_id, conversation_id=prior_id, agent_id=other_agent_id
+            )
+
+        rejected = harness.client.post(
+            path, headers=harness.headers, json={"inputs": {}, "query": "Next preview"}, buffered=True
+        )
+
+    assert rejected.status_code == HTTPStatus.INTERNAL_SERVER_ERROR, rejected.get_json()
+    assert len(agent_generator.calls) == 1
+    assert agent_generator.collected_bindings == []
+    with harness.sessions() as session:
+        assert session.get_one(AgentDebugConversation, preview_id).conversation_id == prior_id
+        assert session.get_one(Conversation, prior_id).agent_workspace_binding_id == binding_id
+        assert session.get_one(AgentWorkspaceBinding, binding_id).status == AgentWorkingResourceStatus.ACTIVE
+        assert set(session.scalars(select(Conversation.id).where(Conversation.app_id == app_id))) == {prior_id}
+
+
 def test_agent_build_finalize_reuses_build_conversation_and_drains_message(
     harness: Harness, agent_generator: _AgentGenerator
 ) -> None:
@@ -1604,6 +1725,27 @@ def test_agent_build_finalize_reuses_build_conversation_and_drains_message(
     assert agent_generator.closed_streams == closed_streams + 1
     with harness.sessions() as session:
         assert session.get_one(Conversation, conversation_id).name == "Generation 2"
+
+
+@pytest.mark.parametrize("foreign_agent", [False, True], ids=["missing-agent", "foreign-workspace"])
+def test_agent_chat_validates_payload_before_resolving_unavailable_agent(harness: Harness, foreign_agent: bool) -> None:
+    """After Console admission, reject invalid chat input before resolving an unavailable Agent."""
+    agent_id = harness.create_agent(tenant_id=str(uuid4()))[0] if foreign_agent else str(uuid4())
+    url = f"/console/api/agent/{agent_id}/chat-messages"
+    inputs: dict[str, object] = {}
+    for payload, status, code in (
+        ({"inputs": inputs}, HTTPStatus.BAD_REQUEST, "invalid_param"),
+        ({"inputs": inputs, "query": "Hello", "response_mode": "blocking"}, HTTPStatus.BAD_REQUEST, "bad_request"),
+        (
+            {"inputs": inputs, "query": "Hello", "response_mode": "streaming"},
+            HTTPStatus.NOT_FOUND,
+            "agent_not_found_error",
+        ),
+    ):
+        response = harness.client.post(url, headers=harness.headers, json=payload)
+
+        assert response.status_code == status, response.get_json()
+        assert response.get_json()["code"] == code
 
 
 def test_agent_chat_checks_conversation_ownership_before_invoking_generation(harness: Harness) -> None:

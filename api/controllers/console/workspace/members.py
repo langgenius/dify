@@ -57,6 +57,17 @@ from services.errors.workspace import (
 )
 
 
+class MemberListQuery(_AccessControlLanguageQuery):
+    page: int | None = Field(default=None, ge=1, le=2**31 - 1)
+    limit: int | None = Field(default=None, ge=1, le=100)
+    keyword: str | None = Field(default=None, max_length=255)
+
+
+class WorkspaceMemberListResponse(AccountWithRoleListResponse):
+    total: int | None = None
+    pending_total: int | None = None
+
+
 class MemberInvitePayload(BaseModel):
     emails: list[EmailStr] = Field(min_length=1)
     role: str
@@ -154,6 +165,7 @@ register_response_schema_models(
     console_ns,
     AccountWithRoleResponse,
     AccountWithRoleListResponse,
+    WorkspaceMemberListResponse,
     MemberActionResponse,
     PendingWorkspaceInvitationListResponse,
     PendingWorkspaceInvitationResponse,
@@ -172,13 +184,24 @@ register_response_schema_models(
 class MemberListApi(Resource):
     """List all members of current tenant."""
 
-    @console_ns.doc(params=query_params_from_model(_AccessControlLanguageQuery))
-    @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AccountWithRoleListResponse.__name__])
+    @console_ns.doc(params=query_params_from_model(MemberListQuery))
+    @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[WorkspaceMemberListResponse.__name__])
     @console_account_admission()
     def get(self, request_context: RequestContext):
-        members = application_services().workspaces.member_queries.list_current(
-            request_context, language=rbac_language()
-        )
+        """Return the legacy roster or, when pagination/search is requested, a bounded page with its total."""
+        queries = application_services().workspaces.member_queries
+        total = pending_total = None
+        query = MemberListQuery.model_validate({**request.args.to_dict(), "language": rbac_language()})
+        if query.page is not None or query.limit is not None or query.keyword is not None:
+            members, total, pending_total = queries.list_current_page(
+                request_context,
+                page=query.page or 1,
+                limit=query.limit or 50,
+                keyword=(query.keyword or "").strip(),
+                language=query.language,
+            )
+        else:
+            members = queries.list_current(request_context, language=query.language)
         serialized_members = [
             {
                 "id": member.id,
@@ -194,7 +217,14 @@ class MemberListApi(Resource):
             }
             for member in members
         ]
-        return dump_response(AccountWithRoleListResponse, {"accounts": serialized_members}), HTTPStatus.OK
+        if total is not None:
+            return dump_response(
+                WorkspaceMemberListResponse,
+                {"accounts": serialized_members, "total": total, "pending_total": pending_total},
+            ), HTTPStatus.OK
+        return dump_response(
+            WorkspaceMemberListResponse, {"accounts": serialized_members}, include={"accounts"}
+        ), HTTPStatus.OK
 
 
 @console_ns.route("/workspaces/<uuid:workspace_id>/members/pending-invitations")

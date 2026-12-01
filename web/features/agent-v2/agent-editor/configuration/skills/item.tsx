@@ -9,7 +9,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langge
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toastRequestError } from '@/app/query-error-toast'
+import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { downloadUrl } from '@/utils/download'
 import { MissingReferenceWarning } from '../common/missing-reference-warning'
@@ -93,7 +93,7 @@ export function AgentSkillItem({
     downloadUrl({ url: result.url, fileName: skill.name })
   }, [apiContext, queryClient, skill.isMissing, skill.name])
   const handleDownload = useCallback(() => {
-    void downloadSkill().catch((error: unknown) => toastRequestError(error))
+    void downloadSkill().catch((error: unknown) => reportRequestError(error))
   }, [downloadSkill])
   const onDownloadSkill = canDownload ? handleDownload : undefined
   const hasActions = (!skill.isMissing && !!onDownloadSkill) || canRemove
@@ -124,7 +124,7 @@ export function AgentSkillItem({
           type="button"
           aria-label={skill.name}
           disabled={skill.isMissing}
-          className="flex h-full w-full min-w-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-start outline-hidden select-none focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid disabled:cursor-default"
+          className="flex h-full w-full min-w-0 items-center gap-1 rounded-lg px-2 py-1 text-start outline-hidden select-none focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid disabled:cursor-default"
           onClick={handleOpenPreview}
         >
           <span

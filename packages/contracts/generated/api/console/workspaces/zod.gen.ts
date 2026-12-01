@@ -19,6 +19,57 @@ export const zErrorResponse = z.object({
 })
 
 /**
+ * WorkspaceActivationPayload
+ */
+export const zWorkspaceActivationPayload = z.object({
+  name: z.string().min(1).max(255),
+})
+
+/**
+ * WorkspaceActivationResponse
+ */
+export const zWorkspaceActivationResponse = z.object({
+  first_workspace_created_at: z.int().nullable(),
+  workspace_id: z.string(),
+})
+
+/**
+ * AccountNotFoundError
+ *
+ * Account not found.
+ */
+export const zAccountNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('account_not_found'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * LimitExceededError
+ *
+ * Unable to create account because the licensed seats limit was exceeded
+ */
+export const zLimitExceededError = zErrorResponse.and(
+  z.object({
+    code: z.literal('limit_exceeded'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * NotAllowedCreateWorkspaceError
+ *
+ * Workspace not found, please contact system admin to invite you to join in a workspace.
+ */
+export const zNotAllowedCreateWorkspaceError = zErrorResponse.and(
+  z.object({
+    code: z.literal('not_allowed_create_workspace'),
+    status: z.literal(400),
+  }),
+)
+
+/**
  * AgentSkillBindingsPayload
  */
 export const zAgentSkillBindingsPayload = z.object({
@@ -254,18 +305,6 @@ export const zMemberInviteErrorResponse = z.object({
 export const zInvalidRoleError = zErrorResponse.and(
   z.object({
     code: z.literal('invalid_role'),
-    status: z.literal(400),
-  }),
-)
-
-/**
- * LimitExceededError
- *
- * Unable to create account because the licensed seats limit was exceeded
- */
-export const zLimitExceededError = zErrorResponse.and(
-  z.object({
-    code: z.literal('limit_exceeded'),
     status: z.literal(400),
   }),
 )
@@ -1208,6 +1247,14 @@ export const zApiProviderRemoteSchemaResponse = z.object({
  */
 export const zApiToolSchemaPayload = z.object({
   schema: z.string(),
+})
+
+/**
+ * BuiltinToolProviderCreateResponse
+ */
+export const zBuiltinToolProviderCreateResponse = z.object({
+  id: z.string(),
+  result: z.string(),
 })
 
 /**
@@ -3000,6 +3047,15 @@ export const zAccountWithRoleResponse = z.object({
  */
 export const zAccountWithRoleListResponse = z.object({
   accounts: z.array(zAccountWithRoleResponse),
+})
+
+/**
+ * WorkspaceMemberListResponse
+ */
+export const zWorkspaceMemberListResponse = z.object({
+  accounts: z.array(zAccountWithRoleResponse),
+  pending_total: z.int().nullish(),
+  total: z.int().nullish(),
 })
 
 /**
@@ -6275,6 +6331,15 @@ export const zAccountWithRoleListResponseWritable = z.object({
 })
 
 /**
+ * WorkspaceMemberListResponse
+ */
+export const zWorkspaceMemberListResponseWritable = z.object({
+  accounts: z.array(zAccountWithRoleResponseWritable),
+  pending_total: z.int().nullish(),
+  total: z.int().nullish(),
+})
+
+/**
  * ResendCredentials
  */
 export const zResendCredentialsWritable = z.object({
@@ -6507,6 +6572,13 @@ export const zInteractiveSurfaceDeliveryConfigWritable = z.record(z.string(), z.
  * Success
  */
 export const zGetWorkspacesResponse = zTenantListResponse
+
+export const zPostWorkspacesActivateBody = zWorkspaceActivationPayload
+
+/**
+ * Workspace ready
+ */
+export const zPostWorkspacesActivateResponse = zWorkspaceActivationResponse
 
 export const zGetWorkspacesCurrentAgentProviderByProviderNamePath = z.object({
   provider_name: z.string(),
@@ -7117,13 +7189,16 @@ export const zGetWorkspacesCurrentHumanInputV2OrganizationCandidatesResponse =
 export const zGetWorkspacesCurrentHumanInputV2TestChannelsResponse = zHumanInputTestChannelsResponse
 
 export const zGetWorkspacesCurrentMembersQuery = z.object({
+  keyword: z.string().max(255).optional(),
   language: z.enum(['en', 'ja', 'zh']).optional(),
+  limit: z.int().gte(1).lte(100).optional(),
+  page: z.int().gte(1).lte(2147483647).optional(),
 })
 
 /**
  * Success
  */
-export const zGetWorkspacesCurrentMembersResponse = zAccountWithRoleListResponse
+export const zGetWorkspacesCurrentMembersResponse = zWorkspaceMemberListResponse
 
 export const zPostWorkspacesCurrentMembersInviteEmailBody = zMemberInvitePayload
 
@@ -8868,7 +8943,8 @@ export const zPostWorkspacesCurrentToolProviderBuiltinByProviderAddPath = z.obje
 /**
  * Builtin provider added successfully
  */
-export const zPostWorkspacesCurrentToolProviderBuiltinByProviderAddResponse = zSimpleResultResponse
+export const zPostWorkspacesCurrentToolProviderBuiltinByProviderAddResponse =
+  zBuiltinToolProviderCreateResponse
 
 export const zGetWorkspacesCurrentToolProviderBuiltinByProviderCredentialInfoPath = z.object({
   provider: z.string(),

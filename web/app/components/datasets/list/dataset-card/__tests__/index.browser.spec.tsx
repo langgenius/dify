@@ -66,6 +66,93 @@ it('makes the whole card the entry while footer details and tags stay separate c
     .toBeVisible()
 })
 
+it('keeps a long footer on one row below the tags in a narrow fixed-height card', async () => {
+  // Real layout proves the fixed card height cannot push a wrapped footer into the tag row.
+  const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({
+    accountProfile: { id: 'user-1' },
+    systemFeatures: { rbac_enabled: true },
+  })
+  queryClient.setQueryData(
+    consoleQuery.tags.get.queryOptions({ input: { query: { type: 'knowledge' } } }).queryKey,
+    [],
+  )
+  const screen = await render(
+    <Providers>
+      <ul className="grid w-60">
+        <DatasetCard
+          onDelete={vi.fn()}
+          dataset={createDatasetFixture({
+            permission_keys: [DatasetACLPermission.Edit],
+            document_count: 56789,
+            total_available_documents: 12345,
+            app_count: 9999,
+          })}
+        />
+      </ul>
+    </Providers>,
+    { wrapper: createTestNavigation({ url: '/datasets' }).NavigationProvider },
+  )
+
+  const tags = screen.getByRole('combobox', { name: /^common.tag/ }).element()
+  const documents = screen.getByRole('button', { name: /common.datasetMenus.documents$/ }).element()
+  const updated = screen.getByText(/^dataset.updated /).element()
+  const card = documents.closest('li')!.getBoundingClientRect()
+  expect(documents.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    tags.getBoundingClientRect().bottom,
+  )
+  expect(updated.getBoundingClientRect().height).toBeLessThanOrEqual(16)
+  expect(updated.getBoundingClientRect().right).toBeLessThanOrEqual(card.right)
+})
+
+it('fades unavailable content while the status badge stays legible and the footer still opens the dataset', async () => {
+  // Real CSS proves the dimming reaches the content parts but not the corner status.
+  const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({
+    accountProfile: { id: 'user-1' },
+    systemFeatures: { rbac_enabled: true },
+  })
+  queryClient.setQueryData(
+    consoleQuery.tags.get.queryOptions({ input: { query: { type: 'knowledge' } } }).queryKey,
+    [],
+  )
+  const screen = await render(
+    <Providers>
+      <ul className="grid w-80">
+        <DatasetCard
+          onDelete={vi.fn()}
+          dataset={createDatasetFixture({
+            embedding_available: false,
+            permission_keys: [DatasetACLPermission.Edit],
+          })}
+        />
+      </ul>
+    </Providers>,
+    { wrapper: createTestNavigation({ url: '/datasets' }).NavigationProvider },
+  )
+
+  const card = screen.getByRole('listitem').element()
+  const link = screen.getByRole('link', { name: 'Test Dataset' }).element()
+  const status = screen.getByText('dataset.cornerLabel.unavailable').element()
+  const fadedAncestorOpacity = (element: Element) => {
+    for (let node = element.parentElement; node && node !== card; node = node.parentElement) {
+      const { opacity } = getComputedStyle(node)
+      if (opacity !== '1') return opacity
+    }
+    return getComputedStyle(element).opacity
+  }
+  const title = screen.getByRole('heading', { name: 'Test Dataset' }).element()
+  const tags = screen.getByRole('combobox', { name: /^common.tag/ }).element()
+  const updated = screen.getByText(/^dataset.updated /).element()
+  expect(fadedAncestorOpacity(title)).toBe('0.3')
+  expect(fadedAncestorOpacity(tags)).toBe('0.3')
+  expect(fadedAncestorOpacity(updated)).toBe('0.3')
+  expect(fadedAncestorOpacity(status)).toBe('1')
+
+  // Faded footer text still opens the dataset while its detail buttons stay their own targets.
+  expect(link.contains(document.elementFromPoint(...centerOf(updated)))).toBe(true)
+  const documents = screen.getByRole('button', { name: /common.datasetMenus.documents$/ }).element()
+  expect(documents.contains(document.elementFromPoint(...centerOf(documents)))).toBe(true)
+})
+
 it('returns focus after renaming is cancelled and resets the draft on reopening', async () => {
   vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
   const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({
@@ -87,7 +174,7 @@ it('returns focus after renaming is cancelled and resets the draft on reopening'
     </Providers>,
     { wrapper: createTestNavigation({ url: '/datasets' }).NavigationProvider },
   )
-  const trigger = screen.getByRole('button', { name: 'common.operation.more' })
+  const trigger = screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ })
   const open = async () => {
     await screen.getByRole('link', { name: 'Test Dataset' }).hover()
     await trigger.click()
