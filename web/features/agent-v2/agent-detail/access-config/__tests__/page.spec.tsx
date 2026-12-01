@@ -10,10 +10,22 @@ import { createAgentFixture } from '@/test/fixtures/agent'
 import { AgentAccessConfigPage } from '../page'
 
 const request = vi.hoisted(() => vi.fn())
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  request,
-}))
+vi.mock('@/service/base', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/service/base')>()
+  return {
+    ...original,
+    request,
+    get: (url: string, options?: Parameters<typeof original.get>[1]) => {
+      if (url !== '/workspaces/current/members') return original.get(url, options)
+      return Promise.resolve({
+        accounts: [
+          { id: 'mia', name: 'Mia', email: 'mia@example.com', role: 'normal', status: 'active' },
+        ],
+        total: 1,
+      })
+    },
+  }
+})
 
 const resource = consoleQuery.workspaces.current.rbac.agents.byAgentId
 const params = { agent_id: 'agent-1' }
@@ -82,18 +94,6 @@ function setup({
         if (url.pathname.endsWith('/whitelist'))
           return Response.json({ account_ids: state.users.map((user) => user.account.account_id) })
         if (url.pathname.endsWith('/access-policy')) return Response.json({ items: [{ policy }] })
-        if (url.pathname.endsWith('/members'))
-          return Response.json({
-            accounts: [
-              {
-                id: 'mia',
-                name: 'Mia',
-                email: 'mia@example.com',
-                role: 'normal',
-                status: 'active',
-              },
-            ],
-          })
         if (url.pathname.endsWith('/agent/agent-1'))
           return Response.json(createAgentFixture({ permission_keys: permissions }))
       }
