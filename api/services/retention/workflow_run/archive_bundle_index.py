@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import NotRequired, TypedDict, cast
+from typing import TypedDict, cast
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -36,12 +36,6 @@ logger = logging.getLogger(__name__)
 ARCHIVE_BUNDLE_ROOT_PREFIX = "workflow-runs/v2/"
 
 
-def replacement_prefix(source: str, app_id: str) -> str:
-    """Use a deterministic sibling distinct from the archiver's 16-character bundle IDs."""
-    digest = hashlib.sha256(f"{source}/{app_id}".encode()).hexdigest()
-    return f"{source.rsplit('/', 1)[0]}/bundle={digest}"
-
-
 class ArchiveBundleTableManifestEntry(TypedDict):
     row_count: int
     checksum: str
@@ -49,11 +43,7 @@ class ArchiveBundleTableManifestEntry(TypedDict):
     object_key: str
 
 
-class LegacyFileEntry(ArchiveBundleTableManifestEntry):
-    verification_token: NotRequired[str]
-
-
-def legacy_file_entry(archive: ArchiveStorage, prefix: str) -> LegacyFileEntry | None:
+def legacy_file_entry(archive: ArchiveStorage, prefix: str) -> ArchiveBundleTableManifestEntry | None:
     """Return the published supplement for this bundle, rejecting a reference outside its prefix."""
     marker = f"{prefix}/{OFFLOAD_FILES_TABLE}.json"
     if not archive.object_exists(marker):
@@ -64,14 +54,12 @@ def legacy_file_entry(archive: ArchiveStorage, prefix: str) -> LegacyFileEntry |
     return entry
 
 
-def download_verified_parquet(
-    storage: ArchiveStorage, entry: ArchiveBundleTableManifestEntry, path: Path, *, if_match: str | None = None
-) -> None:
+def download_verified_parquet(storage: ArchiveStorage, entry: ArchiveBundleTableManifestEntry, path: Path) -> None:
     """Stream one indexed object to disk and verify its size and checksum before decoding; raise on corruption."""
     checksum = hashlib.md5()
     size = 0
     key = entry["object_key"]
-    stream = storage.get_object_stream(key) if if_match is None else storage.get_object_stream(key, if_match=if_match)
+    stream = storage.get_object_stream(key)
     with path.open("wb") as output, closing(stream) as chunks:
         for chunk in chunks:
             size += len(chunk)

@@ -14,7 +14,6 @@ drifted, so an external cursor cannot pass an interrupted delete.
 """
 
 import datetime
-import hashlib
 import io
 import json
 import logging
@@ -22,7 +21,6 @@ import time
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
-from pathlib import Path
 from typing import Any, TypedDict, cast
 
 import pyarrow.parquet as pq
@@ -55,7 +53,6 @@ from models.workflow import (
 )
 from services.retention.workflow_run.archive_bundle_index import (
     ArchiveBundleTableManifestEntry,
-    LegacyFileEntry,
     legacy_file_entry,
 )
 from services.retention.workflow_run.constants import (
@@ -70,7 +67,6 @@ from services.retention.workflow_run.constants import (
 )
 from services.retention.workflow_run.offload_archive import (
     live_offload_files,
-    pack_offload_files,
     read_offload_files,
     write_offload_files,
 )
@@ -102,17 +98,11 @@ class BundleManifest(TypedDict):
 
 
 @dataclass(frozen=True)
-class ArchiveBundleCatalogKey:
-    """Tenant-scoped identity used to serialize access to one archive bundle."""
+class ArchiveBundleCatalogEntry:
+    """Immutable catalog identity and manifest-derived metrics for one V2 archive bundle."""
 
     catalog_id: str
     tenant_id: str
-
-
-@dataclass(frozen=True)
-class ArchiveBundleCatalogEntry(ArchiveBundleCatalogKey):
-    """Immutable catalog identity and manifest-derived metrics for one V2 archive bundle."""
-
     year: int
     month: int
     shard: str
@@ -725,7 +715,7 @@ class WorkflowRunBundleArchiveMaintenance:
         )
 
     @staticmethod
-    def _lock_catalog_entry(session: Session, catalog_entry: ArchiveBundleCatalogKey) -> None:
+    def _lock_catalog_entry(session: Session, catalog_entry: ArchiveBundleCatalogEntry) -> None:
         locked_catalog = session.scalar(
             select(WorkflowRunArchiveBundle)
             .where(
@@ -736,7 +726,7 @@ class WorkflowRunBundleArchiveMaintenance:
         )
         if locked_catalog is None:
             raise ValueError("archive catalog row disappeared before bundle maintenance")
-        if locked_catalog.deletion_status is not None or locked_catalog.purging_app_id is not None:
+        if locked_catalog.deletion_status is not None:
             raise ValueError("archive files are pending permanent deletion; source rows cannot be deleted or restored")
 
     def _validate_archive_object(
@@ -794,16 +784,15 @@ class WorkflowRunBundleArchiveMaintenance:
         ids: set[str],
         *,
         compare_live: bool,
-        if_match: str | None = None,
     ) -> None:
         """Check archive bytes and IDs. Before releasing an owner, compare any surviving copy without an upload hash."""
-        for upload, content in read_offload_files(storage, entry, prefix, tenant_id, ids, if_match=if_match):
+        for upload, content in read_offload_files(storage, entry, prefix, tenant_id, ids):
             if compare_live and upload["hash"] is None and file_storage.exists(upload["key"]):
                 if file_storage.load(upload["key"]) != content:
                     raise ValueError(f"Live offload file content differs from archive for {upload['id']}")
 
     def _secure_legacy_files(
-        self, session: Session, storage: ArchiveStorage, prefix: str, catalog: ArchiveBundleCatalogKey, ids: set[str]
+        self, session: Session, storage: ArchiveStorage, prefix: str, catalog: ArchiveBundleCatalogEntry, ids: set[str]
     ) -> ArchiveBundleTableManifestEntry:
         """With the catalog row locked, verify or publish a complete supplement for an immutable legacy bundle."""
         tenant_id = catalog.tenant_id
@@ -813,14 +802,18 @@ class WorkflowRunBundleArchiveMaintenance:
             written = write_offload_files(session, None if self.dry_run else storage, prefix, tenant_id, ids)
             if self.dry_run:
                 return written
-            entry = LegacyFileEntry(**written)
-        self._verify_legacy_files(storage, prefix, tenant_id, entry, ids, compare_live=compare_live)
+            entry = written
+        self._verify_files(storage, prefix, tenant_id, entry, ids, compare_live=compare_live)
         if not self.dry_run:
+            if not compare_live:
+                storage.put_object(f"{prefix}/{OFFLOAD_FILES_TABLE}.json", json.dumps(entry).encode())
             self._record_supplement_size(session, catalog, entry)
         return entry
 
     @staticmethod
-    def _record_supplement_size(session: Session, catalog: ArchiveBundleCatalogKey, entry: LegacyFileEntry) -> None:
+    def _record_supplement_size(
+        session: Session, catalog: ArchiveBundleCatalogEntry, entry: ArchiveBundleTableManifestEntry
+    ) -> None:
         """Store the supplement payload size separately so retries and index rebuilds preserve manifest totals."""
         session.execute(
             sa.update(WorkflowRunArchiveBundle)
@@ -830,67 +823,6 @@ class WorkflowRunBundleArchiveMaintenance:
             )
             .values(supplement_bytes=entry["size_bytes"])
         )
-
-    def _verify_legacy_files(
-        self,
-        storage: ArchiveStorage,
-        prefix: str,
-        tenant_id: str,
-        entry: LegacyFileEntry,
-        ids: set[str],
-        *,
-        compare_live: bool,
-    ) -> None:
-        """Under the catalog lock, reuse verification only for the same object, manifest fields and referenced IDs."""
-        etag = storage.get_object_etag(entry["object_key"])
-        identity = [entry["object_key"], entry["checksum"], entry["size_bytes"], entry["row_count"], etag, sorted(ids)]
-        token = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
-        verified = entry.get("verification_token") == token
-        if compare_live or not verified:
-            # If the object changes after HEAD, the conditional GET fails before this proof is published.
-            self._verify_files(storage, prefix, tenant_id, entry, ids, compare_live=compare_live, if_match=etag)
-        if not verified and not self.dry_run:
-            entry["verification_token"] = token
-            storage.put_object(f"{prefix}/{OFFLOAD_FILES_TABLE}.json", json.dumps(entry).encode())
-
-    def prepare_legacy_download_files(
-        self,
-        storage: ArchiveStorage,
-        prefix: str,
-        tenant_id: str,
-        catalog_id: str,
-        offloads: ArchiveBundleTableManifestEntry,
-        nodes: ArchiveBundleTableManifestEntry,
-        local_path: Path,
-    ) -> tuple[ArchiveBundleTableManifestEntry, list[dict[str, str]]]:
-        """Publish only complete supplements. A partial file belongs to this download's temporary directory."""
-        catalog = ArchiveBundleCatalogKey(catalog_id=catalog_id, tenant_id=tenant_id)
-        with self.session_factory.begin() as session:
-            self._lock_catalog_entry(session, catalog)
-            refs = self._read_table(storage, offloads)
-            ids = {row["file_id"] for row in refs}
-            entry = legacy_file_entry(storage, prefix)
-            if entry is None:
-                missing: set[str] = set()
-                rows = live_offload_files(session, tenant_id, ids, lock=False, missing_ids=missing)
-                packed = pack_offload_files(local_path, f"{prefix}/{OFFLOAD_FILES_TABLE}.parquet", rows)
-                if missing:
-                    run_by_node = {row["id"]: row["workflow_run_id"] for row in self._read_table(storage, nodes)}
-                    return packed, [
-                        {
-                            "workflow_run_id": run_by_node[r["node_execution_id"]],
-                            "node_execution_id": r["node_execution_id"],
-                            "file_id": r["file_id"],
-                        }
-                        for r in refs
-                        if r["file_id"] in missing
-                    ]
-                storage.upload_file(packed["object_key"], str(local_path))
-                local_path.unlink()
-                entry = LegacyFileEntry(**packed)
-            self._verify_legacy_files(storage, prefix, tenant_id, entry, ids, compare_live=False)
-            self._record_supplement_size(session, catalog, entry)
-            return entry, []
 
     def _offload_bundles(self, tenant_id: str) -> Iterator[tuple[Session, ArchiveStorage, BundleReference, set[str]]]:
         """Yield verified references while holding their catalog lock against permanent deletion."""
@@ -922,21 +854,16 @@ class WorkflowRunBundleArchiveMaintenance:
         for session, storage, ref, ids in self._offload_bundles(tenant_id):
             if not ids.isdisjoint(candidates):
                 if OFFLOAD_FILES_TABLE in ref.manifest["tables"]:
-                    self._verify_manifest_files(storage, ref, ids, compare_live=True)
+                    self._verify_files(
+                        storage,
+                        ref.object_prefix,
+                        tenant_id,
+                        ref.manifest["tables"][OFFLOAD_FILES_TABLE],
+                        ids,
+                        compare_live=True,
+                    )
                 else:
                     self._secure_legacy_files(session, storage, ref.object_prefix, ref.catalog, ids)
-
-    def _verify_manifest_files(
-        self, storage: ArchiveStorage, ref: BundleReference, ids: set[str], *, compare_live: bool
-    ) -> None:
-        """Always take expected metrics from the immutable manifest; a sidecar can only cache a successful check."""
-        entry = LegacyFileEntry(**ref.manifest["tables"][OFFLOAD_FILES_TABLE])
-        proof = legacy_file_entry(storage, ref.object_prefix)
-        if proof and "verification_token" in proof:
-            entry["verification_token"] = proof["verification_token"]
-        self._verify_legacy_files(
-            storage, ref.object_prefix, ref.catalog.tenant_id, entry, ids, compare_live=compare_live
-        )
 
     def missing_legacy_uploads(self, tenant_id: str) -> set[str]:
         """Find unbacked file IDs whose lost upload row prevents mapping them to orphan storage keys."""
@@ -947,13 +874,20 @@ class WorkflowRunBundleArchiveMaintenance:
             )
             unmapped = ids.difference(live_ids)
             if unmapped and OFFLOAD_FILES_TABLE in ref.manifest["tables"]:
-                self._verify_manifest_files(storage, ref, ids, compare_live=False)
+                self._verify_files(
+                    storage,
+                    ref.object_prefix,
+                    tenant_id,
+                    ref.manifest["tables"][OFFLOAD_FILES_TABLE],
+                    ids,
+                    compare_live=False,
+                )
             elif unmapped:
                 entry = legacy_file_entry(storage, ref.object_prefix)
                 if entry is None:
                     missing.update(unmapped)
                 else:
-                    self._verify_legacy_files(storage, ref.object_prefix, tenant_id, entry, ids, compare_live=False)
+                    self._verify_files(storage, ref.object_prefix, tenant_id, entry, ids, compare_live=False)
                     self._record_supplement_size(session, ref.catalog, entry)
         return missing
 

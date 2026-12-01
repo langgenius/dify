@@ -268,10 +268,6 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str) -> None:
     if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and dify_config.ARCHIVE_STORAGE_ENABLED:
         run.step("workflow archive logs", lambda: _delete_app_workflow_archive_logs(tenant_id, app_id))
         run.step("archived workflow run files", lambda: _delete_archived_workflow_run_files(tenant_id, app_id))
-    if dify_config.ARCHIVE_STORAGE_ENABLED:
-        run.step(
-            "V2 workflow archives", lambda: _delete_v2_app_archives(tenant_id, app_id), requires=("workflow runs",)
-        )
     run.step("conversations", lambda: _delete_app_conversations(tenant_id, app_id), requires=storage_evidence)
     run.step("messages", lambda: _delete_app_messages(tenant_id, app_id), requires=storage_evidence)
     run.step("workflow tool providers", lambda: _delete_workflow_tool_providers(tenant_id, app_id))
@@ -595,24 +591,6 @@ def _delete_app_workflow_archive_logs(tenant_id: str, app_id: str):
         {"tenant_id": tenant_id, "app_id": app_id},
         del_workflow_archive_log,
         "workflow archive log",
-    )
-
-
-def _delete_v2_app_archives(tenant_id: str, app_id: str) -> None:
-    from extensions.ext_redis import redis_client
-    from libs.archive_storage import get_export_storage
-    from services.retention.workflow_run.archive_app_purge import purge_app_archives
-    from services.retention.workflow_run.archive_download_task_cache import WorkflowRunArchiveDownloadTaskCache
-    from services.retention.workflow_run.archive_month_lock import RedisWorkflowRunArchiveMonthLock
-
-    purge_app_archives(
-        tenant_id,
-        app_id,
-        sessions=session_factory.get_session_maker(),
-        storage=get_archive_storage(),
-        download_storage=get_export_storage if dify_config.ARCHIVE_STORAGE_EXPORT_BUCKET else None,
-        month_lock=RedisWorkflowRunArchiveMonthLock(redis=redis_client),
-        cache=WorkflowRunArchiveDownloadTaskCache(redis=redis_client),
     )
 
 

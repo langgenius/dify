@@ -38,7 +38,6 @@ class WorkflowRunArchiveBundleRecord(NamedTuple):
     archived_at: datetime.datetime
     deletion_status: WorkflowRunArchiveDeletionStatus | None = None
     catalog_id: str = ""
-    purging_app_id: str | None = None
 
 
 class WorkflowRunArchiveBundleQuery(Protocol):
@@ -233,11 +232,7 @@ class WorkflowRunArchiveService:
 
         with self._tasks.lock(tenant_id=tenant_id, download_id=download_id):
             existing = self._tasks.get(tenant_id=tenant_id, download_id=download_id)
-            if (
-                existing is None
-                or existing.status == WorkflowRunArchiveDownloadStatus.FAILED
-                or existing.missing_offload_count
-            ):
+            if existing is None or existing.status == WorkflowRunArchiveDownloadStatus.FAILED:
                 task_to_queue = task
             elif existing.status == WorkflowRunArchiveDownloadStatus.READY or (
                 existing.celery_task_id
@@ -418,8 +413,6 @@ def _month_deletion_status(
 ) -> WorkflowRunArchiveDeletionStatus | None:
     """Any durable deletion request disables the entire month's downloads."""
     statuses = {record.deletion_status for record in records}
-    if any(record.purging_app_id for record in records):
-        statuses.add(WorkflowRunArchiveDeletionStatus.PROCESSING)
     for status in (
         WorkflowRunArchiveDeletionStatus.FAILED,
         WorkflowRunArchiveDeletionStatus.PROCESSING,

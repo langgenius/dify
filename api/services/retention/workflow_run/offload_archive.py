@@ -42,7 +42,7 @@ def validate_offload_file(upload: dict[str, Any], content: bytes, tenant_id: str
 
 
 def live_offload_files(
-    session: Session, tenant_id: str, file_ids: set[str], *, lock: bool, missing_ids: set[str] | None = None
+    session: Session, tenant_id: str, file_ids: set[str], *, lock: bool
 ) -> Iterator[tuple[dict[str, Any], str]]:
     """Read each referenced upload and validate its original bytes before archiving or using a live-only copy."""
     for ids in batched(sorted(file_ids), 500, strict=False):
@@ -51,17 +51,13 @@ def live_offload_files(
             stmt = stmt.order_by(UploadFile.id).with_for_update()
         uploads: list[dict[str, Any]] = [dict(row) for row in session.execute(stmt).mappings()]
         missing = set(ids) - {upload["id"] for upload in uploads}
-        if missing_ids is not None:
-            missing_ids.update(missing)
-        elif missing:
+        if missing:
             raise ValueError(f"Missing workflow node offload uploads: {sorted(missing)}")
         for upload in uploads:
             try:
                 raw = file_storage.load(upload["key"])
             except FileNotFoundError as exc:
-                if missing_ids is None:
-                    raise FileNotFoundError(f"Missing workflow node offload {upload['id']} at {upload['key']}") from exc
-                missing_ids.add(upload["id"])
+                raise FileNotFoundError(f"Missing workflow node offload {upload['id']} at {upload['key']}") from exc
             else:
                 validate_offload_file(upload, raw, tenant_id)
                 yield upload, raw.decode("utf-8")
@@ -118,8 +114,6 @@ def read_offload_files(
     prefix: str,
     tenant_id: str,
     file_ids: set[str],
-    *,
-    if_match: str | None = None,
 ) -> Iterator[tuple[dict[str, Any], bytes]]:
     """Read a checksum-verified object, checking exact reference coverage before the caller commits."""
     if entry["object_key"] != f"{prefix}/{OFFLOAD_FILES_TABLE}.parquet" or entry["row_count"] != len(file_ids):
@@ -127,7 +121,7 @@ def read_offload_files(
     remaining = file_ids.copy()
     with TemporaryDirectory() as directory:
         path = Path(directory) / "uploads.parquet"
-        download_verified_parquet(archive, entry, path, if_match=if_match)
+        download_verified_parquet(archive, entry, path)
         with pq.ParquetFile(path, pre_buffer=False) as parquet:
             for batch in parquet.iter_batches(batch_size=1, use_threads=False):
                 row = batch.to_pylist()[0]

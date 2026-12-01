@@ -5,10 +5,7 @@ import logging
 from typing import Any
 
 from extensions.ext_redis import RedisClientWrapper
-from services.retention.workflow_run.archive_download_task import (
-    ARCHIVE_DOWNLOAD_FORMAT_VERSION,
-    WorkflowRunArchiveDownloadTask,
-)
+from services.retention.workflow_run.archive_download_task import WorkflowRunArchiveDownloadTask
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +27,7 @@ class WorkflowRunArchiveDownloadTaskCache:
             return None
         data = raw.decode("utf-8") if isinstance(raw, bytes | bytearray) else raw
         try:
-            task = WorkflowRunArchiveDownloadTask.model_validate_json(data)
-            return task if task.format_version == ARCHIVE_DOWNLOAD_FORMAT_VERSION else None
+            return WorkflowRunArchiveDownloadTask.model_validate_json(data)
         except ValueError:
             logger.warning("Malformed workflow run archive download task cache entry: %s", download_id)
             return None

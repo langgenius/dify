@@ -56,7 +56,6 @@ class WorkflowRunArchiveDownloadTaskResponse(ResponseModel):
     status: WorkflowRunArchiveDownloadStatus
     file_name: str | None = None
     file_size_bytes: int | None = None
-    missing_offload_count: int = 0
     error: str | None = None
     created_at: datetime.datetime
     updated_at: datetime.datetime

@@ -1551,10 +1551,6 @@ class WorkflowRunArchiveBundle(DefaultFieldsDCMixin, TypeBase):
     row_count: Mapped[int] = mapped_column(sa.BigInteger, nullable=False)
     archive_bytes: Mapped[int] = mapped_column(sa.BigInteger, nullable=False)
     archived_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
-    app_purge_prepared: Mapped[bool] = mapped_column(
-        sa.Boolean, nullable=False, default=False, server_default=sa.false()
-    )
-    purging_app_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
     supplement_bytes: Mapped[int] = mapped_column(sa.BigInteger, nullable=False, default=0, server_default=sa.text("0"))
     # A non-null value is a durable deletion request, including failed requests that may be retried.
     deletion_status: Mapped[str | None] = mapped_column(String(16), nullable=True, default=None)
