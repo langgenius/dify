@@ -1,19 +1,17 @@
 import { buttonVariants } from '@langgenius/dify-ui/button'
-import { PlanLimitUpgradeButton } from '@/app/components/billing/plan-limit/upgrade-button'
+import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import Link from '@/next/link'
 
 type AppPlanLockedDetailsProps = Readonly<{
   title: string
   description: string
   studioLinkLabel: string
-  upgradeLabel: string
 }>
 
 export function AppPlanLockedDetails({
   title,
   description,
   studioLinkLabel,
-  upgradeLabel,
 }: AppPlanLockedDetailsProps) {
   return (
     <div className="flex flex-col items-center gap-4 text-center">
@@ -29,7 +27,7 @@ export function AppPlanLockedDetails({
         <Link href="/apps" className={buttonVariants({ variant: 'secondary' })}>
           {studioLinkLabel}
         </Link>
-        <PlanLimitUpgradeButton>{upgradeLabel}</PlanLimitUpgradeButton>
+        <UpgradeBtn size="custom" isShort className="h-8 rounded-lg px-2" />
       </div>
     </div>
   )

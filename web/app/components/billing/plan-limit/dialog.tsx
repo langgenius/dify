@@ -1,6 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
+import type { I18nKeysWithPrefix } from '@/types/i18n'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -10,16 +11,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { useQueryState } from 'nuqs'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PlanLimitUpgradeButton } from './upgrade-button'
+import { pricingQueryParamName, pricingQueryParser } from '../pricing/query-params'
+import UpgradeBtn from '../upgrade-btn'
 
 type PlanLimitDialogProps = {
   title: string
   description: ReactNode
   open: boolean
   dismissLabel?: string
-  upgradeLabel?: string | null
+  upgradeLabelKey?: I18nKeysWithPrefix<'billing', 'upgradeBtn.'> | null
   onClose: () => void
 }
 
@@ -29,10 +32,11 @@ export function PlanLimitDialog({
   open,
   onClose,
   dismissLabel,
-  upgradeLabel,
+  upgradeLabelKey = 'upgradeBtn.plan',
 }: PlanLimitDialogProps) {
   const descriptionId = useId()
-  const { t } = useTranslation(['billing', 'common'])
+  const { t } = useTranslation(['common'])
+  const [_pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent aria-describedby={descriptionId}>
@@ -46,10 +50,16 @@ export function PlanLimitDialog({
           <DialogClose render={<Button variant="secondary" />}>
             {dismissLabel ?? t(($) => $['operation.cancel'], { ns: 'common' })}
           </DialogClose>
-          {upgradeLabel !== null && (
-            <PlanLimitUpgradeButton onOpenPricing={onClose}>
-              {upgradeLabel ?? t(($) => $['upgradeBtn.plan'], { ns: 'billing' })}
-            </PlanLimitUpgradeButton>
+          {upgradeLabelKey !== null && (
+            <UpgradeBtn
+              size="custom"
+              labelKey={upgradeLabelKey}
+              className="h-8 rounded-lg px-2"
+              onClick={() => {
+                onClose()
+                void setPricing('open')
+              }}
+            />
           )}
         </DialogFooter>
       </DialogContent>

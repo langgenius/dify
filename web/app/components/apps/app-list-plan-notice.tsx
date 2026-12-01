@@ -1,7 +1,7 @@
 'use client'
 
 import { useTranslation } from 'react-i18next'
-import { PlanLimitUpgradeButton } from '@/app/components/billing/plan-limit/upgrade-button'
+import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 
 export function AppListPlanNotice({
   limit,
@@ -12,7 +12,7 @@ export function AppListPlanNotice({
   canUpgrade: boolean
   preview: boolean
 }) {
-  const { t } = useTranslation(['app', 'billing'])
+  const { t } = useTranslation(['app'])
   return (
     <div className="px-8 pt-2 pb-3">
       <div className="relative isolate flex flex-wrap items-center justify-between gap-x-6 gap-y-3 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-3 shadow-xs shadow-shadow-shadow-3 backdrop-blur-[5px]">
@@ -36,11 +36,7 @@ export function AppListPlanNotice({
             </p>
           </div>
         </div>
-        {canUpgrade && (
-          <PlanLimitUpgradeButton>
-            {t(($) => $['upgradeBtn.encourageShort'], { ns: 'billing' })}
-          </PlanLimitUpgradeButton>
-        )}
+        {canUpgrade && <UpgradeBtn size="custom" isShort className="h-8 rounded-lg px-2" />}
       </div>
     </div>
   )
