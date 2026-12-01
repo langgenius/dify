@@ -237,16 +237,16 @@ export function EvaluationReport({
           </colgroup>
           <thead>
             <tr className="h-9 system-2xs-medium-uppercase text-text-tertiary">
-              <th scope="col" className="pe-3 font-medium">
+              <th scope="col" className="pe-3">
                 {t(($) => $['qualityPage.question'], { ns: 'knowledgeSpace' })}
               </th>
-              <th scope="col" className="pe-3 font-medium">
+              <th scope="col" className="pe-3">
                 {t(($) => $['qualityPage.statusLabel'], { ns: 'knowledgeQuality' })}
               </th>
-              <th scope="col" className="pe-3 font-medium">
+              <th scope="col" className="pe-3">
                 {t(($) => $['qualityPage.evaluation.evidenceHit'], { ns: 'knowledgeQuality' })}
               </th>
-              <th scope="col" className="font-medium">
+              <th scope="col">
                 {t(($) => $['qualityPage.evaluation.duration'], { ns: 'knowledgeQuality' })}
               </th>
             </tr>
@@ -721,19 +721,19 @@ export function QualityEvaluationPanel({
               </colgroup>
               <thead>
                 <tr className="h-9 system-2xs-medium-uppercase text-text-tertiary">
-                  <th scope="col" className="pe-3 font-medium">
+                  <th scope="col" className="pe-3">
                     {t(($) => $['qualityPage.evaluation.createdAt'], { ns: 'knowledgeQuality' })}
                   </th>
-                  <th scope="col" className="pe-3 font-medium">
+                  <th scope="col" className="pe-3">
                     {t(($) => $['qualityPage.statusLabel'], { ns: 'knowledgeQuality' })}
                   </th>
-                  <th scope="col" className="pe-3 font-medium">
+                  <th scope="col" className="pe-3">
                     {t(($) => $['qualityPage.evaluation.modeLabel'], { ns: 'knowledgeQuality' })}
                   </th>
-                  <th scope="col" className="pe-3 font-medium">
+                  <th scope="col" className="pe-3">
                     {t(($) => $['qualityPage.evaluation.hitRate'], { ns: 'knowledgeQuality' })}
                   </th>
-                  <th scope="col" className="pe-3 font-medium">
+                  <th scope="col" className="pe-3">
                     {t(($) => $['qualityPage.evaluation.progress'], { ns: 'knowledgeQuality' })}
                   </th>
                   <td />
@@ -742,10 +742,7 @@ export function QualityEvaluationPanel({
               <tbody>
                 {runs.map((run) => (
                   <tr key={run.id} className="h-12 border-t border-divider-subtle">
-                    <th
-                      scope="row"
-                      className="pe-3 system-xs-regular font-normal text-text-secondary"
-                    >
+                    <th scope="row" className="pe-3 system-xs-regular text-text-secondary">
                       {formatQualityEvaluationCreatedAt(
                         run.created_at,
                         t(($) => $['retrievalTest.justNow'], { ns: 'knowledgeSpace' }),

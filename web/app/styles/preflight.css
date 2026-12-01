@@ -175,12 +175,17 @@ table {
 }
 
 /*
-Inherit horizontal alignment on table headers so they align with body cells
-and respect ancestor `text-*` utilities and document direction instead of
-falling back to the browser's default centered header alignment.
+Inherit horizontal alignment and font weight on table headers so they match body
+cells and respect ancestor typography, `text-*` utilities, and document direction
+instead of falling back to the browser's centered bold defaults.
+Preserve explicit HTML `align` presentational attributes (e.g. GFM tables).
 */
 
 th {
+  font-weight: inherit;
+}
+
+th:not([align]) {
   text-align: inherit;
 }
 
