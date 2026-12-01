@@ -210,10 +210,7 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     control_plane_router.include_router(create_binding_files_router(lambda: binding_file_service))
     app.include_router(control_plane_router)
     app.include_router(create_e2b_usage_router(resolved_settings))
-    if (
-        resolved_settings.agent_stub_channel_mode != "tunnel"
-        and resolved_settings.agent_stub_api_base_url is not None
-    ):
+    if resolved_settings.agent_stub_channel_mode != "tunnel" and resolved_settings.agent_stub_api_base_url is not None:
         app.include_router(
             create_agent_stub_router(
                 token_codec=agent_stub_token_codec,

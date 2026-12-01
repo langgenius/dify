@@ -267,10 +267,7 @@ class Capability(AbstractCapability[Deps]):
                 services = ctx.deps.services
                 should_negotiate_tunnel = execution_context is not None and (
                     services.agent_stub_channel_mode == "tunnel"
-                    or (
-                        services.agent_stub_channel_mode == "auto"
-                        and services.embedded_agent_stub_app is not None
-                    )
+                    or (services.agent_stub_channel_mode == "auto" and services.embedded_agent_stub_app is not None)
                 )
                 if should_negotiate_tunnel and execution_context is not None:
                     # Lazy server-only imports preserve client-safe module import boundaries.

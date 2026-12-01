@@ -252,18 +252,14 @@ class _H2Session:
                 await self._reset_stream(stream_id, h2.errors.ErrorCodes.ENHANCE_YOUR_CALM)
             return
 
-        stream.receive_queue.put_nowait(
-            ({"type": "http.request", "body": data, "more_body": True}, flow_len)
-        )
+        stream.receive_queue.put_nowait(({"type": "http.request", "body": data, "more_body": True}, flow_len))
 
     def _handle_stream_ended(self, stream_id: int) -> None:
         stream = self._streams.get(stream_id)
         if stream is None or stream.request_ended or stream.disconnected or stream.rejected:
             return
         stream.request_ended = True
-        stream.receive_queue.put_nowait(
-            ({"type": "http.request", "body": b"", "more_body": False}, 0)
-        )
+        stream.receive_queue.put_nowait(({"type": "http.request", "body": b"", "more_body": False}, 0))
 
     async def _handle_stream_reset(self, stream_id: int) -> None:
         stream = self._streams.get(stream_id)
@@ -340,9 +336,7 @@ class _H2Session:
             await self._asgi_app(scope, receive, send)
             if not self._closed and not stream.disconnected and not stream.rejected:
                 if not stream.response_started:
-                    await self._send_simple_json_response(
-                        stream.stream_id, 500, {"detail": "Internal Server Error"}
-                    )
+                    await self._send_simple_json_response(stream.stream_id, 500, {"detail": "Internal Server Error"})
                 elif not stream.response_ended:
                     await self._send_body_chunk(stream, b"", end_stream=True)
                     stream.response_ended = True
@@ -350,9 +344,7 @@ class _H2Session:
             logger.exception("Unhandled exception in embedded Agent Stub ASGI handler on stream %s", stream.stream_id)
             if not self._closed and not stream.disconnected and not stream.rejected:
                 if not stream.response_started:
-                    await self._send_simple_json_response(
-                        stream.stream_id, 500, {"detail": "Internal Server Error"}
-                    )
+                    await self._send_simple_json_response(stream.stream_id, 500, {"detail": "Internal Server Error"})
                 elif not stream.response_ended:
                     await self._reset_stream(stream.stream_id, h2.errors.ErrorCodes.INTERNAL_ERROR)
         finally:
@@ -400,9 +392,7 @@ class _H2Session:
             if not end_stream or stream.disconnected:
                 return
             await self._send_h2_frames(
-                lambda: None
-                if stream.disconnected
-                else self.h2_conn.send_data(stream.stream_id, b"", end_stream=True)
+                lambda: None if stream.disconnected else self.h2_conn.send_data(stream.stream_id, b"", end_stream=True)
             )
             return
 
