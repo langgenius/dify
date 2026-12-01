@@ -49,28 +49,22 @@ class AgentHomeSnapshotService:
 
     @classmethod
     def collect_retired_home_snapshot(cls, *, tenant_id: str, home_snapshot_id: str) -> None:
+        """Collect the tenant's retired snapshot, leaving its ledger for retry on error.
+
+        Close the reference read before contacting the backend. Missing,
+        foreign and active snapshots are a no-op.
+        """
         with session_factory.create_session() as session:
-            snapshot = session.scalar(
-                select(AgentHomeSnapshot).where(
-                    AgentHomeSnapshot.id == home_snapshot_id,
-                    AgentHomeSnapshot.tenant_id == tenant_id,
-                    AgentHomeSnapshot.status == AgentWorkingResourceStatus.RETIRED,
-                )
+            snapshot_ref = AgentWorkspaceRepository(session=session).get_retired_home_snapshot_ref(
+                tenant_id=tenant_id, home_snapshot_id=home_snapshot_id
             )
-            if snapshot is None:
-                return
-            snapshot_ref = snapshot.snapshot_ref
+        if snapshot_ref is None:
+            return
         cls.delete(snapshot_ref=snapshot_ref)
         with session_factory.create_session() as session:
-            snapshot = session.scalar(
-                select(AgentHomeSnapshot).where(
-                    AgentHomeSnapshot.id == home_snapshot_id,
-                    AgentHomeSnapshot.tenant_id == tenant_id,
-                    AgentHomeSnapshot.status == AgentWorkingResourceStatus.RETIRED,
-                )
-            )
-            if snapshot is not None:
-                session.delete(snapshot)
+            if AgentWorkspaceRepository(session=session).delete_retired_home_snapshot(
+                tenant_id=tenant_id, home_snapshot_id=home_snapshot_id, snapshot_ref=snapshot_ref
+            ):
                 session.commit()
 
     @classmethod

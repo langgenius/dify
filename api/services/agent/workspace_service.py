@@ -12,7 +12,7 @@ import logging
 
 from dify_agent.client import Client
 from dify_agent.protocol import CreateExecutionBindingRequest, DestroyExecutionBindingRequest
-from sqlalchemy import delete, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from clients.agent_backend.factory import create_agent_backend_client
@@ -274,85 +274,60 @@ class AgentWorkspaceService:
 
     @classmethod
     def collect_retired_binding(cls, *, tenant_id: str, binding_id: str) -> None:
+        """Collect an owned retired binding, or its whole workspace if also retired.
+
+        A missing or active binding is a no-op. A backend failure leaves the
+        ledger available for retry, and collection removes only the reference
+        that was sent to the backend.
+        """
         with session_factory.create_session() as session:
-            binding = session.scalar(
-                select(AgentWorkspaceBinding).where(
-                    AgentWorkspaceBinding.id == binding_id,
-                    AgentWorkspaceBinding.tenant_id == tenant_id,
-                    AgentWorkspaceBinding.status == AgentWorkingResourceStatus.RETIRED,
-                )
+            binding = AgentWorkspaceRepository(session=session).get_retired_binding_reference(
+                tenant_id=tenant_id, binding_id=binding_id
             )
-            if binding is None:
-                return
-            backend_binding_ref = binding.backend_binding_ref
-            workspace = session.scalar(
-                select(AgentWorkspace).where(
-                    AgentWorkspace.id == binding.workspace_id,
-                    AgentWorkspace.tenant_id == tenant_id,
-                )
-            )
-            if workspace is not None and workspace.status == AgentWorkingResourceStatus.RETIRED:
-                workspace_id = workspace.id
-            else:
-                workspace_id = None
-        if workspace_id is not None:
-            cls.collect_retired_workspace(tenant_id=tenant_id, workspace_id=workspace_id)
+        if binding is None:
+            return
+        if binding.retired_workspace_id is not None:
+            cls.collect_retired_workspace(tenant_id=tenant_id, workspace_id=binding.retired_workspace_id)
             return
         with cls._client() as client:
             client.destroy_execution_binding_sync(
                 DestroyExecutionBindingRequest(
-                    binding_ref=backend_binding_ref,
+                    binding_ref=binding.backend_binding_ref,
                     destroy_workspace=False,
                 )
             )
         with session_factory.create_session() as session:
-            binding = session.scalar(
-                select(AgentWorkspaceBinding).where(
-                    AgentWorkspaceBinding.id == binding_id,
-                    AgentWorkspaceBinding.tenant_id == tenant_id,
-                    AgentWorkspaceBinding.status == AgentWorkingResourceStatus.RETIRED,
-                )
-            )
-            if binding is not None:
-                session.delete(binding)
+            if AgentWorkspaceRepository(session=session).delete_retired_binding(
+                tenant_id=tenant_id, binding_id=binding_id, backend_binding_ref=binding.backend_binding_ref
+            ):
                 session.commit()
 
     @classmethod
     def collect_retired_workspace(cls, *, tenant_id: str, workspace_id: str) -> None:
+        """Collect an owned retired workspace through its earliest retired binding.
+
+        Missing or active workspaces are a no-op. Attempt every retired binding
+        before propagating errors. Remove ledger rows only after all remote
+        deletions succeed.
+        """
         with session_factory.create_session() as session:
-            workspace = session.scalar(
-                select(AgentWorkspace).where(
-                    AgentWorkspace.id == workspace_id,
-                    AgentWorkspace.tenant_id == tenant_id,
-                    AgentWorkspace.status == AgentWorkingResourceStatus.RETIRED,
-                )
+            references = AgentWorkspaceRepository(session=session).get_retired_workspace_references(
+                tenant_id=tenant_id, workspace_id=workspace_id
             )
-            if workspace is None:
-                return
-            bindings = session.scalars(
-                select(AgentWorkspaceBinding)
-                .where(
-                    AgentWorkspaceBinding.tenant_id == tenant_id,
-                    AgentWorkspaceBinding.workspace_id == workspace_id,
-                    AgentWorkspaceBinding.status == AgentWorkingResourceStatus.RETIRED,
-                )
-                .order_by(AgentWorkspaceBinding.created_at)
-            ).all()
-            if not bindings:
-                raise AgentWorkspaceError(
-                    f"RETIRED Workspace has no RETIRED Binding: tenant_id={tenant_id}, workspace_id={workspace_id}"
-                )
-            anchor = bindings[0]
-            remaining = [(binding.id, binding.backend_binding_ref) for binding in bindings[1:]]
-            workspace_ref = workspace.backend_workspace_ref
-            binding_ref = anchor.backend_binding_ref
-            anchor_id = anchor.id
+        if references is None:
+            return
+        if not references.bindings:
+            raise AgentWorkspaceError(
+                f"RETIRED Workspace has no RETIRED Binding: tenant_id={tenant_id}, workspace_id={workspace_id}"
+            )
+        anchor_id, binding_ref = references.bindings[0]
 
         failures: list[str] = []
         first_error: Exception | None = None
         with cls._client() as client:
-            targets = [(anchor_id, binding_ref, workspace_ref, True)] + [
-                (binding_id, backend_binding_ref, None, False) for binding_id, backend_binding_ref in remaining
+            targets = [(anchor_id, binding_ref, references.backend_workspace_ref, True)] + [
+                (binding_id, backend_binding_ref, None, False)
+                for binding_id, backend_binding_ref in references.bindings[1:]
             ]
             for binding_id, backend_binding_ref, target_workspace_ref, destroy_workspace in targets:
                 try:
@@ -383,22 +358,9 @@ class AgentWorkspaceService:
                 f"Failed to destroy {len(failures)} RETIRED Workspace Binding(s): {', '.join(failures)}"
             ) from first_error
 
-        binding_ids = [anchor_id, *(binding_id for binding_id, _binding_ref in remaining)]
         with session_factory.create_session() as session:
-            session.execute(
-                delete(AgentWorkspaceBinding).where(
-                    AgentWorkspaceBinding.id.in_(binding_ids),
-                    AgentWorkspaceBinding.tenant_id == tenant_id,
-                    AgentWorkspaceBinding.workspace_id == workspace_id,
-                    AgentWorkspaceBinding.status == AgentWorkingResourceStatus.RETIRED,
-                )
-            )
-            session.execute(
-                delete(AgentWorkspace).where(
-                    AgentWorkspace.id == workspace_id,
-                    AgentWorkspace.tenant_id == tenant_id,
-                    AgentWorkspace.status == AgentWorkingResourceStatus.RETIRED,
-                )
+            AgentWorkspaceRepository(session=session).delete_retired_workspace(
+                tenant_id=tenant_id, workspace_id=workspace_id, references=references
             )
             session.commit()
 

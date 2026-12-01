@@ -1,5 +1,8 @@
 from contextlib import nullcontext
 from datetime import datetime, timedelta
+from functools import partial
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 from types import SimpleNamespace
 from typing import Literal
 from unittest.mock import MagicMock
@@ -8,8 +11,10 @@ import httpx
 import pytest
 from dify_agent.client import Client
 from dify_agent.protocol import DestroyExecutionBindingRequest
-from sqlalchemy import event, select
+from sqlalchemy import Engine, event, select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import QueuePool
 
 from models.agent import (
     AgentConfigVersionKind,
@@ -25,7 +30,7 @@ from services.agent.workspace_service import (
     AgentWorkspaceService,
     WorkspaceOwnerScope,
 )
-from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
 
 
 def _scope() -> WorkspaceOwnerScope:
@@ -557,17 +562,13 @@ def test_collect_retired_workspace_without_retired_binding_raises(
         )
 
 
-def test_binding_collection_database_failure_propagates(monkeypatch: pytest.MonkeyPatch) -> None:
-    context = MagicMock()
-    session = context.__enter__.return_value
-    error = RuntimeError("database unavailable")
-    session.scalar.side_effect = error
-    monkeypatch.setattr("services.agent.workspace_service.session_factory.create_session", lambda: context)
+def test_binding_collection_database_failure_propagates(sqlite_session: Session) -> None:
+    """A failed ledger lookup propagates before any backend operation."""
+    sqlite_session.execute(text(f"DROP TABLE {AgentWorkspaceBinding.__tablename__}"))
+    sqlite_session.commit()
 
-    with pytest.raises(RuntimeError) as exc_info:
+    with pytest.raises(OperationalError, match="no such table"):
         AgentWorkspaceService.collect_retired_binding(tenant_id="tenant-1", binding_id="binding-1")
-
-    assert exc_info.value is error
 
 
 @pytest.mark.parametrize("sqlite_session", [(AgentWorkspace, AgentWorkspaceBinding)], indirect=True)
@@ -757,6 +758,85 @@ def test_collection_leaves_active_and_foreign_resources_untouched(
         assert stored_workspace.status is status
         assert stored_binding is not None
         assert stored_binding.status is status
+
+
+@pytest.mark.parametrize(
+    ("collector", "changed_resource"),
+    [("binding", "binding"), ("workspace", "workspace"), ("workspace", "binding")],
+)
+def test_collection_releases_session_and_rechecks_backend_reference(
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    collector: Literal["binding", "workspace"],
+    changed_resource: Literal["binding", "workspace"],
+) -> None:
+    """A stale collect request releases its read connection and preserves a changed ledger."""
+    workspace = _workspace(
+        status=AgentWorkingResourceStatus.RETIRED if collector == "workspace" else AgentWorkingResourceStatus.ACTIVE
+    )
+    binding = _binding(status=AgentWorkingResourceStatus.RETIRED)
+    with sqlite_session_factory.begin() as session:
+        session.add_all([workspace, binding])
+
+    if collector == "workspace":
+        collect = partial(
+            AgentWorkspaceService.collect_retired_workspace, tenant_id=workspace.tenant_id, workspace_id=workspace.id
+        )
+    else:
+        collect = partial(
+            AgentWorkspaceService.collect_retired_binding, tenant_id=binding.tenant_id, binding_id=binding.id
+        )
+
+    pool = sqlite_engine.pool
+    assert isinstance(pool, QueuePool)
+    destroys: list[tuple[str, DestroyExecutionBindingRequest, int]] = []
+
+    class BackendHandler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            """Acknowledge the old reference after a concurrent ledger change."""
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            destroys.append((self.path, DestroyExecutionBindingRequest.model_validate_json(body), pool.checkedout()))
+            with sqlite_session_factory.begin() as session:
+                if changed_resource == "workspace":
+                    session.get_one(AgentWorkspace, workspace.id).backend_workspace_ref = "new-workspace-ref"
+                else:
+                    session.get_one(AgentWorkspaceBinding, binding.id).backend_binding_ref = "new-binding-ref"
+            self.send_response(204)
+            self.end_headers()
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), BackendHandler) as server:
+        server_thread = Thread(target=server.serve_forever)
+        server_thread.start()
+        try:
+            with (
+                config_overrides_context(AGENT_BACKEND_BASE_URL=f"http://127.0.0.1:{server.server_port}"),
+                pytest.raises(AgentWorkspaceError, match="changed during collection"),
+            ):
+                collect()
+        finally:
+            server.shutdown()
+            server_thread.join()
+
+    assert destroys == [
+        (
+            "/execution-bindings/destroy",
+            DestroyExecutionBindingRequest(
+                binding_ref=binding.backend_binding_ref,
+                workspace_ref=workspace.backend_workspace_ref if collector == "workspace" else None,
+                destroy_workspace=collector == "workspace",
+            ),
+            0,
+        )
+    ]
+    with sqlite_session_factory() as session:
+        stored_workspace = session.get_one(AgentWorkspace, workspace.id)
+        stored_binding = session.get_one(AgentWorkspaceBinding, binding.id)
+        if changed_resource == "workspace":
+            assert stored_workspace.backend_workspace_ref == "new-workspace-ref"
+            assert stored_binding.backend_binding_ref == binding.backend_binding_ref
+        else:
+            assert stored_workspace.backend_workspace_ref == workspace.backend_workspace_ref
+            assert stored_binding.backend_binding_ref == "new-binding-ref"
 
 
 def test_binding_creation_ignores_unavailable_metering_configuration(
