@@ -1247,9 +1247,14 @@ class WorkflowServiceDifyPort:
         The caller owns the actor, draft revision and durable attempt. The generators
         receive the exact loaded draft and use ordinary execution and pause persistence.
         """
+        from extensions.ext_application_services import application_services
+
+        knowledge_retrieval = application_services().knowledge.retrieval
         pause = PauseStateLayerConfig(session_factory=_session_factory(), state_owner_user_id=draft.created_by)
         if app.mode == "advanced-chat":
-            generator = AdvancedChatAppGenerator(execution_driver=WorkflowRunAgg.run)
+            generator = AdvancedChatAppGenerator(
+                execution_driver=WorkflowRunAgg.run, knowledge_retrieval=knowledge_retrieval
+            )
             return generator.convert_to_event_stream(
                 generator.generate(
                     app_model=app,
@@ -1264,7 +1269,7 @@ class WorkflowServiceDifyPort:
                 )
             )
         session.commit()
-        generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+        generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run, knowledge_retrieval=knowledge_retrieval)
         return generator.convert_to_event_stream(
             generator.generate(
                 app_model=app,
