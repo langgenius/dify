@@ -1,11 +1,13 @@
+// oxlint-disable-next-line no-restricted-imports -- Internal transport delegates low-level HTTP execution to ./fetch.
+import type { IOtherOptions } from './fetch'
 import type { RequestGuard } from './request-guard'
-import type { OnUploadProgress } from './xhr-fetch'
 import { ORPCError } from '@orpc/client'
 import { discardRegistrationSessionState } from '@/app/components/base/amplitude/registration-session-state'
 import { asyncRunSafe } from '@/utils'
 import { isClient } from '@/utils/client'
 import { resolveLoginRedirectTarget } from '@/utils/login-redirect'
 import { basePath } from '@/utils/var'
+// oxlint-disable-next-line no-restricted-imports -- Internal transport delegates low-level HTTP execution to ./fetch.
 import { base } from './fetch'
 import { markErrorHandled } from './handled-error'
 import { getBootstrapRedirectPath, isTransientHttpError } from './http-error'
@@ -68,36 +70,8 @@ const handleWebAppAuthorizationError = (
   return recoverWebAppAuthorization(error, url)
 }
 
-export type IOtherOptions = {
-  isPublicAPI?: boolean
-  /** Account-wide Web APIs authenticate with the login Cookie, without an App Passport. */
-  isWebAppAccountAPI?: boolean
-  isMarketplaceAPI?: boolean
-  bodyStringify?: boolean
-  needAllResponseContent?: boolean
-  deleteContentType?: boolean
-  /** Lets the caller handle a regular 401 without triggering Console session recovery. */
-  handleUnauthorizedLocally?: boolean
-
-  /** If true, behaves like standard fetch: no URL prefix, returns raw Response */
-  fetchCompat?: boolean
-  request?: Request
-  /** Sends the request over XHR to report request-body upload progress. */
-  onUploadProgress?: OnUploadProgress
-  /**
-   * `false` lifts the time limit on the response headers. Event streams send their headers with
-   * the first frame, which can take longer than the limit; abort them through their signal.
-   */
-  timeout?: false
-
-  getAbortController?: (abortController: AbortController) => void
-}
-
-const discardRegistrationStateForConsoleAuthBoundary = ({
-  isMarketplaceAPI,
-  isPublicAPI,
-}: IOtherOptions) => {
-  if (isMarketplaceAPI || isPublicAPI) return
+const discardRegistrationStateForConsoleAuthBoundary = ({ isPublicAPI }: IOtherOptions) => {
+  if (isPublicAPI) return
   discardRegistrationSessionState()
 }
 
@@ -173,8 +147,11 @@ function requiredWebSSOLogin(message?: string, code?: number) {
 
 const baseFetch = base
 
-// base request
-/** @deprecated Use generated contract clients for new APIs. Special transports require a scoped lint exception. */
+/**
+ * Internal browser HTTP transport used by the generated Console and WebApp adapters.
+ * Business modules must call `consoleClient`/`consoleQuery` or `webAppClient`/`webAppQuery`
+ * instead of importing this file directly.
+ */
 export const request = async <T>(url: string, options = {}, otherOptions?: IOtherOptions) => {
   try {
     const otherOptionsForBaseFetch = otherOptions || {}

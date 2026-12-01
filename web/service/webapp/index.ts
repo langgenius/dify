@@ -13,6 +13,8 @@ export type WebAppClientContext = TanstackQueryOperationContext & {
   address?: WebAppAddress
   authSession?: number
   headers?: Record<string, string>
+  /** Captures the unbuffered streaming Response before OpenAPILink reads the body. */
+  onRawResponse?: (response: Response) => void
   onUploadProgress?: OnUploadProgress
   stream?: boolean
   timeout?: false

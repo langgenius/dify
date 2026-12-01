@@ -9,7 +9,6 @@ const request = vi.hoisted(() =>
 )
 
 vi.mock('../base', () => ({
-  getPublic: vi.fn(),
   request,
 }))
 

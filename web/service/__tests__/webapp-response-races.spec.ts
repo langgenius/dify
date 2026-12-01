@@ -81,7 +81,6 @@ it.each([
     const readBody = vi.spyOn(Response.prototype, 'json')
     const pending = delayedErrorResponse(status)
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(pending.response)
-    // oxlint-disable-next-line typescript/no-deprecated -- Reproduce the stale JSON error through the legacy transport owner being fixed.
     const result = request('/site', {}, { isPublicAPI: true }).catch((error: unknown) => error)
     await pending.reading
     await waitFor(() => expect(readBody).toHaveBeenCalled())
@@ -99,7 +98,6 @@ it.each([
 
 it('preserves a real IP denial for the unchanged account', async () => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(denied, { status: 403 }))
-  // oxlint-disable-next-line typescript/no-deprecated -- Verify the same legacy transport still surfaces a current-account access denial.
   await expect(request('/site', {}, { isPublicAPI: true })).rejects.toMatchObject({ status: 403 })
   expect(appAccessStore.get(appAccessErrorAtom)).toMatchObject({ reason: 'ip_access_denied' })
   expect(toast.error).not.toHaveBeenCalled()

@@ -35,7 +35,6 @@ import {
   isAppAccessScopeCurrent,
 } from '@/features/app-access-error/state'
 import { consoleClient } from '@/service/console'
-import { request } from './base'
 import { streamEvents } from './event-stream'
 import { webAppClient } from './webapp'
 import { resolveWebAppAddress } from './webapp-address'
@@ -491,6 +490,17 @@ export const audioToText = (
   )
 }
 
+const captureRawResponse = async (
+  invoke: (onRawResponse: (response: Response) => void) => Promise<unknown>,
+): Promise<Response> => {
+  let rawResponse: Response | undefined
+  await invoke((response) => {
+    rawResponse = response
+  })
+  if (!rawResponse) throw new Error('Expected a raw audio response.')
+  return rawResponse
+}
+
 export const textToAudioStream = (
   url: string,
   appSourceType: AppSourceType,
@@ -501,8 +511,12 @@ export const textToAudioStream = (
     text?: string | null | undefined
   },
 ): Promise<Response> => {
-  const agentId =
-    appSourceType !== AppSourceType.webApp && /^\/agent\/([^/]+)\/text-to-audio$/.exec(url)?.[1]
+  if (appSourceType === AppSourceType.webApp) {
+    return captureRawResponse((onRawResponse) =>
+      webAppClient.textToAudio.post({ body }, { context: { onRawResponse } }),
+    )
+  }
+  const agentId = /^\/agent\/([^/]+)\/text-to-audio$/.exec(url)?.[1]
   if (agentId) {
     return (
       consoleClient.agent.byAgentId.textToAudio
@@ -514,13 +528,34 @@ export const textToAudioStream = (
         .then((audio) => new Response(audio))
     )
   }
-  // Generated clients read binary responses to the end; the player plays the audio as it streams.
-  // oxlint-disable-next-line typescript/no-deprecated -- Streamed audio needs the raw Response, which generated clients do not return.
-  return request<Response>(
-    url,
-    { body, method: 'POST' },
-    { isPublicAPI: getIsPublicAPI(appSourceType), needAllResponseContent: true },
-  )
+  const installedAppId = /^\/installed-apps\/([^/]+)\/text-to-audio$/.exec(url)?.[1]
+  if (installedAppId) {
+    return captureRawResponse((onRawResponse) =>
+      consoleClient.installedApps.byInstalledAppId.textToAudio.post(
+        { params: { installed_app_id: installedAppId }, body },
+        { context: { onRawResponse } },
+      ),
+    )
+  }
+  const appId = /^\/apps\/([^/]+)\/text-to-audio$/.exec(url)?.[1]
+  if (appId) {
+    return captureRawResponse((onRawResponse) =>
+      consoleClient.apps.byAppId.textToAudio.post(
+        { params: { app_id: appId }, body: { ...body, text: body.text ?? '' } },
+        { context: { onRawResponse } },
+      ),
+    )
+  }
+  const trialAppId = /^\/trial-apps\/([^/]+)\/text-to-audio$/.exec(url)?.[1]
+  if (trialAppId) {
+    return captureRawResponse((onRawResponse) =>
+      consoleClient.trialApps.byAppId.textToAudio.post(
+        { params: { app_id: trialAppId }, body },
+        { context: { onRawResponse } },
+      ),
+    )
+  }
+  return Promise.reject(new Error(`Unsupported text-to-audio endpoint: ${url}`))
 }
 
 type AccessTokenResponse = { access_token: string }

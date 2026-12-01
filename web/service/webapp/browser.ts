@@ -32,6 +32,12 @@ const isStandalonePublicPath = (path: string) =>
   path === '/human-input-forms/files' ||
   path.startsWith('/human-input/')
 
+const forwardRawResponse = (response: Response, onRawResponse?: (response: Response) => void) => {
+  if (!onRawResponse) return response
+  onRawResponse(response)
+  return new Response(null, { status: 204 })
+}
+
 export const webAppBrowserLink = new OpenAPILink<WebAppClientContext>(webAppContract, {
   url: getWebAppApiBaseURL,
   headers: ({ context }) => context.headers ?? {},
@@ -41,13 +47,13 @@ export const webAppBrowserLink = new OpenAPILink<WebAppClientContext>(webAppCont
     const readBody = input.method !== 'GET' && input.method !== 'HEAD'
     const timeout = options.context.stream || options.context.timeout === false ? false : undefined
     if (path === '/system-features') {
-      // oxlint-disable-next-line typescript/no-deprecated -- Public bootstrap must use the existing transport without requiring an App Code or Passport.
-      return request<Response>(url.href, init, {
+      const response = await request<Response>(url.href, init, {
         isPublicAPI: true,
         isWebAppAccountAPI: true,
         fetchCompat: true,
         request: input,
       })
+      return forwardRawResponse(response, options.context.onRawResponse)
     }
     if (
       path.startsWith('/me/') ||
@@ -61,7 +67,6 @@ export const webAppBrowserLink = new OpenAPILink<WebAppClientContext>(webAppCont
           throw new DOMException('The Web App account changed.', 'AbortError')
       }
       assertCurrentAccount()
-      // oxlint-disable-next-line typescript/no-deprecated -- The generated account client uses the existing Cookie, HTTP error, and account-session transport.
       const response = await request<Response>(url.href, init, {
         isPublicAPI: true,
         isWebAppAccountAPI: true,
@@ -99,7 +104,7 @@ export const webAppBrowserLink = new OpenAPILink<WebAppClientContext>(webAppCont
         throw error
       })
       assertCurrentAccount()
-      return response
+      return forwardRawResponse(response, options.context.onRawResponse)
     }
     // Capture scope per request; a shared client must never retain the previous App.
     const address = options.context.address ?? resolveWebAppAddress()
@@ -110,14 +115,14 @@ export const webAppBrowserLink = new OpenAPILink<WebAppClientContext>(webAppCont
           unscopedURL.href !== input.url
             ? await withWebAppRequestURL(input, unscopedURL, readBody)
             : input
-        // oxlint-disable-next-line typescript/no-deprecated -- Generated Web calls must retain public passport, auth recovery, and access guard handling.
-        return request<Response>(unscopedURL.href, init, {
+        const response = await request<Response>(unscopedURL.href, init, {
           isPublicAPI: true,
           fetchCompat: true,
           request: unscopedRequest,
           onUploadProgress: options.context.onUploadProgress,
           timeout,
         })
+        return forwardRawResponse(response, options.context.onRawResponse)
       }
       throw new DOMException('No active Web App.', 'AbortError')
     }
@@ -142,7 +147,6 @@ export const webAppBrowserLink = new OpenAPILink<WebAppClientContext>(webAppCont
       scopedRequest = await withWebAppRequestURL(input, scopedURL, readBody)
       assertCurrentApp()
     }
-    // oxlint-disable-next-line typescript/no-deprecated -- Generated Web calls must retain public passport, auth recovery, and access guard handling.
     const response = await request<Response>(scopedURL.href, init, {
       isPublicAPI: true,
       fetchCompat: true,
@@ -151,7 +155,7 @@ export const webAppBrowserLink = new OpenAPILink<WebAppClientContext>(webAppCont
       timeout,
     })
     assertCurrentApp()
-    return response
+    return forwardRawResponse(response, options.context.onRawResponse)
   },
   interceptors: [validateDefinedErrors(webAppContract)],
 })
