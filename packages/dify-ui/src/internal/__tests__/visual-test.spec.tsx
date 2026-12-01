@@ -321,4 +321,85 @@ describe('visual-test helper', () => {
       expect(capturedName).toMatch(/^isolated-capture-[0-9a-f]{8}-light$/)
     })
   })
+
+  it('merges default and scenario comparatorOptions and screenshotOptions and forwards them to toMatchScreenshot', async () => {
+    const capturedContexts: Array<
+      Pick<VisualCaptureContext, 'comparatorOptions' | 'screenshotOptions'>
+    > = []
+
+    await expectVisualThemes(
+      {
+        comparatorOptions: {
+          allowedMismatchedPixels: 4,
+        },
+        screenshotOptions: {
+          caret: 'initial',
+        },
+        render: () => <span>Strict budget</span>,
+      },
+      {
+        name: 'merged-options',
+        themes: ['light'],
+        comparatorOptions: {
+          threshold: 0.05,
+          allowedMismatchedPixels: 20,
+          allowedMismatchedPixelRatio: 0.0005,
+        },
+        screenshotOptions: {
+          animations: 'disabled',
+        },
+        capture: ({ comparatorOptions, screenshotOptions }) => {
+          capturedContexts.push({ comparatorOptions, screenshotOptions })
+        },
+      },
+    )
+
+    expect(capturedContexts).toEqual([
+      {
+        comparatorOptions: {
+          threshold: 0.05,
+          allowedMismatchedPixels: 4,
+          allowedMismatchedPixelRatio: 0.0005,
+        },
+        screenshotOptions: {
+          animations: 'disabled',
+          caret: 'initial',
+        },
+      },
+    ])
+
+    const toMatchScreenshot = vi.fn().mockResolvedValue(undefined)
+    const elementSpy = vi.spyOn(expect, 'element').mockReturnValue({
+      toMatchScreenshot,
+    } as unknown as ReturnType<typeof expect.element>)
+
+    try {
+      await expectVisualThemes(
+        {
+          comparatorOptions: {
+            allowedMismatchedPixels: 4,
+            allowedMismatchedPixelRatio: 0.0005,
+          },
+          render: () => <span>Default matcher</span>,
+        },
+        {
+          name: 'default-matcher',
+          themes: ['light'],
+        },
+      )
+
+      expect(elementSpy).toHaveBeenCalledTimes(1)
+      expect(toMatchScreenshot).toHaveBeenCalledWith(
+        expect.stringMatching(/^default-matcher-[0-9a-f]{8}-light$/),
+        {
+          comparatorOptions: {
+            allowedMismatchedPixels: 4,
+            allowedMismatchedPixelRatio: 0.0005,
+          },
+        },
+      )
+    } finally {
+      elementSpy.mockRestore()
+    }
+  })
 })
