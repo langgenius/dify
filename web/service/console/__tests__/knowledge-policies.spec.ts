@@ -367,7 +367,13 @@ describe('knowledge space mutation policies', () => {
       space().goldenQuestions.get.queryKey({
         input: { params: { control_space_id }, query: {} },
       })
-    seed(questions('space-1'), questions('space-2'))
+    const list = space().goldenQuestions.get.infiniteOptions({
+      input: () => ({ params, query: { limit: 50 } }),
+      getNextPageParam: () => undefined,
+      initialPageParam: null,
+    }).queryKey
+    const activeCount = [...questions('space-1'), 'active-count']
+    seed(questions('space-1'), questions('space-2'), list, activeCount)
 
     await succeed(
       options() as MutationPolicy<unknown>,
@@ -379,6 +385,8 @@ describe('knowledge space mutation policies', () => {
     )
 
     expect(isInvalidated(questions('space-1'))).toBe(true)
+    expect(isInvalidated(list)).toBe(true)
+    expect(isInvalidated(activeCount)).toBe(true)
     expect(isInvalidated(questions('space-2'))).toBe(false)
   })
 
