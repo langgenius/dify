@@ -149,20 +149,6 @@ export const useUpdateModelList = () => {
   return updateModelList
 }
 
-export const useInvalidateDefaultModel = () => {
-  const queryClient = useQueryClient()
-
-  return useCallback(
-    (type: ModelTypeEnum) => {
-      void invalidateQueryKeys(queryClient, [
-        consoleQuery.workspaces.current.defaultModel.get.queryKey({
-          input: { query: { model_type: type } },
-        }),
-      ])
-    },
-    [queryClient],
-  )
-}
 export const useUpdateModelProviders = () => {
   const queryClient = useQueryClient()
 

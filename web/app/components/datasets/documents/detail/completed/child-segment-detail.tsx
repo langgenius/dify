@@ -15,7 +15,7 @@ import { ActionButtons } from './common/action-buttons'
 import ChunkContent from './common/chunk-content'
 import Dot from './common/dot'
 import { SegmentIndexTag } from './common/segment-index-tag'
-import { useSegmentListContext } from './index'
+import { useSegmentListContext } from './segment-list-context'
 
 type IChildSegmentDetailProps = {
   chunkId: string
