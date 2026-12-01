@@ -162,7 +162,7 @@ def _copy_roster_snapshot_to_binding(
     if source_snapshot_id and source_snapshot_id != source_version.id:
         raise WorkflowComposerSourceSnapshotChangedError
 
-    agent = create_workflow_only_agent(
+    agent, version = create_workflow_only_agent(
         session,
         tenant_id=tenant_id,
         app_id=app_id,
@@ -183,20 +183,15 @@ def _copy_roster_snapshot_to_binding(
         source_agent_id=source.id,
         source_snapshot_id=source_version.id,
         target_agent_id=agent.id,
-        target_snapshot_id=agent.active_config_snapshot_id,
+        target_snapshot_id=version.id,
         user_id=account_id,
     )
     binding.binding_type = WorkflowAgentBindingType.INLINE_AGENT
     binding.agent_id = agent.id
-    binding.current_snapshot_id = agent.active_config_snapshot_id
+    binding.current_snapshot_id = version.id
     binding.updated_by = account_id
     session.flush()
 
-    version = find_agent_snapshot(
-        session=session, tenant_id=tenant_id, agent_id=agent.id, version_id=agent.active_config_snapshot_id
-    )
-    if version is None:
-        raise AgentComposerSnapshotMissingError
     return agent, version
 
 

@@ -650,7 +650,7 @@ class AgentComposerService:
             return binding
 
         agent_soul = payload.agent_soul or AgentSoulConfig()
-        agent = cls._create_workflow_only_agent(
+        agent, _ = cls._create_workflow_only_agent(
             session=session,
             tenant_id=tenant_id,
             app_id=app_id,
@@ -701,7 +701,7 @@ class AgentComposerService:
             raise ValueError("Start from Scratch must not provide an existing inline agent binding.")
 
         agent_soul = payload.agent_soul or AgentSoulConfig()
-        agent = cls._create_workflow_only_agent(
+        agent, _ = cls._create_workflow_only_agent(
             session=session,
             tenant_id=tenant_id,
             app_id=app_id,

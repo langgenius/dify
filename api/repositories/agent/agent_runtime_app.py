@@ -96,12 +96,12 @@ def create_workflow_only_agent(
     icon_type: AgentIconType | None = None,
     icon: str | None = None,
     icon_background: str | None = None,
-) -> Agent:
+) -> tuple[Agent, AgentConfigSnapshot]:
     """Stage an inline Agent, its hidden App, and its initial published version.
 
     The caller supplies a tenant-owned workflow node and retains commit or
-    rollback ownership. The returned Agent has its backing App and active
-    snapshot assigned, with the new file references locked in this transaction.
+    rollback ownership. Return the Agent and its flushed active snapshot, with
+    the new file references locked in this transaction.
     """
     agent_name = name or f"Workflow Agent {node_id}"
     backing_app = create_hidden_backing_app(
@@ -153,7 +153,7 @@ def create_workflow_only_agent(
     agent.active_config_snapshot_id = version.id
     agent.active_config_has_model = agent_soul_has_model(agent_soul)
     agent.active_config_is_published = True
-    return agent
+    return agent, version
 
 
 def ensure_workflow_agent_backing_app(session: Session, *, agent: Agent, account_id: str | None) -> str | None:

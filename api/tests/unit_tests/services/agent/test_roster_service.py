@@ -956,7 +956,10 @@ def test_composer_save_helpers_create_and_rebind_agents(monkeypatch: pytest.Monk
         scope=AgentScope.WORKFLOW_ONLY,
     )
     create_roster_calls = []
-    monkeypatch.setattr(AgentComposerService, "_create_workflow_only_agent", lambda **kwargs: workflow_agent)
+    inline_snapshot = _snapshot(snapshot_id="inline-version-1", agent_id=workflow_agent.id)
+    monkeypatch.setattr(
+        AgentComposerService, "_create_workflow_only_agent", lambda **kwargs: (workflow_agent, inline_snapshot)
+    )
 
     def fake_create_roster_agent_for_composer(**kwargs):
         create_roster_calls.append(kwargs)
@@ -1320,11 +1323,12 @@ def test_node_job_only_switches_roster_binding_to_inline_agent(
         id="inline-agent-1",
         active_config_snapshot_id="inline-version-1",
     )
+    created_snapshot = _snapshot(snapshot_id="inline-version-1", agent_id=created_agent.id)
     captured: dict[str, object] = {}
 
     def fake_create_workflow_only_agent(**kwargs):
         captured.update(kwargs)
-        return created_agent
+        return created_agent, created_snapshot
 
     monkeypatch.setattr(AgentComposerService, "_create_workflow_only_agent", fake_create_workflow_only_agent)
     existing_node_job = WorkflowNodeJobConfig(workflow_prompt="keep the existing task")
@@ -1508,7 +1512,7 @@ def test_composer_create_agents_syncs_active_config_has_model(
     monkeypatch.setattr(AgentComposerService, "_create_config_version", create_config_version)
     agent_soul = _agent_soul_with_model()
 
-    workflow_agent = AgentComposerService._create_workflow_only_agent(
+    workflow_agent, inline_snapshot = AgentComposerService._create_workflow_only_agent(
         session=session,
         tenant_id="tenant-1",
         app_id="app-1",
@@ -1527,8 +1531,8 @@ def test_composer_create_agents_syncs_active_config_has_model(
         version_note=None,
     )
 
-    assert workflow_agent.active_config_snapshot_id is not None
-    inline_snapshot = session.get_one(AgentConfigSnapshot, workflow_agent.active_config_snapshot_id)
+    assert workflow_agent.active_config_snapshot_id == inline_snapshot.id
+    assert session.get_one(AgentConfigSnapshot, inline_snapshot.id) is inline_snapshot
     assert inline_snapshot.tenant_id == workflow_agent.tenant_id
     assert inline_snapshot.agent_id == workflow_agent.id
     assert inline_snapshot.home_snapshot_id is None
