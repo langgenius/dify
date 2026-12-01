@@ -40,8 +40,9 @@ vi.mock('@/service/webapp', () => ({
       profile: {
         get: {
           queryKey: () => ['webapp', 'account', 'profile'],
-          queryOptions: (options: object) => ({
+          queryOptions: (options: { context?: { authSession?: number } } = {}) => ({
             ...options,
+            queryKey: ['webapp', 'account', 'profile', options.context?.authSession],
             queryFn: () => webAppClient.account.profile.get(),
           }),
         },

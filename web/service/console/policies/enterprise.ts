@@ -1,5 +1,6 @@
 import type { ConsolePolicies, ConsoleQuery } from './types'
-import { addCreatedKeyToLists, invalidateQueryKeys } from './shared'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { addCreatedKeyToLists } from './shared'
 
 export function enterprisePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['enterprise'] {
   return {

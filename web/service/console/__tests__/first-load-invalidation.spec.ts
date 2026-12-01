@@ -2,9 +2,9 @@ import type { MutationFunctionContext, QueryKey } from '@tanstack/react-query'
 import { MutationCache, MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { createDeferred } from '@/test/deferred'
 import { createMutationInvalidation } from '../mutation-invalidation'
-import { invalidateQueryKeys } from '../policies/shared'
 
 type List = { data: string[] }
 
