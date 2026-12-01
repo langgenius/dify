@@ -306,8 +306,7 @@ export const useRefreshModel = () => {
             },
           },
         })
-      queryClient.invalidateQueries({
-        queryKey: modelProviderModelListQueryKey,
+      void invalidateQueryKeys(queryClient, [modelProviderModelListQueryKey], {
         exact: true,
         refetchType: 'none',
       })
@@ -323,8 +322,7 @@ export const useRefreshModel = () => {
         provider.custom_configuration.status === CustomConfigurationStatusEnum.active
       ) {
         expandModelProviderList(provider.provider)
-        queryClient.invalidateQueries({
-          queryKey: modelProviderModelListQueryKey,
+        void invalidateQueryKeys(queryClient, [modelProviderModelListQueryKey], {
           exact: true,
           refetchType: 'active',
         })

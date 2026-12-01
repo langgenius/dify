@@ -45,13 +45,13 @@ export const useInvalidPluginCredentialInfoHook = (pluginPayload: PluginPayload)
   return (options?: InvalidateOptions) => {
     if (toolListQueryKey) void invalidateQueryKeys(queryClient, [toolListQueryKey])
     if (category !== AuthCategory.tool) return
-    return queryClient.invalidateQueries(
-      {
-        queryKey:
-          consoleQuery.workspaces.current.toolProvider.builtin.byProvider.credential.info.get.key({
-            input: { params: { provider } },
-          }),
-      },
+    return invalidateQueryKeys(
+      queryClient,
+      [
+        consoleQuery.workspaces.current.toolProvider.builtin.byProvider.credential.info.get.key({
+          input: { params: { provider } },
+        }),
+      ],
       options,
     )
   }

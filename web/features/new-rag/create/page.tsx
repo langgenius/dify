@@ -448,16 +448,11 @@ function CreateKnowledgeSession() {
             deploymentEdition === 'CLOUD' &&
             validUploads.some(({ id }) => uploadProgressRef.current.get(id)?.phase === 'completed')
           )
-            void Promise.allSettled([
-              queryClient.invalidateQueries(
-                { queryKey: consoleQuery.features.get.key() },
-                { cancelRefetch: false },
-              ),
-              queryClient.invalidateQueries(
-                { queryKey: consoleQuery.features.vectorSpace.get.key() },
-                { cancelRefetch: false },
-              ),
-            ])
+            void invalidateQueryKeys(
+              queryClient,
+              [consoleQuery.features.get.key(), consoleQuery.features.vectorSpace.get.key()],
+              { cancelRefetch: false },
+            ).catch(() => undefined)
         }
       }
 
