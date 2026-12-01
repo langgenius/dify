@@ -129,18 +129,16 @@ def parse_build_plan_response(data: object) -> WorkflowPlan | BuildClarification
 
 
 class ResourceDiscovery(list[ResourceOption]):  # noqa: FURB189 - preserve the existing list-valued agent port
-    """Server facts; model hints may ask a question, never waive a goal."""
+    """Recommended resources and availability of the workspace knowledge catalogue."""
 
     def __init__(
         self,
         options: list[ResourceOption],
         *,
         knowledge_source_unavailable: bool = False,
-        knowledge_requires_clarification: bool = False,
     ) -> None:
         super().__init__(options)
         self.knowledge_source_unavailable = knowledge_source_unavailable
-        self.knowledge_requires_clarification = knowledge_requires_clarification
 
 
 _KNOWLEDGE_CUE = re.compile(r"知识库|知识检索|knowledge[ _-]+(?:bases?|retrieval)", re.IGNORECASE)
@@ -255,23 +253,6 @@ def validated_confirmed_requirement_keys(value: object) -> list[str] | None:
     ):
         return None
     return list(value)
-
-
-def has_confirmed_knowledge_source_cue(
-    goal: str, requirements: dict[str, object], confirmed_keys: list[str] | None
-) -> bool:
-    """Discount derived summaries only for an already recognized raw exclusion.
-
-    Keep all requirements for unknown provenance or goals without an explicit
-    excluded source. Confirmed keys refer to current values, including defaults;
-    a missing current key is unproven and must keep the source gate closed.
-    """
-    keys = validated_confirmed_requirement_keys(confirmed_keys)
-    if keys is None or not _KNOWLEDGE_CUE.search(goal) or has_knowledge_source_cue(goal, {}):
-        return has_knowledge_source_cue(goal, requirements)
-    if any(key not in requirements for key in keys):
-        return True
-    return has_knowledge_source_cue(goal, {key: requirements[key] for key in keys})
 
 
 class EditPlanNotActionableError(RuntimeError):

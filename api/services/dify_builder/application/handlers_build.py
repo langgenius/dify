@@ -99,6 +99,7 @@ from services.dify_builder.initial_draft import build_intents_for_draft
 from services.dify_builder.knowledge_source_intent import (
     current_source_intent,
     established_source_required,
+    has_knowledge_requirement,
     planning_requirements,
     record_source_intent,
     source_intent_needs_refresh,
@@ -107,7 +108,6 @@ from services.dify_builder.plan import (
     BuildClarification,
     ResourceDiscovery,
     WorkflowPlan,
-    has_confirmed_knowledge_source_cue,
     make_plan_card,
     store_plan,
     validated_confirmed_requirement_keys,
@@ -480,9 +480,6 @@ def _discover_and_offer_resources(
     fc.resource_selection["knowledge_source_unavailable"] = (
         isinstance(options, ResourceDiscovery) and options.knowledge_source_unavailable
     )
-    fc.resource_selection["knowledge_requires_clarification"] = (
-        isinstance(options, ResourceDiscovery) and options.knowledge_requires_clarification
-    )
     if _knowledge_waived(fc):
         options = [option for option in options if option.kind != "knowledge"]
     # Persist the actual offered knowledge IDs, not model assertions or client
@@ -611,16 +608,9 @@ def _knowledge_discovery_required(fc: DifyBuilderContext) -> bool:
     if established_source_required(fc):
         return True
     intent = current_source_intent(fc)
-    if intent is not None and intent["state"] in ("required", "excluded"):
-        return intent["state"] == "required"
-    if fc.knowledge_source_intent and (
-        intent is None or (intent["state"] == "unknown" and bool(fc.confirmed_requirement_keys))
-    ):
-        # A changed typed answer can request a source without spelling it in
-        # its value (for example a submitted bool). Missing refresh must not
-        # silently reuse the old negative or infer intent from its field key.
-        return True
-    return has_confirmed_knowledge_source_cue(fc.goal_text, fc.requirements, fc.confirmed_requirement_keys)
+    if intent is not None and intent["state"] == "excluded":
+        return False
+    return has_knowledge_requirement(fc)
 
 
 def _ask_knowledge_decision(env: Env, turn: Turn, s: Session, fc: DifyBuilderContext) -> StepResult:
@@ -707,6 +697,8 @@ def _handle_knowledge_decision(env: Env, turn: Turn, s: Session, fc: DifyBuilder
     previous = fc.resource_selection.get("knowledge_scope_decision")
     if choice == "retain" and isinstance(previous, dict) and previous.get("card_key") == key:
         if previous.get("choice") == "retain" and previous.get("scope_kind") == "logical_task":
+            if turn.action is not None:
+                turn.action.interaction_response = None
             return StepResult(next=PcState.BUILD_GOAL_ANALYSIS, context=fc)
     pending = {**pending, "scope_digest": _knowledge_scope(fc), "scope_kind": "logical_task"}
     fc.resource_selection["knowledge_decision_pending"] = pending
@@ -837,8 +829,10 @@ def _knowledge_wait(
                             "Use the options below to explicitly adjust the goal, or stop the task."
                         )
                     ),
-                    fields=build_form_fields(fc.form_fields),
-                    values={pending["card_key"]: pending["options"][0]},
+                    fields=[
+                        replace(field, options=[pending["options"][1]]) for field in build_form_fields(fc.form_fields)
+                    ],
+                    values={},
                 ),
             )
         )
@@ -893,17 +887,7 @@ def handle_resource_recommendation(env: Env, turn: Turn, s: Session, fc: DifyBui
         return _knowledge_wait(
             env, s, fc, unavailable=True, execution=progress.finish(status=ExecutionProgressStatus.ERROR)
         )
-    if (
-        not requested_knowledge
-        and not _knowledge_waived(fc)
-        and (
-            offered_knowledge
-            or fc.resource_selection.get("blocked_capability") == "knowledge_retrieval_phase_two"
-            or fc.resource_selection.get("knowledge_source_unavailable")
-            or fc.resource_selection.get("knowledge_requires_clarification")
-            or _knowledge_discovery_required(fc)
-        )
-    ):
+    if not requested_knowledge and _knowledge_discovery_required(fc):
         progress.fail_step("build-bind-resources")
         progress.finish(status=ExecutionProgressStatus.ERROR)
         return _ask_knowledge_decision(env, turn, s, fc)

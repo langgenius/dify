@@ -350,7 +350,7 @@ def test_old_planning_intent_cannot_be_rebound_after_a_new_real_answer() -> None
 
 
 @pytest.mark.parametrize("guard", ["offered", "knowledge_source_unavailable", "knowledge_requires_clarification"])
-def test_fresh_semantic_exclusion_does_not_override_independent_source_guards(
+def test_unselected_knowledge_signals_do_not_override_a_grounded_exclusion(
     monkeypatch: pytest.MonkeyPatch, guard: str
 ) -> None:
     runner, repo, current, actor, _, _ = start_dialog(monkeypatch)
@@ -368,8 +368,8 @@ def test_fresh_semantic_exclusion_does_not_override_independent_source_guards(
             action=Action(kind="confirm_resources", payload={"resource_ids": [MODEL]}, base_version=current.version),
         ),
     )
-    assert result.current_state == PcState.BUILD_GOAL_ANALYSIS
-    assert repo.get_session(current.id)[1].resource_selection["knowledge_decision_pending"]
+    assert result.current_state == PcState.BUILD_PLAN_APPROVAL
+    assert "knowledge_decision_pending" not in repo.get_session(current.id)[1].resource_selection
 
 
 def test_confirmed_bool_source_cannot_match_a_changed_numeric_value() -> None:
@@ -426,6 +426,34 @@ def test_missing_or_unknown_refresh_cannot_drop_a_new_typed_source_answer(result
     }
     record_source_intent(context, result)
     assert _knowledge_discovery_required(context)
+
+
+@pytest.mark.parametrize(
+    "intent", [None, {"state": "unknown", "evidence": []}, {"state": "required", "evidence": ["Test Agent"]}]
+)
+def test_agent_binding_clarification_cannot_turn_into_a_knowledge_goal(intent: object) -> None:
+    from services.dify_builder.knowledge_source_intent import record_source_intent
+    from tests.unit_tests.services.dify_builder.test_knowledge_discovery import confirm
+
+    goal = "Start → LLM → Code → Test Agent → End."
+    context = DifyBuilderContext(goal_text=goal, confirmed_requirement_keys=[])
+    record_source_intent(context, {"state": "unspecified", "evidence": []})
+    context.requirements = {"agent_input": "text", "suggested_source": "Use a knowledge base"}
+    context.confirmed_requirement_keys = ["agent_input"]
+    context.confirmed_requirement_sources["agent_input"] = {
+        "label": "Test Agent published input",
+        "type": "text",
+        "value": "text",
+    }
+    context.resource_selection["knowledge_requires_clarification"] = True
+    record_source_intent(context, intent)
+    plan = WorkflowPlan("Agent workflow", "Text", "Result", ["Run Test Agent"], used_resource_ids=[MODEL])
+    result, stored, _, items = confirm(ReconciliationAgent(plan), offered=[], ids=[MODEL], context=context)
+
+    assert result.current_state == PcState.BUILD_PLAN_APPROVAL
+    assert stored.goal_text == goal
+    assert "knowledge_decision_pending" not in stored.resource_selection
+    assert not any(item.kind == "form" for item in items)
 
 
 def test_semantic_source_survives_the_real_context_json_boundary() -> None:

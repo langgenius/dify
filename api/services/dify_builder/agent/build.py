@@ -856,7 +856,7 @@ _KNOWLEDGE_DISCOVERY_RULES = (
     "when its actor-scoped metadata says use=allowed, as a discovery-only preference. "
     "Readiness waiting_setup, empty or indexing documents, and unsupported runtime do not exclude this preference. "
     "Copy the complete knowledge:<id> verbatim, never a bare dataset UUID, into resource_ids; "
-    "explain the source's relevance in selection_reasons and set knowledge_requires_clarification=true. "
+    "explain the source's relevance in selection_reasons. "
     "Respect optional and negative source instructions; do not invent a missing identity or select a source "
     "without actor use permission. Preference selection never authorizes retrieval, binding, "
     "or waiving a source requirement."
@@ -923,12 +923,6 @@ def discover_resources(
         '{"resource_ids": ["<id>", ...], "selection_reasons": {"<selected resource id>": "<reason>"}}.'
     )
     system += KNOWLEDGE_SOURCE_DOMAIN_INSTRUCTION
-    system += (
-        " Include boolean knowledge_requires_clarification: true when the original goal or confirmed requirements "
-        "depend on a Workspace dataset or native Knowledge source, even with no available IDs. "
-        "Company/product documents accessed only through external Tools or MCP do not establish that dependency. "
-        "This hint only asks the user about unsupported retrieval; false never authorizes omitting a source constraint."
-    )
     if inv.dataset_source_error:
         system += " Knowledge catalogue is unavailable; do not report that no accessible knowledge bases exist."
     if inv.agent_source_error:
@@ -950,10 +944,8 @@ def discover_resources(
     system += llm.json_language_instruction("selection_reasons business explanations", reply_language=reply_language)
     listing = "\n".join(_discovery_line(rid, kind, ref) for rid, (kind, ref) in catalog.items())
     user = f"{_cognition_source(goal_text, requirements)}\n\nPLAN:\n{chr(10).join(plan_items)}\n\nAVAILABLE:\n{listing}"
-    knowledge_requires_clarification = False
     try:
         data = llm.invoke_json(model, system=system, user=user, on_reasoning=on_reasoning)
-        knowledge_requires_clarification = data.get("knowledge_requires_clarification") is True
         selected = data.get("resource_ids")
         selected_sources: dict[str, str] = {}
         for raw_id in selected if isinstance(selected, list) else []:
@@ -1052,7 +1044,6 @@ def discover_resources(
     return ResourceDiscovery(
         options,
         knowledge_source_unavailable=bool(inv.dataset_source_error),
-        knowledge_requires_clarification=knowledge_requires_clarification,
     )
 
 

@@ -171,7 +171,6 @@ def test_complete_goal_automatically_reaches_resources_without_a_requirements_su
     assert fc.plan_items
     assert fc.resource_selection == {
         "knowledge_source_unavailable": False,
-        "knowledge_requires_clarification": False,
         "offered_knowledge_ids": ["kb-company"],
     }
     assert fc.built_node_ids == []
