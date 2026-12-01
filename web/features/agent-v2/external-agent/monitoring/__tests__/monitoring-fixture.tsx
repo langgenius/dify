@@ -73,7 +73,8 @@ export function providerOverview(
 export async function renderMonitoring({
   role = 'owner',
   timezone = 'America/Los_Angeles',
-}: { role?: 'owner' | 'normal'; timezone?: string } = {}) {
+  seedWorkspace = true,
+}: { role?: 'owner' | 'normal'; timezone?: string; seedWorkspace?: boolean } = {}) {
   await page.viewport(1512, 982)
   const i18n = createInstance()
   await i18n.init({
@@ -83,7 +84,7 @@ export async function renderMonitoring({
     interpolation: { escapeValue: false },
   })
   const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper({
-    currentWorkspace: { role },
+    currentWorkspace: seedWorkspace ? { role } : null,
     accountProfile: { timezone },
   })
   const { NavigationProvider, router } = createTestNavigation({

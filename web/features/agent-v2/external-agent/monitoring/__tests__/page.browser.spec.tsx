@@ -1,5 +1,8 @@
 import type { ExternalMonitoringResponse } from '@dify/contracts/api/console/external-agents/types.gen'
+import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { page } from 'vite-plus/test/browser'
+import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
+import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createDeferred } from '@/test/deferred'
 import { apiError, setupFakeApi } from '@/test/fake-api'
 import {
@@ -45,6 +48,7 @@ async function setup({
 }: {
   role?: 'owner' | 'normal'
   timezone?: string
+  seedWorkspace?: boolean
   waitForHeading?: boolean
 } = {}) {
   const { queryClient, router, unmount } = await renderMonitoring(options)
@@ -68,6 +72,29 @@ beforeEach(({ onTestFinished }) => {
   onTestFinished(() => {
     vi.useRealTimers()
   })
+})
+
+it('shows a loading indicator until the workspace is ready', async () => {
+  const workspace = createDeferred<GetWorkspacesCurrentSummaryResponse>()
+  fakeApi.use({
+    console: { workspaces: { current: { summary: { get: () => workspace.promise } } } },
+  })
+  await setup({ seedWorkspace: false, waitForHeading: false })
+
+  const loadingLabel = agentRoster['external.api.loading']
+  const indicator = page.getByRole('progressbar', { name: loadingLabel, exact: true })
+  await expect.element(indicator).toBeVisible()
+  await expect.element(page.getByText(loadingLabel, { exact: true })).not.toBeInTheDocument()
+
+  workspace.resolve({
+    id: TEST_WORKSPACE_ID,
+    name: 'Workspace',
+    role: 'owner',
+    plan: null,
+    credits: null,
+  })
+  await expect.element(page.getByRole('heading', { name: 'Monitoring', exact: true })).toBeVisible()
+  await expect.element(indicator).not.toBeInTheDocument()
 })
 
 it.each([404, 410])('returns to the external roster when monitoring answers %i', async (status) => {
