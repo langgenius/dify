@@ -42,7 +42,7 @@ const useToggleExpend = ({ ref, hasFooter = true, isInNode }: Params) => {
     if (!isExpand) return ''
 
     if (isInNode)
-      return 'fixed z-10 right-[9px] top-[166px] bottom-[8px] p-4 bg-components-panel-bg rounded-xl'
+      return 'fixed top-[166px] right-[9px] bottom-2 z-10 rounded-xl bg-components-panel-bg p-4 in-data-[workflow-node-editor-area]:absolute in-data-[workflow-node-editor-area]:inset-2'
 
     // Fill the nearest positioned ancestor entirely. Previously hardcoded
     // `top-[52px] left-4 right-6` offsets assumed a 52px header above the

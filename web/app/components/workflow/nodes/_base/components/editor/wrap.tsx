@@ -26,7 +26,7 @@ const Wrap = ({ className, style, isExpand, children }: Props) => {
     if (isExpand) {
       return {
         ...style,
-        width: panelWidth - 1,
+        width: `var(--workflow-expanded-editor-width, ${panelWidth - 1}px)`,
       }
     }
     return style
