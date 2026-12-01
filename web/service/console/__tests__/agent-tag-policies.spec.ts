@@ -1,6 +1,7 @@
 import type { TagResponse } from '@dify/contracts/api/console/tags/types.gen'
-import { MutationCache, MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
+import { MutationObserver, QueryObserver } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'
+import { createExternalAgentDetail } from '@/test/console/external-agents'
 import { createDeferred } from '@/test/deferred'
 import { createTestQueryClient } from '@/test/query-client'
 import { createMutationInvalidation } from '../mutation-invalidation'
@@ -31,6 +32,13 @@ it.each(['rename', 'delete'] as const)(
         input: { query: { tag_ids: [agentTag.id] } },
       }),
       consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
+      consoleQuery.externalAgents.get.key({
+        type: 'infinite',
+        input: { query: { tag_ids: [agentTag.id] } },
+      }),
+      consoleQuery.externalAgents.byAgentId.get.queryKey({
+        input: { params: { agent_id: 'agent-1' } },
+      }),
     ]
     const appResults = consoleQuery.apps.get.key({ type: 'infinite' })
     for (const key of [...agentResults, appResults]) client.setQueryData(key, {})
@@ -135,34 +143,65 @@ it('includes a newly created Agent tag when the first catalog read is still pend
   expect(observer.getCurrentResult().data).toEqual([createdTag, existingTag])
 })
 
-it('refreshes binding counts in Agent tag catalogs through the fallback after deleting an Agent', async () => {
-  const invalidation = createMutationInvalidation()
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } },
-    mutationCache: new MutationCache({
-      onSuccess: (_data, _variables, _result, mutation) => invalidation.onMutationSuccess(mutation),
-    }),
-  })
-  onTestFinished(invalidation.attach(client))
-  onTestFinished(() => client.clear())
-  const tag = { id: 'research', name: 'Research', type: 'agent', binding_count: '1' }
-  const unboundTag = { ...tag, binding_count: '0' }
+it('leaves the deferred Agent tag catalog refresh to the binding flow', async () => {
+  const client = createTestQueryClient(undefined, { invalidation: createMutationInvalidation() })
+  const createdTag = { id: 'research', name: 'Research', type: 'agent' as const }
+  const existingTag = { id: 'finance', name: 'Finance', type: 'agent' }
   const catalog = consoleQuery.tags.get.queryOptions({ input: { query: { type: 'agent' } } })
-  const search = consoleQuery.tags.get.queryKey({
-    input: { query: { type: 'agent', keyword: 'Re' } },
-  })
-  client.setQueryData(catalog.queryKey, [tag])
-  client.setQueryData(search, [tag])
-  const observer = new QueryObserver(client, { ...catalog, queryFn: async () => [unboundTag] })
+  client.setQueryData(catalog.queryKey, [existingTag])
+  const queryFn = vi.fn(async () => [existingTag])
+  const observer = new QueryObserver(client, { ...catalog, queryFn })
   onTestFinished(observer.subscribe(() => {}))
-  // The fallback skips data written after the request succeeded.
-  await new Promise((resolve) => setTimeout(resolve, 2))
 
-  call.mockResolvedValueOnce(undefined)
-  await new MutationObserver(client, consoleQuery.agent.byAgentId.delete.mutationOptions()).mutate({
-    params: { agent_id: 'agent-1' },
-  })
+  call.mockResolvedValueOnce(createdTag)
+  await new MutationObserver(
+    client,
+    consoleQuery.tags.post.mutationOptions({ meta: { deferAgentTagCatalogRefresh: true } }),
+  ).mutate({ body: { name: createdTag.name, type: createdTag.type } })
 
-  await vi.waitFor(() => expect(observer.getCurrentResult().data).toEqual([unboundTag]))
-  expect(client.getQueryState(search)?.isInvalidated).toBe(true)
+  expect(observer.getCurrentResult().data).toEqual([createdTag, existingTag])
+  expect(queryFn).not.toHaveBeenCalled()
 })
+
+it.each(['dify', 'external'] as const)(
+  'refreshes shared binding counts after deleting a %s Agent',
+  async (source) => {
+    const client = createTestQueryClient(undefined, { invalidation: createMutationInvalidation() })
+    const tag = { id: 'research', name: 'Research', type: 'agent', binding_count: '1' }
+    const unboundTag = { ...tag, binding_count: '0' }
+    const catalog = consoleQuery.tags.get.queryOptions({ input: { query: { type: 'agent' } } })
+    const search = consoleQuery.tags.get.queryKey({
+      input: { query: { type: 'agent', keyword: 'Re' } },
+    })
+    client.setQueryData(catalog.queryKey, [tag])
+    client.setQueryData(search, [tag])
+    const queryFn = vi.fn(async () => [unboundTag])
+    const observer = new QueryObserver(client, { ...catalog, queryFn })
+    onTestFinished(observer.subscribe(() => {}))
+
+    const externalDetail = createExternalAgentDetail()
+    const params = { agent_id: externalDetail.asset.id }
+    const refetchExternalDetail = vi.fn(async () => externalDetail)
+    if (source === 'external') {
+      const detail = consoleQuery.externalAgents.byAgentId.get.queryOptions({ input: { params } })
+      client.setQueryData(detail.queryKey, externalDetail)
+      const detailObserver = new QueryObserver(client, {
+        ...detail,
+        queryFn: refetchExternalDetail,
+      })
+      onTestFinished(detailObserver.subscribe(() => {}))
+    }
+
+    call.mockResolvedValueOnce(undefined)
+    const deletion =
+      source === 'dify'
+        ? consoleQuery.agent.byAgentId.delete.mutationOptions()
+        : consoleQuery.externalAgents.byAgentId.delete.mutationOptions()
+    await new MutationObserver(client, deletion).mutate({ params })
+
+    await vi.waitFor(() => expect(observer.getCurrentResult().data).toEqual([unboundTag]))
+    expect(queryFn).toHaveBeenCalledTimes(1)
+    expect(client.getQueryState(search)?.isInvalidated).toBe(true)
+    expect(refetchExternalDetail).not.toHaveBeenCalled()
+  },
+)

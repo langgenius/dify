@@ -40,6 +40,7 @@
   "code.conversation_not_found": "Söhbət tapılmadı.",
   "code.current_password_incorrect": "Cari parol yanlışdır.",
   "code.current_workspace_archived": "Cari iş sahəsi arxivləşdirilib.",
+  "code.dataset_concurrent_update": "Bilik bazası yenilənərkən dəyişdirildi. Səhifəni yeniləyin və yenidən cəhd edin.",
   "code.dataset_name_duplicate": "Bu adda bilik bazası artıq mövcuddur. Başqa ad seçin.",
   "code.dataset_not_initialized": "Bilik bazası hələ hazırlanır və ya indekslənir. Bir az gözləyin və yenidən cəhd edin.",
   "code.document_already_finished": "Sənəd artıq emal olunub. Səhifəni yeniləyin və ya sənədin təfərrüatlarını açın.",

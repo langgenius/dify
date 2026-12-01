@@ -231,11 +231,7 @@ export default function Splash({ children }: PropsWithChildren) {
           code={code || t(($) => $['common.appUnavailable'], { ns: 'share' })}
           unknownReason={message}
         />
-        <button
-          type="button"
-          className="cursor-pointer system-sm-regular text-text-tertiary"
-          onClick={backToHome}
-        >
+        <button type="button" className="system-sm-regular text-text-tertiary" onClick={backToHome}>
           {code === '403'
             ? t(($) => $['userProfile.logout'], { ns: 'common' })
             : t(($) => $['login.backToHome'], { ns: 'share' })}

@@ -179,6 +179,8 @@ const namedPolicies: ConsolePolicies = {
       workflows: {
         draft: {
           nodes: { byNodeId: { agentComposer: { put: skip } } },
+          // Rebinding reloads and applies the persisted bindings in the collaborative editor.
+          externalAgentBindings: { byNodeId: { rebind: { post: skip } } },
         },
       },
     },

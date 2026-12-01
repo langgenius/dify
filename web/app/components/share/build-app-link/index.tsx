@@ -45,9 +45,9 @@ export default function BuildAppLink({ variant = 'sidebar' }: BuildAppLinkProps)
     </>
   )
 
-  if (profile.isPending || !features.data) return null
+  if (!profile.isSuccess || !features.data) return null
 
-  const href = `${features.data.console_web_url}${profile.data?.has_tenant ? '/' : '/create-workspace'}`
+  const href = `${features.data.console_web_url}${profile.data.has_tenant ? '/' : '/create-workspace'}`
 
   return (
     <Link

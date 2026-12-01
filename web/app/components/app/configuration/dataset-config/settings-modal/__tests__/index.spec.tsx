@@ -270,7 +270,7 @@ describe('SettingsModal', () => {
         await screen.findByText('appDebug.datasetConfig.retrieveChangeTip'),
       ).toBeInTheDocument()
 
-      await user.click(screen.getByLabelText('common.operation.close'))
+      await user.click(screen.getAllByLabelText('common.operation.close').at(-1)!)
 
       await waitFor(() => {
         expect(

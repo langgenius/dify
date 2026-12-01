@@ -1,7 +1,7 @@
 import type { FileEntity, FileUploadConfig } from '../types'
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { fileUpload } from '@/app/components/base/file-uploader/utils'
@@ -10,43 +10,19 @@ import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { ACCEPT_TYPES } from '../constants'
 import { useFileStore } from '../store'
-import { getFileType, getFileUploadConfig, traverseFileEntry } from '../utils'
+import { getFileType, getFileUploadConfig } from '../utils'
+
+export const useImageUploadConfig = (): FileUploadConfig => {
+  const { data } = useQuery(consoleQuery.files.upload.get.queryOptions())
+  return useMemo(() => getFileUploadConfig(data), [data])
+}
 
 export const useUpload = () => {
   const { t } = useTranslation(['common', 'dataset', 'datasetHitTesting'])
   const describeRequestError = useRequestErrorDescriber()
   const fileStore = useFileStore()
 
-  const [dragging, setDragging] = useState(false)
-  const uploaderRef = useRef<HTMLInputElement>(null)
-  const dragRef = useRef<HTMLDivElement>(null)
-  const dropRef = useRef<HTMLDivElement>(null)
-
-  const { data: fileUploadConfigResponse } = useQuery(consoleQuery.files.upload.get.queryOptions())
-
-  const fileUploadConfig: FileUploadConfig = useMemo(() => {
-    return getFileUploadConfig(fileUploadConfigResponse)
-  }, [fileUploadConfigResponse])
-
-  const handleDragEnter = (e: DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (e.target !== dragRef.current) setDragging(true)
-  }
-  const handleDragOver = (e: DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-  }
-  const handleDragLeave = (e: DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (e.target === dragRef.current) setDragging(false)
-  }
-
-  const checkFileType = useCallback((file: File) => {
-    const ext = getFileType(file)
-    return ACCEPT_TYPES.includes(ext!.toLowerCase())
-  }, [])
+  const fileUploadConfig = useImageUploadConfig()
 
   const checkFileSize = useCallback(
     (file: File) => {
@@ -76,7 +52,7 @@ export const useUpload = () => {
       let validType = true
       let validSize = true
       const validFiles = files.filter((file) => {
-        if (!checkFileType(file)) {
+        if (!ACCEPT_TYPES.includes(getFileType(file).toLowerCase())) {
           validType = false
           return false
         }
@@ -88,15 +64,10 @@ export const useUpload = () => {
       })
       if (!validType) showErrorMessage('type')
       else if (!validSize) showErrorMessage('size')
-
       return validFiles
     },
-    [checkFileType, checkFileSize, showErrorMessage],
+    [checkFileSize, showErrorMessage],
   )
-
-  const selectHandle = () => {
-    if (uploaderRef.current) uploaderRef.current.click()
-  }
 
   const handleAddFile = useCallback(
     (newFile: FileEntity) => {
@@ -244,60 +215,17 @@ export const useUpload = () => {
     [fileUploadConfig, fileStore, t, handleLocalFileUpload],
   )
 
-  const fileChangeHandle = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const { imageFileBatchLimit } = fileUploadConfig
-      const files = Array.from(e.target.files ?? []).slice(0, imageFileBatchLimit)
-      const validFiles = getValidFiles(files)
-      handleFileUpload(validFiles)
+  const handleFilesSelect = useCallback(
+    (files: File[]) => {
+      handleFileUpload(getValidFiles(files.slice(0, fileUploadConfig.imageFileBatchLimit)))
     },
-    [getValidFiles, handleFileUpload, fileUploadConfig],
+    [fileUploadConfig, getValidFiles, handleFileUpload],
   )
-
-  const handleDrop = useCallback(
-    async (e: DragEvent) => {
-      e.preventDefault()
-      e.stopPropagation()
-      setDragging(false)
-      if (!e.dataTransfer) return
-      const nested = await Promise.all(
-        Array.from(e.dataTransfer.items).map((it) => {
-          const entry = it.webkitGetAsEntry?.()
-          if (entry) return traverseFileEntry(entry)
-          const f = it.getAsFile?.()
-          return f ? Promise.resolve([f]) : Promise.resolve([])
-        }),
-      )
-      const files = nested.flat().slice(0, fileUploadConfig.imageFileBatchLimit)
-      const validFiles = getValidFiles(files)
-      handleFileUpload(validFiles)
-    },
-    [fileUploadConfig, handleFileUpload, getValidFiles],
-  )
-
-  useEffect(() => {
-    dropRef.current?.addEventListener('dragenter', handleDragEnter)
-    dropRef.current?.addEventListener('dragover', handleDragOver)
-    dropRef.current?.addEventListener('dragleave', handleDragLeave)
-    dropRef.current?.addEventListener('drop', handleDrop)
-    return () => {
-      dropRef.current?.removeEventListener('dragenter', handleDragEnter)
-      dropRef.current?.removeEventListener('dragover', handleDragOver)
-      dropRef.current?.removeEventListener('dragleave', handleDragLeave)
-      dropRef.current?.removeEventListener('drop', handleDrop)
-    }
-  }, [handleDrop])
 
   return {
-    dragging,
     fileUploadConfig,
-    dragRef,
-    dropRef,
-    uploaderRef,
-    fileChangeHandle,
-    selectHandle,
+    handleFilesSelect,
     handleRemoveFile,
     handleReUploadFile,
-    handleLocalFileUpload,
   }
 }

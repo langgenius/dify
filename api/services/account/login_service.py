@@ -50,6 +50,14 @@ class ConsoleAuthWorkspaceQuery(Protocol):
 class ConsoleAuthInvitationGateway(Protocol):
     def resolve(self, *, email: str, token: str) -> LoginInvitation | None: ...
 
+    def check_membership_quota(self, workspace_id: str) -> None: ...
+
+    def ensure_membership(self, *, account_id: str, email: str, token: str) -> bool: ...
+
+
+class WorkspaceInvitationQuota(Protocol):
+    def check_invitation_quota(self, workspace_id: str) -> None: ...
+
 
 class ConsoleAuthPolicyGateway(Protocol):
     def get_email_freeze_type(self, email: str) -> str | None: ...
@@ -207,7 +215,8 @@ class ConsoleAuthenticationService:
         """Verify credentials and prepare a workspace only for ordinary Console sign-in.
 
         An explicit invitation must be live and match the email before issuing a session.
-        Invitation sign-in neither creates a personal workspace nor joins the invited workspace.
+        Invitation sign-in can provision a personal workspace when policy permits. The invitee joins
+        the invited workspace only after accepting the invitation.
         """
         if command.mode == LoginMode.END_USER and command.invite_token is not None:
             raise ValueError("End User login cannot accept a workspace invitation.")
@@ -221,16 +230,31 @@ class ConsoleAuthenticationService:
                 ip_address=command.ip_address,
             )
 
-        invitation_token = self._resolve_invitation_token(command.email, command.invite_token, command.ip_address)
+        invitation = self._resolve_invitation(command.email, command.invite_token, command.ip_address)
+        invitation_token = command.invite_token if invitation is not None else None
         account = None
+        invited_account_has_workspace = False
         for candidate in self._accounts.list_for_login(command.email):
+            candidate_invitation_token = (
+                invitation_token if invitation is not None and invitation.account_id == candidate.id else None
+            )
             completion = self._password_login_completion(
                 candidate,
                 command,
-                invitation_token=invitation_token,
+                invitation_token=candidate_invitation_token,
                 normalized_email=normalized_email,
             )
-            if completion is not None and self._accounts.complete_password_login(completion):
+            if completion is None:
+                continue
+            if invitation is not None and invitation.account_id == candidate.id:
+                # Admission follows credential validation but precedes account activation
+                # and the membership token's one-time consumption.
+                if completion.activate_pending_account and not self._policies.has_account_capacity():
+                    raise account_errors.LoginInvitationQuotaError(seats=True)
+                invited_account_has_workspace = self._workspaces.has_active_for_account(candidate.id)
+                if not invited_account_has_workspace:
+                    self._invitations.check_membership_quota(invitation.workspace_id)
+            if self._accounts.complete_password_login(completion):
                 account = candidate
                 break
         if account is None:
@@ -238,8 +262,9 @@ class ConsoleAuthenticationService:
 
         workspace_found = None
         if command.mode == LoginMode.CONSOLE:
-            if invitation_token is not None:
-                self._provision_invitation_workspace_if_allowed(account.id)
+            if invitation is not None and invitation.account_id == account.id:
+                if not invited_account_has_workspace:
+                    self._provision_invitation_workspace_if_allowed(account.id)
             else:
                 workspace_found = self._workspaces.has_active_for_account(account.id)
                 if not workspace_found:
@@ -333,13 +358,13 @@ class ConsoleAuthenticationService:
         self._ensure_email_eligible(normalized_email, command.ip_address)
         account = self._preferred_account(command.email)
         self._ensure_account_not_banned(account, normalized_email, command.ip_address)
-        invitation_token = self._resolve_invitation_token(command.email, command.invite_token, command.ip_address)
-        if invitation_token is not None and account is None:
+        invitation = self._resolve_invitation(command.email, command.invite_token, command.ip_address)
+        if invitation is not None and (account is None or account.id != invitation.account_id):
             raise account_errors.InvalidInvitationError
         if account is not None:
             if (
                 command.mode == LoginMode.CONSOLE
-                and invitation_token is None
+                and invitation is None
                 and not self._defer_workspace_creation
                 and not self._workspaces.has_active_for_account(account.id)
             ):
@@ -347,7 +372,10 @@ class ConsoleAuthenticationService:
                     raise account_errors.LoginWorkspaceLimitError
                 if not self._policies.is_workspace_creation_allowed():
                     raise account_errors.LoginWorkspaceCreationNotAllowedError
-                self._workspace_provisioning.ensure_owner_workspace(account.id)
+                try:
+                    self._workspace_provisioning.ensure_owner_workspace(account.id)
+                except WorkspacesLimitExceededError as error:
+                    raise account_errors.LoginWorkspaceLimitError from error
             account_id = account.id
         else:
             if not self._policies.is_registration_allowed():
@@ -376,17 +404,21 @@ class ConsoleAuthenticationService:
                     raise account_errors.LoginWorkspaceCreationNotAllowedError
                 if not self._policies.has_workspace_capacity():
                     raise account_errors.LoginWorkspaceLimitError
-                account_id = self._account_provisioning.create_with_owner_workspace(
-                    email=normalized_email,
-                    name=normalized_email,
-                    interface_language=interface_language,
-                    timezone=timezone,
-                    ip_address=command.ip_address,
-                )
+                try:
+                    account_id = self._account_provisioning.create_with_owner_workspace(
+                        email=normalized_email,
+                        name=normalized_email,
+                        interface_language=interface_language,
+                        timezone=timezone,
+                        ip_address=command.ip_address,
+                    )
+                except WorkspacesLimitExceededError as error:
+                    raise account_errors.LoginWorkspaceLimitError from error
 
         if command.mode == LoginMode.CONSOLE:
-            if invitation_token is not None:
-                self._provision_invitation_workspace_if_allowed(account_id)
+            if invitation is not None:
+                if not self._workspaces.has_active_for_account(account_id):
+                    self._provision_invitation_workspace_if_allowed(account_id)
             elif self._defer_workspace_creation and not self._workspaces.has_active_for_account(account_id):
                 self._activate_console_workspace(account_id)
 
@@ -455,8 +487,6 @@ class ConsoleAuthenticationService:
         has no active workspace, and silently skips when creation is disallowed or
         at capacity so invitation acceptance is never blocked.
         """
-        if self._workspaces.has_active_for_account(account_id):
-            return
         if not self._policies.is_workspace_creation_allowed() or not self._policies.has_workspace_capacity():
             return
         with suppress(WorkSpaceNotAllowedCreateError, WorkspacesLimitExceededError):
@@ -496,8 +526,8 @@ class ConsoleAuthenticationService:
             raise account_errors.AccountNotFoundError
         return self._sessions.issue(account_id)
 
-    def _resolve_invitation_token(self, email: str, invite_token: str | None, ip_address: str) -> str | None:
-        """Return a live token for the given email, or ``None`` only when not supplied.
+    def _resolve_invitation(self, email: str, invite_token: str | None, ip_address: str) -> LoginInvitation | None:
+        """Return the matching invitation, or ``None`` when no token was supplied.
 
         Raises:
             InvalidInvitationError: The supplied token is stale, revoked, or unknown.
@@ -516,7 +546,7 @@ class ConsoleAuthenticationService:
                 reason=LoginFailureReason.INVALID_INVITATION_EMAIL,
                 ip_address=ip_address,
             )
-        return invite_token
+        return invitation
 
     def _ensure_email_eligible(self, email: str, ip_address: str) -> None:
         freeze_type = self._policies.get_email_freeze_type(email)

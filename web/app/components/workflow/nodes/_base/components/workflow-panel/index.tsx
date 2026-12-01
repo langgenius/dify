@@ -4,6 +4,7 @@ import type { Node } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { RiCloseLine } from '@remixicon/react'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { debounce } from 'es-toolkit/compat'
@@ -54,6 +55,8 @@ import {
   isSupportCustomRunForm,
 } from '@/app/components/workflow/utils'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { useExternalAgentSingleRunCompletion } from '@/features/agent-v2/external-agent/workflow-preview/use-single-run-completion'
 import { consoleQuery } from '@/service/console'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { useAvailableBlocks } from '../../../../hooks/use-available-blocks'
@@ -100,7 +103,7 @@ type BasePanelProps = {
 }
 
 const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
-  const { t } = useTranslation(['common', 'workflow', 'workflowDebug'])
+  const { t } = useTranslation(['common', 'workflow', 'workflowDebug', 'agentRoster'])
   const panelId = useId()
   const language = useLanguage()
   const appId = useAtomValue(editorAppIdAtom)
@@ -112,6 +115,9 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
   const { isConnected, nodePanelPresence } = useCollaboration(appId, canEdit)
   const messageLogItem = useStore((state) => state.messageLogItem)
   const isSingleRunning = data._singleRunningStatus === NodeRunningStatus.Running
+  const isExternalSingleWaiting =
+    isExternalAgentWorkflowPreviewData(data) &&
+    (isSingleRunning || data._singleRunningStatus === NodeRunningStatus.Paused)
 
   const currentUserPresence = useMemo(() => {
     const userId = userProfile?.id || ''
@@ -309,6 +315,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     runInputDataRef,
     runResult,
     setRunResult,
+    completeExternalRun,
     getInputVars,
     toVarInputs,
     tabType,
@@ -331,6 +338,14 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     data,
     defaultRunInputData: nodesMap?.[nodeMetaType]?.defaultRunInputData || {},
     isPaused,
+  })
+  const externalRun = isExternalAgentWorkflowPreviewData(data) ? data : undefined
+  useExternalAgentSingleRunCompletion({
+    resource,
+    nodeId: id,
+    executionId: externalRun?._externalSingleRunExecutionId,
+    createdAt: externalRun?._externalSingleRunCreatedAt,
+    onCompleted: completeExternalRun,
   })
 
   useEffect(() => {
@@ -654,17 +669,52 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
               </div>
             )}
             <div className="flex shrink-0 items-center text-text-tertiary">
-              {isSupportSingleRun && canRun && !nodesReadOnly && (
-                <SingleRunButton
-                  running={isSingleRunning}
-                  disabledReason={singleRunDisabledReason}
-                  className="me-1"
-                  onClick={() => {
-                    if (isSingleRunning) handleStop()
-                    else handleSingleRun()
-                  }}
-                />
-              )}
+              {isSupportSingleRun &&
+                canRun &&
+                !nodesReadOnly &&
+                (isExternalSingleWaiting ? (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <IconButton
+                          aria-label={
+                            isSingleRunning
+                              ? t(($) => $['debug.variableInspect.trigger.stop'], {
+                                  ns: 'workflowDebug',
+                                })
+                              : t(($) => $['panel.runThisStep'], { ns: 'workflow' })
+                          }
+                          disabled
+                          focusableWhenDisabled
+                          className="me-1"
+                        >
+                          <span
+                            aria-hidden
+                            className={cn(
+                              'size-4',
+                              isSingleRunning
+                                ? 'i-custom-vender-line-mediaAndDevices-stop'
+                                : 'i-ri-play-large-line',
+                            )}
+                          />
+                        </IconButton>
+                      }
+                    />
+                    <TooltipContent>
+                      {t(($) => $['external.workflow.waiting'], { ns: 'agentRoster' })}
+                    </TooltipContent>
+                  </Tooltip>
+                ) : (
+                  <SingleRunButton
+                    running={isSingleRunning}
+                    disabledReason={singleRunDisabledReason}
+                    className="me-1"
+                    onClick={() => {
+                      if (isSingleRunning) handleStop()
+                      else handleSingleRun()
+                    }}
+                  />
+                ))}
               <HelpLink nodeType={nodeMetaType} />
               <NodeActionsMenu id={id} data={data} showHelpLink={false} />
               <div className="mx-3 h-3.5 w-px bg-divider-regular" />
@@ -769,6 +819,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
           <TabsPanel value={TabType.lastRun} className="flex flex-1 flex-col overflow-y-auto">
             <LastRun
               nodeId={id}
+              pendingExternalExecutionId={externalRun?._externalSingleRunExecutionId}
               canSingleRun={isSupportSingleRun}
               runningStatus={runningStatus}
               isRunAfterSingleRun={isRunAfterSingleRun}

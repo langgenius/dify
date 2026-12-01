@@ -40,6 +40,7 @@
   "code.conversation_not_found": "Không tìm thấy cuộc trò chuyện.",
   "code.current_password_incorrect": "Mật khẩu hiện tại không đúng.",
   "code.current_workspace_archived": "Không gian làm việc hiện tại đã được lưu trữ.",
+  "code.dataset_concurrent_update": "Cơ sở kiến thức đã thay đổi trong khi cập nhật. Hãy tải lại trang và thử lại.",
   "code.dataset_name_duplicate": "Đã có cơ sở kiến thức với tên này. Hãy chọn tên khác.",
   "code.dataset_not_initialized": "Cơ sở kiến thức vẫn đang được khởi tạo hoặc lập chỉ mục. Hãy đợi một lát rồi thử lại.",
   "code.document_already_finished": "Tài liệu đã được xử lý. Hãy làm mới trang hoặc mở chi tiết tài liệu.",

@@ -348,7 +348,7 @@ export default function ChangeEmailDialog({ onClose, email, actions }: Props) {
                       type="button"
                       onClick={() => runOperation('sendOrigin')}
                       disabled={isPending}
-                      className="cursor-pointer rounded-sm system-xs-medium text-text-accent-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                      className="rounded-sm system-xs-medium text-text-accent-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
                     >
                       {t(($) => $['account.changeEmail.resend'], { ns: 'accountSettings' })}
                     </button>
@@ -495,7 +495,7 @@ export default function ChangeEmailDialog({ onClose, email, actions }: Props) {
                       type="button"
                       onClick={() => runOperation('sendNew')}
                       disabled={isPending}
-                      className="cursor-pointer rounded-sm system-xs-medium text-text-accent-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                      className="rounded-sm system-xs-medium text-text-accent-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
                     >
                       {t(($) => $['account.changeEmail.resend'], { ns: 'accountSettings' })}
                     </button>

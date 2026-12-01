@@ -156,7 +156,7 @@ export function DetailSidebarFrame({
           })}
           {visibleExpanded && <EnvironmentBadge />}
         </div>
-        <ContactSupport placement="sidebar" compact={!visibleExpanded} />
+        <ContactSupport placement="sidebar" compact={!visibleExpanded} showDivider />
         <div
           className={cn(
             'flex w-full shrink-0 flex-col items-center gap-0.5 rounded-lg px-2 pt-1 pb-3',

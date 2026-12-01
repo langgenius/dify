@@ -40,6 +40,7 @@
   "code.conversation_not_found": "Nie znaleziono rozmowy.",
   "code.current_password_incorrect": "Obecne hasło jest nieprawidłowe.",
   "code.current_workspace_archived": "Bieżąca przestrzeń robocza została zarchiwizowana.",
+  "code.dataset_concurrent_update": "Baza wiedzy zmieniła się podczas aktualizacji. Odśwież stronę i spróbuj ponownie.",
   "code.dataset_name_duplicate": "Baza wiedzy o tej nazwie już istnieje. Wybierz inną nazwę.",
   "code.dataset_not_initialized": "Baza wiedzy jest nadal inicjowana lub indeksowana. Poczekaj chwilę i spróbuj ponownie.",
   "code.document_already_finished": "Dokument został już przetworzony. Odśwież stronę lub otwórz szczegóły dokumentu.",

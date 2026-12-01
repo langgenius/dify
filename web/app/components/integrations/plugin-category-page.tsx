@@ -4,13 +4,14 @@ import type { ReactNode } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { FileDrop } from '@/app/components/base/file-drop'
 import InstallFromLocalPackage from '@/app/components/plugins/install-plugin/install-from-local-package'
 import InstallFromMarketplaceQuery from '@/app/components/plugins/install-plugin/install-from-marketplace-query'
-import { usePluginPageContext } from '@/app/components/plugins/plugin-page/context'
 import { PluginPageContextProvider } from '@/app/components/plugins/plugin-page/context-provider'
 import PluginsPanel from '@/app/components/plugins/plugin-page/plugins-panel'
-import { useUploader } from '@/app/components/plugins/plugin-page/use-uploader'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
+import { toast } from '@/app/notifications'
 import { SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS } from '@/config'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 
@@ -25,8 +26,6 @@ type PluginCategoryPageProps = {
   toolbarAction?: ReactNode
 }
 
-const supportedLocalPackageExtensions = SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS.split(',')
-
 const PluginCategoryPageContent = ({
   canInstall = true,
   canDeletePlugin = true,
@@ -37,8 +36,8 @@ const PluginCategoryPageContent = ({
   onSwitchToMarketplace,
   toolbarAction,
 }: PluginCategoryPageProps) => {
+  const { t } = useTranslation(['datasetCreation'])
   const [currentFile, setCurrentFile] = useState<File | null>(null)
-  const containerRef = usePluginPageContext((v) => v.containerRef)
   const { data: pluginInstallationPermission } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: (s) => s.plugin_installation_permission,
@@ -47,32 +46,19 @@ const PluginCategoryPageContent = ({
   const canDropLocalPackage =
     canInstall && supportsDropInstall && !pluginInstallationPermission.restrict_to_marketplace_only
 
-  const handleFileChange = (file: File | null) => {
-    if (!canInstall) {
-      setCurrentFile(null)
-      return
-    }
-
-    if (
-      !file ||
-      !supportedLocalPackageExtensions.some((extension) => file.name.endsWith(extension))
-    ) {
-      setCurrentFile(null)
-      return
-    }
-
-    setCurrentFile(file)
-  }
-  const { dragging, fileUploader, fileChangeHandle, removeFile } = useUploader({
-    onFileChange: handleFileChange,
-    containerRef,
-    enabled: canDropLocalPackage,
-  })
-
   return (
-    <div
-      ref={containerRef}
-      className="relative flex h-0 grow flex-col overflow-hidden bg-components-panel-bg"
+    <FileDrop
+      accept={SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS}
+      disabled={!canDropLocalPackage}
+      onFileSelect={setCurrentFile}
+      onFilesReject={(rejections) => {
+        toast.error(
+          rejections.some(({ reason }) => reason === 'count')
+            ? t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' })
+            : t(($) => $['stepOne.uploader.validation.typeError'], { ns: 'datasetCreation' }),
+        )
+      }}
+      className="group/plugin-drop relative flex h-0 grow flex-col overflow-hidden bg-components-panel-bg"
     >
       <PluginsPanel
         canInstall={canInstall}
@@ -84,14 +70,12 @@ const PluginCategoryPageContent = ({
         onSwitchToMarketplace={onSwitchToMarketplace}
         toolbarAction={toolbarAction}
       />
-      {dragging && (
-        <div className="absolute inset-0 m-0.5 rounded-2xl border-2 border-dashed border-components-dropzone-border-accent bg-[rgba(21,90,239,0.14)] p-2" />
-      )}
+      <div className="absolute inset-0 m-0.5 hidden rounded-2xl border-2 border-dashed border-components-dropzone-border-accent bg-[rgba(21,90,239,0.14)] p-2 group-data-dragging/plugin-drop:block" />
       {currentFile && (
         <InstallFromLocalPackage
           file={currentFile}
           installContextCategory={category}
-          onClose={removeFile ?? noop}
+          onClose={() => setCurrentFile(null)}
           onSuccess={noop}
         />
       )}
@@ -100,15 +84,7 @@ const PluginCategoryPageContent = ({
         isPermissionLoading={isInstallPermissionLoading}
         installContextCategory={category}
       />
-      <input
-        ref={fileUploader}
-        className="hidden"
-        type="file"
-        id="fileUploader"
-        accept={SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS}
-        onChange={fileChangeHandle ?? noop}
-      />
-    </div>
+    </FileDrop>
   )
 }
 
