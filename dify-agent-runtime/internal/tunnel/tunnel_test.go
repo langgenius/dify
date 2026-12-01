@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"golang.org/x/net/http2"
 )
 
 func dialUDSClient(socketPath string) *http.Client {
@@ -29,6 +28,58 @@ func dialUDSClient(socketPath string) *http.Client {
 			Proxy: nil,
 		},
 	}
+}
+
+type singleConnListener struct {
+	mu       sync.Mutex
+	conn     net.Conn
+	accepted bool
+	closed   chan struct{}
+	once     sync.Once
+	addr     net.Addr
+}
+
+func newSingleConnListener(conn net.Conn) *singleConnListener {
+	return &singleConnListener{
+		conn:   conn,
+		closed: make(chan struct{}),
+		addr:   conn.LocalAddr(),
+	}
+}
+
+func (l *singleConnListener) Accept() (net.Conn, error) {
+	l.mu.Lock()
+	if l.conn != nil {
+		conn := l.conn
+		l.conn = nil
+		l.accepted = true
+		l.mu.Unlock()
+		return conn, nil
+	}
+	l.mu.Unlock()
+
+	<-l.closed
+	return nil, net.ErrClosed
+}
+
+func (l *singleConnListener) Accepted() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.accepted
+}
+
+func (l *singleConnListener) Close() error {
+	l.mu.Lock()
+	l.conn = nil
+	l.mu.Unlock()
+	l.once.Do(func() {
+		close(l.closed)
+	})
+	return nil
+}
+
+func (l *singleConnListener) Addr() net.Addr {
+	return l.addr
 }
 
 func startTestH2OverWSClient(
@@ -45,16 +96,33 @@ func startTestH2OverWSClient(
 		t.Fatalf("websocket.Dial(%s): %v", wsURL, err)
 	}
 	netConn := websocket.NetConn(ctx, wsConn, websocket.MessageBinary)
+	ln := newSingleConnListener(netConn)
+	connClosed := make(chan struct{})
+	var closeConnOnce sync.Once
+	protocols := new(http.Protocols)
+	protocols.SetUnencryptedHTTP2(true)
+	srv := &http.Server{
+		Handler:   handler,
+		Protocols: protocols,
+		ConnState: func(_ net.Conn, state http.ConnState) {
+			if state == http.StateClosed {
+				closeConnOnce.Do(func() { close(connClosed) })
+				_ = ln.Close()
+			}
+		},
+	}
 	doneCh := make(chan struct{})
-	h2Server := &http2.Server{}
 	go func() {
 		defer close(doneCh)
-		h2Server.ServeConn(netConn, &http2.ServeConnOpts{
-			Handler: handler,
-		})
+		_ = srv.Serve(ln)
+		if ln.Accepted() {
+			<-connClosed
+		}
 	}()
 	return func() {
 		cancelFn()
+		_ = srv.Close()
+		_ = ln.Close()
 		_ = netConn.Close()
 		_ = wsConn.CloseNow()
 	}, doneCh

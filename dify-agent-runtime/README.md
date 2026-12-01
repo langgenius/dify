@@ -225,8 +225,7 @@ The gateway discards the new Claim if extraction or verification fails.
 
 ## Dependencies
 
-- Go 1.26
+- Go 1.26 (including standard library `net/http` HTTP/2 client framing for reverse tunnels)
 - `modernc.org/sqlite` (pure-Go SQLite driver, no CGO required)
 - `github.com/coder/websocket` (WebSocket transport for reverse tunnels)
-- `golang.org/x/net/http2` (reversed HTTP/2 client framing over WebSocket)
 - tmux (runtime dependency, not a build dependency)

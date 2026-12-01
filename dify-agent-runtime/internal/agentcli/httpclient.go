@@ -90,7 +90,7 @@ func newControlPlaneHTTPClient(
 	timeout time.Duration,
 	checkRedirect func(*http.Request, []*http.Request) error,
 ) *http.Client {
-	var base http.RoundTripper = http.DefaultTransport
+	base := http.DefaultTransport
 	tokenFile := ""
 	if endpoint != nil && endpoint.SocketPath != "" {
 		socketPath := endpoint.SocketPath

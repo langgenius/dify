@@ -7,7 +7,6 @@ from collections.abc import Awaitable, Callable
 import contextlib
 from dataclasses import dataclass
 import json
-from types import SimpleNamespace
 from typing import cast
 
 from fastapi import FastAPI
@@ -19,7 +18,7 @@ from shellctl.shared import CreateTunnelResponse, HealthResponse, RunJobRequest
 import websockets
 from websockets.asyncio.server import ServerConnection
 
-from dify_agent.adapters.shell.protocols import ShellCommandResult, ShellExecutionMode
+from dify_agent.adapters.shell.protocols import ShellCommandProtocol, ShellCommandResult, ShellExecutionMode
 from dify_agent.adapters.shell.shellctl import ShellctlClientProtocol
 from dify_agent.agent_stub.protocol import (
     AGENT_STUB_API_BASE_URL_ENV_VAR,
@@ -51,6 +50,20 @@ from dify_agent.runtime.context import Deps, Services
 from dify_agent.runtime_backend import RuntimeLayout, RuntimeLease
 from dify_agent.server.binding_files import BindingFileError, BindingFileService
 from tests.local.dify_agent.agent_stub.tunnel.test_tunnel import _H2ClientOverWS
+
+
+@dataclass(slots=True)
+class _FakeRuntimeLease:
+    commands: ShellCommandProtocol
+    layout: RuntimeLayout
+    agent_stub_tunnel_target: AgentStubTunnelTarget | None = None
+    handle: str = "sb-test"
+
+
+@dataclass(slots=True)
+class _FakeRunContext:
+    deps: Deps
+    prompt: str = "hello"
 
 
 def _execution_context() -> DifyExecutionContextLayerConfig:
@@ -299,7 +312,7 @@ async def test_shell_capability_tunnel_lifecycle_env_isolation_and_teardown_orde
 
     async with websockets.serve(ws_handler, "127.0.0.1", 0) as server:
         port = server.sockets[0].getsockname()[1]
-        lease = SimpleNamespace(
+        lease = _FakeRuntimeLease(
             handle="sb-1",
             commands=FakeCommands(),
             layout=RuntimeLayout(home_dir="/home/agent", workspace_dir="/workspace"),
@@ -331,7 +344,7 @@ async def test_shell_capability_tunnel_lifecycle_env_isolation_and_teardown_orde
                 run_id="run-1",
             )
             deps.resources.leases["runtime"] = cast(RuntimeLease, cast(object, lease))
-            ctx = SimpleNamespace(deps=deps, prompt="hello")
+            ctx = _FakeRunContext(deps=deps, prompt="hello")
             cap = ShellCapability("shell")
 
             async def handler() -> object:
@@ -541,7 +554,7 @@ async def test_knowledge_fs_start_and_tunnel_mode_masking() -> None:
             ),
             run_id="run-kfs",
         )
-        lease = SimpleNamespace(
+        lease = _FakeRuntimeLease(
             handle="sb-kfs",
             commands=FakeProbeCommands(),
             layout=RuntimeLayout(home_dir="/home/agent", workspace_dir="/workspace"),
@@ -731,7 +744,7 @@ async def test_binding_file_download_tunnel_only_and_auto_fallback() -> None:
     # and closes tunnel before releasing the lease.
     async with websockets.serve(ws_handler, "127.0.0.1", 0) as server:
         port = server.sockets[0].getsockname()[1]
-        lease = SimpleNamespace(
+        lease = _FakeRuntimeLease(
             commands=_FakeCommands(exercise_tunnel=True),
             layout=RuntimeLayout(home_dir="/home/agent", workspace_dir="/workspace"),
             agent_stub_tunnel_target=AgentStubTunnelTarget(
@@ -758,7 +771,7 @@ async def test_binding_file_download_tunnel_only_and_auto_fallback() -> None:
     assert events == ["acquire_lease", "create_tunnel", "delete_tunnel:tun-dl-1", "release_lease"]
 
     # 2. Auto mode falls back to direct JWE when shellctl lacks tunnel_v1.
-    fallback_lease = SimpleNamespace(
+    fallback_lease = _FakeRuntimeLease(
         commands=_FakeCommands(),
         layout=RuntimeLayout(home_dir="/home/agent", workspace_dir="/workspace"),
         agent_stub_tunnel_target=AgentStubTunnelTarget(

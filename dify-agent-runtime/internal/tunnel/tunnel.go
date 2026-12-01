@@ -26,7 +26,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"golang.org/x/net/http2"
 )
 
 const (
@@ -89,7 +88,7 @@ type Tunnel struct {
 	tokenPath string
 
 	mu          sync.Mutex
-	conn        *http2.ClientConn
+	conn        *http.ClientConn
 	wsCancel    context.CancelFunc
 	readyCh     chan struct{}
 	readyClosed bool
@@ -106,7 +105,7 @@ func (t *Tunnel) isClosed() bool {
 
 // detachLocked marks the tunnel closed, stops any grace timer, wakes pending
 // waiters, and detaches the active stream. Caller must hold t.mu.
-func (t *Tunnel) detachLocked() (*http2.ClientConn, context.CancelFunc) {
+func (t *Tunnel) detachLocked() (*http.ClientConn, context.CancelFunc) {
 	t.closed = true
 	t.gen++
 	if t.graceTimer != nil {
@@ -124,7 +123,7 @@ func (t *Tunnel) detachLocked() (*http2.ClientConn, context.CancelFunc) {
 	return conn, wsCancel
 }
 
-func closeAttachedStream(conn *http2.ClientConn, wsCancel context.CancelFunc) {
+func closeAttachedStream(conn *http.ClientConn, wsCancel context.CancelFunc) {
 	if conn != nil {
 		_ = conn.Close()
 	}
@@ -387,12 +386,29 @@ func (m *Manager) ServeStream(w http.ResponseWriter, r *http.Request, tunnelID s
 	connDone := make(chan struct{})
 	wrappedConn := &notifyCloseConn{Conn: rawConn, done: connDone}
 
-	h2Transport := &http2.Transport{
-		AllowHTTP:                  true,
-		StrictMaxConcurrentStreams: true,
-		DisableCompression:         true,
+	protocols := new(http.Protocols)
+	protocols.SetUnencryptedHTTP2(true)
+	var dialOnce sync.Once
+	h2Transport := &http.Transport{
+		Protocols:          protocols,
+		DisableCompression: true,
+		// Prevent HTTP_PROXY/HTTPS_PROXY from intercepting the in-memory WebSocket conn.
+		Proxy: nil,
+		HTTP2: &http.HTTP2Config{
+			StrictMaxConcurrentRequests: true,
+		},
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			var dialed net.Conn
+			dialOnce.Do(func() {
+				dialed = wrappedConn
+			})
+			if dialed == nil {
+				return nil, errors.New("tunnel connection already dialed")
+			}
+			return dialed, nil
+		},
 	}
-	cc, err := h2Transport.NewClientConn(wrappedConn)
+	cc, err := h2Transport.NewClientConn(wsCtx, "http", "agent-stub.local:80")
 	if err != nil {
 		wsCancel()
 		_ = wsConn.Close(websocket.StatusInternalError, "h2 init failed")
@@ -532,7 +548,7 @@ func (m *Manager) lookupByToken(token string) *Tunnel {
 	return t
 }
 
-func (m *Manager) acquireConn(ctx context.Context, t *Tunnel) (*http2.ClientConn, string, error) {
+func (m *Manager) acquireConn(ctx context.Context, t *Tunnel) (*http.ClientConn, string, error) {
 	deadline := time.NewTimer(m.pendingWaitTimeout)
 	defer deadline.Stop()
 
