@@ -30,7 +30,7 @@ class _DecoratedEndpoint(Protocol):
     """Metadata attached by the documented `@endpoint` test seam."""
 
     __handler__: Callable[..., object]
-    __spec__: object
+    __spec__: EndpointSpec
 
 
 def openapi_handler(view: object) -> Callable[..., object]:
