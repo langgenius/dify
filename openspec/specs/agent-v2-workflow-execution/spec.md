@@ -216,4 +216,4 @@ Feature: Agent v2 output routes across workflow surfaces
 ## Verification References
 
 - [Workflow publication service tests](../../../api/tests/unit_tests/services/agent/test_workflow_publish_service.py) cover ownership across published versions.
-- [Agent node tests](../../../api/tests/unit_tests/core/workflow/nodes/agent_v2/test_agent_node.py) cover branch scopes, paused execution, streaming, and output handling. The Workflow engine retry test checks upstream input and executed downstream outputs using scripted Agent responses; it does not exercise Save or Publish. The fenced Cucumber scenarios above exercise editor behavior, not Workflow node execution.
+- [Agent node tests](../../../api/tests/unit_tests/core/workflow/nodes/agent_v2/test_agent_node.py) cover branch scopes, paused execution, streaming, and output handling. The existing retry test verifies that the node returns the successful retry's numeric output and the scheduler selects only its route; it does not verify replay of upstream input or downstream execution. The fenced Cucumber scenarios above exercise editor behavior, not Workflow node execution.
