@@ -1,11 +1,17 @@
 import type { Node } from '../types'
 import { memo } from 'react'
-import { ExternalAgentWorkflowPreviewPanel } from '@/features/agent-v2/external-agent/workflow-preview/panel'
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { CUSTOM_NODE } from '../constants'
 import { getNodeCatalogType } from '../utils/node'
 import BasePanel from './_base/components/workflow-panel'
+import { lazyPanel } from './lazy-panel'
 import { PanelComponentMap } from './panel-components'
+
+const ExternalAgentPanel = lazyPanel(async () => {
+  const { ExternalAgentWorkflowPreviewPanel } =
+    await import('@/features/agent-v2/external-agent/workflow-preview/panel')
+  return { default: ExternalAgentWorkflowPreviewPanel }
+})
 
 type PanelProps = {
   type: Node['type']
@@ -20,7 +26,7 @@ const Panel = memo((props: PanelProps) => {
   if (isExternalAgentWorkflowPreviewData(nodeData))
     return (
       <BasePanel key={`${props.id}-external`} id={props.id} data={nodeData}>
-        <ExternalAgentWorkflowPreviewPanel id={props.id} data={nodeData} />
+        <ExternalAgentPanel id={props.id} data={nodeData} />
       </BasePanel>
     )
 
