@@ -8,8 +8,8 @@ diagnostics. Run the remaining commands from `packages/dify-ui/`:
   and uncommitted changes. Pull request CI runs this selection without coverage; the merge queue
   runs the full project with coverage.
 - `vp run storybook` starts Storybook.
-- `vp test --project storybook --run` runs Storybook component tests in browser mode (light theme).
-- `vp test --project storybook-dark --run` runs Storybook component tests in browser mode (dark theme).
+- `vp test --project storybook --run` (or `vp run test:storybook`) runs Storybook component tests in browser mode (light theme).
+- `vp test --project storybook-dark --run` (or `vp run test:storybook:dark`) runs Storybook component tests in browser mode (dark theme).
 - `vp test` runs all test projects.
 
 ## Test boundary
@@ -23,7 +23,9 @@ The package has three [Vitest projects]. All run in Playwright Chromium [Browser
 name identifies the behavior owner, not a different runtime.
 
 Primitive unit-test Playwright traces are disabled locally to avoid large disk usage. CI retains
-traces on failure under `.vitest-browser/traces/`.
+traces on failure under `.vitest-browser/traces/`. Storybook failure screenshots in CI and via the
+`test:storybook*` scripts are isolated under `.vitest/attachments/storybook/` and
+`.vitest/attachments/storybook-dark/`.
 
 Use Storybook for a documented component example. Every story is a render contract and runs the
 configured accessibility checks through the [Storybook Vitest addon]. Add `play` when the example

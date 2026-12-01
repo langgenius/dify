@@ -14,6 +14,31 @@ const isStorybookManagedRunner = Boolean(
   vitestStorybookEnv && vitestStorybookEnv !== 'false' && vitestStorybookEnv !== '0',
 )
 
+/** Create a Storybook Vitest project with file writing enabled for failure screenshots. */
+function createStorybookProject({
+  name,
+  initialGlobals,
+  setupFiles,
+}: {
+  name: string
+  initialGlobals?: Record<string, string>
+  setupFiles?: string[]
+}) {
+  return {
+    extends: true as const,
+    plugins: lazyPlugins(async () => {
+      const { storybookTest } = await import('@storybook/addon-vitest/vitest-plugin')
+      return [storybookTest({ configDir, ...(initialGlobals ? { initialGlobals } : {}) })]
+    }),
+    test: {
+      name,
+      // `@storybook/addon-vitest` resets `api.allowWrite` to `false`, which blocks Vitest 5.1 `screenshotFailures` from writing PNGs.
+      api: { allowWrite: true },
+      ...(setupFiles ? { setupFiles } : {}),
+    },
+  }
+}
+
 export default defineConfig({
   plugins: lazyPlugins(async () => {
     const { default: react } = await import('@vitejs/plugin-react')
@@ -74,30 +99,15 @@ export default defineConfig({
           },
         },
       },
-      {
-        extends: true,
-        plugins: lazyPlugins(async () => {
-          const { storybookTest } = await import('@storybook/addon-vitest/vitest-plugin')
-          return [storybookTest({ configDir })]
-        }),
-        test: {
-          name: 'storybook',
-        },
-      },
+      createStorybookProject({ name: 'storybook' }),
       ...(isStorybookManagedRunner
         ? []
         : [
-            {
-              extends: true as const,
-              plugins: lazyPlugins(async () => {
-                const { storybookTest } = await import('@storybook/addon-vitest/vitest-plugin')
-                return [storybookTest({ configDir, initialGlobals: { theme: 'dark' } })]
-              }),
-              test: {
-                name: 'storybook-dark',
-                setupFiles: ['./vitest.storybook-dark.setup.ts'],
-              },
-            },
+            createStorybookProject({
+              name: 'storybook-dark',
+              initialGlobals: { theme: 'dark' },
+              setupFiles: ['./vitest.storybook-dark.setup.ts'],
+            }),
           ]),
     ],
   },

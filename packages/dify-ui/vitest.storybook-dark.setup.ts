@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect } from 'vite-plus/test'
+import { setProjectAnnotations } from 'storybook/preview-api'
+import { beforeAll, expect } from 'vite-plus/test'
 
 function resolveTokenColor(tokenName: string): string {
   const probe = document.createElement('div')
@@ -16,15 +17,8 @@ function resolveTokenColor(tokenName: string): string {
   }
 }
 
-// Clear any previous attribute before each story so the post-run check proves
-// `withThemeByDataAttribute` itself applied `data-theme="dark"` via `initialGlobals`.
-beforeEach(() => {
-  delete document.documentElement.dataset.theme
-})
-
-afterEach((context) => {
-  if (context.task.result?.state === 'skip') return
-
+/** Verify the dark theme attribute, color scheme, and core surface/text CSS tokens. */
+function assertDarkThemeApplied() {
   expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
   expect(document.documentElement.dataset.theme).toBe('dark')
 
@@ -47,4 +41,33 @@ afterEach((context) => {
   expect(resolvedTextPrimary).not.toBe(resolvedPanelBg)
   expect(bodyStyle.backgroundColor).toBe(resolvedPanelBg)
   expect(bodyStyle.color).toBe(resolvedTextPrimary)
+}
+
+let darkThemeAnnotations: ReturnType<typeof setProjectAnnotations> | undefined
+
+// Register via Storybook's lifecycle hooks inside `beforeAll` (after `@storybook/addon-vitest`
+// initializes `globalThis.globalProjectAnnotations`) so assertions run inside `composedStory.run()`,
+// before Vitest finishes the test and captures automatic failure screenshots.
+beforeAll(() => {
+  if (!globalThis.globalProjectAnnotations) {
+    throw new Error(
+      'Expected Storybook project annotations to be initialized before vitest.storybook-dark.setup.ts.',
+    )
+  }
+
+  if (darkThemeAnnotations === globalThis.globalProjectAnnotations) return
+
+  darkThemeAnnotations = setProjectAnnotations([
+    globalThis.globalProjectAnnotations,
+    {
+      beforeEach: () => {
+        // Clear any previous attribute before each story so the post-run check proves
+        // `withThemeByDataAttribute` itself applied `data-theme="dark"` via `initialGlobals`.
+        delete document.documentElement.dataset.theme
+      },
+      afterEach: () => {
+        assertDarkThemeApplied()
+      },
+    },
+  ])
 })

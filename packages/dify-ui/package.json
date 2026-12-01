@@ -230,8 +230,8 @@
     "storybook": "storybook dev -p 6006",
     "storybook:build": "storybook build",
     "test": "vp test --project unit",
-    "test:storybook": "vp test --project storybook --run",
-    "test:storybook:dark": "vp test --project storybook-dark --run",
+    "test:storybook": "vp test --project storybook --run --attachmentsDir .vitest/attachments/storybook",
+    "test:storybook:dark": "vp test --project storybook-dark --run --attachmentsDir .vitest/attachments/storybook-dark",
     "test:watch": "vp test --project unit --watch",
     "type-check": "tsrs --noEmit"
   },
