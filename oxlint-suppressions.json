@@ -815,7 +815,7 @@
   },
   "web/app/components/datasets/create/step-two/index.tsx": {
     "dify/require-disable-directive-description": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/datasets/create/website/base/crawled-result-item.tsx": {
@@ -898,11 +898,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/documents/create-from-pipeline/data-source/store/provider.tsx": {
-    "react/only-export-components": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/documents/create-from-pipeline/data-source/website-crawl/base/crawled-result-item.tsx": {
     "jsx-a11y/label-has-associated-control": {
       "count": 2
@@ -975,14 +970,6 @@
   "web/app/components/datasets/documents/detail/completed/hooks/index.ts": {
     "no-barrel-files/no-barrel-files": {
       "count": 5
-    }
-  },
-  "web/app/components/datasets/documents/detail/completed/index.tsx": {
-    "no-barrel-files/no-barrel-files": {
-      "count": 2
-    },
-    "react/only-export-components": {
-      "count": 1
     }
   },
   "web/app/components/datasets/documents/detail/completed/segment-card/index.tsx": {
@@ -1120,7 +1107,7 @@
   },
   "web/app/components/header/account-setting/model-provider-page/model-auth/index.tsx": {
     "no-barrel-files/no-barrel-files": {
-      "count": 7
+      "count": 6
     }
   },
   "web/app/components/header/account-setting/model-provider-page/model-modal/index.tsx": {

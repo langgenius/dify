@@ -32,7 +32,6 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { cloneDeep } from 'es-toolkit/object'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useRef } from 'react'
-import useRefreshPluginList from '@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list'
 import { PluginCategoryEnum, PluginSource, TaskStatus } from '@/app/components/plugins/types'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { consoleClient, consoleQuery } from '@/service/console'
@@ -51,6 +50,7 @@ import {
   normalizeTriggerEvent,
   normalizeTriggerParameterSchema,
 } from '@/service/plugin-normalizers'
+import { invalidateInstalledPluginList, refreshPluginList } from '@/service/plugin-refresh'
 import { uninstallPlugin } from '@/service/plugins'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { hasPermission } from '@/utils/permission'
@@ -422,35 +422,7 @@ export const useRemoveFilteredInstalledPluginPageOnUnmount = (
 export const useInvalidateInstalledPluginList = () => {
   const queryClient = useQueryClient()
   return useCallback(
-    (category?: PluginCategoryEnum) => {
-      // Plugin installs and updates can change a provider's actions and their parameter schemas.
-      const builtInToolKeys: QueryKey[] = [
-        consoleQuery.workspaces.current.tools.builtin.get.queryKey(),
-        consoleQuery.workspaces.current.toolProvider.builtin.byProvider.tools.get.key(),
-      ]
-      if (category) {
-        const keys: QueryKey[] = [
-          consoleQuery.workspaces.current.plugin.byCategory.list.get.key({
-            type: 'infinite',
-            input: { params: { category } },
-          }),
-          consoleQuery.workspaces.current.plugin.installedIds.get.key({
-            type: 'query',
-            input: { query: { category } },
-          }),
-          ...(category === PluginCategoryEnum.tool ? builtInToolKeys : []),
-        ]
-
-        return invalidateQueryKeys(queryClient, keys).then(() => undefined)
-      }
-
-      return invalidateQueryKeys(queryClient, [
-        consoleQuery.workspaces.current.plugin.list.get.key(),
-        consoleQuery.workspaces.current.plugin.byCategory.list.get.key(),
-        consoleQuery.workspaces.current.plugin.installedIds.get.key(),
-        ...builtInToolKeys,
-      ]).then(() => undefined)
-    },
+    (category?: PluginCategoryEnum) => invalidateInstalledPluginList(queryClient, category),
     [queryClient],
   )
 }
@@ -749,7 +721,6 @@ export const usePluginTaskList = (category?: PluginCategoryEnum | string) => {
   const queryClient = useQueryClient()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canManagement = hasPermission(workspacePermissionKeys, 'plugin.install')
-  const { refreshPluginList } = useRefreshPluginList()
   const query = useQuery(pluginTaskListQueryOptions({ enabled: canManagement }))
   const { data, isFetched, isRefetching } = query
 
@@ -770,10 +741,11 @@ export const usePluginTaskList = (category?: PluginCategoryEnum | string) => {
     const taskAllFailed = lastData?.tasks.every((task) => task.status === TaskStatus.failed)
     if (taskDone && lastData?.tasks.length && !taskAllFailed)
       refreshPluginList(
+        queryClient,
         category ? { category: category as PluginCategoryEnum } : undefined,
         !category,
       )
-  }, [category, data, isRefetching, refreshPluginList])
+  }, [category, data, isRefetching, queryClient])
 
   const invalidatePluginTasks = useCallback(
     () =>
