@@ -156,17 +156,27 @@ it('closes a creation dialog when browser Back leaves its entry', async () => {
   await expect.element(templates).not.toBeInTheDocument()
 })
 
-it('closes a dialog opened from a link in place, keeping Back to the previous page', async () => {
-  const { screen, goBack } = await setup('/apps?category=chat&create=blank&mode=workflow')
-  const blank = screen.getByRole('dialog', { name: 'Create from Blank' })
-  await expect.element(blank.getByRole('heading', { name: 'Workflow', level: 4 })).toBeVisible()
-  expect(api.create).not.toHaveBeenCalled()
+it.each([
+  { mode: 'workflow', selectedType: 'Workflow', otherType: 'Chatflow' },
+  { mode: 'advanced-chat', selectedType: 'Chatflow', otherType: 'Workflow' },
+])(
+  'preselects $selectedType from a creation link and closes in place, keeping Back to the previous page',
+  async ({ mode, selectedType, otherType }) => {
+    const { screen, goBack } = await setup(`/apps?category=chat&create=blank&mode=${mode}`)
+    const blank = screen.getByRole('dialog', { name: 'Create from Blank' })
+    // Both type cards are always visible; the preview heading reflects the actual selection.
+    await expect.element(blank.getByRole('heading', { name: selectedType, level: 4 })).toBeVisible()
+    await expect
+      .element(blank.getByRole('heading', { name: otherType, level: 4 }))
+      .not.toBeInTheDocument()
+    expect(api.create).not.toHaveBeenCalled()
 
-  await userEvent.keyboard('{Escape}')
-  await expect.element(blank).not.toBeInTheDocument()
-  await expect.poll(currentUrl).toBe('/apps?category=chat')
-  await goBack('/previous-page')
-})
+    await userEvent.keyboard('{Escape}')
+    await expect.element(blank).not.toBeInTheDocument()
+    await expect.poll(currentUrl).toBe('/apps?category=chat')
+    await goBack('/previous-page')
+  },
+)
 
 it('switches from a linked blank dialog to templates in the same history entry', async () => {
   const { screen, goBack } = await setup('/apps?category=workflow&create=blank')
@@ -235,6 +245,20 @@ it('opens the Chatflow starter from the Builder first empty state', async () => 
     .element(screen.getByRole('dialog', { name: 'Build your next chatflow' }).getByRole('textbox'))
     .toBeVisible()
   expect(api.create).not.toHaveBeenCalled()
+})
+
+it('uses the Builder prompt to name the app in its creation request', async () => {
+  const { screen, router } = await setup('/apps', { features: { dify_builder_enabled: true } })
+  await screen.getByRole('button', { name: 'Create', exact: true }).click()
+  await screen.getByRole('menuitem', { name: 'Workflow' }).click()
+  const starter = screen.getByRole('dialog', { name: 'Build your next workflow' })
+  await starter.getByRole('textbox').fill('请帮我生成一个工单摘要。按优先级分组。')
+  await starter.getByRole('button', { name: 'Send', exact: true }).click()
+
+  await expect.poll(() => router.push.mock.lastCall).toEqual(['/app/created-app/workflow'])
+  expect(api.create).toHaveBeenCalledExactlyOnceWith({
+    body: expect.objectContaining({ mode: 'workflow', name: '工单摘要' }),
+  })
 })
 
 it('honors the Cloud app quota inside the original form', async () => {

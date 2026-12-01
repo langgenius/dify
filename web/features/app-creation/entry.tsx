@@ -23,6 +23,7 @@ import { getRedirection } from '@/utils/app-redirection'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
+import { deriveAppName } from './derive-app-name'
 import { CreateAppTypeMenu } from './type-menu'
 
 const CreateAppPromptDialog = dynamic(() => import('./prompt-dialog'), { ssr: false })
@@ -89,7 +90,7 @@ export function AppCreationFlow({ children, onCreateTemplate }: AppCreationFlowP
       const app = await createApp({
         body: {
           mode,
-          name: t(($) => $['newApp.untitled'], { ns: 'app' }),
+          name: (goal && deriveAppName(goal)) || t(($) => $['newApp.untitled'], { ns: 'app' }),
           description: '',
           icon_type: 'emoji',
           icon: '\u{1F916}',

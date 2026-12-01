@@ -13,11 +13,13 @@ import { LoopLogTrigger } from '@/app/components/workflow/run/loop-log'
 import { RetryLogTrigger } from '@/app/components/workflow/run/retry-log'
 import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { hasRetryNode } from '@/app/components/workflow/utils'
+import { ExternalAgentInvocationTraceDetails } from '@/features/agent-v2/external-agent/invocation-trace'
 import LargeDataAlert from '../variable-inspect/large-data-alert'
 import { ExternalAgentCaptureRow } from './external-agent-capture-row'
 import { ExternalTraceRow } from './external-trace-row'
 import MetaData from './meta'
 import StatusPanel from './status'
+import { getRunStatusPresentation } from './status-presentation'
 
 export type ResultPanelProps = {
   nodeInfo?: NodeTracing
@@ -44,6 +46,10 @@ export type ResultPanelProps = {
   isListening?: boolean
   workflowRunId?: string
   externalTrace?: ExternalTraceSource
+  externalInvocationId?: string
+  external_wait?: boolean
+  human_input_wait?: boolean
+  liveExternalWait?: boolean
   externalAgentCaptureSource?: ExternalAgentCaptureSource
   onOpenTracingTab?: () => void
   renderFailureActions?: (runId: string) => ReactNode
@@ -75,6 +81,10 @@ const ResultPanel: FC<ResultPanelProps> = ({
   isListening = false,
   workflowRunId,
   externalTrace,
+  externalInvocationId,
+  external_wait,
+  human_input_wait,
+  liveExternalWait = true,
   externalAgentCaptureSource,
   onOpenTracingTab,
   renderFailureActions,
@@ -89,6 +99,13 @@ const ResultPanel: FC<ResultPanelProps> = ({
   const isRetryNode = hasRetryNode(nodeInfo?.node_type) && !!nodeInfo?.retryDetail?.length
   const isAgentNode = nodeInfo?.node_type === BlockEnum.Agent && !!nodeInfo?.agentLog?.length
   const isToolNode = nodeInfo?.node_type === BlockEnum.Tool && !!nodeInfo?.agentLog?.length
+  const isExternalWait = external_wait || (Boolean(externalInvocationId) && status === 'paused')
+  const { displayStatus, staticExternalWait } = getRunStatusPresentation({
+    status,
+    externalWait: isExternalWait,
+    humanInputWait: human_input_wait,
+    liveExternalWait,
+  })
 
   return (
     <div className="bg-components-panel-bg py-2">
@@ -102,6 +119,10 @@ const ResultPanel: FC<ResultPanelProps> = ({
           isListening={isListening}
           workflowRunId={workflowRunId}
           onOpenTracingTab={onOpenTracingTab}
+          externalWait={isExternalWait}
+          humanInputWait={human_input_wait}
+          liveExternalWait={liveExternalWait}
+          preserveUnknownTokens={Boolean(externalInvocationId)}
         />
       </div>
       {status === WorkflowRunningStatus.Failed && workflowRunId && renderFailureActions && (
@@ -125,6 +146,12 @@ const ResultPanel: FC<ResultPanelProps> = ({
         )}
       </div>
       <div className="flex flex-col gap-2 px-4 py-2">
+        {externalInvocationId && (
+          <ExternalAgentInvocationTraceDetails
+            key={externalInvocationId}
+            invocationId={externalInvocationId}
+          />
+        )}
         <CodeEditor
           readOnly
           title={<div>{t(($) => $['common.input'], { ns: 'workflow' }).toLocaleUpperCase()}</div>}
@@ -150,7 +177,7 @@ const ResultPanel: FC<ResultPanelProps> = ({
             }
           />
         )}
-        {(outputs || status === 'running') && (
+        {(outputs || displayStatus === 'running') && (
           <CodeEditor
             readOnly
             showFileList
@@ -178,13 +205,15 @@ const ResultPanel: FC<ResultPanelProps> = ({
       </div>
       <div className="px-4 py-2">
         <MetaData
-          status={status}
+          status={displayStatus}
           executor={created_by}
           startTime={created_at}
           time={elapsed_time}
           tokens={total_tokens}
           steps={steps}
           showSteps={showSteps}
+          staticExternalWait={staticExternalWait}
+          preserveUnknownTokens={Boolean(externalInvocationId)}
         >
           {externalTrace && <ExternalTraceRow source={externalTrace} />}
           {externalAgentCaptureSource && (

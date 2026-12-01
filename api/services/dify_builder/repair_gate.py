@@ -48,7 +48,7 @@ def handle_propose(env: Env, turn: Turn, s: Session, fc: DifyBuilderContext) -> 
         ],
     )
     progress.activate("fix-prepare-context")
-    graph, revision = env.dify.read_graph(s.app_id, turn.actor)
+    graph, _ = env.dify.read_graph(s.app_id, turn.actor)
     progress.activate("fix-propose-repair")
     # Both proposal states are entered after their diagnosis has committed.
     assert fc.diagnosis is not None
@@ -62,7 +62,7 @@ def handle_propose(env: Env, turn: Turn, s: Session, fc: DifyBuilderContext) -> 
             env.repo.get_run(fc.failed_run_id),
             fc.diagnosis,
             graph,
-            task=(s, fc, revision),
+            reply_language=fc.reply_language,
         )
     else:
         intents, risk = env.agent.propose_repair(fc.diagnosis, graph, reply_language=fc.reply_language or None)

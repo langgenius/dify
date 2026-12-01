@@ -576,8 +576,6 @@ export type PreflightIssue = {
 export type EntryMode = 'build' | 'edit' | 'fix' | 'fix_checklist'
 
 export type TaskTestEvidence = {
-  business_acceptance_case_id?: string
-  business_acceptance_state?: 'failed' | 'passed' | 'unverified'
   execution_revision?: string
   graph_revision?: string
   mode?: string
@@ -667,8 +665,6 @@ export type TestResultCard = {
   action_reason_code?: string | null
   action_state?: 'completed' | 'failed' | 'unknown' | null
   blocked_node_ids?: Array<string>
-  business_acceptance_case_id?: string | null
-  business_acceptance_state?: 'failed' | 'passed' | 'unverified' | null
   consent_id?: string | null
   dify_run_id?: string
   executed_node_ids?: Array<string>

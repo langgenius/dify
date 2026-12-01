@@ -27,10 +27,10 @@ from core.dify_builder.models import (
     Turn,
 )
 from core.dify_builder.state import PcState
-from services.dify_builder.application.placeholder_agent import PlaceholderAgent
 from services.dify_builder.application.ports import DifyBuilderAgent
 from services.dify_builder.application.runner import Env, Runner, StepResult
 from services.dify_builder.plan import WorkflowPlan
+from tests.helpers.builder_placeholder_agent import PlaceholderAgent
 from tests.unit_tests.core.dify_builder.fakes import (
     ContextOverrides,
     FakeBuildDifyPort,
@@ -1229,7 +1229,6 @@ def _refuse_once_then_apply(monkeypatch: pytest.MonkeyPatch, error: Exception) -
         *,
         expected_revision: str = "",
         failed_run_id: str | None = None,
-        business_failure_run_id: str | None = None,
         confirmed_resource_ids: Sequence[str] | None = None,
         expected_resource_fingerprints: dict[str, str] | None = None,
         expected_node_resources: dict[str, str] | None = None,
@@ -1244,7 +1243,6 @@ def _refuse_once_then_apply(monkeypatch: pytest.MonkeyPatch, error: Exception) -
             on_canvas,
             expected_revision=expected_revision,
             failed_run_id=failed_run_id,
-            business_failure_run_id=business_failure_run_id,
             confirmed_resource_ids=confirmed_resource_ids,
             expected_resource_fingerprints=expected_resource_fingerprints,
             expected_node_resources=expected_node_resources,
@@ -1440,7 +1438,6 @@ class _RevisionEditPort(FakeEditDifyPort):
         *,
         expected_revision: str = "",
         failed_run_id: str | None = None,
-        business_failure_run_id: str | None = None,
         confirmed_resource_ids: Sequence[str] | None = None,
         expected_resource_fingerprints: dict[str, str] | None = None,
         expected_node_resources: dict[str, str] | None = None,
@@ -1452,7 +1449,6 @@ class _RevisionEditPort(FakeEditDifyPort):
             on_canvas,
             expected_revision=expected_revision,
             failed_run_id=failed_run_id,
-            business_failure_run_id=business_failure_run_id,
             confirmed_resource_ids=confirmed_resource_ids,
             expected_resource_fingerprints=expected_resource_fingerprints,
             expected_node_resources=expected_node_resources,

@@ -4,7 +4,7 @@ Dify's ``sync_draft_workflow`` has no server-side patch primitive: it always
 replaces the whole graph. ``apply_set_node_config`` is the local mutation the
 adapter applies to a freshly-read graph before writing it all back, mirroring
 the placeholder agent's ``set_node_config{node_id, path: "code", value}``
-intents (see core/dify_builder/placeholder_agent.py).
+intents (see ``tests.helpers.builder_placeholder_agent``).
 """
 
 import copy

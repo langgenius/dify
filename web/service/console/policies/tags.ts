@@ -1,19 +1,32 @@
-import type { TagResponse as Tag } from '@dify/contracts/api/console/tags/types.gen'
+import type { PostTagsData, TagResponse as Tag } from '@dify/contracts/api/console/tags/types.gen'
 import type { RouterUtils } from '@orpc/tanstack-query'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ConsoleClient } from '../index'
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { invalidateSkillListQueries } from './skills'
 
 // A renamed or deleted tag changes the tag chips on every resource that carries it.
-const taggedResources = ['apps', 'agent', 'datasets', 'knowledgeFs', 'workspaces.current.skills']
+const taggedResources = [
+  'apps',
+  'agent',
+  'externalAgents.get',
+  'externalAgents.byAgentId.get',
+  'datasets',
+  'knowledgeFs',
+  'workspaces.current.skills',
+]
 
 export function tagPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['tags'] {
   return {
     post: {
       mutationOptions: {
-        // Skills read their tag catalog from their own endpoint.
-        meta: { alsoInvalidate: ['workspaces.current.skills'] },
+        meta: {
+          // The Agent catalog is refreshed below, or after the card's binding writes.
+          invalidate: (variables) =>
+            (variables as PostTagsData | undefined)?.body?.type !== 'agent',
+          alsoInvalidate: ['workspaces.current.skills'],
+        },
         onSuccess: async (tag, { body: { type } }, _result, { client, meta }) => {
           const queryKey = consoleQuery.tags.get.queryKey({ input: { query: { type } } })
           if (client.isFetching({ queryKey, exact: true }))
@@ -85,6 +98,10 @@ export function invalidateTaggedResources(
       query.agent.byAgentId.get.key(
         targetId ? { input: { params: { agent_id: targetId } } } : undefined,
       ),
+      query.externalAgents.get.key(),
+      query.externalAgents.byAgentId.get.key(
+        targetId ? { input: { params: { agent_id: targetId } } } : undefined,
+      ),
     ])
   }
   if (type === 'app')
@@ -93,4 +110,5 @@ export function invalidateTaggedResources(
       query.apps.starred.get.key(),
       query.apps.recent.get.key(),
     ])
+  if (type === 'skill') return invalidateSkillListQueries(query, client)
 }

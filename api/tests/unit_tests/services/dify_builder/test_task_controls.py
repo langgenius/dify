@@ -286,9 +286,9 @@ def test_retest_after_resume_mints_new_input_and_builder_run_without_consent(
 
     from core.dify_builder.models import Action, Run, TestInput, Turn
     from services.dify_builder.application.handlers_build import build_registry
-    from services.dify_builder.application.placeholder_agent import PlaceholderAgent
     from services.dify_builder.application.runner import Env, Runner
     from services.dify_builder.task_control_service import claim_continuation
+    from tests.helpers.builder_placeholder_agent import PlaceholderAgent
     from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
 
     s = seed(repo)

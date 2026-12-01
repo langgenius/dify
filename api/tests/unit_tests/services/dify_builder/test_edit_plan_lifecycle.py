@@ -14,10 +14,10 @@ from core.dify_builder.state import PcState
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from services.dify_builder.agent import edit
 from services.dify_builder.application.handlers_edit import edit_registry
-from services.dify_builder.application.placeholder_agent import PlaceholderAgent
 from services.dify_builder.application.runner import Env, Runner
 from services.dify_builder.plan import WorkflowPlan, make_plan_card
 from services.dify_builder.serde import context_from_dict, context_to_dict
+from tests.helpers.builder_placeholder_agent import PlaceholderAgent
 from tests.unit_tests.core.dify_builder.fakes import FakeEditDifyPort, InMemoryRepository
 from tests.unit_tests.services.dify_builder.test_edit_plan_generation import RecordingModel
 

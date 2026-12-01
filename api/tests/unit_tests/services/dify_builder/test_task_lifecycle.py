@@ -198,7 +198,6 @@ def test_actual_completion_exits_record_summary_with_native_evidence(mode: Entry
     assert context.task_summaries[0].entry_mode == mode
     assert context.task_summaries[0].test_evidence.run_id == "verified"
     assert context.task_summaries[0].test_evidence.sealed
-    assert context.task_summaries[0].test_evidence.business_acceptance_state == "unverified"
 
 
 def test_failed_publish_gate_does_not_record_completed_summary() -> None:
@@ -216,41 +215,16 @@ def test_failed_publish_gate_does_not_record_completed_summary() -> None:
     assert context.task_status != "completed"
 
 
-def test_another_run_acceptance_cannot_claim_this_run_passed() -> None:
-    from services.dify_builder.task_lifecycle import record_task_completion
-    from tests.unit_tests.core.dify_builder.fakes import successful_verification
+def test_legacy_acceptance_fields_do_not_invalidate_completed_history() -> None:
+    from services.dify_builder import task_lifecycle
 
     env, session, context = task_env()
-    assert isinstance(env.dify, FakeDifyPort)
-    verification = successful_verification(env.dify)
-    verification.business_acceptance = {
-        "case_id": "case",
-        "contract_digest": "a" * 64,
-        "input_digest": "b" * 64,
-        "task_id": "business-task",
-        "source_digest": "c" * 64,
-        "run_id": "another-run",
-        "native_run_id": "another-native",
-        "test_input_id": "inputs",
-        "execution_revision": "h0",
-        "graph_revision": verification.executed_graph_revision,
-        "execution_state": "succeeded",
-        "state": "passed",
-    }
-    env.repo.save_run(
-        session.id,
-        Run(
-            id="run",
-            session_id=session.id,
-            status="succeeded",
-            dify_run_id="dify-run-1",
-            inputs_ref="inputs",
-            verification=verification,
-        ),
-    )
-    context.verify_run_id = "run"
-    record_task_completion(env, session, context, TaskSummaryOutcome.KEPT_DRAFT)
-    assert context.task_summaries[0].test_evidence.business_acceptance_state == "unverified"
+    task_lifecycle.record_task_completion(env, session, context, TaskSummaryOutcome.KEPT_DRAFT)
+    legacy = asdict(context.task_summaries[0])
+    legacy["test_evidence"]["business_acceptance_state"] = "failed"
+    legacy["unresolved_risks"].append("business_acceptance_failed")
+
+    assert task_lifecycle.validated_task_summaries([legacy]) == context.task_summaries
 
 
 @pytest.mark.parametrize("json_reply", [False, True])
@@ -313,7 +287,6 @@ def test_sealed_proof_for_another_native_run_is_not_this_runs_verification() -> 
     evidence = context.task_summaries[0].test_evidence
     assert evidence.status == "succeeded"
     assert not evidence.sealed
-    assert evidence.business_acceptance_state == "unverified"
     assert "verification_unbound" in context.task_summaries[0].unresolved_risks
 
 
