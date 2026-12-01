@@ -21,10 +21,8 @@ from __future__ import annotations
 
 import builtins
 import uuid
-from collections.abc import Callable
 from datetime import UTC, datetime
 from http import HTTPMethod
-from typing import Protocol, cast
 from unittest.mock import Mock
 
 import pytest
@@ -73,7 +71,7 @@ from services.errors.workspace import (
 )
 from tests.helpers.unit.account_domain import AccountDomain
 from tests.helpers.unit.model_factories import make_account, make_tenant
-from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
+from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld, openapi_handler
 
 if not hasattr(builtins, "MethodView"):
     builtins.MethodView = MethodView  # type: ignore[attr-defined]
@@ -95,18 +93,6 @@ def openapi_app() -> Flask:
 @pytest.fixture
 def database_session(sqlite_session: Session) -> Session:
     return sqlite_session
-
-
-class Endpoint[T](Protocol):
-    """The static shape of an `@endpoint` view.
-
-    `_contract.py` attaches `__handler__` (the bare view) at decoration time, so it
-    is absent from the decorated function's declared type; naming it in a protocol
-    and casting at the call site is the seam `test__app_response.py` established in
-    this package.
-    """
-
-    __handler__: Callable[..., T]
 
 
 def _auth_ctx(account_id: uuid.UUID | None = None) -> AuthContext:
@@ -263,13 +249,14 @@ def test_members_list_returns_normalized_rows(database_session: Session) -> None
     members[0].name = "Mia"
     _persist_caller(database_session, acct_id)
 
-    result = cast(Endpoint[MemberListResponse], api.get).__handler__(
+    result = openapi_handler(WorkspaceMembersApi.get)(
         api,
         _context(database_session, acct_id, ws_id),
         workspace_id=ws_id,
         query=MemberListQuery(),
     )
 
+    assert isinstance(result, MemberListResponse)
     assert result.page == 1
     assert result.limit == 20
     assert result.total == 1
@@ -290,13 +277,14 @@ def test_members_list_paginates_with_query_params(database_session: Session) -> 
     _persist_workspace(database_session, ws_id, memberships)
     _persist_caller(database_session, acct_id)
 
-    result = cast(Endpoint[MemberListResponse], api.get).__handler__(
+    result = openapi_handler(WorkspaceMembersApi.get)(
         api,
         _context(database_session, acct_id, ws_id),
         workspace_id=ws_id,
         query=MemberListQuery(page=2, limit=2),
     )
 
+    assert isinstance(result, MemberListResponse)
     assert result.page == 2
     assert result.limit == 2
     assert result.total == 5
@@ -362,13 +350,14 @@ def test_invite_happy_path_returns_invite_url_and_member_id(
         [(str(acct_id), "caller@example.com", TenantAccountRole.OWNER, True)],
     )
 
-    result = cast(Endpoint[MemberInviteResponse], api.post).__handler__(
+    result = openapi_handler(WorkspaceMembersApi.post)(
         api,
         _context(database_session, acct_id, ws_id),
         workspace_id=ws_id,
         body=_invite_body("NEW@example.com"),
     )
 
+    assert isinstance(result, MemberInviteResponse)
     assert result.result == "success"
     assert result.email == "new@example.com"
     assert result.role == "normal"
@@ -438,7 +427,7 @@ def test_invitation_quota_race_preserves_error_contract_in_handler(
 
     api = WorkspaceMembersApi()
     with pytest.raises(http_error):
-        cast(Endpoint[MemberInviteResponse], api.post).__handler__(
+        openapi_handler(WorkspaceMembersApi.post)(
             api,
             _context(database_session, account_id, workspace_id),
             workspace_id=workspace_id,
@@ -524,7 +513,7 @@ def test_invite_400_on_registration_refusal(
     )
 
     with pytest.raises(BadRequest):
-        cast(Endpoint[MemberInviteResponse], api.post).__handler__(
+        openapi_handler(WorkspaceMembersApi.post)(
             api,
             _context(database_session, acct_id, ws_id),
             workspace_id=ws_id,
@@ -555,10 +544,11 @@ def test_delete_member_happy_path(
     )
 
     path_member_id = _member_id_variant(member_id, member_id_format)
-    result = cast(Endpoint[MemberActionResponse], api.delete).__handler__(
+    result = openapi_handler(WorkspaceMemberApi.delete)(
         api, _context(database_session, acct_id, ws_id), workspace_id=ws_id, member_id=path_member_id
     )
 
+    assert isinstance(result, MemberActionResponse)
     assert result.result == "success"
     assert account_domain.members.get_role(ws_id, member_id) is None
     assert account_domain.repository.get(member_id) is not None
@@ -592,7 +582,7 @@ def test_delete_member_exception_mapping(
     monkeypatch.setattr(workspaces_module.application_services().workspaces.members, "remove", Mock(side_effect=exc))
 
     with pytest.raises(expected):
-        cast(Endpoint[MemberActionResponse], api.delete).__handler__(
+        openapi_handler(WorkspaceMemberApi.delete)(
             api, _context(database_session, acct_id, ws_id), workspace_id=ws_id, member_id=member_id
         )
 
@@ -612,12 +602,10 @@ def test_member_mutation_404_when_account_missing(database_session: Session, met
     ctx = _context(database_session, acct_id, ws_id)
     if method == "delete":
         with pytest.raises(NotFound, match="member not found"):
-            cast(Endpoint[MemberActionResponse], api.delete).__handler__(
-                api, ctx, workspace_id=ws_id, member_id=member_id
-            )
+            openapi_handler(WorkspaceMemberApi.delete)(api, ctx, workspace_id=ws_id, member_id=member_id)
     else:
         with pytest.raises(NotFound, match="member not found"):
-            cast(Endpoint[MemberActionResponse], api.patch).__handler__(
+            openapi_handler(WorkspaceMemberApi.patch)(
                 api,
                 ctx,
                 workspace_id=ws_id,
@@ -648,7 +636,7 @@ def test_update_role_happy_path(
         ],
     )
 
-    result = cast(Endpoint[MemberActionResponse], api.patch).__handler__(
+    result = openapi_handler(WorkspaceMemberApi.patch)(
         api,
         _context(database_session, acct_id, ws_id),
         workspace_id=ws_id,
@@ -656,6 +644,7 @@ def test_update_role_happy_path(
         body=MemberRoleUpdatePayload(role="admin"),
     )
 
+    assert isinstance(result, MemberActionResponse)
     assert result.result == "success"
     assert account_domain.members.get_role(ws_id, member_id) == TenantAccountRole.ADMIN
 
@@ -764,7 +753,7 @@ def test_update_role_exception_mapping(
     )
 
     with pytest.raises(expected):
-        cast(Endpoint[MemberActionResponse], api.patch).__handler__(
+        openapi_handler(WorkspaceMemberApi.patch)(
             api,
             _context(database_session, acct_id, ws_id),
             workspace_id=ws_id,

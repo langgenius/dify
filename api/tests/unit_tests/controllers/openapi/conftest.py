@@ -4,6 +4,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from types import SimpleNamespace
+from typing import Protocol, runtime_checkable
 
 import pytest
 from flask import Flask
@@ -14,6 +15,7 @@ from app_factory import create_flask_app_with_configs
 from constants.oauth_bearer import TokenType
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
+from controllers.openapi.auth.spec import EndpointSpec
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from libs.oauth_bearer import AuthContext
@@ -21,6 +23,30 @@ from models import Account, App, Tenant, TenantAccountJoin
 from models.account import AccountStatus, TenantAccountRole, TenantStatus
 from models.enums import AppStatus
 from models.model import AppMode, IconType
+
+
+@runtime_checkable
+class _DecoratedEndpoint(Protocol):
+    """Metadata attached by the documented `@endpoint` test seam."""
+
+    __handler__: object
+    __spec__: object
+
+
+def openapi_handler(view: object) -> Callable[..., object]:
+    """Read the bare handler from the decorated function on the route class."""
+    assert isinstance(view, _DecoratedEndpoint)
+    handler = view.__handler__
+    assert callable(handler)
+    return handler
+
+
+def openapi_endpoint_spec(view: object) -> EndpointSpec:
+    """Read the validated spec for route-wiring assertions."""
+    assert isinstance(view, _DecoratedEndpoint)
+    spec = view.__spec__
+    assert isinstance(spec, EndpointSpec)
+    return spec
 
 
 @pytest.fixture

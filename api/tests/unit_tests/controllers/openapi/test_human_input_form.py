@@ -16,7 +16,7 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Protocol, cast
+from typing import cast
 from unittest.mock import Mock
 
 import pytest
@@ -30,7 +30,6 @@ from controllers.openapi._errors import HumanInputFormNotFound, RecipientSurface
 from controllers.openapi._models import FormSubmitResponse, OpenApiFormSubmitPayload
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import Rank
-from controllers.openapi.auth.spec import EndpointSpec
 from controllers.openapi.auth.subjects import Subject
 from controllers.openapi.human_input_form import (
     CheckFormSurface,
@@ -46,6 +45,7 @@ from models.account import Account, Tenant
 from models.enums import EndUserType
 from models.human_input import RecipientType
 from models.model import App, AppMode, EndUser
+from tests.unit_tests.controllers.openapi.conftest import openapi_endpoint_spec, openapi_handler
 
 _MODULE = "controllers.openapi.human_input_form"
 
@@ -70,19 +70,6 @@ def _context(caller: Account | EndUser, caller_role: CreatorUserRole) -> Context
     workspace.id = "tenant-1"
     ctx._workspace = workspace
     return ctx
-
-
-class Endpoint[T](Protocol):
-    """The static shape of an `@endpoint` view.
-
-    `_contract.py` attaches `__handler__` (the bare view) and `__spec__` (the
-    route's `EndpointSpec`) at decoration time, so neither appears in the
-    decorated function's declared type; naming them in a protocol and casting at
-    the call site is the seam `test__app_response.py` established in this package.
-    """
-
-    __handler__: Callable[..., T]
-    __spec__: EndpointSpec
 
 
 def _mock_service(monkeypatch: pytest.MonkeyPatch, form: SimpleNamespace | None) -> Mock:
@@ -141,13 +128,14 @@ class TestOpenApiHumanInputFormGet:
 
         api = OpenApiWorkflowHumanInputFormApi()
         with app.test_request_context("/openapi/v1/apps/app-1/human-input-forms/tok-1"):
-            resp = cast(Endpoint[Response], api.get).__handler__(
+            resp = openapi_handler(OpenApiWorkflowHumanInputFormApi.get)(
                 api,
                 _context(_make_account(), CreatorUserRole.ACCOUNT),
                 app_id="app-1",
                 form_token="tok-1",
             )
 
+        assert isinstance(resp, Response)
         payload = json.loads(resp.get_data(as_text=True))
         assert payload["form_content"] == "Fill out the form"
         assert payload["resolved_default_values"] == {"field1": "default"}
@@ -160,7 +148,7 @@ class TestOpenApiHumanInputFormGet:
         api = OpenApiWorkflowHumanInputFormApi()
         with app.test_request_context("/openapi/v1/apps/app-1/human-input-forms/bad"):
             with pytest.raises(HumanInputFormNotFound):
-                cast(Endpoint[Response], api.get).__handler__(
+                openapi_handler(OpenApiWorkflowHumanInputFormApi.get)(
                     api,
                     _context(_make_account(), CreatorUserRole.ACCOUNT),
                     app_id="app-1",
@@ -173,7 +161,7 @@ class TestOpenApiHumanInputFormGet:
         api = OpenApiWorkflowHumanInputFormApi()
         with app.test_request_context("/openapi/v1/apps/app-1/human-input-forms/tok-1"):
             with pytest.raises(HumanInputFormNotFound):
-                cast(Endpoint[Response], api.get).__handler__(
+                openapi_handler(OpenApiWorkflowHumanInputFormApi.get)(
                     api,
                     _context(_make_account(), CreatorUserRole.ACCOUNT),
                     app_id="app-1",
@@ -191,7 +179,7 @@ class TestOpenApiHumanInputFormPost:
             method="POST",
             json={"action": "approve", "inputs": {"field1": "val"}},
         ):
-            result = cast(Endpoint[FormSubmitResponse], api.post).__handler__(
+            result = openapi_handler(OpenApiWorkflowHumanInputFormSubmitApi.post)(
                 api,
                 _context(_make_account("acct-42"), CreatorUserRole.ACCOUNT),
                 app_id="app-1",
@@ -207,6 +195,7 @@ class TestOpenApiHumanInputFormPost:
             submission_user_id="acct-42",
             submission_end_user_id=None,
         )
+        assert isinstance(result, FormSubmitResponse)
         assert result == FormSubmitResponse()
 
     def test_post_end_user_caller_uses_end_user_id(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -218,7 +207,7 @@ class TestOpenApiHumanInputFormPost:
             method="POST",
             json={"action": "approve", "inputs": {}},
         ):
-            result = cast(Endpoint[FormSubmitResponse], api.post).__handler__(
+            result = openapi_handler(OpenApiWorkflowHumanInputFormSubmitApi.post)(
                 api,
                 _context(_make_end_user("eu-7"), CreatorUserRole.END_USER),
                 app_id="app-1",
@@ -234,6 +223,7 @@ class TestOpenApiHumanInputFormPost:
             submission_user_id=None,
             submission_end_user_id="eu-7",
         )
+        assert isinstance(result, FormSubmitResponse)
         assert result == FormSubmitResponse()
 
 
@@ -244,13 +234,16 @@ class TestSubmitFollowRunHint:
         _mock_service(monkeypatch, _make_form(workflow_run_id=workflow_run_id))
         api = OpenApiWorkflowHumanInputFormSubmitApi()
         with app.test_request_context("/openapi/v1/apps/app-1/human-input-forms/tok-1:submit", method="POST"):
-            return cast(Endpoint[FormSubmitResponse], api.post).__handler__(
+            result = openapi_handler(OpenApiWorkflowHumanInputFormSubmitApi.post)(
                 api,
                 _context(_make_account(), CreatorUserRole.ACCOUNT),
                 app_id="app-1",
                 form_token="tok-1",
                 body=OpenApiFormSubmitPayload(action="approve", inputs={}),
             )
+
+        assert isinstance(result, FormSubmitResponse)
+        return result
 
     def test_hints_following_the_run_the_form_paused(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         result = self._submit(app, monkeypatch, workflow_run_id="run-9")
@@ -288,7 +281,7 @@ def test_both_routes_declare_the_surface_check_last_at_the_default_rank(view: Ca
     case, so removing either declaration changes no row there. It carries no rank
     of its own, so declaration order is what keeps it last.
     """
-    spec = cast(Endpoint[object], view).__spec__
+    spec = openapi_endpoint_spec(view)
     assert isinstance(spec.requirements[-1], CheckFormSurface)
     assert CheckFormSurface.rank is Rank.NORMAL
 
