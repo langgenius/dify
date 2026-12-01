@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from providers.a2a.runtime_io import ExternalOutputNormalizer, ExternalRequestPartsBuilder, file_scope
+from adapters.external_agents.runtime_io import ExternalOutputNormalizer, ExternalRequestPartsBuilder, file_scope
 from services.external_agents.contracts import ConnectionRevision, ConnectionSaver, ExternalOrigin
 from services.external_agents.io_contracts import (
     ExternalIOError,

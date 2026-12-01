@@ -16,6 +16,7 @@ from pytest_mock import MockerFixture
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from adapters.external_agents.workflow_node import ExternalAgentNodeDependencies
 from configs import dify_config
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
@@ -112,7 +113,6 @@ from models.human_input import HumanInputForm
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom
 from models.workflow import WorkflowType as ModelWorkflowType
-from providers.a2a.workflow_node import ExternalAgentNodeDependencies
 from repositories.external_agents.observability_repository import ExternalObservabilityRepository
 from services.external_agents.io_contracts import JsonObject
 from services.external_agents.traceability import TraceLimits

@@ -13,8 +13,8 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from providers.a2a.gateway import A2AGateway
-from providers.a2a.transport import BoundedTransport
+from adapters.external_agents.gateway import A2AGateway
+from adapters.external_agents.transport import BoundedTransport
 from services.external_agents.io_contracts import JsonObject, JsonValue
 from services.external_agents.protocol import (
     TRACEABILITY_URI,

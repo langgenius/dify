@@ -18,6 +18,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.external_agents.control_adapters import DifyExternalIconURLs
 from extensions.storage.storage_type import StorageType
 from machinery.context import RequestContext
 from models.account import TenantAccountJoin, TenantAccountRole
@@ -34,7 +35,6 @@ from models.external_agent import (
 from models.external_agent_trace import ExternalAgentDataTombstone, ExternalAgentTraceUsageSummary
 from models.model import Tag, TagBinding, UploadFile
 from models.workflow import Workflow
-from providers.a2a.control_adapters import DifyExternalIconURLs
 from repositories.external_agents.asset_repository import ExternalAssetRepository
 from repositories.external_agents.observability_repository import ExternalObservabilityRepository
 from repositories.external_agents.test_file_repository import ExternalTestFileRepository

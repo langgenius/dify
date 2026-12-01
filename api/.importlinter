@@ -1,5 +1,6 @@
 [importlinter]
 root_packages =
+    adapters
     core
     constants
     context
@@ -12,7 +13,6 @@ root_packages =
     libs
     machinery
     models
-    providers
     repositories
     tasks
     services
@@ -24,6 +24,7 @@ type = forbidden
 source_modules =
     services.external_agents
 forbidden_modules =
+    adapters
     celery
     configs
     controllers
@@ -32,7 +33,6 @@ forbidden_modules =
     extensions
     flask
     models
-    providers
     repositories
     sqlalchemy
     tasks
@@ -45,6 +45,7 @@ type = forbidden
 source_modules =
     domain
 forbidden_modules =
+    adapters
     celery
     configs
     controllers
@@ -106,11 +107,11 @@ ignore_imports =
     # Legacy workflow composition selects the External adapter; application
     # policy/state stays in the framework-neutral external_agents slice.
     core.workflow.node_factory -> extensions.ext_application_services
-    core.workflow.node_factory -> providers.a2a.workflow_node
+    core.workflow.node_factory -> adapters.external_agents.workflow_node
     core.workflow.workflow_entry -> extensions.ext_application_services
-    core.workflow.workflow_entry -> providers.a2a.workflow_budget
+    core.workflow.workflow_entry -> adapters.external_agents.workflow_budget
     core.workflow.nodes.agent_v2.validators -> services.external_agents.workflow_runtime
-    core.workflow.nodes.agent_v2.validators -> providers.a2a.workflow_node
+    core.workflow.nodes.agent_v2.validators -> adapters.external_agents.workflow_node
     # The Dify node factory composes the Human Input runtime for workflow execution.
     core.workflow.node_factory -> services.human_input_v2.composition
     # Legacy generators delegate configured file defaults to the application owner during core migration.

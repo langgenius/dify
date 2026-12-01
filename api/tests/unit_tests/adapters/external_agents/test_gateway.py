@@ -9,8 +9,8 @@ from typing import TypedDict, override
 import httpx
 import pytest
 
-from providers.a2a.gateway import DEFAULT_GATEWAY_LIMITS, A2AGateway, GatewayLimits, checked_url
-from providers.a2a.transport import BoundedTransport
+from adapters.external_agents.gateway import DEFAULT_GATEWAY_LIMITS, A2AGateway, GatewayLimits, checked_url
+from adapters.external_agents.transport import BoundedTransport
 from services.external_agents.io_contracts import JsonObject, JsonValue
 from services.external_agents.protocol import (
     TRACEABILITY_URI,
@@ -506,7 +506,7 @@ def diagnostic_message(*, omit: tuple[str, ...] = (), **changes: JsonValue) -> J
 def test_received_initial_message_diagnoses_fields_without_resending(
     payload: JsonObject, issue: ResponseIssue, code: str, streaming: bool
 ) -> None:
-    from tests.unit_tests.providers.a2a.test_gateway_branches import stream, wire
+    from tests.unit_tests.adapters.external_agents.test_gateway_branches import stream, wire
 
     reply = stream(payload) if streaming else response(payload)
     with wire([reply]) as (adapter, spec, peer):
@@ -531,7 +531,7 @@ def test_received_initial_message_diagnoses_fields_without_resending(
 @pytest.mark.parametrize("streaming", [False, True])
 @pytest.mark.parametrize("context", ["context", " "])
 def test_valid_direct_message_keeps_the_existing_context_contract(context: str, streaming: bool) -> None:
-    from tests.unit_tests.providers.a2a.test_gateway_branches import stream, wire
+    from tests.unit_tests.adapters.external_agents.test_gateway_branches import stream, wire
 
     payload = diagnostic_message(contextId=context)
     with wire([stream(payload) if streaming else response(payload)]) as (adapter, spec, peer):
@@ -556,7 +556,7 @@ def test_valid_direct_message_keeps_the_existing_context_contract(context: str, 
     ],
 )
 def test_other_invalid_response_shapes_do_not_claim_message_field_diagnostics(payload: object) -> None:
-    from tests.unit_tests.providers.a2a.test_gateway_branches import wire
+    from tests.unit_tests.adapters.external_agents.test_gateway_branches import wire
 
     with wire([response(payload)]) as (adapter, spec, peer):
         with pytest.raises(GatewayError) as failure:
@@ -597,7 +597,7 @@ def test_other_invalid_response_shapes_do_not_claim_message_field_diagnostics(pa
 def test_non_message_failures_keep_their_codes_without_field_diagnostics(
     reply: httpx.Response, code: str, unknown: bool
 ) -> None:
-    from tests.unit_tests.providers.a2a.test_gateway_branches import wire
+    from tests.unit_tests.adapters.external_agents.test_gateway_branches import wire
 
     with wire([reply]) as (adapter, spec, peer):
         with pytest.raises(GatewayError) as failure:
@@ -612,7 +612,7 @@ def test_non_message_failures_keep_their_codes_without_field_diagnostics(
 
 @pytest.mark.parametrize("streaming", [False, True])
 def test_diagnostics_never_echo_rejected_values_or_credentials(streaming: bool) -> None:
-    from tests.unit_tests.providers.a2a.test_gateway_branches import stream, wire
+    from tests.unit_tests.adapters.external_agents.test_gateway_branches import stream, wire
 
     token = "private-bearer-diagnostic-sentinel"
     payload = diagnostic_message(role={token: token}, contextId=[token], metadata={token: token})
@@ -630,7 +630,7 @@ def test_diagnostics_never_echo_rejected_values_or_credentials(streaming: bool) 
 
 @pytest.mark.parametrize("omit", [("role",), ("contextId",)])
 def test_invalid_later_message_preserves_known_task_without_initial_reply_diagnostic(omit: tuple[str, ...]) -> None:
-    from tests.unit_tests.providers.a2a.test_gateway_branches import stream, wire
+    from tests.unit_tests.adapters.external_agents.test_gateway_branches import stream, wire
 
     with wire([stream({"task": task()}, diagnostic_message(omit=omit))]) as (adapter, spec, peer):
         with pytest.raises(GatewayError) as failure:

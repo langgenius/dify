@@ -14,6 +14,9 @@ import pytest
 from sqlalchemy import Table, create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.external_agents.files import DifyFileAdapter
+from adapters.external_agents.test_files import ExternalTestFileUpload
+from adapters.external_agents.transport import BoundedTransport
 from extensions.ext_storage import Storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from machinery.context import RequestContext
@@ -23,9 +26,6 @@ from models.external_agent import ExternalAgentContextSlot, ExternalAgentFileLea
 from models.external_agent_trace import ExternalAgentDataTombstone
 from models.model import App, AppMode
 from models.tools import ToolFile
-from providers.a2a.files import DifyFileAdapter
-from providers.a2a.test_files import ExternalTestFileUpload
-from providers.a2a.transport import BoundedTransport
 from repositories.external_agents.file_lifecycle_repository import ExternalFileLifecycleRepository
 from services.external_agents.file_profile import FileLimits
 from services.external_agents.io_contracts import (
@@ -401,7 +401,7 @@ def test_overview_upload_plan_save_fetch_and_remove_use_actual_owned_files(
 ) -> None:
     """Temporary upload adapters preserve exact owner, reserved ID and byte values."""
     adapter, files, _, sessions, egress = file_domain
-    monkeypatch.setattr("providers.a2a.test_files.storage", adapter._storage)
+    monkeypatch.setattr("adapters.external_agents.test_files.storage", adapter._storage)
     uploads = ExternalTestFileUpload(files=files, remote=BoundedTransport(egress), limits=FileLimits())
     context = RequestContext("upload", None, "actor-a", "tenant-a")
     blob = FileBlob(filename="input.txt", media_type="text/plain", data=b"owned bytes")

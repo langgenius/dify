@@ -5,7 +5,7 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from providers.a2a.types import MessageRoleV1, MessageV1, ResponseV1, StatusV1, TaskStateV1, strict_json
+from adapters.external_agents.types import MessageRoleV1, MessageV1, ResponseV1, StatusV1, TaskStateV1, strict_json
 
 
 @pytest.mark.parametrize("role", ["ROLE_USER", "ROLE_AGENT"])

@@ -14,17 +14,17 @@ from flask_restx import Namespace, Resource
 from sqlalchemy import func, select
 from werkzeug.exceptions import Unauthorized
 
+from adapters.external_agents.control_adapters import DifyExternalIconURLs
 from controllers.console.agent.external import ExternalAgentVerifyApi
 from controllers.console.agent.external_errors import ExternalAgentVerificationHTTPError
 from extensions.ext_application_services import ApplicationServices
 from libs.external_api import ExternalApi, error_responses
 from models.external_agent import ExternalAgentVerification
-from providers.a2a.control_adapters import DifyExternalIconURLs
 from services.external_agents.asset_service import ExternalAssetService
 from services.external_agents.contracts import ExternalAgentLimits
+from tests.unit_tests.adapters.external_agents.test_gateway import response
+from tests.unit_tests.adapters.external_agents.test_gateway_branches import wire
 from tests.unit_tests.controllers.console.agent.test_external_endpoint_contracts import AdmittedHandler
-from tests.unit_tests.providers.a2a.test_gateway import response
-from tests.unit_tests.providers.a2a.test_gateway_branches import wire
 from tests.unit_tests.repositories.external_agents.test_runtime_repository import uid
 from tests.unit_tests.services.external_agents import test_control_plane_applications as control_fixtures
 from tests.unit_tests.services.external_agents.test_control_plane_applications import ControlPlane

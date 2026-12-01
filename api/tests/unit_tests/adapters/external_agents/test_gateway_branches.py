@@ -16,8 +16,8 @@ from typing import override
 import httpx
 import pytest
 
-from providers.a2a.gateway import DEFAULT_GATEWAY_LIMITS, A2AGateway, GatewayLimits, checked_url
-from providers.a2a.transport import BoundedTransport
+from adapters.external_agents.gateway import DEFAULT_GATEWAY_LIMITS, A2AGateway, GatewayLimits, checked_url
+from adapters.external_agents.transport import BoundedTransport
 from services.external_agents.protocol import (
     TRACEABILITY_URI,
     Authentication,
@@ -29,8 +29,15 @@ from services.external_agents.protocol import (
     SealedBearerAuth,
     SendRequest,
 )
-from tests.unit_tests.providers.a2a.test_gateway import card, connection, gateway, response, send_request, task
-from tests.unit_tests.providers.a2a.test_https_fixture import VerifiedHTTPSRequester
+from tests.unit_tests.adapters.external_agents.test_gateway import (
+    card,
+    connection,
+    gateway,
+    response,
+    send_request,
+    task,
+)
+from tests.unit_tests.adapters.external_agents.test_https_fixture import VerifiedHTTPSRequester
 
 _NO_AUTH = NoAuth()
 

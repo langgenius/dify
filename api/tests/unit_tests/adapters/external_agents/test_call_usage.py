@@ -9,15 +9,15 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.external_agents.call_usage import METADATA_USAGE_PROFILE, MetadataCallUsageProof
+from adapters.external_agents.gateway import A2AGateway
+from adapters.external_agents.transport import BoundedTransport, HTTPReply, SSRFRequester
+from adapters.external_agents.types import ResponseV1, TaskStateV1
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
 from models.account import TenantAccountJoin, TenantAccountRole
 from models.external_agent import ExternalAgentConnectionRevision, ExternalAgentHead, ExternalAgentInvocation
 from models.external_agent_trace import ExternalAgentTraceRecord, ExternalAgentTraceUsageSummary
-from providers.a2a.call_usage import METADATA_USAGE_PROFILE, MetadataCallUsageProof
-from providers.a2a.gateway import A2AGateway
-from providers.a2a.transport import BoundedTransport, HTTPReply, SSRFRequester
-from providers.a2a.types import ResponseV1, TaskStateV1
 from repositories.external_agents.observability_repository import ExternalObservabilityRepository
 from services.external_agents.contracts import ExternalOrigin
 from services.external_agents.io_contracts import JsonObject, JsonValue

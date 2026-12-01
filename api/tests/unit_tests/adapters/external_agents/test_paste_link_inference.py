@@ -4,13 +4,13 @@ import httpx
 import pytest
 from sqlalchemy import func, select
 
+from adapters.external_agents.test_files import ExternalTestFileUpload
+from adapters.external_agents.transport import BoundedTransport
 from machinery.context import RequestContext
 from models.model import UploadFile
-from providers.a2a.test_files import ExternalTestFileUpload
-from providers.a2a.transport import BoundedTransport
 from services.external_agents.file_profile import FileLimits
 from services.external_agents.io_contracts import ExternalIOError
-from tests.unit_tests.providers.a2a.test_files import FileDomain, file_domain
+from tests.unit_tests.adapters.external_agents.test_files import FileDomain, file_domain
 
 __all__ = ["file_domain"]
 

@@ -5,6 +5,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.external_agents.runtime_io import ExternalOutputNormalizer
 from models.base import TypeBase
 from models.external_agent import ExternalAgentHead, ExternalAgentInvocation
 from models.external_agent_trace import (
@@ -16,7 +17,6 @@ from models.external_agent_trace import (
     ExternalAgentTraceUsageSummary,
     ExternalAgentTracingConfig,
 )
-from providers.a2a.runtime_io import ExternalOutputNormalizer
 from repositories.external_agents.observability_repository import (
     DatabaseExternalObservationAccess,
     ExternalObservabilityRepository,

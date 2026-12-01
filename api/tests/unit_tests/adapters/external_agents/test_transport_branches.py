@@ -7,8 +7,8 @@ from typing import override
 import httpx
 import pytest
 
-from providers.a2a.transport import BoundedTransport, TransportError
-from tests.unit_tests.providers.a2a.test_gateway import RecordingRequester
+from adapters.external_agents.transport import BoundedTransport, TransportError
+from tests.unit_tests.adapters.external_agents.test_gateway import RecordingRequester
 
 
 @pytest.mark.parametrize(("timeout", "limit"), [(0.0, 10), (float("nan"), 10), (float("inf"), 10), (1.0, 0)])

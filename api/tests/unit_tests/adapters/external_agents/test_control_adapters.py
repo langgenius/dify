@@ -6,10 +6,10 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import JsonValue
 
+from adapters.external_agents.control_adapters import WorkspaceExternalAssetAccess
 from enums.account import TenantAccountRole
 from machinery.context import RequestContext
 from models.account import TenantAccountJoin
-from providers.a2a.control_adapters import WorkspaceExternalAssetAccess
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.external_agents.contracts import ExternalAsset
 from tests.helpers.unit.rbac_fakes import RBACDomain

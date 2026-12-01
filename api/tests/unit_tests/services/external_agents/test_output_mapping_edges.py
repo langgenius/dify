@@ -18,8 +18,8 @@ from services.external_agents.io_contracts import (
 )
 from services.external_agents.output_mapping import map_output, validate_output_fields
 from services.external_agents.protocol import GatewayReceipt, GatewayReceiptKind
-from tests.unit_tests.providers.a2a import test_files as file_fixtures
-from tests.unit_tests.providers.a2a.test_files import FileDomain
+from tests.unit_tests.adapters.external_agents import test_files as file_fixtures
+from tests.unit_tests.adapters.external_agents.test_files import FileDomain
 from tests.unit_tests.services.external_agents.test_output_mapping import SCOPE, receipt
 
 file_domain = file_fixtures.file_domain

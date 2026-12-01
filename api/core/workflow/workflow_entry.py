@@ -204,8 +204,8 @@ class WorkflowEntry:
             and node["data"].get("agent_node_kind") == "external_a2a"
             for node in graph_nodes
         ):
+            from adapters.external_agents.workflow_budget import ExternalWorkflowBudgetLayer
             from extensions.ext_application_services import application_services
-            from providers.a2a.workflow_budget import ExternalWorkflowBudgetLayer
 
             self.graph_engine.add_layer(ExternalWorkflowBudgetLayer(application_services().external_agents.repository))
 

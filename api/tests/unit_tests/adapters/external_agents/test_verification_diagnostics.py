@@ -5,13 +5,13 @@ import ssl
 import httpx
 import pytest
 
+from adapters.external_agents.gateway import A2AGateway
+from adapters.external_agents.transport import BoundedTransport, TransportDiagnostic, TransportError
 from core.tools.errors import ToolSSRFError
-from providers.a2a.gateway import A2AGateway
-from providers.a2a.transport import BoundedTransport, TransportDiagnostic, TransportError
 from services.external_agents.protocol import BearerAuth, ConnectionSpec, GatewayError, NoAuth
-from tests.unit_tests.providers.a2a import test_https_fixture as https_fixtures
-from tests.unit_tests.providers.a2a.test_gateway import card, connection, gateway, response, send_request
-from tests.unit_tests.providers.a2a.test_https_fixture import HTTPSFixture, VerifiedHTTPSRequester
+from tests.unit_tests.adapters.external_agents import test_https_fixture as https_fixtures
+from tests.unit_tests.adapters.external_agents.test_gateway import card, connection, gateway, response, send_request
+from tests.unit_tests.adapters.external_agents.test_https_fixture import HTTPSFixture, VerifiedHTTPSRequester
 
 https_fixture = https_fixtures.https_fixture
 

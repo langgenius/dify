@@ -11,9 +11,10 @@ Execution supports Workflow, Chatflow, Loop and Iteration frames. Cross-App Work
 ## Layers and persistence
 
 `services/external_agents` contains application services, typed records and ports. It does not import ORM models,
-Flask, Celery, deployment configuration or provider implementations. `repositories/external_agents` implements SQL
-ownership, transactions, leases and fences; `providers/a2a` implements the A2A transport. Controllers validate Console
-requests and present response models. `extensions/application_services/external_agents.py` is the composition root.
+Flask, Celery, deployment configuration or concrete adapters. `repositories/external_agents` implements SQL
+ownership, transactions, leases and fences. `adapters/external_agents` implements the A2A transport, file I/O,
+workspace access and workflow integration. Controllers validate Console requests and present response models.
+`extensions/application_services/external_agents.py` is the composition root.
 
 The feature migration creates 17 tables. These are independent records with explicit owner checks; deleting an asset
 does not cascade into historical App runs.
@@ -277,15 +278,16 @@ Run targeted checks from the repository root with the installed API environment:
 
 ```bash
 uv run --project api --no-sync python -m pytest -c api/pytest.ini -o addopts='' \
+  api/tests/unit_tests/adapters/external_agents \
   api/tests/unit_tests/services/external_agents \
   api/tests/unit_tests/repositories/external_agents \
   api/tests/unit_tests/migrations/test_external_agent_backend.py \
   api/tests/unit_tests/extensions/test_external_agents_celery.py
 uv run --project api --no-sync python -m ruff check \
-  api/services/external_agents api/repositories/external_agents api/providers/a2a
+  api/services/external_agents api/repositories/external_agents api/adapters/external_agents
 ```
 
-Provider and workflow E2E tests live in `api/tests/e2e_tests/external_agents`. They must be run against the actual
+A2A and workflow E2E tests live in `api/tests/e2e_tests/external_agents`. They must be run against the actual
 deployment and its explicit test provider; passing local unit tests does not establish dev acceptance.
 
 Schema downgrade deletes all BYOA records. Before rolling back, close admission, keep beat and the external-agent,

@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 from sqlalchemy import select
 
+from adapters.external_agents.workflow_node import DifyExternalWorkflowWake, ExternalAgentNodeData, last_run_inputs
 from graphon.enums import ErrorStrategy, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.node_events.node import PauseRequestedEvent, StreamCompletedEvent
 from models.agent import WorkflowAgentNodeBinding
@@ -18,13 +19,12 @@ from models.workflow import (
     WorkflowNodeExecutionOffload,
     WorkflowNodeExecutionTriggeredFrom,
 )
-from providers.a2a.workflow_node import DifyExternalWorkflowWake, ExternalAgentNodeData, last_run_inputs
 from repositories.external_agents.observability_repository import ExternalObservabilityRepository
 from services.external_agents.contracts import ExternalOrigin
 from services.external_agents.traceability import ReportedCallUsage, TraceLimits
 from services.external_agents.workflow_runtime import ExternalNodeJob
 from services.workflow_service import WorkflowService
-from tests.unit_tests.providers.a2a.test_workflow_node_branches import node_case
+from tests.unit_tests.adapters.external_agents.test_workflow_node_branches import node_case
 from tests.unit_tests.repositories.external_agents import test_runtime_repository as fixtures
 from tests.unit_tests.repositories.external_agents.test_runtime_repository import (
     RemoteAgent,
