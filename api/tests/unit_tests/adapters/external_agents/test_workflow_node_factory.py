@@ -5,6 +5,8 @@ from threading import Barrier
 
 import pytest
 from flask import Flask, has_app_context
+from graphon.node_events import StreamCompletedEvent
+from graphon.runtime import InitParams, RuntimeState, VariablePool
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -12,13 +14,13 @@ from adapters.external_agents.workflow_node import ExternalAgentNode, task_parts
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.workflow.node_factory import DifyNodeFactory
 from extensions.ext_application_services import ApplicationServices
-from graphon.node_events import StreamCompletedEvent
-from graphon.runtime import InitParams, RuntimeState, VariablePool
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.external_agent import ExternalAgentInvocation
 from models.model import App, AppMode
 from services.external_agents.io_contracts import JsonObject
 from services.external_agents.runtime_contracts import RuntimeError as ExternalRuntimeError
+from services.file_adapters import build_file_service
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 
 
@@ -71,7 +73,12 @@ def test_external_ports_survive_parallel_and_nested_factory_rebinding_without_fl
     application = Flask(__name__)
     application.extensions["application_services"] = account_application_services
     with application.app_context():
-        root = DifyNodeFactory(init_params=params, runtime_state=_state("root"))
+        root = DifyNodeFactory(
+            init_params=params,
+            runtime_state=_state("root"),
+            knowledge_retrieval=make_knowledge_retriever(),
+            knowledge_index_files=account_application_services.files,
+        )
 
     barrier = Barrier(2)
 
@@ -106,15 +113,21 @@ def test_external_ports_survive_parallel_and_nested_factory_rebinding_without_fl
 
 
 @pytest.mark.parametrize("unrelated_extra", [{}, {"agent_node_kind": "external_a2a"}])
-def test_native_graph_and_frame_creation_do_not_require_external_composition_root(unrelated_extra: JsonObject) -> None:
+def test_native_graph_and_frame_creation_do_not_require_external_composition_root(
+    unrelated_extra: JsonObject, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     """A Native-only graph constructs in a real thread without any Flask app."""
     start: JsonObject = {"id": "start", "data": {"type": "start", "title": "Start", "variables": [], **unrelated_extra}}
     graph: JsonObject = {"nodes": [start], "edges": []}
+    files = build_file_service(session_factory=sqlite_session_factory)
 
     def construct() -> None:
         assert not has_app_context()
         root = DifyNodeFactory(
-            init_params=build_test_graph_init_params(graph_config=graph), runtime_state=_state("root")
+            init_params=build_test_graph_init_params(graph_config=graph),
+            runtime_state=_state("root"),
+            knowledge_retrieval=make_knowledge_retriever(),
+            knowledge_index_files=files,
         )
         state = _state("child")
         child = root.with_runtime_state(state).with_graph_config(graph)
@@ -126,7 +139,9 @@ def test_native_graph_and_frame_creation_do_not_require_external_composition_roo
         worker.submit(construct).result(timeout=10)
 
 
-def test_cross_app_tool_profile_is_rejected_before_root_service_capture_in_a_thread() -> None:
+def test_cross_app_tool_profile_is_rejected_before_root_service_capture_in_a_thread(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
     """Delegated source identity cannot replace the admitted root App identity."""
     config = _external_config()
     params = build_test_graph_init_params(graph_config={"nodes": [config], "edges": []}, app_id="source-app")
@@ -135,24 +150,39 @@ def test_cross_app_tool_profile_is_rejected_before_root_service_capture_in_a_thr
     )
     params = InitParams.model_validate({**params.model_dump(), "run_context": {DIFY_RUN_CONTEXT_KEY: source}})
     root_context = source.model_copy(update={"app_id": "root-app", "workflow_tool_invocation_id": None})
+    files = build_file_service(session_factory=sqlite_session_factory)
 
     def construct() -> None:
         assert not has_app_context()
         with pytest.raises(ExternalRuntimeError) as failure:
-            DifyNodeFactory(init_params=params, runtime_state=_state("source"), human_input_run_context=root_context)
+            DifyNodeFactory(
+                init_params=params,
+                runtime_state=_state("source"),
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=files,
+                human_input_run_context=root_context,
+            )
         assert failure.value.code == "unsupported_profile"
 
     with ThreadPoolExecutor(max_workers=1) as worker:
         worker.submit(construct).result(timeout=10)
 
 
-def test_external_node_cannot_implicitly_resolve_services_after_native_root_admission() -> None:
+def test_external_node_cannot_implicitly_resolve_services_after_native_root_admission(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
     """A later graph replacement needs captured ports and cannot use a thread local."""
     config = _external_config()
+    files = build_file_service(session_factory=sqlite_session_factory)
 
     def construct() -> None:
         assert not has_app_context()
-        factory = DifyNodeFactory(init_params=build_test_graph_init_params(), runtime_state=_state("root"))
+        factory = DifyNodeFactory(
+            init_params=build_test_graph_init_params(),
+            runtime_state=_state("root"),
+            knowledge_retrieval=make_knowledge_retriever(),
+            knowledge_index_files=files,
+        )
         replacement = factory.with_graph_config({"nodes": [config], "edges": []})
         with pytest.raises(ValueError, match="not captured by the admitted root graph"):
             replacement.create_node(config)
