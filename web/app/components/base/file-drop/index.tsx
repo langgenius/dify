@@ -285,4 +285,4 @@ function FileDropTrigger({
 }
 
 export { FileDrop, FileDropTrigger }
-export type { FileDropEventDetails, FileDropProps, FileDropRejection, FileDropTriggerProps }
+export type { FileDropEventDetails, FileDropProps, FileDropRejection }
