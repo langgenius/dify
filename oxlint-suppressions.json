@@ -1003,11 +1003,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/documents/detail/embedding/hooks/use-embedding-status.ts": {
-    "@tanstack/query/prefer-query-options": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/documents/detail/metadata/index.tsx": {
     "no-barrel-files/no-barrel-files": {
       "count": 1
@@ -1154,9 +1149,6 @@
     }
   },
   "web/app/components/header/github-star/index.tsx": {
-    "@tanstack/query/prefer-query-options": {
-      "count": 1
-    },
     "no-restricted-globals": {
       "count": 1
     }
@@ -1187,11 +1179,6 @@
   "web/app/components/plugins/marketplace/list/carousel.tsx": {
     "eslint-react/set-state-in-effect": {
       "count": 4
-    }
-  },
-  "web/app/components/plugins/marketplace/query.ts": {
-    "@tanstack/query/prefer-query-options": {
-      "count": 1
     }
   },
   "web/app/components/plugins/plugin-auth/authorized/item.tsx": {
@@ -1404,14 +1391,6 @@
   },
   "web/app/components/share/text-generation/run-batch/csv-download/index.tsx": {
     "eslint-react/static-components": {
-      "count": 2
-    }
-  },
-  "web/app/components/share/text-generation/run-batch/csv-reader/index.tsx": {
-    "eslint-react/static-components": {
-      "count": 2
-    },
-    "typescript/no-explicit-any": {
       "count": 2
     }
   },
@@ -2502,20 +2481,12 @@
       "count": 1
     }
   },
-  "web/features/agent-v2/agent-editor/preview/working-directory-panel.tsx": {
-    "@tanstack/query/prefer-query-options": {
-      "count": 2
-    }
-  },
   "web/features/app-access-error/document-response.ts": {
     "no-restricted-globals": {
       "count": 1
     }
   },
   "web/features/skills/detail/files/editor.tsx": {
-    "@tanstack/query/prefer-query-options": {
-      "count": 2
-    },
     "eslint-react/set-state-in-effect": {
       "count": 14
     }
@@ -2611,11 +2582,6 @@
     },
     "typescript/no-deprecated": {
       "count": 7
-    }
-  },
-  "web/service/access-control/use-app-access-control.ts": {
-    "@tanstack/query/prefer-query-options": {
-      "count": 1
     }
   },
   "web/service/base.ts": {

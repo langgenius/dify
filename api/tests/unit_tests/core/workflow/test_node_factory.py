@@ -114,8 +114,6 @@ class TestNodeFactoryCases:
         def _factory(self):
             return DifyNodeFactory(
                 init_params=build_test_graph_init_params(
-                    workflow_id="workflow-1",
-                    graph_config={"nodes": [], "edges": []},
                     tenant_id="tenant",
                     app_id="app",
                     user_id="user",

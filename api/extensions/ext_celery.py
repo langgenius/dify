@@ -148,6 +148,11 @@ def get_celery_redis_global_keyprefix() -> str | None:
 
 
 def init_app(app: DifyApp) -> Celery:
+    """Register Celery routes and the periodic tasks enabled by deployment settings.
+
+    External Agent workers can consume previously published work in any mode.
+    Beat publishes periodic work only during admission or an explicit drain.
+    """
     global _celery_application_created
 
     class FlaskTask(Task):
@@ -257,16 +262,17 @@ def init_app(app: DifyApp) -> Celery:
 
     # if you add a new task, please add the switch to CeleryScheduleTasksConfig
     beat_schedule: dict[str, CeleryBeatScheduleEntry] = {}
-    beat_schedule["external_agent_commands"] = {
-        "task": "tasks.external_agent_task.drain_external_commands",
-        "schedule": timedelta(seconds=1 if dify_config.EXTERNAL_AGENTS_ENABLED else 5),
-        "options": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE, "expires": 30},
-    }
-    beat_schedule["external_agent_maintenance"] = {
-        "task": "tasks.external_agent_task.maintain_external_agents",
-        "schedule": timedelta(seconds=dify_config.EXTERNAL_AGENTS_SWEEP_SECONDS),
-        "options": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE, "expires": 60},
-    }
+    if dify_config.EXTERNAL_AGENTS_ENABLED or dify_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED:
+        beat_schedule["external_agent_commands"] = {
+            "task": "tasks.external_agent_task.drain_external_commands",
+            "schedule": timedelta(seconds=1 if dify_config.EXTERNAL_AGENTS_ENABLED else 5),
+            "options": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE, "expires": 30},
+        }
+        beat_schedule["external_agent_maintenance"] = {
+            "task": "tasks.external_agent_task.maintain_external_agents",
+            "schedule": timedelta(seconds=dify_config.EXTERNAL_AGENTS_SWEEP_SECONDS),
+            "options": {"queue": dify_config.EXTERNAL_AGENTS_QUEUE, "expires": 60},
+        }
     if dify_config.ENABLE_EVALUATION_RUN_RECONCILER:
         beat_schedule["evaluation-run-reconciler"] = {
             "task": "tasks.evaluation_task.reconcile_stale_evaluation_runs",

@@ -141,7 +141,7 @@ export const useSegmentListData = (
   // Optimistic update helper using React Query's setQueryData
   const updateSegmentInCache = useCallback(
     (segmentId: string, updater: (seg: SegmentResponse) => SegmentResponse) => {
-      queryClient.setQueryData<ConsoleSegmentListResponse>(currentQueryKey, (old) => {
+      queryClient.setQueryData(currentQueryKey, (old) => {
         if (!old) return old
         return {
           ...old,
@@ -154,7 +154,7 @@ export const useSegmentListData = (
   // Batch update helper
   const updateSegmentsInCache = useCallback(
     (segmentIds: string[], updater: (seg: SegmentResponse) => SegmentResponse) => {
-      queryClient.setQueryData<ConsoleSegmentListResponse>(currentQueryKey, (old) => {
+      queryClient.setQueryData(currentQueryKey, (old) => {
         if (!old) return old
         return {
           ...old,

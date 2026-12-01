@@ -7,26 +7,26 @@ from datetime import UTC, datetime
 from celery import current_app as celery_app
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.external_agents.call_usage import MetadataCallUsageProof
+from adapters.external_agents.control_adapters import (
+    DifyExternalIconURLs,
+    WorkspaceExternalAssetAccess,
+    WorkspaceExternalSecretCodec,
+)
+from adapters.external_agents.files import DifyFileAdapter, RemoteFileRequester
+from adapters.external_agents.gateway import A2AGateway
+from adapters.external_agents.runtime_io import ExternalOutputNormalizer, ExternalRequestPartsBuilder
+from adapters.external_agents.test_file_urls import DifyTestFileURLSigner
+from adapters.external_agents.test_files import ExternalTestFileUpload
+from adapters.external_agents.transport import BoundedTransport, SSRFRequester
+from adapters.external_agents.workflow_access import ExternalWorkflowBindingAccess
+from adapters.external_agents.workflow_node import DifyExternalWorkflowWake
 from configs import dify_config
 from extensions.application_services.rbac import RBACServices
 from extensions.application_services.tracing import TracingServices
 from extensions.ext_storage import storage
 from libs.uuid_utils import uuidv7
 from machinery.context import RequestContext
-from providers.a2a.call_usage import MetadataCallUsageProof
-from providers.a2a.control_adapters import (
-    DifyExternalIconURLs,
-    WorkspaceExternalAssetAccess,
-    WorkspaceExternalSecretCodec,
-)
-from providers.a2a.files import DifyFileAdapter, RemoteFileRequester
-from providers.a2a.gateway import A2AGateway
-from providers.a2a.runtime_io import ExternalOutputNormalizer, ExternalRequestPartsBuilder
-from providers.a2a.test_file_urls import DifyTestFileURLSigner
-from providers.a2a.test_files import ExternalTestFileUpload
-from providers.a2a.transport import BoundedTransport, SSRFRequester
-from providers.a2a.workflow_access import ExternalWorkflowBindingAccess
-from providers.a2a.workflow_node import DifyExternalWorkflowWake
 from repositories.external_agents.asset_repository import ExternalAssetRepository
 from repositories.external_agents.file_lifecycle_repository import ExternalFileLifecycleRepository
 from repositories.external_agents.observability_repository import (
@@ -199,11 +199,13 @@ def build_external_agent_services(
     }
     gateway = A2AGateway(BoundedTransport(SSRFRequester(), **transport_settings), credential_decoder=codec)
     remote = BoundedTransport(RemoteFileRequester(), **transport_settings)
+    temporary_copies = DatabaseTemporaryTestFileRemover(sessions=sessions, storage=storage)
     file_adapter = DifyFileAdapter(
         sessions=sessions,
         storage=storage,
         files=files,
         lifecycle=ExternalFileLifecycleRepository(sessions=sessions),
+        copies=temporary_copies,
         remote_transport=remote,
         limits=file_limits,
     )
@@ -252,7 +254,9 @@ def build_external_agent_services(
         ),
         outputs=normalizer,
         observer=normalizer,
-        wake=DifyExternalWorkflowWake(sessions=sessions, enqueue_resume=_resume, usage=observations, now=clock.now),
+        wake=DifyExternalWorkflowWake(
+            sessions=sessions, enqueue_resume=_resume, usage=observations, files=files, now=clock.now
+        ),
         clock=clock,
         ids=ids,
         settings=settings,
@@ -293,7 +297,7 @@ def build_external_agent_services(
             statistics=observations,
             clock=clock,
             files=ExternalTestFileRepository(sessions=sessions, limits=file_limits),
-            uploads=ExternalTestFileUpload(files=files, remote=remote, limits=file_limits),
+            uploads=ExternalTestFileUpload(files=files, copies=temporary_copies, remote=remote, limits=file_limits),
             limits=file_limits,
             max_variable_bytes=dify_config.MAX_VARIABLE_SIZE,
         ),
@@ -306,9 +310,7 @@ def build_external_agent_services(
             store=observations, access=observation_access, provider=tracing.provider_configs
         ),
         trace_delivery=trace_delivery,
-        retention=ExternalRetentionService(
-            store=observations, files=DatabaseTemporaryTestFileRemover(sessions=sessions, storage=storage)
-        ),
+        retention=ExternalRetentionService(store=observations, files=temporary_copies),
         settings=settings,
         limits=limits,
         file_limits=file_limits,

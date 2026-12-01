@@ -158,10 +158,11 @@ class ExternalTestService:
                 raise ExternalAgentConflictError("The test file scope expired while uploading.")
             return lease
         except Exception:
-            # A durable intent retains the owned key for cleanup retry.
+            # Revoke the owned write before attempting storage removal.
+            # A durable intent retains the key if either operation fails.
             with suppress(Exception):
+                self._files.abort(context, lease_id=lease.lease_id)
                 self._uploads.remove(context, plan)
-            self._files.abort(context, lease_id=lease.lease_id)
             raise
 
     def paste_link(

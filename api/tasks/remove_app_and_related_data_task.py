@@ -210,26 +210,25 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str) -> None:
     """Delete everything an already-deleted App owned.
 
     Precondition: the App row is committed deleted, so no later request can
-    reach rows this task leaves behind.
-    Postconditions: the external deletion fence commits before cleanup. If
-    fencing fails, the task retries before any cleanup starts. Otherwise,
-    every cleanup step whose retry evidence is intact was
-    attempted, even after earlier records or steps failed. On any failure the
-    task retries with one ``AppCleanupIncompleteError`` summarizing all of
-    them; redelivery is idempotent because each step re-reads what remains.
+    reach rows this task leaves behind. Cleanup starts only after the external
+    invocation fence commits. If fencing fails, retry before any cleanup step.
+    Postconditions: after fencing, every cleanup step whose retry evidence is
+    intact is attempted, even after earlier failures. Cleanup failures cause
+    a retry with one ``AppCleanupIncompleteError`` summarizing all failures.
+    Redelivery is idempotent because each step re-reads what remains.
     Evidence rules: rows that locate App-owned storage objects (runs, node
     executions, workflows, conversations, messages) are kept while the storage
     step is failing, and EndUser rows are removed only by a fully clean run.
     """
     logger.info(click.style(f"Start deleting app and related data: {tenant_id}:{app_id}", fg="green"))
     start_at = time.perf_counter()
-    # Persist the BYOA deletion fence before running any destructive cleanup.
-    try:
-        from extensions.application_services.external_agent_lifecycle import fence_external_parent
+    from extensions.application_services.external_agent_lifecycle import fence_external_parent
 
+    # Every cleanup step depends on the external invocation fence being durable.
+    try:
         fence_external_parent(tenant_id, ExternalDeletionKind.APP, app_id)
     except Exception as error:
-        logger.exception("Failed to fence external agents for app cleanup: tenant_id=%s app_id=%s", tenant_id, app_id)
+        logger.exception("Failed to fence external invocations for app %s", app_id)
         raise self.retry(exc=error, countdown=60) from error
 
     run = _AppCleanupRun(tenant_id=tenant_id, app_id=app_id)

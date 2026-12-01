@@ -36,6 +36,7 @@ const meta = {
     verification: { status: 'unverified' } satisfies ExternalConnectionVerificationState,
     endpointRef: createRef<HTMLInputElement>(),
     executionEnabled: true,
+    verificationReady: true,
     onVerify: fn(),
     onContinue: fn(),
     onInvalidate: fn(),
@@ -51,6 +52,7 @@ export const VerificationFailed: Story = {
   args: {
     verification: {
       status: 'failed',
+      permissionDenied: false,
       details: { reason: 'connection_failed' },
     },
   },
@@ -59,6 +61,7 @@ export const InvalidA2AEndpoint: Story = {
   args: {
     verification: {
       status: 'failed',
+      permissionDenied: false,
       details: { reason: 'invalid_agent_card', subreason: 'invalid_a2a_endpoint' },
     },
   },

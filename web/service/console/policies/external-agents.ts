@@ -1,5 +1,6 @@
 import type { ConsolePolicies, ConsoleQuery } from './types'
-import { invalidateQueryKeys, refreshAgentTagCatalogs } from './shared'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { refreshAgentTagCatalogs } from './shared'
 
 // BYOA editors refresh their affected reads and test sessions reconcile their own state.
 const managedRefresh = { retry: false, meta: { invalidate: false } } as const
@@ -98,6 +99,7 @@ export function externalAgentPolicies(
                 await Promise.all([
                   invalidateQueryKeys(client, [list]),
                   ...details.map((queryKey) =>
+                    // oxlint-disable-next-line dify/prefer-invalidate-query-keys -- mark deleted Agent details stale without causing a 404 refetch
                     client.invalidateQueries({ queryKey, refetchType: 'none' }),
                   ),
                 ])
@@ -141,6 +143,7 @@ export function externalAgentPolicies(
         },
       },
     },
+    // Leaving releases the departing test session’s files without changing cached queries.
     externalAgentTests: { leavePage: { post: { mutationOptions: managedRefresh } } },
     externalAgentInvocations: {
       byInvocationId: {

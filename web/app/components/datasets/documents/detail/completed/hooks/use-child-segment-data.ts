@@ -114,7 +114,7 @@ export const useChildSegmentData = (
   // Optimistic update helper for child segments
   const updateChildSegmentInCache = useCallback(
     (childChunkId: string, updater: (chunk: ChildChunkResponse) => ChildChunkResponse) => {
-      queryClient.setQueryData<ChildChunkListResponse>(currentQueryKey, (old) => {
+      queryClient.setQueryData(currentQueryKey, (old) => {
         if (!old) return old
         return {
           ...old,

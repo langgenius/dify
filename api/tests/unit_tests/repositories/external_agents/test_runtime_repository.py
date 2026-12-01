@@ -81,6 +81,7 @@ from services.external_agents.runtime_contracts import (
 )
 from services.external_agents.traceability import TraceLimits
 from services.external_agents.workflow_runtime import ExternalNodeJob
+from services.file_adapters import build_file_service
 
 type Domain = tuple[ExternalRuntimeRepository, sessionmaker[Session], RuntimeScope, str, str]
 type WorkflowDomain = tuple[Domain, ExecutionIdentity, str, ExternalNodeJob]
@@ -345,8 +346,8 @@ def test_received_reply_diagnostic_survives_sql_result_reads_and_unknown_cancel_
     streaming: bool,
 ) -> None:
     """Real gateway, HTTP and SQL preserve one unknown submission and fixed facts."""
-    from tests.unit_tests.providers.a2a.test_gateway import diagnostic_message, response
-    from tests.unit_tests.providers.a2a.test_gateway_branches import stream, wire
+    from tests.unit_tests.adapters.external_agents.test_gateway import diagnostic_message, response
+    from tests.unit_tests.adapters.external_agents.test_gateway_branches import stream, wire
 
     repo, sessions, scope, agent, revision = domain
     payload = diagnostic_message(omit=omit, **changes)
@@ -424,8 +425,8 @@ def test_optional_reply_diagnostic_is_whitelisted_when_reading_old_or_future_sna
 
 
 def test_valid_gateway_reply_has_no_failure_diagnostic_in_sql_or_result(domain: Domain) -> None:
-    from tests.unit_tests.providers.a2a.test_gateway import diagnostic_message, response
-    from tests.unit_tests.providers.a2a.test_gateway_branches import wire
+    from tests.unit_tests.adapters.external_agents.test_gateway import diagnostic_message, response
+    from tests.unit_tests.adapters.external_agents.test_gateway_branches import wire
 
     repo, sessions, scope, agent, revision = domain
     peer_metadata: JsonObject = {
@@ -1507,6 +1508,7 @@ def test_external_result_consumption_mirrors_exact_caller_before_async_history_a
         user=account,
         app_id=required_id(scope.app_id),
         triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+        files=build_file_service(session_factory=sessions),
     )
     entity = WorkflowAppGenerateEntity(
         task_id=uid(),
@@ -1570,16 +1572,16 @@ def test_external_result_consumption_mirrors_exact_caller_before_async_history_a
 def test_graphon_external_checkpoint_restores_same_execution_and_reads_fixed_result(
     workflow_domain: WorkflowDomain,
 ) -> None:
-    from core.app.entities.app_invoke_entities import InvokeFrom
-    from graphon.engine import Engine
-    from graphon.engine_events import GraphRunPausedEvent, NodeRunSucceededEvent
-    from graphon.runtime import RuntimeState, VariablePool
-    from providers.a2a.workflow_node import (
+    from adapters.external_agents.workflow_node import (
         DifyExternalWorkflowWake,
         ExternalAgentNode,
         ExternalAgentNodeData,
         ExternalAgentNodeDependencies,
     )
+    from core.app.entities.app_invoke_entities import InvokeFrom
+    from graphon.engine import Engine
+    from graphon.engine_events import GraphRunPausedEvent, NodeRunSucceededEvent
+    from graphon.runtime import RuntimeState, VariablePool
     from tests.workflow_test_utils import build_test_graph_init_params
 
     domain, identity, workflow_id, job = workflow_domain
@@ -1632,6 +1634,7 @@ def test_graphon_external_checkpoint_restores_same_execution_and_reads_fixed_res
     resumed_ids = []
     wake = DifyExternalWorkflowWake(
         sessions=sessions,
+        files=build_file_service(session_factory=sessions),
         usage=ExternalObservabilityRepository(sessions=sessions, limits=TraceLimits()),
         enqueue_resume=resumed_ids.append,
         now=clock.now,
@@ -1666,7 +1669,7 @@ def test_graphon_external_checkpoint_restores_same_execution_and_reads_fixed_res
 def test_wake_delivery_is_not_consumption_and_claimed_resume_crash_fails_at_persistent_budget(
     workflow_domain: WorkflowDomain,
 ) -> None:
-    from providers.a2a.workflow_node import DifyExternalWorkflowWake
+    from adapters.external_agents.workflow_node import DifyExternalWorkflowWake
 
     domain, identity, workflow_id, _ = workflow_domain
     repo, sessions, scope, agent, _ = domain
@@ -1699,6 +1702,7 @@ def test_wake_delivery_is_not_consumption_and_claimed_resume_crash_fails_at_pers
 
     wake = DifyExternalWorkflowWake(
         sessions=sessions,
+        files=build_file_service(session_factory=sessions),
         usage=ExternalObservabilityRepository(sessions=sessions, limits=TraceLimits()),
         enqueue_resume=publish,
         now=clock.now,
@@ -1735,13 +1739,13 @@ def test_wake_delivery_is_not_consumption_and_claimed_resume_crash_fails_at_pers
 def test_node_debug_returns_pause_then_writes_terminal_last_run_and_draft_variables(
     workflow_domain: WorkflowDomain, distinct_caller_pk: bool
 ) -> None:
-    from graphon.runtime import VariablePool
-    from providers.a2a.workflow_node import (
+    from adapters.external_agents.workflow_node import (
         DifyExternalWorkflowWake,
         ExternalAgentNode,
         ExternalAgentNodeData,
         ExternalAgentNodeDependencies,
     )
+    from graphon.runtime import VariablePool
     from services.workflow_service import WorkflowService
     from tests.workflow_test_utils import build_test_graph_init_params
 
@@ -1806,6 +1810,7 @@ def test_node_debug_returns_pause_then_writes_terminal_last_run_and_draft_variab
     command(new_domain, runtime, clock, "dispatch")
     wake = DifyExternalWorkflowWake(
         sessions=sessions,
+        files=build_file_service(session_factory=sessions),
         usage=ExternalObservabilityRepository(sessions=sessions, limits=TraceLimits()),
         enqueue_resume=lambda _run_id: None,
     )

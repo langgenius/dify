@@ -817,14 +817,16 @@ describe('CreateFromDSLModal', () => {
     ).toHaveAccessibleDescription('app.importAppFormats')
     const panel = screen.getByRole('tabpanel', { name: 'app.importFromFile' })
     const dropTarget = screen.getByText('app.importAppFormats')
-    fireEvent.drop(dropTarget, { dataTransfer: { files: [new File(['no'], 'invalid.zip')] } })
+    fireEvent.drop(dropTarget, {
+      dataTransfer: { types: ['Files'], files: [new File(['no'], 'invalid.zip')] },
+    })
     expect(getCreateButton()).toBeDisabled()
     expect(panel).not.toHaveTextContent('invalid.zip')
     expect(toastMocks.error).toHaveBeenCalledWith(
       expect.stringContaining('dslUploader.invalidFileType'),
     )
     const file = new File(['PK'], 'Agent.IFPKG')
-    fireEvent.drop(dropTarget, { dataTransfer: { files: [file] } })
+    fireEvent.drop(dropTarget, { dataTransfer: { types: ['Files'], files: [file] } })
     expect(screen.getByRole('group', { name: 'Agent.IFPKG' })).toHaveAccessibleDescription(
       expect.stringContaining('app.appPackage'),
     )

@@ -21,8 +21,8 @@ from uuid import uuid4
 import httpx
 import uvicorn
 
-from providers.a2a.gateway import A2AGateway
-from providers.a2a.transport import BoundedTransport
+from adapters.external_agents.gateway import A2AGateway
+from adapters.external_agents.transport import BoundedTransport
 from services.external_agents.protocol import ConnectionSpec, NoAuth, SendRequest
 from tests.e2e_tests.external_agents.acceptance import require
 from tests.e2e_tests.external_agents.official_sdk_server import FILE_BYTES, create_app

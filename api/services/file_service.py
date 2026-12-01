@@ -116,23 +116,84 @@ class FileService:
         allowed_extensions: frozenset[str] | None = None,
         source_url: str = "",
         default_file_size_limit: int | None = None,
-        reserved_file_id: str | None = None,
     ) -> UploadFileRecord:
-        """Store tenant-owned bytes, reusing a matching upload for a trusted reserved ID.
+        """Store a blob and publish its tenant-owned metadata."""
+        file = self._prepare_upload(
+            actor=actor,
+            tenant_id=tenant_id,
+            filename=filename,
+            content=content,
+            mimetype=mimetype,
+            allowed_extensions=allowed_extensions,
+            source_url=source_url,
+            default_file_size_limit=default_file_size_limit,
+        )
+        return self._store_upload(file=file, content=content)
 
-        The caller must own the reserved ID and retain cleanup intent for its key.
-        A retry returns the existing record only if its owner and contents match.
-        Ordinary uploads allocate independent metadata and storage identities.
+    def upload_reserved_file(
+        self,
+        *,
+        actor: FileUploadActor,
+        tenant_id: str,
+        filename: str,
+        content: bytes,
+        mimetype: str,
+        reserved_file_id: str,
+    ) -> UploadFileRecord:
+        """Store an upload under a prior reservation, or reuse matching metadata.
+
+        The caller must own a durable cleanup intent and supply immutable
+        contents. The reservation owner handles compensation after a failure.
         """
+        file = self._prepare_upload(
+            actor=actor,
+            tenant_id=tenant_id,
+            filename=filename,
+            content=content,
+            mimetype=mimetype,
+            allowed_extensions=None,
+            source_url="",
+            default_file_size_limit=None,
+        )
+        file = replace(
+            file,
+            id=str(UUID(reserved_file_id)),
+            key=self.reserved_upload_key(tenant_id=tenant_id, file_id=reserved_file_id, filename=filename),
+        )
+        existing = self._files.get_file(tenant_id=tenant_id, file_id=file.id)
+        if existing is not None:
+            if (existing.created_by, existing.created_by_role, existing.key, existing.hash, existing.mime_type) != (
+                file.created_by,
+                file.created_by_role,
+                file.key,
+                file.hash,
+                file.mime_type,
+            ):
+                raise ValueError("The reserved upload does not match its owned content.")
+            return existing
+        return self._store_upload(file=file, content=content, compensate_storage_failure=False)
+
+    def _prepare_upload(
+        self,
+        *,
+        actor: FileUploadActor,
+        tenant_id: str,
+        filename: str,
+        content: bytes,
+        mimetype: str,
+        allowed_extensions: frozenset[str] | None,
+        source_url: str,
+        default_file_size_limit: int | None,
+    ) -> UploadFileRecord:
+        """Validate upload identity and file policy before any storage operation."""
         self._validate_identity(actor=actor, tenant_id=tenant_id)
-        original_filename = filename
         filename, extension = self._upload_policy.prepare_upload(
             filename=filename,
             size=len(content),
             allowed_extensions=allowed_extensions,
             default_file_size_limit=default_file_size_limit,
         )
-        file = self._new_file(
+        return self._new_file(
             actor=actor,
             tenant_id=tenant_id,
             filename=filename,
@@ -141,28 +202,10 @@ class FileService:
             mimetype=mimetype,
             source_url=source_url,
         )
-        if reserved_file_id is not None:
-            file = replace(
-                file,
-                id=str(UUID(reserved_file_id)),
-                key=self.reserved_upload_key(tenant_id=tenant_id, file_id=reserved_file_id, filename=original_filename),
-            )
-            existing = self._files.get_file(tenant_id=tenant_id, file_id=file.id)
-            if existing is not None:
-                if (existing.created_by, existing.created_by_role, existing.key, existing.hash, existing.mime_type) != (
-                    file.created_by,
-                    file.created_by_role,
-                    file.key,
-                    file.hash,
-                    file.mime_type,
-                ):
-                    raise ValueError("The reserved upload does not match its owned content.")
-                return self._with_source_url(existing)
-        return self._store_upload(file=file, content=content, reserved=reserved_file_id is not None)
 
     @staticmethod
     def reserved_upload_key(*, tenant_id: str, file_id: str, filename: str) -> str:
-        """Derive the key for a trusted tenant's upload reservation before any I/O."""
+        """Return the deterministic key for an admitted tenant and reserved UUID."""
         if any(char in filename for char in ("/", "\\", "\x00", "\r", "\n")):
             raise ValueError("Filename contains invalid characters")
         extension = os.path.splitext(filename)[1].lstrip(".").lower()
@@ -220,14 +263,16 @@ class FileService:
             source_url=source_url,
         )
 
-    def _store_upload(self, *, file: UploadFileRecord, content: bytes, reserved: bool = False) -> UploadFileRecord:
-        """Return the committed upload. Leave a reserved key to its owning cleanup protocol."""
+    def _store_upload(
+        self, *, file: UploadFileRecord, content: bytes, compensate_storage_failure: bool = True
+    ) -> UploadFileRecord:
         try:
             self._storage.save(file.key, content)
         except Exception:
             # A remote PUT may have completed before its client surfaced an
-            # error. Reserved keys may already be in use by a concurrent retry.
-            if not reserved:
+            # error. Best-effort deletion is safe because the metadata row has
+            # not been published yet.
+            if compensate_storage_failure:
                 self._compensate_blob(file)
             raise
         try:
@@ -238,12 +283,9 @@ class FileService:
             # successfully committed UploadFile row. Retain the blob instead.
             logger.warning("Upload metadata publication failed; blob retained, file_id=%s", file.id)
             raise
-        return self._with_source_url(file)
-
-    def _with_source_url(self, file: UploadFileRecord) -> UploadFileRecord:
-        if file.source_url:
-            return file
-        return replace(file, source_url=self._sign_file(upload_file_id=file.id))
+        if not file.source_url:
+            file = replace(file, source_url=self._sign_file(upload_file_id=file.id))
+        return file
 
     def _compensate_blob(self, file: UploadFileRecord) -> None:
         try:

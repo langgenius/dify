@@ -9,13 +9,13 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
-from pytest_mock import MockerFixture
 from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 import tasks.remove_app_and_related_data_task as remove_app_task_module
 from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
+from extensions.application_services import external_agent_lifecycle
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.variables.segments import StringSegment
 from graphon.variables.types import SegmentType
@@ -35,6 +35,7 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
+from services.external_agents.retention import ExternalDeletionKind
 from services.network_access_group_service import NetworkAccessGroupUpstreamError
 from tasks.remove_app_and_related_data_task import (
     _delete_account_webapps,
@@ -50,6 +51,18 @@ from tasks.remove_app_and_related_data_task import (
 from tests.helpers.end_user_connection_contract import new_app_selection, new_connection, new_session_selection
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_app, make_upload_file
+
+
+@pytest.fixture(autouse=True)
+def external_fence_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ExternalDeletionKind, str]]:
+    """Record the external invocation fence at the composition boundary."""
+    calls: list[tuple[str, ExternalDeletionKind, str]] = []
+
+    def fence(tenant_id: str, kind: ExternalDeletionKind, owner_id: str) -> None:
+        calls.append((tenant_id, kind, owner_id))
+
+    monkeypatch.setattr(external_agent_lifecycle, "fence_external_parent", fence)
+    return calls
 
 
 @dataclass
@@ -176,10 +189,6 @@ def test_app_cleanup_removes_agent_bindings_before_workflows(
     monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
     events: list[str] = []
-    monkeypatch.setattr(
-        "extensions.application_services.external_agent_lifecycle.fence_external_parent",
-        lambda *_args: events.append("external_fence"),
-    )
     connection = replace(new_connection(), tenant_id="tenant-1")
     selections = [
         replace(new_app_selection(connection), app_id="app-1"),
@@ -193,7 +202,6 @@ def test_app_cleanup_removes_agent_bindings_before_workflows(
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
     other_cleanup_names = (
         "cleanup_app_storage",
-        "cleanup_app_uploads",
         "_delete_app_model_configs",
         "_delete_app_site",
         "_delete_app_mcp_servers",
@@ -241,7 +249,7 @@ def test_app_cleanup_removes_agent_bindings_before_workflows(
 
     remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
 
-    assert events == ["external_fence", "bindings", "workflows", "executions", "runs"]
+    assert events == ["bindings", "workflows", "executions", "runs"]
     assert all(sqlite_session.get(type(selection), selection.id) is None for selection in selections)
     assert sqlite_session.get(EndUserConnection, connection.id) == connection
 
@@ -254,10 +262,6 @@ def test_app_cleanup_removes_legacy_workflow_tool_execution_before_its_owner_run
     app_id = "root-app"
     workflow_run_id = "legacy-run"
     execution_id = "legacy-tool-execution"
-    monkeypatch.setattr(
-        "extensions.application_services.external_agent_lifecycle.fence_external_parent",
-        lambda *_args: None,
-    )
     apply_config_overrides(
         monkeypatch,
         DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
@@ -275,7 +279,6 @@ def test_app_cleanup_removes_legacy_workflow_tool_execution_before_its_owner_run
         property(lambda _self: sqlite_session_factory.kw["bind"]),
     )
     monkeypatch.setattr(remove_app_task_module, "cleanup_app_storage", lambda *_args: None)
-    monkeypatch.setattr(remove_app_task_module, "cleanup_app_uploads", lambda *_args: None)
     for name in tuple(vars(remove_app_task_module)):
         if name.startswith("_delete_") and name not in {
             "_delete_app_workflow_node_executions",
@@ -448,14 +451,9 @@ def test_app_cleanup_retries_remaining_model_configs_after_a_real_delete_failure
         monkeypatch,
         DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
     )
-    monkeypatch.setattr(
-        "extensions.application_services.external_agent_lifecycle.fence_external_parent",
-        lambda *_args: None,
-    )
-    # Keep the production task and model-config batch helper real while
+    # Keep the production task, lease and model-config batch helper real while
     # isolating unrelated cleanup owners from this database-failure regression.
     monkeypatch.setattr(remove_app_task_module, "cleanup_app_storage", lambda *_args: None)
-    monkeypatch.setattr(remove_app_task_module, "cleanup_app_uploads", lambda *_args: None)
     for name in tuple(vars(remove_app_task_module)):
         if name.startswith("_delete_") and name not in {"_delete_records", "_delete_app_model_configs"}:
             monkeypatch.setattr(remove_app_task_module, name, lambda *_args, **_kwargs: None)
@@ -513,10 +511,6 @@ def test_app_cleanup_retries_remaining_model_configs_after_a_real_delete_failure
 def _isolate_cleanup_steps(monkeypatch: pytest.MonkeyPatch, events: list[str]) -> None:
     """Replace every cleanup owner with a recorder so only step orchestration is exercised."""
 
-    monkeypatch.setattr(
-        "extensions.application_services.external_agent_lifecycle.fence_external_parent",
-        lambda *_args: None,
-    )
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
     for name in tuple(vars(remove_app_task_module)):
         if (name.startswith("_delete_") and name != "_delete_records") or name in {
@@ -619,14 +613,55 @@ def test_app_cleanup_retries_through_celery_with_the_failure_summary(monkeypatch
 
 def test_app_cleanup_completes_and_removes_end_users_when_every_step_succeeds(
     monkeypatch: pytest.MonkeyPatch,
+    external_fence_calls: list[tuple[str, ExternalDeletionKind, str]],
 ) -> None:
     events: list[str] = []
     _isolate_cleanup_steps(monkeypatch, events)
 
+    def schedule_binding_cleanup(tenant_id: str, app_id: str) -> None:
+        assert external_fence_calls == [(tenant_id, ExternalDeletionKind.APP, app_id)]
+        events.append("network access cleanup")
+
+    monkeypatch.setattr(
+        remove_app_task_module, "_schedule_app_network_access_group_binding_cleanup", schedule_binding_cleanup
+    )
+
     remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
 
-    assert events[0] == "cleanup_app_storage"
+    assert events[:2] == ["network access cleanup", "cleanup_app_storage"]
     assert events[-2:] == ["cleanup_app_uploads", "_delete_end_users"]
+
+
+def test_parent_retries_without_cleanup_when_external_fence_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failed deletion fence preserves all evidence for the retry."""
+    events: list[str] = []
+    _isolate_cleanup_steps(monkeypatch, events)
+    fence_error = RuntimeError("external fence unavailable")
+    retry_error = RuntimeError("parent retry scheduled")
+    retry_calls: list[tuple[Exception, int]] = []
+
+    def fail_fence(tenant_id: str, kind: ExternalDeletionKind, owner_id: str) -> None:
+        assert (tenant_id, kind, owner_id) == ("tenant-1", ExternalDeletionKind.APP, "app-1")
+        raise fence_error
+
+    def schedule_binding_cleanup(*_args: str) -> None:
+        events.append("network access cleanup")
+
+    def retry(*, exc: Exception, countdown: int) -> None:
+        retry_calls.append((exc, countdown))
+        raise retry_error
+
+    monkeypatch.setattr(external_agent_lifecycle, "fence_external_parent", fail_fence)
+    monkeypatch.setattr(
+        remove_app_task_module, "_schedule_app_network_access_group_binding_cleanup", schedule_binding_cleanup
+    )
+    monkeypatch.setattr(remove_app_task_module.remove_app_and_related_data_task, "retry", retry)
+
+    with pytest.raises(RuntimeError, match="parent retry scheduled"):
+        remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
+
+    assert retry_calls == [(fence_error, 60)]
+    assert events == []
 
 
 @pytest.mark.parametrize("sqlite_session", [(AppStar,)], indirect=True)
@@ -663,28 +698,6 @@ def test_delete_records_skips_a_persistently_failing_record_without_looping(
     assert attempts.count(poisoned_id) == 1
     sqlite_session.expire_all()
     assert [star.id for star in sqlite_session.scalars(select(AppStar))] == [poisoned_id]
-
-
-def test_parent_retries_without_cleanup_when_external_fence_fails(mocker: MockerFixture) -> None:
-    """A failed deletion fence leaves every downstream destructive effect unstarted."""
-    fence_error = RuntimeError("external fence unavailable")
-    retry_error = RuntimeError("parent retry scheduled")
-    mocker.patch(
-        "extensions.application_services.external_agent_lifecycle.fence_external_parent",
-        side_effect=fence_error,
-    )
-    schedule = mocker.patch.object(remove_app_task_module, "_schedule_app_network_access_group_binding_cleanup")
-    storage = mocker.patch.object(remove_app_task_module, "cleanup_app_storage")
-    retry = mocker.patch.object(
-        remove_app_task_module.remove_app_and_related_data_task, "retry", side_effect=retry_error
-    )
-
-    with pytest.raises(RuntimeError, match="parent retry scheduled"):
-        remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
-
-    retry.assert_called_once_with(exc=fence_error, countdown=60)
-    schedule.assert_not_called()
-    storage.assert_not_called()
 
 
 class TestDeleteDraftVariablesBatch:

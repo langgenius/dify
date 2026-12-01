@@ -562,7 +562,7 @@ class WorkflowService:
         if environment_variable_upserts is None and deleted_environment_variable_ids:
             raise ValueError("Deleted environment variable ids require an environment variable patch.")
 
-        # Permission RPCs must precede the creation lease and the draft row lock.
+        # Permission RPCs must precede both draft locks and the atomic save.
         if sync_agent_bindings:
             from core.rbac import RBACPermission, RBACResourceScope
             from services.enterprise.rbac_service import RBACService

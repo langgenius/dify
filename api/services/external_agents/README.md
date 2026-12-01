@@ -11,9 +11,10 @@ Execution supports Workflow, Chatflow, Loop and Iteration frames. Cross-App Work
 ## Layers and persistence
 
 `services/external_agents` contains application services, typed records and ports. It does not import ORM models,
-Flask, Celery, deployment configuration or provider implementations. `repositories/external_agents` implements SQL
-ownership, transactions, leases and fences; `providers/a2a` implements the A2A transport. Controllers validate Console
-requests and present response models. `extensions/application_services/external_agents.py` is the composition root.
+Flask, Celery, deployment configuration or concrete adapters. `repositories/external_agents` implements SQL
+ownership, transactions, leases and fences. `adapters/external_agents` implements the A2A transport, file I/O,
+workspace access and workflow integration. Controllers validate Console requests and present response models.
+`extensions/application_services/external_agents.py` is the composition root.
 
 The feature migration creates 17 tables. These are independent records with explicit owner checks; deleting an asset
 does not cascade into historical App runs.
@@ -56,25 +57,27 @@ path, not an exactly-once guarantee for the complete workflow graph.
 
 ## Queues and feature flag
 
-`EXTERNAL_AGENTS_ENABLED` defaults to `false` and controls admission. Disabling it rejects new starts, new business
-Send operations and retry dispatches. Already admitted poll/cancel/deadline/wake/reconcile operations, trace exports
-and cleanup continue, so a feature switch cannot freeze the logical deadline or strand existing work.
+`EXTERNAL_AGENTS_ENABLED` defaults to `false` and controls admission and regular Beat scheduling. When it is false,
+new starts, business Send operations and retry dispatches are blocked. Both periodic jobs are absent by default.
+`EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED=true` opts into periodic reconciliation and cleanup while admission is closed.
 
 | Work | Queue and recovery |
 | --- | --- |
-| Durable command scan | Scheduled on `EXTERNAL_AGENTS_QUEUE` (default `external_agents`); once per second while enabled, every five seconds while disabled. It publishes admitted commands to that same dedicated queue. |
+| Durable command scan | Scheduled on `EXTERNAL_AGENTS_QUEUE` (default `external_agents`); once per second while enabled and every five seconds in drain-only mode. It publishes admitted commands to that same dedicated queue. |
 | Send/GetTask/Cancel/Wake | Dedicated prefork external-agent workers, default concurrency 4 and prefetch 1; SQL command and query leases fence redelivery. |
-| Maintenance | Dedicated `EXTERNAL_AGENTS_QUEUE`, every 60 seconds by default, including when the feature is disabled. Runs bounded GC before scheduling exports. |
+| Maintenance | Dedicated `EXTERNAL_AGENTS_QUEUE`, every 60 seconds by default while enabled or draining. Runs bounded GC before scheduling exports. |
 | Third-party trace delivery | Existing `OPS_TRACE_QUEUE` (default `ops_trace_v2`), separate from runtime and GC. Soft/hard task limits are 40/45 seconds. |
 
 Trace publication also has a 120-second SQL lease. A worker can claim a published intent immediately; publication
 does not count as an export attempt. A stale `exporting` intent becomes `uncertain`, not an automatic resend. Unknown
 transport outcomes require an explicit acknowledgement of possible duplicates before a user-triggered retry.
 
-Setting the flag to false closes new admission; it does not cancel remote Tasks. To drain safely, close admission and
-retain beat, the external-agent worker and the tracing worker until admitted operations and exports settle or reach
-their fixed deadlines. Preserve unresolved Task/context identities for diagnosis and deliberate recovery. Stopping
-those workers as part of disabling the feature can strand old work. GC remains scheduled independently.
+To take the feature out of service, set `EXTERNAL_AGENTS_ENABLED=false` and
+`EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED=true` together. Keep Beat, the dedicated external-agent worker on
+`EXTERNAL_AGENTS_QUEUE`, and the tracing worker on `OPS_TRACE_QUEUE` running until admitted operations, exports and
+scheduled cleanup finish. This lets existing waits progress to a result or deadline and preserves unresolved
+Task/context identities for reconciliation. Set `EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED=false` before removing the
+external-agent worker. Already published tasks can still be consumed in either mode.
 
 ## Configuration and Docker enablement
 
@@ -106,8 +109,9 @@ deployment's existing worker queue lists and replica counts. All these processes
 database, Redis namespace, encryption setup and shared storage. Existing provider network egress policy applies to
 tracing. Never put credentials, signed URLs or private deployment access details into this README or task messages.
 
-Put `EXTERNAL_AGENTS_ENABLED` and a custom `EXTERNAL_AGENTS_QUEUE` in the common
-`docker/envs/core-services/api-worker.env`, or use the deployment's root `.env` override. API, Beat and both workers
+Put `EXTERNAL_AGENTS_ENABLED`, optional `EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED`, and a custom
+`EXTERNAL_AGENTS_QUEUE` in the common `docker/envs/core-services/api-worker.env` or use the deployment's root `.env`
+override. API, Beat and both workers
 read the same merged container environment. The dedicated service uses `MODE=external_agent_worker`; its entrypoint
 selects `EXTERNAL_AGENTS_QUEUE` at container startup and then enters the ordinary worker path with prefork and
 prefetch 1. It does not resolve the queue or override the admission flag through Compose interpolation. Generic
@@ -258,7 +262,7 @@ lease after cleanup; unfinished planned intents remain auditable. `cleanup_after
 
 ## Migration, validation and rollback
 
-The first public BYOA revision is `c3025byoa1124`, a single child of the upstream main head `f8b6e2c4a901`.
+The first public BYOA revision is `c3025byoa1124`, a single child of the upstream main head `6ef794ace1e2`.
 It creates the complete 17-table schema, including nullable `external_agent_trace_targets.capture_policy`, and adds
 the three external binding columns. Upgrade uses explicit DDL rather than mutable application model imports.
 Existing Native bindings keep their original values and receive an empty external job configuration; the portable
@@ -277,15 +281,16 @@ Run targeted checks from the repository root with the installed API environment:
 
 ```bash
 uv run --project api --no-sync python -m pytest -c api/pytest.ini -o addopts='' \
+  api/tests/unit_tests/adapters/external_agents \
   api/tests/unit_tests/services/external_agents \
   api/tests/unit_tests/repositories/external_agents \
   api/tests/unit_tests/migrations/test_external_agent_backend.py \
-  api/tests/unit_tests/extensions/test_external_agents_celery.py
+  api/tests/unit_tests/extensions/test_ext_celery.py
 uv run --project api --no-sync python -m ruff check \
-  api/services/external_agents api/repositories/external_agents api/providers/a2a
+  api/services/external_agents api/repositories/external_agents api/adapters/external_agents
 ```
 
-Provider and workflow E2E tests live in `api/tests/e2e_tests/external_agents`. They must be run against the actual
+A2A and workflow E2E tests live in `api/tests/e2e_tests/external_agents`. They must be run against the actual
 deployment and its explicit test provider; passing local unit tests does not establish dev acceptance.
 
 Schema downgrade deletes all BYOA records. Before rolling back, close admission, keep beat and the external-agent,

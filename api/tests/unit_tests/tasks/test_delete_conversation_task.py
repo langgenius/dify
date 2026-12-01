@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from core.workflow.human_input_adapter import DeliveryMethodType
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from enums.creator import CreatorUserRole
+from extensions.application_services import external_agent_lifecycle
 from graphon.file import FileTransferMethod, FileType
 from models import (
     AgentDebugConversation,
@@ -54,6 +55,7 @@ from models.human_input import HumanInputDelivery, HumanInputFormRecipient, Reci
 from models.model import UploadFile
 from models.tools import ToolConversationVariables, ToolFile
 from services.agent.workspace_service import AgentWorkspaceService
+from services.external_agents.retention import ExternalDeletionKind
 from tasks.collect_agent_resources_task import collect_agent_resources
 from tasks.delete_conversation_task import (
     _cleanup_conversation_related_data,
@@ -354,7 +356,7 @@ def test_cleanup_reclaims_files_after_removing_hitl_links(sqlite_session: Sessio
 
 @pytest.mark.parametrize("shared", [False, True])
 def test_cleanup_checks_submitted_upload_after_removing_all_conversation_owners(
-    sqlite_session: Session, shared: bool
+    sqlite_session: Session, shared: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     upload_file_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
     upload_key = f"uploads/{upload_file_id}"
@@ -374,14 +376,18 @@ def test_cleanup_checks_submitted_upload_after_removing_all_conversation_owners(
         sqlite_session.add(other)
     sqlite_session.commit()
 
-    with (
-        patch("tasks.delete_conversation_task.storage") as storage_mock,
-        patch("extensions.application_services.external_agent_lifecycle.fence_external_parent") as fence,
-    ):
+    fence_calls: list[tuple[str, ExternalDeletionKind, str]] = []
+
+    def fence(tenant_id: str, kind: ExternalDeletionKind, owner_id: str) -> None:
+        sqlite_session.expire_all()
+        assert sqlite_session.get(Conversation, CONVERSATION_ID) is not None
+        fence_calls.append((tenant_id, kind, owner_id))
+
+    monkeypatch.setattr(external_agent_lifecycle, "fence_external_parent", fence)
+    with patch("tasks.delete_conversation_task.storage") as storage_mock:
         assert _cleanup_conversation_related_data(CONVERSATION_ID) is True
 
-    fence.assert_called_once_with(TENANT_ID, "conversation", CONVERSATION_ID)
-
+    assert fence_calls == [(TENANT_ID, ExternalDeletionKind.CONVERSATION, CONVERSATION_ID)]
     sqlite_session.expire_all()
     assert sqlite_session.get(HumanInputForm, form_id) is None
     assert sqlite_session.get(HumanInputFormUploadFile, link_id) is None

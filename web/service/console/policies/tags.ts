@@ -3,7 +3,7 @@ import type { RouterUtils } from '@orpc/tanstack-query'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ConsoleClient } from '../index'
 import type { ConsolePolicies, ConsoleQuery } from './types'
-import { invalidateQueryKeys } from './shared'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 // A renamed or deleted tag changes the tag chips on every resource that carries it.
 const taggedResources = [
@@ -39,9 +39,12 @@ export function tagPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['tags']
 
           if (type === 'agent') {
             // Card edits refresh the catalog after applying the new bindings.
-            if (meta?.deferAgentTagCatalogRefresh)
+            if (meta?.deferAgentTagCatalogRefresh) {
+              // oxlint-disable-next-line dify/prefer-invalidate-query-keys -- intentionally defers refetch with refetchType: 'none' until card bindings apply
               void client.invalidateQueries({ queryKey, refetchType: 'none' })
-            else void invalidateQueryKeys(client, [queryKey])
+            } else {
+              void invalidateQueryKeys(client, [queryKey])
+            }
           }
         },
       },

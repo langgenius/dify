@@ -88,10 +88,10 @@ from services.knowledge_fs.knowledge_retrieval_v2.automatic_metadata_filter impo
 from services.knowledge_fs.knowledge_retrieval_v2.entities import KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE
 
 if TYPE_CHECKING:
+    from adapters.external_agents.workflow_node import ExternalAgentNodeDependencies
     from core.app.apps.workflow_app_runner import WorkflowRunDriver
     from core.tools.workflow_as_tool.tool import WorkflowTool
     from graphon.runtime import InitParams, RuntimeState
-    from providers.a2a.workflow_node import ExternalAgentNodeDependencies
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 LATEST_VERSION = "latest"
@@ -166,7 +166,7 @@ def resolve_workflow_node_class(
     if node_type == BuiltinNodeTypes.AGENT and node_data is not None:
         kind = node_data.get("agent_node_kind")
         if kind == "external_a2a":
-            from providers.a2a.workflow_node import ExternalAgentNode
+            from adapters.external_agents.workflow_node import ExternalAgentNode
 
             if node_version != "2":
                 raise ValueError("External Agent nodes require version=2.")
@@ -372,14 +372,11 @@ class DifyNodeFactory(NodeFactory):
     ) -> None:
         """Compose frame-local nodes while retaining root lineage and captured ports.
 
-        Pre: init params and runtime state belong to the same run. A root graph
-        with External nodes requires an admitted application context or captured
-        ports. A missing root runtime state denotes the root frame.
+        Pre: init params and runtime state belong to the same run; External
+        graphs require an admitted application context or already captured ports.
+        Post: children retain root lineage and External ports without resolving
+        Flask-local state; graphs without External nodes stay context-free.
 
-        Post: children retain the root identity, graph, and public container
-        ledger for Agent parallel scopes after scheduling and pause/resume.
-        They reuse External ports without resolving Flask-local state. Graphs
-        without External nodes remain context-free.
         """
         self.init_params = init_params
         self.runtime_state = runtime_state
@@ -490,8 +487,11 @@ class DifyNodeFactory(NodeFactory):
         if not has_external:
             return None
 
+        from adapters.external_agents.workflow_node import (
+            ExternalAgentNodeDependencies,
+            ensure_supported_workflow_owner,
+        )
         from extensions.ext_application_services import application_services
-        from providers.a2a.workflow_node import ExternalAgentNodeDependencies, ensure_supported_workflow_owner
 
         ensure_supported_workflow_owner(self._dify_context, self._human_input_run_context.app_id)
         external = application_services().external_agents
@@ -508,7 +508,7 @@ class DifyNodeFactory(NodeFactory):
 
     @override
     def with_runtime_state(self, runtime_state: "RuntimeState") -> "DifyNodeFactory":
-        """Rebind a child frame while preserving root lineage and captured External ports.
+        """Rebind a child frame while preserving root lineage and captured ports.
 
         Pre: the child belongs to this factory's run. Post: frame runtime
         services are rebound; root identity, ledger and External ports remain.
@@ -576,7 +576,7 @@ class DifyNodeFactory(NodeFactory):
         node_id = typed_node_config["id"]
         node_data = typed_node_config["data"]
         if node_data.get("agent_node_kind") == "external_a2a":
-            from providers.a2a.workflow_node import ensure_supported_workflow_owner
+            from adapters.external_agents.workflow_node import ensure_supported_workflow_owner
 
             ensure_supported_workflow_owner(self._dify_context, self._human_input_run_context.app_id)
             # Graphon's permissive boundary accepts historical coercing defaults.
@@ -593,7 +593,7 @@ class DifyNodeFactory(NodeFactory):
             )
             raw_data = raw_node.get("data") if isinstance(raw_node, Mapping) else adapted_node_config.get("data")
             if isinstance(raw_data, Mapping):
-                from providers.a2a.workflow_node import ExternalAgentNodeData
+                from adapters.external_agents.workflow_node import ExternalAgentNodeData
 
                 external_data = node_data.model_dump(exclude_unset=True)
                 external_data["default_value"] = raw_data.get("default_value")
@@ -789,7 +789,7 @@ class DifyNodeFactory(NodeFactory):
         return node_data.model_copy(update={"model": resolved_model})
 
     def _build_agent_node_init_kwargs(self, *, node_class: type[Node]) -> dict[str, object]:
-        from providers.a2a.workflow_node import ExternalAgentNode
+        from adapters.external_agents.workflow_node import ExternalAgentNode
 
         if node_class is ExternalAgentNode:
             if self._external_agent_dependencies is None:

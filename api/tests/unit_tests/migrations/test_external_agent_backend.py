@@ -25,7 +25,7 @@ from models.types import AdjustedJSON
 API = Path(__file__).resolve().parents[3]
 MIGRATION = API / "migrations/versions/2026_11_24_1200-c3025byoa1124_add_external_agent_backend.py"
 REVISION = "c3025byoa1124"
-UPSTREAM_HEAD = "f8b6e2c4a901"
+UPSTREAM_HEAD = "6ef794ace1e2"
 NEW_COLUMNS = frozenset({"binding_epoch", "external_job_config", "original_reference"})
 DEVELOPMENT_REVISIONS = frozenset(
     {
@@ -216,9 +216,9 @@ def test_revision_is_one_nonempty_child_of_the_existing_main_head() -> None:
     assert current.down_revision == UPSTREAM_HEAD
     assert not DEVELOPMENT_REVISIONS.intersection(revision.revision for revision in scripts.walk_revisions())
     # Upstream's existing merge history remains untouched.
-    parent = scripts.get_revision(UPSTREAM_HEAD)
-    assert parent is not None
-    assert parent.down_revision == ("8c2f5d7a1e30", "c7e4a1b2d9f0")
+    upstream_merge = scripts.get_revision("f8b6e2c4a901")
+    assert upstream_merge is not None
+    assert upstream_merge.down_revision == ("8c2f5d7a1e30", "c7e4a1b2d9f0")
     functions = [node for node in ast.parse(MIGRATION.read_text()).body if isinstance(node, ast.FunctionDef)]
     assert {function.name for function in functions} == {"upgrade", "downgrade"}
     assert not any(isinstance(node, ast.Pass) for function in functions for node in ast.walk(function))

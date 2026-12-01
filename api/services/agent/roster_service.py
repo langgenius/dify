@@ -8,7 +8,6 @@ from sqlalchemy.exc import IntegrityError
 from libs.helper import to_timestamp
 from models.agent import (
     Agent,
-    AgentConfigDraftType,
     AgentConfigRevision,
     AgentConfigRevisionOperation,
     AgentConfigSnapshot,
@@ -23,11 +22,10 @@ from models.agent_soul_state import agent_soul_has_model
 from models.model import App, IconType
 from repositories.agent.agent_app_queries import get_app_backing_agent, get_roster_agent_app
 from repositories.agent.agent_debug_conversations import (
-    count_agent_debug_conversation_messages,
     find_current_agent_preview_conversation,
-    get_or_create_agent_debug_conversation,
     stage_agent_preview_rotation,
 )
+from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_roster_queries import (
     build_roster_agents_stmt,
     load_published_workflows_by_agent_id,
@@ -39,6 +37,7 @@ from repositories.agent.agent_runtime_app import (
     create_hidden_backing_app,
     ensure_workflow_agent_backing_app,
     find_runtime_resolvable_agent,
+    get_or_create_agent_build_conversation,
     resolve_agent_runtime_app,
 )
 from repositories.agent.agent_version_queries import find_visible_agent_snapshot, visible_version_operations
@@ -349,24 +348,6 @@ class AgentRosterService:
 
         return agent.backing_app_id or agent.app_id
 
-    def _get_or_create_agent_app_debug_conversation(
-        self, *, agent: Agent, account_id: str, draft_type: AgentConfigDraftType
-    ) -> str:
-        """Return the editor's conversation for one Agent draft surface."""
-
-        backing_app_id = ensure_workflow_agent_backing_app(self._session, agent=agent, account_id=account_id)
-        if not backing_app_id:
-            raise AgentNotFoundError()
-
-        return get_or_create_agent_debug_conversation(
-            self._session,
-            tenant_id=agent.tenant_id,
-            agent_id=agent.id,
-            backing_app_id=backing_app_id,
-            account_id=account_id,
-            draft_type=draft_type,
-        )
-
     def get_or_create_build_conversation(
         self,
         *,
@@ -375,23 +356,15 @@ class AgentRosterService:
         account_id: str,
         commit: bool = True,
     ) -> str:
-        """Return the current editor's stable Build conversation."""
+        """Resolve the active tenant Agent's Build conversation, committing if requested.
 
-        agent = self._session.scalar(
-            select(Agent).where(
-                Agent.tenant_id == tenant_id,
-                Agent.id == agent_id,
-                Agent.status == AgentStatus.ACTIVE,
-            )
+        Raise AgentNotFoundError when the Agent or its backing App id is unavailable.
+        """
+        conversation_id = get_or_create_agent_build_conversation(
+            self._session, tenant_id=tenant_id, agent_id=agent_id, account_id=account_id
         )
-        if agent is None:
+        if conversation_id is None:
             raise AgentNotFoundError()
-
-        conversation_id = self._get_or_create_agent_app_debug_conversation(
-            agent=agent,
-            account_id=account_id,
-            draft_type=AgentConfigDraftType.DEBUG_BUILD,
-        )
         if commit:
             self._session.commit()
         return conversation_id
@@ -408,11 +381,6 @@ class AgentRosterService:
         return find_current_agent_preview_conversation(
             self._session, tenant_id=tenant_id, agent_id=agent_id, account_id=account_id
         )
-
-    def count_agent_app_debug_conversation_messages(self, *, conversation_id: str) -> int:
-        """Return the number of visible messages in an Agent App debug conversation."""
-
-        return count_agent_debug_conversation_messages(self._session, conversation_id=conversation_id)
 
     def rotate_preview_conversation(self, *, tenant_id: str, agent_id: str, account_id: str) -> str:
         """Rotate Preview and retire its exact Conversation-owned Binding.
@@ -622,18 +590,11 @@ class AgentRosterService:
         return agent
 
     def _get_version(self, *, tenant_id: str, agent_id: str, version_id: str | None) -> AgentConfigSnapshot:
-        if not version_id:
-            raise AgentVersionNotFoundError()
-        version = self._session.scalar(
-            select(AgentConfigSnapshot)
-            .where(
-                AgentConfigSnapshot.tenant_id == tenant_id,
-                AgentConfigSnapshot.agent_id == agent_id,
-                AgentConfigSnapshot.id == version_id,
-            )
-            .limit(1)
+        """Require the tenant and Agent's snapshot in the caller's session."""
+        version = find_agent_snapshot(
+            session=self._session, tenant_id=tenant_id, agent_id=agent_id, version_id=version_id
         )
-        if not version:
+        if version is None:
             raise AgentVersionNotFoundError()
         return version
 

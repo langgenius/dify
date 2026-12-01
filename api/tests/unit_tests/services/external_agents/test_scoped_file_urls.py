@@ -16,6 +16,11 @@ from flask.testing import FlaskClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.external_agents.control_adapters import WorkspaceExternalAssetAccess
+from adapters.external_agents.files import DifyFileAdapter
+from adapters.external_agents.test_file_urls import DifyTestFileURLSigner
+from adapters.external_agents.test_files import ExternalTestFileUpload
+from adapters.external_agents.transport import BoundedTransport
 from configs import dify_config
 from controllers.files import bp as files_blueprint
 from extensions.ext_application_services import ApplicationServices
@@ -25,12 +30,8 @@ from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.agent import Agent, AgentKind, AgentScope, AgentSource
 from models.external_agent import ExternalAgentConnectionRevision, ExternalAgentFileLease, ExternalAgentHead
-from providers.a2a.control_adapters import WorkspaceExternalAssetAccess
-from providers.a2a.files import DifyFileAdapter
-from providers.a2a.test_file_urls import DifyTestFileURLSigner
-from providers.a2a.test_files import ExternalTestFileUpload
-from providers.a2a.transport import BoundedTransport
 from repositories.external_agents.file_lifecycle_repository import ExternalFileLifecycleRepository
+from repositories.external_agents.observability_repository import DatabaseTemporaryTestFileRemover
 from repositories.external_agents.test_file_access_repository import ExternalTestFileAccessRepository
 from repositories.external_agents.test_file_repository import ExternalTestFileRepository
 from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
@@ -53,7 +54,7 @@ from services.file_adapters import build_file_service
 from services.file_service import FileService
 from services.upload_file_delivery_service import UploadFileDeliveryService
 from tests.helpers.unit.config_override import config_overrides_context
-from tests.unit_tests.providers.a2a.test_files import FileEgress
+from tests.unit_tests.adapters.external_agents.test_files import FileEgress
 
 
 @dataclass
@@ -73,7 +74,10 @@ class FileURLs:
         """Create real bytes and an owned committed input through actual adapters."""
         blob = FileBlob(filename="input.txt", media_type="text/plain", data=b"input owned bytes")
         adapter = ExternalTestFileUpload(
-            files=self.files, remote=BoundedTransport(FileEgress(b"unused")), limits=FileLimits()
+            files=self.files,
+            copies=DatabaseTemporaryTestFileRemover(sessions=self.sessions, storage=self.storage),
+            remote=BoundedTransport(FileEgress(b"unused")),
+            limits=FileLimits(),
         )
         store = ExternalTestFileRepository(sessions=self.sessions, limits=FileLimits())
         plan = adapter.plan(self.context, blob)
@@ -114,6 +118,7 @@ class FileURLs:
             storage=self.storage,
             files=self.files,
             lifecycle=ExternalFileLifecycleRepository(sessions=self.sessions),
+            copies=DatabaseTemporaryTestFileRemover(sessions=self.sessions, storage=self.storage),
             remote_transport=BoundedTransport(FileEgress(b"unused")),
         )
         part: JsonObject = {
@@ -159,7 +164,6 @@ def urls(
     storage = Storage()
     storage.storage_runner = OpenDALStorage(scheme="fs", root=str(tmp_path))
     monkeypatch.setattr("services.file_adapters.storage", storage)
-    monkeypatch.setattr("providers.a2a.test_files.storage", storage)
     with sessions.begin() as session:
         tenant, actor = Tenant(name="Scoped files"), Account(name="Owner", email="scoped-files@example.test")
         session.add_all((tenant, actor))

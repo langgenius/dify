@@ -148,7 +148,7 @@ class WorkflowAgentNodeValidator:
     def _validate_external_nodes(
         cls, *, session: Session, workflow: Workflow, require_binding: bool, topology: _WorkflowGraphTopology | None
     ) -> None:
-        from providers.a2a.workflow_node import ExternalAgentNodeData
+        from adapters.external_agents.workflow_node import ExternalAgentNodeData
 
         nodes = workflow.graph_dict.get("nodes", [])
         if not isinstance(nodes, list):

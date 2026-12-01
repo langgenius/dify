@@ -1,7 +1,7 @@
 """Add owned external agents, durable dispatches and observation delivery.
 
 Revision ID: c3025byoa1124
-Revises: f8b6e2c4a901
+Revises: 6ef794ace1e2
 Create Date: 2026-11-24
 
 This is the first published BYOA schema, consolidated before the feature PR
@@ -15,7 +15,7 @@ from alembic import op
 from models.types import AdjustedJSON, StringUUID
 
 revision = "c3025byoa1124"
-down_revision = "f8b6e2c4a901"
+down_revision = "6ef794ace1e2"
 branch_labels = None
 depends_on = None
 

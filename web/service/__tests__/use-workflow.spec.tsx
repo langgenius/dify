@@ -1,14 +1,9 @@
-import type {
-  WorkflowPaginationResponse,
-  WorkflowResponse,
-} from '@dify/contracts/api/console/apps/types.gen'
+import type { WorkflowResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type {
   EnvironmentDeployment,
-  GetEnvironmentDeploymentResponse,
   ListEnvironmentDeploymentsResponse,
   WorkflowVersion,
 } from '@dify/contracts/enterprise-app-deploy/types.gen'
-import type { InfiniteData } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import {
@@ -391,24 +386,21 @@ describe('useUpdateWorkflow', () => {
     })
 
     queryClient.setQueryData(publishedWorkflowQuery.queryKey, createWorkflow())
-    queryClient.setQueryData<InfiniteData<WorkflowPaginationResponse>>(
-      workflowVersionsQuery.queryKey,
-      {
-        pageParams: [1],
-        pages: [
-          {
-            has_more: false,
-            items: [createWorkflow(), createWorkflow({ id: 'workflow-2' })],
-            limit: 10,
-            page: 1,
-          },
-        ],
-      },
-    )
-    queryClient.setQueryData<ListEnvironmentDeploymentsResponse>(deploymentsQuery.queryKey, {
+    queryClient.setQueryData(workflowVersionsQuery.queryKey, {
+      pageParams: [1],
+      pages: [
+        {
+          has_more: false,
+          items: [createWorkflow(), createWorkflow({ id: 'workflow-2' })],
+          limit: 10,
+          page: 1,
+        },
+      ],
+    })
+    queryClient.setQueryData(deploymentsQuery.queryKey, {
       environment_deployments: [stagingDeployment, productionDeployment],
     })
-    queryClient.setQueryData<GetEnvironmentDeploymentResponse>(deploymentDetailQuery.queryKey, {
+    queryClient.setQueryData(deploymentDetailQuery.queryKey, {
       environment_deployment: stagingDeployment,
     })
     mockWorkflowResponse.mockResolvedValueOnce(updatedWorkflow)
@@ -425,18 +417,13 @@ describe('useUpdateWorkflow', () => {
       })
     })
 
-    expect(queryClient.getQueryData<WorkflowResponse>(publishedWorkflowQuery.queryKey)).toEqual(
+    expect(queryClient.getQueryData(publishedWorkflowQuery.queryKey)).toEqual(updatedWorkflow)
+    expect(queryClient.getQueryData(workflowVersionsQuery.queryKey)?.pages[0]?.items).toEqual([
       updatedWorkflow,
-    )
-    expect(
-      queryClient.getQueryData<InfiniteData<WorkflowPaginationResponse>>(
-        workflowVersionsQuery.queryKey,
-      )?.pages[0]?.items,
-    ).toEqual([updatedWorkflow, createWorkflow({ id: 'workflow-2' })])
+      createWorkflow({ id: 'workflow-2' }),
+    ])
 
-    const deployments = queryClient.getQueryData<ListEnvironmentDeploymentsResponse>(
-      deploymentsQuery.queryKey,
-    )?.environment_deployments
+    const deployments = queryClient.getQueryData(deploymentsQuery.queryKey)?.environment_deployments
     expect(deployments?.[0]?.deployment?.current_version).toEqual({
       ...oldVersion,
       marked_comment: '',
@@ -455,16 +442,16 @@ describe('useUpdateWorkflow', () => {
     })
 
     expect(
-      queryClient.getQueryData<GetEnvironmentDeploymentResponse>(deploymentDetailQuery.queryKey)
-        ?.environment_deployment.deployment?.current_version,
+      queryClient.getQueryData(deploymentDetailQuery.queryKey)?.environment_deployment.deployment
+        ?.current_version,
     ).toEqual({
       ...oldVersion,
       marked_comment: '',
       marked_name: '',
     })
     expect(
-      queryClient.getQueryData<GetEnvironmentDeploymentResponse>(deploymentDetailQuery.queryKey)
-        ?.environment_deployment.deployment?.latest_operation?.target_version,
+      queryClient.getQueryData(deploymentDetailQuery.queryKey)?.environment_deployment.deployment
+        ?.latest_operation?.target_version,
     ).toEqual({
       ...oldVersion,
       marked_comment: '',
@@ -570,7 +557,7 @@ describe('useUpdateWorkflow', () => {
           },
         },
       })
-    queryClient.setQueryData<ListEnvironmentDeploymentsResponse>(deploymentsQuery.queryKey, {
+    queryClient.setQueryData(deploymentsQuery.queryKey, {
       environment_deployments: [deployment],
     })
     mockWorkflowResponse.mockResolvedValueOnce(
@@ -589,9 +576,9 @@ describe('useUpdateWorkflow', () => {
       })
     })
 
-    expect(
-      queryClient.getQueryData<ListEnvironmentDeploymentsResponse>(deploymentsQuery.queryKey),
-    ).toEqual({ environment_deployments: [deployment] })
+    expect(queryClient.getQueryData(deploymentsQuery.queryKey)).toEqual({
+      environment_deployments: [deployment],
+    })
   })
 })
 

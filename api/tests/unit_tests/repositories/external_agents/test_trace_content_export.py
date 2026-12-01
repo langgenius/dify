@@ -12,6 +12,7 @@ from dify_trace_sdk.testing import RecordingEgress, otlp_attributes, otlp_spans,
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.external_agents.control_adapters import WorkspaceExternalSecretCodec
 from models.external_agent import ExternalAgentConnectionRevision, ExternalAgentInvocation
 from models.external_agent_trace import (
     ExternalAgentDataTombstone,
@@ -19,7 +20,6 @@ from models.external_agent_trace import (
     ExternalAgentTracingConfig,
 )
 from models.model import App
-from providers.a2a.control_adapters import WorkspaceExternalSecretCodec
 from repositories.external_agents.observability_repository import ConnectionTraceSecretReader
 from services.external_agents.observability import ObservationExpiredError, ObservationNotFoundError
 from services.external_agents.traceability import TraceLimits

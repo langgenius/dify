@@ -1,4 +1,3 @@
-import time
 from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
@@ -2070,10 +2069,8 @@ def test_summary_commit_retries_use_fresh_sessions_and_persist_outcome(
         assert not probe.active_transactions
         delays.append(seconds)
 
-    global_sleep = time.sleep
     # Replace only the adapter's backoff so other threads keep their own sleep.
     monkeypatch.setattr(summary_module, "sleep", wait)
-    assert time.sleep is global_sleep
     event.listen(sqlite_session_factory.class_, "before_commit", fail_summary_commit)
     try:
         updated = app.update_segment(
