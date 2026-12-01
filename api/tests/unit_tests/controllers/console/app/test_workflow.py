@@ -1285,19 +1285,16 @@ class TestWorkflowCases:
 
     @staticmethod
     def test_advanced_chat_run_conversation_not_exists(
-        app: Flask, monkeypatch: pytest.MonkeyPatch, unbound_session: Session
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        unbound_session: Session,
+        account_application_services: ApplicationServices,
     ) -> None:
-        monkeypatch.setattr(
-            workflow_module,
-            "application_services",
-            lambda: SimpleNamespace(
-                app_generation=SimpleNamespace(
-                    generate=lambda **_kwargs: (_ for _ in ()).throw(
-                        workflow_module.services.errors.conversation.ConversationNotExistsError()
-                    )
-                )
-            ),
-        )
+        def raise_conversation_not_exists(**_kwargs: object) -> None:
+            raise workflow_module.services.errors.conversation.ConversationNotExistsError()
+
+        monkeypatch.setattr(workflow_module, "application_services", lambda: account_application_services)
+        monkeypatch.setattr(account_application_services.app_generation, "generate", raise_conversation_not_exists)
 
         api = workflow_module.AdvancedChatDraftWorkflowRunApi()
         handler = inspect.unwrap(api.post)
