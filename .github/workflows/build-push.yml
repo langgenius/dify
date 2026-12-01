@@ -308,15 +308,7 @@ jobs:
           E2B_API_KEY: ${{ secrets.E2B_API_KEY_PUBLIC }}
         run: npx --yes @e2b/cli@2.13.3 template publish "$E2B_TEMPLATE_NAME" --yes
 
-      - name: Tag the public template with the Git release tag
-        shell: bash
+      - name: Tag the public template with the release and commit
         env:
           E2B_API_KEY: ${{ secrets.E2B_API_KEY_PUBLIC }}
-        run: |
-          jq -n --arg target "$E2B_TEMPLATE_NAME:default" --arg tag "$GITHUB_REF_NAME" \
-            '{target: $target, tags: [$tag]}' |
-            curl --fail-with-body --silent --show-error \
-              --header "X-API-Key: $E2B_API_KEY" --json @- \
-              "https://api.${E2B_DOMAIN:-e2b.app}/templates/tags" |
-            jq -er --arg tag "$GITHUB_REF_NAME" \
-              'select(.tags | index($tag)) | "Assigned tag \($tag) to E2B build \(.buildID)"'
+        run: bash dify-agent-runtime/docker/tag-e2b-template.sh "$E2B_TEMPLATE_NAME" "$GITHUB_REF_NAME"
