@@ -36,6 +36,7 @@ from repositories.agent.agent_debug_conversations import count_agent_debug_conve
 from repositories.agent.agent_drafts import (
     agent_soul_matches_active_config,
     create_composer_snapshot,
+    find_agent_snapshot,
     get_or_create_agent_draft,
     next_composer_revision,
     preserve_omitted_config_files,
@@ -1494,18 +1495,11 @@ class AgentComposerService:
     def _require_version(
         cls, *, session: Session, tenant_id: str, agent_id: str | None, version_id: str | None
     ) -> AgentConfigSnapshot:
-        if not agent_id or not version_id:
-            raise AgentVersionNotFoundError()
-        version = session.scalar(
-            select(AgentConfigSnapshot)
-            .where(
-                AgentConfigSnapshot.tenant_id == tenant_id,
-                AgentConfigSnapshot.agent_id == agent_id,
-                AgentConfigSnapshot.id == version_id,
-            )
-            .limit(1)
+        """Require a version in the given tenant and Agent scope using the caller's session."""
+        version = cls._get_version_if_present(
+            session=session, tenant_id=tenant_id, agent_id=agent_id, version_id=version_id
         )
-        if not version:
+        if version is None:
             raise AgentVersionNotFoundError()
         return version
 
@@ -1513,17 +1507,10 @@ class AgentComposerService:
     def _get_version_if_present(
         cls, *, session: Session, tenant_id: str, agent_id: str | None, version_id: str | None
     ) -> AgentConfigSnapshot | None:
-        if not agent_id or not version_id:
+        """Return a scoped snapshot, or None when either ID or the owned row is absent."""
+        if not agent_id:
             return None
-        return session.scalar(
-            select(AgentConfigSnapshot)
-            .where(
-                AgentConfigSnapshot.tenant_id == tenant_id,
-                AgentConfigSnapshot.agent_id == agent_id,
-                AgentConfigSnapshot.id == version_id,
-            )
-            .limit(1)
-        )
+        return find_agent_snapshot(session=session, tenant_id=tenant_id, agent_id=agent_id, version_id=version_id)
 
     @staticmethod
     def _serialize_effective_outputs(node_job: WorkflowNodeJobConfig) -> list[dict[str, Any]]:

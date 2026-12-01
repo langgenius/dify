@@ -25,6 +25,7 @@ from repositories.agent.agent_debug_conversations import (
     find_current_agent_preview_conversation,
     stage_agent_preview_rotation,
 )
+from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_roster_queries import (
     build_roster_agents_stmt,
     load_published_workflows_by_agent_id,
@@ -585,18 +586,11 @@ class AgentRosterService:
         return agent
 
     def _get_version(self, *, tenant_id: str, agent_id: str, version_id: str | None) -> AgentConfigSnapshot:
-        if not version_id:
-            raise AgentVersionNotFoundError()
-        version = self._session.scalar(
-            select(AgentConfigSnapshot)
-            .where(
-                AgentConfigSnapshot.tenant_id == tenant_id,
-                AgentConfigSnapshot.agent_id == agent_id,
-                AgentConfigSnapshot.id == version_id,
-            )
-            .limit(1)
+        """Require the tenant and Agent's snapshot in the caller's session."""
+        version = find_agent_snapshot(
+            session=self._session, tenant_id=tenant_id, agent_id=agent_id, version_id=version_id
         )
-        if not version:
+        if version is None:
             raise AgentVersionNotFoundError()
         return version
 
