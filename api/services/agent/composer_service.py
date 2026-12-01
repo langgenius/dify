@@ -571,6 +571,7 @@ class AgentComposerService:
         binding: WorkflowAgentNodeBinding | None,
         payload: ComposerSavePayload,
     ) -> WorkflowAgentNodeBinding:
+        """Stage the admitted node job and create its inline binding when needed."""
         if binding:
             if cls._is_start_from_scratch_request(binding=binding, payload=payload):
                 return cls._switch_roster_binding_to_inline_agent(
@@ -650,7 +651,7 @@ class AgentComposerService:
             return binding
 
         agent_soul = payload.agent_soul or AgentSoulConfig()
-        agent, _ = cls._create_workflow_only_agent(
+        agent, snapshot = create_workflow_only_agent(
             session=session,
             tenant_id=tenant_id,
             app_id=app_id,
@@ -667,7 +668,7 @@ class AgentComposerService:
             node_id=node_id,
             binding_type=WorkflowAgentBindingType.INLINE_AGENT,
             agent_id=agent.id,
-            current_snapshot_id=agent.active_config_snapshot_id,
+            current_snapshot_id=snapshot.id,
             node_job_config=payload.node_job or WorkflowNodeJobConfig(),
             created_by=account_id,
             updated_by=account_id,
@@ -684,9 +685,8 @@ class AgentComposerService:
             and payload.binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT.value
         )
 
-    @classmethod
+    @staticmethod
     def _switch_roster_binding_to_inline_agent(
-        cls,
         *,
         session: Session,
         tenant_id: str,
@@ -697,11 +697,12 @@ class AgentComposerService:
         binding: WorkflowAgentNodeBinding,
         payload: ComposerSavePayload,
     ) -> WorkflowAgentNodeBinding:
+        """Stage a fresh inline Agent for the admitted roster binding in the caller's transaction."""
         if payload.binding and (payload.binding.agent_id or payload.binding.current_snapshot_id):
             raise ValueError("Start from Scratch must not provide an existing inline agent binding.")
 
         agent_soul = payload.agent_soul or AgentSoulConfig()
-        agent, _ = cls._create_workflow_only_agent(
+        agent, snapshot = create_workflow_only_agent(
             session=session,
             tenant_id=tenant_id,
             app_id=app_id,
@@ -712,7 +713,7 @@ class AgentComposerService:
         )
         binding.binding_type = WorkflowAgentBindingType.INLINE_AGENT
         binding.agent_id = agent.id
-        binding.current_snapshot_id = agent.active_config_snapshot_id
+        binding.current_snapshot_id = snapshot.id
         binding.node_job_config = payload.node_job or binding.node_job_config
         binding.updated_by = account_id
         session.flush()
@@ -939,8 +940,6 @@ class AgentComposerService:
         if payload.node_job is not None:
             binding.node_job_config = payload.node_job
         return binding
-
-    _create_workflow_only_agent = staticmethod(create_workflow_only_agent)
 
     @classmethod
     def _create_roster_agent_for_composer(
