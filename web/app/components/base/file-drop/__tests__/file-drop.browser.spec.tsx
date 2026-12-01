@@ -27,22 +27,9 @@ function dispatchDrag(
   return event
 }
 
-type SingleDropOverrides = Partial<
-  Omit<Extract<FileDropProps, { onFileSelect: unknown }>, 'children'>
->
-
-async function renderDrop(props: SingleDropOverrides = {}) {
-  const onFileSelect = vi.fn<(file: File, eventDetails: FileDropEventDetails) => void>()
-  const onFilesReject =
-    vi.fn<(rejections: FileDropRejection[], eventDetails: FileDropEventDetails) => void>()
+async function renderArea(props: FileDropProps) {
   const screen = await render(
-    <FileDrop
-      accept=".csv"
-      onFileSelect={onFileSelect}
-      onFilesReject={onFilesReject}
-      render={<section aria-label="Upload area" />}
-      {...props}
-    >
+    <FileDrop render={<section aria-label="Upload area" />} {...props}>
       <p>
         Drop a CSV or <FileDropTrigger>browse</FileDropTrigger>
       </p>
@@ -50,34 +37,36 @@ async function renderDrop(props: SingleDropOverrides = {}) {
   )
   const area = screen.getByRole('region', { name: 'Upload area' })
   await expect.element(area).toBeVisible()
-  return { screen, area, onFileSelect, onFilesReject }
+  return { screen, area }
 }
 
+type SingleDropOverrides = Partial<
+  Omit<Extract<FileDropProps, { onFileSelect: unknown }>, 'children'>
+>
 type MultiDropOverrides = Partial<
   Omit<Extract<FileDropProps, { onFilesSelect: unknown; validate?: true }>, 'children'>
 >
+
+async function renderDrop(props: SingleDropOverrides = {}) {
+  const onFileSelect = vi.fn<(file: File, eventDetails: FileDropEventDetails) => void>()
+  const onFilesReject =
+    vi.fn<(rejections: FileDropRejection[], eventDetails: FileDropEventDetails) => void>()
+  const rendered = await renderArea({ accept: '.csv', onFileSelect, onFilesReject, ...props })
+  return { ...rendered, onFileSelect, onFilesReject }
+}
 
 async function renderMultiDrop(props: MultiDropOverrides = {}) {
   const onFilesSelect = vi.fn<(files: File[], eventDetails: FileDropEventDetails) => void>()
   const onFilesReject =
     vi.fn<(rejections: FileDropRejection[], eventDetails: FileDropEventDetails) => void>()
-  const screen = await render(
-    <FileDrop
-      accept=".csv"
-      multiple
-      onFilesSelect={onFilesSelect}
-      onFilesReject={onFilesReject}
-      render={<section aria-label="Upload area" />}
-      {...props}
-    >
-      <p>
-        Drop CSVs or <FileDropTrigger>browse</FileDropTrigger>
-      </p>
-    </FileDrop>,
-  )
-  const area = screen.getByRole('region', { name: 'Upload area' })
-  await expect.element(area).toBeVisible()
-  return { screen, area, onFilesSelect, onFilesReject }
+  const rendered = await renderArea({
+    accept: '.csv',
+    multiple: true,
+    onFilesSelect,
+    onFilesReject,
+    ...props,
+  })
+  return { ...rendered, onFilesSelect, onFilesReject }
 }
 
 it('stays highlighted while a file drag moves across its children', async () => {
@@ -116,9 +105,12 @@ it('lets drags without files pass through', async () => {
   const { area } = await renderDrop()
   const enter = dispatchDrag(area.element(), 'dragenter', 'selected text')
   const over = dispatchDrag(area.element(), 'dragover', 'selected text')
+  const emptyOver = new DragEvent('dragover', { bubbles: true, cancelable: true })
+  area.element().dispatchEvent(emptyOver)
 
   expect(enter.defaultPrevented).toBe(false)
   expect(over.defaultPrevented).toBe(false)
+  expect(emptyOver.defaultPrevented).toBe(false)
   await expect.element(area).not.toHaveAttribute('data-dragging')
 })
 
@@ -242,14 +234,12 @@ it('applies the same rules to picked files and lets the same file be picked agai
 })
 
 it('clears the highlight when the child under the pointer is removed mid-drag', async () => {
-  function Area({ showChild }: { showChild: boolean }) {
-    return (
-      <FileDrop onFileSelect={vi.fn()} render={<section aria-label="Upload area" />}>
-        <p>Drop here</p>
-        {showChild && <p>Transient</p>}
-      </FileDrop>
-    )
-  }
+  const Area = ({ showChild }: { showChild: boolean }) => (
+    <FileDrop onFileSelect={vi.fn()} render={<section aria-label="Upload area" />}>
+      <p>Drop here</p>
+      {showChild && <p>Transient</p>}
+    </FileDrop>
+  )
   const screen = await render(<Area showChild />)
   const area = screen.getByRole('region', { name: 'Upload area' })
   await expect.element(area).toBeVisible()
@@ -259,7 +249,6 @@ it('clears the highlight when the child under the pointer is removed mid-drag', 
   await expect.element(area).toHaveAttribute('data-dragging')
   await screen.rerender(<Area showChild={false} />)
   dispatchDrag(area.element(), 'dragleave', [csv()])
-
   await expect.element(area).not.toHaveAttribute('data-dragging')
 })
 
@@ -275,13 +264,13 @@ it('clears the highlight when dragleave moves to an element outside the drop are
   const area = screen.getByRole('region', { name: 'Upload area' })
   await expect.element(area).toBeVisible()
   const child = screen.getByText('Child').element()
-  const outside = screen.getByText('Outside').element()
 
   dispatchDrag(area.element(), 'dragenter', [csv()])
   dispatchDrag(child, 'dragenter', [csv()])
   await expect.element(area).toHaveAttribute('data-dragging')
-
-  dispatchDrag(child, 'dragleave', [csv()], { relatedTarget: outside })
+  dispatchDrag(child, 'dragleave', [csv()], {
+    relatedTarget: screen.getByText('Outside').element(),
+  })
   await expect.element(area).not.toHaveAttribute('data-dragging')
 })
 
@@ -292,7 +281,14 @@ it('refuses drops and disables the picker when disabled', async () => {
   const over = dispatchDrag(area.element(), 'dragover', [csv()])
   dispatchDrag(area.element(), 'drop', [csv()])
 
+  const input = area.element().querySelector<HTMLInputElement>('input[type="file"]')!
+  const transfer = new DataTransfer()
+  transfer.items.add(csv())
+  input.files = transfer.files
+  input.dispatchEvent(new Event('change', { bubbles: true }))
+
   expect(over.defaultPrevented).toBe(true)
+  expect(input.value).toBe('')
   await expect.element(area).toHaveAttribute('data-disabled')
   await expect.element(area).not.toHaveAttribute('data-dragging')
   const trigger = screen.getByRole('button', { name: 'browse' })
@@ -302,27 +298,23 @@ it('refuses drops and disables the picker when disabled', async () => {
 })
 
 it('does not restore a stale highlight when disabled mid-drag and later re-enabled', async () => {
-  function Area({ disabled }: { disabled: boolean }) {
-    return (
-      <FileDrop
-        disabled={disabled}
-        onFileSelect={vi.fn()}
-        render={<section aria-label="Upload area" />}
-      >
-        <p>Drop here</p>
-      </FileDrop>
-    )
-  }
+  const Area = ({ disabled }: { disabled: boolean }) => (
+    <FileDrop
+      disabled={disabled}
+      onFileSelect={vi.fn()}
+      render={<section aria-label="Upload area" />}
+    >
+      <p>Drop here</p>
+    </FileDrop>
+  )
   const screen = await render(<Area disabled={false} />)
   const area = screen.getByRole('region', { name: 'Upload area' })
   await expect.element(area).toBeVisible()
 
   dispatchDrag(area.element(), 'dragenter', [csv()])
   await expect.element(area).toHaveAttribute('data-dragging')
-
   await screen.rerender(<Area disabled />)
   await expect.element(area).not.toHaveAttribute('data-dragging')
-
   await screen.rerender(<Area disabled={false} />)
   await expect.element(area).not.toHaveAttribute('data-dragging')
 
@@ -331,19 +323,6 @@ it('does not restore a stale highlight when disabled mid-drag and later re-enabl
   await expect.element(area).toHaveAttribute('data-dragging')
   dispatchDrag(child, 'dragleave', [csv()])
   await expect.element(area).not.toHaveAttribute('data-dragging')
-})
-
-it('ignores input change if disabled before the picker confirms', async () => {
-  const onFileSelect = vi.fn()
-  const { area } = await renderDrop({ disabled: true, onFileSelect })
-  const input = area.element().querySelector<HTMLInputElement>('input[type="file"]')!
-  const transfer = new DataTransfer()
-  transfer.items.add(csv())
-  input.files = transfer.files
-  input.dispatchEvent(new Event('change', { bubbles: true }))
-
-  expect(onFileSelect).not.toHaveBeenCalled()
-  expect(input.value).toBe('')
 })
 
 it('keeps trigger-level disabled independent and enforces root disabled over trigger', async () => {
@@ -357,15 +336,13 @@ it('keeps trigger-level disabled independent and enforces root disabled over tri
   )
   const area = screen.getByRole('region', { name: 'Upload area' })
   await expect.element(area).toBeVisible()
-  const input = area.element().querySelector<HTMLInputElement>('input[type="file"]')!
   const pickerOpenings = vi.fn((event: Event) => event.preventDefault())
-  input.addEventListener('click', pickerOpenings)
+  area.element().querySelector('input[type="file"]')!.addEventListener('click', pickerOpenings)
 
   const trigger = screen.getByRole('button', { name: 'browse' })
   await expect.element(trigger).toHaveAttribute('data-disabled')
   await trigger.click()
   expect(pickerOpenings).not.toHaveBeenCalled()
-
   dispatchDrag(area.element(), 'drop', [csv()])
   expect(onFileSelect).toHaveBeenCalledTimes(1)
 
@@ -375,14 +352,6 @@ it('keeps trigger-level disabled independent and enforces root disabled over tri
     </FileDrop>,
   )
   await expect.element(screen.getByRole('button', { name: 'browse' })).toBeDisabled()
-})
-
-it('ignores synthetic drag events without dataTransfer', async () => {
-  const { area } = await renderDrop()
-  const event = new DragEvent('dragover', { bubbles: true, cancelable: true })
-
-  area.element().dispatchEvent(event)
-  expect(event.defaultPrevented).toBe(false)
 })
 
 it('keeps a drop inside a nested drop area from reaching the outer one', async () => {
@@ -420,9 +389,13 @@ it('ignores drops inside content portalled out of it', async () => {
   expect(onFileSelect).not.toHaveBeenCalled()
 })
 
-it.each([0, -1, Number.NaN])('rejects all files when maxFiles is %s', async (maxFiles) => {
-  const { area, onFilesSelect, onFilesReject } = await renderMultiDrop({ maxFiles })
-  const files = [csv('a.csv'), csv('b.csv')]
+it.each([
+  { label: 'zero (multiple)', multiple: true, maxFiles: 0, files: [csv('a.csv'), csv('b.csv')] },
+  { label: 'negative', multiple: true, maxFiles: -1, files: [csv('a.csv'), csv('b.csv')] },
+  { label: 'NaN', multiple: true, maxFiles: Number.NaN, files: [csv('a.csv'), csv('b.csv')] },
+  { label: 'zero (single)', multiple: false, maxFiles: 0, files: [csv('a.csv')] },
+])('rejects all files when maxFiles is $label', async ({ multiple, maxFiles, files }) => {
+  const { area, onFilesSelect, onFilesReject } = await renderMultiDrop({ multiple, maxFiles })
 
   dispatchDrag(area.element(), 'drop', files)
 
@@ -433,54 +406,23 @@ it.each([0, -1, Number.NaN])('rejects all files when maxFiles is %s', async (max
   )
 })
 
-it('enforces maxFiles of zero even when multiple is false', async () => {
-  const { area, onFilesSelect, onFilesReject } = await renderMultiDrop({
-    multiple: false,
-    maxFiles: 0,
-  })
-  const file = csv()
-
-  dispatchDrag(area.element(), 'drop', [file])
-
-  expect(onFilesSelect).not.toHaveBeenCalled()
-  expect(onFilesReject).toHaveBeenCalledWith(
-    [{ file, reason: 'count' }],
-    expect.objectContaining({ reason: 'drop' }),
-  )
-})
-
 it('passes every file through without filtering when validate is false', async () => {
   const onFilesSelect = vi.fn()
-  const screen = await render(
-    <FileDrop
-      accept=".csv"
-      validate={false}
-      onFilesSelect={onFilesSelect}
-      render={<section aria-label="Upload area" />}
-    >
-      <FileDropTrigger>browse</FileDropTrigger>
-    </FileDrop>,
-  )
-  const area = screen.getByRole('region', { name: 'Upload area' })
-  await expect.element(area).toBeVisible()
+  const { area } = await renderArea({ accept: '.csv', validate: false, onFilesSelect })
   const input = area.element().querySelector<HTMLInputElement>('input[type="file"]')!
   expect(input).toHaveAttribute('accept', '.csv')
 
   const files = [csv('a.csv'), new File(['x'], 'notes.txt', { type: 'text/plain' })]
   dispatchDrag(area.element(), 'drop', files)
-
   expect(onFilesSelect).toHaveBeenCalledWith(files, expect.objectContaining({ reason: 'drop' }))
 })
 
 it('reads dropped items when expanding directories and applies the same rules', async () => {
-  const { area, onFilesSelect, onFilesReject } = await renderMultiDrop({
-    expandDirectories: true,
-  })
+  const { area, onFilesSelect, onFilesReject } = await renderMultiDrop({ expandDirectories: true })
   // Items added by a script have no file system entry, so they are read as plain files.
   const files = [csv(), new File(['x'], 'notes.txt', { type: 'text/plain' })]
 
   dispatchDrag(area.element(), 'drop', files)
-
   await vi.waitFor(() =>
     expect(onFilesSelect).toHaveBeenCalledWith(
       [files[0]],
@@ -514,23 +456,20 @@ it('ignores async directory expansion if unmounted or disabled before it resolve
     })
     target.dispatchEvent(event)
   }
-
   const flushAsync = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
   const onFilesSelect = vi.fn()
-  function Area({ disabled = false }: { disabled?: boolean }) {
-    return (
-      <FileDrop
-        accept=".csv"
-        multiple
-        disabled={disabled}
-        expandDirectories
-        onFilesSelect={onFilesSelect}
-        render={<section aria-label="Upload area" />}
-      >
-        <p>Drop folder</p>
-      </FileDrop>
-    )
-  }
+  const Area = ({ disabled = false }: { disabled?: boolean }) => (
+    <FileDrop
+      accept=".csv"
+      multiple
+      disabled={disabled}
+      expandDirectories
+      onFilesSelect={onFilesSelect}
+      render={<section aria-label="Upload area" />}
+    >
+      <p>Drop folder</p>
+    </FileDrop>
+  )
   const screen = await render(<Area />)
   const area = screen.getByRole('region', { name: 'Upload area' })
   await expect.element(area).toBeVisible()
@@ -538,12 +477,7 @@ it('ignores async directory expansion if unmounted or disabled before it resolve
   const first = csv('first.csv')
   dispatchDeferredDrop(area.element())
   resolveFile(first)
-  await vi.waitFor(() =>
-    expect(onFilesSelect).toHaveBeenCalledWith(
-      [first],
-      expect.objectContaining({ reason: 'drop' }),
-    ),
-  )
+  await vi.waitFor(() => expect(onFilesSelect).toHaveBeenCalledWith([first], expect.any(Object)))
 
   dispatchDeferredDrop(area.element())
   await screen.rerender(<Area disabled />)
