@@ -4,9 +4,10 @@ import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useDocLink } from '@/context/i18n'
-import { useDebugKey } from '@/service/use-plugins'
+import { consoleQuery } from '@/service/console'
 import KeyValueItem from '../base/key-value-item'
 import { PluginSidecarPanel } from './plugin-sidecar-panel'
 
@@ -25,7 +26,9 @@ function DebugInfo({
 }: DebugInfoProps) {
   const { t } = useTranslation(['plugin'])
   const docLink = useDocLink()
-  const { data: info, isLoading } = useDebugKey()
+  const { data: info, isLoading } = useQuery(
+    consoleQuery.workspaces.current.plugin.debuggingKey.get.queryOptions(),
+  )
   const title = t(($) => $[`${i18nPrefix}.title`], { ns: 'plugin' })
   const trigger = triggerContent ?? <span aria-hidden className="i-ri-bug-line size-4" />
   const triggerClassNames = cn(
@@ -68,7 +71,7 @@ function DebugInfo({
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex cursor-pointer items-center gap-1 rounded-xs system-xs-regular text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                    className="flex items-center gap-1 rounded-xs system-xs-regular text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
                   >
                     <span>{t(($) => $[`${i18nPrefix}.viewDocs`], { ns: 'plugin' })}</span>
                     <span aria-hidden className="i-ri-arrow-right-up-line size-3" />

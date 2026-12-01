@@ -8,7 +8,7 @@ from queue import Queue
 from threading import Event, Lock
 from types import SimpleNamespace
 from typing import Any, override
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, create_autospec
 
 import pytest
 from dify_trace_sdk.emitter import TraceScope
@@ -85,9 +85,12 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
 from services import workflow_persistence as persistence_mod
+from services.file_adapters import build_file_service
+from services.file_service import UploadFileCreator
 from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
 from services.workflow_run_index import WorkflowRunIndex
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 
 """Verify the workflow persistence layer fans Inspector deltas to redis pub/sub.
@@ -394,6 +397,7 @@ def _make_sql_layer(session_factory, *, node_run_indices=None):
             user=user,
             app_id="caller-app",
             triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            files=build_file_service(session_factory=session_factory),
         ),
     )
     layer._application_generate_entity.app_config.app_id = "caller-app"
@@ -1522,7 +1526,12 @@ def _make_caller_agent(
     params = build_test_graph_init_params(workflow_id=workflow_id, app_id=app_id)
     if workflow_tool:
         params.run_context[DIFY_RUN_CONTEXT_KEY].workflow_tool_invocation_id = "tool-invocation"
-    node = DifyNodeFactory(params, state).create_node(
+    node = DifyNodeFactory(
+        params,
+        state,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=create_autospec(UploadFileCreator, instance=True),
+    ).create_node(
         {
             "id": "agent-node",
             "data": {"type": "agent", "version": "2", "agent_node_kind": "dify_agent", "title": "Agent"},

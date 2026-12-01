@@ -3,7 +3,7 @@
 import type { FC } from 'react'
 import type { ResultPanelProps } from '@/app/components/workflow/run/result-panel'
 import type { NodeTracing } from '@/types/workflow'
-import { RiLoader2Line } from '@remixicon/react'
+import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import * as React from 'react'
 import { useCallback, useEffect, useState } from 'react'
@@ -11,9 +11,26 @@ import { editorResourceAtom } from '@/app/components/workflow/editor-resource/st
 import { isBoundAgentV2Execution } from '@/app/components/workflow/nodes/agent-v2/execution'
 import ResultPanel from '@/app/components/workflow/run/result-panel'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
-import { isNotFoundError } from '@/service/http-error'
-import { useLastRun } from '@/service/use-workflow'
+import { lastRunQueryOptions } from '@/service/workflow-queries'
 import NoData from './no-data'
+
+function getExternalInvocationId(processData: unknown): string | undefined {
+  if (typeof processData === 'string') {
+    try {
+      processData = JSON.parse(processData)
+    } catch {
+      return undefined
+    }
+  }
+  if (processData === null || typeof processData !== 'object' || Array.isArray(processData))
+    return undefined
+  if (!('external_invocation_id' in processData)) return undefined
+  const invocationId = processData.external_invocation_id
+  return typeof invocationId === 'string' &&
+    /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(invocationId)
+    ? invocationId
+    : undefined
+}
 
 type Props = Readonly<{
   nodeId: string
@@ -23,6 +40,7 @@ type Props = Readonly<{
   nodeInfo?: NodeTracing
   runningStatus?: NodeRunningStatus
   onSingleRunClicked: () => void
+  singleRunDisabledReason?: string
   singleRunResult?: NodeTracing
   isPaused?: boolean
 }> &
@@ -36,6 +54,7 @@ const LastRun: FC<Props> = ({
   nodeInfo: _nodeInfo,
   runningStatus: oneStepRunRunningStatus,
   onSingleRunClicked,
+  singleRunDisabledReason,
   singleRunResult,
   isPaused,
   ...otherResultPanelProps
@@ -64,7 +83,10 @@ const LastRun: FC<Props> = ({
     isOneStepRunSucceed ||
     isOneStepRunFailed ||
     (pageHasHide && hidePageOneStepRunFinished)
-  const { data: lastRunResult, isFetching, error } = useLastRun(resource, nodeId, canRunLastRun)
+  const { data: lastRunResult, isFetching } = useQuery({
+    ...lastRunQueryOptions(resource, nodeId),
+    enabled: canRunLastRun,
+  })
   const hasAuthoritativeLastRun = canRunLastRun && !!lastRunResult
   const isRunning =
     !isPaused &&
@@ -72,9 +94,12 @@ const LastRun: FC<Props> = ({
       ? !hasAuthoritativeLastRun && activeStatuses.includes(oneStepRunRunningStatus!)
       : isFetching)
 
-  const noLastRun = isNotFoundError(error)
+  const noLastRun = lastRunResult === null
   const runResult = (canRunLastRun ? lastRunResult : singleRunResult) || lastRunResult || {}
   const lastRunNode = runResult as Partial<NodeTracing>
+  const invocationId = getExternalInvocationId(lastRunNode.process_data)
+  const externalAgentCaptureSource =
+    resource.kind === 'app' && invocationId ? { appId: resource.appId, invocationId } : undefined
   const externalTrace =
     resource.kind === 'app' && isBoundAgentV2Execution(lastRunNode) && lastRunNode.id
       ? { appId: resource.appId, kind: 'node' as const, nodeExecutionId: lastRunNode.id }
@@ -137,14 +162,20 @@ const LastRun: FC<Props> = ({
   if (isFetching && !isRunAfterSingleRun) {
     return (
       <div className="flex h-0 grow flex-col items-center justify-center">
-        <RiLoader2Line className="size-4 animate-spin text-text-tertiary" />
+        <span aria-hidden className="i-ri-loader-2-line size-4 animate-spin text-text-tertiary" />
       </div>
     )
   }
 
   if (isRunning) return <ResultPanel status="running" showSteps={false} />
   if (!isPaused && (noLastRun || !runResult)) {
-    return <NoData canSingleRun={canSingleRun} onSingleRun={onSingleRunClicked} />
+    return (
+      <NoData
+        canSingleRun={canSingleRun}
+        onSingleRun={onSingleRunClicked}
+        disabledReason={singleRunDisabledReason}
+      />
+    )
   }
 
   return (
@@ -163,6 +194,7 @@ const LastRun: FC<Props> = ({
         nodeInfo={runResult as NodeTracing}
         showSteps={false}
         externalTrace={externalTrace}
+        externalAgentCaptureSource={externalAgentCaptureSource}
       />
     </div>
   )

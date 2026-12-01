@@ -23,6 +23,7 @@ import { parseAsInteger, useQueryState } from 'nuqs'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import DeleteToken from './delete-token'
 import SavedTokenForm from './saved-token-form'
 import ScopeDetails from './scope-details'
@@ -56,10 +57,14 @@ export default function PersonalAccessTokens() {
   const page = Math.max(1, requestedPage)
   const query = useQuery(
     consoleQuery.account.personalAccessTokens.get.queryOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
       input: { query: { page, limit: 20 } },
       placeholderData: keepPreviousData,
     }),
+  )
+  const loadErrorMessage = useRequestErrorMessage(
+    query.error,
+    t(($) => $['resourceAccessToken.loadError']),
   )
   const totalPages = query.data ? Math.ceil(query.data.total / query.data.limit) : 0
   const correctedPage =
@@ -89,6 +94,7 @@ export default function PersonalAccessTokens() {
             </p>
           </div>
           <Dialog
+            disablePointerDismissal
             onOpenChange={(open, details) => {
               if (!open && creating) details.cancel()
             }}
@@ -96,7 +102,7 @@ export default function PersonalAccessTokens() {
             <DialogTrigger render={<Button ref={createButtonRef} variant="primary" />}>
               {t(($) => $['personalAccessToken.createButton'])}
             </DialogTrigger>
-            <DialogContent className="w-150 has-[[data-pat-created]]:w-130">
+            <DialogContent className="w-150 has-data-pat-created:w-130">
               <TokenForm />
             </DialogContent>
           </Dialog>
@@ -110,7 +116,7 @@ export default function PersonalAccessTokens() {
           )}
           {query.isError && (
             <div role="alert" className="my-auto flex flex-wrap items-center justify-center gap-2">
-              {t(($) => $['resourceAccessToken.loadError'])}
+              {loadErrorMessage}
               <Button onClick={() => query.refetch()}>
                 {t(($) => $['operation.retry'], { ns: 'common' })}
               </Button>
@@ -127,25 +133,25 @@ export default function PersonalAccessTokens() {
                 className="min-h-0 flex-1 scroll-pt-9 overflow-auto rounded-lg border border-divider-regular bg-components-panel-bg"
               >
                 <table
-                  className="w-full min-w-200 table-fixed text-start system-xs-regular text-text-secondary"
+                  className="w-full min-w-200 table-fixed system-xs-regular text-text-secondary"
                   aria-busy={query.isFetching}
                 >
                   <caption className="sr-only">{t(($) => $['personalAccessToken.title'])}</caption>
                   <thead className="sticky top-0 z-10 h-9 bg-components-panel-bg system-xs-medium text-text-tertiary">
                     <tr>
-                      <th className="w-3/16 px-3 text-start font-medium">
+                      <th className="w-3/16 px-3 font-medium">
                         {t(($) => $['resourceAccessToken.name'])}
                       </th>
-                      <th className="w-1/4 px-3 text-start font-medium">
+                      <th className="w-1/4 px-3 font-medium">
                         {t(($) => $['personalAccessToken.access'])}
                       </th>
-                      <th className="w-1/5 px-3 text-start font-medium">
+                      <th className="w-1/5 px-3 font-medium">
                         {t(($) => $['personalAccessToken.status'])}
                       </th>
-                      <th className="px-3 text-start font-medium">
+                      <th className="px-3 font-medium">
                         {t(($) => $['personalAccessToken.expires'])}
                       </th>
-                      <th className="px-3 text-start font-medium">
+                      <th className="px-3 font-medium">
                         {t(($) => $['personalAccessToken.lastUsed'])}
                       </th>
                       <th className="w-24 px-3 text-end font-medium">
@@ -169,7 +175,7 @@ export default function PersonalAccessTokens() {
                                 </TooltipTrigger>
                                 <TooltipContent>{token.name}</TooltipContent>
                               </Tooltip>
-                              <DialogContent className="w-150 has-[[data-pat-created]]:w-130">
+                              <DialogContent className="w-150 has-data-pat-created:w-130">
                                 <ScopeDetails tokenId={token.id} />
                               </DialogContent>
                             </Dialog>
@@ -285,6 +291,7 @@ export default function PersonalAccessTokens() {
       </section>
       <Dialog
         handle={formDialogHandle}
+        disablePointerDismissal
         onOpenChange={(open, details) => {
           if (!open && (creating || updating) && details.reason !== 'imperative-action')
             details.cancel()
