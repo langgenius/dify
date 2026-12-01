@@ -13,8 +13,8 @@ import type { AgentFileNode } from '@/features/agent-v2/agent-composer/form-stat
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
-import { isDefinedError } from '@orpc/client'
-import { skipToken, useMutation, useQueries, useQuery } from '@tanstack/react-query'
+import { ORPCError } from '@orpc/client'
+import { queryOptions, skipToken, useMutation, useQueries, useQuery } from '@tanstack/react-query'
 import { useCallback, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
@@ -240,6 +240,27 @@ export function AgentWorkingDirectoryPanel({
   )
 }
 
+// The sandbox operations document `no_active_binding` (404): the directory is empty, not failed.
+const isNoActiveBindingError = (error: unknown) =>
+  error instanceof ORPCError && error.defined && error.code === 'no_active_binding'
+
+// An expanded folder is reported through the query cache, which must not see the empty case.
+function withNoActiveBindingAsEmpty<TContext, TData, TOptions extends object>(
+  options: TOptions & { queryFn: (context: TContext) => TData | Promise<TData> },
+) {
+  return {
+    ...options,
+    queryFn: async (context: TContext): Promise<TData | { entries: [] }> => {
+      try {
+        return await options.queryFn(context)
+      } catch (error) {
+        if (isNoActiveBindingError(error)) return { entries: [] }
+        throw error
+      }
+    },
+  }
+}
+
 function AgentWorkingDirectoryContent({
   source,
   open,
@@ -307,20 +328,19 @@ function AgentWorkingDirectoryContent({
   }
   const fileListQueryOptions = getFileListQueryOptions(directoryPath)
   const fileListQuery = useQuery({ ...fileListQueryOptions, retry: false })
-  // The sandbox operations document `no_active_binding` (404): the directory is empty, not failed.
-  const hasNoActiveBinding =
-    isDefinedError(fileListQuery.error) && fileListQuery.error.code === 'no_active_binding'
+  const hasNoActiveBinding = isNoActiveBindingError(fileListQuery.error)
   const expandedFolderQueries = useQueries({
-    queries: loadedFolderPaths.map((path) => ({ ...getFileListQueryOptions(path), retry: false })),
+    queries: loadedFolderPaths.map((path) => ({
+      ...withNoActiveBindingAsEmpty(getFileListQueryOptions(path)),
+      retry: false,
+      // A folder that fails to expand has no error slot in the tree, so the query cache reports it.
+      meta: undefined,
+    })),
   })
-  const expandedFolders = expandedFolderQueries.map((query) => {
-    const noActiveBinding = isDefinedError(query.error) && query.error.code === 'no_active_binding'
-
-    return {
-      entries: noActiveBinding ? [] : query.data?.entries,
-      isLoaded: query.isSuccess || noActiveBinding,
-    }
-  })
+  const expandedFolders = expandedFolderQueries.map((query) => ({
+    entries: query.data?.entries,
+    isLoaded: query.isSuccess,
+  }))
   const workingDirectoryFiles = expandedFolders.reduce(
     (files, folder, index) => {
       return mergeSandboxFileTree(
@@ -378,27 +398,29 @@ function AgentWorkingDirectoryContent({
         )
   const isFileDataPreview = hasFileDataPreview(selectedWorkingDirectoryFile?.icon)
   const shouldReadFile = !!selectedWorkingDirectoryFile && !isFileDataPreview
-  const fileReadQuery = useQuery({
-    ...fileReadQueryOptions,
-    enabled: open && shouldReadFile,
-    queryFn: async (context): Promise<SandboxReadResponse> => {
-      try {
-        return await fileReadQueryOptions.queryFn(context)
-      } catch (error) {
-        if (isNotFoundError(error)) {
-          return {
-            binary: false,
-            path: selectedWorkingDirectoryFile?.id ?? '',
-            text: null,
-            truncated: false,
+  const fileReadQuery = useQuery(
+    queryOptions({
+      ...fileReadQueryOptions,
+      enabled: open && shouldReadFile,
+      queryFn: async (context): Promise<SandboxReadResponse> => {
+        try {
+          return await fileReadQueryOptions.queryFn(context)
+        } catch (error) {
+          if (isNotFoundError(error)) {
+            return {
+              binary: false,
+              path: selectedWorkingDirectoryFile?.id ?? '',
+              text: null,
+              truncated: false,
+            }
           }
-        }
 
-        throw error
-      }
-    },
-    retry: false,
-  })
+          throw error
+        }
+      },
+      retry: false,
+    }),
+  )
   const agentSandboxDownloadMutation = useMutation(
     consoleQuery.agent.byAgentId.sandbox.files.download.post.mutationOptions(),
   )
@@ -411,53 +433,55 @@ function AgentWorkingDirectoryContent({
   const isFileDownloadPending =
     agentSandboxDownloadMutation.isPending || workflowSandboxDownloadMutation.isPending
   const isFileReadLoading = shouldReadFile && fileReadQuery.isPending
-  const fileUrlQuery = useQuery({
-    queryKey: [
-      'agent-v2',
-      'working-directory',
-      'file-url',
-      source.type,
-      source.type === 'agent' ? source.agentId : source.appId,
-      source.type === 'agent' ? source.callerType : source.workflowRunId,
-      source.type === 'agent' ? source.callerId : source.nodeId,
-      source.type === 'workflow-node' ? source.nodeExecutionId : undefined,
-      selectedWorkingDirectoryFilePath,
-    ],
-    queryFn: async () => {
-      if (!selectedWorkingDirectoryFilePath)
-        throw new Error('Missing selected working directory file')
+  const fileUrlQuery = useQuery(
+    queryOptions({
+      queryKey: [
+        'agent-v2',
+        'working-directory',
+        'file-url',
+        source.type,
+        source.type === 'agent' ? source.agentId : source.appId,
+        source.type === 'agent' ? source.callerType : source.workflowRunId,
+        source.type === 'agent' ? source.callerId : source.nodeId,
+        source.type === 'workflow-node' ? source.nodeExecutionId : undefined,
+        selectedWorkingDirectoryFilePath,
+      ],
+      queryFn: async () => {
+        if (!selectedWorkingDirectoryFilePath)
+          throw new Error('Missing selected working directory file')
 
-      if (source.type === 'agent') {
-        return consoleClient.agent.byAgentId.sandbox.files.download.post({
-          params: {
-            agent_id: source.agentId,
-          },
-          body: {
-            caller_type: source.callerType,
-            caller_id: source.callerId,
-            path: toSandboxApiPath(selectedWorkingDirectoryFilePath),
-          },
-        })
-      }
+        if (source.type === 'agent') {
+          return consoleClient.agent.byAgentId.sandbox.files.download.post({
+            params: {
+              agent_id: source.agentId,
+            },
+            body: {
+              caller_type: source.callerType,
+              caller_id: source.callerId,
+              path: toSandboxApiPath(selectedWorkingDirectoryFilePath),
+            },
+          })
+        }
 
-      return consoleClient.apps.byAppId.workflowRuns.byWorkflowRunId.agentNodes.byNodeId.sandbox.files.download.post(
-        {
-          params: {
-            app_id: source.appId,
-            workflow_run_id: source.workflowRunId,
-            node_id: source.nodeId,
+        return consoleClient.apps.byAppId.workflowRuns.byWorkflowRunId.agentNodes.byNodeId.sandbox.files.download.post(
+          {
+            params: {
+              app_id: source.appId,
+              workflow_run_id: source.workflowRunId,
+              node_id: source.nodeId,
+            },
+            body: {
+              node_execution_id: source.nodeExecutionId,
+              path: toSandboxApiPath(selectedWorkingDirectoryFilePath),
+            },
           },
-          body: {
-            node_execution_id: source.nodeExecutionId,
-            path: toSandboxApiPath(selectedWorkingDirectoryFilePath),
-          },
-        },
-      )
-    },
-    enabled: open && isFileDataPreview,
-    refetchOnWindowFocus: false,
-    retry: false,
-  })
+        )
+      },
+      enabled: open && isFileDataPreview,
+      refetchOnWindowFocus: false,
+      retry: false,
+    }),
+  )
   const handleDownloadFile = useCallback(
     async (action: AgentSkillDetailDownloadAction) => {
       if (!selectedWorkingDirectoryFile || isFileDownloadPending) return
@@ -534,11 +558,11 @@ function AgentWorkingDirectoryContent({
               value={selectedRootPath}
               onValueChange={(path) => handleDirectoryPathChange(path as AgentWorkingDirectoryPath)}
             >
-              <TabsList className="relative h-9 gap-4 border-b-[0.5px] border-divider-regular px-4">
+              <TabsList className="h-9 gap-4 border-b-[0.5px] border-divider-regular px-4">
                 <div className="flex h-full items-center gap-0.5">
                   <TabsTab
                     value={AGENT_SAVED_FILES_ROOT_PATH}
-                    className="h-full min-w-0 pt-0 pb-0 system-sm-semibold data-active:border-transparent"
+                    className="h-full min-w-0 pt-0 pb-0 system-sm-semibold"
                   >
                     <span id={persistentFilesLabelId}>
                       {t(($) => $['agentDetail.configure.workingDirectory.persistentFiles'])}
@@ -557,7 +581,7 @@ function AgentWorkingDirectoryContent({
                 <div className="flex h-full items-center gap-0.5">
                   <TabsTab
                     value={AGENT_TEMPORARY_FILES_ROOT_PATH}
-                    className="h-full min-w-0 pt-0 pb-0 system-sm-semibold data-active:border-transparent"
+                    className="h-full min-w-0 pt-0 pb-0 system-sm-semibold"
                   >
                     <span id={temporaryFilesLabelId}>
                       {t(($) => $['agentDetail.configure.workingDirectory.temporaryFiles'])}
@@ -573,13 +597,7 @@ function AgentWorkingDirectoryContent({
                     </InfotipContent>
                   </Infotip>
                 </div>
-                <TabsIndicator
-                  className="pointer-events-none absolute inset-s-0 bottom-0 h-0 border-b-2 border-components-tab-active transition-[translate,width] duration-150 ease-in-out motion-reduce:transition-none"
-                  style={{
-                    translate: 'var(--active-tab-left)',
-                    width: 'var(--active-tab-width)',
-                  }}
-                />
+                <TabsIndicator />
               </TabsList>
               <TabsPanel value={AGENT_SAVED_FILES_ROOT_PATH} tabIndex={-1}>
                 <AgentWorkingDirectoryBreadcrumb

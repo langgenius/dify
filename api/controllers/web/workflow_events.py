@@ -19,11 +19,12 @@ from core.app.apps.common.workflow_response_converter import WorkflowResponseCon
 from core.app.apps.message_generator import MessageGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.workflow.human_input_policy import HumanInputSurface
+from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from libs.external_api import error_responses
-from models.enums import CreatorUserRole
 from models.model import App, AppMode, EndUser
-from repositories.factory import DifyAPIRepositoryFactory
+from repositories.conversation_access import may_read_conversation_run, original_run_creator
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.workflow_event_snapshot_service import build_workflow_event_stream
 
 register_response_schema_model(web_ns, EventStreamResponse)
@@ -47,7 +48,7 @@ class WorkflowEventsApi(WebApiResource):
         """
         workflow_run_id = task_id
         session_maker = sessionmaker(db.engine)
-        repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
+        repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
         workflow_run = repo.get_workflow_run_by_id_and_tenant_id(
             tenant_id=app_model.tenant_id,
             run_id=workflow_run_id,
@@ -62,14 +63,25 @@ class WorkflowEventsApi(WebApiResource):
         if workflow_run.created_by_role != CreatorUserRole.END_USER:
             raise NotFoundError(f"WorkflowRun not created by end user, id={workflow_run_id}")
 
-        if workflow_run.created_by != end_user.id:
-            raise NotFoundError(f"WorkflowRun not created by the current end user, id={workflow_run_id}")
+        with session_maker() as access_session:
+            allowed = may_read_conversation_run(
+                access_session,
+                app_id=app_model.id,
+                user=end_user,
+                run_id=workflow_run.id,
+                original_end_user_id=workflow_run.created_by,
+            )
+            creator = original_run_creator(
+                access_session, tenant_id=app_model.tenant_id, app_id=app_model.id, end_user_id=workflow_run.created_by
+            )
+        if not allowed:
+            raise NotFoundError(f"WorkflowRun not owned by the current end user, id={workflow_run_id}")
 
         if workflow_run.finished_at is not None:
             response = WorkflowResponseConverter.workflow_run_result_to_finish_response(
                 task_id=workflow_run.id,
                 workflow_run=workflow_run,
-                creator_user=end_user,
+                creator_user=creator,
             )
 
             payload = response.model_dump(mode="json")

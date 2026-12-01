@@ -7,6 +7,7 @@ import { atomWithInfiniteQuery, atomWithQuery, queryClientAtom } from 'jotai-tan
 import { atomWithLazy, selectAtom } from 'jotai/utils'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { activityDatesForRange } from './overview-activity-types'
 import { OVERVIEW_REFRESH_INTERVAL, overviewRefreshInterval } from './overview-format'
 import { overviewQueryGroup } from './query-state'
@@ -330,7 +331,7 @@ export const reconcileOverviewAfterTasksAtom = atom(
         // A pre-completion request may finish late with a stale snapshot. Cancel it before the
         // final fetch; dataUpdatedAt alone cannot tell when its server-side snapshot was taken.
         await queryClient.cancelQueries({ queryKey })
-        await queryClient.invalidateQueries({ queryKey })
+        await invalidateQueryKeys(queryClient, [queryKey])
       }),
     )
   },

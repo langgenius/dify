@@ -23,6 +23,7 @@ from core.workflow.nodes.agent_v2.session_store import (
     WorkflowAgentWorkspaceStore,
     resolve_workflow_agent_workspace_owner_scope,
 )
+from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus, WorkflowType
 from models.agent import (
     AgentConfigVersionKind,
@@ -32,11 +33,11 @@ from models.agent import (
     AgentWorkspaceBinding,
     AgentWorkspaceOwnerType,
 )
-from models.enums import ConversationFromSource, CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import ConversationFromSource, WorkflowRunTriggeredFrom
 from models.model import App, AppMode, IconType
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
-from repositories.app.agent_sandbox_repository import AgentSandboxRepository
+from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
 from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
@@ -44,6 +45,7 @@ from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchem
 from services.agent.sandbox_contracts import AgentSandboxBindingNotFoundError
 from services.agent.workspace_service import AgentWorkspaceNotFoundError, AgentWorkspaceService
 from services.app_service import AppService
+from services.file_adapters import build_file_service
 from tests.helpers.unit.model_factories import make_account, make_conversation, make_message
 
 
@@ -929,6 +931,7 @@ def test_node_completion_preserves_workspace_binding_and_sandbox_access(
         make_account(),
         scope.app_id,
         WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+        files=build_file_service(session_factory=sqlite_session_factory),
     )
     execution = WorkflowNodeExecution(
         id=scope.node_execution_id,
@@ -1031,7 +1034,7 @@ def test_load_or_create_fails_before_binding_create_when_caller_row_is_missing(
     executed_statements: list[str],
 ) -> None:
     sleep = MagicMock()
-    monkeypatch.setattr("core.workflow.nodes.agent_v2.session_store.time.sleep", sleep)
+    monkeypatch.setattr("core.workflow.nodes.agent_v2.session_store.sleep", sleep)
 
     with pytest.raises(AgentWorkspaceNotFoundError, match="Workflow node execution caller is unavailable"):
         WorkflowAgentWorkspaceStore().load_or_create_node_execution_session(_scope(), home_snapshot_id="home-1")
@@ -1056,7 +1059,7 @@ def test_load_existing_scope_waits_for_caller_row_to_become_visible(
                 observer.add(_execution_row())
                 observer.commit()
 
-    monkeypatch.setattr("core.workflow.nodes.agent_v2.session_store.time.sleep", make_caller_visible)
+    monkeypatch.setattr("core.workflow.nodes.agent_v2.session_store.sleep", make_caller_visible)
 
     scope = WorkflowAgentWorkspaceStore().load_existing_node_execution_scope(
         tenant_id="tenant-1",

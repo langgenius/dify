@@ -38,7 +38,7 @@ import { useNodesSyncDraftByCanEdit } from '../hooks/use-nodes-sync-draft'
 import { useWorkflowDraftGraphForCanvas } from '../hooks/use-workflow-draft-graph-for-canvas'
 import { useWorkflowRefreshDraft } from '../hooks/use-workflow-refresh-draft'
 import { useWorkflowRunByCanEdit } from '../hooks/use-workflow-run'
-import { useWorkflowStartRunByCanEdit } from '../hooks/use-workflow-start-run'
+import { useWorkflowStartRun } from '../hooks/use-workflow-start-run'
 import WorkflowChildren from './workflow-children'
 import WorkflowPanel from './workflow-panel'
 
@@ -77,8 +77,10 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     () => ({
       getState: () => ({
         getNodes: () => reactFlow.getNodes(),
+        // oxlint-disable-next-line dify/no-raw-reactflow-graph-write -- The collaboration manager applies CRDT imports to the canvas through this adapter.
         setNodes: (nodesToSet: Node[]) => reactFlow.setNodes(nodesToSet),
         getEdges: () => reactFlow.getEdges(),
+        // oxlint-disable-next-line dify/no-raw-reactflow-graph-write -- The collaboration manager applies CRDT imports to the canvas through this adapter.
         setEdges: (edgesToSet: Edge[]) => reactFlow.setEdges(edgesToSet),
       }),
     }),
@@ -436,7 +438,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     handleWorkflowTriggerWebhookRunInWorkflow,
     handleWorkflowTriggerPluginRunInWorkflow,
     handleWorkflowRunAllTriggersInWorkflow,
-  } = useWorkflowStartRunByCanEdit(appACLCapabilities.canEdit)
+  } = useWorkflowStartRun(handleRun, doSyncWorkflowDraft)
   const availableNodesMetaData = useWorkflowNodeCatalog()
   const { exportCheck, handleExportDSL, isExporting } = useDSLByCanEdit(appACLCapabilities.canEdit)
 

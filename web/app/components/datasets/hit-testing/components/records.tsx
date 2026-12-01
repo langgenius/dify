@@ -50,7 +50,7 @@ const Records = ({ records, onClickRecord }: RecordsProps) => {
     <div className="grow overflow-y-auto">
       <table className="w-full border-collapse border-0 text-[13px] leading-4 text-text-secondary">
         <thead className="sticky top-0 h-7 text-xs leading-7 font-medium text-text-tertiary uppercase backdrop-blur-[5px]">
-          <tr className="[&>th]:text-start [&>th]:font-[weight:inherit]">
+          <tr className="[&>th]:font-[weight:inherit]">
             <th className="rounded-s-lg bg-background-section-burn ps-3">
               {t(($) => $['table.header.queryContent'], { ns: 'datasetHitTesting' })}
             </th>
@@ -63,7 +63,7 @@ const Records = ({ records, onClickRecord }: RecordsProps) => {
             >
               <button
                 type="button"
-                className="flex cursor-pointer items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
+                className="flex items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
                 onClick={handleSortTime}
               >
                 {t(($) => $['table.header.time'], { ns: 'datasetHitTesting' })}
@@ -110,7 +110,7 @@ const Records = ({ records, onClickRecord }: RecordsProps) => {
                 <td className="w-48 p-3 pe-2">
                   <button
                     type="button"
-                    className="w-full cursor-pointer rounded-sm text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
+                    className="w-full rounded-sm text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
                     onClick={() => onClickRecord(record)}
                   >
                     {formatTime(

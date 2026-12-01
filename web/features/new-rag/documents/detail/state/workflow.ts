@@ -11,7 +11,8 @@ import {
 import { selectAtom } from 'jotai/utils'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
-import { getHttpErrorStatus } from '@/service/http-error'
+import { getHttpErrorStatus, getRequestErrorMessage } from '@/service/http-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   knowledgeFsRequestFailureMessageKey,
   knowledgeFsTaskFailureMessageKey,
@@ -299,8 +300,11 @@ const reindexDocumentMutationAtom = atomWithMutation(() =>
     meta: { errorToast: false },
   }),
 )
+// The cancel action reports its own failure through the result it returns.
 const cancelTaskMutationAtom = atomWithMutation(() =>
-  consoleQuery.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.byTaskKind.byTaskId.cancel.post.mutationOptions(),
+  consoleQuery.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.byTaskKind.byTaskId.cancel.post.mutationOptions(
+    { meta: { errorToast: false } },
+  ),
 )
 
 function workflowQueryKeys(get: Getter) {
@@ -329,12 +333,7 @@ function workflowQueryKeys(get: Getter) {
 async function invalidateDocumentWorkflow(get: Getter) {
   const queryClient = get(queryClientAtom)
   const keys = workflowQueryKeys(get)
-  await Promise.all([
-    queryClient.invalidateQueries({ queryKey: keys.document }),
-    queryClient.invalidateQueries({ queryKey: keys.revisions }),
-    queryClient.invalidateQueries({ queryKey: keys.chunks }),
-    queryClient.invalidateQueries({ queryKey: keys.tasks }),
-  ])
+  await invalidateQueryKeys(queryClient, [keys.document, keys.revisions, keys.chunks, keys.tasks])
 }
 
 function invalidateDocumentUsage(get: Getter) {
@@ -469,7 +468,7 @@ export const retryDocumentTasksAtom = atom(null, (get) => {
 })
 
 export const refreshDocumentTasksAtom = atom(null, (get) =>
-  get(queryClientAtom).invalidateQueries({ queryKey: workflowQueryKeys(get).tasks }),
+  invalidateQueryKeys(get(queryClientAtom), [workflowQueryKeys(get).tasks]),
 )
 
 export const retryDocumentWritePermissionAtom = atom(
@@ -495,7 +494,7 @@ export const reindexDocumentAtom = atom(
         const queryClient = get(queryClientAtom)
         const documentQueryKey = workflowQueryKeys(get).document
         queryClient.removeQueries({ queryKey: documentQueryKey })
-        await queryClient.invalidateQueries({ queryKey: documentQueryKey })
+        await invalidateQueryKeys(queryClient, [documentQueryKey])
         return { status: 'document-missing' } as const
       }
       if (item.status === 'failed' || item.status === 'disabled') {
@@ -503,6 +502,7 @@ export const reindexDocumentAtom = atom(
         return {
           status: 'failed',
           messageKey: knowledgeFsTaskFailureMessageKey(undefined, item.code ?? undefined),
+          errorMessage: undefined,
         } as const
       }
       const taskId =
@@ -522,6 +522,7 @@ export const reindexDocumentAtom = atom(
       return {
         status: 'failed',
         messageKey: await knowledgeFsRequestFailureMessageKey(error),
+        errorMessage: getRequestErrorMessage(error),
       } as const
     } finally {
       updateWorkflowState(get, set, (current) => ({ ...current, reindexBusy: false }))
@@ -541,7 +542,7 @@ export const cancelDocumentReindexAtom = atom(
       (!state.submittedReindex &&
         (!task || !documentTaskIsActive(task.state) || task.canCancel === false))
     )
-      return 'unavailable' as const
+      return { status: 'unavailable' as const }
     updateWorkflowState(get, set, (current) => ({ ...current, cancelBusy: true }))
     try {
       await get(cancelTaskMutationAtom).mutateAsync({
@@ -553,13 +554,13 @@ export const cancelDocumentReindexAtom = atom(
       })
       updateWorkflowState(get, set, (current) => ({ ...current, submittedReindex: undefined }))
       await invalidateDocumentWorkflow(get)
-      return 'canceled' as const
+      return { status: 'canceled' as const }
     } catch (error) {
       if (getHttpErrorStatus(error) === 403) {
         updateWorkflowState(get, set, (current) => ({ ...current, writePermissionRevoked: true }))
         await retryWritePermission(get, set, refreshWritePermission)
       }
-      return 'failed' as const
+      return { message: getRequestErrorMessage(error), status: 'failed' as const }
     } finally {
       updateWorkflowState(get, set, (current) => ({ ...current, cancelBusy: false }))
     }

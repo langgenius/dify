@@ -187,13 +187,14 @@ export const useCollaborativeWorkflow = () => {
       source = 'use-collaborative-workflow:setNodes',
     ) => {
       const { getNodes, setNodes: reactFlowSetNodes } = store.getState()
+      let oldNodes = getNodes()
       if (shouldBroadcast) {
         if (!collaborationManager.canApplyLocalGraphMutation()) {
           // Hold the newest local edits for replay instead of dropping
           // them: the editor keeps showing the typed text, and without
           // this the next canvas refresh would revert it to the stale
           // stored prompt.
-          const changed = collectChangedItems(getNodes(), newNodes)
+          const changed = collectChangedItems(oldNodes, newNodes)
           if (changed.size > 0) {
             discardPendingIfGraphChanged()
             pendingGraphAppId = collaborationManager.getCurrentAppId()
@@ -206,7 +207,7 @@ export const useCollaborativeWorkflow = () => {
         // broadcast below is diffed against a graph that already includes
         // them instead of silently leaving them out of the CRDT.
         replayPendingLocalGraph()
-        const oldNodes = getNodes()
+        oldNodes = getNodes()
         collabSetNodes(
           oldNodes.map(sanitizeNodeForBroadcast),
           newNodes.map(sanitizeNodeForBroadcast),

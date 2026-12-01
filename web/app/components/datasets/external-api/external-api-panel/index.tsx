@@ -65,7 +65,7 @@ const ExternalAPIPanel: React.FC<ExternalAPIPanelProps> = ({
                 {t(($) => $.externalAPIPanelDescription, { ns: 'dataset' })}
               </div>
               <a
-                className="flex cursor-pointer items-center justify-center gap-1 self-stretch"
+                className="flex items-center justify-center gap-1 self-stretch"
                 href={docLink('/use-dify/knowledge/external-knowledge-api')}
                 target="_blank"
               >

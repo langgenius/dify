@@ -19,6 +19,7 @@ import { EditorResourceScope } from '@/app/components/workflow/editor-resource/p
 import { HooksStoreContextProvider } from '@/app/components/workflow/hooks-store/provider'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
+import { createHttpError } from '@/service/http-error'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createDeferred } from '@/test/deferred'
 import MessageTemplate from '../components/message-template'
@@ -552,7 +553,7 @@ describe('Human Input v2 Message Template', () => {
     await openTest(user)
     const channelQueryKey =
       consoleQuery.workspaces.current.humanInput.v2.testChannels.get.queryKey()
-    const configured = queryClient.getQueryData<HumanInputTestChannelsResponse>(channelQueryKey)
+    const configured = queryClient.getQueryData(channelQueryKey)
 
     await act(async () => {
       queryClient.setQueryData(channelQueryKey, {
@@ -593,7 +594,7 @@ describe('Human Input v2 Message Template', () => {
     expect(mocks.syncDraft).toHaveBeenCalledTimes(1)
 
     const queryKey = consoleQuery.workspaces.current.humanInput.v2.testChannels.get.queryKey()
-    const configured = queryClient.getQueryData<HumanInputTestChannelsResponse>(queryKey)
+    const configured = queryClient.getQueryData(queryKey)
     await act(async () => {
       queryClient.setQueryData(queryKey, {
         channels: configured?.channels.filter((channel) => channel !== 'email') ?? [],
@@ -777,6 +778,23 @@ describe('Human Input v2 Message Template', () => {
     expect(
       screen.getByRole('button', { name: 'workflow.nodes.humanInputV2.template.saveAndTest' }),
     ).toBeEnabled()
+  })
+
+  it('reports the test failure over a generic server message', async () => {
+    const user = userEvent.setup()
+    mocks.workflowTest.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 400 }), {
+        code: 'bad_request',
+        message: 'Server says why',
+      }),
+    )
+    renderTemplate()
+    await openTest(user)
+    await sendTest(user)
+
+    expect(
+      await screen.findByText('workflow.nodes.humanInputV2.template.testFailed'),
+    ).toBeInTheDocument()
   })
 
   it('deduplicates subject and body variables, preserving zero and string-array input types', async () => {

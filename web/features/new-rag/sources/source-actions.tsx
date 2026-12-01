@@ -28,6 +28,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { getErrorMessage } from '@/utils/error-message'
 import { knowledgeFsRequestFailureMessageKey } from '../knowledge-fs-task-error'
 import { useKnowledgeSpacePermission } from '../space/context'
@@ -114,9 +115,9 @@ export function SourceActions({
             : (getErrorMessage(error) ?? t(($) => $.sourcesErrorDescription)),
         )
         try {
-          await queryClient.invalidateQueries({
-            queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key(),
-          })
+          await invalidateQueryKeys(queryClient, [
+            consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key(),
+          ])
         } catch {
           return false
         }

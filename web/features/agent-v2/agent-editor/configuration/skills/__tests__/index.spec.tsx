@@ -760,6 +760,45 @@ describe('AgentSkills', () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { scenario: 'picked file that is not a skill package', source: 'picker', names: ['notes.txt'] },
+    { scenario: 'dropped file that is not a skill package', source: 'drop', names: ['notes.txt'] },
+    {
+      scenario: 'several dropped skill packages',
+      source: 'drop',
+      names: ['first.zip', 'second.skill'],
+    },
+  ] as const)('should reject a $scenario without uploading', async ({ source, names }) => {
+    const user = userEvent.setup({ applyAccept: false })
+    renderAgentSkills({ initialDraft: defaultAgentSoulConfigFormState })
+
+    await openUploadSkillDialog(user)
+    const dialog = await screen.findByRole('dialog', {
+      name: 'agentV2.agentDetail.configure.skills.upload.title',
+    })
+    const dropzone = within(dialog).getByRole('group', {
+      name: 'agentV2.agentDetail.configure.skills.upload.title',
+    })
+    const files = names.map((name) => new File(['skill'], name, { type: 'application/zip' }))
+    if (source === 'picker') {
+      await user.upload(dropzone.querySelector<HTMLInputElement>('input[type="file"]')!, files)
+    } else {
+      // Synthetic drops exercise the OS file-data contract, not native drag gesture generation.
+      fireEvent.drop(dropzone, { dataTransfer: { types: ['Files'], files } })
+    }
+
+    expect(toast.error).toHaveBeenCalledWith(
+      'agentV2.agentDetail.configure.skills.upload.invalidFile',
+    )
+    for (const name of names) expect(within(dialog).queryByText(name)).not.toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('button', {
+        name: /agentDetail\.configure\.skills\.upload\.action/i,
+      }),
+    ).toBeDisabled()
+    expect(mocks.uploadSkillMutationFn).not.toHaveBeenCalled()
+  })
+
   it('should bind workspace skills without adding them to inline config skills', async () => {
     const user = userEvent.setup()
     mocks.workspaceSkillsInfiniteOptions.mockImplementation((options) => {
@@ -954,6 +993,45 @@ describe('AgentSkills', () => {
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith(
         'agentV2.agentDetail.configure.skills.workspaceSelector.limitReached',
+      )
+    })
+  })
+
+  it('shows the save failure when saving library skills fails for an unknown code', async () => {
+    const user = userEvent.setup()
+    mocks.replaceAgentSkillBindingsMutationFn.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 400 }), {
+        code: 'bad_request',
+        message: 'Server says why',
+      }),
+    )
+    mocks.workspaceSkillsInfiniteOptions.mockImplementation((options) => {
+      const { input, getNextPageParam, initialPageParam } = options as {
+        input: (pageParam: number) => { query?: { limit?: number } }
+        getNextPageParam: (lastPage: { has_more?: boolean; page?: number }) => number | undefined
+        initialPageParam: number
+      }
+
+      return {
+        queryFn: async ({ pageParam = initialPageParam }: { pageParam?: number }) => ({
+          data: [createWorkspaceSkill()],
+          has_more: false,
+          limit: input(pageParam).query?.limit ?? 20,
+          page: pageParam,
+          total: 1,
+        }),
+        getNextPageParam,
+        initialPageParam,
+      }
+    })
+    renderAgentSkills({ initialDraft: defaultAgentSoulConfigFormState })
+
+    await openWorkspaceSkills(user)
+    await user.click(await screen.findByRole('button', { name: /Refund approval/ }))
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        'agentV2.agentDetail.configure.skills.workspaceSelector.saveFailed',
       )
     })
   })
