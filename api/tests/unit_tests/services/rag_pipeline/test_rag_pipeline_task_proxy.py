@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from celery import Celery
 from celery.canvas import Signature
+from kombu.message import Message
 from kombu.simple import SimpleQueue
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
@@ -27,8 +28,9 @@ from tests.helpers.unit.redis_commands import RedisCommandEmulator
 _PIPELINE_QUEUES = ("pipeline", "priority_pipeline")
 
 
-def _parse_payload(raw_kwargs: object) -> RagPipelineTaskPayload:
+def _parse_payload(message: Message) -> RagPipelineTaskPayload:
     """Validate and narrow a published Celery task kwargs mapping into ``RagPipelineTaskPayload``."""
+    raw_kwargs = message.payload[1]
     assert isinstance(raw_kwargs, dict)
     file_id = raw_kwargs.get("rag_pipeline_invoke_entities_file_id")
     tenant_id = raw_kwargs.get("tenant_id")
@@ -51,7 +53,7 @@ def _drain(queue_name: str, celery_app: Celery) -> list[tuple[str, RagPipelineTa
                 message = messages.get(block=False)
             except Empty:
                 return published
-            published.append((message.headers["task"], _parse_payload(message.payload[1])))
+            published.append((message.headers["task"], _parse_payload(message)))
             message.ack()
 
 

@@ -1,6 +1,6 @@
 from collections.abc import Mapping, Sequence
 from typing import override
-from unittest.mock import MagicMock, create_autospec, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from sqlalchemy.orm import Session
@@ -19,6 +19,7 @@ from core.model_manager import ModelInstance
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
 from core.plugin.plugin_service import PluginService
+from extensions.ext_application_services import ApplicationServices
 from graphon.file import File, FileTransferMethod, FileType, FileUploadConfig, ImageConfig
 from graphon.model_runtime.entities.message_entities import (
     ImagePromptMessageContent,
@@ -31,7 +32,6 @@ from graphon.model_runtime.entities.message_entities import (
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from models.model import AppMode, Conversation, Message
-from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.core.model_fixtures import make_model_config
 
@@ -99,6 +99,7 @@ def runner(
     sqlite_session: Session,
     agent_records: tuple[Conversation, Message],
     agent_queue_manager: MessageBasedAppQueueManager,
+    application_service_graph: ApplicationServices,
 ) -> CotChatAgentRunner:
     """Build the real runner over persisted conversation rows.
 
@@ -127,7 +128,7 @@ def runner(
 
     runner = CotChatAgentRunner(
         execution_driver=WorkflowRunAgg.run,
-        knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
+        knowledge_retrieval=application_service_graph.knowledge.retrieval,
         session=sqlite_session,
         tenant_id="tenant-id",
         application_generate_entity=_generate_entity(),
