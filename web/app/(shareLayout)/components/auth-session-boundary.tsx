@@ -8,9 +8,16 @@ import { useWebAppStore } from '@/context/web-app-context'
 import { usePathname, useSearchParams } from '@/next/navigation'
 import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
 import { isWebAppAccountCallback } from '@/service/webapp/login'
+import { isWebAppQueryKey } from '@/service/webapp/webapp-query'
 import AccountLoginCallback from './account-login-callback'
 
 const getServerSession = () => 0
+
+const isWebAppSessionQueryKey = (queryKey: readonly unknown[]) =>
+  isWebAppQueryKey(queryKey) ||
+  (queryKey[0] === 'access-control' &&
+    queryKey[1] === 'user-can-access-app' &&
+    queryKey[4] === false)
 
 function SessionContent({ children }: PropsWithChildren) {
   const queryClient = useQueryClient()
@@ -20,10 +27,7 @@ function SessionContent({ children }: PropsWithChildren) {
     let cancelled = false
     const filters = {
       predicate: (query: { queryKey: readonly unknown[] }) =>
-        query.queryKey[0] === 'webapp' ||
-        (query.queryKey[0] === 'access-control' &&
-          query.queryKey[1] === 'user-can-access-app' &&
-          query.queryKey[4] === false),
+        isWebAppSessionQueryKey(query.queryKey),
     }
     // Stop observers from an earlier account before a new App session can mount.
     void queryClient.cancelQueries(filters).then(() => {

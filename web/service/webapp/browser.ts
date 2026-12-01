@@ -1,5 +1,4 @@
 import type { WebAppClientContext } from './index'
-import { contract } from '@dify/contracts/api/web/orpc.gen'
 import { OpenAPILink } from '@orpc/openapi-client/fetch'
 // oxlint-disable-next-line no-restricted-imports -- The generated Web client preserves the existing public auth and access guard transport.
 import { request } from '../base'
@@ -18,12 +17,29 @@ import {
   scopeWebAppRequestURL,
   withWebAppRequestURL,
 } from '../webapp-request'
+import { webAppContract } from './contract'
 
-export const webAppBrowserLink = new OpenAPILink<WebAppClientContext>(contract, {
+const isStandalonePublicPath = (path: string) =>
+  path === '/webapp/access-mode' ||
+  path === '/login' ||
+  path === '/email-code-login' ||
+  path.startsWith('/email-code-login/') ||
+  path === '/forgot-password' ||
+  path.startsWith('/forgot-password/') ||
+  path.startsWith('/enterprise/sso/') ||
+  path.startsWith('/form/human_input/') ||
+  path.startsWith('/form/human-input/') ||
+  path === '/human-input-forms/files' ||
+  path.startsWith('/human-input/')
+
+export const webAppBrowserLink = new OpenAPILink<WebAppClientContext>(webAppContract, {
   url: getWebAppApiBaseURL,
+  headers: ({ context }) => context.headers ?? {},
   fetch: async (input, init, options) => {
     const route = getWebAppApiRoute(input.url)
     const { url, path } = route
+    const readBody = input.method !== 'GET' && input.method !== 'HEAD'
+    const timeout = options.context.stream || options.context.timeout === false ? false : undefined
     if (path === '/system-features') {
       // oxlint-disable-next-line typescript/no-deprecated -- Public bootstrap must use the existing transport without requiring an App Code or Passport.
       return request<Response>(url.href, init, {
@@ -87,7 +103,24 @@ export const webAppBrowserLink = new OpenAPILink<WebAppClientContext>(contract, 
     }
     // Capture scope per request; a shared client must never retain the previous App.
     const address = options.context.address ?? resolveWebAppAddress()
-    if (!address) throw new DOMException('No active Web App.', 'AbortError')
+    if (!address) {
+      if (options.context.address === undefined && isStandalonePublicPath(path)) {
+        const unscopedURL = scopeWebAppRequestURL(route, null)
+        const unscopedRequest =
+          unscopedURL.href !== input.url
+            ? await withWebAppRequestURL(input, unscopedURL, readBody)
+            : input
+        // oxlint-disable-next-line typescript/no-deprecated -- Generated Web calls must retain public passport, auth recovery, and access guard handling.
+        return request<Response>(unscopedURL.href, init, {
+          isPublicAPI: true,
+          fetchCompat: true,
+          request: unscopedRequest,
+          onUploadProgress: options.context.onUploadProgress,
+          timeout,
+        })
+      }
+      throw new DOMException('No active Web App.', 'AbortError')
+    }
     const scopeKey = getWebAppScopeKey(address)
     const sessionRevision = options.context.authSession ?? getWebAppAuthSessionSnapshot()
     const accessToken = getWebAppAccessToken()
@@ -106,7 +139,7 @@ export const webAppBrowserLink = new OpenAPILink<WebAppClientContext>(contract, 
     const scopedURL = scopeWebAppRequestURL(route, address)
     let scopedRequest = input
     if (scopedURL.href !== input.url) {
-      scopedRequest = await withWebAppRequestURL(input, scopedURL, Boolean(input.body))
+      scopedRequest = await withWebAppRequestURL(input, scopedURL, readBody)
       assertCurrentApp()
     }
     // oxlint-disable-next-line typescript/no-deprecated -- Generated Web calls must retain public passport, auth recovery, and access guard handling.
@@ -114,9 +147,11 @@ export const webAppBrowserLink = new OpenAPILink<WebAppClientContext>(contract, 
       isPublicAPI: true,
       fetchCompat: true,
       request: scopedRequest,
+      onUploadProgress: options.context.onUploadProgress,
+      timeout,
     })
     assertCurrentApp()
     return response
   },
-  interceptors: [validateDefinedErrors(contract)],
+  interceptors: [validateDefinedErrors(webAppContract)],
 })

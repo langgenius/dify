@@ -9,7 +9,7 @@ import { TransferMethod } from '@/types/app'
 import Uploader from '../uploader'
 import { imageFile, imageUrl } from './image-fixtures'
 
-// The public web-app upload reads its share token from the real route params.
+// The public web-app upload reads its share token from the real route params and active Web App URL.
 const renderWithRoute = (ui: ReactElement) =>
   render(ui, {
     wrapper: createTestNavigation({ url: '/chat/shared-app', params: { token: 'shared-app' } })
@@ -44,6 +44,11 @@ function UploaderExample({ disabled = false }: { disabled?: boolean }) {
 let fake: ReturnType<typeof installFakeApi>
 const uploadRoute = () => fake.route('POST', 'public', '/files/upload')
 beforeEach(() => {
+  const oldUrl = window.location.href
+  window.history.replaceState({}, '', '/chat/shared-app')
+  onTestFinished(() => {
+    window.history.replaceState({}, '', oldUrl)
+  })
   // Public web-app uploads go through XMLHttpRequest to the public API, answered by the fake API.
   fake = installFakeApi({
     routes: [route('POST', 'public', '/files/upload', () => ({ id: 'uploaded-image' }))],
