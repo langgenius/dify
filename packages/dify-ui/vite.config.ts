@@ -14,7 +14,7 @@ const isStorybookManagedRunner = Boolean(
   vitestStorybookEnv && vitestStorybookEnv !== 'false' && vitestStorybookEnv !== '0',
 )
 
-/** Create a Storybook Vitest project with file writing enabled for failure screenshots. */
+/** Create a Storybook Vitest project with scoped failure screenshots enabled. */
 function createStorybookProject({
   name,
   initialGlobals,
@@ -32,9 +32,14 @@ function createStorybookProject({
     }),
     test: {
       name,
-      // `@storybook/addon-vitest` resets `api.allowWrite` to `false`, which blocks Vitest 5.1 `screenshotFailures` from writing PNGs.
+      // `@storybook/addon-vitest` resets `api.allowWrite` to `false`, which blocks writing failure screenshots.
       api: { allowWrite: true },
-      ...(setupFiles ? { setupFiles } : {}),
+      browser: {
+        // Vitest 5.1 built-in `screenshotFailures` keys paths by `basename(filepath)` and shares one
+        // `attachmentsDir` across projects, so `vitest.storybook.setup.ts` captures scoped paths instead.
+        screenshotFailures: false,
+      },
+      setupFiles: ['./vitest.storybook.setup.ts', ...(setupFiles ?? [])],
     },
   }
 }

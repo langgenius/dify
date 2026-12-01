@@ -1,5 +1,5 @@
-import { setProjectAnnotations } from 'storybook/preview-api'
-import { beforeAll, expect } from 'vite-plus/test'
+import { afterEach, beforeEach, expect } from 'vitest'
+import { captureStoryFailureScreenshot } from './vitest.storybook-screenshot'
 
 function resolveTokenColor(tokenName: string): string {
   const probe = document.createElement('div')
@@ -18,7 +18,7 @@ function resolveTokenColor(tokenName: string): string {
 }
 
 /** Verify the dark theme attribute, color scheme, and core surface/text CSS tokens. */
-function assertDarkThemeApplied() {
+function assertDarkThemeApplied(): void {
   expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
   expect(document.documentElement.dataset.theme).toBe('dark')
 
@@ -43,31 +43,23 @@ function assertDarkThemeApplied() {
   expect(bodyStyle.color).toBe(resolvedTextPrimary)
 }
 
-let darkThemeAnnotations: ReturnType<typeof setProjectAnnotations> | undefined
+// Clear any previous attribute before each story so the post-run check proves
+// `withThemeByDataAttribute` itself applied `data-theme="dark"` via `initialGlobals`.
+beforeEach(() => {
+  delete document.documentElement.dataset.theme
+})
 
-// Register via Storybook's lifecycle hooks inside `beforeAll` (after `@storybook/addon-vitest`
-// initializes `globalThis.globalProjectAnnotations`) so assertions run inside `composedStory.run()`,
-// before Vitest finishes the test and captures automatic failure screenshots.
-beforeAll(() => {
-  if (!globalThis.globalProjectAnnotations) {
-    throw new Error(
-      'Expected Storybook project annotations to be initialized before vitest.storybook-dark.setup.ts.',
-    )
+// Run in Vitest `afterEach` after `composedStory.run()` finishes and Storybook removes its
+// pause-animations stylesheet, so a failed theme assertion never leaves animations paused for
+// subsequent stories in the file. Explicitly capture a failure screenshot because Vitest's
+// post-test phase already ran before Vitest `afterEach`.
+afterEach(async (context) => {
+  if (context.task.result?.state !== 'pass') return
+
+  try {
+    assertDarkThemeApplied()
+  } catch (error) {
+    await captureStoryFailureScreenshot(context)
+    throw error
   }
-
-  if (darkThemeAnnotations === globalThis.globalProjectAnnotations) return
-
-  darkThemeAnnotations = setProjectAnnotations([
-    globalThis.globalProjectAnnotations,
-    {
-      beforeEach: () => {
-        // Clear any previous attribute before each story so the post-run check proves
-        // `withThemeByDataAttribute` itself applied `data-theme="dark"` via `initialGlobals`.
-        delete document.documentElement.dataset.theme
-      },
-      afterEach: () => {
-        assertDarkThemeApplied()
-      },
-    },
-  ])
 })

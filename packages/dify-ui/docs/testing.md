@@ -23,9 +23,10 @@ The package has three [Vitest projects]. All run in Playwright Chromium [Browser
 name identifies the behavior owner, not a different runtime.
 
 Primitive unit-test Playwright traces are disabled locally to avoid large disk usage. CI retains
-traces on failure under `.vitest-browser/traces/`. Storybook failure screenshots in CI and via the
-`test:storybook*` scripts are isolated under `.vitest/attachments/storybook/` and
-`.vitest/attachments/storybook-dark/`.
+traces on failure under `.vitest-browser/traces/`. Storybook failure screenshots are isolated by
+theme project (`storybook` or `storybook-dark`) and package-relative story path under
+`.vitest/attachments/failure-screenshots/` across both `vp test` and standalone `--project
+storybook*` / `test:storybook*` runs.
 
 Use Storybook for a documented component example. Every story is a render contract and runs the
 configured accessibility checks through the [Storybook Vitest addon]. Add `play` when the example
