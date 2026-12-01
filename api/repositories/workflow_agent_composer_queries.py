@@ -1,24 +1,66 @@
-"""Tenant-scoped Workflow and Snippet Composer queries in the caller's transaction."""
-
-from typing import TypedDict
+"""Tenant-scoped Workflow and Snippet Composer persistence."""
 
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from models.agent import AgentConfigSnapshot, WorkflowAgentBindingType, WorkflowAgentNodeBinding
+from models.agent import (
+    Agent,
+    AgentConfigDraftType,
+    AgentConfigSnapshot,
+    AgentScope,
+    WorkflowAgentBindingType,
+    WorkflowAgentNodeBinding,
+)
+from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig, effective_declared_outputs
+from models.model import AppMode
 from models.snippet import CustomizedSnippet
+from models.workflow import Workflow
+from repositories.agent.agent_app_composer_queries import composer_identity, composer_snapshot
+from repositories.agent.agent_debug_conversations import count_agent_debug_conversation_messages
+from repositories.agent.agent_drafts import find_agent_snapshot
+from repositories.agent.agent_roster_queries import find_agent_draft
+from repositories.agent.agent_runtime_app import get_or_create_agent_build_conversation
+from repositories.app.console_repository import find_console_app
+from services.agent.app_composer_store import AgentComposerAgentMissingError, AgentComposerSnapshotMissingError
+from services.agent.workflow_composer_store import (
+    WorkflowAgentImpact,
+    WorkflowAgentReference,
+    WorkflowComposerAppMissingError,
+    WorkflowComposerBinding,
+    WorkflowComposerSnippetMissingError,
+    WorkflowComposerState,
+    WorkflowComposerTarget,
+    WorkflowComposerTargetKind,
+)
 
 
-class WorkflowAgentReference(TypedDict):
-    app_id: str
-    workflow_id: str
-    node_id: str
+class WorkflowComposerRepository:
+    """Own the transaction for a stored Composer GET and its inline Build preparation."""
 
+    def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
+        """Use the supplied factory for each read or editor initialization."""
+        self._sessions = session_factory
 
-class WorkflowAgentImpact(TypedDict):
-    current_snapshot_id: str | None
-    workflow_node_count: int
-    bindings: list[WorkflowAgentReference]
+    def get(
+        self,
+        *,
+        tenant_id: str,
+        target: WorkflowComposerTarget,
+        node_id: str,
+        account_id: str,
+        snapshot_id: str | None,
+    ) -> WorkflowComposerState:
+        """Resolve the owned target and commit any new Build conversation before returning detached state."""
+        with self._sessions.begin() as session:
+            app_id = require_workflow_composer_target(session, tenant_id=tenant_id, target=target)
+            return read_workflow_composer_state(
+                session=session,
+                tenant_id=tenant_id,
+                app_id=app_id,
+                node_id=node_id,
+                account_id=account_id,
+                snapshot_id=snapshot_id,
+            )
 
 
 def find_composer_snippet_id(session: Session, *, tenant_id: str, snippet_id: str) -> str | None:
@@ -26,6 +68,237 @@ def find_composer_snippet_id(session: Session, *, tenant_id: str, snippet_id: st
     return session.scalar(
         select(CustomizedSnippet.id).where(CustomizedSnippet.tenant_id == tenant_id, CustomizedSnippet.id == snippet_id)
     )
+
+
+def require_workflow_composer_target(session: Session, *, tenant_id: str, target: WorkflowComposerTarget) -> str:
+    """Return the owned App or Snippet ID, preserving the target-specific missing errors."""
+    if target.kind == WorkflowComposerTargetKind.SNIPPET:
+        snippet_id = find_composer_snippet_id(session, tenant_id=tenant_id, snippet_id=target.id)
+        if snippet_id is None:
+            raise WorkflowComposerSnippetMissingError
+        return snippet_id
+
+    app = find_console_app(session, workspace_id=tenant_id, app_id=target.id)
+    if app is None:
+        raise WorkflowComposerAppMissingError
+    if AppMode.value_of(app.mode) not in (AppMode.WORKFLOW, AppMode.ADVANCED_CHAT):
+        raise WorkflowComposerAppMissingError("App mode is not in the supported list: {'workflow', 'advanced-chat'}")
+    return app.id
+
+
+def require_workflow_composer_draft(
+    session: Session, *, tenant_id: str, app_id: str, for_update: bool = False
+) -> Workflow:
+    """Return the owned draft or raise ValueError. A locking read refreshes it without autoflush."""
+    stmt = (
+        select(Workflow)
+        .where(
+            Workflow.tenant_id == tenant_id,
+            Workflow.app_id == app_id,
+            Workflow.version == Workflow.VERSION_DRAFT,
+        )
+        .limit(1)
+    )
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True, autoflush=False)
+    workflow = session.scalar(stmt)
+    if workflow is None:
+        raise ValueError("Draft workflow not found")
+    return workflow
+
+
+def find_workflow_composer_binding(
+    session: Session, *, tenant_id: str, workflow_id: str, node_id: str, for_update: bool = False
+) -> WorkflowAgentNodeBinding | None:
+    """Read only the draft node binding, optionally locking and refreshing it for a caller-owned write."""
+    stmt = select(WorkflowAgentNodeBinding).where(
+        WorkflowAgentNodeBinding.tenant_id == tenant_id,
+        WorkflowAgentNodeBinding.workflow_id == workflow_id,
+        WorkflowAgentNodeBinding.workflow_version == Workflow.VERSION_DRAFT,
+        WorkflowAgentNodeBinding.node_id == node_id,
+    )
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True, autoflush=False)
+    return session.scalar(stmt.limit(1))
+
+
+def find_workflow_composer_agent(session: Session, *, tenant_id: str, agent_id: str | None) -> Agent | None:
+    """Return the Agent owned by the tenant, or None when the binding cannot resolve it."""
+    if not agent_id:
+        return None
+    return session.scalar(select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id).limit(1))
+
+
+def read_workflow_composer_state(
+    *,
+    session: Session,
+    tenant_id: str,
+    app_id: str,
+    node_id: str,
+    account_id: str | None = None,
+    snapshot_id: str | None = None,
+) -> WorkflowComposerState:
+    """Materialize the owned draft node in the caller's transaction, staging any needed Build conversation.
+
+    The caller admits the App or Snippet and owns commit and rollback. Explicit
+    snapshots must belong to the bound Agent and its expected scope.
+    """
+    workflow = require_workflow_composer_draft(session, tenant_id=tenant_id, app_id=app_id)
+    binding = find_workflow_composer_binding(session, tenant_id=tenant_id, workflow_id=workflow.id, node_id=node_id)
+    if binding is None:
+        if snapshot_id:
+            raise AgentComposerSnapshotMissingError
+        node_job = WorkflowNodeJobConfig()
+        return WorkflowComposerState(
+            app_id=app_id,
+            workflow_id=workflow.id,
+            node_id=node_id,
+            agent_soul=AgentSoulConfig().model_dump(mode="json"),
+            node_job=node_job.model_dump(mode="json"),
+            effective_declared_outputs=_composer_outputs(node_job),
+        )
+
+    agent = find_workflow_composer_agent(session, tenant_id=tenant_id, agent_id=binding.agent_id)
+    version = _select_workflow_composer_snapshot(session, tenant_id, binding, agent, snapshot_id)
+    return project_workflow_composer_state(
+        session,
+        binding=binding,
+        agent=agent,
+        version=version,
+        account_id=account_id,
+        include_draft_files=snapshot_id is None,
+    )
+
+
+def _select_workflow_composer_snapshot(
+    session: Session,
+    tenant_id: str,
+    binding: WorkflowAgentNodeBinding,
+    agent: Agent | None,
+    snapshot_id: str | None,
+) -> AgentConfigSnapshot | None:
+    """Resolve a valid explicit version or optionally read the bound Agent's default version."""
+    if snapshot_id:
+        if agent is None:
+            raise AgentComposerSnapshotMissingError
+        if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT:
+            if agent.scope != AgentScope.ROSTER:
+                raise AgentComposerSnapshotMissingError
+        elif binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT:
+            if (
+                agent.scope != AgentScope.WORKFLOW_ONLY
+                or agent.app_id != binding.app_id
+                or agent.workflow_id != binding.workflow_id
+                or agent.workflow_node_id != binding.node_id
+            ):
+                raise AgentComposerSnapshotMissingError
+        else:
+            raise AgentComposerSnapshotMissingError
+        snapshot = find_agent_snapshot(session=session, tenant_id=tenant_id, agent_id=agent.id, version_id=snapshot_id)
+        if snapshot is None:
+            raise AgentComposerSnapshotMissingError
+        return snapshot
+    if agent is None:
+        return None
+    version_id = (
+        agent.active_config_snapshot_id
+        if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+        else binding.current_snapshot_id
+    )
+    return find_agent_snapshot(session=session, tenant_id=tenant_id, agent_id=agent.id, version_id=version_id)
+
+
+def project_workflow_composer_state(
+    session: Session,
+    *,
+    binding: WorkflowAgentNodeBinding,
+    agent: Agent | None,
+    version: AgentConfigSnapshot | None,
+    account_id: str | None,
+    include_draft_files: bool,
+) -> WorkflowComposerState:
+    """Detach the admitted node's state after staging any Build conversation in the caller's transaction."""
+    conversation_id = _prepare_inline_build_conversation(session, binding=binding, agent=agent, account_id=account_id)
+    message_count = (
+        count_agent_debug_conversation_messages(session, conversation_id=conversation_id) if conversation_id else 0
+    )
+    identity = composer_identity(agent) if agent is not None else None
+    snapshot = composer_snapshot(version)
+    soul = _read_workflow_agent_soul(session, agent=agent, version=version, include_draft_files=include_draft_files)
+    node_job = binding.node_job_config_dict
+    outputs = _composer_outputs(WorkflowNodeJobConfig.model_validate(node_job))
+    return WorkflowComposerState(
+        app_id=binding.app_id,
+        workflow_id=binding.workflow_id,
+        node_id=binding.node_id,
+        agent_soul=soul,
+        node_job=node_job,
+        effective_declared_outputs=outputs,
+        agent=identity,
+        active_config_snapshot=snapshot,
+        binding=WorkflowComposerBinding(
+            id=binding.id,
+            binding_type=binding.binding_type.value,
+            agent_id=binding.agent_id,
+            current_snapshot_id=version.id if version is not None else binding.current_snapshot_id,
+            workflow_id=binding.workflow_id,
+            node_id=binding.node_id,
+        ),
+        locked=agent is not None and agent.scope == AgentScope.ROSTER,
+        impact_summary=read_workflow_agent_impact(session, tenant_id=binding.tenant_id, current_snapshot_id=version.id)
+        if version is not None
+        else None,
+        backing_app_id=agent.backing_app_id if agent is not None else None,
+        debug_conversation_id=conversation_id,
+        debug_conversation_message_count=message_count,
+    )
+
+
+def _prepare_inline_build_conversation(
+    session: Session, *, binding: WorkflowAgentNodeBinding, agent: Agent | None, account_id: str | None
+) -> str | None:
+    """Stage the editor's inline conversation or raise if its active Agent is unavailable."""
+    if (
+        not account_id
+        or agent is None
+        or binding.binding_type != WorkflowAgentBindingType.INLINE_AGENT
+        or agent.scope != AgentScope.WORKFLOW_ONLY
+    ):
+        return None
+    conversation_id = get_or_create_agent_build_conversation(
+        session, tenant_id=binding.tenant_id, agent_id=agent.id, account_id=account_id
+    )
+    if conversation_id is None:
+        raise AgentComposerAgentMissingError
+    return conversation_id
+
+
+def _read_workflow_agent_soul(
+    session: Session, *, agent: Agent | None, version: AgentConfigSnapshot | None, include_draft_files: bool
+) -> dict[str, object]:
+    """Overlay shared draft files only when they belong to the displayed inline snapshot."""
+    if version is None:
+        return AgentSoulConfig().model_dump(mode="json")
+    soul: dict[str, object] = {**version.config_snapshot_dict, "app_features": {}, "app_variables": []}
+    if include_draft_files and agent is not None and agent.scope == AgentScope.WORKFLOW_ONLY:
+        draft = find_agent_draft(
+            session=session,
+            tenant_id=agent.tenant_id,
+            agent_id=agent.id,
+            draft_type=AgentConfigDraftType.DRAFT,
+            account_id=None,
+        )
+        if draft is not None and draft.base_snapshot_id == version.id:
+            soul["config_files"] = draft.config_snapshot_dict.get("config_files", [])
+    return soul
+
+
+def _composer_outputs(node_job: WorkflowNodeJobConfig) -> list[dict[str, object]]:
+    """Include custom declarations and system outputs enabled by the stored job."""
+    return [
+        output.model_dump(mode="json")
+        for output in effective_declared_outputs(node_job.declared_outputs, node_job.output_routes)
+    ]
 
 
 def read_workflow_agent_impact(

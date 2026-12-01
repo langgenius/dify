@@ -25,8 +25,9 @@ const OptionsWrap: FC<Props> = ({ className = '', children, controlFoldOptions }
   }, [controlFoldOptions])
   return (
     <div className={cn(className, !fold ? 'mb-0' : 'mb-3')}>
-      <div
-        className="flex h-6.5 cursor-pointer items-center gap-x-1 py-1 select-none"
+      <button
+        type="button"
+        className="flex h-6.5 w-full items-center gap-x-1 py-1 text-start select-none focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
         onClick={foldToggle}
       >
         <div className="flex grow items-center">
@@ -42,7 +43,7 @@ const OptionsWrap: FC<Props> = ({ className = '', children, controlFoldOptions }
             cn(!fold && 'rotate-90', 'size-4 shrink-0 text-text-tertiary'),
           )}
         />
-      </div>
+      </button>
       {!fold && <div className="mb-4">{children}</div>}
     </div>
   )

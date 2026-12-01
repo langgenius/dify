@@ -400,11 +400,15 @@ def test_native_mcp_adapter_rechecks_current_owned_provider_before_dispatch(
     from graphon.nodes.tool.entities import ToolNodeData
     from graphon.nodes.tool.exc import ToolRuntimeResolutionError
     from graphon.runtime import VariablePool
+    from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
     from tests.workflow_test_utils import build_test_run_context
 
     bind_database(monkeypatch, sqlite_engine)
     add_provider(sqlite_engine)
-    runtime = DifyToolNodeRuntime(build_test_run_context(tenant_id=TENANT_ID, user_id=ACCOUNT_A))
+    runtime = DifyToolNodeRuntime(
+        build_test_run_context(tenant_id=TENANT_ID, user_id=ACCOUNT_A),
+        knowledge_retrieval=make_knowledge_retriever(),
+    )
     node_data = ToolNodeData.model_validate(
         {
             "type": "tool",

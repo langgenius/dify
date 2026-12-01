@@ -40,8 +40,9 @@ vi.mock('@/service/webapp', () => ({
       profile: {
         get: {
           queryKey: () => ['webapp', 'account', 'profile'],
-          queryOptions: (options: object) => ({
+          queryOptions: (options: { context?: { authSession?: number } } = {}) => ({
             ...options,
+            queryKey: ['webapp', 'account', 'profile', options.context?.authSession],
             queryFn: () => webAppClient.account.profile.get(),
           }),
         },
@@ -464,7 +465,7 @@ it('requests Console account switching only after WebApp logout succeeds, preser
   expect(webAppClient.parameters.get).toHaveBeenCalledWith(undefined, {
     context: { address: { kind: 'default', code: 'current-app' } },
   })
-  expect(webAppLogout).toHaveBeenCalledWith({ kind: 'default', code: 'current-app' })
+  expect(webAppLogout).toHaveBeenCalledWith(null)
   expect(beginWebAppAccountLogin).not.toHaveBeenCalled()
   expect(assign).not.toHaveBeenCalled()
   expect(webAppClient.migration.claim.post).not.toHaveBeenCalled()

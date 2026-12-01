@@ -1,0 +1,129 @@
+"""Detached state returned by the Workflow and Snippet Composer query."""
+
+from dataclasses import asdict, dataclass
+from enum import StrEnum
+from typing import NamedTuple, Protocol, TypedDict
+
+from services.agent.app_composer_store import AgentComposerIdentity, AgentComposerSnapshot
+from services.entities.agent_entities import ComposerSaveStrategy, ComposerVariant
+
+
+class WorkflowComposerTargetKind(StrEnum):
+    """Select the workspace-scoped owner lookup for the target ID."""
+
+    WORKFLOW = "workflow"
+    SNIPPET = "snippet"
+
+
+class WorkflowComposerTarget(NamedTuple):
+    kind: WorkflowComposerTargetKind
+    id: str
+
+
+class WorkflowComposerAppMissingError(Exception):
+    """No eligible Console App exists for the requested workspace."""
+
+
+class WorkflowComposerSnippetMissingError(Exception):
+    """No snippet exists for the requested workspace."""
+
+
+class WorkflowAgentReference(TypedDict):
+    app_id: str
+    workflow_id: str
+    node_id: str
+
+
+class WorkflowAgentImpact(TypedDict):
+    current_snapshot_id: str | None
+    workflow_node_count: int
+    bindings: list[WorkflowAgentReference]
+
+
+@dataclass(frozen=True, slots=True)
+class WorkflowComposerBinding:
+    id: str
+    binding_type: str
+    agent_id: str | None
+    current_snapshot_id: str | None
+    workflow_id: str
+    node_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class WorkflowComposerState:
+    app_id: str
+    workflow_id: str
+    node_id: str
+    agent_soul: dict[str, object]
+    node_job: dict[str, object]
+    effective_declared_outputs: list[dict[str, object]]
+    agent: AgentComposerIdentity | None = None
+    active_config_snapshot: AgentComposerSnapshot | None = None
+    binding: WorkflowComposerBinding | None = None
+    locked: bool = False
+    impact_summary: WorkflowAgentImpact | None = None
+    backing_app_id: str | None = None
+    debug_conversation_id: str | None = None
+    debug_conversation_message_count: int = 0
+
+
+class WorkflowComposerQuery(Protocol):
+    def get(
+        self,
+        *,
+        tenant_id: str,
+        target: WorkflowComposerTarget,
+        node_id: str,
+        account_id: str,
+        snapshot_id: str | None,
+    ) -> WorkflowComposerState:
+        """Load an owned draft node and commit any first-time editor conversation initialization."""
+        ...
+
+
+def render_workflow_composer_state(state: WorkflowComposerState) -> dict[str, object]:
+    """Render the shared GET, save and copy fields from detached state."""
+    save_options = [ComposerSaveStrategy.NODE_JOB_ONLY.value]
+    if state.locked:
+        save_options.extend(
+            [
+                ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION.value,
+                ComposerSaveStrategy.SAVE_AS_NEW_VERSION.value,
+                ComposerSaveStrategy.SAVE_AS_NEW_AGENT.value,
+            ]
+        )
+    else:
+        save_options.append(ComposerSaveStrategy.SAVE_TO_ROSTER.value)
+    if state.binding is None:
+        lock_reason = "workflow_only_empty"
+    else:
+        lock_reason = "roster_agent_shared_version" if state.locked else "workflow_only_agent"
+
+    snapshot = state.active_config_snapshot
+    response: dict[str, object] = {
+        "variant": ComposerVariant.WORKFLOW.value,
+        "agent": asdict(state.agent) if state.agent is not None else None,
+        "active_config_snapshot": asdict(snapshot) if snapshot is not None else None,
+        "binding": asdict(state.binding) if state.binding is not None else None,
+        "soul_lock": {"locked": state.locked, "can_unlock": state.locked, "reason": lock_reason},
+        "agent_soul": state.agent_soul,
+        "node_job": state.node_job,
+        "effective_declared_outputs": state.effective_declared_outputs,
+        "save_options": save_options,
+        "impact_summary": state.impact_summary,
+        "app_id": state.app_id,
+        "workflow_id": state.workflow_id,
+        "node_id": state.node_id,
+    }
+    if state.binding is not None:
+        agent = state.agent
+        response.update(
+            backing_app_id=state.backing_app_id,
+            hidden_app_backed=agent.hidden_app_backed if agent is not None else False,
+            chat_endpoint=f"/console/api/agent/{agent.id}/chat-messages" if agent is not None else None,
+            debug_conversation_id=state.debug_conversation_id,
+            debug_conversation_has_messages=state.debug_conversation_message_count > 0,
+            debug_conversation_message_count=state.debug_conversation_message_count,
+        )
+    return response

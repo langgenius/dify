@@ -51,6 +51,7 @@ from services.workflow_test_credentials import TestCredentialStatus as Credentia
 from services.workflow_test_credentials import TestCredentialUnavailableError as Unavailable
 from tests.helpers.end_user_api_key import PLUGIN_UNIQUE_IDENTIFIER, plugin_provider
 from tests.helpers.workflow_test_credentials import tool_node
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @dataclass
@@ -713,7 +714,7 @@ def test_worker_rejects_installed_end_user_run_without_execution_context(harness
         args={"inputs": {}},
         invoke_from=InvokeFrom.EXPLORE,
     )
-    runner = _AppRunner(harness.sessions, payload)
+    runner = _AppRunner(harness.sessions, payload, knowledge_retrieval=make_knowledge_retriever())
     pause = PauseStateLayerConfig(harness.sessions, harness.account.id)
     with harness.sessions() as session, pytest.raises(ConnectionRequiredError):
         runner._run_app(

@@ -3121,6 +3121,15 @@ export const zAccountWithRoleListResponse = z.object({
 })
 
 /**
+ * WorkspaceMemberListResponse
+ */
+export const zWorkspaceMemberListResponse = z.object({
+  accounts: z.array(zAccountWithRoleResponse),
+  pending_total: z.int().nullish(),
+  total: z.int().nullish(),
+})
+
+/**
  * EmailProviderType
  *
  * Email provider supported by organization-level Human Input delivery.
@@ -5250,10 +5259,12 @@ export const zEndpointListResponse = z.object({
  * DefaultValueType
  */
 export const zDefaultValueType = z.enum([
+  'array[boolean]',
   'array[file]',
   'array[number]',
   'array[object]',
   'array[string]',
+  'boolean',
   'number',
   'object',
   'string',
@@ -6391,6 +6402,15 @@ export const zAccountWithRoleListResponseWritable = z.object({
 })
 
 /**
+ * WorkspaceMemberListResponse
+ */
+export const zWorkspaceMemberListResponseWritable = z.object({
+  accounts: z.array(zAccountWithRoleResponseWritable),
+  pending_total: z.int().nullish(),
+  total: z.int().nullish(),
+})
+
+/**
  * ResendCredentials
  */
 export const zResendCredentialsWritable = z.object({
@@ -7252,13 +7272,16 @@ export const zGetWorkspacesCurrentHumanInputV2OrganizationCandidatesResponse =
 export const zGetWorkspacesCurrentHumanInputV2TestChannelsResponse = zHumanInputTestChannelsResponse
 
 export const zGetWorkspacesCurrentMembersQuery = z.object({
+  keyword: z.string().max(255).optional(),
   language: z.enum(['en', 'ja', 'zh']).optional(),
+  limit: z.int().gte(1).lte(100).optional(),
+  page: z.int().gte(1).lte(2147483647).optional(),
 })
 
 /**
  * Success
  */
-export const zGetWorkspacesCurrentMembersResponse = zAccountWithRoleListResponse
+export const zGetWorkspacesCurrentMembersResponse = zWorkspaceMemberListResponse
 
 export const zPostWorkspacesCurrentMembersInviteEmailBody = zMemberInvitePayload
 

@@ -120,6 +120,7 @@ function findingPagesOptions(
         status,
         kind,
       )
+      // oxlint-disable-next-line dify/no-query-data-type-parameters -- queryKey extends prefix api.findings.get.key() without a DataTag because queryFn composes multiple pages
       const known = client.getQueryData<FindingPages>(queryKey)
       if (
         known &&

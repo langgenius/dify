@@ -717,7 +717,7 @@ def test_a_truncated_stream_reports_the_runs_real_status_from_the_database(mock_
 
     with (
         patch("services.dify_builder.dify_port.AppGenerateService") as mock_ags,
-        patch("services.dify_builder.dify_port.DifyAPIRepositoryFactory") as mock_repo_factory,
+        patch("services.dify_builder.dify_port.WorkflowRepositoryFactory") as mock_repo_factory,
     ):
         mock_ags.generate.return_value = iter(_truncated_stream())
         node_repo = mock_repo_factory.create_api_workflow_node_execution_repository.return_value
@@ -745,7 +745,7 @@ def test_a_truncated_stream_over_a_still_running_run_is_unknown_not_failed(mock_
 
     with (
         patch("services.dify_builder.dify_port.AppGenerateService") as mock_ags,
-        patch("services.dify_builder.dify_port.DifyAPIRepositoryFactory") as mock_repo_factory,
+        patch("services.dify_builder.dify_port.WorkflowRepositoryFactory") as mock_repo_factory,
     ):
         mock_ags.generate.return_value = iter(_truncated_stream())
         node_repo = mock_repo_factory.create_api_workflow_node_execution_repository.return_value
@@ -849,7 +849,7 @@ def _run_stream(
         if terminal is not None:
             final = terminal
         error = error or run_mapping.error_from_stream_chunk(payload)
-    with patch("services.dify_builder.dify_port.DifyAPIRepositoryFactory") as factory:
+    with patch("services.dify_builder.dify_port.WorkflowRepositoryFactory") as factory:
         node_repo = factory.create_api_workflow_node_execution_repository.return_value
         node_repo.get_executions_by_workflow_run.return_value = node_execs or []
         factory.create_api_workflow_run_repository.return_value.get_workflow_run_by_id.return_value = run_row
@@ -953,7 +953,7 @@ def test_verification_binds_actual_native_graph(
     with (
         patch("services.dify_builder.dify_port.WorkflowService") as ws,
         patch("services.dify_builder.dify_port.AppGenerateService") as gen,
-        patch("services.dify_builder.dify_port.DifyAPIRepositoryFactory") as factory,
+        patch("services.dify_builder.dify_port.WorkflowRepositoryFactory") as factory,
     ):
         ws.return_value.get_draft_workflow.side_effect = lambda _app, *, session: session.get(Workflow, workflow.id)
         gen.generate.return_value = stream()

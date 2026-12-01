@@ -67,7 +67,7 @@ it('draws the card focus inside the clipped card and leaves inner controls their
   const link = screen.getByRole('link', { name: knowledgeSpace.technical_summary!.name })
   const card = screen.getByRole('listitem').element()
   const tags = screen.getByRole('combobox', { name: /^Support:/ })
-  const more = screen.getByRole('button', { name: 'common.operation.more' })
+  const more = screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ })
 
   screen.getByRole('button', { name: 'Before card' }).element().focus()
   await userEvent.keyboard('{Tab}')
@@ -97,4 +97,20 @@ it('draws the card focus inside the clipped card and leaves inner controls their
     .toBeVisible()
   await userEvent.keyboard('{Escape}')
   await expect.element(more).toHaveFocus()
+})
+
+it('keeps the shared card height and tag row and hides actions from the pointer until revealed', async () => {
+  // Real layout pins the card height and tag row shared with app and dataset cards.
+  const screen = await renderCard()
+  const link = screen.getByRole('link', { name: knowledgeSpace.technical_summary!.name })
+  const card = screen.getByRole('listitem').element().getBoundingClientRect()
+  const more = screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }).element()
+  const tags = screen.getByRole('combobox', { name: /^Support:/ }).element()
+
+  expect(Math.round(card.height)).toBe(166)
+  expect(Math.round(tags.getBoundingClientRect().top - card.top)).toBe(105)
+  await userEvent.hover(screen.getByRole('button', { name: 'Before card' }))
+  expect(link.element().contains(document.elementFromPoint(...centerOf(more)))).toBe(true)
+  await userEvent.hover(link)
+  await expect.poll(() => more.contains(document.elementFromPoint(...centerOf(more)))).toBe(true)
 })

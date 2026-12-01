@@ -7,6 +7,7 @@ from core.workflow.node_runtime import DifyToolFileManager, DifyToolNodeRuntime
 from graphon.nodes.tool.entities import ToolNodeData
 from graphon.nodes.tool.tool_node import ToolNode
 from graphon.runtime import RuntimeState, VariablePool
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 
 
@@ -72,5 +73,5 @@ def native_parameter_node(data: ToolNodeData) -> ToolNode:
         init_params=init_params,
         runtime_state=RuntimeState(workflow_id=init_params.workflow_id, variable_pool=VariablePool(), start_at=0.0),
         tool_file_manager=DifyToolFileManager(init_params.run_context),
-        runtime=DifyToolNodeRuntime(init_params.run_context),
+        runtime=DifyToolNodeRuntime(init_params.run_context, knowledge_retrieval=make_knowledge_retriever()),
     )

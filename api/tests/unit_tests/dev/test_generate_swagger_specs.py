@@ -985,3 +985,47 @@ def test_checked_in_agent_v2_knowledge_openapi_and_generated_contracts_are_in_sy
         assert "zAgentKnowledgeQueryMode = z.enum([" in content
         assert "generated_query" in content
         assert "user_query" in content
+
+
+def test_service_api_knowledge_availability_responses(generated_specs: list[Path]) -> None:
+    payload = json.loads((generated_specs[0].parent / "service-openapi.json").read_text(encoding="utf-8"))
+    unavailable_operations = {
+        (method, path)
+        for path, path_item in payload["paths"].items()
+        for method, operation in path_item.items()
+        if isinstance(operation, dict)
+        and "503" in operation.get("responses", {})
+        and not path.startswith("/knowledge-fs/")
+    }
+    vector_space_operations = {
+        ("post", "/datasets/{dataset_id}/document/create-by-file"),
+        ("post", "/datasets/{dataset_id}/document/create-by-text"),
+        ("post", "/datasets/{dataset_id}/document/create_by_file"),
+        ("post", "/datasets/{dataset_id}/document/create_by_text"),
+        ("patch", "/datasets/{dataset_id}/documents/{document_id}"),
+        ("post", "/datasets/{dataset_id}/documents/{document_id}/segments"),
+        ("post", "/datasets/{dataset_id}/documents/{document_id}/segments/{segment_id}"),
+        ("post", "/datasets/{dataset_id}/documents/{document_id}/segments/{segment_id}/child_chunks"),
+        (
+            "patch",
+            "/datasets/{dataset_id}/documents/{document_id}/segments/{segment_id}/child_chunks/{child_chunk_id}",
+        ),
+        ("post", "/datasets/{dataset_id}/documents/{document_id}/update-by-file"),
+        ("post", "/datasets/{dataset_id}/documents/{document_id}/update-by-text"),
+        ("post", "/datasets/{dataset_id}/documents/{document_id}/update_by_file"),
+        ("post", "/datasets/{dataset_id}/documents/{document_id}/update_by_text"),
+    }
+    retrieval_unavailable_operations = {
+        ("post", "/datasets/{dataset_id}/hit-testing"),
+        ("post", "/datasets/{dataset_id}/retrieve"),
+    }
+    assert unavailable_operations == vector_space_operations | retrieval_unavailable_operations
+    for method, path in retrieval_unavailable_operations:
+        assert "knowledge index" in payload["paths"][path][method]["responses"]["503"]["description"]
+
+    vector_space_description = (
+        "`service_unavailable` : Vector space usage could not be verified. Returned on the Dify Cloud Sandbox "
+        "plan only; retry the request later."
+    )
+    for method, path in vector_space_operations:
+        assert payload["paths"][path][method]["responses"]["503"]["description"] == vector_space_description
