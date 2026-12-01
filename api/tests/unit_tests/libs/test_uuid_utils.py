@@ -53,11 +53,9 @@ def test_legacy_uuid_helpers_share_the_same_validation_owner() -> None:
     from libs import helper
 
     assert helper.UUIDStr is UUIDStr
-    assert helper.parse_uuid is parse_uuid
     assert helper.uuid_value is uuid_value
     assert uuid_value("") == ""
     assert helper.normalize_uuid("") == ""
-    assert helper.parse_uuid("ABCD1234-1234-5678-ABCD-1234567890AB") == "abcd1234-1234-5678-abcd-1234567890ab"
     with pytest.raises(ValueError, match="invalid is not a valid uuid"):
         uuid_value("invalid")
 

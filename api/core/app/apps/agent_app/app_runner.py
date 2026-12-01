@@ -15,7 +15,6 @@ from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from decimal import Decimal
 from typing import Any, Literal
-from uuid import UUID
 
 from dify_agent.protocol import PLUGIN_BLOB_FILES_METADATA_KEY
 from dify_agent.protocol.tool_call_limits import (
@@ -85,6 +84,7 @@ from graphon.model_runtime.errors.invoke import (
     InvokeRateLimitError,
     InvokeServerUnavailableError,
 )
+from libs.uuid_utils import parse_uuid
 from models.agent import AgentConfigVersionKind
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import MessageFileBelongsTo
@@ -995,9 +995,8 @@ def _plugin_blob_tool_file_ids_from_tool_part(part: Mapping[str, Any]) -> list[s
         return []
     file_ids: dict[str, None] = {}
     for value in raw_ids:
-        if isinstance(value, str):
-            with suppress(ValueError):
-                file_ids[str(UUID(value))] = None
+        if isinstance(value, str) and (parsed := parse_uuid(value)) is not None:
+            file_ids[parsed] = None
     return list(file_ids)
 
 

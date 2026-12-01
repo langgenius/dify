@@ -33,7 +33,6 @@ from libs import uuid_utils
 UUIDStr = uuid_utils.UUIDStr
 UUIDStrOrEmpty = uuid_utils.UUIDStrOrEmpty
 normalize_uuid = uuid_utils.normalize_uuid
-parse_uuid = uuid_utils.parse_uuid
 uuid_value = uuid_utils.uuid_value
 
 if TYPE_CHECKING:

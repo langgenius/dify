@@ -230,5 +230,3 @@ class ToolFileMessageTransformer:
         if match is None:
             return None
         return match.group("tool_file_id")
-
-    _extract_tool_file_id = extract_tool_file_id

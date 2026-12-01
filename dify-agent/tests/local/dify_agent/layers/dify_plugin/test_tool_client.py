@@ -204,12 +204,25 @@ def test_blob_and_blob_chunk_accept_bytes_bytearray_and_valid_base64(raw_blob: o
     assert chunk_message.message.blob == expected
 
 
-@pytest.mark.parametrize("bad_blob", ["bad!", "abc", "YQ==!", "中文", 123, None])
-def test_strict_validation_rejects_invalid_base64_for_blob_and_blob_chunk(bad_blob: object) -> None:
-    with pytest.raises(ValidationError):
+@pytest.mark.parametrize(
+    ("bad_blob", "expected_error"),
+    [
+        ("bad!", "Invalid base64-encoded blob payload"),
+        ("abc", "Invalid base64-encoded blob payload"),
+        ("YQ==!", "Invalid base64-encoded blob payload"),
+        ("中文", "Invalid base64-encoded blob payload"),
+        (123, "Blob payload must be a base64 string or bytes"),
+        (None, "Blob payload must be a base64 string or bytes"),
+    ],
+)
+def test_strict_validation_rejects_invalid_base64_for_blob_and_blob_chunk(
+    bad_blob: object,
+    expected_error: str,
+) -> None:
+    with pytest.raises(ValidationError, match=expected_error):
         DifyPluginToolInvokeMessage.model_validate({"type": "blob", "message": {"blob": bad_blob}})
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match=expected_error):
         DifyPluginToolInvokeMessage.model_validate(
             {
                 "type": "blob_chunk",

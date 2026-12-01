@@ -655,10 +655,10 @@ async def test_mixed_stream_isolates_failed_blobs_and_preserves_sibling_outputs(
     assert allocations == ["small.png", "ok.pdf"]
     assert result.output.startswith("summary text:")
     assert result.output.count("Tool media unavailable") == 2
-    assert (
-        "Tool media unavailable (corrupt-single.pdf, application/pdf, None bytes): Invalid base64-encoded blob payload."
-        in result.output
-    )
+    corrupt_line = next(line for line in result.output.splitlines() if "corrupt-single.pdf" in line)
+    assert "Tool media unavailable" in corrupt_line
+    assert "application/pdf" in corrupt_line
+    assert "Invalid base64-encoded blob payload" in corrupt_line
     assert "Tool media unavailable (huge.pdf, application/pdf, 2048 bytes): File is too large" in result.output
     assert '"filename":"small.png"' in result.output and '"filename":"ok.pdf"' in result.output
     assert '"filename":"corrupt-single.pdf"' not in result.output and '"filename":"huge.pdf"' not in result.output

@@ -3000,7 +3000,8 @@ def test_reconstructed_recorder_restores_persisted_tool_file_ids_and_enforces_sc
     sqlite_session.add_all([existing_assistant_mf, existing_user_mf, existing_other_app_mf])
     sqlite_session.commit()
 
-    # Cross-app recorder pointing at msg-1 must not restore msg-1's persisted tool_file_ids.
+    # Cross-app recorder pointing at msg-1 must not inherit app-1/msg-1's persisted file deduplication.
+    other_app_queue = _FakeQueueManager()
     other_app_recorder = app_runner_module._AgentProcessRecorder(
         dify_context=DifyRunContext(
             tenant_id="tenant-1",
@@ -3011,11 +3012,10 @@ def test_reconstructed_recorder_restores_persisted_tool_file_ids_and_enforces_sc
         ),
         message_id="msg-1",
         conversation_id="conv-1",
-        queue_manager=_FakeQueueManager(),
+        queue_manager=other_app_queue,
     )
-    assert other_app_recorder._persisted_tool_file_ids == set()
 
-    # Reconstructed recorder for app-1/msg-1 restores only msg-1's assistant TOOL_FILE id.
+    # Reconstructed recorder for app-1/msg-1 restores only msg-1's assistant TOOL_FILE deduplication state.
     queue = _FakeQueueManager()
     reconstructed = app_runner_module._AgentProcessRecorder(
         dify_context=_dify_ctx(),
@@ -3023,10 +3023,9 @@ def test_reconstructed_recorder_restores_persisted_tool_file_ids_and_enforces_sc
         conversation_id="conv-1",
         queue_manager=queue,
     )
-    assert reconstructed._persisted_tool_file_ids == {already_delivered.id}
 
-    # A brand-new tool_call_id bypasses _finished_tools and directly exercises
-    # _persisted_tool_file_ids deduplication plus ownership checks.
+    # A brand-new tool_call_id bypasses completed-tool suppression and directly exercises
+    # restored persisted-file deduplication plus ownership checks.
     _deliver_activity_event(reconstructed, _activity_call("fresh-call"))
     _deliver_activity_event(
         reconstructed,
@@ -3068,6 +3067,35 @@ def test_reconstructed_recorder_restores_persisted_tool_file_ids_and_enforces_sc
     file_events = [e.message_file_id for e in queue.events if isinstance(e, QueueMessageFileEvent)]
     assert file_events == expected_new_ids
     assert existing_assistant_mf.id not in file_events
+
+    # Replaying already_delivered.id through the cross-app recorder persists and emits a new
+    # attachment, proving app-other did not inherit app-1/msg-1's persisted deduplication state.
+    _deliver_activity_event(other_app_recorder, _activity_call("cross-app-call"))
+    _deliver_activity_event(
+        other_app_recorder,
+        PydanticAIStreamRunEvent(
+            run_id=_ACTIVITY_RUN_ID,
+            data=FunctionToolResultEvent(
+                part=ToolReturnPart(
+                    tool_name="search",
+                    tool_call_id="cross-app-call",
+                    content="Delivered cross-app",
+                    metadata={PLUGIN_BLOB_FILES_METADATA_KEY: [already_delivered.id]},
+                )
+            ),
+        ),
+    )
+    other_app_file_events = [e.message_file_id for e in other_app_queue.events if isinstance(e, QueueMessageFileEvent)]
+    assert len(other_app_file_events) == 1
+    assert other_app_file_events[0] != existing_assistant_mf.id
+    delivered_cross_app_rows = [
+        mf
+        for mf in _message_file_rows(sqlite_session)
+        if mf.id == other_app_file_events[0]
+        and mf.belongs_to == MessageFileBelongsTo.ASSISTANT
+        and mf.upload_file_id == already_delivered.id
+    ]
+    assert len(delivered_cross_app_rows) == 1
 
 
 @pytest.mark.usefixtures("activity_message")
