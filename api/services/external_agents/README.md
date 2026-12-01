@@ -57,25 +57,27 @@ path, not an exactly-once guarantee for the complete workflow graph.
 
 ## Queues and feature flag
 
-`EXTERNAL_AGENTS_ENABLED` defaults to `false` and controls admission. Disabling it rejects new starts, new business
-Send operations and retry dispatches. Already admitted poll/cancel/deadline/wake/reconcile operations, trace exports
-and cleanup continue, so a feature switch cannot freeze the logical deadline or strand existing work.
+`EXTERNAL_AGENTS_ENABLED` defaults to `false` and controls admission and regular Beat scheduling. When it is false,
+new starts, business Send operations and retry dispatches are blocked. Both periodic jobs are absent by default.
+`EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED=true` opts into periodic reconciliation and cleanup while admission is closed.
 
 | Work | Queue and recovery |
 | --- | --- |
-| Durable command scan | Scheduled on `EXTERNAL_AGENTS_QUEUE` (default `external_agents`); once per second while enabled, every five seconds while disabled. It publishes admitted commands to that same dedicated queue. |
+| Durable command scan | Scheduled on `EXTERNAL_AGENTS_QUEUE` (default `external_agents`); once per second while enabled and every five seconds in drain-only mode. It publishes admitted commands to that same dedicated queue. |
 | Send/GetTask/Cancel/Wake | Dedicated prefork external-agent workers, default concurrency 4 and prefetch 1; SQL command and query leases fence redelivery. |
-| Maintenance | Dedicated `EXTERNAL_AGENTS_QUEUE`, every 60 seconds by default, including when the feature is disabled. Runs bounded GC before scheduling exports. |
+| Maintenance | Dedicated `EXTERNAL_AGENTS_QUEUE`, every 60 seconds by default while enabled or draining. Runs bounded GC before scheduling exports. |
 | Third-party trace delivery | Existing `OPS_TRACE_QUEUE` (default `ops_trace_v2`), separate from runtime and GC. Soft/hard task limits are 40/45 seconds. |
 
 Trace publication also has a 120-second SQL lease. A worker can claim a published intent immediately; publication
 does not count as an export attempt. A stale `exporting` intent becomes `uncertain`, not an automatic resend. Unknown
 transport outcomes require an explicit acknowledgement of possible duplicates before a user-triggered retry.
 
-Setting the flag to false closes new admission; it does not cancel remote Tasks. To drain safely, close admission and
-retain beat, the external-agent worker and the tracing worker until admitted operations and exports settle or reach
-their fixed deadlines. Preserve unresolved Task/context identities for diagnosis and deliberate recovery. Stopping
-those workers as part of disabling the feature can strand old work. GC remains scheduled independently.
+To take the feature out of service, set `EXTERNAL_AGENTS_ENABLED=false` and
+`EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED=true` together. Keep Beat, the dedicated external-agent worker on
+`EXTERNAL_AGENTS_QUEUE`, and the tracing worker on `OPS_TRACE_QUEUE` running until admitted operations, exports and
+scheduled cleanup finish. This lets existing waits progress to a result or deadline and preserves unresolved
+Task/context identities for reconciliation. Set `EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED=false` before removing the
+external-agent worker. Already published tasks can still be consumed in either mode.
 
 ## Configuration and Docker enablement
 
@@ -107,8 +109,9 @@ deployment's existing worker queue lists and replica counts. All these processes
 database, Redis namespace, encryption setup and shared storage. Existing provider network egress policy applies to
 tracing. Never put credentials, signed URLs or private deployment access details into this README or task messages.
 
-Put `EXTERNAL_AGENTS_ENABLED` and a custom `EXTERNAL_AGENTS_QUEUE` in the common
-`docker/envs/core-services/api-worker.env`, or use the deployment's root `.env` override. API, Beat and both workers
+Put `EXTERNAL_AGENTS_ENABLED`, optional `EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED`, and a custom
+`EXTERNAL_AGENTS_QUEUE` in the common `docker/envs/core-services/api-worker.env` or use the deployment's root `.env`
+override. API, Beat and both workers
 read the same merged container environment. The dedicated service uses `MODE=external_agent_worker`; its entrypoint
 selects `EXTERNAL_AGENTS_QUEUE` at container startup and then enters the ordinary worker path with prefork and
 prefetch 1. It does not resolve the queue or override the admission flag through Compose interpolation. Generic

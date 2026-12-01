@@ -498,6 +498,7 @@ class TestCelerySslCases:
             # Mock all the scheduler configs
             mock_config.CELERY_BEAT_SCHEDULER_TIME = 1
             mock_config.EXTERNAL_AGENTS_ENABLED = False
+            mock_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED = False
             mock_config.EXTERNAL_AGENTS_QUEUE = "external_agents"
             mock_config.EXTERNAL_AGENTS_SWEEP_SECONDS = 30
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False
@@ -558,6 +559,7 @@ class TestCelerySslCases:
 
             mock_config.CELERY_BEAT_SCHEDULER_TIME = 1
             mock_config.EXTERNAL_AGENTS_ENABLED = False
+            mock_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED = False
             mock_config.EXTERNAL_AGENTS_QUEUE = "external_agents"
             mock_config.EXTERNAL_AGENTS_SWEEP_SECONDS = 30
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False

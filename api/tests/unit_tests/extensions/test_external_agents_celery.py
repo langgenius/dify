@@ -1,4 +1,4 @@
-"""Real Celery routing keeps cleanup live independently of external I/O admission."""
+"""Exercise External Agent Beat modes and isolated task routing with Celery."""
 
 from datetime import timedelta
 from queue import Empty
@@ -13,8 +13,18 @@ from extensions.ext_celery import init_app
 from tests.helpers.unit.config_override import config_overrides_context
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-def test_external_agent_cleanup_schedule_and_isolated_delivery_routes(enabled: bool) -> None:
+@pytest.mark.parametrize(
+    ("enabled", "drain_while_disabled", "command_interval"),
+    [
+        pytest.param(False, False, None, id="disabled"),
+        pytest.param(True, False, 1, id="enabled"),
+        pytest.param(False, True, 5, id="drain-only"),
+    ],
+)
+def test_external_agent_beat_modes_and_isolated_delivery_routes(
+    enabled: bool, drain_while_disabled: bool, command_interval: int | None
+) -> None:
+    """Exercise both timers and confirm existing task routes survive any Beat mode."""
     with (
         setup_default_app(TestApp()),
         config_overrides_context(
@@ -22,6 +32,8 @@ def test_external_agent_cleanup_schedule_and_isolated_delivery_routes(enabled: b
             CELERY_BACKEND="disabled",
             DISABLE_TELEMETRY=True,
             EXTERNAL_AGENTS_ENABLED=enabled,
+            EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED=drain_while_disabled,
+            EXTERNAL_AGENTS_SWEEP_SECONDS=47,
             EXTERNAL_AGENTS_QUEUE="external-agents-test-runtime",
             OPS_TRACE_QUEUE="external-agents-test-export",
         ),
@@ -31,9 +43,20 @@ def test_external_agent_cleanup_schedule_and_isolated_delivery_routes(enabled: b
             schedule = app.conf.beat_schedule
             runtime_queue = "external-agents-test-runtime"
             export_queue = "external-agents-test-export"
-            assert schedule["external_agent_maintenance"]["options"]["queue"] == runtime_queue
-            assert schedule["external_agent_commands"]["options"]["queue"] == runtime_queue
-            assert schedule["external_agent_commands"]["schedule"] == timedelta(seconds=1 if enabled else 5)
+            if command_interval is None:
+                assert "external_agent_commands" not in schedule
+                assert "external_agent_maintenance" not in schedule
+            else:
+                assert schedule["external_agent_commands"] == {
+                    "task": "tasks.external_agent_task.drain_external_commands",
+                    "schedule": timedelta(seconds=command_interval),
+                    "options": {"queue": runtime_queue, "expires": 30},
+                }
+                assert schedule["external_agent_maintenance"] == {
+                    "task": "tasks.external_agent_task.maintain_external_agents",
+                    "schedule": timedelta(seconds=47),
+                    "options": {"queue": runtime_queue, "expires": 60},
+                }
             with app.connection_for_write() as connection:
                 # A real old cleanup envelope stays queued while BYOA publishes
                 # and consumes its own commands. No worker executes either here.

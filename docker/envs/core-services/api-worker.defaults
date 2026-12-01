@@ -131,6 +131,8 @@ LOG_DATEFORMAT=${LOG_DATEFORMAT-%Y-%m-%d %H:%M:%S}
 # and add the external-agents Compose profile. Keep the dedicated queue live
 # until in-flight tasks and temporary-file cleanup have drained.
 # EXTERNAL_AGENTS_ENABLED=false
+# Opt in to post-disable scheduling only while the dedicated worker is running.
+# EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED=false
 # EXTERNAL_AGENTS_QUEUE=external_agents
 # EXTERNAL_AGENTS_HTTP_CONNECT_SECONDS=5
 # EXTERNAL_AGENTS_HTTP_TIMEOUT_SECONDS=30

@@ -6,6 +6,11 @@ from pydantic_settings import BaseSettings
 
 class ExternalAgentsConfig(BaseSettings):
     EXTERNAL_AGENTS_ENABLED: bool = False
+    EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED: bool = Field(
+        default=False,
+        description="Schedule pending External Agent work and cleanup after disabling admission. "
+        "Requires the dedicated External Agent worker.",
+    )
     EXTERNAL_AGENTS_QUEUE: str = "external_agents"
     EXTERNAL_AGENTS_POLL_SECONDS: int = Field(default=5, ge=1, le=60)
     EXTERNAL_AGENTS_LOGICAL_BUDGET_SECONDS: int = Field(default=3600, ge=60)
