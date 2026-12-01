@@ -14,6 +14,13 @@ const isStorybookManagedRunner = Boolean(
   vitestStorybookEnv && vitestStorybookEnv !== 'false' && vitestStorybookEnv !== '0',
 )
 
+function createTailwindPlugins() {
+  return lazyPlugins(async () => {
+    const { default: tailwindcss } = await import('@tailwindcss/vite')
+    return [tailwindcss()]
+  })
+}
+
 /** Create a Storybook Vitest project with scoped failure screenshots enabled. */
 function createStorybookProject({
   name,
@@ -64,6 +71,8 @@ export default defineConfig({
       '**/packages/tsconfig/**',
       // The setup file loads global styles through CSS imports, which the module graph does not track.
       '**/packages/dify-ui/vitest.css',
+      '**/packages/dify-ui/vitest.visual.css',
+      '**/packages/dify-ui/vitest.visual.setup.ts',
       '**/packages/dify-ui/src/{styles,themes,plugins}/**',
     ],
     browser: {
@@ -87,19 +96,69 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        plugins: lazyPlugins(async () => {
-          const { default: tailwindcss } = await import('@tailwindcss/vite')
-          return [tailwindcss()]
-        }),
+        plugins: createTailwindPlugins(),
         test: {
           name: 'unit',
           globals: true,
           setupFiles: ['./vitest.setup.ts'],
           include: ['src/**/__tests__/**/*.spec.{ts,tsx}'],
+          exclude: [...configDefaults.exclude, '**/*.visual.spec.{ts,tsx}'],
           browser: {
             trace: {
               mode: isCI ? 'retain-on-failure' : 'off',
               tracesDir: './.vitest-browser/traces',
+            },
+          },
+        },
+      },
+      {
+        extends: true,
+        plugins: createTailwindPlugins(),
+        test: {
+          name: 'visual',
+          globals: true,
+          setupFiles: ['./vitest.visual.setup.ts'],
+          include: ['src/**/__tests__/**/*.visual.spec.{ts,tsx}'],
+          browser: {
+            viewport: { width: 1280, height: 720 },
+            trace: {
+              mode: isCI ? 'retain-on-failure' : 'off',
+              tracesDir: './.vitest-browser/traces',
+            },
+            expect: {
+              toMatchScreenshot: {
+                comparatorName: 'pixelmatch',
+                comparatorOptions: {
+                  threshold: 0.1,
+                  allowedMismatchedPixelRatio: 0.002,
+                  allowedMismatchedPixels: 120,
+                },
+                screenshotOptions: {
+                  animations: 'disabled',
+                  caret: 'hide',
+                },
+                // Linux Chromium is the single baseline source of truth, so omit platform/browser suffixes
+                // while preserving component directories (`testFileDirectory`) so `index.visual.spec.tsx` files never collide.
+                resolveScreenshotPath: ({
+                  arg,
+                  ext,
+                  root,
+                  screenshotDirectory,
+                  testFileDirectory,
+                  testFileName,
+                }) => {
+                  const specSubdir = testFileName.replace(/\.visual\.spec\.[jt]sx?$/, '')
+                  return specSubdir === 'index'
+                    ? path.resolve(root, testFileDirectory, screenshotDirectory, `${arg}${ext}`)
+                    : path.resolve(
+                        root,
+                        testFileDirectory,
+                        screenshotDirectory,
+                        specSubdir,
+                        `${arg}${ext}`,
+                      )
+                },
+              },
             },
           },
         },
