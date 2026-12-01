@@ -32,6 +32,7 @@ export const ensureCurrentWorkspaceQuery = (
   workspace: Partial<GetWorkspacesCurrentSummaryResponse> = {},
   queryKey: QueryKey = currentWorkspaceQueryKey,
 ) => {
+  // oxlint-disable-next-line dify/no-query-data-type-parameters -- consoleQueryKey/QueryKey param is untagged so partial console mocks cannot supply a DataTag
   const existingWorkspace = queryClient.getQueryData<GetWorkspacesCurrentSummaryResponse>(queryKey)
   if (existingWorkspace === undefined)
     return seedCurrentWorkspaceQuery(queryClient, workspace, queryKey)

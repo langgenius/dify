@@ -182,7 +182,7 @@ function RenameDatasetForm({
             <div className="flex items-center gap-x-2">
               <IconPickerTrigger
                 aria-label={`${t(($) => $['operation.edit'], { ns: 'common' })} ${t(($) => $['form.nameAndIcon'], { ns: 'datasetSettings' })}`}
-                className="group/edit-icon relative shrink-0 cursor-pointer rounded-[10px] border-0 bg-transparent p-0"
+                className="group/edit-icon relative shrink-0 rounded-[10px] border-0 bg-transparent p-0"
               >
                 <IconPickerIcon size="medium" />
                 <span

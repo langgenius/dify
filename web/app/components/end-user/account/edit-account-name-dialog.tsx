@@ -45,7 +45,7 @@ export default function EditAccountNameDialog({
           details.cancel()
       }}
     >
-      <DialogTrigger render={<Button variant="tertiary" className="cursor-pointer px-3" />}>
+      <DialogTrigger render={<Button variant="tertiary" className="px-3" />}>
         {t(($) => $['operation.edit'], { ns: 'common' })}
       </DialogTrigger>
       <DialogContent className="w-105">

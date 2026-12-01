@@ -1,14 +1,15 @@
 'use client'
 
 import type {
-  ConnectionConfigurationResponse,
   ConnectionCredentialSchemaResponse,
   EndUserConnectionResponse,
   WebAppConnectionRequirement,
 } from '@dify/contracts/api/web/types.gen'
+import type { InferClientOutputs } from '@orpc/client'
 import type { UseQueryOptions } from '@tanstack/react-query'
 import type { ApiKeyValues } from './api-key-form'
 import type { ConnectionMethod, RequiredConnectionService } from './required-services'
+import type { WebAppClient } from '@/service/webapp'
 import type { WebAppAddress } from '@/service/webapp-address'
 import { skipToken, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
@@ -34,7 +35,7 @@ type Props = {
   oauthCallbackOrigin?: string
   onSaved: (connection: EndUserConnectionResponse) => void
   onConfigurationSaved: (
-    configuration: ConnectionConfigurationResponse,
+    configuration: InferClientOutputs<WebAppClient>['connections']['configuration']['put'],
     assertCurrent: () => void,
   ) => Promise<void>
   onRemoved: (connectionId: string) => void

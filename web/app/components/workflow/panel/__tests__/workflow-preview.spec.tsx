@@ -676,7 +676,8 @@ it('loads nested tool traces using the editor app identity and preview run ID', 
     },
   })
 
-  await user.click(await screen.findByRole('button', { name: 'runLog.tracing' }))
+  const [, resultTracingButton] = await screen.findAllByRole('button', { name: 'runLog.tracing' })
+  await user.click(resultTracingButton!)
   expect(await screen.findByText('common.noData')).toBeInTheDocument()
   expect(getChildExecutions).toHaveBeenCalledWith({
     params: {

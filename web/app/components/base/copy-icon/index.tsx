@@ -29,7 +29,7 @@ const CopyIcon = ({ content }: Props) => {
           <button
             type="button"
             aria-label={safeTooltipText}
-            className="mx-1 inline-flex size-3.5 cursor-pointer border-0 bg-transparent p-0 text-text-tertiary"
+            className="mx-1 inline-flex size-3.5 border-0 bg-transparent p-0 text-text-tertiary"
             onClick={handleCopy}
             onMouseLeave={reset}
           >

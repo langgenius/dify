@@ -74,9 +74,10 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
       >
         <div className="w-90 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-xs">
           <div className="p-1">
-            <div
+            <button
+              type="button"
               className={cn(
-                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 ps-3 hover:bg-state-base-hover',
+                'relative flex w-full items-center gap-1 rounded-lg p-1 ps-3 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
                 webAppDeliveryInfo.disabled &&
                   'cursor-not-allowed bg-transparent hover:bg-transparent',
               )}
@@ -124,10 +125,11 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                   })}
                 </div>
               )}
-            </div>
-            <div
+            </button>
+            <button
+              type="button"
               className={cn(
-                'relative flex cursor-pointer items-center gap-1 rounded-lg p-1 ps-3 hover:bg-state-base-hover',
+                'relative flex w-full items-center gap-1 rounded-lg p-1 ps-3 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
                 (emailDeliveryInfo.added || humanInputEmailDeliveryEnabled === undefined) &&
                   'cursor-not-allowed bg-transparent hover:bg-transparent',
               )}
@@ -173,7 +175,7 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                   {t(($) => $[`${i18nPrefix}.deliveryMethod.added`], { ns: 'workflowHumanInput' })}
                 </div>
               )}
-            </div>
+            </button>
             {/* Slack */}
             <div
               className={cn(

@@ -11,8 +11,7 @@ from pydantic import BaseModel
 from readabilipy import simple_json_from_html_string
 
 from core.file import remote_fetcher
-from core.rag.extractor import extract_processor
-from core.rag.extractor.extract_processor import ExtractProcessor
+from services.extraction.processor import SUPPORT_URL_CONTENT_TYPES, ExtractProcessor
 
 FULL_TEMPLATE = """
 TITLE: {title}
@@ -119,7 +118,7 @@ def get_url(url: str, user_agent: str | None = None, *, fetcher: WebFetcher | No
         headers["User-Agent"] = user_agent
 
     main_content_type = None
-    supported_content_types = extract_processor.SUPPORT_URL_CONTENT_TYPES + ["text/html"]
+    supported_content_types = SUPPORT_URL_CONTENT_TYPES + ["text/html"]
     response = active_fetcher.request("HEAD", url, headers=headers, follow_redirects=True, timeout=(5, 10))
 
     if response.status_code == 200:
@@ -139,7 +138,7 @@ def get_url(url: str, user_agent: str | None = None, *, fetcher: WebFetcher | No
         if main_content_type not in supported_content_types:
             return f"Unsupported content-type [{main_content_type}] of URL."
 
-        if main_content_type in extract_processor.SUPPORT_URL_CONTENT_TYPES:
+        if main_content_type in SUPPORT_URL_CONTENT_TYPES:
             return active_fetcher.load_from_url(url)
 
         response = active_fetcher.request("GET", url, headers=headers, follow_redirects=True, timeout=(120, 300))
@@ -198,19 +197,3 @@ def extract_using_readabilipy(html: str, *, html_parser: HtmlArticleParser | Non
         author=parsed.byline or "",
         text=text,
     )
-
-
-def get_image_upload_file_ids(content: str) -> list[str]:
-    pattern = r"!\[image\]\((https?://.*?(file-preview|image-preview))\)"
-    matches = re.findall(pattern, content)
-    image_upload_file_ids: list[str] = []
-    for match in matches:
-        if match[1] == "file-preview":
-            content_pattern = r"files/([^/]+)/file-preview"
-        else:
-            content_pattern = r"files/([^/]+)/image-preview"
-        content_match = re.search(content_pattern, match[0])
-        if content_match:
-            image_upload_file_id = content_match.group(1)
-            image_upload_file_ids.append(image_upload_file_id)
-    return image_upload_file_ids

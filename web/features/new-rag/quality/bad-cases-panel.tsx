@@ -284,7 +284,7 @@ function BadCaseRow({
 
   return (
     <tr className="h-12 border-t border-divider-subtle">
-      <th scope="row" className="truncate pe-3 text-start system-sm-medium text-text-primary">
+      <th scope="row" className="truncate pe-3 system-sm-medium text-text-primary">
         {item.question}
       </th>
       <td className="pe-3">
@@ -404,7 +404,7 @@ export function BadCasesPanel() {
         <div className="mt-2.5 w-full overflow-x-auto pt-3">
           <table
             aria-label={t(($) => $['qualityPage.badCasesTab'], { ns: 'knowledgeQuality' })}
-            className="w-full min-w-202 table-fixed border-collapse text-start"
+            className="w-full min-w-202 table-fixed border-collapse"
           >
             <colgroup>
               <col />
@@ -415,16 +415,16 @@ export function BadCasesPanel() {
             </colgroup>
             <thead>
               <tr className="h-9 text-[11px] leading-4 font-medium text-text-tertiary">
-                <th scope="col" className="pe-3 text-start font-medium">
+                <th scope="col" className="pe-3 font-medium">
                   {t(($) => $['qualityPage.question'], { ns: 'knowledgeSpace' })}
                 </th>
-                <th scope="col" className="pe-3 text-start font-medium">
+                <th scope="col" className="pe-3 font-medium">
                   {t(($) => $['qualityPage.statusLabel'], { ns: 'knowledgeQuality' })}
                 </th>
-                <th scope="col" className="pe-3 text-start font-medium">
+                <th scope="col" className="pe-3 font-medium">
                   {t(($) => $['qualityPage.reason'], { ns: 'knowledgeQuality' })}
                 </th>
-                <th scope="col" className="pe-3 text-start font-medium">
+                <th scope="col" className="pe-3 font-medium">
                   {t(($) => $['qualityPage.updated'], { ns: 'knowledgeQuality' })}
                 </th>
                 <td />

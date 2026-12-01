@@ -12,9 +12,8 @@ import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { WebAppEntryContext } from '../../webapp-entry'
 import TextGeneration from '../index'
 
-const { searchParams, acceptCSV } = vi.hoisted(() => ({
+const { searchParams } = vi.hoisted(() => ({
   searchParams: new URLSearchParams(),
-  acceptCSV: { current: (_payload: { data: string[][] }) => {} },
 }))
 
 vi.mock('@/next/navigation', () => ({
@@ -34,20 +33,8 @@ vi.mock('@/service/share', async (importOriginal) => ({
   sendWorkflowMessage: vi.fn().mockResolvedValue(undefined),
 }))
 
-// CSV parsing is an external SDK boundary; the upload wrapper, batch owner and results stay real.
-vi.mock('react-papaparse', () => ({
-  useCSVReader: () => ({
-    CSVReader: ({
-      onUploadAccepted,
-      children,
-    }: {
-      onUploadAccepted: typeof acceptCSV.current
-      children: (context: { getRootProps: () => object; acceptedFile: null }) => ReactNode
-    }) => {
-      acceptCSV.current = onUploadAccepted
-      return children({ getRootProps: () => ({}), acceptedFile: null })
-    },
-  }),
+vi.mock('react-papaparse', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-papaparse')>()),
   useCSVDownloader: () => ({
     CSVDownloader: ({ children }: { children: ReactNode }) => <>{children}</>,
     Type: { Link: 'link' },
@@ -159,7 +146,13 @@ describe('TextGeneration', () => {
     searchParams.set('mode', 'batch')
     renderGeneration()
     const batch = await screen.findByRole('tabpanel', { name: 'share.generation.tabs.batch' })
-    act(() => acceptCSV.current({ data: [['Name'], ['Alice']] }))
+    await user.upload(
+      batch.querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File(['Name\nAlice'], 'rows.csv', { type: 'text/csv' }),
+    )
+    await waitFor(() =>
+      expect(within(batch).getByRole('button', { name: 'share.generation.run' })).toBeEnabled(),
+    )
     await user.click(within(batch).getByRole('button', { name: 'share.generation.run' }))
     await waitFor(() =>
       expect(sendCompletionMessage).toHaveBeenCalledWith(

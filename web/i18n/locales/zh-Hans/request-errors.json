@@ -40,6 +40,7 @@
   "code.conversation_not_found": "未找到该对话。",
   "code.current_password_incorrect": "当前密码错误。",
   "code.current_workspace_archived": "当前工作空间已归档。",
+  "code.dataset_concurrent_update": "知识库在更新期间发生了变化。请刷新页面后重试。",
   "code.dataset_name_duplicate": "已存在同名知识库，请换一个名称。",
   "code.dataset_not_initialized": "知识库仍在初始化或索引中，请稍后重试。",
   "code.document_already_finished": "该文档已处理完成。请刷新页面或打开文档详情。",

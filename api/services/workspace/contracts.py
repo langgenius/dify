@@ -46,6 +46,7 @@ class WorkspaceMemberWrite:
 class WorkspaceMemberRemoval:
     account_id: str
     email: str
+    account_deleted: bool = False
 
 
 @dataclass(frozen=True)
@@ -183,6 +184,7 @@ class WorkspaceMemberRecord(NamedTuple):
 class WorkspaceMemberPage:
     members: tuple[WorkspaceMemberRecord, ...]
     total: int
+    pending_total: int = 0
 
 
 class WorkspaceMemberRoleSubject(NamedTuple):

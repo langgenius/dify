@@ -179,7 +179,7 @@ const ModelLoadBalancingConfigs = ({
         {!withSwitch && !draftConfig.enabled && modelLoadBalancingEnabled && (
           <button
             type="button"
-            className="absolute inset-0 z-10 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
+            className="absolute inset-0 z-10 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
             aria-labelledby={loadBalancingLabelId}
             onClick={() => toggleModalBalancing(true)}
             data-testid="load-balancing-select-mode"

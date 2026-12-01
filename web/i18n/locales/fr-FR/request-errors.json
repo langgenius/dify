@@ -40,6 +40,7 @@
   "code.conversation_not_found": "La conversation est introuvable.",
   "code.current_password_incorrect": "Le mot de passe actuel est incorrect.",
   "code.current_workspace_archived": "L'espace de travail actuel a été archivé.",
+  "code.dataset_concurrent_update": "La base de connaissances a changé pendant la mise à jour. Actualisez la page et réessayez.",
   "code.dataset_name_duplicate": "Une base de connaissances portant ce nom existe déjà. Choisissez un autre nom.",
   "code.dataset_not_initialized": "La base de connaissances est encore en cours d'initialisation ou d'indexation. Patientez un instant et réessayez.",
   "code.document_already_finished": "Le document a déjà été traité. Actualisez la page ou ouvrez les détails du document.",

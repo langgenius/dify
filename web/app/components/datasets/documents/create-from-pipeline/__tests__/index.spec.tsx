@@ -132,8 +132,9 @@ function renderPage({
 
 const nextButton = () => screen.getByRole('button', { name: 'datasetCreation.stepOne.button' })
 async function uploadDocument(user: ReturnType<typeof userEvent.setup>) {
+  await screen.findByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' })
   await user.upload(
-    await screen.findByLabelText('datasetCreation.stepOne.uploader.browse'),
+    document.querySelector<HTMLInputElement>('input[type="file"]')!,
     new File(['document'], 'Guide.pdf', { type: 'application/pdf' }),
   )
 }
@@ -141,7 +142,9 @@ async function uploadDocument(user: ReturnType<typeof userEvent.setup>) {
 it('redirects users without document-use permission before offering an upload', async () => {
   renderPage({ permissions: [DatasetACLPermission.Edit] })
   await waitFor(() => expect(api.replace).toHaveBeenCalledWith('/datasets/dataset-1/documents'))
-  expect(screen.queryByLabelText('datasetCreation.stepOne.uploader.browse')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).not.toBeInTheDocument()
   expect(api.upload).not.toHaveBeenCalled()
 })
 

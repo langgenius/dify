@@ -167,7 +167,7 @@ catalog:
   '@typescript-eslint/parser': 8.73.0
   '@typescript-eslint/utils': 8.73.0
   '@vitejs/plugin-react': 6.3.0
-  '@vitejs/plugin-rsc': 0.5.39
+  '@vitejs/plugin-rsc': 0.5.40
   '@vitest/browser-playwright': 5.1.0
   '@vitest/coverage-v8': 5.1.0
   '@xmldom/xmldom': 0.9.12
@@ -289,7 +289,7 @@ catalog:
   use-context-selector: 2.0.0
   uuid: 14.0.3
   verkit: 0.5.0
-  vinext: 1.4.6
+  vinext: 1.4.7
   # The workspace uses Vite Plus; the SDK's public peer targets official Vite.
   # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8000

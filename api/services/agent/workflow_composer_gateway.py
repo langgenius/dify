@@ -1,21 +1,16 @@
-"""Connect Console workflow and snippet Composer routes to the shared draft runtime."""
-
-from enum import StrEnum
-from typing import NamedTuple
+"""Connect Console workflow and snippet Composer routes to the remaining legacy operations."""
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from machinery.context import RequestContext
-from models.model import AppMode
-from repositories.app.console_repository import find_console_app
 from repositories.workflow_agent_composer_queries import (
-    WorkflowAgentImpact,
-    find_composer_snippet_id,
     read_workflow_agent_impact,
+    require_workflow_composer_target,
 )
 from services.agent.composer_service import AgentComposerService
 from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.composer_validator import ComposerConfigValidator
+from services.agent.workflow_composer_store import WorkflowAgentImpact, WorkflowComposerTarget
 from services.entities.agent_entities import (
     ComposerCandidatesResponse,
     ComposerSavePayload,
@@ -23,72 +18,16 @@ from services.entities.agent_entities import (
 )
 
 
-class WorkflowComposerTargetKind(StrEnum):
-    """Select the workspace-scoped owner lookup for the target ID."""
-
-    WORKFLOW = "workflow"
-    SNIPPET = "snippet"
-
-
-class WorkflowComposerTarget(NamedTuple):
-    kind: WorkflowComposerTargetKind
-    id: str
-
-
-class WorkflowComposerAppMissingError(Exception):
-    """No eligible Console App exists for the requested workspace."""
-
-
-class WorkflowComposerSnippetMissingError(Exception):
-    """No snippet exists for the requested workspace."""
-
-
 class WorkflowComposerGateway:
-    """Own sessions around the legacy Workflow and Snippet Composer operations.
+    """Own sessions around the remaining legacy operations.
 
-    TODO: Remove this gateway when the repository owns draft queries and the
-    atomic binding and snapshot writes, and the Composer service owns KnowledgeFS
-    authorization, tool discovery, and post-commit retirement. Preserve inline
-    debug conversation initialization when migrating the read path.
+    TODO: Replace the legacy command paths once binding and snapshot writes,
+    KnowledgeFS authorization, tool discovery and retirement have explicit owners.
     """
 
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         """Use the application's session factory for scoped reads and write transactions."""
         self._sessions = session_factory
-
-    @staticmethod
-    def _require_target(session: Session, *, tenant_id: str, target: WorkflowComposerTarget) -> str:
-        """Resolve an eligible tenant App or snippet, preserving each surface's owner gate."""
-        if target.kind == WorkflowComposerTargetKind.SNIPPET:
-            snippet_id = find_composer_snippet_id(session, tenant_id=tenant_id, snippet_id=target.id)
-            if snippet_id is None:
-                raise WorkflowComposerSnippetMissingError
-            return snippet_id
-
-        app = find_console_app(session, workspace_id=tenant_id, app_id=target.id)
-        if app is None:
-            raise WorkflowComposerAppMissingError
-        if AppMode.value_of(app.mode) not in (AppMode.WORKFLOW, AppMode.ADVANCED_CHAT):
-            raise WorkflowComposerAppMissingError(
-                "App mode is not in the supported list: {'workflow', 'advanced-chat'}"
-            )
-        return app.id
-
-    def get(
-        self, context: RequestContext, target: WorkflowComposerTarget, *, node_id: str, snapshot_id: str | None
-    ) -> dict[str, object]:
-        """Load the requested Composer state and commit any inline debug conversation initialization."""
-        tenant_id = context.active_workspace_id
-        with self._sessions.begin() as session:
-            app_id = self._require_target(session, tenant_id=tenant_id, target=target)
-            return AgentComposerService.load_workflow_composer(
-                session=session,
-                tenant_id=tenant_id,
-                app_id=app_id,
-                node_id=node_id,
-                account_id=context.account_id,
-                snapshot_id=snapshot_id,
-            )
 
     def save(
         self, context: RequestContext, target: WorkflowComposerTarget, *, node_id: str, payload: ComposerSavePayload
@@ -96,7 +35,7 @@ class WorkflowComposerGateway:
         """Save using the shared draft engine, which commits before scheduling retirement."""
         tenant_id = context.active_workspace_id
         with self._sessions() as session:
-            app_id = self._require_target(session, tenant_id=tenant_id, target=target)
+            app_id = require_workflow_composer_target(session, tenant_id=tenant_id, target=target)
             return AgentComposerService.save_workflow_composer(
                 session=session,
                 tenant_id=tenant_id,
@@ -117,7 +56,7 @@ class WorkflowComposerGateway:
         """Commit the owned inline Agent and its binding as one unit."""
         tenant_id = context.active_workspace_id
         with self._sessions.begin() as session:
-            app_id = self._require_target(session, tenant_id=tenant_id, target=target)
+            app_id = require_workflow_composer_target(session, tenant_id=tenant_id, target=target)
             return AgentComposerService.copy_workflow_composer_from_roster(
                 session=session,
                 tenant_id=tenant_id,
@@ -135,7 +74,7 @@ class WorkflowComposerGateway:
         """Validate publish rules and dataset ownership without changing the draft."""
         tenant_id = context.active_workspace_id
         with self._sessions() as session:
-            self._require_target(session, tenant_id=tenant_id, target=target)
+            require_workflow_composer_target(session, tenant_id=tenant_id, target=target)
             ComposerConfigValidator.validate_publish_payload(payload)
             AgentComposerService.validate_knowledge_datasets(
                 session=session, tenant_id=tenant_id, agent_soul=payload.agent_soul
@@ -148,7 +87,7 @@ class WorkflowComposerGateway:
         """Materialize workflow candidates before calling the workspace plugin discovery API."""
         tenant_id = context.active_workspace_id
         with self._sessions() as session:
-            app_id = self._require_target(session, tenant_id=tenant_id, target=target)
+            app_id = require_workflow_composer_target(session, tenant_id=tenant_id, target=target)
             response = AgentComposerService.prepare_workflow_candidates(
                 session=session, tenant_id=tenant_id, app_id=app_id, node_id=node_id, user_id=context.account_id
             )
@@ -161,5 +100,5 @@ class WorkflowComposerGateway:
         """Return affected bindings of the tenant snapshot, or the empty impact for no selection."""
         tenant_id = context.active_workspace_id
         with self._sessions() as session:
-            self._require_target(session, tenant_id=tenant_id, target=target)
+            require_workflow_composer_target(session, tenant_id=tenant_id, target=target)
             return read_workflow_agent_impact(session, tenant_id=tenant_id, current_snapshot_id=snapshot_id or None)

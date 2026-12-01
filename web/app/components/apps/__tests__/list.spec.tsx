@@ -5,13 +5,15 @@ import type { StepByStepTourSessionState } from '@/app/components/step-by-step-t
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { zAppPagination } from '@dify/contracts/api/console/apps/zod.gen'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider as JotaiProvider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { AppDetailTop } from '@/app/components/app-sidebar/app-detail-top'
 import { stepByStepTourSessionAtom } from '@/app/components/step-by-step-tour/state'
+import { toast } from '@/app/notifications'
+import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
@@ -531,6 +533,53 @@ it('opens DSL import with the file dropped on the app list', async () => {
   fireEvent.drop(catalog(), { dataTransfer: { files: [file], types: ['Files'] } })
   const dialog = await screen.findByRole('dialog', { name: 'app.importApp' })
   expect(within(dialog).getByText('example.yml')).toBeInTheDocument()
+})
+
+describe('dropping files that cannot be imported', () => {
+  const yml = (name: string) =>
+    new File(['version: 0.1.0\nkind: app'], name, { type: 'application/yaml' })
+  const drop = (files: File[]) =>
+    fireEvent.drop(catalog(), { dataTransfer: { files, types: ['Files'] } })
+
+  beforeEach(async () => {
+    // Load the lazy import dialog up front so its absence is not just a pending chunk.
+    await import('@/app/components/app/create-from-dsl-modal')
+    render(<AppToaster timeout={0} />)
+  })
+  afterEach(() => toast.dismiss())
+
+  it('reports an unsupported file type without opening the import dialog', async () => {
+    await setup()
+
+    drop([new File(['x'], 'notes.txt', { type: 'text/plain' })])
+
+    expect(
+      await screen.findByText('app.dslUploader.invalidFileType:{"types":".yaml, .yml, .ifpkg"}'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'app.importApp' })).not.toBeInTheDocument()
+  })
+
+  it('reports a multi-file drop without opening the import dialog', async () => {
+    await setup()
+
+    drop([yml('first.yml'), yml('second.yml')])
+
+    expect(
+      await screen.findByText('datasetCreation.stepOne.uploader.validation.count'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'app.importApp' })).not.toBeInTheDocument()
+  })
+
+  it('ignores a dropped DSL file without workspace creation permission', async () => {
+    await setup('', { workspacePermissionKeys: [] })
+    const files = [yml('example.yml')]
+
+    fireEvent.dragEnter(catalog(), { dataTransfer: { files, types: ['Files'] } })
+    expect(catalog().closest('[data-dragging]')).toBeNull()
+    drop(files)
+
+    expect(screen.queryByRole('dialog', { name: 'app.importApp' })).not.toBeInTheDocument()
+  })
 })
 
 it('opens real tag management from the list filter', async () => {
