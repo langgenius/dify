@@ -18,7 +18,6 @@ type AlertCloseProps = Omit<
   'children' | 'size' | 'variant' | 'tone' | 'aria-label' | 'aria-labelledby'
 > & {
   'aria-label': string
-  'aria-labelledby'?: never
 }
 
 function Alert({ type, className, children, role, ...props }: AlertProps) {

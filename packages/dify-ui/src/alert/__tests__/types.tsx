@@ -21,14 +21,17 @@ export function alertTypeContracts(
 ) {
   expectTypeOf<AlertProps['type']>().toEqualTypeOf<'info' | 'success' | 'warning' | 'error'>()
   expectTypeOf<AlertCloseProps['aria-label']>().toEqualTypeOf<string>()
-  expectTypeOf<AlertCloseProps['aria-labelledby']>().toBeUndefined()
   expectTypeOf<
     Extract<keyof AlertCloseProps, 'children' | 'size' | 'variant' | 'tone'>
   >().toBeNever()
+  expectTypeOf<Extract<keyof AlertCloseProps, 'aria-labelledby'>>().toEqualTypeOf<never>()
   expectTypeOf<AlertActionsProps>().toEqualTypeOf<React.ComponentProps<'div'>>()
 
   const checkTitleProps = (props: AlertTitleProps) => props.render
   const checkDescriptionProps = (props: AlertDescriptionProps) => props.render
+  const checkSpreadCloseAriaProps = (ariaProps: React.AriaAttributes) => (
+    <AlertClose {...ariaProps} aria-label="Dismiss alert" />
+  )
 
   const composed = (
     <Alert type="warning" role="note" ref={divRef}>
@@ -82,15 +85,12 @@ export function alertTypeContracts(
   // @ts-expect-error AlertClose requires an aria-label.
   const closeMissingLabel = <AlertClose />
 
-  // @ts-expect-error AlertClose requires aria-label and forbids aria-labelledby.
+  // @ts-expect-error AlertClose requires an aria-label even when aria-labelledby is provided.
   const closeLabelledBy = <AlertClose aria-labelledby="close-label" />
-
-  // @ts-expect-error AlertClose forbids aria-labelledby even when aria-label is provided.
-  const closeWithBothLabels = <AlertClose aria-label="Dismiss" aria-labelledby="close-label" />
 
   const closePropsWithLabelledBy: AlertCloseProps = {
     'aria-label': 'Dismiss',
-    // @ts-expect-error AlertClose forbids aria-labelledby in AlertCloseProps.
+    // @ts-expect-error AlertClose omits aria-labelledby from AlertCloseProps.
     'aria-labelledby': 'close-label',
   }
 
@@ -108,11 +108,11 @@ export function alertTypeContracts(
 
   return {
     checkDescriptionProps,
+    checkSpreadCloseAriaProps,
     checkTitleProps,
     closeLabelledBy,
     closeMissingLabel,
     closePropsWithLabelledBy,
-    closeWithBothLabels,
     closeWithChildren,
     closeWithSize,
     closeWithTone,
