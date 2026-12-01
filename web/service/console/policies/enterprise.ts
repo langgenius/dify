@@ -140,12 +140,11 @@ export function enterprisePolicies(consoleQuery: ConsoleQuery): ConsolePolicies[
                 await client.cancelQueries({ queryKey: siteKey, exact: true })
               client.setQueryData(siteKey, site)
               // The site comes from the response; waits for the subjects the save may replace.
-              return client.invalidateQueries({
-                queryKey:
-                  consoleQuery.enterprise.appDeploy.accessService.getEnvironmentWebAppSubjects.queryKey(
-                    { input },
-                  ),
-              })
+              return invalidateQueryKeys(client, [
+                consoleQuery.enterprise.appDeploy.accessService.getEnvironmentWebAppSubjects.queryKey(
+                  { input },
+                ),
+              ])
             },
           },
         },

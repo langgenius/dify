@@ -115,9 +115,7 @@ async function setup(
   onTestFinished(() => stores.store.getState().debouncedSyncWorkflowDraft.cancel?.())
   const WorkflowProviders = createWorkflowWrapper(stores, undefined, queryClient)
   const { wrapper: UrlState } = createNuqsTestWrapper()
-  const featureResponse = queryClient.getQueryData<GetFeaturesResponse>(
-    consoleQuery.features.get.queryKey(),
-  )
+  const featureResponse = queryClient.getQueryData(consoleQuery.features.get.queryKey())
   if (!featureResponse) throw new Error('Expected the initial feature response fixture')
   features.mockResolvedValue(featureResponse)
   if (featureRequest) {

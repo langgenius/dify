@@ -9,7 +9,7 @@ import type { ChangeEvent, InputEvent, KeyboardEvent } from 'react'
 import type { SkillDraftMutationCoordinator } from '../mutations'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import dynamic from 'next/dynamic'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -285,39 +285,43 @@ export function SkillFileEditor({
     setExternalContentRevision((revision) => revision + 1)
   }, [draftContent, editableDraftContent])
   const shouldFetchTextFileContent = !!file && isTextFile(file) && file.content == null
-  const textContentQuery = useQuery({
-    queryKey: ['skill-file-text-content', skillId, selectedVersionId, filePath, fileHash],
-    meta: { errorToast: false },
-    queryFn: async () => {
-      if (!filePath) throw new Error('file path is required')
-      const blob = await fetchSkillFileBlob({
-        path: filePath,
-        skillId,
-        versionId: selectedVersionId,
-      })
-      return blob.text()
-    },
-    enabled: shouldFetchTextFileContent,
-  })
+  const textContentQuery = useQuery(
+    queryOptions({
+      queryKey: ['skill-file-text-content', skillId, selectedVersionId, filePath, fileHash],
+      meta: { errorToast: false },
+      queryFn: async () => {
+        if (!filePath) throw new Error('file path is required')
+        const blob = await fetchSkillFileBlob({
+          path: filePath,
+          skillId,
+          versionId: selectedVersionId,
+        })
+        return blob.text()
+      },
+      enabled: shouldFetchTextFileContent,
+    }),
+  )
   const isTextContentUnavailable = shouldFetchTextFileContent && textContentQuery.data == null
   const isTextContentPending = isTextContentUnavailable && textContentQuery.isPending
   const isTextContentError = isTextContentUnavailable && textContentQuery.isError
   const canEdit = !!file && isTextFile(file) && !readonly && !isTextContentUnavailable
   const canPreviewBinaryFile =
     !!file && !isTextFile(file) && (isSkillImageFile(file) || isSkillPdfFile(file))
-  const binaryPreviewQuery = useQuery({
-    queryKey: ['skill-file-blob-preview', skillId, selectedVersionId, filePath, fileHash],
-    meta: { errorToast: false },
-    queryFn: () => {
-      if (!filePath) throw new Error('file path is required')
-      return fetchSkillFileBlob({
-        path: filePath,
-        skillId,
-        versionId: selectedVersionId,
-      })
-    },
-    enabled: canPreviewBinaryFile,
-  })
+  const binaryPreviewQuery = useQuery(
+    queryOptions({
+      queryKey: ['skill-file-blob-preview', skillId, selectedVersionId, filePath, fileHash],
+      meta: { errorToast: false },
+      queryFn: () => {
+        if (!filePath) throw new Error('file path is required')
+        return fetchSkillFileBlob({
+          path: filePath,
+          skillId,
+          versionId: selectedVersionId,
+        })
+      },
+      enabled: canPreviewBinaryFile,
+    }),
+  )
   const downloadMutation = useMutation({
     meta: { errorToast: false },
     mutationFn: () => {

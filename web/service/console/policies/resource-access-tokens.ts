@@ -45,7 +45,7 @@ export function resourceAccessTokenPolicies(
                     total: Math.max(0, current.total - 1),
                   }
                 })
-                void client.invalidateQueries({ queryKey })
+                void invalidateQueryKeys(client, [queryKey])
               },
             },
           },

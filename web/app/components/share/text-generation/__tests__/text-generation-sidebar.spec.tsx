@@ -1,7 +1,3 @@
-import type {
-  WebAccountProfileResponse,
-  WebSystemFeatureResponse,
-} from '@dify/contracts/api/web/types.gen'
 import type { ComponentProps } from 'react'
 import type { PromptConfig, SavedMessage } from '@/models/debug'
 import type { SiteInfo } from '@/models/share'
@@ -190,12 +186,14 @@ const createEntryWithConnections = (authenticated: boolean) =>
 
 const renderWorkflow = (overrides: Partial<typeof baseProps> = {}, entry = authenticatedEntry) => {
   const queryClient = createTestQueryClient()
-  queryClient.setQueryData<WebSystemFeatureResponse>(webAppQuery.systemFeatures.get.queryKey(), {
+  queryClient.setQueryData(webAppQuery.systemFeatures.get.queryKey(), {
     ...createSystemFeaturesFixture(),
     console_web_url: entryParameters.console_web_url,
   })
-  queryClient.setQueryData<WebAccountProfileResponse>(
-    [...webAppQuery.account.profile.get.queryKey(), getWebAppAuthSessionSnapshot()],
+  queryClient.setQueryData(
+    webAppQuery.account.profile.get.queryOptions({
+      context: { authSession: getWebAppAuthSessionSnapshot() },
+    }).queryKey,
     {
       name: 'Alice',
       email: 'alice@example.com',
