@@ -426,3 +426,28 @@ it('keeps the tag popup above Dify results and pages through tagged agents in Al
     query: { page: 1, limit: 20, tag_ids: [researchTag.id, financeTag.id, supportTag.id] },
   })
 })
+
+it('retains the search when clearing a tag filter', async () => {
+  const { picker } = await setup()
+  await picker.getByRole('tab', { name: 'External', exact: true }).click()
+  const search = picker.getByRole('searchbox', { name: 'Search agents', exact: true })
+  await search.fill('review')
+  const contractAgent = picker.getByRole('button', { name: /Contract Review Agent/ })
+  await expect.element(contractAgent).toBeVisible()
+
+  await picker.getByRole('button', { name: 'Tags', exact: true }).click()
+  const finance = page
+    .getByRole('dialog', { name: 'Tags' })
+    .getByRole('checkbox', { name: 'Finance' })
+  await finance.click()
+  await expect
+    .poll(() => mocks.fetchExternal.mock.lastCall?.[0])
+    .toMatchObject({ query: { keyword: 'review', tag_ids: [financeTag.id] } })
+  await expect.element(contractAgent).not.toBeInTheDocument()
+  await expect.element(picker.getByRole('button', { name: /Document Review Agent/ })).toBeVisible()
+
+  await finance.click()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(contractAgent).toBeVisible()
+  await expect.element(search).toHaveValue('review')
+})

@@ -4,6 +4,7 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { uploadImage as selectImageFile } from '@/app/components/base/icon-picker/__tests__/upload-image'
 import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import app from '@/i18n/locales/en-US/app.json'
@@ -194,7 +195,7 @@ it('saves an image file ID and displays the server icon URL after saving and rel
     }
     return asset
   })
-  await picker().getByTestId('image-input').upload(file)
+  await selectImageFile(file, picker())
   const preview = picker().getByRole('img', { name: 'Image', exact: true })
   await expect.element(preview).toBeVisible()
   await expect.poll(() => (preview.element() as HTMLImageElement).naturalWidth).toBe(1)

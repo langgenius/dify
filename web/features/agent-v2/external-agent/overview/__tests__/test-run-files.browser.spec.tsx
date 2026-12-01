@@ -308,7 +308,7 @@ it('shows the selected agent file extensions and uses them when the browser omit
   await expect
     .element(panel().getByRole('button', { name: 'Remove notes.MARKDOWN', exact: true }))
     .toBeVisible()
-  expect(api.upload.mock.calls[0]![0].body.file.type).toBe('text/markdown')
+  await expect.poll(() => api.upload.mock.calls[0]?.[0].body.file.type).toBe('text/markdown')
   await input.upload(new File(['image'], 'photo.png', { type: 'image/png' }))
   await expect
     .element(panel().getByRole('alert'))
