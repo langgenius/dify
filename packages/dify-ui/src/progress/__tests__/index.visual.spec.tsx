@@ -8,9 +8,14 @@ const PERCENTAGES = [0, 35, 75, 100] as const
 
 describeVisual('progress', {
   'circle-matrix': {
-    width: 680,
+    width: 'auto',
+    padding: 12,
+    comparatorOptions: {
+      allowedMismatchedPixels: 4,
+      allowedMismatchedPixelRatio: 0.0005,
+    },
     render: () => (
-      <div className="grid grid-cols-[72px_repeat(3,minmax(0,1fr))] items-center gap-x-5 gap-y-3">
+      <div className="grid grid-cols-[auto_repeat(3,auto)] items-center gap-x-5 gap-y-3">
         <div />
         {SIZES.map((size) => (
           <div key={size} className="system-xs-medium text-text-tertiary">

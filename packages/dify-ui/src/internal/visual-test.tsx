@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import type { Locator } from 'vite-plus/test/browser'
+import type { Locator, ScreenshotMatcherOptions } from 'vite-plus/test/browser'
 import type { RenderResult } from 'vitest-browser-react'
 import { describe, expect, it, onTestFinished } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
@@ -9,6 +9,8 @@ import { cn } from '../cn'
 export type VisualTheme = 'light' | 'dark'
 
 type VisualTarget = 'canvas' | 'page'
+type VisualComparatorOptions = ScreenshotMatcherOptions<'pixelmatch'>['comparatorOptions']
+type VisualScreenshotOptions = ScreenshotMatcherOptions<'pixelmatch'>['screenshotOptions']
 
 type VisualCaseContext = {
   theme: VisualTheme
@@ -19,6 +21,8 @@ type VisualCaseContext = {
 export type VisualCaptureContext = VisualCaseContext & {
   screenshotName: string
   target: VisualTarget
+  comparatorOptions?: VisualComparatorOptions
+  screenshotOptions?: VisualScreenshotOptions
 }
 
 type VisualRenderFn = (theme: VisualTheme) => React.ReactNode
@@ -31,6 +35,8 @@ export type VisualCaseOptions = {
   padding?: number
   className?: string
   target?: VisualTarget
+  comparatorOptions?: VisualComparatorOptions
+  screenshotOptions?: VisualScreenshotOptions
   play?: (context: VisualCaseContext) => Promise<void> | void
   themes?: readonly VisualTheme[]
   capture?: (context: VisualCaptureContext) => Promise<void> | void
@@ -86,6 +92,16 @@ function resolveScreenshotBaseName(explicitName?: string): string {
   return `${rawBaseName}-${hash}${captureSuffix}`
 }
 
+function mergeOptionalRecord<T extends Record<string, unknown>>(
+  base?: T,
+  override?: T,
+): T | undefined {
+  if (!base && !override) {
+    return undefined
+  }
+  return { ...base, ...override } as T
+}
+
 function normalizeVisualCase(
   scenario: VisualScenario,
   defaults?: VisualMatrixOptions & { name?: string },
@@ -98,6 +114,8 @@ function normalizeVisualCase(
     ...defaults,
     ...scenario,
     className: mergedClassName || undefined,
+    comparatorOptions: mergeOptionalRecord(defaults?.comparatorOptions, scenario.comparatorOptions),
+    screenshotOptions: mergeOptionalRecord(defaults?.screenshotOptions, scenario.screenshotOptions),
   }
 }
 
@@ -155,12 +173,26 @@ async function captureDefaultScreenshot({
   canvas,
   screenshotName,
   target,
+  comparatorOptions,
+  screenshotOptions,
 }: VisualCaptureContext): Promise<void> {
+  const matcherOptions: ScreenshotMatcherOptions<'pixelmatch'> | undefined =
+    comparatorOptions || screenshotOptions
+      ? {
+          ...(comparatorOptions ? { comparatorOptions } : {}),
+          ...(screenshotOptions ? { screenshotOptions } : {}),
+        }
+      : undefined
+
   if (target === 'page') {
-    await expect(page).toMatchScreenshot(screenshotName)
+    await (matcherOptions
+      ? expect(page).toMatchScreenshot(screenshotName, matcherOptions)
+      : expect(page).toMatchScreenshot(screenshotName))
     return
   }
-  await expect.element(canvas).toMatchScreenshot(screenshotName)
+  await (matcherOptions
+    ? expect.element(canvas).toMatchScreenshot(screenshotName, matcherOptions)
+    : expect.element(canvas).toMatchScreenshot(screenshotName))
 }
 
 /**
@@ -179,6 +211,8 @@ export async function expectVisualThemes(
     padding,
     className,
     target = 'canvas',
+    comparatorOptions,
+    screenshotOptions,
     play,
     themes = VISUAL_THEMES,
     capture = captureDefaultScreenshot,
@@ -218,6 +252,8 @@ export async function expectVisualThemes(
         screen,
         screenshotName: `${baseName}-${theme}`,
         target,
+        ...(comparatorOptions ? { comparatorOptions } : {}),
+        ...(screenshotOptions ? { screenshotOptions } : {}),
       })
 
       if (document.activeElement instanceof HTMLElement) {

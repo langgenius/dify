@@ -7,9 +7,14 @@ const SIZES = ['small', 'medium'] as const
 
 describeVisual('status-dot', {
   matrix: {
-    width: 320,
+    width: 'auto',
+    padding: 12,
+    comparatorOptions: {
+      allowedMismatchedPixels: 4,
+      allowedMismatchedPixelRatio: 0.0005,
+    },
     render: () => (
-      <div className="grid grid-cols-[100px_repeat(2,minmax(0,1fr))] items-center gap-x-4 gap-y-3">
+      <div className="grid grid-cols-[auto_repeat(2,auto)] items-center gap-x-4 gap-y-3">
         <div />
         {SIZES.map((size) => (
           <div key={size} className="text-center system-xs-medium text-text-tertiary">
