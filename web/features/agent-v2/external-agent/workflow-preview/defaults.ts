@@ -14,7 +14,7 @@ export const externalAgentDefaultWaitLimit: Readonly<ExternalAgentWorkflowWaitLi
   retry_interval_seconds: 5,
 }
 
-export const externalAgentDefaultOutputs: DeclaredOutputConfig[] = [
+const externalAgentDefaultOutputs: DeclaredOutputConfig[] = [
   { name: 'text', type: 'string', required: true },
 ]
 

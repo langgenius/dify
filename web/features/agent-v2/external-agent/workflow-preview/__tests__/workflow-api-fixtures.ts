@@ -8,7 +8,7 @@ import {
 import { apiError, setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
 
-export const workflowDifyAgent: AgentInviteOptionResponse = {
+const workflowDifyAgent: AgentInviteOptionResponse = {
   id: '88888888-8888-4888-8888-888888888888',
   name: 'Research Agent',
   description: 'Researches public information.',

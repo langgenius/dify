@@ -23,7 +23,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { formatForDisplay, matchesKeyboardEvent } from '@tanstack/react-hotkeys'
+import { matchesKeyboardEvent, useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -59,6 +59,7 @@ function TestAgentSession({
   const { run, tab, setTab, startRun, stopRun, resetRun } = testRun
   const skills = overview.skills
   const { t } = useTranslation(['agentRoster', 'common'])
+  const formatForDisplay = useFormatForDisplay()
   const [expanded, setExpanded] = useState(false)
   const [showAllExamples, setShowAllExamples] = useState(false)
   const taskRef = useRef<HTMLTextAreaElement>(null)

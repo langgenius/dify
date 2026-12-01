@@ -47,7 +47,7 @@ export function asRecord(value: unknown): Record<string, unknown> {
     : {}
 }
 
-export function stringValues(value: unknown): string[] {
+function stringValues(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === 'string')
     : []

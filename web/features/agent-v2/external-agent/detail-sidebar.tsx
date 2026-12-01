@@ -13,7 +13,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { formatForDisplay } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
@@ -36,6 +36,7 @@ import { getExternalAgentMonitoringPath, getExternalAgentOverviewPath } from './
 
 function ExternalAgentTop({ expand, onToggle }: { expand: boolean; onToggle: () => void }) {
   const { t } = useTranslation(['agentRoster', 'navigation', 'app'])
+  const formatForDisplay = useFormatForDisplay()
   const toggle = (
     <DetailSidebarToggleButton
       expand={expand}
