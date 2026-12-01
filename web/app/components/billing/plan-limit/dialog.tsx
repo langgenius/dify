@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -15,7 +16,7 @@ import { PlanLimitUpgradeButton } from './upgrade-button'
 
 type PlanLimitDialogProps = {
   title: string
-  description: string
+  description: ReactNode
   open: boolean
   dismissLabel?: string
   upgradeLabel?: string | null

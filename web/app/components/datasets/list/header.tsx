@@ -1,6 +1,7 @@
 'use client'
 
 import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
@@ -20,6 +21,8 @@ type Props = {
   isCurrentWorkspaceOwner: boolean
   keywords: string
   tagFilterValue: string[]
+  storageLimited?: boolean
+  onOpenStorageLimit?: () => void
   onCreateDataset: () => void
   onCreateFromPipeline: () => void
   onConnectDataset: () => void
@@ -41,6 +44,8 @@ const DatasetListHeader = ({
   isCurrentWorkspaceOwner,
   keywords,
   tagFilterValue,
+  storageLimited,
+  onOpenStorageLimit,
   onCreateDataset,
   onCreateFromPipeline,
   onConnectDataset,
@@ -54,7 +59,8 @@ const DatasetListHeader = ({
   stepByStepTourCreateMenuTarget,
 }: Props) => {
   const { t } = useTranslation(['common', 'dataset'])
-  const showCreateMenu = canCreateDataset || canConnectExternalDataset
+  const showStorageButton = canCreateDataset && storageLimited && !canConnectExternalDataset
+  const showCreateMenu = !showStorageButton && (canCreateDataset || canConnectExternalDataset)
   const createMenu = useStepByStepTourControlledMenu({
     controlledOpen: stepByStepTourCreateMenuOpen,
   })
@@ -91,6 +97,19 @@ const DatasetListHeader = ({
         )}
       </div>
       <div className="flex items-center gap-2">
+        {showStorageButton && (
+          <Button
+            variant="primary"
+            size="medium"
+            className="px-2 shadow-xs"
+            aria-haspopup="dialog"
+            onClick={onOpenStorageLimit}
+          >
+            <span aria-hidden className="i-ri-lock-line size-4 shrink-0" />
+            <span>{t(($) => $['operation.create'], { ns: 'common' })}</span>
+            <span aria-hidden className="i-ri-arrow-down-s-line size-4 shrink-0" />
+          </Button>
+        )}
         {showCreateMenu && (
           <Menu modal={false} open={createMenu.open} onOpenChange={createMenu.onOpenChange}>
             <MenuTrigger
@@ -101,7 +120,13 @@ const DatasetListHeader = ({
                   className="px-2 shadow-xs"
                   data-step-by-step-tour-target={stepByStepTourCreateMenuTarget}
                 >
-                  <span aria-hidden className="i-ri-add-line size-4 shrink-0" />
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'size-4 shrink-0',
+                      storageLimited ? 'i-ri-lock-line' : 'i-ri-add-line',
+                    )}
+                  />
                   <span>{t(($) => $['operation.create'], { ns: 'common' })}</span>
                   <span aria-hidden className="i-ri-arrow-down-s-line size-4 shrink-0" />
                 </Button>

@@ -131,3 +131,36 @@ describe('NewKnowledgeList card actions', () => {
     })
   })
 })
+
+it('opens the storage upgrade dialog instead of navigating at the Cloud limit', async () => {
+  fake.use({
+    console: {
+      features: { vectorSpace: { get: () => ({ size: 50, limit: 50 }) } },
+    },
+  })
+  await setup({
+    currentWorkspace: { role: 'owner' },
+    systemFeatures: { deployment_edition: 'CLOUD' },
+  })
+
+  await page.getByRole('button', { name: 'common.operation.create' }).click()
+  const dialog = page.getByRole('dialog', { name: 'billing.vectorSpace.createLimitTitle' })
+  await expect.element(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'common.operation.cancel' }).click()
+  await expect.element(dialog).not.toBeInTheDocument()
+})
+
+it('keeps the creation link when vector storage usage is unknown', async () => {
+  fake.use({
+    console: {
+      features: { vectorSpace: { get: () => ({ size: 50, limit: 50, usage_unknown: true }) } },
+    },
+  })
+  await setup({
+    currentWorkspace: { role: 'owner' },
+    systemFeatures: { deployment_edition: 'CLOUD' },
+  })
+  await expect
+    .element(page.getByRole('link', { name: 'common.operation.create' }).first())
+    .toHaveAttribute('href', '/datasets/new/create')
+})

@@ -8,6 +8,8 @@ import { useAtomValue, useSetAtom } from 'jotai'
 import { parseAsStringLiteral, useQueryState } from 'nuqs'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { KnowledgeStorageLimitDialog } from '@/app/components/billing/plan-limit/knowledge-storage'
+import { useKnowledgeStorageLimit } from '@/app/components/billing/plan-limit/use-knowledge-storage-limit'
 import {
   activeStepByStepTourGuideGroupAtom,
   activeStepByStepTourGuideIndexAtom,
@@ -59,6 +61,12 @@ function LegacyList() {
 
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canCreateDataset = hasPermission(workspacePermissionKeys, 'dataset.create_and_management')
+  const { storageLimit } = useKnowledgeStorageLimit(canCreateDataset)
+  const [showStorageLimit, setShowStorageLimit] = useState(false)
+  const openDatasetCreation = (href: string) => {
+    if (storageLimit !== null) setShowStorageLimit(true)
+    else push(href)
+  }
   const canConnectExternalDataset = hasPermission(
     workspacePermissionKeys,
     'dataset.external.connect',
@@ -137,8 +145,10 @@ function LegacyList() {
         isCurrentWorkspaceOwner={isCurrentWorkspaceOwner}
         keywords={keywords}
         tagFilterValue={tagFilterValue}
-        onCreateDataset={() => push('/datasets/create')}
-        onCreateFromPipeline={() => push('/datasets/create-from-pipeline')}
+        storageLimited={storageLimit !== null}
+        onOpenStorageLimit={() => setShowStorageLimit(true)}
+        onCreateDataset={() => openDatasetCreation('/datasets/create')}
+        onCreateFromPipeline={() => openDatasetCreation('/datasets/create-from-pipeline')}
         onConnectDataset={() => push('/datasets/connect')}
         onCreatorsChange={(value) => void setCreatorIDs(value)}
         onIncludeAllChange={toggleIncludeAll}
@@ -181,6 +191,13 @@ function LegacyList() {
           }
           stepByStepTourActionMenuOpen={shouldOpenStepByStepTourDatasetCardActionMenu}
           stepByStepTourCardTarget={STEP_BY_STEP_TOUR_TARGETS.knowledgeWithDatasetsFirstCard}
+        />
+      )}
+      {storageLimit !== null && (
+        <KnowledgeStorageLimitDialog
+          limit={storageLimit}
+          open={showStorageLimit}
+          onClose={() => setShowStorageLimit(false)}
         />
       )}
       <TagManagementDialog

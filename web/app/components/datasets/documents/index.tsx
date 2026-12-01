@@ -23,6 +23,9 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { PlanLimitDialog } from '@/app/components/billing/plan-limit/dialog'
+import { useKnowledgeStorageLimit } from '@/app/components/billing/plan-limit/use-knowledge-storage-limit'
+import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toCreationDataSourceType } from '@/app/components/datasets/dataset-fields'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -49,7 +52,7 @@ const TERMINAL_INDEXING_STATUSES = new Set(['completed', 'paused', 'error'])
 const FORCED_POLLING_STATUSES = new Set(['queuing', 'indexing', 'paused'])
 
 const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
-  const { t } = useTranslation(['common', 'datasetDocuments'])
+  const { t } = useTranslation(['common', 'datasetDocuments', 'billing'])
   const describeRequestError = useRequestErrorDescriber()
   const listRef = useRef<HTMLDivElement>(null)
   const [deleteDialog] = useState(() =>
@@ -177,15 +180,29 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
     onUpdateDocList: invalidDocumentList,
   })
 
+  const { canUpgrade, storageLimit } = useKnowledgeStorageLimit(datasetACLCapabilities.canUse)
+  const { data: documentsAtLimit } = useQuery(
+    consoleQuery.features.get.queryOptions({
+      enabled: canUpgrade && datasetACLCapabilities.canUse,
+      select: ({ documents_upload_quota }) => isQuotaReached(getCountQuota(documents_upload_quota)),
+    }),
+  )
+  const [showDocumentLimit, setShowDocumentLimit] = useState(false)
+  const uploadsRestricted = canUpgrade && (storageLimit !== null || documentsAtLimit === true)
+
   // Route to document creation page
   const routeToDocCreate = useCallback(() => {
     if (!datasetACLCapabilities.canUse) return
+    if (uploadsRestricted) {
+      setShowDocumentLimit(true)
+      return
+    }
     if (dataset?.runtime_mode === 'rag_pipeline') {
       router.push(`/datasets/${datasetId}/documents/create-from-pipeline`)
       return
     }
     router.push(`/datasets/${datasetId}/documents/create`)
-  }, [dataset?.runtime_mode, datasetACLCapabilities.canUse, datasetId, router])
+  }, [dataset?.runtime_mode, datasetACLCapabilities.canUse, datasetId, router, uploadsRestricted])
 
   const total = documentsRes?.total || 0
   const documentsList = documentsRes?.data
@@ -274,6 +291,14 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
       >
         {renderContent()}
       </div>
+      {uploadsRestricted && (
+        <PlanLimitDialog
+          title={t(($) => $['vectorSpace.documentLimitTitle'], { ns: 'billing' })}
+          description={t(($) => $['vectorSpace.documentLimitDescription'], { ns: 'billing' })}
+          open={showDocumentLimit}
+          onClose={() => setShowDocumentLimit(false)}
+        />
+      )}
       <AlertDialog
         handle={deleteDialog}
         onOpenChange={(open, details) => {
