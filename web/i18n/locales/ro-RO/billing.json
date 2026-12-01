@@ -12,6 +12,7 @@
   "errors.operationFailed": "Nu am putut finaliza această solicitare. Încercați din nou mai târziu. Dacă problema persistă, contactați asistența.",
   "errors.requestInProgress": "Solicitarea anterioară este încă în curs de procesare. Încercați din nou în câteva momente.",
   "errors.unavailable": "Acest serviciu este temporar indisponibil. Încercați din nou mai târziu.",
+  "planLimit.contactWorkspaceAdmin": "Contact your workspace admin to upgrade.",
   "plans.community.btnText": "Începe cu Comunitatea",
   "plans.community.description": "Pentru utilizatori individuali, echipe mici sau proiecte necomerciale",
   "plans.community.features": [

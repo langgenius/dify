@@ -52,6 +52,7 @@ function EmptyAction({
   href,
   iconClassName,
   iconSizeClassName,
+  onClick,
   recommended = false,
   title,
 }: {
@@ -59,6 +60,7 @@ function EmptyAction({
   href?: string
   iconClassName: string
   iconSizeClassName?: string
+  onClick?: () => void
   recommended?: boolean
   title: string
 }) {
@@ -68,12 +70,14 @@ function EmptyAction({
   const descriptionId = useId()
   const unavailableId = useId()
   const recommendedId = useId()
+  const available = Boolean(href || onClick)
 
   return (
     <ButtonOrLink
-      href={href}
+      href={onClick ? undefined : href}
+      onClick={onClick}
       aria-label={title}
-      aria-describedby={`${descriptionId}${href ? '' : ` ${unavailableId}`}${recommended ? ` ${recommendedId}` : ''}`}
+      aria-describedby={`${descriptionId}${available ? '' : ` ${unavailableId}`}${recommended ? ` ${recommendedId}` : ''}`}
       className="relative flex min-h-14.5 w-full items-center overflow-hidden rounded-xl bg-components-button-secondary-bg px-3 py-2 text-start text-text-secondary outline-hidden backdrop-blur-[6px] hover:bg-components-button-secondary-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:text-text-disabled disabled:hover:bg-components-button-secondary-bg"
     >
       <span className="me-3 flex size-9 shrink-0 items-center justify-center rounded-lg bg-background-section">
@@ -83,7 +87,7 @@ function EmptyAction({
             iconClassName,
             'size-4',
             iconSizeClassName,
-            href ? 'text-text-tertiary' : 'text-text-disabled',
+            available ? 'text-text-tertiary' : 'text-text-disabled',
           )}
         />
       </span>
@@ -91,7 +95,7 @@ function EmptyAction({
         <span
           className={cn(
             'block system-md-medium',
-            href ? 'text-text-primary' : 'text-text-disabled',
+            available ? 'text-text-primary' : 'text-text-disabled',
           )}
         >
           {title}
@@ -100,13 +104,13 @@ function EmptyAction({
           id={descriptionId}
           className={cn(
             'mt-0.5 block system-xs-regular',
-            href ? 'text-text-tertiary' : 'text-text-disabled',
+            available ? 'text-text-tertiary' : 'text-text-disabled',
           )}
         >
           {description}
         </span>
       </span>
-      {!href && (
+      {!available && (
         <span id={unavailableId} className="ms-3 shrink-0 system-xs-medium text-text-disabled">
           {unavailable}
         </span>
@@ -129,6 +133,7 @@ function EmptyAction({
 function ButtonOrLink({
   children,
   href,
+  onClick,
   ...props
 }: {
   'aria-describedby': string
@@ -136,6 +141,7 @@ function ButtonOrLink({
   children: ReactNode
   className: string
   href?: string
+  onClick?: () => void
 }) {
   if (href)
     return (
@@ -145,7 +151,13 @@ function ButtonOrLink({
     )
 
   return (
-    <button type="button" disabled {...props}>
+    <button
+      type="button"
+      disabled={!onClick}
+      aria-haspopup={onClick ? 'dialog' : undefined}
+      onClick={onClick}
+      {...props}
+    >
       {children}
     </button>
   )
@@ -169,10 +181,12 @@ function EmptyGhostGrid() {
 export function NewKnowledgeEmptyState({
   canConnect,
   canCreate,
+  onStorageLimit,
   uploadAvailable,
 }: {
   canConnect: boolean
   canCreate: boolean
+  onStorageLimit?: () => void
   uploadAvailable: boolean
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'dataset'])
@@ -203,6 +217,7 @@ export function NewKnowledgeEmptyState({
                 title={t(($) => $.connectSource)}
                 description={t(($) => $.connectSourceDescription)}
                 href={newKnowledgeCreatePathWithStartMode('source')}
+                onClick={onStorageLimit}
               />
             )}
             {canCreate && (
@@ -211,6 +226,7 @@ export function NewKnowledgeEmptyState({
                 title={t(($) => $.uploadFiles)}
                 description={t(($) => $.uploadFilesDescription)}
                 href={uploadAvailable ? newKnowledgeCreatePathWithStartMode('upload') : undefined}
+                onClick={uploadAvailable ? onStorageLimit : undefined}
               />
             )}
             {canCreate && (
@@ -225,6 +241,7 @@ export function NewKnowledgeEmptyState({
                   title={t(($) => $.startEmpty)}
                   description={t(($) => $.startEmptyDescription)}
                   href={newKnowledgeCreatePathWithStartMode('empty')}
+                  onClick={onStorageLimit}
                 />
               </>
             )}

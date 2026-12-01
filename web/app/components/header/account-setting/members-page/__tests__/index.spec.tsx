@@ -30,6 +30,10 @@ const {
 vi.mock('@/features/contacts/management/feature-flag', () => ({
   isContactsManagementEnabled: contactsEnabled,
 }))
+// boundary: These member allowance tests exercise the API state with the temporary preview off.
+vi.mock(import('@/features/subscription-downgrade/preview-config'), () => ({
+  subscriptionDowngradePreview: { enabled: false },
+}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')

@@ -1,18 +1,12 @@
-import { Button } from '@langgenius/dify-ui/button'
+import type { ReactNode } from 'react'
 
 type AppRetentionNoticeProps = Readonly<{
   title: string
   description: string
-  actionLabel: string
-  onChooseApps: () => void
+  action: ReactNode
 }>
 
-export function AppRetentionNotice({
-  title,
-  description,
-  actionLabel,
-  onChooseApps,
-}: AppRetentionNoticeProps) {
+export function AppRetentionNotice({ title, description, action }: AppRetentionNoticeProps) {
   return (
     <div className="py-2">
       <div className="relative isolate flex items-start gap-0.5 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-2 shadow-xs shadow-shadow-shadow-3 backdrop-blur-[5px]">
@@ -29,14 +23,7 @@ export function AppRetentionNotice({
             <p className="system-md-semibold text-text-primary">{title}</p>
             <p className="system-xs-regular text-text-secondary">{description}</p>
           </div>
-          <Button
-            variant="secondary"
-            size="medium"
-            className="mt-1 shrink-0"
-            onClick={onChooseApps}
-          >
-            {actionLabel}
-          </Button>
+          <div className="mt-1 shrink-0">{action}</div>
         </div>
       </div>
     </div>

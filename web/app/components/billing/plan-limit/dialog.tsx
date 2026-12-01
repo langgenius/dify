@@ -18,15 +18,16 @@ import { useTranslation } from 'react-i18next'
 import { pricingQueryParamName, pricingQueryParser } from '../pricing/query-params'
 import UpgradeBtn from '../upgrade-btn'
 
+export type PlanLimitDialogControlProps =
+  | { open: boolean; onClose: () => void; handle?: never; defaultOpen?: never }
+  | { handle: DialogHandle; defaultOpen?: boolean; open?: never; onClose?: never }
+
 type PlanLimitDialogProps = {
   title: string
   description: ReactNode
   dismissLabel?: string
   upgradeLabelKey?: I18nKeysWithPrefix<'billing', 'upgradeBtn.'> | null
-} & (
-  | { open: boolean; onClose: () => void; handle?: never; defaultOpen?: never }
-  | { handle: DialogHandle; defaultOpen?: boolean; open?: never; onClose?: never }
-)
+} & PlanLimitDialogControlProps
 
 export function PlanLimitDialog({
   title,

@@ -12,6 +12,7 @@
   "errors.operationFailed": "ไม่สามารถดำเนินการคำขอนี้ให้เสร็จสมบูรณ์ได้ โปรดลองอีกครั้งในภายหลัง หากปัญหายังคงอยู่ โปรดติดต่อฝ่ายสนับสนุน",
   "errors.requestInProgress": "คำขอก่อนหน้าของคุณยังอยู่ระหว่างดำเนินการ โปรดลองอีกครั้งในอีกสักครู่",
   "errors.unavailable": "บริการนี้ไม่พร้อมใช้งานชั่วคราว โปรดลองอีกครั้งในภายหลัง",
+  "planLimit.contactWorkspaceAdmin": "Contact your workspace admin to upgrade.",
   "plans.community.btnText": "เริ่มต้นกับชุมชน",
   "plans.community.description": "สำหรับผู้ใช้ส่วนบุคคล ทีมขนาดเล็ก หรือโครงการที่ไม่ใช่เชิงพาณิชย์",
   "plans.community.features": [

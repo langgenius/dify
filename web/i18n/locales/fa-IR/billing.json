@@ -12,6 +12,7 @@
   "errors.operationFailed": "نتوانستیم این درخواست را تکمیل کنیم. لطفاً بعداً دوباره تلاش کنید. اگر مشکل ادامه داشت، با پشتیبانی تماس بگیرید.",
   "errors.requestInProgress": "درخواست قبلی شما هنوز در حال پردازش است. لطفاً کمی بعد دوباره تلاش کنید.",
   "errors.unavailable": "این سرویس موقتاً در دسترس نیست. لطفاً بعداً دوباره تلاش کنید.",
+  "planLimit.contactWorkspaceAdmin": "Contact your workspace admin to upgrade.",
   "plans.community.btnText": "شروع کنید با جامعه",
   "plans.community.description": "برای کاربران فردی، تیم‌های کوچک یا پروژه‌های غیر تجاری",
   "plans.community.features": [

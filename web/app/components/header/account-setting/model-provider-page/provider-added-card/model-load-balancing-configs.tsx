@@ -16,6 +16,7 @@ import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useCallback, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Badge from '@/app/components/base/badge/index'
@@ -23,6 +24,9 @@ import GridMask from '@/app/components/base/grid-mask'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import s from '@/app/components/custom/style.module.css'
 import { AddCredentialInLoadBalancing } from '@/app/components/header/account-setting/model-provider-page/model-auth'
+import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { subscriptionDowngradePreview } from '@/features/subscription-downgrade/preview-config'
+import { canManageDowngradeBilling } from '@/features/subscription-downgrade/upgrade-permission'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { ConfigurationMethodEnum } from '../declarations'
@@ -57,7 +61,8 @@ const ModelLoadBalancingConfigs = ({
 }: ModelLoadBalancingConfigsProps) => {
   const loadBalancingLabelId = useId()
 
-  const { t } = useTranslation(['common', 'modelProvider'])
+  const { t } = useTranslation(['common', 'modelProvider', 'billing'])
+  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,
@@ -69,6 +74,9 @@ const ModelLoadBalancingConfigs = ({
       select: (features) => features.model_load_balancing_enabled,
     }),
   )
+  // TODO(subscription-downgrade-preview): Use the real plan entitlement and upgrade permission once available.
+  const preview = deploymentEdition === 'CLOUD' && subscriptionDowngradePreview.enabled
+  const canUpgrade = !preview || canManageDowngradeBilling(isCurrentWorkspaceManager)
 
   const updateConfigEntry = useCallback(
     (
@@ -92,7 +100,7 @@ const ModelLoadBalancingConfigs = ({
 
   const addConfigEntry = useCallback(
     (credential: Credential) => {
-      setDraftConfig((prev: any) => {
+      setDraftConfig((prev) => {
         if (!prev) return prev
         return {
           ...prev,
@@ -101,7 +109,8 @@ const ModelLoadBalancingConfigs = ({
             {
               credential_id: credential.credential_id,
               enabled: true,
-              name: credential.credential_name,
+              name: credential.credential_name ?? '',
+              credentials: {},
             },
           ],
         }
@@ -175,6 +184,7 @@ const ModelLoadBalancingConfigs = ({
           className,
         )}
         data-testid="load-balancing-main-panel"
+        inert={preview || undefined}
       >
         {!withSwitch && !draftConfig.enabled && modelLoadBalancingEnabled && (
           <button
@@ -342,13 +352,15 @@ const ModelLoadBalancingConfigs = ({
         )}
       </div>
 
-      {modelLoadBalancingEnabled === false && deploymentEdition === 'CLOUD' && (
+      {deploymentEdition === 'CLOUD' && (preview || modelLoadBalancingEnabled === false) && (
         <GridMask canvasClassName="rounded-xl!">
           <div className="mt-2 flex h-14 items-center justify-between rounded-xl border-[0.5px] border-components-panel-border px-4 shadow-md">
             <div className={cn('text-gradient text-sm/tight font-semibold', s.textGradient)}>
-              {t(($) => $['modelProvider.upgradeForLoadBalancing'], { ns: 'modelProvider' })}
+              {canUpgrade
+                ? t(($) => $['modelProvider.upgradeForLoadBalancing'], { ns: 'modelProvider' })
+                : t(($) => $['planLimit.contactWorkspaceAdmin'], { ns: 'billing' })}
             </div>
-            <UpgradeBtn />
+            {canUpgrade && <UpgradeBtn />}
           </div>
         </GridMask>
       )}

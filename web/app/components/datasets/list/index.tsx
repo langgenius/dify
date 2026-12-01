@@ -1,5 +1,6 @@
 'use client'
 
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useSuspenseQuery } from '@tanstack/react-query'
 // Libraries
 import { useBoolean } from 'ahooks'
@@ -61,12 +62,8 @@ function LegacyList() {
 
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canCreateDataset = hasPermission(workspacePermissionKeys, 'dataset.create_and_management')
-  const { storageLimit } = useKnowledgeStorageLimit(canCreateDataset)
-  const [showStorageLimit, setShowStorageLimit] = useState(false)
-  const openDatasetCreation = (href: string) => {
-    if (storageLimit !== null) setShowStorageLimit(true)
-    else push(href)
-  }
+  const { canUpgrade, storageLimit } = useKnowledgeStorageLimit(canCreateDataset)
+  const [storageLimitDialog] = useState(() => createDialogHandle())
   const canConnectExternalDataset = hasPermission(
     workspacePermissionKeys,
     'dataset.external.connect',
@@ -145,10 +142,9 @@ function LegacyList() {
         isCurrentWorkspaceOwner={isCurrentWorkspaceOwner}
         keywords={keywords}
         tagFilterValue={tagFilterValue}
-        storageLimited={storageLimit !== null}
-        onOpenStorageLimit={() => setShowStorageLimit(true)}
-        onCreateDataset={() => openDatasetCreation('/datasets/create')}
-        onCreateFromPipeline={() => openDatasetCreation('/datasets/create-from-pipeline')}
+        storageLimitDialog={storageLimit !== null ? storageLimitDialog : undefined}
+        onCreateDataset={() => push('/datasets/create')}
+        onCreateFromPipeline={() => push('/datasets/create-from-pipeline')}
         onConnectDataset={() => push('/datasets/connect')}
         onCreatorsChange={(value) => void setCreatorIDs(value)}
         onIncludeAllChange={toggleIncludeAll}
@@ -170,6 +166,7 @@ function LegacyList() {
         <DatasetFirstEmptyState
           canConnectExternalDataset={canConnectExternalDataset}
           canCreateDataset={canCreateDataset}
+          onStorageLimit={storageLimit !== null ? () => storageLimitDialog.open(null) : undefined}
         />
       ) : (
         <Datasets
@@ -196,8 +193,8 @@ function LegacyList() {
       {storageLimit !== null && (
         <KnowledgeStorageLimitDialog
           limit={storageLimit}
-          open={showStorageLimit}
-          onClose={() => setShowStorageLimit(false)}
+          canUpgrade={canUpgrade}
+          handle={storageLimitDialog}
         />
       )}
       <TagManagementDialog

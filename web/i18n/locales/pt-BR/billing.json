@@ -12,6 +12,7 @@
   "errors.operationFailed": "Não foi possível concluir esta solicitação. Tente novamente mais tarde. Se o problema persistir, entre em contato com o suporte.",
   "errors.requestInProgress": "Sua solicitação anterior ainda está sendo processada. Tente novamente em instantes.",
   "errors.unavailable": "Este serviço está temporariamente indisponível. Tente novamente mais tarde.",
+  "planLimit.contactWorkspaceAdmin": "Contact your workspace admin to upgrade.",
   "plans.community.btnText": "Comece com a Comunidade",
   "plans.community.description": "Para Usuários Individuais, Pequenas Equipes ou Projetos Não Comerciais",
   "plans.community.features": [

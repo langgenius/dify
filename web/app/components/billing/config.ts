@@ -10,6 +10,8 @@ export const SELF_HOSTED_PLAN_URLS = {
 
 export type SelfHostedPlan = keyof typeof SELF_HOSTED_PLAN_URLS
 
+export const SANDBOX_VECTOR_SPACE_LIMIT_MB = 50
+
 export const ALL_PLANS = {
   sandbox: {
     level: 1,
@@ -18,7 +20,7 @@ export const ALL_PLANS = {
     teamMembers: 1,
     buildApps: 5,
     documents: 50,
-    vectorSpace: '50MB',
+    vectorSpace: `${SANDBOX_VECTOR_SPACE_LIMIT_MB}MB`,
     documentsRequestQuota: 10,
     documentProcessingPriority: 'standard',
     triggerEvents: { count: 3000, perMonth: false },

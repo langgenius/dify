@@ -1,7 +1,8 @@
 'use client'
 
-import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
+import { Button, buttonVariants } from '@langgenius/dify-ui/button'
+import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
@@ -12,6 +13,7 @@ import {
   useStepByStepTourControlledMenu,
 } from '@/app/components/step-by-step-tour/menu'
 import { TagFilter } from '@/features/tag-management/tag-filter'
+import Link from '@/next/link'
 
 type Props = {
   canConnectExternalDataset: boolean
@@ -21,8 +23,7 @@ type Props = {
   isCurrentWorkspaceOwner: boolean
   keywords: string
   tagFilterValue: string[]
-  storageLimited?: boolean
-  onOpenStorageLimit?: () => void
+  storageLimitDialog?: DialogHandle
   onCreateDataset: () => void
   onCreateFromPipeline: () => void
   onConnectDataset: () => void
@@ -44,8 +45,7 @@ const DatasetListHeader = ({
   isCurrentWorkspaceOwner,
   keywords,
   tagFilterValue,
-  storageLimited,
-  onOpenStorageLimit,
+  storageLimitDialog,
   onCreateDataset,
   onCreateFromPipeline,
   onConnectDataset,
@@ -59,7 +59,7 @@ const DatasetListHeader = ({
   stepByStepTourCreateMenuTarget,
 }: Props) => {
   const { t } = useTranslation(['common', 'dataset'])
-  const showStorageButton = canCreateDataset && storageLimited && !canConnectExternalDataset
+  const showStorageButton = canCreateDataset && storageLimitDialog !== undefined
   const showCreateMenu = !showStorageButton && (canCreateDataset || canConnectExternalDataset)
   const createMenu = useStepByStepTourControlledMenu({
     controlledOpen: stepByStepTourCreateMenuOpen,
@@ -96,19 +96,24 @@ const DatasetListHeader = ({
           </>
         )}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {showStorageButton && canConnectExternalDataset && (
+          <Link
+            href="/datasets/connect"
+            className={buttonVariants({ variant: 'secondary', size: 'medium' })}
+          >
+            {t(($) => $.connectDataset, { ns: 'dataset' })}
+          </Link>
+        )}
         {showStorageButton && (
-          <Button
-            variant="primary"
-            size="medium"
-            className="px-2 shadow-xs"
-            aria-haspopup="dialog"
-            onClick={onOpenStorageLimit}
+          <DialogTrigger
+            handle={storageLimitDialog}
+            render={<Button variant="primary" size="medium" className="px-2 shadow-xs" />}
           >
             <span aria-hidden className="i-ri-lock-line size-4 shrink-0" />
             <span>{t(($) => $['operation.create'], { ns: 'common' })}</span>
             <span aria-hidden className="i-ri-arrow-down-s-line size-4 shrink-0" />
-          </Button>
+          </DialogTrigger>
         )}
         {showCreateMenu && (
           <Menu modal={false} open={createMenu.open} onOpenChange={createMenu.onOpenChange}>
@@ -120,13 +125,7 @@ const DatasetListHeader = ({
                   className="px-2 shadow-xs"
                   data-step-by-step-tour-target={stepByStepTourCreateMenuTarget}
                 >
-                  <span
-                    aria-hidden
-                    className={cn(
-                      'size-4 shrink-0',
-                      storageLimited ? 'i-ri-lock-line' : 'i-ri-add-line',
-                    )}
-                  />
+                  <span aria-hidden className="i-ri-add-line size-4 shrink-0" />
                   <span>{t(($) => $['operation.create'], { ns: 'common' })}</span>
                   <span aria-hidden className="i-ri-arrow-down-s-line size-4 shrink-0" />
                 </Button>

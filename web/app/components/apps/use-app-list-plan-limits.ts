@@ -33,6 +33,6 @@ export function useAppListPlanLimits() {
     preview,
     showNotice: preview || !!isOverLimit,
     limit: finiteLimit ?? ALL_PLANS.sandbox.buildApps,
-    showCreationLimit: canUpgrade && (preview || (!!quota && isQuotaReached(quota))),
+    showCreationLimit: preview || (canUpgrade && !!quota && isQuotaReached(quota)),
   }
 }

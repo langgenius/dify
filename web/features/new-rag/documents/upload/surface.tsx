@@ -33,19 +33,15 @@ import {
   ensureDocumentModelReadyAtom,
 } from '../state/runtime'
 import { documentBulkActionsVisibleAtom } from '../state/selection'
-import { documentUploadAvailability } from '../state/upload'
+import { documentUploadAvailability, documentUploadPreviewRestrictedAtom } from '../state/upload'
 import { queryKeyMatchesKnowledgeSpace } from '../tasks/recovery'
 import { DocumentStagingCanceledError } from './model'
 import { useDocumentUploadSession } from './use-document-upload-session'
 
-function DocumentUploadHeader() {
+function DocumentUploadHeader({ formOpen }: { formOpen: boolean }) {
   const { t } = useTranslation(['knowledgeSpace', 'dataset'])
   const canRead = useAtomValueRawSync(documentCanReadAtom)
   const canWrite = useAtomValueRawSync(documentCanWriteAtom)
-  const uploadAvailable = useAtomValueRawSync(knowledgeFsUploadEnabledAtom)
-  const uploadRequest = useAtomValueRawSync(documentUploadAtom)
-  const formOpen =
-    documentUploadAvailability(canWrite, uploadAvailable).canUpload && uploadRequest === '1'
 
   return (
     <header>
@@ -87,6 +83,7 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
   const ensureModelReady = useSetAtom(ensureDocumentModelReadyAtom)
   const supportBatchUpload = useKnowledgeBatchUpload()
   const uploadAvailable = useAtomValueRawSync(knowledgeFsUploadEnabledAtom)
+  const uploadPreviewRestricted = useAtomValueRawSync(documentUploadPreviewRestrictedAtom)
   const uploadRequest = useAtomValueRawSync(documentUploadAtom)
   const setUploadRequest = useSetAtom(documentUploadAtom)
   const [formInitialFiles, setFormInitialFiles] = useState<File[]>([])
@@ -103,7 +100,8 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
     uploading,
   } = useDocumentUploadSession()
   const { canUpload } = documentUploadAvailability(canWrite, uploadAvailable)
-  const formOpen = canUpload && uploadRequest === '1'
+  const uploadEnabled = canUpload && !uploadPreviewRestricted
+  const formOpen = uploadEnabled && uploadRequest === '1'
 
   const refreshDocuments = useCallback(() => {
     void Promise.allSettled([
@@ -198,7 +196,7 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
 
   const uploadFiles = useCallback(
     async (files: File[]): Promise<boolean> => {
-      if (!canUpload || !files.length) return false
+      if (!uploadEnabled || !files.length) return false
       if (!supportBatchUpload && files.length > 1) {
         toast.error(
           tDatasetCreation(($) => $['stepOne.uploader.validation.filesNumber'], { filesNumber: 1 }),
@@ -283,7 +281,6 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
     },
     [
       cancel,
-      canUpload,
       checkUploadQuota,
       completedUploadCount,
       denyWrite,
@@ -296,6 +293,7 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
       t,
       tDatasetCreation,
       tError,
+      uploadEnabled,
       uploadStagedFiles,
     ],
   )
@@ -347,7 +345,7 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
       }
       accept={DOCUMENT_UPLOAD_ACCEPT}
       multiple={supportBatchUpload}
-      disabled={!canUpload || uploading}
+      disabled={!uploadEnabled || uploading}
       validate={false}
       onFilesSelect={deliverFiles}
     >
@@ -356,7 +354,7 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
           {t(($) => $['cornerLabel.unavailable'], { ns: 'dataset' })}
         </span>
       )}
-      <DocumentUploadHeader />
+      <DocumentUploadHeader formOpen={formOpen} />
       {formOpen ? (
         <DocumentUploadForm
           ref={formRef}

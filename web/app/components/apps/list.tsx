@@ -50,7 +50,7 @@ type Props = Readonly<{
 }>
 
 export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
-  const { t } = useTranslation(['app', 'datasetCreation'])
+  const { t } = useTranslation(['app', 'billing', 'datasetCreation'])
   const plan = useAppListPlanLimits()
   const [showCreationLimitDialog, setShowCreationLimitDialog] = useState(false)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
@@ -252,7 +252,12 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
       {creationRestricted && (
         <PlanLimitDialog
           title={t(($) => $['studio.activeAppLimit.dialogTitle'])}
-          description={t(($) => $['studio.activeAppLimit.dialogDescription'])}
+          description={
+            plan.canUpgrade
+              ? t(($) => $['studio.activeAppLimit.dialogDescription'])
+              : t(($) => $['planLimit.contactWorkspaceAdmin'], { ns: 'billing' })
+          }
+          upgradeLabelKey={plan.canUpgrade ? undefined : null}
           open={showCreationLimitDialog || !!creationDialog}
           onClose={() => {
             setShowCreationLimitDialog(false)

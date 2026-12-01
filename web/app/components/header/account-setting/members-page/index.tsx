@@ -31,6 +31,7 @@ import { Suspense, useRef, useState, useTransition } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
+import { ALL_PLANS } from '@/app/components/billing/config'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
 import { toast } from '@/app/notifications'
@@ -38,10 +39,13 @@ import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import {
   currentWorkspaceAtom,
   currentWorkspaceIdAtom,
+  isCurrentWorkspaceManagerAtom,
   isCurrentWorkspaceOwnerAtom,
 } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { isContactsManagementEnabled } from '@/features/contacts/management/feature-flag'
+import { subscriptionDowngradePreview } from '@/features/subscription-downgrade/preview-config'
+import { canManageDowngradeBilling } from '@/features/subscription-downgrade/upgrade-permission'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { getAccessControlTemplateLanguage, LanguagesSupported } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
@@ -102,6 +106,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
     select: (data) => data.profile.email,
   })
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
+  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
   const [page, setPage] = useState(1)
   const [isPaging, startTransition] = useTransition()
@@ -146,10 +151,16 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
   )
   const joinedAccounts = accounts.filter((account) => account.status !== 'pending')
 
+  // TODO(subscription-downgrade-preview): Use the real member limit and upgrade permission once available.
+  const preview =
+    systemFeatures.deployment_edition === 'CLOUD' && subscriptionDowngradePreview.enabled
+  const canUpgrade = !preview || canManageDowngradeBilling(isCurrentWorkspaceManager)
   const memberLimit =
     features.plan !== 'team' && features.members.limit !== 'unlimited'
       ? features.members.limit
-      : null
+      : preview
+        ? ALL_PLANS.sandbox.teamMembers
+        : null
   const detailsActionsRef = useRef<DialogActions>(null)
 
   const joinedTotal = total - pendingTotal
@@ -178,7 +189,9 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
     })),
   ]
   const isMemberFull =
-    features.plan !== 'team' && isQuotaReached({ usage: usedSeats, limit: features.members.limit })
+    preview ||
+    (features.plan !== 'team' &&
+      isQuotaReached({ usage: usedSeats, limit: features.members.limit }))
   const [revokeDialog] = useState(() => createAlertDialogHandle<Invitee>())
   const revocation = useMutation(
     consoleQuery.workspaces.byWorkspaceId.members.pendingInvitations.revoke.post.mutationOptions({
@@ -304,8 +317,15 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-3">
-                {isMemberFull && <UpgradeBtn className="shrink-0" loc="member-invite" />}
-                {canManageMembers && (
+                {isMemberFull &&
+                  (canUpgrade ? (
+                    <UpgradeBtn className="shrink-0" loc="member-invite" />
+                  ) : (
+                    <span className="system-xs-regular text-text-tertiary">
+                      {t(($) => $['planLimit.contactWorkspaceAdmin'], { ns: 'billing' })}
+                    </span>
+                  ))}
+                {canManageMembers && !preview && (
                   <div className="shrink-0">
                     <InviteModal onSend={(emails) => setInvitedEmails(new Set(emails))} />
                   </div>

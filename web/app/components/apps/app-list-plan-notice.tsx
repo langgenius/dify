@@ -12,7 +12,7 @@ export function AppListPlanNotice({
   canUpgrade: boolean
   preview: boolean
 }) {
-  const { t } = useTranslation(['app'])
+  const { t } = useTranslation(['app', 'billing'])
   return (
     <div className="px-8 pt-2 pb-3">
       <div className="relative isolate flex flex-wrap items-center justify-between gap-x-6 gap-y-3 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-3 shadow-xs shadow-shadow-shadow-3 backdrop-blur-[5px]">
@@ -33,6 +33,9 @@ export function AppListPlanNotice({
               {t(($) => $['studio.activeAppLimit.description'], { count: limit })}
               {/* TODO(subscription-downgrade-preview): Replace preview with the real locked-app status. */}
               {preview && <> {t(($) => $['studio.activeAppLimit.lockedApps'])}</>}
+              {preview && !canUpgrade && (
+                <> {t(($) => $['planLimit.contactWorkspaceAdmin'], { ns: 'billing' })}</>
+              )}
             </p>
           </div>
         </div>

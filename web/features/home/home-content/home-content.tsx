@@ -50,6 +50,7 @@ import { HomeBanner } from '../banner/home-banner'
 import { HomeIntro } from '../home-intro'
 import { HomeShell } from '../home-shell'
 import { TemplateCard } from '../template-card'
+import { HomeAppRetentionPreview } from './app-retention-preview'
 import { HomeRecommendations } from './recommendations'
 import { HomeTemplatesHeader } from './templates-header'
 
@@ -461,6 +462,7 @@ export function HomeContent() {
     <HomeShell>
       <div className="flex flex-1 flex-col overflow-y-auto">
         <HomeIntro />
+        <HomeAppRetentionPreview recentApps={continueWorkApps} />
         {systemFeatures.enable_explore_banner && <HomeBanner />}
         <HomeRecommendations
           canCreate={canCreateApp}

@@ -12,6 +12,7 @@
   "errors.operationFailed": "Kami tidak dapat menyelesaikan permintaan ini. Silakan coba lagi nanti. Jika masalah berlanjut, hubungi dukungan.",
   "errors.requestInProgress": "Permintaan Anda sebelumnya masih diproses. Silakan coba lagi sebentar lagi.",
   "errors.unavailable": "Layanan ini sementara tidak tersedia. Silakan coba lagi nanti.",
+  "planLimit.contactWorkspaceAdmin": "Contact your workspace admin to upgrade.",
   "plans.community.btnText": "Mulai dengan Komunitas",
   "plans.community.description": "Untuk Pengguna Individu, Tim Kecil, atau Proyek Non-Komersial",
   "plans.community.features": [

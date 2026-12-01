@@ -10,6 +10,17 @@ import { ConfigurationMethodEnum, ModelTypeEnum } from '../../declarations'
 import { modelProviderDetailsQueryOptions } from '../../utils'
 import ModelLoadBalancingConfigs from '../model-load-balancing-configs'
 
+// TODO(subscription-downgrade-preview): Use real downgrade and role states after API integration.
+const preview = vi.hoisted(() => ({ enabled: false, canUpgrade: false }))
+// boundary: Entitlement tests use real feature flags while the preview case opts in.
+vi.mock(import('@/features/subscription-downgrade/preview-config'), () => ({
+  subscriptionDowngradePreview: preview,
+}))
+
+beforeEach(() => {
+  preview.enabled = false
+})
+
 const provider = modelProviderDetailsQueryOptions().select!({
   data: [createProviderResponseFixture({ provider: 'test-provider' })],
 }).data[0]!
@@ -94,12 +105,14 @@ it('selects an existing credential through the real menu and removes only the ch
   expect(screen.queryByText(/loadBalancingLeastKeyWarning/)).not.toBeInTheDocument()
   expect(readDraft().configs).toEqual([
     ...createDraft().configs,
-    { credential_id: 'cred-2', enabled: true, name: 'Key 2' },
+    { credential_id: 'cred-2', enabled: true, name: 'Key 2', credentials: {} },
   ])
   await user.click(screen.getByRole('button', { name: 'common.operation.remove Key 1' }))
   expect(screen.queryByRole('switch', { name: 'Key 1' })).not.toBeInTheDocument()
   expect(screen.getByRole('switch', { name: 'Key 2' })).toBeChecked()
-  expect(readDraft().configs).toEqual([{ credential_id: 'cred-2', enabled: true, name: 'Key 2' }])
+  expect(readDraft().configs).toEqual([
+    { credential_id: 'cred-2', enabled: true, name: 'Key 2', credentials: {} },
+  ])
   expect(screen.getByText(/loadBalancingLeastKeyWarning/)).toBeInTheDocument()
 })
 
@@ -150,6 +163,18 @@ it('allows an existing configuration to be disabled after its entitlement expire
   await user.click(screen.getByRole('switch', { name: balancingName }))
   expect(readDraft()).toEqual(createDraft(false))
   expect(screen.queryByRole('switch', { name: 'Key 1' })).not.toBeInTheDocument()
+})
+
+it('previews restricted load balancing without offering an upgrade or changing the draft', () => {
+  preview.enabled = true
+  setup()
+
+  expect(screen.getByText('billing.planLimit.contactWorkspaceAdmin')).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: 'billing.upgradeBtn.encourage' }),
+  ).not.toBeInTheDocument()
+  expect(screen.getByTestId('load-balancing-main-panel')).toHaveAttribute('inert')
+  expect(readDraft()).toEqual(createDraft())
 })
 
 it.each([ConfigurationMethodEnum.predefinedModel, ConfigurationMethodEnum.customizableModel])(

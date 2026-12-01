@@ -12,6 +12,7 @@ import {
   AlertDialogTitle,
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import {
   keepPreviousData,
   useMutation,
@@ -186,29 +187,28 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
     onUpdateDocList: invalidDocumentList,
   })
 
-  const { canUpgrade, storageLimit } = useKnowledgeStorageLimit(datasetACLCapabilities.canUse)
+  const { canCheckQuota, canUpgrade, storageLimit } = useKnowledgeStorageLimit(
+    datasetACLCapabilities.canUse,
+  )
   const { data: documentsAtLimit } = useQuery(
     consoleQuery.features.get.queryOptions({
-      enabled: canUpgrade && datasetACLCapabilities.canUse,
+      enabled: canCheckQuota,
       select: ({ documents_upload_quota }) => isQuotaReached(getCountQuota(documents_upload_quota)),
     }),
   )
-  const [showDocumentLimit, setShowDocumentLimit] = useState(false)
-  const uploadsRestricted = canUpgrade && (storageLimit !== null || documentsAtLimit === true)
+  const [documentLimitDialog] = useState(() => createDialogHandle())
+  const uploadsRestricted = storageLimit !== null || (canCheckQuota && documentsAtLimit === true)
+  const uploadLimitDialog = uploadsRestricted ? documentLimitDialog : undefined
 
   // Route to document creation page
   const routeToDocCreate = useCallback(() => {
     if (!datasetACLCapabilities.canUse) return
-    if (uploadsRestricted) {
-      setShowDocumentLimit(true)
-      return
-    }
     if (dataset?.runtime_mode === 'rag_pipeline') {
       router.push(`/datasets/${datasetId}/documents/create-from-pipeline`)
       return
     }
     router.push(`/datasets/${datasetId}/documents/create`)
-  }, [dataset?.runtime_mode, datasetACLCapabilities.canUse, datasetId, router, uploadsRestricted])
+  }, [dataset?.runtime_mode, datasetACLCapabilities.canUse, datasetId, router])
 
   const total = documentsRes?.total || 0
   const documentsList = documentsRes?.data
@@ -255,6 +255,7 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
       <EmptyElement
         canAdd={embeddingAvailable && datasetACLCapabilities.canUse}
         onClick={routeToDocCreate}
+        uploadLimitDialog={uploadLimitDialog}
         type={isDataSourceNotion ? 'sync' : 'upload'}
       />
     )
@@ -287,6 +288,7 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
         onDeleteMetaData={handleDeleteMetaData}
         onBuiltInEnabledChange={setBuiltInEnabled}
         onAddDocument={routeToDocCreate}
+        uploadLimitDialog={uploadLimitDialog}
       />
       <div
         ref={listRef}
@@ -300,9 +302,17 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
       {uploadsRestricted && (
         <PlanLimitDialog
           title={t(($) => $['vectorSpace.documentLimitTitle'], { ns: 'billing' })}
-          description={t(($) => $['vectorSpace.documentLimitDescription'], { ns: 'billing' })}
-          open={showDocumentLimit}
-          onClose={() => setShowDocumentLimit(false)}
+          description={t(
+            ($) =>
+              $[
+                canUpgrade
+                  ? 'vectorSpace.documentLimitDescription'
+                  : 'planLimit.contactWorkspaceAdmin'
+              ],
+            { ns: 'billing' },
+          )}
+          upgradeLabelKey={canUpgrade ? undefined : null}
+          handle={documentLimitDialog}
         />
       )}
       <AlertDialog

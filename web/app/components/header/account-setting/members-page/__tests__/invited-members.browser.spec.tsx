@@ -13,6 +13,17 @@ import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { apiError, installFakeApi } from '@/test/fake-api'
 import { MembersPage } from '../index'
 
+// TODO(subscription-downgrade-preview): Use real downgrade and role states after API integration.
+const preview = vi.hoisted(() => ({ enabled: false, canUpgrade: false }))
+// boundary: Real invitation tests and downgrade scenarios choose their own preview state.
+vi.mock(import('@/features/subscription-downgrade/preview-config'), () => ({
+  subscriptionDowngradePreview: preview,
+}))
+
+beforeEach(() => {
+  preview.enabled = false
+})
+
 let fake: ReturnType<typeof installFakeApi>
 
 const setup = (
@@ -136,6 +147,24 @@ const sendInvite = async (screen: Awaited<ReturnType<typeof render>>, emails: st
   await screen.getByRole('option', { name: /Editor/ }).click()
   await screen.getByRole('button', { name: /members\.sendInvite/ }).click()
 }
+
+it('previews the member limit without offering invitation or plan upgrade controls', async () => {
+  preview.enabled = true
+  const queryClient = setup([])
+  const screen = await render(
+    <QueryClientTestProvider queryClient={queryClient}>
+      <MembersPage />
+    </QueryClientTestProvider>,
+  )
+
+  await expect.element(screen.getByText('billing.planLimit.contactWorkspaceAdmin')).toBeVisible()
+  await expect
+    .element(screen.getByRole('button', { name: /members\.invite$/ }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(screen.getByRole('button', { name: 'billing.upgradeBtn.encourage' }))
+    .not.toBeInTheDocument()
+})
 
 it('lists everyone who has not joined yet as invited in the members table', async () => {
   const email = 'invited@example.com'

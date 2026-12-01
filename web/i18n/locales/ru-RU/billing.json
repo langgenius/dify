@@ -12,6 +12,7 @@
   "errors.operationFailed": "Не удалось выполнить этот запрос. Повторите попытку позже. Если проблема не исчезнет, обратитесь в службу поддержки.",
   "errors.requestInProgress": "Ваш предыдущий запрос ещё обрабатывается. Повторите попытку чуть позже.",
   "errors.unavailable": "Этот сервис временно недоступен. Повторите попытку позже.",
+  "planLimit.contactWorkspaceAdmin": "Contact your workspace admin to upgrade.",
   "plans.community.btnText": "Начните с сообщества",
   "plans.community.description": "Для отдельных пользователей, малых команд или некоммерческих проектов",
   "plans.community.features": [

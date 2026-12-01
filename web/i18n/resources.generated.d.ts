@@ -1936,6 +1936,7 @@ export default interface Resources {
     'errors.operationFailed': "We couldn't complete this request. Please try again later. If the problem persists, contact support."
     'errors.requestInProgress': 'Your previous request is still being processed. Please try again in a moment.'
     'errors.unavailable': 'This service is temporarily unavailable. Please try again later.'
+    'planLimit.contactWorkspaceAdmin': 'Contact your workspace admin to upgrade.'
     'plans.community.btnText': 'Get Started'
     'plans.community.description': 'For open-source enthusiasts, individual developers, and non-commercial projects'
     'plans.community.features': [
@@ -3946,6 +3947,15 @@ export default interface Resources {
     'appCard.try': 'Details'
     'appCustomize.nameRequired': 'App name is required'
     'appCustomize.title': 'Create app from {{name}}'
+    'appRetention.appCount': 'Apps ({{total}})'
+    'appRetention.chooseApps': 'Choose apps to keep'
+    'appRetention.confirm': 'Confirm selection'
+    'appRetention.deadline': 'If you don’t confirm by {{date}}, your {{limit}} most recently used apps (including agents) will stay active. All other apps will be disabled.'
+    'appRetention.dialogDescription': 'Your workspace can keep up to {{limit}} active apps (including agents).'
+    'appRetention.noticeDescription': 'Your {{limit}} most recently used apps stay active. You can change this selection once by {{date}}.'
+    'appRetention.noticeTitle': 'Your paid plan ended on {{date}}'
+    'appRetention.selection': '{{selected}} of {{limit}} selected'
+    'appRetention.warning': 'You can confirm your selection only once'
     'apps.allCategories': 'All'
     'apps.description': 'Ready-to-use templates from the community and Dify team.'
     'apps.resultNum': '{{num}} results'

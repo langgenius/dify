@@ -185,6 +185,18 @@ it.each([true, false])(
     } else {
       await expect.element(upgrade).not.toBeInTheDocument()
     }
+
+    await screen.getByRole('button', { name: 'Create', exact: true }).click()
+    const dialog = screen.getByRole('dialog', { name: 'App limit reached' })
+    await expect.element(dialog).toBeVisible()
+    const dialogUpgrade = dialog.getByRole('button', { name: 'Upgrade plan' })
+    if (canUpgrade) await expect.element(dialogUpgrade).toBeVisible()
+    else {
+      await expect.element(dialogUpgrade).not.toBeInTheDocument()
+      await expect
+        .element(dialog)
+        .toHaveAccessibleDescription('Contact your workspace admin to upgrade.')
+    }
   },
 )
 

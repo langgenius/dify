@@ -23,11 +23,13 @@ type EmptyCreateAction = {
 type DatasetFirstEmptyStateProps = {
   canConnectExternalDataset: boolean
   canCreateDataset: boolean
+  onStorageLimit?: () => void
 }
 
 function DatasetFirstEmptyState({
   canConnectExternalDataset,
   canCreateDataset,
+  onStorageLimit,
 }: DatasetFirstEmptyStateProps) {
   const { t } = useTranslation(['dataset'])
 
@@ -112,7 +114,7 @@ function DatasetFirstEmptyState({
                         key={action.id}
                         badge={action.badge}
                         description={action.description}
-                        href={action.href}
+                        {...(onStorageLimit ? { onClick: onStorageLimit } : { href: action.href })}
                         icon={action.icon}
                         stepByStepTourTarget={action.target}
                         title={action.title}

@@ -95,6 +95,20 @@ const toastMocks = vi.hoisted(() => ({
 
 vi.mock('@/app/notifications', () => ({ toast: toastMocks }))
 
+// boundary: The page suite exercises ordinary Recents cards alongside the retention notice.
+vi.mock(import('@/features/subscription-downgrade/preview-config'), async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    subscriptionDowngradePreview: {
+      ...actual.subscriptionDowngradePreview,
+      enabled: true,
+      disableFirstApp: false,
+      showAppRetentionNotice: true,
+    },
+  }
+})
+
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
   useRouter: () => ({ push }),
@@ -362,6 +376,14 @@ describe('HomeContent', () => {
   })
 
   describe('Rendering', () => {
+    it('mounts the app retention notice on the home page when the preview is enabled', () => {
+      renderHomeContent()
+
+      expect(
+        screen.getByRole('button', { name: 'explore.appRetention.chooseApps' }),
+      ).toBeInTheDocument()
+    })
+
     it('should always render the page intro as the only h1 when the banner is disabled', () => {
       renderHomeContent()
 

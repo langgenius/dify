@@ -110,7 +110,7 @@ export function NewKnowledgeList() {
   const uploadAvailable = useAtomValue(knowledgeFsUploadEnabledAtom)
   const { dismissUpgrade, settleUpgrade, upgrades } = useKnowledgeUpgrade()
   const canCreate = hasPermission(workspacePermissionKeys, 'dataset.create_and_management')
-  const { storageLimit } = useKnowledgeStorageLimit(canCreate)
+  const { canUpgrade, storageLimit } = useKnowledgeStorageLimit(canCreate)
   const [showStorageLimit, setShowStorageLimit] = useState(false)
   const canConnect = hasPermission(workspacePermissionKeys, 'dataset.external.connect')
   const createLabel = tCommon(($) => $['operation.create'])
@@ -303,6 +303,7 @@ export function NewKnowledgeList() {
       {storageLimit !== null && (
         <KnowledgeStorageLimitDialog
           limit={storageLimit}
+          canUpgrade={canUpgrade}
           open={showStorageLimit}
           onClose={() => setShowStorageLimit(false)}
         />
@@ -361,6 +362,7 @@ export function NewKnowledgeList() {
           <NewKnowledgeEmptyState
             canConnect={canConnect}
             canCreate={canCreate}
+            onStorageLimit={storageLimit !== null ? () => setShowStorageLimit(true) : undefined}
             uploadAvailable={uploadAvailable}
           />
         ) : !hasVisibleKnowledge ? (

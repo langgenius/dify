@@ -12,6 +12,7 @@
   "errors.operationFailed": "Не вдалося виконати цей запит. Спробуйте пізніше. Якщо проблема не зникне, зверніться до служби підтримки.",
   "errors.requestInProgress": "Ваш попередній запит ще обробляється. Спробуйте трохи пізніше.",
   "errors.unavailable": "Цей сервіс тимчасово недоступний. Спробуйте пізніше.",
+  "planLimit.contactWorkspaceAdmin": "Contact your workspace admin to upgrade.",
   "plans.community.btnText": "Розпочніть з громади",
   "plans.community.description": "Для індивідуальних користувачів, малих команд або некомерційних проектів",
   "plans.community.features": [
