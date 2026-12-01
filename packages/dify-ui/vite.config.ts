@@ -77,6 +77,17 @@ export default defineConfig({
           name: 'storybook',
         },
       },
+      {
+        extends: true,
+        plugins: lazyPlugins(async () => {
+          const { storybookTest } = await import('@storybook/addon-vitest/vitest-plugin')
+          return [storybookTest({ configDir, initialGlobals: { theme: 'dark' } })]
+        }),
+        test: {
+          name: 'storybook-dark',
+          setupFiles: ['./vitest.storybook-dark.setup.ts'],
+        },
+      },
     ],
   },
 })

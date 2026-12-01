@@ -10,7 +10,8 @@
     "src/**/*.ts",
     "src/**/*.tsx",
     "vite.config.ts",
-    "vitest.setup.ts"
+    "vitest.setup.ts",
+    "vitest.storybook-dark.setup.ts"
   ],
   "exclude": ["node_modules", "dist", "storybook-static", "coverage"]
 }

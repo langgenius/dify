@@ -183,7 +183,7 @@ export const Schedule: Story = {
           <TimePickerValue>
             {(value) => (
               <React.Fragment>
-                {value} <span className="text-text-tertiary">UTC+0</span>
+                {value} <span className="text-text-tertiary dark:text-text-secondary">UTC+0</span>
               </React.Fragment>
             )}
           </TimePickerValue>
