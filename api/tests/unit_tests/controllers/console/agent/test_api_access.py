@@ -843,10 +843,13 @@ def test_node_composer_resolves_only_the_current_workspace(
     """Read, save and calculate impact through the routes using tenant-scoped draft data."""
     surface, path, app_id = node_composer_target.surface, node_composer_target.path, node_composer_target.app_id
     state = harness.client.get(path, headers=harness.headers)
-    assert state.status_code == HTTPStatus.OK, state.get_json()
-    assert state.get_json()["variant"] == "workflow"
-    assert state.get_json()["binding"] is None
-    assert state.get_json()["app_id"] == app_id
+    body = state.get_json()
+    assert state.status_code == HTTPStatus.OK, body
+    assert body["variant"] == "workflow"
+    assert body["binding"] is None
+    assert body["app_id"] == app_id
+    assert body["soul_lock"] == {"locked": False, "can_unlock": False, "reason": "workflow_only_empty"}
+    assert body["save_options"] == ["node_job_only", "save_to_roster"]
     impact = harness.client.post(
         f"{path}/impact",
         headers=harness.headers,
@@ -1042,6 +1045,83 @@ def test_node_composer_get_commits_and_reuses_inline_debug_conversation(
         assert list(session.scalars(select(Conversation.id).where(Conversation.app_id == backing_app_id))) == [
             conversation_id
         ]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(None, id="owned-historical-snapshot"),
+        pytest.param("other-agent", id="other-agents-snapshot"),
+        pytest.param("published-binding", id="no-draft-binding"),
+    ],
+)
+def test_node_composer_get_requires_owned_snapshot_and_draft_binding(
+    harness: Harness, node_composer_target: NodeComposerTarget, failure: str | None
+) -> None:
+    """Preview an owned historical snapshot through the draft binding, without initializing a rejected request."""
+    target = node_composer_target
+    with harness.sessions.begin() as session:
+        inline_agent = Agent(
+            tenant_id=harness.tenant_id,
+            name="Inline Agent",
+            scope=AgentScope.WORKFLOW_ONLY,
+            source=AgentSource.WORKFLOW,
+            app_id=target.app_id,
+            workflow_id=target.workflow_id,
+            workflow_node_id="node-1",
+        )
+        snapshot_owner = inline_agent
+        if failure == "other-agent":
+            snapshot_owner = Agent(
+                tenant_id=harness.tenant_id, name="Other Agent", scope=AgentScope.ROSTER, source=AgentSource.ROSTER
+            )
+            session.add(snapshot_owner)
+        historical_snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id,
+            agent_id=snapshot_owner.id,
+            version=1,
+            config_snapshot=AgentSoulConfig.model_validate({"prompt": {"system_prompt": "Historical prompt"}}),
+        )
+        current_snapshot = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id, agent_id=inline_agent.id, version=2, config_snapshot=AgentSoulConfig()
+        )
+        inline_agent.active_config_snapshot_id = current_snapshot.id
+        binding = WorkflowAgentNodeBinding(
+            tenant_id=harness.tenant_id,
+            app_id=target.app_id,
+            workflow_id=target.workflow_id,
+            workflow_version="2026-01-01 00:00:00" if failure == "published-binding" else Workflow.VERSION_DRAFT,
+            node_id="node-1",
+            binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+            agent_id=inline_agent.id,
+            current_snapshot_id=current_snapshot.id,
+            node_job_config=WorkflowNodeJobConfig(),
+        )
+        session.add_all([inline_agent, historical_snapshot, current_snapshot, binding])
+        agent_id, historical_id, current_id, binding_id = (
+            inline_agent.id,
+            historical_snapshot.id,
+            current_snapshot.id,
+            binding.id,
+        )
+
+    response = harness.client.get(target.path, headers=harness.headers, query_string={"snapshot_id": historical_id})
+    body = response.get_json()
+    with harness.sessions() as session:
+        stored_agent = session.get_one(Agent, agent_id)
+        assert stored_agent.active_config_snapshot_id == current_id
+        assert session.get_one(WorkflowAgentNodeBinding, binding_id).current_snapshot_id == current_id
+        if failure is None:
+            assert response.status_code == HTTPStatus.OK, body
+            assert body["active_config_snapshot"]["id"] == historical_id
+            assert body["binding"]["current_snapshot_id"] == historical_id
+            assert body["agent_soul"]["prompt"]["system_prompt"] == "Historical prompt"
+        else:
+            assert response.status_code == HTTPStatus.NOT_FOUND, body
+            assert body["code"] == "agent_version_not_found_error"
+            assert stored_agent.backing_app_id is None
+            assert session.scalar(select(AgentDebugConversation.id)) is None
+            assert session.scalar(select(Conversation.id)) is None
 
 
 def test_node_composer_copy_validate_and_candidates(
