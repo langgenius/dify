@@ -1,12 +1,10 @@
 import datetime
 import json
-from dataclasses import dataclass
 
 import pytest
 
-from services.retention.conversation.message_export_service import (
-    AppMessageExportService,
-)
+from services.retention.conversation.message_export_service import AppMessageExportService
+from tests.helpers.unit.model_factories import make_message
 
 
 def test_validate_export_filename_accepts_relative_path() -> None:
@@ -57,39 +55,23 @@ def test_service_derives_output_names_from_filename_base() -> None:
     assert service.output_jsonl_name == "exports/2026/test01.jsonl"
 
 
-@dataclass
-class _MessageRow:
-    """Minimal stand-in for the selected Message columns `_build_record` reads."""
+@pytest.mark.parametrize(
+    ("metadata", "expected_resources"),
+    [
+        pytest.param(json.dumps({"retriever_resources": [{"id": "r1"}]}), [{"id": "r1"}], id="valid-json"),
+        pytest.param("{not json", [], id="invalid-json"),
+        pytest.param('{"retriever_resources": ["bad entry"]}', [], id="invalid-resource"),
+    ],
+)
+def test_build_record_exports_inputs_and_retriever_resources(
+    metadata: str, expected_resources: list[dict[str, str]]
+) -> None:
+    """Pass through message inputs and return empty resources for malformed metadata."""
+    inputs = {"question": "q", "nested": {"items": [1, False, None]}}
+    message = make_message(inputs=inputs, query="q", answer="a")
+    message.message_metadata = metadata
+    record = AppMessageExportService._build_record(message, {})
 
-    id: str
-    conversation_id: str
-    query: str
-    answer: str
-    _inputs: dict[str, object]
-    message_metadata: str
-
-
-def _row(message_metadata: str) -> _MessageRow:
-    return _MessageRow(
-        id="msg-1",
-        conversation_id="conv-1",
-        query="q",
-        answer="a",
-        _inputs={},
-        message_metadata=message_metadata,
-    )
-
-
-def test_build_record_extracts_retriever_resources():
-    record = AppMessageExportService._build_record(_row(json.dumps({"retriever_resources": [{"id": "r1"}]})), {})
-
-    assert record.retriever_resources == [{"id": "r1"}]
-    assert record.message_id == "msg-1"
-
-
-def test_build_record_ignores_unparseable_metadata():
-    """message_metadata is free-form JSON, so a broken value must not fail the whole export."""
-    record = AppMessageExportService._build_record(_row("{not json"), {})
-
-    assert record.retriever_resources == []
-    assert record.message_id == "msg-1"
+    assert record.message_id == message.id
+    assert record.inputs == inputs
+    assert record.retriever_resources == expected_resources

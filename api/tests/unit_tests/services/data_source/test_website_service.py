@@ -9,15 +9,20 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, ClassVar
+from typing import Any
 from unittest.mock import MagicMock, create_autospec, patch
 
+import httpx
 import pytest
 
 import services.data_source.website_service as website_service_module
+from core.helper import ssrf_proxy
+from core.rag.extractor.firecrawl.firecrawl_app import FirecrawlDocumentData
 from services.data_source.credential_gateway import DatasourceProviderCredentialStore
+from services.data_source.provider_service import DatasourceProviderService
 from services.data_source.website_service import (
     CrawlOptions,
+    FirecrawlScraper,
     WebsiteCrawlApiRequest,
     WebsiteCrawlStatusApiRequest,
     WebsiteService,
@@ -31,38 +36,6 @@ class _DummyHttpxResponse:
 
     def json(self) -> dict[str, Any]:
         return self.payload
-
-
-class _StubFirecrawlApp:
-    """Stand-in for the Firecrawl client that records the scrape call it receives."""
-
-    instances: ClassVar[list[_StubFirecrawlApp]] = []
-
-    def __init__(self, *, api_key: str, base_url: str | None) -> None:
-        self.api_key = api_key
-        self.base_url = base_url
-        self.scrape_calls: list[dict[str, Any]] = []
-        _StubFirecrawlApp.instances.append(self)
-
-    def scrape_url(self, *, url: str, params: dict[str, Any]) -> dict[str, Any]:
-        self.scrape_calls.append({"url": url, "params": params})
-        return {"markdown": "m"}
-
-
-class _StubWaterCrawlProvider:
-    """Stand-in for the WaterCrawl provider that records the scrape call it receives."""
-
-    instances: ClassVar[list[_StubWaterCrawlProvider]] = []
-
-    def __init__(self, *, api_key: str, base_url: str | None) -> None:
-        self.api_key = api_key
-        self.base_url = base_url
-        self.scrape_calls: list[str] = []
-        _StubWaterCrawlProvider.instances.append(self)
-
-    def scrape_url(self, url: str) -> dict[str, Any]:
-        self.scrape_calls.append(url)
-        return {"markdown": "m"}
 
 
 @pytest.fixture(autouse=True)
@@ -649,37 +622,44 @@ def test_get_crawl_url_data_dispatches(monkeypatch: pytest.MonkeyPatch, provider
     impl_mock.assert_called_once()
 
 
-def test_get_firecrawl_url_data_reads_from_storage_when_present(monkeypatch: pytest.MonkeyPatch) -> None:
-    stored_list = [{"source_url": "https://example.com", "title": "t", "description": None, "markdown": None}]
-    stored = json.dumps(stored_list).encode("utf-8")
+@pytest.mark.parametrize(
+    "document",
+    [
+        {"source_url": "https://example.com", "title": "t"},
+        {"source_url": "https://example.com", "title": "t", "description": None, "markdown": None, "extra": 1},
+    ],
+)
+def test_get_firecrawl_url_data_reads_from_storage_when_present(
+    monkeypatch: pytest.MonkeyPatch, document: dict[str, object]
+) -> None:
+    stored = json.dumps([document]).encode("utf-8")
 
     storage_mock = MagicMock()
     storage_mock.exists.return_value = True
     storage_mock.load_once.return_value = stored
     monkeypatch.setattr(website_service_module, "storage", storage_mock)
-
-    monkeypatch.setattr(website_service_module, "FirecrawlApp", MagicMock())
 
     result = WebsiteService._get_firecrawl_url_data("job-1", "https://example.com", "k", {"base_url": "b"})
-    assert result == {
-        "source_url": "https://example.com",
-        "title": "t",
-        "description": None,
-        "markdown": None,
-    }
-    assert result is not stored_list[0]
+    assert result == document
 
 
-def test_get_firecrawl_url_data_rejects_invalid_cached_data(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A cached blob that is not a list of documents must fail loudly instead of reaching callers."""
-    stored = json.dumps({"source_url": "https://example.com"}).encode("utf-8")
+@pytest.mark.parametrize(
+    "cached_data",
+    [
+        pytest.param({"source_url": "https://example.com"}, id="not-a-list"),
+        pytest.param([{"title": "t"}], id="missing-source-url"),
+        pytest.param([{"source_url": "https://example.com", "markdown": []}], id="invalid-markdown"),
+    ],
+)
+def test_get_firecrawl_url_data_rejects_invalid_cached_data(
+    monkeypatch: pytest.MonkeyPatch, cached_data: object
+) -> None:
+    stored = json.dumps(cached_data).encode("utf-8")
 
     storage_mock = MagicMock()
     storage_mock.exists.return_value = True
     storage_mock.load_once.return_value = stored
     monkeypatch.setattr(website_service_module, "storage", storage_mock)
-
-    monkeypatch.setattr(website_service_module, "FirecrawlApp", MagicMock())
 
     with pytest.raises(ValueError, match="cached crawl data is not valid"):
         WebsiteService._get_firecrawl_url_data("job-1", "https://example.com", "k", {"base_url": "b"})
@@ -779,70 +759,104 @@ def test_get_jinareader_url_data_with_job_id_completed_but_not_found_returns_non
     assert WebsiteService._get_jinareader_url_data("job-1", "u", "k") is None
 
 
-def test_get_scrape_url_data_dispatches_and_rejects_invalid_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(WebsiteService, "_get_credentials_and_config", MagicMock(return_value=("k", {"base_url": "b"})))
+@pytest.fixture
+def scrape_providers(monkeypatch: pytest.MonkeyPatch) -> DatasourceProviderService:
+    """Supply tenant credentials without accessing plugin storage or decrypting secrets."""
+    providers = build_datasource_provider_service(
+        credentials=create_autospec(DatasourceProviderCredentialStore, instance=True)
+    )
+    monkeypatch.setattr(
+        providers,
+        "get_datasource_credentials",
+        lambda **_: {"firecrawl_api_key": "fk", "api_key": "wk", "base_url": "https://scraper.example"},
+    )
+    return providers
 
-    scrape_mock = MagicMock(return_value={"data": "x"})
-    monkeypatch.setattr(WebsiteService, "_scrape_with_firecrawl", scrape_mock)
-    assert WebsiteService(
-        providers=build_datasource_provider_service(
-            credentials=create_autospec(DatasourceProviderCredentialStore, instance=True)
-        )
-    ).get_scrape_url_data("firecrawl", "u", "tenant-1", True) == {"data": "x"}
-    scrape_mock.assert_called_once()
 
-    watercrawl_mock = MagicMock(return_value={"data": "y"})
-    monkeypatch.setattr(WebsiteService, "_scrape_with_watercrawl", watercrawl_mock)
-    assert WebsiteService(
-        providers=build_datasource_provider_service(
-            credentials=create_autospec(DatasourceProviderCredentialStore, instance=True)
-        )
-    ).get_scrape_url_data("watercrawl", "u", "tenant-1", False) == {"data": "y"}
-    watercrawl_mock.assert_called_once()
-
+def test_get_scrape_url_data_rejects_unsupported_provider(scrape_providers: DatasourceProviderService) -> None:
+    """Reject a provider that supports crawling but has no scrape route."""
     with pytest.raises(ValueError, match="Invalid provider"):
-        WebsiteService(
-            providers=build_datasource_provider_service(
-                credentials=create_autospec(DatasourceProviderCredentialStore, instance=True)
-            )
-        ).get_scrape_url_data("jinareader", "u", "tenant-1", True)
+        WebsiteService(providers=scrape_providers).get_scrape_url_data("jinareader", "u", "tenant-1", True)
 
 
-def test_scrape_with_firecrawl_calls_app(monkeypatch: pytest.MonkeyPatch) -> None:
-    _StubFirecrawlApp.instances.clear()
-    monkeypatch.setattr(website_service_module, "FirecrawlApp", _StubFirecrawlApp)
+@pytest.mark.parametrize("only_main_content", [True, False])
+def test_get_scrape_url_data_uses_injected_firecrawl_scraper(
+    scrape_providers: DatasourceProviderService, only_main_content: bool
+) -> None:
+    """Pass the tenant configuration and scrape options to the injected Firecrawl scraper."""
+    page_url = "https://page.example/article"
 
-    result = WebsiteService._scrape_with_firecrawl(
-        request=website_service_module.ScrapeRequest(
-            provider="firecrawl",
-            url="u",
-            tenant_id="tenant-1",
-            only_main_content=True,
-        ),
-        api_key="k",
-        config={"base_url": "b"},
-    )
-    assert result == {"markdown": "m"}
-    assert _StubFirecrawlApp.instances[-1].scrape_calls == [{"url": "u", "params": {"onlyMainContent": True}}]
+    class RecordingScraper:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, dict[str, Any]]] = []
+
+        def scrape_url(self, *, url: str, params: dict[str, Any]) -> FirecrawlDocumentData:
+            self.calls.append((url, params))
+            return {"title": None, "description": None, "source_url": url, "markdown": "m"}
+
+    scraper = RecordingScraper()
+
+    def build_scraper(api_key: str | None, base_url: str | None) -> FirecrawlScraper:
+        assert (api_key, base_url) == ("fk", "https://scraper.example")
+        return scraper
+
+    service = WebsiteService(providers=scrape_providers, firecrawl_scraper_factory=build_scraper)
+    result = service.get_scrape_url_data("firecrawl", page_url, "tenant-1", only_main_content)
+
+    assert scraper.calls == [(page_url, {"onlyMainContent": only_main_content})]
+    assert result == {"title": None, "description": None, "source_url": page_url, "markdown": "m"}
 
 
-def test_scrape_with_watercrawl_calls_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    _StubWaterCrawlProvider.instances.clear()
-    monkeypatch.setattr(website_service_module, "WaterCrawlProvider", _StubWaterCrawlProvider)
+def test_get_scrape_url_data_uses_real_firecrawl_by_default(
+    scrape_providers: DatasourceProviderService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Send the configured Firecrawl credentials and options and return the parsed document."""
+    page_url = "https://page.example/article"
 
-    result = WebsiteService._scrape_with_watercrawl(
-        request=website_service_module.ScrapeRequest(
-            provider="watercrawl",
-            url="u",
-            tenant_id="tenant-1",
-            only_main_content=False,
-        ),
-        api_key="k",
-        config={"base_url": "b"},
-    )
-    assert result == {"markdown": "m"}
-    assert _StubWaterCrawlProvider.instances[-1].scrape_calls == ["u"]
-    assert _StubWaterCrawlProvider.instances[-1].base_url == "b"
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert request.url == "https://scraper.example/v2/scrape"
+        assert request.headers["Authorization"] == "Bearer fk"
+        payload = json.loads(request.content)
+        assert payload["url"] == page_url
+        assert payload["onlyMainContent"] is False
+        return httpx.Response(200, json={"data": {"metadata": {"sourceURL": page_url}, "markdown": "m"}})
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(ssrf_proxy, "_get_ssrf_client", lambda _verify: client)
+        service = WebsiteService(providers=scrape_providers)
+        result = service.get_scrape_url_data("firecrawl", page_url, "tenant-1", False)
+
+    assert result == {"title": None, "description": None, "source_url": page_url, "markdown": "m"}
+
+
+def test_get_scrape_url_data_calls_watercrawl(
+    scrape_providers: DatasourceProviderService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Submit a scrape job using tenant credentials and return the document from the result stream."""
+    page_url = "https://page.example/article"
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "scraper.example"
+        assert request.headers["X-API-Key"] == "wk"
+        if request.method == "POST":
+            assert request.url.path == "/api/v1/core/crawl-requests/"
+            assert json.loads(request.content)["url"] == page_url
+            return httpx.Response(201, json={"uuid": "job-1"})
+
+        assert request.method == "GET"
+        assert request.url.path == "/api/v1/core/crawl-requests/job-1/status/"
+        assert request.url.params["prefetched"] == "true"
+        event = {"type": "result", "data": {"url": page_url, "result": {"markdown": "m"}}}
+        return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, text=f"data: {json.dumps(event)}\n\n")
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(ssrf_proxy, "_get_ssrf_client", lambda _verify: client)
+        result = WebsiteService(providers=scrape_providers).get_scrape_url_data(
+            "watercrawl", page_url, "tenant-1", False
+        )
+
+    assert result == {"title": None, "description": None, "source_url": page_url, "markdown": "m"}
 
 
 def test_pooled_clients_carry_bounded_timeouts() -> None:

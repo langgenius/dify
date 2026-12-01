@@ -385,8 +385,9 @@ def test_catalog_manifest_identity_mismatch_fails_closed(
 
 
 def _manifest_payload(entry: ArchiveBundleCatalogEntry) -> dict[str, Any]:
-    """Manifest as a mutable dict, so tests can drop or corrupt single fields."""
-    return cast(dict[str, Any], json.loads(_manifest(entry)))
+    payload: object = json.loads(_manifest(entry))
+    assert isinstance(payload, dict), "Expected the manifest fixture to be a JSON object"
+    return payload
 
 
 def _load_manifest(entry: ArchiveBundleCatalogEntry, payload: dict[str, Any]) -> BundleManifest:

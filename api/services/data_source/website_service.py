@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import datetime
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, NotRequired, TypedDict, cast
+from typing import Any, NotRequired, Protocol, TypedDict, cast
 
 import httpx
 from flask_login import current_user
-from pydantic import TypeAdapter, ValidationError
+from pydantic import ConfigDict, TypeAdapter, ValidationError, with_config
 
 from core.helper import encrypter
 from core.helper.http_client_pooling import get_pooled_http_client
@@ -36,7 +37,21 @@ _adaptive_http_client: httpx.Client = get_pooled_http_client(
 )
 
 
-_FIRECRAWL_DOCUMENTS_ADAPTER = TypeAdapter(list[FirecrawlDocumentData])
+@with_config(ConfigDict(extra="allow"))
+class _CachedFirecrawlDocument(TypedDict):
+    """Older cached documents can omit display fields. Return all fields present in storage."""
+
+    source_url: str | None
+    title: NotRequired[str | None]
+    description: NotRequired[str | None]
+    markdown: NotRequired[str | None]
+
+
+_FIRECRAWL_DOCUMENTS_ADAPTER = TypeAdapter(list[_CachedFirecrawlDocument])
+
+
+class FirecrawlScraper(Protocol):
+    def scrape_url(self, *, url: str, params: dict[str, Any]) -> FirecrawlDocumentData: ...
 
 
 @dataclass
@@ -150,8 +165,14 @@ class CrawlStatusDict(TypedDict):
 class WebsiteService:
     """Service class for website crawling operations using different providers."""
 
-    def __init__(self, *, providers: DatasourceProviderService) -> None:
+    def __init__(
+        self,
+        *,
+        providers: DatasourceProviderService,
+        firecrawl_scraper_factory: Callable[[str | None, str | None], FirecrawlScraper] = FirecrawlApp,
+    ) -> None:
         self._providers = providers
+        self._firecrawl_scraper_factory = firecrawl_scraper_factory
 
     def _get_credentials_and_config(self, tenant_id: str, provider: str) -> tuple[Any, Any]:
         """Get and validate credentials for a provider."""
@@ -376,7 +397,7 @@ class WebsiteService:
     def _get_firecrawl_url_data(
         cls, job_id: str, url: str, api_key: str, config: dict[str, Any]
     ) -> dict[str, Any] | None:
-        crawl_data: list[FirecrawlDocumentData] | None = None
+        crawl_data: list[_CachedFirecrawlDocument] | list[FirecrawlDocumentData] | None = None
         file_key = "website_files/" + job_id + ".txt"
         if storage.exists(file_key):
             stored_data = storage.load_once(file_key)
@@ -450,11 +471,13 @@ class WebsiteService:
         else:
             raise ValueError("Invalid provider")
 
-    @classmethod
-    def _scrape_with_firecrawl(cls, request: ScrapeRequest, api_key: str, config: dict[str, Any]) -> dict[str, Any]:
-        firecrawl_app = FirecrawlApp(api_key=api_key, base_url=config.get("base_url"))
+    def _scrape_with_firecrawl(
+        self, request: ScrapeRequest, api_key: str | None, config: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Return the scraper's document using tenant credentials, propagating client errors."""
+        scraper = self._firecrawl_scraper_factory(api_key, config.get("base_url"))
         params = {"onlyMainContent": request.only_main_content}
-        return dict(firecrawl_app.scrape_url(url=request.url, params=params))
+        return dict(scraper.scrape_url(url=request.url, params=params))
 
     @classmethod
     def _scrape_with_watercrawl(cls, request: ScrapeRequest, api_key: str, config: dict[str, Any]) -> dict[str, Any]:

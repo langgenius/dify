@@ -5,7 +5,7 @@ from collections.abc import Callable
 from datetime import datetime as _archive_workflow_run_logs_datetime
 from types import SimpleNamespace
 from typing import override
-from unittest.mock import ANY, MagicMock, create_autospec, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -25,36 +25,16 @@ from services.retention.workflow_run.archive_paid_plan_workflow_run import (
     ArchiveBundleIndexDict,
     ArchiveResult,
     ArchiveSummary,
+    ShardManifestEntryModel,
     TableStats,
     WorkflowRunArchiver,
 )
-from services.retention.workflow_run.constants import (
-    ARCHIVE_BUNDLE_FORMAT,
-    ARCHIVE_BUNDLE_MANIFEST_NAME,
-    ARCHIVE_BUNDLE_SCHEMA_VERSION,
-)
+from services.retention.workflow_run.constants import ARCHIVE_BUNDLE_FORMAT, ARCHIVE_BUNDLE_SCHEMA_VERSION
 from tests.helpers import billing_builders as builders
 
 """SQLite and in-process coverage for workflow-run bundle archiving."""
 
 TENANT_ID = "1251fe32-c0c7-4fe2-a7bd-a8105267faf5"
-SHARD_PREFIX = "workflow-runs/v2/1/2025/03/00-of-01"
-MANIFEST_KEY = f"{SHARD_PREFIX}/{ARCHIVE_BUNDLE_MANIFEST_NAME}"
-
-
-class _InMemoryArchiveStorage(ArchiveStorage):
-    """Minimal in-memory archive storage so the archiver reads real objects rather than a mock."""
-
-    def __init__(self, objects: dict[str, bytes]) -> None:
-        self.objects = objects
-
-    @override
-    def get_object(self, key: str) -> bytes:
-        return self.objects[key]
-
-    @override
-    def list_objects(self, prefix: str) -> list[str]:
-        return sorted(key for key in self.objects if key.startswith(prefix))
 
 
 class FakeArchiveStorage(ArchiveStorage):
@@ -115,6 +95,8 @@ def _run(run_id: str = "run-1") -> WorkflowRun:
 
 
 def _identity() -> ArchiveBundleIdentity:
+    """Return an identity with a bundle prefix below its shard prefix."""
+    shard_prefix = f"workflow-runs/v2/tenant_prefix=1/tenant_id={TENANT_ID}/year=2025/month=03/shard=00-of-01"
     return ArchiveBundleIdentity(
         tenant_prefix="1",
         tenant_id=TENANT_ID,
@@ -122,117 +104,119 @@ def _identity() -> ArchiveBundleIdentity:
         month=3,
         shard="00-of-01",
         bundle_id="bundle-a",
-        object_prefix=SHARD_PREFIX,
+        object_prefix=f"{shard_prefix}/bundle=bundle-a",
     )
 
 
-def _archiver() -> WorkflowRunArchiver:
-    """Bound methods under test run against this mock self; only lookups are stubbed."""
-    service = create_autospec(WorkflowRunArchiver, instance=True)
-    service._get_index_object_key.return_value = f"{SHARD_PREFIX}/index.json"
-    service._get_shard_object_prefix.return_value = SHARD_PREFIX
-    return service
+def _index_payload() -> ArchiveBundleIndexDict:
+    """Return a valid legacy index with the optional campaign_ids key omitted."""
+    identity = _identity()
+    return ArchiveBundleIndexDict(
+        schema_version=ARCHIVE_BUNDLE_SCHEMA_VERSION,
+        archive_format=ARCHIVE_BUNDLE_FORMAT,
+        object_prefix=WorkflowRunArchiver._get_shard_object_prefix(identity),
+        updated_at="2026-01-01T00:00:00+00:00",
+        manifest_keys=[WorkflowRunArchiver._get_manifest_object_key(identity)],
+        run_ids=["run-1"],
+    )
 
 
-def _index_payload() -> dict[str, str | list[str]]:
-    return {
-        "schema_version": ARCHIVE_BUNDLE_SCHEMA_VERSION,
-        "archive_format": ARCHIVE_BUNDLE_FORMAT,
-        "object_prefix": SHARD_PREFIX,
-        "updated_at": "2026-01-01T00:00:00+00:00",
-        "manifest_keys": [MANIFEST_KEY],
-        "run_ids": ["run-1"],
-    }
+def _manifest_json(
+    *,
+    schema_version: str = ARCHIVE_BUNDLE_SCHEMA_VERSION,
+    archive_format: str = ARCHIVE_BUNDLE_FORMAT,
+    run_ids: list[str],
+    campaign_id: str | None = None,
+) -> str:
+    """Serialize the production manifest shape, omitting an absent campaign ID."""
+    return ShardManifestEntryModel(
+        schema_version=schema_version,
+        archive_format=archive_format,
+        run_ids=run_ids,
+        campaign_id=campaign_id,
+    ).model_dump_json(exclude_none=True)
 
 
-def _load_index(payload: dict[str, str | list[str]]) -> ArchiveBundleIndexDict:
-    storage = _InMemoryArchiveStorage({f"{SHARD_PREFIX}/index.json": json.dumps(payload).encode()})
-    return WorkflowRunArchiver._load_bundle_index(_archiver(), storage, _identity())
+def _load_index(payload: str) -> ArchiveBundleIndexDict:
+    """Read stored index JSON with the real archiver and propagate validation failures."""
+    archiver = WorkflowRunArchiver()
+    identity = _identity()
+    index_key = archiver._get_index_object_key(identity)
+    storage = FakeArchiveStorage({index_key: payload.encode()})
+    return archiver._load_bundle_index(storage, identity)
 
 
-def _build_index(payload: dict[str, str | list[str]]) -> ArchiveBundleIndexDict:
-    storage = _InMemoryArchiveStorage({MANIFEST_KEY: json.dumps(payload).encode()})
-    return WorkflowRunArchiver._build_bundle_index(_archiver(), storage, _identity())
+def _build_index(payload: str) -> ArchiveBundleIndexDict:
+    """Rebuild the index from stored manifest JSON and propagate validation failures."""
+    archiver = WorkflowRunArchiver()
+    identity = _identity()
+    manifest_key = archiver._get_manifest_object_key(identity)
+    storage = FakeArchiveStorage({manifest_key: payload.encode()})
+    return archiver._build_bundle_index(storage, identity)
 
 
-def test_load_bundle_index_defaults_missing_campaign_ids_to_empty() -> None:
-    """Callers do set(index.get("campaign_ids", [])), so a None default would raise TypeError."""
-    index = _load_index(_index_payload())
+def test_merge_into_legacy_index_preserves_run_ids_and_records_campaign() -> None:
+    """Merge a run into a stored index that predates campaign IDs."""
+    archiver = WorkflowRunArchiver()
+    identity = _identity()
+    index_key = archiver._get_index_object_key(identity)
+    storage = FakeArchiveStorage({index_key: json.dumps(_index_payload()).encode()})
 
-    assert index["run_ids"] == ["run-1"]
-    assert set(index.get("campaign_ids", [])) == set()
+    archiver._merge_bundle_manifest_into_index(storage, identity, ["run-2"], require_existing_index=True)
+
+    stored = archiver._load_bundle_index(storage, identity)
+    assert stored["run_ids"] == ["run-1", "run-2"]
+    assert stored.get("campaign_ids") == [archiver.campaign_id]
 
 
 def test_load_bundle_index_rejects_missing_mandatory_field() -> None:
-    payload = _index_payload()
+    """Reject a stored index that omits manifest_keys."""
+    payload = dict(_index_payload())
     del payload["manifest_keys"]
 
     with pytest.raises(ValueError, match="archive index is not valid"):
-        _load_index(payload)
+        _load_index(json.dumps(payload))
 
 
 def test_load_bundle_index_rejects_prefix_mismatch() -> None:
+    """Reject a structurally valid index that names a different shard."""
     payload = _index_payload()
     payload["object_prefix"] = "workflow-runs/v2/9/2025/03/00-of-01"
 
     with pytest.raises(ValueError, match="object_prefix does not match"):
-        _load_index(payload)
+        _load_index(json.dumps(payload))
 
 
 def test_build_bundle_index_collects_run_ids_and_campaign_id() -> None:
-    index = _build_index(
-        {
-            "schema_version": ARCHIVE_BUNDLE_SCHEMA_VERSION,
-            "archive_format": ARCHIVE_BUNDLE_FORMAT,
-            "run_ids": ["run-1", "run-2"],
-            "campaign_id": "campaign-a",
-        }
-    )
+    """Collect run and campaign IDs from a valid manifest."""
+    index = _build_index(_manifest_json(run_ids=["run-1", "run-2"], campaign_id="campaign-a"))
 
     assert index["run_ids"] == ["run-1", "run-2"]
     assert index.get("campaign_ids") == ["campaign-a"]
 
 
 def test_build_bundle_index_rejects_manifest_without_run_ids() -> None:
+    """Reject a stored manifest that omits the required run_ids key."""
+    payload = json.dumps({"schema_version": ARCHIVE_BUNDLE_SCHEMA_VERSION, "archive_format": ARCHIVE_BUNDLE_FORMAT})
     with pytest.raises(ValueError, match="archive manifest is not valid"):
-        _build_index(
-            {
-                "schema_version": ARCHIVE_BUNDLE_SCHEMA_VERSION,
-                "archive_format": ARCHIVE_BUNDLE_FORMAT,
-            }
-        )
+        _build_index(payload)
 
 
 def test_build_bundle_index_rejects_unsupported_manifest_schema_version() -> None:
+    """Reject a manifest whose schema version is unsupported."""
     with pytest.raises(ValueError, match="unsupported bundle schema_version"):
-        _build_index(
-            {
-                "schema_version": "v1",
-                "archive_format": ARCHIVE_BUNDLE_FORMAT,
-                "run_ids": ["run-1"],
-            }
-        )
+        _build_index(_manifest_json(schema_version="v1", run_ids=["run-1"]))
 
 
 def test_build_bundle_index_rejects_unsupported_manifest_archive_format() -> None:
+    """Reject a manifest whose archive format is unsupported."""
     with pytest.raises(ValueError, match="unsupported bundle archive_format"):
-        _build_index(
-            {
-                "schema_version": ARCHIVE_BUNDLE_SCHEMA_VERSION,
-                "archive_format": "unknown-format",
-                "run_ids": ["run-1"],
-            }
-        )
+        _build_index(_manifest_json(archive_format="unknown-format", run_ids=["run-1"]))
 
 
 def test_build_bundle_index_omits_missing_campaign_id() -> None:
-    index = _build_index(
-        {
-            "schema_version": ARCHIVE_BUNDLE_SCHEMA_VERSION,
-            "archive_format": ARCHIVE_BUNDLE_FORMAT,
-            "run_ids": ["run-1"],
-        }
-    )
+    """Build an empty campaign ID list when the manifest omits campaign_id."""
+    index = _build_index(_manifest_json(run_ids=["run-1"]))
 
     assert index.get("campaign_ids") == []
 
