@@ -23,10 +23,12 @@ const (
 // --- Agent Stub ---
 
 const (
-	// EnvAgentStubAPIBaseURL is the Agent Stub HTTP endpoint.
+	// EnvAgentStubAPIBaseURL is the Agent Stub endpoint: either a direct
+	// http(s):// URL or a reverse-tunnel UDS URL (unix://<socket>?tunnel=<id>).
 	EnvAgentStubAPIBaseURL = "DIFY_AGENT_STUB_API_BASE_URL"
 
-	// EnvAgentStubAuthJWE is the per-request JWE token for Agent Stub auth.
+	// EnvAgentStubAuthJWE is the per-request JWE token used only in direct
+	// HTTP(S) mode; tunnel mode omits it and authenticates via the local token file.
 	EnvAgentStubAuthJWE = "DIFY_AGENT_STUB_AUTH_JWE"
 )
 

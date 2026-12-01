@@ -40,11 +40,12 @@ from models.agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
-from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig
+from models.agent_config_entities import AgentSoulConfig
+from models.agent_soul_state import build_initial_agent_soul
 from models.model import App, AppMode, AppModelConfig, IconType, Site, load_annotation_reply_config
-from models.provider_ids import ModelProviderID
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow, resolve_workflow_kind
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictError
 from services.agent.home_snapshot_service import AgentHomeSnapshotService
 from services.agent.retirement_service import WorkflowAgentRetirementService
@@ -225,21 +226,7 @@ class AppService:
     def prepare_agent_soul(tenant_id: str, *, session: Session) -> AgentSoulConfig | None:
         """Build the initial Agent Soul from the workspace default model, when available."""
         default_model = ModelProviderService().get_default_model_selection(tenant_id, ModelType.LLM, session=session)
-        if default_model is None:
-            return None
-        agent_provider, agent_model = default_model
-        try:
-            provider_id = ModelProviderID(agent_provider)
-        except ValueError:
-            logger.warning("Invalid Agent default model, tenant_id: %s", tenant_id, exc_info=True)
-            return None
-        return AgentSoulConfig(
-            model=AgentSoulModelConfig(
-                plugin_id=provider_id.plugin_id,
-                model_provider=str(provider_id),
-                model=agent_model,
-            )
-        )
+        return build_initial_agent_soul(tenant_id, default_model)
 
     def create_app(
         self,
@@ -342,6 +329,12 @@ class AppService:
 
         session.add(app)
         session.flush()
+        if app.icon_type == IconType.IMAGE and app.icon:
+            lock_and_validate_owned_upload_files_in_session(
+                session,
+                tenant_id=tenant_id,
+                upload_file_ids=(app.icon,),
+            )
 
         if default_model_config:
             app_model_config = AppModelConfig(
@@ -531,6 +524,16 @@ class AppService:
         :return: App instance
         """
         assert current_user is not None
+        locked_app = session.scalar(
+            select(App)
+            .where(App.id == app.id, App.tenant_id == app.tenant_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if locked_app is None:
+            raise ValueError("App not found")
+        app = locked_app
+        previous_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
         app.name = args["name"]
         app.description = args["description"]
         icon_type = args.get("icon_type")
@@ -538,6 +541,13 @@ class AppService:
 
         app.icon_type = resolved_icon_type
         app.icon = args["icon"]
+        current_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
+        if current_icon_id and current_icon_id != previous_icon_id:
+            lock_and_validate_owned_upload_files_in_session(
+                session,
+                tenant_id=app.tenant_id,
+                upload_file_ids=(current_icon_id,),
+            )
         app.icon_background = args["icon_background"]
         app.use_icon_as_answer_icon = args.get("use_icon_as_answer_icon", False)
         app.max_active_requests = args.get("max_active_requests")

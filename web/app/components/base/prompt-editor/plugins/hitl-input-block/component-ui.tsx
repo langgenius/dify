@@ -1,6 +1,6 @@
 'use client'
 import type { FC } from 'react'
-import type { WorkflowNodesMap } from '../workflow-variable-block/node'
+import type { WorkflowNodesMap } from '../../types'
 import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
 import type { Type } from '@/app/components/workflow/nodes/llm/types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
@@ -185,6 +185,7 @@ const HITLInputComponentUI: FC<HITLInputComponentUIProps> = ({
       {isShowEditModal && (
         <Dialog
           open
+          disablePointerDismissal
           onOpenChange={(open) => {
             if (!open) hideEditModal()
           }}

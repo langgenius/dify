@@ -2,6 +2,7 @@
 
 import { contract as enterpriseContract } from '../../enterprise/orpc.gen.ts'
 import { account } from './account/orpc.gen.ts'
+import { accounts } from './accounts/orpc.gen.ts'
 import { activate } from './activate/orpc.gen.ts'
 import { agent } from './agent/orpc.gen.ts'
 import { allWorkspaces } from './all-workspaces/orpc.gen.ts'
@@ -21,6 +22,10 @@ import { emailRegister } from './email-register/orpc.gen.ts'
 import { byEvaluateTargetType } from './evaluate-target-type/orpc.gen.ts'
 import { evaluation } from './evaluation/orpc.gen.ts'
 import { explore } from './explore/orpc.gen.ts'
+import { externalAgentInvocations } from './external-agent-invocations/orpc.gen.ts'
+import { externalAgentOperations } from './external-agent-operations/orpc.gen.ts'
+import { externalAgentTests } from './external-agent-tests/orpc.gen.ts'
+import { externalAgents } from './external-agents/orpc.gen.ts'
 import { features } from './features/orpc.gen.ts'
 import { fileScan } from './file-scan/orpc.gen.ts'
 import { files } from './files/orpc.gen.ts'
@@ -63,6 +68,7 @@ import { workspaces } from './workspaces/orpc.gen.ts'
 const communityContract = {
   byEvaluateTargetType,
   account,
+  accounts,
   activate,
   agent,
   allWorkspaces,
@@ -81,6 +87,10 @@ const communityContract = {
   emailRegister,
   evaluation,
   explore,
+  externalAgentInvocations,
+  externalAgentOperations,
+  externalAgentTests,
+  externalAgents,
   features,
   fileScan,
   files,

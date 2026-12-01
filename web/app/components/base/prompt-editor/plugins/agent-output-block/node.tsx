@@ -1,9 +1,60 @@
 import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
-import type { LexicalNode, NodeKey, SerializedLexicalNode } from 'lexical'
+import type { LexicalEditor, LexicalNode, NodeKey, SerializedLexicalNode } from 'lexical'
+import type { CommitAgentOutputNodePayload } from './component'
 import type { AgentOutputTypeOptionValue } from './utils'
-import { DecoratorNode } from 'lexical'
+import { $getNodeByKey, $getRoot, DecoratorNode } from 'lexical'
 import AgentOutputBlockComponent from './component'
-import { getAgentOutputToken } from './utils'
+import { getAgentOutputToken, replaceAgentOutputName } from './utils'
+
+function commitAgentOutputNode(
+  editor: LexicalEditor,
+  nodeKey: string,
+  previousName: string,
+  {
+    trimmedName,
+    nextType,
+    keepEditing,
+    nextOutputs,
+    onChange,
+    onEdit,
+    openTypeSelectOnEdit,
+    selectAfterCommit,
+  }: CommitAgentOutputNodePayload,
+): { didCommit: boolean; nextPrompt?: string } {
+  let didCommit = false
+  let nextPrompt: string | undefined
+  editor.update(() => {
+    const node = $getNodeByKey(nodeKey)
+    if (!$isAgentOutputBlockNode(node)) return
+
+    const currentPrompt = $getRoot()
+      .getChildren()
+      .map((child) => child.getTextContent())
+      .join('\n')
+    node.setOutput(
+      trimmedName,
+      nextType,
+      keepEditing,
+      nextOutputs,
+      onChange,
+      onEdit,
+      false,
+      openTypeSelectOnEdit,
+    )
+    if (selectAfterCommit) node.selectNext()
+    nextPrompt = replaceAgentOutputName(currentPrompt, previousName, trimmedName)
+    didCommit = true
+  })
+
+  return { didCommit, nextPrompt }
+}
+
+function clearAgentOutputTypeSelectOpen(editor: LexicalEditor, nodeKey: string) {
+  editor.update(() => {
+    const node = $getNodeByKey(nodeKey)
+    if ($isAgentOutputBlockNode(node)) node.setOpenTypeSelectOnEdit(false)
+  })
+}
 
 type SerializedNode = SerializedLexicalNode & {
   name: string
@@ -87,6 +138,8 @@ export class AgentOutputBlockNode extends DecoratorNode<React.JSX.Element> {
         outputs={this.getOutputs()}
         onChange={this.getOnChange()}
         onEdit={this.getOnEdit()}
+        commitNode={commitAgentOutputNode}
+        clearTypeSelectOpen={clearAgentOutputTypeSelectOpen}
       />
     )
   }
@@ -191,7 +244,7 @@ export function $createAgentOutputBlockNode(
   )
 }
 
-export function $isAgentOutputBlockNode(
+function $isAgentOutputBlockNode(
   node: AgentOutputBlockNode | LexicalNode | null | undefined,
 ): node is AgentOutputBlockNode {
   return node instanceof AgentOutputBlockNode

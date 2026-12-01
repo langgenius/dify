@@ -218,7 +218,7 @@ function PopupItem({
             const rowClassName = cn(
               'group relative mx-1 flex h-8 min-w-0 items-center gap-1 rounded-lg px-3 py-1.5 text-start',
               isSelectable
-                ? 'cursor-pointer hover:bg-state-base-hover'
+                ? 'hover:bg-state-base-hover'
                 : 'cursor-not-allowed hover:bg-state-base-hover-alt',
             )
             const rowContent = (

@@ -114,6 +114,26 @@ class ComposeEnvironmentTests(unittest.TestCase):
         self.assertEqual(services["elasticsearch"]["environment"]["xpack.security.enabled"], "true")
         self.assertEqual(services["elasticsearch"]["environment"]["discovery.type"], "single-node")
 
+    def test_external_agent_worker_preserves_common_env_file_and_root_overrides(self):
+        self.copy_template(
+            "envs/core-services/api-worker.defaults",
+            "envs/core-services/api-worker.env",
+            {"EXTERNAL_AGENTS_ENABLED": "true", "EXTERNAL_AGENTS_QUEUE": "env-file.external-agents"},
+        )
+        services = self.render()
+        for name in ("api", "worker", "worker_beat", "worker_external_agents"):
+            self.assertEqual(services[name]["environment"]["EXTERNAL_AGENTS_ENABLED"], "true", name)
+            self.assertEqual(services[name]["environment"]["EXTERNAL_AGENTS_QUEUE"], "env-file.external-agents", name)
+        external_worker = services["worker_external_agents"]["environment"]
+        self.assertEqual(external_worker["MODE"], "external_agent_worker")
+        self.assertEqual(external_worker["CELERY_WORKER_POOL"], "prefork")
+        self.assertNotIn("CELERY_WORKER_QUEUES", external_worker)
+        self.override_root({"EXTERNAL_AGENTS_ENABLED": "false", "EXTERNAL_AGENTS_QUEUE": "root.external-agents"})
+        services = self.render()
+        for name in ("api", "worker", "worker_beat", "worker_external_agents"):
+            self.assertEqual(services[name]["environment"]["EXTERNAL_AGENTS_ENABLED"], "false", name)
+            self.assertEqual(services[name]["environment"]["EXTERNAL_AGENTS_QUEUE"], "root.external-agents", name)
+
     def test_qdrant_nofile_limits_use_defaults_and_root_overrides(self):
         services = self.render()
         self.assertEqual(
@@ -703,6 +723,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
             "api",
             "api_websocket",
             "worker",
+            "worker_external_agents",
             "worker_knowledge_fs_upgrade",
             "worker_beat",
             "knowledge_fs_document_worker",
@@ -841,6 +862,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
             "api": "api",
             "api_websocket": "api",
             "worker": "worker",
+            "worker_external_agents": "worker",
             "worker_knowledge_fs_upgrade": "worker",
             "worker_beat": "worker-beat",
             "knowledge_fs_document_worker": "worker",
@@ -1160,6 +1182,36 @@ class ComposeEnvironmentTests(unittest.TestCase):
         (self.project / ".env").write_text("COMPOSE_PROFILES=custom\n")
         subprocess.run(command, check=True, capture_output=True)
         self.assertEqual((self.project / ".env").read_text(), "COMPOSE_PROFILES=custom\n")
+
+    def test_human_input_overrides_reach_their_services(self):
+        self.copy_template(
+            "envs/core-services/api-worker.defaults",
+            "envs/core-services/api-worker.env",
+            {"HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE": "STREAM", "HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS": "3600"},
+        )
+        self.copy_template(
+            "envs/core-services/web.defaults",
+            "envs/core-services/web.env",
+            {"NEXT_PUBLIC_ENABLE_HITL_IM": "false"},
+        )
+        services = self.render()
+        for name in ("api", "api_websocket", "worker", "worker_beat", "worker_knowledge_fs_upgrade"):
+            self.assertEqual(services[name]["environment"]["HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE"], "STREAM", name)
+            self.assertEqual(services[name]["environment"]["HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS"], "3600", name)
+        self.assertEqual(services["web"]["environment"]["NEXT_PUBLIC_ENABLE_HITL_IM"], "false")
+
+        self.override_root(
+            {
+                "HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE": "WEBHOOK",
+                "HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS": "7200",
+                "NEXT_PUBLIC_ENABLE_HITL_IM": "true",
+            }
+        )
+        services = self.render()
+        for name in ("api", "api_websocket", "worker", "worker_beat", "worker_knowledge_fs_upgrade"):
+            self.assertEqual(services[name]["environment"]["HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE"], "WEBHOOK", name)
+            self.assertEqual(services[name]["environment"]["HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS"], "7200", name)
+        self.assertEqual(services["web"]["environment"]["NEXT_PUBLIC_ENABLE_HITL_IM"], "true")
 
     def test_runtime_secrets_stay_in_their_service(self):
         self.copy_template(

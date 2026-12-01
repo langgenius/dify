@@ -10,8 +10,8 @@ import { useTranslation } from 'react-i18next'
 import { ChunkingMode } from '@/models/datasets'
 import { useDocumentContext } from '../context'
 import Empty from './common/empty'
-import { useSegmentListContext } from './index'
 import SegmentCard from './segment-card'
+import { useSegmentListContext } from './segment-list-context'
 import GeneralListSkeleton from './skeleton/general-list-skeleton'
 import ParagraphListSkeleton from './skeleton/paragraph-list-skeleton'
 
@@ -62,7 +62,7 @@ const SegmentList = ({
   // Search result is empty
   if (items.length === 0) {
     return (
-      <div className="h-full pl-6">
+      <div className="h-full ps-6">
         <Empty onClearFilter={onClearFilter} />
       </div>
     )

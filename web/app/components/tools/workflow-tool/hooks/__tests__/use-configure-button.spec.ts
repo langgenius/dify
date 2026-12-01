@@ -5,6 +5,7 @@ import type {
   WorkflowToolProviderResponse,
 } from '@/app/components/tools/types'
 import type { InputVar } from '@/app/components/workflow/types'
+import { zWorkflowToolDetailResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
@@ -102,6 +103,12 @@ const createMockDetail = (
   privacy_policy: 'https://example.com/privacy',
   ...overrides,
 })
+
+const createMockDetailResponse = () =>
+  zWorkflowToolDetailResponse.parse({
+    ...createMockDetail(),
+    parameters: [],
+  })
 
 const createDefaultOptions = (overrides = {}) => ({
   enabled: true,
@@ -208,7 +215,7 @@ describe('useConfigureButton', () => {
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     })
     queryClient.setQueryData(workflowToolsKey, [])
-    queryClient.setQueryData<WorkflowToolProviderResponse>(detailKey, createMockDetail())
+    queryClient.setQueryData(detailKey, createMockDetailResponse())
     getDetail.mockReturnValue(new Promise(() => {}))
   })
 
@@ -356,10 +363,9 @@ describe('useConfigureButton', () => {
     })
 
     it('should handle undefined output_schema in detail', () => {
-      const detail = createMockDetail()
-      // @ts-expect-error - testing undefined case
+      const detail = createMockDetailResponse()
       detail.tool.output_schema = undefined
-      queryClient.setQueryData<WorkflowToolProviderResponse>(detailKey, detail)
+      queryClient.setQueryData(detailKey, detail)
 
       const { result } = renderHook(
         () => useConfigureButton(createDefaultOptions({ published: true })),
@@ -451,7 +457,6 @@ describe('useConfigureButton', () => {
 
       expect(mockCreateWorkflowToolProvider).toHaveBeenCalledWith(
         createMockRequest({ workflow_app_id: 'app-123' }),
-        { silent: true },
       )
       expect(isInvalidated(workflowToolsKey)).toBe(true)
       expect(onRefreshData).toHaveBeenCalled()
@@ -506,7 +511,6 @@ describe('useConfigureButton', () => {
       expect(handlePublish).toHaveBeenCalled()
       expect(mockSaveWorkflowToolProvider).toHaveBeenCalledWith(
         createMockRequest({ workflow_tool_id: 'tool-456' }),
-        { silent: true },
       )
       expect(onRefreshData).toHaveBeenCalled()
       expect(isInvalidated(workflowToolsKey)).toBe(true)

@@ -1,36 +1,36 @@
+import type { InvalidateOptions } from '@tanstack/react-query'
 import type { CredentialTypeEnum, PluginPayload } from '../types'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getToolListQueryKey } from '@/app/components/tools/utils/tool-list-query-key'
+import { consoleQuery } from '@/service/console'
+import {
+  pluginCredentialInfoQueryOptions,
+  pluginCredentialSchemaQueryOptions,
+  pluginOAuthClientSchemaQueryOptions,
+} from '@/service/plugin-credential-queries'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   useAddPluginCredential,
   useDeletePluginCredential,
   useDeletePluginOAuthCustomClient,
-  useGetPluginCredentialInfo,
-  useGetPluginCredentialSchema,
-  useGetPluginOAuthClientSchema,
   useGetPluginOAuthUrl,
-  useInvalidPluginCredentialInfo,
-  useInvalidPluginOAuthClientSchema,
   useSetPluginDefaultCredential,
   useSetPluginOAuthCustomClient,
   useUpdatePluginCredential,
 } from '@/service/use-plugins-auth'
-import { getApi } from './get-api'
+import { AuthCategory } from '../types'
 
 export const useGetPluginCredentialInfoHook = (
   pluginPayload: PluginPayload,
   enable?: boolean,
   includeCredentialIds?: string[],
 ) => {
-  const apiMap = getApi(pluginPayload)
-  const ids = (includeCredentialIds ?? []).filter(Boolean)
-  let url = enable ? apiMap.getCredentialInfo : ''
-  if (url && ids.length > 0) {
-    const qs = new URLSearchParams()
-    for (const id of ids) qs.append('include_credential_ids', id)
-    url = url + (url.includes('?') ? '&' : '?') + qs.toString()
-  }
-  return useGetPluginCredentialInfo(url)
+  return useQuery(
+    pluginCredentialInfoQueryOptions(pluginPayload, {
+      enabled: !!enable,
+      includeCredentialIds: (includeCredentialIds ?? []).filter(Boolean),
+    }),
+  )
 }
 
 export const useDeletePluginCredentialHook = (pluginPayload: PluginPayload) => {
@@ -38,14 +38,22 @@ export const useDeletePluginCredentialHook = (pluginPayload: PluginPayload) => {
 }
 
 export const useInvalidPluginCredentialInfoHook = (pluginPayload: PluginPayload) => {
-  const apiMap = getApi(pluginPayload)
-  const invalidPluginCredentialInfo = useInvalidPluginCredentialInfo(apiMap.getCredentialInfo)
+  const { category = AuthCategory.tool, provider, providerType } = pluginPayload
   const queryClient = useQueryClient()
-  const toolListQueryKey = getToolListQueryKey(pluginPayload.providerType)
+  const toolListQueryKey = getToolListQueryKey(providerType)
 
-  return () => {
-    invalidPluginCredentialInfo()
-    if (toolListQueryKey) queryClient.invalidateQueries({ queryKey: toolListQueryKey })
+  return (options?: InvalidateOptions) => {
+    if (toolListQueryKey) void invalidateQueryKeys(queryClient, [toolListQueryKey])
+    if (category !== AuthCategory.tool) return
+    return invalidateQueryKeys(
+      queryClient,
+      [
+        consoleQuery.workspaces.current.toolProvider.builtin.byProvider.credential.info.get.key({
+          input: { params: { provider } },
+        }),
+      ],
+      options,
+    ).then(() => {})
   }
 }
 
@@ -57,7 +65,7 @@ export const useGetPluginCredentialSchemaHook = (
   pluginPayload: PluginPayload,
   credentialType: CredentialTypeEnum,
 ) => {
-  return useGetPluginCredentialSchema(pluginPayload, credentialType)
+  return useQuery(pluginCredentialSchemaQueryOptions(pluginPayload, credentialType))
 }
 
 export const useAddPluginCredentialHook = (pluginPayload: PluginPayload) => {
@@ -73,11 +81,7 @@ export const useGetPluginOAuthUrlHook = (pluginPayload: PluginPayload) => {
 }
 
 export const useGetPluginOAuthClientSchemaHook = (pluginPayload: PluginPayload, enabled = true) => {
-  return useGetPluginOAuthClientSchema(pluginPayload, enabled)
-}
-
-export const useInvalidPluginOAuthClientSchemaHook = (pluginPayload: PluginPayload) => {
-  return useInvalidPluginOAuthClientSchema(pluginPayload)
+  return useQuery(pluginOAuthClientSchemaQueryOptions(pluginPayload, enabled))
 }
 
 export const useSetPluginOAuthCustomClientHook = (pluginPayload: PluginPayload) => {

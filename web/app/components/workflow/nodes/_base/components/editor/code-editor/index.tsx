@@ -1,17 +1,17 @@
 'use client'
 import type { OnMount } from '@monaco-editor/react'
 import type { FC } from 'react'
+import type { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import Editor, { loader } from '@monaco-editor/react'
 import { noop } from 'es-toolkit/function'
 import * as React from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getFilesInLogs } from '@/app/components/base/file-uploader/utils'
-import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { basePath } from '@/utils/var'
 import Base from '../base'
-import { serializeCodeEditorValue } from './utils'
+import { languageMap, serializeCodeEditorValue } from './utils'
 import './style.css'
 
 // load file from local instead of cdn https://github.com/suren-atoyan/monaco-react/issues/482
@@ -42,12 +42,6 @@ export type Props = Readonly<{
   tip?: React.JSX.Element
   footer?: React.ReactNode
 }>
-
-export const languageMap = {
-  [CodeLanguage.javascript]: 'javascript',
-  [CodeLanguage.python3]: 'python',
-  [CodeLanguage.json]: 'json',
-}
 
 const CodeEditor: FC<Props> = ({
   nodeId,
@@ -87,6 +81,14 @@ const CodeEditor: FC<Props> = ({
   }, [value])
 
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null)
+  const resizeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => {
+    return () => {
+      clearTimeout(resizeTimer.current)
+      resizeTimer.current = undefined
+    }
+  }, [])
+
   const resizeEditorToContent = () => {
     if (editorRef.current) {
       const contentHeight = editorRef.current.getContentHeight() // Math.max(, minHeight)
@@ -95,10 +97,13 @@ const CodeEditor: FC<Props> = ({
   }
 
   const handleEditorChange = (value: string | undefined) => {
+    if (resizeTimer.current === undefined) {
+      resizeTimer.current = setTimeout(() => {
+        resizeTimer.current = undefined
+        resizeEditorToContent()
+      }, 10)
+    }
     onChange(value || '')
-    setTimeout(() => {
-      resizeEditorToContent()
-    }, 10)
   }
 
   const handleEditorDidMount: OnMount = (editor, monaco) => {
