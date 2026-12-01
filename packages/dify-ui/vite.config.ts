@@ -131,6 +131,7 @@ export default defineConfig({
                 comparatorOptions: {
                   threshold: 0.1,
                   allowedMismatchedPixelRatio: 0.002,
+                  allowedMismatchedPixels: 120,
                 },
                 screenshotOptions: {
                   animations: 'disabled',

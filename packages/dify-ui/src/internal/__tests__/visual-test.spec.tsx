@@ -62,9 +62,11 @@ describe('visual-test helper', () => {
         expect(metrics.hasPanelClass).toBe(true)
         expect(metrics.hasTextClass).toBe(true)
         expect(metrics.mountedCanvasCount).toBe(1)
-        expect(metrics.screenshotName).toMatch(new RegExp(`^matrix-\\w+-${context.theme}$`))
+        expect(metrics.screenshotName).toMatch(
+          new RegExp(`^visual-test helper > matrix > \\w+-${context.theme}$`),
+        )
 
-        if (context.screenshotName.startsWith('matrix-defaultCanvas-')) {
+        if (context.screenshotName.startsWith('visual-test helper > matrix > defaultCanvas-')) {
           expect(metrics.width).toBe('640px')
           expect(metrics.padding).toBe('24px')
           expect(metrics.target).toBe('canvas')
@@ -86,7 +88,7 @@ describe('visual-test helper', () => {
           }
         }
 
-        if (context.screenshotName.startsWith('matrix-customCanvas-')) {
+        if (context.screenshotName.startsWith('visual-test helper > matrix > customCanvas-')) {
           expect(metrics.width).toBe('360px')
           expect(metrics.padding).toBe('16px')
           expect(metrics.target).toBe('page')
@@ -94,6 +96,49 @@ describe('visual-test helper', () => {
       },
     },
   )
+
+  describe('nested suite baseline naming', () => {
+    describe('suite alpha', () => {
+      describeVisual(
+        'shared matrix',
+        {
+          sharedScenario: () => <span>Alpha</span>,
+          explicitScenario: {
+            name: 'explicit-override',
+            render: () => <span>Explicit</span>,
+            capture: ({ screenshotName }) => {
+              expect(screenshotName).toBe('explicit-override-light')
+            },
+          },
+        },
+        {
+          themes: ['light'],
+          capture: ({ screenshotName }) => {
+            expect(screenshotName).toBe(
+              'visual-test helper > nested suite baseline naming > suite alpha > shared matrix > sharedScenario-light',
+            )
+          },
+        },
+      )
+    })
+
+    describe('suite beta', () => {
+      describeVisual(
+        'shared matrix',
+        {
+          sharedScenario: () => <span>Beta</span>,
+        },
+        {
+          themes: ['light'],
+          capture: ({ screenshotName }) => {
+            expect(screenshotName).toBe(
+              'visual-test helper > nested suite baseline naming > suite beta > shared matrix > sharedScenario-light',
+            )
+          },
+        },
+      )
+    })
+  })
 
   it('waits for document.fonts.ready and two animation frames before capturing', async () => {
     const events: string[] = []

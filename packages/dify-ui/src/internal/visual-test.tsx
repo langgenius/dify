@@ -142,7 +142,7 @@ export async function expectVisualThemes(
     capture = captureDefaultScreenshot,
   } = normalizeVisualCase(scenario, options)
 
-  const baseName = name ?? expect.getState().currentTestName ?? 'snapshot'
+  const baseName = name || expect.getState().currentTestName || 'snapshot'
   const previousTheme = document.documentElement.getAttribute('data-theme')
 
   try {
@@ -200,11 +200,7 @@ export function describeVisual(
   describe(name, () => {
     for (const [scenarioName, scenario] of Object.entries(scenarios)) {
       it(scenarioName, async () => {
-        const scenarioOptions = normalizeVisualCase(scenario, defaults)
-        await expectVisualThemes({
-          ...scenarioOptions,
-          name: scenarioOptions.name ?? `${name}-${scenarioName}`,
-        })
+        await expectVisualThemes(scenario, defaults)
       })
     }
   })
