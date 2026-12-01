@@ -1,3 +1,4 @@
+import type { Node } from '../types'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { WorkflowEditorLayout } from '@/app/components/workflow-app/components/workflow-editor-layout'
@@ -7,8 +8,11 @@ import { TEST_APP_ID } from '@/test/console/ids'
 import { setupFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/next-navigation'
 import { Workflow } from '..'
+import DatasetsDetailProvider from '../datasets-detail-store/provider'
+import codeNode from '../nodes/code/default'
 import Panel from '../panel'
 import { ControlMode } from '../types'
+import { createNode } from './fixtures'
 import { renderWorkflowBrowserComponent } from './workflow-browser-test-env'
 
 setupFakeApi({
@@ -18,9 +22,13 @@ setupFakeApi({
         workflow: {
           comments: { get: () => ({ data: [] }), mentionUsers: { get: () => ({ users: [] }) } },
         },
-        workflows: { draft: { variables: { get: () => ({ items: [], total: 0 }) } } },
+        workflows: {
+          defaultWorkflowBlockConfigs: { byBlockType: { get: () => codeNode.defaultValue } },
+          draft: { variables: { get: () => ({ items: [], total: 0 }) } },
+        },
       },
     },
+    workspaces: { current: { agentProviders: { get: () => [] } } },
   },
 })
 
@@ -32,30 +40,35 @@ function BuilderDock({ minimumEditorWidth }: { minimumEditorWidth?: number }) {
   )
 }
 
-async function renderEditor({ docked = false } = {}) {
+async function renderEditor({
+  docked = false,
+  nodes = [],
+}: { docked?: boolean; nodes?: Node[] } = {}) {
   const { NavigationProvider } = createTestNavigation({ url: `/app/${TEST_APP_ID}/workflow` })
   await page.viewport(docked ? 1240 : 1400, 760)
   const editor = (
-    <Workflow
-      nodes={[]}
-      edges={[]}
-      viewport={{ x: 0, y: 0, zoom: 1 }}
-      sidePanel={
-        <Panel
-          components={{
-            right: docked ? (
-              <aside aria-label="Debug panel" className="relative h-full w-110">
-                <button type="button" className="absolute inset-e-2 top-2">
-                  Debug inputs
-                </button>
-              </aside>
-            ) : (
-              <aside style={{ width: 'clamp(520px, 45vw, 540px)' }} />
-            ),
-          }}
-        />
-      }
-    />
+    <DatasetsDetailProvider nodes={nodes}>
+      <Workflow
+        nodes={nodes}
+        edges={[]}
+        viewport={{ x: 0, y: 0, zoom: 1 }}
+        sidePanel={
+          <Panel
+            components={{
+              right: nodes.length ? undefined : docked ? (
+                <aside aria-label="Debug panel" className="relative h-full w-110">
+                  <button type="button" className="absolute inset-e-2 top-2">
+                    Debug inputs
+                  </button>
+                </aside>
+              ) : (
+                <aside style={{ width: 'clamp(520px, 45vw, 540px)' }} />
+              ),
+            }}
+          />
+        }
+      />
+    </DatasetsDetailProvider>
   )
   return renderWorkflowBrowserComponent(
     <NavigationProvider>
@@ -72,9 +85,14 @@ async function renderEditor({ docked = false } = {}) {
       </NuqsTestingAdapter>
     </NavigationProvider>,
     {
-      resource: { kind: 'app', appId: TEST_APP_ID, mode: 'workflow', collaborationEnabled: true },
+      resource: {
+        kind: 'app',
+        appId: TEST_APP_ID,
+        mode: 'workflow',
+        collaborationEnabled: !nodes.length,
+      },
       initialStoreState: {
-        controlMode: ControlMode.Comment,
+        controlMode: nodes.length ? ControlMode.Pointer : ControlMode.Comment,
         environmentVariables: [
           {
             id: 'layout-variable',
@@ -85,7 +103,7 @@ async function renderEditor({ docked = false } = {}) {
           },
         ],
       },
-      historyStore: { nodes: [], edges: [] },
+      historyStore: { nodes, edges: [] },
     },
   )
 }
@@ -122,6 +140,45 @@ it('keeps the debug controls next to the Builder dock as it widens and the windo
   await inputs.click()
   await expect.element(inputs).toHaveFocus()
   window.localStorage.removeItem('dify-builder-panel-width')
+})
+
+it('keeps the expanded Code editor usable alongside App Builder', async () => {
+  window.localStorage.removeItem('dify-builder-panel-width')
+  onTestFinished(() => window.localStorage.removeItem('dify-builder-panel-width'))
+  const screen = await renderEditor({
+    docked: true,
+    nodes: [
+      createNode({
+        id: 'review-code',
+        position: { x: 140, y: 140 },
+        data: {
+          ...codeNode.defaultValue,
+          title: 'Review code',
+          code: 'def main():\n    return 42',
+        },
+      }),
+    ],
+  })
+  const builder = screen.getByRole('complementary', { name: 'App Builder' })
+  const handle = builder.getByRole('separator', { name: 'App Builder' })
+  handle.element().focus()
+  await userEvent.keyboard('{Shift>}{ArrowLeft}{ArrowLeft}{/Shift}')
+  await expect.element(handle).toHaveAttribute('aria-valuenow', '464')
+
+  await screen.getByText('Review code', { exact: true }).click()
+  const panel = screen.getByRole('region', { name: 'Review code workflow.panel.nodePanel' })
+  const expand = panel.getByRole('button', { name: 'share.chat.expand' })
+  const collapse = panel.getByRole('button', { name: 'share.chat.collapse' })
+  const code = panel.getByText('return 42', { exact: true })
+  await expect.element(code).toBeVisible()
+  await expand.click()
+  await expect.element(code).toBeVisible()
+  expect(collapse.element().getBoundingClientRect().right).toBeLessThan(
+    builder.element().getBoundingClientRect().left,
+  )
+  await collapse.click()
+  await expect.element(expand).toBeVisible()
+  await expect.element(code).toBeVisible()
 })
 
 it('places comments in bottom-bar padding and keeps a mode button clickable over the draft', async () => {
