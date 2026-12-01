@@ -472,7 +472,7 @@
   },
   "web/app/components/base/form/components/base/index.tsx": {
     "no-barrel-files/no-barrel-files": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/base/form/components/field/variable-selector.tsx": {
