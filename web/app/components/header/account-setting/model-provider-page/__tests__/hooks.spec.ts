@@ -1,8 +1,13 @@
 import type { ProviderWithModelsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { RenderHookOptions } from '@testing-library/react'
 import type { Mock } from 'vite-plus/test'
-import type { DefaultModelResponse, ModelProvider } from '../declarations'
-import { zModelWithProviderEntityResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
+import type { z } from 'zod'
+import type { ModelProvider } from '../declarations'
+import {
+  zDefaultModelResponse,
+  zModelWithProviderEntityResponse,
+  zProviderWithModelsResponse,
+} from '@dify/contracts/api/console/workspaces/zod.gen'
 import { QueryObserver } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -112,13 +117,10 @@ const getModelListQueryKey = (modelType: ModelTypeEnum) =>
     },
   })
 
-const seedModelList = (data: ProviderWithModelsResponse[]) =>
-  queryClient.setQueryData<{ data: ProviderWithModelsResponse[] }>(
-    getModelListQueryKey(ModelTypeEnum.textGeneration),
-    { data },
-  )
-const seedDefaultModel = (data: DefaultModelResponse) =>
-  queryClient.setQueryData<{ data: DefaultModelResponse }>(
+const seedModelList = (data: z.output<typeof zProviderWithModelsResponse>[]) =>
+  queryClient.setQueryData(getModelListQueryKey(ModelTypeEnum.textGeneration), { data })
+const seedDefaultModel = (data: z.output<typeof zDefaultModelResponse>) =>
+  queryClient.setQueryData(
     consoleQuery.workspaces.current.defaultModel.get.queryKey({
       input: { query: { model_type: ModelTypeEnum.textGeneration } },
     }),
@@ -160,7 +162,7 @@ describe('hooks', () => {
   })
 
   describe('useDefaultModel', () => {
-    const defaultModel = {
+    const defaultModel = zDefaultModelResponse.parse({
       model: 'gpt-4',
       model_type: ModelTypeEnum.textGeneration,
       provider: {
@@ -170,7 +172,7 @@ describe('hooks', () => {
         supported_model_types: [],
         tenant_id: 'tenant-1',
       },
-    }
+    })
     it('loads the default model and exposes the resolved response', async () => {
       const request = createDeferred<{ data: typeof defaultModel }>()
       getDefaultModel.mockReturnValue(request.promise)
@@ -292,44 +294,45 @@ describe('hooks', () => {
   })
 
   describe('useTextGenerationCurrentProviderAndModelAndModelList', () => {
-    const createModelList = (): ProviderWithModelsResponse[] => [
-      {
-        tenant_id: 'test-workspace',
-        provider: 'openai',
-        icon_small: { en_US: 'icon', zh_Hans: 'icon' },
-        label: { en_US: 'OpenAI', zh_Hans: 'OpenAI' },
-        models: [
-          {
-            model: 'gpt-4',
-            label: { en_US: 'GPT-4', zh_Hans: 'GPT-4' },
-            model_type: ModelTypeEnum.textGeneration,
-            fetch_from: ConfigurationMethodEnum.predefinedModel,
-            status: ModelStatusEnum.active,
-            model_properties: {},
-            load_balancing_enabled: false,
-          },
-        ],
-        status: ModelStatusEnum.active,
-      },
-      {
-        tenant_id: 'test-workspace',
-        provider: 'anthropic',
-        icon_small: { en_US: 'icon', zh_Hans: 'icon' },
-        label: { en_US: 'Anthropic', zh_Hans: 'Anthropic' },
-        models: [
-          {
-            model: 'claude-3',
-            label: { en_US: 'Claude 3', zh_Hans: 'Claude 3' },
-            model_type: ModelTypeEnum.textGeneration,
-            fetch_from: ConfigurationMethodEnum.predefinedModel,
-            status: 'no-configure',
-            model_properties: {},
-            load_balancing_enabled: false,
-          },
-        ],
-        status: 'no-configure',
-      },
-    ]
+    const createModelList = () =>
+      [
+        {
+          tenant_id: 'test-workspace',
+          provider: 'openai',
+          icon_small: { en_US: 'icon', zh_Hans: 'icon' },
+          label: { en_US: 'OpenAI', zh_Hans: 'OpenAI' },
+          models: [
+            {
+              model: 'gpt-4',
+              label: { en_US: 'GPT-4', zh_Hans: 'GPT-4' },
+              model_type: ModelTypeEnum.textGeneration,
+              fetch_from: ConfigurationMethodEnum.predefinedModel,
+              status: ModelStatusEnum.active,
+              model_properties: {},
+              load_balancing_enabled: false,
+            },
+          ],
+          status: ModelStatusEnum.active,
+        },
+        {
+          tenant_id: 'test-workspace',
+          provider: 'anthropic',
+          icon_small: { en_US: 'icon', zh_Hans: 'icon' },
+          label: { en_US: 'Anthropic', zh_Hans: 'Anthropic' },
+          models: [
+            {
+              model: 'claude-3',
+              label: { en_US: 'Claude 3', zh_Hans: 'Claude 3' },
+              model_type: ModelTypeEnum.textGeneration,
+              fetch_from: ConfigurationMethodEnum.predefinedModel,
+              status: 'no-configure',
+              model_properties: {},
+              load_balancing_enabled: false,
+            },
+          ],
+          status: 'no-configure',
+        },
+      ].map((provider) => zProviderWithModelsResponse.parse(provider))
 
     it('should return all text generation model lists', () => {
       const modelList = createModelList()
@@ -370,7 +373,7 @@ describe('hooks', () => {
 
   describe('useModelListAndDefaultModelAndCurrentProviderAndModel', () => {
     it('should return complete data structure', () => {
-      const mockModelData: ProviderWithModelsResponse[] = [
+      const mockModelData = [
         {
           tenant_id: 'test-workspace',
           provider: 'openai',
@@ -389,8 +392,8 @@ describe('hooks', () => {
           ],
           status: ModelStatusEnum.active,
         },
-      ]
-      const mockDefaultModel = {
+      ].map((provider) => zProviderWithModelsResponse.parse(provider))
+      const mockDefaultModel = zDefaultModelResponse.parse({
         model: 'gpt-4',
         model_type: ModelTypeEnum.textGeneration,
         provider: {
@@ -400,7 +403,7 @@ describe('hooks', () => {
           supported_model_types: [],
           tenant_id: 'tenant-1',
         },
-      }
+      })
       seedModelList(mockModelData)
       seedDefaultModel(mockDefaultModel)
 
@@ -415,7 +418,7 @@ describe('hooks', () => {
     })
 
     it('should handle missing default model', () => {
-      const mockModelData: ProviderWithModelsResponse[] = [
+      const mockModelData = [
         {
           provider: 'openai',
           models: [],
@@ -423,7 +426,7 @@ describe('hooks', () => {
           label: { en_US: 'OpenAI' },
           status: ModelStatusEnum.active,
         },
-      ]
+      ].map((provider) => zProviderWithModelsResponse.parse(provider))
       seedModelList(mockModelData)
 
       const { result } = renderHook(() =>

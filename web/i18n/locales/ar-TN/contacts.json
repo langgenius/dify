@@ -7,7 +7,6 @@
   "directory.removalSingleTitle": "حذف {{name}}؟",
   "directory.resultCount": "النتائج: {{count}}",
   "directory.viewOnly": "لديك صلاحية قراءة جهات الاتصال فقط.",
-  "imPlatform.action.configure": "تكوين",
   "imPlatform.action.configureChannel": "تكوين {{provider}}",
   "imPlatform.action.connect": "اتصال",
   "imPlatform.action.copied": "تم النسخ",

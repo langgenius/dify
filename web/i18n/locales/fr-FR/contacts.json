@@ -7,7 +7,6 @@
   "directory.removalSingleTitle": "Supprimer {{name}} ?",
   "directory.resultCount": "Résultats : {{count}}",
   "directory.viewOnly": "Vous avez accès aux contacts en lecture seule.",
-  "imPlatform.action.configure": "Configurer",
   "imPlatform.action.configureChannel": "Configurer {{provider}}",
   "imPlatform.action.connect": "Connecter",
   "imPlatform.action.copied": "Copié",

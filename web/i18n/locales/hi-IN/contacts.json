@@ -7,7 +7,6 @@
   "directory.removalSingleTitle": "{{name}} को हटाएँ?",
   "directory.resultCount": "परिणाम: {{count}}",
   "directory.viewOnly": "आपके पास संपर्कों को केवल देखने की अनुमति है।",
-  "imPlatform.action.configure": "कॉन्फ़िगर करें",
   "imPlatform.action.configureChannel": "{{provider}} कॉन्फ़िगर करें",
   "imPlatform.action.connect": "कनेक्ट करें",
   "imPlatform.action.copied": "कॉपी किया गया",

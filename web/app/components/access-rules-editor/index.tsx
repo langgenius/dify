@@ -6,6 +6,7 @@ import type {
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Pagination } from '@langgenius/dify-ui/pagination'
 import { memo, useCallback, useMemo, useState } from 'react'
@@ -76,7 +77,7 @@ function AccessRulesEditor({
   onAddAccessSubject,
 }: AccessRulesEditorProps) {
   const { t } = useTranslation(['common', 'permission'])
-  const [selectedAccountIds, setSelectedAccountIds] = useState<Set<string>>(() => new Set())
+  const [accountSelection, setAccountSelection] = useState<string[]>([])
   const isLoading = isLoadingRules || isLoadingUserAccessSettings
   const shouldCenterTableBody = isLoading || userAccessSettings.length === 0
   const areMembershipChangesDisabled = automaticIncludeWorkspaceMembers === true
@@ -117,19 +118,17 @@ function AccessRulesEditor({
         .filter((accountId) => !protectedAccountIds.has(accountId)),
     [protectedAccountIds, userAccessSettings],
   )
-  const selectedAccountCount = selectableAccountIds.filter((accountId) =>
-    selectedAccountIds.has(accountId),
-  ).length
-  const areAllAccountsSelected =
-    selectableAccountIds.length > 0 && selectedAccountCount === selectableAccountIds.length
-  const areSomeAccountsSelected = selectedAccountCount > 0 && !areAllAccountsSelected
+  const selectedAccountIds = useMemo(
+    () => accountSelection.filter((accountId) => selectableAccountIds.includes(accountId)),
+    [accountSelection, selectableAccountIds],
+  )
   const showPagination = totalPages > 0 && !!onPageChange
   const selectedBindingRemovals = useMemo(() => {
     const accountIdsByAccessPolicyId = new Map<string, string[]>()
 
     for (const setting of userAccessSettings) {
       const accountId = setting.account.account_id
-      if (!selectedAccountIds.has(accountId) || protectedAccountIds.has(accountId)) continue
+      if (!selectedAccountIds.includes(accountId)) continue
 
       const accessPolicyId = setting.access_policies?.[0]?.id ?? DEFAULT_ACCESS_POLICY_ID
       const accountIds = accountIdsByAccessPolicyId.get(accessPolicyId)
@@ -141,38 +140,11 @@ function AccessRulesEditor({
       accessPolicyId,
       accountIds,
     }))
-  }, [protectedAccountIds, selectedAccountIds, userAccessSettings])
-
-  const handleSelectAllAccounts = useCallback(
-    (selected: boolean) => {
-      setSelectedAccountIds((current) => {
-        const next = new Set(current)
-        for (const accountId of selectableAccountIds) {
-          if (selected) next.add(accountId)
-          else next.delete(accountId)
-        }
-        return next
-      })
-    },
-    [selectableAccountIds],
-  )
-
-  const handleAccountSelectedChange = useCallback((accountId: string, selected: boolean) => {
-    setSelectedAccountIds((current) => {
-      const next = new Set(current)
-      if (selected) next.add(accountId)
-      else next.delete(accountId)
-      return next
-    })
-  }, [])
+  }, [selectedAccountIds, userAccessSettings])
 
   const handleRemoveAccessPolicyMemberBinding = useCallback(
     (accountId: string, accessPolicyId: string) => {
-      setSelectedAccountIds((current) => {
-        const next = new Set(current)
-        next.delete(accountId)
-        return next
-      })
+      setAccountSelection((current) => current.filter((id) => id !== accountId))
       onRemoveAccessPolicyMemberBinding?.(accountId, accessPolicyId)
     },
     [onRemoveAccessPolicyMemberBinding],
@@ -180,7 +152,7 @@ function AccessRulesEditor({
 
   const handleAutomaticIncludeWorkspaceMembersChange = useCallback(
     (checked: boolean) => {
-      if (checked) setSelectedAccountIds(new Set())
+      if (checked) setAccountSelection([])
 
       onAutomaticIncludeWorkspaceMembersChange?.(checked)
     },
@@ -189,7 +161,7 @@ function AccessRulesEditor({
 
   const handlePageChange = useCallback(
     (page: number) => {
-      setSelectedAccountIds(new Set())
+      setAccountSelection([])
       onPageChange?.(page)
     },
     [onPageChange],
@@ -197,7 +169,7 @@ function AccessRulesEditor({
 
   const handlePageSizeChange = useCallback(
     (nextPageSize: number) => {
-      setSelectedAccountIds(new Set())
+      setAccountSelection([])
       onPageSizeChange?.(nextPageSize)
     },
     [onPageSizeChange],
@@ -212,7 +184,7 @@ function AccessRulesEditor({
       return
 
     await onBatchRemoveAccessPolicyMemberBindings(selectedBindingRemovals)
-    setSelectedAccountIds(new Set())
+    setAccountSelection([])
   }, [
     areMembershipChangesDisabled,
     onBatchRemoveAccessPolicyMemberBindings,
@@ -254,9 +226,17 @@ function AccessRulesEditor({
         }
       />
       <div className="relative min-h-0 w-full flex-1">
-        <section
-          aria-busy={isLoading || isChangingPage}
+        <CheckboxGroup
+          render={<section aria-busy={isLoading || isChangingPage} />}
           className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-components-panel-border bg-components-panel-bg"
+          value={selectedAccountIds}
+          onValueChange={setAccountSelection}
+          allValues={selectableAccountIds}
+          disabled={
+            isChangingPage ||
+            areMembershipChangesDisabled ||
+            !onBatchRemoveAccessPolicyMemberBindings
+          }
         >
           <table
             aria-label={t(($) => $['accessRule.allowedMembers'], {
@@ -271,25 +251,19 @@ function AccessRulesEditor({
                   ACCESS_RULE_TABLE_GRID,
                 )}
               >
-                <th scope="col" className="font-inherit flex items-center gap-3 text-start">
+                <th scope="col" className="font-inherit flex items-center gap-3">
                   <Checkbox
                     aria-label={t(($) => $['operation.selectAll'], { ns: 'common' })}
-                    checked={areAllAccountsSelected}
-                    indeterminate={areSomeAccountsSelected}
-                    disabled={
-                      isChangingPage ||
-                      areMembershipChangesDisabled ||
-                      !onBatchRemoveAccessPolicyMemberBindings ||
-                      selectableAccountIds.length === 0
-                    }
-                    onCheckedChange={handleSelectAllAccounts}
+                    parent={selectableAccountIds.length > 0}
+                    checked={selectableAccountIds.length === 0 ? false : undefined}
+                    disabled={selectableAccountIds.length === 0}
                   />
                   <span>{t(($) => $['accessRule.collaborator'], { ns: 'permission' })}</span>
                 </th>
-                <th scope="col" className="font-inherit text-start">
+                <th scope="col" className="font-inherit">
                   {t(($) => $['accessRule.accessPermission'], { ns: 'permission' })}
                 </th>
-                <th scope="col" className="font-inherit text-start">
+                <th scope="col" className="font-inherit">
                   {t(($) => $['accessRule.actions'], { ns: 'permission' })}
                 </th>
               </tr>
@@ -326,15 +300,9 @@ function AccessRulesEditor({
                     policyOptions={policyOptions}
                     disabled={isChangingPage || updatingAccountId === setting.account.account_id}
                     membershipChangesDisabled={areMembershipChangesDisabled}
-                    selectionDisabled={!onBatchRemoveAccessPolicyMemberBindings}
                     isProtected={protectedAccountIds.has(setting.account.account_id)}
                     isMaintainer={maintainerId === setting.account.account_id}
-                    selected={
-                      !protectedAccountIds.has(setting.account.account_id) &&
-                      selectedAccountIds.has(setting.account.account_id)
-                    }
                     className={cn(index > 0 && 'border-t border-divider-subtle')}
-                    onSelectedChange={handleAccountSelectedChange}
                     onChange={onUserAccessPoliciesChange}
                     onRemove={handleRemoveAccessPolicyMemberBinding}
                   />
@@ -372,15 +340,15 @@ function AccessRulesEditor({
               }
             />
           ) : null}
-        </section>
-        {selectedAccountCount > 0 &&
+        </CheckboxGroup>
+        {selectedAccountIds.length > 0 &&
         !areMembershipChangesDisabled &&
         onBatchRemoveAccessPolicyMemberBindings ? (
           <AccessRulesBatchAction
             className={cn('absolute inset-x-0 z-20', showPagination ? 'bottom-16' : 'bottom-4')}
-            selectedCount={selectedAccountCount}
+            selectedCount={selectedAccountIds.length}
             onDelete={handleBatchRemoveAccessPolicyMemberBindings}
-            onCancel={() => setSelectedAccountIds(new Set())}
+            onCancel={() => setAccountSelection([])}
           />
         ) : null}
       </div>

@@ -2,7 +2,7 @@ import type { MutationFunctionContext } from '@tanstack/react-query'
 import { MutationObserver, QueryClient } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createDeferred } from '@/test/deferred'
-import { composeMutationOptions, withMutationPolicies } from '../mutation-policies'
+import { composeMutationOptions, withMutationPolicies } from '../../mutation-policies'
 
 const clients: QueryClient[] = []
 const createQueryClient = () => {
@@ -161,6 +161,14 @@ describe('composeMutationOptions', () => {
   it('lets non-callback caller options override the policy as before', () => {
     const policyRetry = composeMutationOptions({ retry: 1 }, { retry: 3 })
     expect(policyRetry).toEqual({ retry: 3 })
+  })
+
+  it("merges meta by key so a caller's error message keeps the policy's invalidation flags", () => {
+    const composed = composeMutationOptions(
+      { meta: { invalidate: false, errorMessage: 'policy' } },
+      { meta: { errorMessage: 'caller' } },
+    )
+    expect(composed).toEqual({ meta: { invalidate: false, errorMessage: 'caller' } })
   })
 
   it('returns the caller options untouched when there is no policy', () => {

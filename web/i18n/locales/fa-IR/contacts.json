@@ -7,7 +7,6 @@
   "directory.removalSingleTitle": "{{name}} حذف شود؟",
   "directory.resultCount": "نتایج: {{count}}",
   "directory.viewOnly": "دسترسی شما به مخاطبان فقط برای خواندن است.",
-  "imPlatform.action.configure": "پیکربندی",
   "imPlatform.action.configureChannel": "{{provider}} را پیکربندی کنید",
   "imPlatform.action.connect": "اتصال",
   "imPlatform.action.copied": "کپی",

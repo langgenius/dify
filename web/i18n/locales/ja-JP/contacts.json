@@ -7,7 +7,6 @@
   "directory.removalSingleTitle": "{{name}} を削除しますか？",
   "directory.resultCount": "検索結果：{{count}}",
   "directory.viewOnly": "連絡先へのアクセスは読み取り専用です。",
-  "imPlatform.action.configure": "設定",
   "imPlatform.action.configureChannel": "{{provider}} を構成する",
   "imPlatform.action.connect": "接続",
   "imPlatform.action.copied": "コピーしました",

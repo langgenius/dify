@@ -7,7 +7,6 @@
   "directory.removalSingleTitle": "Odstranim {{name}}?",
   "directory.resultCount": "Rezultati: {{count}}",
   "directory.viewOnly": "Stike lahko samo berete.",
-  "imPlatform.action.configure": "Konfiguriraj",
   "imPlatform.action.configureChannel": "Konfigurirajte {{provider}}",
   "imPlatform.action.connect": "Poveži",
   "imPlatform.action.copied": "Kopirati",

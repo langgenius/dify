@@ -29,6 +29,7 @@ import { getSkillErrorCode, getSkillErrorDetailString } from '@/features/skills/
 import { TagFilter } from '@/features/tag-management/tag-filter'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { useRegisterAgentOrchestrateAddAction } from '../add-actions-context'
 import { ConfigureSectionEmpty } from '../common/empty'
 import { ConfigureSection } from '../common/section'
@@ -359,7 +360,7 @@ function WorkspaceAgentSkillItem({
         href={`/skills/${skill.id}`}
         target="_blank"
         rel="noreferrer"
-        className="flex h-full w-full min-w-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-start outline-hidden select-none focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+        className="flex h-full w-full min-w-0 items-center gap-1 rounded-lg px-2 py-1 text-start outline-hidden select-none focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
       >
         <span
           aria-hidden
@@ -440,6 +441,7 @@ export function AgentSkills() {
   const { t } = useTranslation(['agentV2'])
   const { t: tSkill } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
 
   const skillsListId = 'agent-configure-skills-list'
   const readOnly = useAgentOrchestrateReadOnly()
@@ -515,7 +517,12 @@ export function AgentSkills() {
               )
               return
             }
-            toast.error(t(($) => $['agentDetail.configure.skills.workspaceSelector.saveFailed']))
+            toast.error(
+              describeRequestError(
+                error,
+                t(($) => $['agentDetail.configure.skills.workspaceSelector.saveFailed']),
+              ),
+            )
           },
           onSuccess: () => {
             onSuccess?.()
@@ -525,6 +532,7 @@ export function AgentSkills() {
     },
     [
       apiContext.agentId,
+      describeRequestError,
       hasLoadedAgentSkillBindings,
       readOnly,
       replaceAgentSkillBindings,

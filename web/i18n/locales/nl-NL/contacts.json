@@ -7,7 +7,6 @@
   "directory.removalSingleTitle": "{{name}} verwijderen?",
   "directory.resultCount": "Resultaten: {{count}}",
   "directory.viewOnly": "Je hebt alleen leestoegang tot contacten.",
-  "imPlatform.action.configure": "Config",
   "imPlatform.action.configureChannel": "{{provider}} configureren",
   "imPlatform.action.connect": "Verbinden",
   "imPlatform.action.copied": "Gekopieerd",
