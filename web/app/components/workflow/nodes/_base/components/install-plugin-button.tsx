@@ -1,5 +1,6 @@
 import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { MouseEventHandler } from 'react'
+import type { DistributiveOmit } from '@/types/distributive'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -13,7 +14,7 @@ import { consoleQuery } from '@/service/console'
 import { installedPluginsByIdsQueryOptions } from '@/service/plugin-list-queries'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 
-type InstallPluginButtonProps = Omit<ButtonProps, 'children' | 'loading'> & {
+type InstallPluginButtonProps = DistributiveOmit<ButtonProps, 'children' | 'loading'> & {
   uniqueIdentifier: string
   extraIdentifiers?: string[]
   onSuccess?: () => void

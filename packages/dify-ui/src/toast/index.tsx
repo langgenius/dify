@@ -237,4 +237,14 @@ function Toaster({ toastManager, timeout, limit, offset }: ToasterProps) {
 
 export { createToast, createToastManager, Toaster }
 
-export type { ToastApi, ToasterProps, ToastManager, ToastType }
+export type {
+  ToastActionProps,
+  ToastApi,
+  ToasterProps,
+  ToastManager,
+  ToastOptions,
+  ToastPromiseOptions,
+  ToastType,
+  ToastUpdateOptions,
+  TypedToastOptions,
+}

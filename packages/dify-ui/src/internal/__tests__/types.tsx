@@ -4,6 +4,7 @@ import type { InputGroupAddonProps } from '@langgenius/dify-ui/input-group'
 import type { KbdColor, KbdProps } from '@langgenius/dify-ui/kbd'
 import type { NumberFieldGroupProps, NumberFieldSize } from '@langgenius/dify-ui/number-field'
 import type { TextareaProps } from '@langgenius/dify-ui/textarea'
+import type { DistributiveOmit } from '../distributive-omit'
 import type { NonNullableVariantProps } from '../variant-props'
 import { Button } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -182,5 +183,67 @@ export function nonNullableVariantPropsContracts(
     textareaUndefined,
     textareaForwardedSize,
     textareaSize,
+  }
+}
+
+export function distributiveOmitContracts() {
+  type ForwardedButtonProps = DistributiveOmit<ButtonProps, 'children' | 'loading'>
+  type ForwardedIconButtonProps = DistributiveOmit<IconButtonProps, 'children' | 'size'>
+
+  const validButtonAccent: ForwardedButtonProps = {
+    variant: 'secondary-accent',
+    tone: 'default',
+  }
+  const validButtonDestructive: ForwardedButtonProps = {
+    variant: 'primary',
+    tone: 'destructive',
+  }
+  // @ts-expect-error DistributiveOmit preserves Button's variant-tone union.
+  const invalidButtonAccent: ForwardedButtonProps = {
+    variant: 'secondary-accent',
+    tone: 'destructive',
+  }
+  // @ts-expect-error DistributiveOmit preserves ghost-accent's default-only tone restriction.
+  const invalidButtonGhostAccent: ForwardedButtonProps = {
+    variant: 'ghost-accent',
+    tone: 'destructive',
+  }
+
+  const validIconButtonLabelled: ForwardedIconButtonProps = {
+    'aria-label': 'Delete',
+    variant: 'secondary',
+    tone: 'destructive',
+  }
+  const validIconButtonLabelledBy: ForwardedIconButtonProps = {
+    'aria-labelledby': 'delete-label',
+    variant: 'ghost-accent',
+    tone: undefined,
+  }
+  // @ts-expect-error DistributiveOmit preserves IconButton's required accessible name.
+  const missingIconButtonName: ForwardedIconButtonProps = {
+    variant: 'default',
+  }
+  // @ts-expect-error DistributiveOmit preserves IconButton's accessible-name mutual exclusion.
+  const conflictingIconButtonNames: ForwardedIconButtonProps = {
+    'aria-label': 'Delete',
+    'aria-labelledby': 'delete-label',
+  }
+  // @ts-expect-error DistributiveOmit preserves IconButton's variant-tone union.
+  const invalidIconButtonAccent: ForwardedIconButtonProps = {
+    'aria-label': 'Action',
+    variant: 'secondary-accent',
+    tone: 'destructive',
+  }
+
+  return {
+    validButtonAccent,
+    validButtonDestructive,
+    invalidButtonAccent,
+    invalidButtonGhostAccent,
+    validIconButtonLabelled,
+    validIconButtonLabelledBy,
+    missingIconButtonName,
+    conflictingIconButtonNames,
+    invalidIconButtonAccent,
   }
 }
