@@ -146,7 +146,9 @@
   "imPlatform.sync.status.running": "Wird ausgeführt",
   "imPlatform.sync.status.success": "Erfolgreich",
   "imPlatform.title": "Kanäle",
-  "memberRemoval.keepPlatform": "Als Plattformkontakt behalten",
-  "memberRemoval.keepPlatformDescription": "Die Person bleibt in den Kontakten dieses Arbeitsbereichs, nachdem ihr der Zugriff entzogen wurde.",
+  "memberRemoval.addPlatformContact": "{{memberName}} auch als Plattformkontakt hinzufügen",
+  "memberRemoval.contactRemovalImpact": "{{memberName}} wird auch aus den Kontakten dieses Arbeitsbereichs entfernt.",
+  "memberRemoval.platformContactImpact": "{{memberName}} wird in {{workspaceName}} als Plattformkontakt angezeigt und kann weiterhin für Workflow-Benachrichtigungen ausgewählt werden.",
+  "memberRemoval.remove": "Mitglied entfernen",
   "platformPicker.addForbidden": "Zum Hinzufügen von Plattformkontakten sind eine zentrale IM-Verwaltung und die Berechtigung zur Kontaktverwaltung erforderlich."
 }

@@ -146,7 +146,9 @@
   "imPlatform.sync.status.running": "En ejecución",
   "imPlatform.sync.status.success": "Correcto",
   "imPlatform.title": "Canales",
-  "memberRemoval.keepPlatform": "Conservar como contacto de la plataforma",
-  "memberRemoval.keepPlatformDescription": "Esta persona seguirá en los contactos de este espacio de trabajo después de retirar su acceso.",
+  "memberRemoval.addPlatformContact": "Añadir también a {{memberName}} como contacto de la plataforma",
+  "memberRemoval.contactRemovalImpact": "También se eliminará a {{memberName}} de los contactos de este espacio de trabajo.",
+  "memberRemoval.platformContactImpact": "{{memberName}} aparecerá como contacto de la plataforma en {{workspaceName}} y se le podrá seguir seleccionando para recibir notificaciones de flujos de trabajo.",
+  "memberRemoval.remove": "Eliminar miembro",
   "platformPicker.addForbidden": "Para añadir contactos de la plataforma se requieren la gestión centralizada de la mensajería instantánea y el permiso para gestionar contactos."
 }

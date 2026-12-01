@@ -146,7 +146,9 @@
   "imPlatform.sync.status.running": "実行中",
   "imPlatform.sync.status.success": "成功",
   "imPlatform.title": "チャネル",
-  "memberRemoval.keepPlatform": "プラットフォームの連絡先として保持",
-  "memberRemoval.keepPlatformDescription": "アクセス権を削除した後も、このワークスペースの連絡先に残ります。",
+  "memberRemoval.addPlatformContact": "あわせて {{memberName}} をプラットフォームの連絡先として追加する",
+  "memberRemoval.contactRemovalImpact": "{{memberName}} はこのワークスペースの連絡先からも削除されます。",
+  "memberRemoval.platformContactImpact": "{{memberName}} は {{workspaceName}} にプラットフォームの連絡先として表示され、引き続きワークフロー通知の宛先として選択できます。",
+  "memberRemoval.remove": "メンバーを削除",
   "platformPicker.addForbidden": "プラットフォームの連絡先を追加するには、IM の一元管理と連絡先の管理権限が必要です。"
 }

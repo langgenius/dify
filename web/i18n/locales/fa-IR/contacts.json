@@ -146,7 +146,9 @@
   "imPlatform.sync.status.running": "در حال اجرا",
   "imPlatform.sync.status.success": "موفق",
   "imPlatform.title": "کانال‌ها",
-  "memberRemoval.keepPlatform": "نگه‌داشتن به‌عنوان مخاطب پلتفرم",
-  "memberRemoval.keepPlatformDescription": "پس از لغو دسترسی، این فرد در فهرست مخاطبان فضای کاری فعلی باقی می‌ماند.",
+  "memberRemoval.addPlatformContact": "هم‌زمان {{memberName}} را به‌عنوان مخاطب پلتفرم اضافه کنید",
+  "memberRemoval.contactRemovalImpact": "{{memberName}} از فهرست مخاطبان این فضای کاری نیز حذف می‌شود.",
+  "memberRemoval.platformContactImpact": "{{memberName}} به‌عنوان مخاطب پلتفرم در {{workspaceName}} نمایش داده می‌شود و همچنان می‌توان او را برای دریافت اعلان‌های گردش کار انتخاب کرد.",
+  "memberRemoval.remove": "حذف عضو",
   "platformPicker.addForbidden": "افزودن مخاطبان پلتفرم به مدیریت متمرکز پیام‌رسانی فوری و مجوز مدیریت مخاطبان نیاز دارد."
 }

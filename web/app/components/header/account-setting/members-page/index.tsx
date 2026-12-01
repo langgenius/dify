@@ -19,7 +19,6 @@ import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Pagination } from '@langgenius/dify-ui/pagination'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { isDefinedError } from '@orpc/client'
@@ -30,7 +29,7 @@ import {
   useSuspenseQuery,
 } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { Suspense, useId, useRef, useState, useTransition } from 'react'
+import { Suspense, useRef, useState, useTransition } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
@@ -82,6 +81,54 @@ const pendingInvitationsQueryOptions = (workspaceId: string) =>
 const PendingInvitationsPrefetch = ({ workspaceId }: { workspaceId: string }) => {
   usePrefetchQuery(pendingInvitationsQueryOptions(workspaceId))
   return null
+}
+
+type MemberRemovalContactDetailsProps = {
+  memberName: string
+  workspaceName: string
+  imCentrallyManaged: boolean
+  canAddPlatformContact: boolean
+  isPending: boolean
+}
+
+function MemberRemovalContactDetails({
+  memberName,
+  workspaceName,
+  imCentrallyManaged,
+  canAddPlatformContact,
+  isPending,
+}: MemberRemovalContactDetailsProps) {
+  const { t } = useTranslation(['contacts'])
+  const [addPlatformContact, setAddPlatformContact] = useState(false)
+  const showAddOption = imCentrallyManaged && canAddPlatformContact
+
+  return (
+    <>
+      <AlertDialogDescription render={<div />}>
+        <p>{t(($) => $['memberRemoval.accessImpact'], { memberName })}</p>
+        <p>{t(($) => $['memberRemoval.contentImpact'])}</p>
+        {imCentrallyManaged && (
+          <p aria-live="polite" className="mt-2">
+            {showAddOption && addPlatformContact
+              ? t(($) => $['memberRemoval.platformContactImpact'], { memberName, workspaceName })
+              : t(($) => $['memberRemoval.contactRemovalImpact'], { memberName })}
+          </p>
+        )}
+      </AlertDialogDescription>
+      {showAddOption && (
+        <Field
+          className="flex items-center gap-2"
+          name={keepPlatformContactField}
+          disabled={isPending}
+        >
+          <Checkbox checked={addPlatformContact} onCheckedChange={setAddPlatformContact} />
+          <FieldLabel className="system-sm-regular">
+            {t(($) => $['memberRemoval.addPlatformContact'], { memberName })}
+          </FieldLabel>
+        </Field>
+      )}
+    </>
+  )
 }
 
 type MembersPageContentProps = {
@@ -136,7 +183,6 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
     combine: (results) => results.flatMap(({ data }) => data.invitations),
   })
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const keepPlatformLabelId = useId()
   const [invitedEmails, setInvitedEmails] = useState<ReadonlySet<string>>(() => new Set())
   const workspaceNameInputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -480,11 +526,6 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
               const showContactsRemovalDesign = Boolean(
                 payload && isContactsManagementEnabled() && payload.member.status !== 'pending',
               )
-              const showKeepPlatformContact =
-                showContactsRemovalDesign &&
-                payload?.member.status === 'active' &&
-                features.imCentrallyManaged &&
-                (!systemFeatures.rbac_enabled || canManageContacts)
               const memberName = payload?.member.name || payload?.member.email || ''
               return (
                 <AlertDialogContent
@@ -537,41 +578,15 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                               </div>
                             </div>
                           </div>
-                          <AlertDialogDescription render={<div />}>
-                            <p>
-                              {t(($) => $['memberRemoval.accessImpact'], {
-                                ns: 'contacts',
-                                memberName,
-                              })}
-                            </p>
-                            <p>{t(($) => $['memberRemoval.contentImpact'], { ns: 'contacts' })}</p>
-                          </AlertDialogDescription>
-                          {showKeepPlatformContact && (
-                            <div className="flex items-center gap-1.5">
-                              <Field
-                                className="flex items-center gap-2"
-                                name={keepPlatformContactField}
-                                disabled={removal.isPending}
-                              >
-                                <Checkbox />
-                                <FieldLabel id={keepPlatformLabelId} className="system-sm-regular">
-                                  {t(($) => $['memberRemoval.keepPlatform'], { ns: 'contacts' })}
-                                </FieldLabel>
-                              </Field>
-                              <Infotip>
-                                <InfotipTrigger
-                                  aria-labelledby={keepPlatformLabelId}
-                                  size="sm"
-                                  type="button"
-                                />
-                                <InfotipContent aria-labelledby={keepPlatformLabelId}>
-                                  {t(($) => $['memberRemoval.keepPlatformDescription'], {
-                                    ns: 'contacts',
-                                  })}
-                                </InfotipContent>
-                              </Infotip>
-                            </div>
-                          )}
+                          <MemberRemovalContactDetails
+                            memberName={memberName}
+                            workspaceName={currentWorkspace.name}
+                            imCentrallyManaged={features.imCentrallyManaged}
+                            canAddPlatformContact={
+                              canManageContacts && payload.member.status === 'active'
+                            }
+                            isPending={removal.isPending}
+                          />
                           {removal.isError && (
                             <p role="alert" className="text-text-destructive">
                               {describeRequestError(

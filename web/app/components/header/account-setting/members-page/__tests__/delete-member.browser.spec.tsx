@@ -34,14 +34,27 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-async function setup(ids: string[], { centrallyManaged = false, canManageContacts = false } = {}) {
+type SetupOptions = {
+  centrallyManaged?: boolean
+  canManageContacts?: boolean
+  rbacEnabled?: boolean
+}
+
+async function setup(
+  ids: string[],
+  {
+    centrallyManaged = false,
+    canManageContacts = false,
+    rbacEnabled = centrallyManaged,
+  }: SetupOptions = {},
+) {
   let accounts = ids.map(member)
   const { queryClient } = createConsoleQueryWrapper({
     currentWorkspace: { role: 'owner' },
     features: { im_centrally_managed: centrallyManaged, members: { size: 0, limit: 0 } },
     systemFeatures: {
       deployment_edition: centrallyManaged ? 'ENTERPRISE' : 'COMMUNITY',
-      rbac_enabled: centrallyManaged,
+      rbac_enabled: rbacEnabled,
     },
     workspacePermissionKeys: [
       'workspace.member.manage',
@@ -87,13 +100,21 @@ async function setup(ids: string[], { centrallyManaged = false, canManageContact
   return { screen, open, fake }
 }
 
-it.each([false, true])(
-  'removes members normally when contact retention is unavailable (centrally managed %s)',
-  async (centrallyManaged) => {
+it.each([
+  { centrallyManaged: false, rbacEnabled: false },
+  { centrallyManaged: true, rbacEnabled: true },
+  { centrallyManaged: true, rbacEnabled: false },
+])(
+  'removes members without an add option (centrally managed $centrallyManaged, RBAC $rbacEnabled)',
+  async ({ centrallyManaged, rbacEnabled }) => {
     flags.contactsEnabled.mockReturnValue(true)
-    const { screen, open, fake } = await setup(['Alpha', 'Beta'], { centrallyManaged })
+    const { screen, open, fake } = await setup(['Alpha', 'Beta'], { centrallyManaged, rbacEnabled })
     await open('Alpha')
-    await expect.element(screen.getByRole('checkbox')).not.toBeInTheDocument()
+    const dialog = screen.getByRole('alertdialog')
+    await expect.element(dialog.getByRole('checkbox')).not.toBeInTheDocument()
+    const contactImpact = dialog.getByText(/^contacts\.memberRemoval\.contactRemovalImpact:/)
+    if (centrallyManaged) await expect.element(contactImpact).toBeVisible()
+    else await expect.element(contactImpact).not.toBeInTheDocument()
     await screen.getByRole('button', { name: 'contacts.memberRemoval.remove', exact: true }).click()
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     await expect.element(screen.getByRole('button', { name: 'Beta', exact: true })).toHaveFocus()
@@ -106,38 +127,48 @@ it.each([false, true])(
   },
 )
 
-it('keeps a member as a platform contact only after the option is selected', async () => {
+it('replaces the contact outcome and adds the member only when selected', async () => {
   flags.contactsEnabled.mockReturnValue(true)
   const { screen, open, fake } = await setup(['Alpha', 'Beta'], {
     centrallyManaged: true,
     canManageContacts: true,
   })
-  const keep = screen.getByRole('checkbox', { name: 'contacts.memberRemoval.keepPlatform' })
+  const dialog = screen.getByRole('alertdialog')
+  const add = dialog.getByRole('checkbox', {
+    name: /^contacts\.memberRemoval\.addPlatformContact:/,
+  })
+  const removedFromContacts = dialog.getByText(/^contacts\.memberRemoval\.contactRemovalImpact:/)
+  const addedToContacts = dialog.getByText(
+    'contacts.memberRemoval.platformContactImpact:{"memberName":"Alpha","workspaceName":"Workspace"}',
+  )
   const confirm = screen.getByRole('button', { name: 'contacts.memberRemoval.remove', exact: true })
   const remove = fake.console.workspaces.current.members.byMemberId.delete
 
   await open('Alpha')
-  await expect.element(keep).not.toBeChecked()
-  await screen.getByRole('button', { name: 'contacts.memberRemoval.keepPlatform' }).click()
-  const hint = screen.getByRole('dialog', { name: 'contacts.memberRemoval.keepPlatform' })
-  await expect.element(hint).toHaveTextContent('contacts.memberRemoval.keepPlatformDescription')
+  await expect.element(add).not.toBeChecked()
+  await expect.element(removedFromContacts).toBeVisible()
+  await expect.element(addedToContacts).not.toBeInTheDocument()
+  await add.click()
+  await expect.element(addedToContacts).toBeVisible()
+  await expect.element(removedFromContacts).not.toBeInTheDocument()
+  await add.click()
+  await expect.element(removedFromContacts).toBeVisible()
+  await expect.element(addedToContacts).not.toBeInTheDocument()
+  await add.click()
   await userEvent.keyboard('{Escape}')
-  await expect.element(hint).not.toBeInTheDocument()
-  await keep.click()
-  await userEvent.keyboard('{Escape}')
-  await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
+  await expect.element(dialog).not.toBeInTheDocument()
   expect(remove).not.toHaveBeenCalled()
 
   await open('Alpha')
-  await expect.element(keep).not.toBeChecked()
+  await expect.element(add).not.toBeChecked()
   await confirm.click()
-  await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
+  await expect.element(dialog).not.toBeInTheDocument()
 
   await open('Beta')
-  await keep.click()
-  await expect.element(keep).toBeChecked()
+  await add.click()
+  await expect.element(add).toBeChecked()
   await confirm.click()
-  await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
+  await expect.element(dialog).not.toBeInTheDocument()
   expect(remove.mock.calls).toEqual([
     [{ params: { member_id: memberId('Alpha') }, query: { keep_as_platform_contact: false } }],
     [{ params: { member_id: memberId('Beta') }, query: { keep_as_platform_contact: true } }],

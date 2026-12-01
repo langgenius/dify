@@ -146,7 +146,9 @@
   "imPlatform.sync.status.running": "Выполняется",
   "imPlatform.sync.status.success": "Успешно",
   "imPlatform.title": "Каналы",
-  "memberRemoval.keepPlatform": "Сохранить как контакт платформы",
-  "memberRemoval.keepPlatformDescription": "После отзыва доступа участник останется в контактах этого рабочего пространства.",
+  "memberRemoval.addPlatformContact": "Также добавить {{memberName}} как контакт платформы",
+  "memberRemoval.contactRemovalImpact": "Контакт {{memberName}} также будет удалён из списка контактов этого рабочего пространства.",
+  "memberRemoval.platformContactImpact": "{{memberName}} будет отображаться как контакт платформы в рабочем пространстве {{workspaceName}}. Этот контакт по-прежнему можно будет выбирать для уведомлений из рабочих процессов.",
+  "memberRemoval.remove": "Удалить участника",
   "platformPicker.addForbidden": "Для добавления контактов платформы нужны централизованное управление мессенджерами и разрешение на управление контактами."
 }

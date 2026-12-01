@@ -2465,10 +2465,11 @@ export default interface Resources {
     'imPlatform.sync.status.success': 'Success'
     'imPlatform.title': 'Channels'
     'memberRemoval.accessImpact': '{{memberName}} will immediately lose access to this workspace.'
+    'memberRemoval.addPlatformContact': 'Also add {{memberName}} as a platform contact'
+    'memberRemoval.contactRemovalImpact': "{{memberName}} will also be removed from this workspace's contacts."
     'memberRemoval.contentImpact': 'Apps and knowledge they created stay here. This action cannot be undone.'
-    'memberRemoval.keepPlatform': 'Keep as platform contact'
-    'memberRemoval.keepPlatformDescription': "They'll stay in this workspace's Contacts after their access is removed."
-    'memberRemoval.remove': 'Remove'
+    'memberRemoval.platformContactImpact': '{{memberName}} will appear as a platform contact in {{workspaceName}} and can still be selected for workflow notifications.'
+    'memberRemoval.remove': 'Remove member'
     'memberRemoval.title': 'Remove {{memberName}} from the workspace?'
     'memberRemoval.workspaceTitle': 'Remove {{memberName}} from {{workspaceName}}?'
     'platformPicker.add': 'Add contacts'
