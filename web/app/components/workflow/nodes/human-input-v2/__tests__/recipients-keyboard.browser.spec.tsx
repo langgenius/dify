@@ -196,6 +196,39 @@ it('opens candidate details from the contact row without adding the contact', as
   client.clear()
 })
 
+it('returns focus to the recipient input when Escape closes contact options', async () => {
+  const { client, observe } = await renderRecipients([])
+  const combobox = page.getByRole('combobox')
+  const options = page.getByRole('grid')
+  const source = page.getByRole('radio', {
+    name: 'workflow.nodes.humanInputV2.recipients.contactSource.all',
+  })
+  const info = options.getByRole('button', { name: /recipients.contactInfo.*Evan Zhang/ })
+
+  await page
+    .getByRole('button', { name: 'workflow.nodes.humanInputV2.recipients.addContact' })
+    .click()
+  await expect.element(combobox).toHaveFocus()
+  await expect.element(info).toBeVisible()
+  await userEvent.tab()
+  await expect.element(source).toHaveFocus()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(options).not.toBeInTheDocument()
+  await expect.element(combobox).toHaveFocus()
+
+  await userEvent.keyboard('Evan')
+  await expect.element(info).toBeVisible()
+  await userEvent.tab()
+  await expect.element(source).toHaveFocus()
+  await userEvent.tab()
+  await expect.element(info).toHaveFocus()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(options).not.toBeInTheDocument()
+  await expect.element(combobox).toHaveFocus()
+  expect(observe).not.toHaveBeenCalled()
+  client.clear()
+})
+
 it('operates contact details and replacement with native Space', async () => {
   contactApi.options.mockResolvedValue({
     data: [contact, { ...organizationContact, email: contact.email }],

@@ -4,6 +4,7 @@ import type { ContactOption } from '@dify/contracts/api/console/workspaces/types
 import type { HumanInputV2Recipient } from '../types'
 import type { Node, Var } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
 import {
   Combobox,
   ComboboxChip,
@@ -288,10 +289,13 @@ const RecipientsContent = ({
         value={selectedKeys}
         inputValue={query}
         open={open}
-        onOpenChange={(next) => {
-          if (!readonly) {
-            setOpen(next)
-            if (!next) setQuery('')
+        onOpenChange={(next, details) => {
+          if (readonly) return
+
+          setOpen(next)
+          if (!next) {
+            setQuery('')
+            if (details.reason === 'escape-key') inputRef.current?.focus({ preventScroll: true })
           }
         }}
         onInputValueChange={(next) => {
@@ -404,7 +408,11 @@ const RecipientsContent = ({
                           .filter(Boolean)
                           .join(' ') || undefined
                       }
-                      className="rounded-full aria-invalid:bg-state-destructive-hover aria-invalid:text-text-destructive data-[recipient-type=all_workspace_contacts]:bg-util-colors-indigo-indigo-100 data-[recipient-type=all_workspace_contacts]:text-util-colors-indigo-indigo-700 data-[recipient-type=dynamic_email]:bg-util-colors-blue-blue-50 data-[recipient-type=dynamic_email]:text-text-accent data-[recipient-type=initiator]:bg-util-colors-indigo-indigo-100 data-[recipient-type=initiator]:text-util-colors-indigo-indigo-700"
+                      className={cn(
+                        'rounded-full aria-invalid:bg-state-destructive-hover aria-invalid:text-text-destructive data-[recipient-type=all_workspace_contacts]:bg-util-colors-indigo-indigo-100 data-[recipient-type=dynamic_email]:bg-util-colors-blue-blue-50 data-[recipient-type=dynamic_email]:text-text-accent data-[recipient-type=initiator]:bg-util-colors-indigo-indigo-100 data-[recipient-type=initiator]:text-util-colors-indigo-indigo-700',
+                        recipient.type === 'all_workspace_contacts' &&
+                          'text-util-colors-indigo-indigo-700',
+                      )}
                       data-recipient-type={recipient.type}
                     >
                       {recipient.type === 'initiator' && (
