@@ -1394,14 +1394,6 @@
       "count": 2
     }
   },
-  "web/app/components/share/text-generation/run-batch/csv-reader/index.tsx": {
-    "eslint-react/static-components": {
-      "count": 2
-    },
-    "typescript/no-explicit-any": {
-      "count": 2
-    }
-  },
   "web/app/components/share/text-generation/run-batch/res-download/index.tsx": {
     "eslint-react/static-components": {
       "count": 2
