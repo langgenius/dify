@@ -303,7 +303,9 @@ function TestAgentSession({
             {!isInProgress && (
               <KbdGroup aria-hidden>
                 {formatForDisplay(RUN_TEST_HOTKEY, { parts: true }).map((key) => (
-                  <Kbd key={key}>{key}</Kbd>
+                  <Kbd key={key} color="white">
+                    {key}
+                  </Kbd>
                 ))}
               </KbdGroup>
             )}
