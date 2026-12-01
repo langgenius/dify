@@ -64,7 +64,7 @@ export function paginationGenericAndControlledTypeContract(
       totalPages={totalPages}
       onPageChange={onPageChange}
       pageSize={{
-        value: pageSize,
+        value: 10,
         options: pageSizeOptions,
         onValueChange: (nextSize) => {
           expectTypeOf(nextSize).toEqualTypeOf<PageSize>()
@@ -119,7 +119,7 @@ export function paginationGenericAndControlledTypeContract(
 
   const inlineOptionsInferredPageSize = (
     <PaginationPageSize
-      value={pageSize}
+      value={10}
       options={[10, 20, 50]}
       onValueChange={(nextSize) => {
         expectTypeOf(nextSize).toEqualTypeOf<PageSize>()
@@ -162,8 +162,11 @@ export function paginationInvalidTypeContract(page: number, totalPages: number) 
   // @ts-expect-error PaginationRoot requires onPageChange.
   const missingRootOnPageChange = <PaginationRoot page={page} totalPages={totalPages} />
 
-  // @ts-expect-error Pagination requires page and totalPages.
+  // @ts-expect-error Pagination requires page.
   const missingPage = <Pagination totalPages={totalPages} onPageChange={() => {}} />
+
+  // @ts-expect-error Pagination requires totalPages.
+  const missingTotalPages = <Pagination page={page} onPageChange={() => {}} />
 
   const facadeWithChildren = (
     // @ts-expect-error Pagination facade owns its layout and omits children.
@@ -272,6 +275,7 @@ export function paginationInvalidTypeContract(page: number, totalPages: number) 
     missingOnPageChange,
     missingRootOnPageChange,
     missingPage,
+    missingTotalPages,
     facadeWithChildren,
     rootWithNativeOnChange,
     invalidFacadePageSizeValue,
