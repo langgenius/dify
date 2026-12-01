@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "ปลาย ทาง",
   "detailPanel.endpointsDocLink": "ดูเอกสาร",
   "detailPanel.endpointsEmpty": "คลิกปุ่ม '+' เพื่อเพิ่มปลายทาง",
+  "detailPanel.endpointsLoadMore": "โหลดเพิ่มเติม",
   "detailPanel.endpointsTip": "ปลั๊กอินนี้มีฟังก์ชันเฉพาะผ่านปลายทาง และคุณสามารถกําหนดค่าชุดปลายทางหลายชุดสําหรับพื้นที่ทํางานปัจจุบันได้",
   "detailPanel.modelNum": "{{num}} รุ่นรวม",
   "detailPanel.operation.back": "กลับ",

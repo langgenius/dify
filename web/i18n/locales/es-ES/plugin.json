@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "Extremos",
   "detailPanel.endpointsDocLink": "Ver el documento",
   "detailPanel.endpointsEmpty": "Haga clic en el botón '+' para agregar un punto de conexión",
+  "detailPanel.endpointsLoadMore": "Cargar más",
   "detailPanel.endpointsTip": "Este complemento proporciona funcionalidades específicas a través de puntos finales, y puede configurar varios conjuntos de puntos finales para el espacio de trabajo actual.",
   "detailPanel.modelNum": "{{num}} MODELOS INCLUIDOS",
   "detailPanel.operation.back": "Atrás",

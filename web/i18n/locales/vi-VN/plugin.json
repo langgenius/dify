@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "Điểm cuối",
   "detailPanel.endpointsDocLink": "Xem tài liệu",
   "detailPanel.endpointsEmpty": "Nhấp vào nút '+' để thêm điểm cuối",
+  "detailPanel.endpointsLoadMore": "Tải thêm",
   "detailPanel.endpointsTip": "Plugin này cung cấp các chức năng cụ thể thông qua các điểm cuối và bạn có thể định cấu hình nhiều bộ điểm cuối cho không gian làm việc hiện tại.",
   "detailPanel.modelNum": "{{num}} CÁC MÔ HÌNH BAO GỒM",
   "detailPanel.operation.back": "Quay lại",

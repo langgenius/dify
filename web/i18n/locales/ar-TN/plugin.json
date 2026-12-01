@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "نقاط النهاية",
   "detailPanel.endpointsDocLink": "عرض المستند",
   "detailPanel.endpointsEmpty": "انقر فوق الزر \"+\" لإضافة نقطة نهاية",
+  "detailPanel.endpointsLoadMore": "تحميل المزيد",
   "detailPanel.endpointsTip": "توفر هذه الإضافة وظائف محددة عبر نقاط النهاية، ويمكنك تكوين مجموعات نقاط نهاية متعددة لمساحة العمل الحالية.",
   "detailPanel.modelNum": "{{num}} نماذج متضمنة",
   "detailPanel.operation.back": "رجوع",

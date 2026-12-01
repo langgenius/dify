@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "Končne točke",
   "detailPanel.endpointsDocLink": "Oglejte si dokument",
   "detailPanel.endpointsEmpty": "Kliknite gumb ' ' za dodajanje končne točke",
+  "detailPanel.endpointsLoadMore": "Naloži več",
   "detailPanel.endpointsTip": "Ta vtičnik zagotavlja specifične funkcionalnosti preko končnih točk, prav tako pa lahko konfigurirate več nizov končnih točk za trenutno delovno okolje.",
   "detailPanel.modelNum": "{{num}} VZORCI VKLJUČENI",
   "detailPanel.operation.back": "Nazaj",
