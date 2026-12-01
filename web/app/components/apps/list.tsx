@@ -9,6 +9,8 @@ import { useAtomValue } from 'jotai'
 import dynamic from 'next/dynamic'
 import { throttle, useQueryStates } from 'nuqs'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { PlanLimitDialog } from '@/app/components/billing/plan-limit/dialog'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { CheckResultToast } from '@/hooks/use-pay'
 import { hasPermission } from '@/utils/permission'
@@ -20,6 +22,7 @@ import { APP_LIST_SEARCH_DEBOUNCE_MS } from './constants'
 import { useDSLDragDrop } from './hooks/use-dsl-drag-drop'
 import { StudioListNavigation } from './list-navigation'
 import { appCreationQueryParsers, appListQueryParsers, serializeAppListQuery } from './query-params'
+import { useAppListPlanLimits } from './use-app-list-plan-limits'
 
 const TagManagementDialog = dynamic(
   () =>
@@ -46,6 +49,9 @@ type Props = Readonly<{
 }>
 
 export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
+  const { t } = useTranslation(['app'])
+  const plan = useAppListPlanLimits()
+  const [showCreationLimitDialog, setShowCreationLimitDialog] = useState(false)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
 
   const [urlQuery, setUrlQuery] = useQueryStates(appListQueryParsers)
@@ -62,6 +68,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     ? { type: 'dsl', ...dslImport }
     : creationQuery.create && { type: creationQuery.create }
   const canCreateApp = hasPermission(workspacePermissionKeys, 'app.create_and_management')
+  const creationRestricted = canCreateApp && plan.showCreationLimit
   const hasActiveFilters =
     category !== 'all' ||
     tagIDs.length > 0 ||
@@ -81,7 +88,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   const { dragging } = useDSLDragDrop({
     onDSLFileDropped: handleDSLFileDropped,
     dropZoneRef,
-    enabled: canCreateApp,
+    enabled: canCreateApp && !creationRestricted,
   })
 
   const appListQuery = useMemo<AppListQuery>(
@@ -127,13 +134,17 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   const openCreationDialog = useCallback(
     async (create: 'blank' | 'template') => {
       if (!canCreateApp) return
+      if (creationRestricted) {
+        setShowCreationLimitDialog(true)
+        return
+      }
       const switching = creationQuery.create !== null
       // Replacing the entry drops its state, so carry the mark over when switching.
       const pushed = !switching || isPushedCreationEntry()
       await setCreationQuery({ create, mode: null }, { history: switching ? 'replace' : 'push' })
       if (pushed) markPushedCreationEntry()
     },
-    [canCreateApp, creationQuery.create, setCreationQuery],
+    [canCreateApp, creationQuery.create, creationRestricted, setCreationQuery],
   )
   const openCreateBlankModal = useCallback(
     () => void openCreationDialog('blank'),
@@ -154,8 +165,13 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     }
   }, [dslImport, setCreationQuery])
   const openCreateFromDSLModal = useCallback(() => {
-    if (canCreateApp) setDSLImport({})
-  }, [canCreateApp])
+    if (!canCreateApp) return
+    if (creationRestricted) {
+      setShowCreationLimitDialog(true)
+      return
+    }
+    setDSLImport({})
+  }, [canCreateApp, creationRestricted])
   const openTagManagement = useCallback(() => setShowTagManagementDialog(true), [])
 
   return (
@@ -196,8 +212,17 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
             onImportDSL={openCreateFromDSLModal}
             onOpenTagManagement={openTagManagement}
             showCreateButton={canCreateApp}
+            onOpenCreationLimit={
+              creationRestricted ? () => setShowCreationLimitDialog(true) : undefined
+            }
           />
-          <AppListPlanNotice />
+          {plan.showNotice && (
+            <AppListPlanNotice
+              limit={plan.limit}
+              canUpgrade={plan.canUpgrade}
+              preview={plan.preview}
+            />
+          )}
           <AppListCatalog
             appListQuery={appListQuery}
             canCreateApp={canCreateApp}
@@ -222,13 +247,24 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
       </div>
 
       <AppListCreationModals
-        canCreateApp={canCreateApp}
+        canCreateApp={canCreateApp && !creationRestricted}
         defaultMode={creationQuery.mode ?? category}
         dialog={creationDialog}
         onClose={closeCreationDialog}
         onOpenBlank={openCreateBlankModal}
         onOpenTemplate={openCreateTemplateDialog}
       />
+      {creationRestricted && (
+        <PlanLimitDialog
+          title={t(($) => $['studio.activeAppLimit.dialogTitle'])}
+          description={t(($) => $['studio.activeAppLimit.dialogDescription'])}
+          open={showCreationLimitDialog || !!creationDialog}
+          onClose={() => {
+            setShowCreationLimitDialog(false)
+            if (creationDialog) closeCreationDialog()
+          }}
+        />
+      )}
     </StudioListNavigation>
   )
 }

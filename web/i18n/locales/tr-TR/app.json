@@ -218,6 +218,8 @@
   "structOutput.structuredTip": "Yapılandırılmış Çıktılar, modelin sağladığınız JSON Şemasına uyacak şekilde her zaman yanıtlar üretmesini sağlayan bir özelliktir.",
   "studio.activeAppLimit.description_one": "Paketiniz en fazla {{count}} etkin uygulamaya izin verir.",
   "studio.activeAppLimit.description_other": "Paketiniz en fazla {{count}} etkin uygulamaya izin verir.",
+  "studio.activeAppLimit.dialogDescription": "Bu çalışma alanı mevcut planının uygulama sınırına ulaştı. Daha fazla uygulama oluşturmak için planı yükseltin.",
+  "studio.activeAppLimit.dialogTitle": "Uygulama sınırına ulaşıldı",
   "studio.activeAppLimit.lockedApps": "Bazı uygulamalar devre dışı.",
   "studio.activeAppLimit.title": "Etkin uygulama sınırına ulaşıldı",
   "studio.allApps": "Tüm Uygulamalar",

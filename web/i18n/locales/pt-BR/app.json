@@ -219,6 +219,8 @@
   "studio.activeAppLimit.description_many": "Seu plano permite até {{count}} apps ativos.",
   "studio.activeAppLimit.description_one": "Seu plano permite até {{count}} app ativo.",
   "studio.activeAppLimit.description_other": "Seu plano permite até {{count}} apps ativos.",
+  "studio.activeAppLimit.dialogDescription": "Este espaço de trabalho atingiu o limite de aplicativos do plano atual. Faça upgrade para criar mais aplicativos.",
+  "studio.activeAppLimit.dialogTitle": "Limite de aplicativos atingido",
   "studio.activeAppLimit.lockedApps": "Alguns aplicativos estão desativados.",
   "studio.activeAppLimit.title": "Limite de apps ativos atingido",
   "studio.allApps": "Todos os apps",

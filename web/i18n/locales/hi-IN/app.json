@@ -218,6 +218,8 @@
   "structOutput.structuredTip": "संरचित आउटपुट एक विशेषता है जो यह सुनिश्चित करती है कि मॉडल हमेशा आपके प्रदान किए गए JSON स्कीमा के अनुसार प्रतिक्रियाएँ生成 करेगा।",
   "studio.activeAppLimit.description_one": "आपके प्लान में अधिकतम {{count}} सक्रिय ऐप की अनुमति है।",
   "studio.activeAppLimit.description_other": "आपके प्लान में अधिकतम {{count}} सक्रिय ऐप्स की अनुमति है।",
+  "studio.activeAppLimit.dialogDescription": "इस कार्यस्थान की मौजूदा योजना में ऐप की सीमा पूरी हो गई है। और ऐप बनाने के लिए योजना अपग्रेड करें।",
+  "studio.activeAppLimit.dialogTitle": "ऐप सीमा पूरी हो गई",
   "studio.activeAppLimit.lockedApps": "कुछ ऐप्स अक्षम हैं।",
   "studio.activeAppLimit.title": "सक्रिय ऐप्स की सीमा पूरी हो गई है",
   "studio.allApps": "सभी ऐप्स",

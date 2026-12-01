@@ -2,6 +2,7 @@
 
 import type { GetAppsData } from '@dify/contracts/api/console/apps/types.gen'
 import type { AppListUrlQuery } from './query-params'
+import { Button } from '@langgenius/dify-ui/button'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { CreateAppMenu } from '@/app/components/app/create-app-menu'
@@ -43,6 +44,7 @@ type AppListHeaderProps = {
   onCreateTemplate: () => void
   onImportDSL: () => void
   onOpenTagManagement: () => void
+  onOpenCreationLimit?: () => void
   showCreateButton: boolean
 }
 
@@ -62,9 +64,10 @@ export function AppListHeader({
   onCreateTemplate,
   onImportDSL,
   onOpenTagManagement,
+  onOpenCreationLimit,
   showCreateButton,
 }: AppListHeaderProps) {
-  const { t } = useTranslation(['app', 'navigation'])
+  const { t } = useTranslation(['app', 'common', 'navigation'])
   const snippetsHref = useStudioListHref('/snippets')
   const activeStepByStepTourTaskId = useAtomValue(activeStepByStepTourTaskIdAtom)
   const activeStepByStepTourGuideIndex = useAtomValue(activeStepByStepTourGuideIndexAtom)
@@ -115,7 +118,20 @@ export function AppListHeader({
             <span aria-hidden className="i-ri-braces-line size-4 shrink-0" />
             {t(($) => $['studio.viewSnippets'], { ns: 'app' })}
           </StudioListLink>
-          {showCreateButton && (
+          {showCreateButton && onOpenCreationLimit && (
+            <Button
+              variant="primary"
+              size="medium"
+              className="px-2 whitespace-nowrap shadow-xs shadow-shadow-shadow-3"
+              aria-haspopup="dialog"
+              onClick={onOpenCreationLimit}
+            >
+              <span aria-hidden className="i-ri-lock-line size-4 shrink-0" />
+              <span>{t(($) => $['operation.create'], { ns: 'common' })}</span>
+              <span aria-hidden className="i-ri-arrow-down-s-line size-4 shrink-0" />
+            </Button>
+          )}
+          {showCreateButton && !onOpenCreationLimit && (
             <CreateAppMenu
               onCreateBlank={onCreateBlank}
               onCreateTemplate={onCreateTemplate}

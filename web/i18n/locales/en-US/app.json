@@ -218,6 +218,8 @@
   "structOutput.structuredTip": "Structured Outputs is a feature that ensures the model will always generate responses that adhere to your supplied JSON Schema",
   "studio.activeAppLimit.description_one": "Your plan allows up to {{count}} active app.",
   "studio.activeAppLimit.description_other": "Your plan allows up to {{count}} active apps.",
+  "studio.activeAppLimit.dialogDescription": "This workspace has reached the app limit for its current plan. Upgrade to create more apps.",
+  "studio.activeAppLimit.dialogTitle": "App limit reached",
   "studio.activeAppLimit.lockedApps": "Some apps are disabled.",
   "studio.activeAppLimit.title": "Active app limit reached",
   "studio.allApps": "All Apps",

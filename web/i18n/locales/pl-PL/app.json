@@ -220,6 +220,8 @@
   "studio.activeAppLimit.description_many": "Twój plan pozwala korzystać z maksymalnie {{count}} aktywnych aplikacji.",
   "studio.activeAppLimit.description_one": "Twój plan pozwala korzystać z maksymalnie {{count}} aktywnej aplikacji.",
   "studio.activeAppLimit.description_other": "Twój plan pozwala korzystać z maksymalnie {{count}} aktywnych aplikacji.",
+  "studio.activeAppLimit.dialogDescription": "Ten obszar roboczy osiągnął limit aplikacji w bieżącym planie. Zmień plan na wyższy, aby utworzyć więcej aplikacji.",
+  "studio.activeAppLimit.dialogTitle": "Osiągnięto limit aplikacji",
   "studio.activeAppLimit.lockedApps": "Niektóre aplikacje są wyłączone.",
   "studio.activeAppLimit.title": "Osiągnięto limit aktywnych aplikacji",
   "studio.allApps": "Wszystkie aplikacje",

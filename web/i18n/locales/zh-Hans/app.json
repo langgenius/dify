@@ -218,6 +218,8 @@
   "structOutput.structuredTip": "结构化输出是一项功能，可确保模型始终生成符合您提供的 JSON 模式的响应",
   "studio.activeAppLimit.description_one": "当前套餐最多允许 {{count}} 个活跃应用。",
   "studio.activeAppLimit.description_other": "当前套餐最多允许 {{count}} 个活跃应用。",
+  "studio.activeAppLimit.dialogDescription": "此工作区已达到当前套餐的应用数量上限。升级套餐可创建更多应用。",
+  "studio.activeAppLimit.dialogTitle": "已达到应用数量上限",
   "studio.activeAppLimit.lockedApps": "部分应用已停用。",
   "studio.activeAppLimit.title": "已达到活跃应用数量上限",
   "studio.allApps": "所有应用",

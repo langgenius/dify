@@ -218,6 +218,8 @@
   "structOutput.structuredTip": "構造化出力は、モデルが常に指定された JSON スキーマに準拠した応答を生成することを保証する機能です。",
   "studio.activeAppLimit.description_one": "現在のプランでは、最大{{count}}個のアプリを有効にできます。",
   "studio.activeAppLimit.description_other": "現在のプランでは、最大{{count}}個のアプリを有効にできます。",
+  "studio.activeAppLimit.dialogDescription": "このワークスペースは現在のプランのアプリ数上限に達しました。アプリを追加するにはプランをアップグレードしてください。",
+  "studio.activeAppLimit.dialogTitle": "アプリ数の上限に達しました",
   "studio.activeAppLimit.lockedApps": "一部のアプリは無効になっています。",
   "studio.activeAppLimit.title": "有効なアプリ数が上限に達しました",
   "studio.allApps": "すべてのアプリ",

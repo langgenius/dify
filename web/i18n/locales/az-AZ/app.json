@@ -218,6 +218,8 @@
   "structOutput.structuredTip": "Strukturlaşdırılmış çıxışlar modelin həmişə təqdim etdiyiniz JSON sxeminə uyğun cavablar yaratmasını təmin edən funksiyadır",
   "studio.activeAppLimit.description_one": "Planınız maksimum {{count}} aktiv tətbiqə icazə verir.",
   "studio.activeAppLimit.description_other": "Planınız maksimum {{count}} aktiv tətbiqə icazə verir.",
+  "studio.activeAppLimit.dialogDescription": "Bu iş sahəsi cari plan üzrə tətbiq limitinə çatıb. Daha çox tətbiq yaratmaq üçün planı yüksəldin.",
+  "studio.activeAppLimit.dialogTitle": "Tətbiq limitinə çatılıb",
   "studio.activeAppLimit.lockedApps": "Bəzi tətbiqlər deaktiv edilib.",
   "studio.activeAppLimit.title": "Aktiv tətbiq limitinə çatmısınız",
   "studio.allApps": "Bütün tətbiqlər",

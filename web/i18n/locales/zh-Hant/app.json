@@ -218,6 +218,8 @@
   "structOutput.structuredTip": "結構化輸出是一項功能，確保模型始終生成符合您提供的 JSON 架構的響應。",
   "studio.activeAppLimit.description_one": "目前的方案最多允許 {{count}} 個使用中的應用程式。",
   "studio.activeAppLimit.description_other": "目前的方案最多允許 {{count}} 個使用中的應用程式。",
+  "studio.activeAppLimit.dialogDescription": "此工作區已達目前方案的應用程式數量上限。升級方案即可建立更多應用程式。",
+  "studio.activeAppLimit.dialogTitle": "已達應用程式數量上限",
   "studio.activeAppLimit.lockedApps": "部分應用程式已停用。",
   "studio.activeAppLimit.title": "已達使用中應用程式數量上限",
   "studio.allApps": "所有應用",

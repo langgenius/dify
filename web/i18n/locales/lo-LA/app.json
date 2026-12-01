@@ -218,6 +218,8 @@
   "structOutput.structuredTip": "Structured Outputs ແມ່ນຄຸນສົມບັດທີ່ຮັບປະກັນວ່າໂມເດວຈະສ້າງການຕອບກັບທີ່ກົງຕາມ JSON Schema ທີ່ທ່ານກຳນົດໄວ້ສະເໝີ",
   "studio.activeAppLimit.description_one": "ແຜນຂອງທ່ານອະນຸຍາດໃຫ້ມີແອັບທີ່ເປີດໃຊ້ງານໄດ້ສູງສຸດ {{count}} ແອັບ.",
   "studio.activeAppLimit.description_other": "ແຜນຂອງທ່ານອະນຸຍາດໃຫ້ມີແອັບທີ່ເປີດໃຊ້ງານໄດ້ສູງສຸດ {{count}} ແອັບ.",
+  "studio.activeAppLimit.dialogDescription": "ພື້ນທີ່ເຮັດວຽກນີ້ຮອດຂີດຈຳກັດແອັບຂອງແຜນປັດຈຸບັນແລ້ວ. ອັບເກຣດແຜນເພື່ອສ້າງແອັບເພີ່ມ.",
+  "studio.activeAppLimit.dialogTitle": "ຮອດຂີດຈຳກັດແອັບແລ້ວ",
   "studio.activeAppLimit.lockedApps": "ບາງແອັບຖືກປິດໃຊ້ງານ.",
   "studio.activeAppLimit.title": "ເຖິງຂີດຈຳກັດຈຳນວນແອັບທີ່ເປີດໃຊ້ງານແລ້ວ",
   "studio.allApps": "ແອັບທັງໝົດ",

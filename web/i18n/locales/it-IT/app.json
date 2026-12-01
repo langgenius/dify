@@ -219,6 +219,8 @@
   "studio.activeAppLimit.description_many": "Il tuo piano consente fino a {{count}} app attive.",
   "studio.activeAppLimit.description_one": "Il tuo piano consente fino a {{count}} app attiva.",
   "studio.activeAppLimit.description_other": "Il tuo piano consente fino a {{count}} app attive.",
+  "studio.activeAppLimit.dialogDescription": "Questo spazio di lavoro ha raggiunto il limite di app del piano attuale. Passa a un piano superiore per creare altre app.",
+  "studio.activeAppLimit.dialogTitle": "Limite di app raggiunto",
   "studio.activeAppLimit.lockedApps": "Alcune app sono disabilitate.",
   "studio.activeAppLimit.title": "Limite di app attive raggiunto",
   "studio.allApps": "Tutte le app",

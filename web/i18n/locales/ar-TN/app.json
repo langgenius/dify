@@ -222,6 +222,8 @@
   "studio.activeAppLimit.description_other": "تسمح خطتك بعدد أقصاه {{count}} من التطبيقات النشطة.",
   "studio.activeAppLimit.description_two": "تسمح خطتك بعدد أقصاه {{count}} من التطبيقات النشطة.",
   "studio.activeAppLimit.description_zero": "تسمح خطتك بعدد أقصاه {{count}} من التطبيقات النشطة.",
+  "studio.activeAppLimit.dialogDescription": "بلغت مساحة العمل حد التطبيقات في خطتها الحالية. قم بالترقية لإنشاء المزيد من التطبيقات.",
+  "studio.activeAppLimit.dialogTitle": "تم بلوغ حد التطبيقات",
   "studio.activeAppLimit.lockedApps": "بعض التطبيقات معطّلة.",
   "studio.activeAppLimit.title": "تم بلوغ الحد الأقصى للتطبيقات النشطة",
   "studio.allApps": "كل التطبيقات",

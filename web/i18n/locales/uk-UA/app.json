@@ -220,6 +220,8 @@
   "studio.activeAppLimit.description_many": "Ваш тариф дозволяє використовувати до {{count}} активних застосунків.",
   "studio.activeAppLimit.description_one": "Ваш тариф дозволяє використовувати до {{count}} активного застосунку.",
   "studio.activeAppLimit.description_other": "Ваш тариф дозволяє використовувати до {{count}} активних застосунків.",
+  "studio.activeAppLimit.dialogDescription": "Цей робочий простір досяг ліміту застосунків поточного тарифу. Перейдіть на вищий тариф, щоб створювати більше застосунків.",
+  "studio.activeAppLimit.dialogTitle": "Досягнуто ліміту застосунків",
   "studio.activeAppLimit.lockedApps": "Деякі застосунки вимкнено.",
   "studio.activeAppLimit.title": "Досягнуто ліміту активних застосунків",
   "studio.allApps": "Усі застосунки",

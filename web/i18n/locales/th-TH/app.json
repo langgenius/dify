@@ -218,6 +218,8 @@
   "structOutput.structuredTip": "Structured Outputs เป็นฟีเจอร์ที่ทำให้มั่นใจว่าโมเดลจะสร้างคำตอบที่สอดคล้องกับ JSON Schema ที่คุณกำหนดไว้เสมอ",
   "studio.activeAppLimit.description_one": "แพ็กเกจของคุณอนุญาตให้เปิดใช้งานแอปได้สูงสุด {{count}} แอป",
   "studio.activeAppLimit.description_other": "แพ็กเกจของคุณอนุญาตให้เปิดใช้งานแอปได้สูงสุด {{count}} แอป",
+  "studio.activeAppLimit.dialogDescription": "พื้นที่ทำงานนี้มีแอปถึงขีดจำกัดของแผนปัจจุบันแล้ว อัปเกรดแผนเพื่อสร้างแอปเพิ่มเติม",
+  "studio.activeAppLimit.dialogTitle": "ถึงขีดจำกัดของแอปแล้ว",
   "studio.activeAppLimit.lockedApps": "แอปบางรายการถูกปิดใช้งาน",
   "studio.activeAppLimit.title": "ถึงขีดจำกัดจำนวนแอปที่เปิดใช้งานแล้ว",
   "studio.allApps": "แอปทั้งหมด",

@@ -218,6 +218,8 @@
   "structOutput.structuredTip": "구조화된 출력은 모델이 제공한 JSON 스키마를 항상 준수하는 응답을 생성하도록 보장하는 기능입니다.",
   "studio.activeAppLimit.description_one": "현재 요금제에서는 최대 {{count}}개의 앱을 활성 상태로 유지할 수 있습니다.",
   "studio.activeAppLimit.description_other": "현재 요금제에서는 최대 {{count}}개의 앱을 활성 상태로 유지할 수 있습니다.",
+  "studio.activeAppLimit.dialogDescription": "이 워크스페이스는 현재 요금제의 앱 한도에 도달했습니다. 앱을 더 만들려면 요금제를 업그레이드하세요.",
+  "studio.activeAppLimit.dialogTitle": "앱 한도에 도달했습니다",
   "studio.activeAppLimit.lockedApps": "일부 앱이 비활성화되었습니다.",
   "studio.activeAppLimit.title": "활성 앱 수 한도에 도달했습니다",
   "studio.allApps": "모든 앱",

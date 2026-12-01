@@ -219,6 +219,8 @@
   "studio.activeAppLimit.description_few": "Planul tău permite cel mult {{count}} aplicații active.",
   "studio.activeAppLimit.description_one": "Planul tău permite cel mult {{count}} aplicație activă.",
   "studio.activeAppLimit.description_other": "Planul tău permite cel mult {{count}} de aplicații active.",
+  "studio.activeAppLimit.dialogDescription": "Acest spațiu de lucru a atins limita de aplicații a planului curent. Treci la un plan superior pentru a crea mai multe aplicații.",
+  "studio.activeAppLimit.dialogTitle": "Limita de aplicații a fost atinsă",
   "studio.activeAppLimit.lockedApps": "Unele aplicații sunt dezactivate.",
   "studio.activeAppLimit.title": "Limita de aplicații active a fost atinsă",
   "studio.allApps": "Toate aplicațiile",

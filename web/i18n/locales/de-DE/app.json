@@ -218,6 +218,8 @@
   "structOutput.structuredTip": "Strukturierte Ausgaben ist eine Funktion, die sicherstellt, dass das Modell immer Antworten generiert, die Ihrem bereitgestellten JSON-Schema entsprechen.",
   "studio.activeAppLimit.description_one": "Dein Tarif erlaubt bis zu {{count}} aktive App.",
   "studio.activeAppLimit.description_other": "Dein Tarif erlaubt bis zu {{count}} aktive Apps.",
+  "studio.activeAppLimit.dialogDescription": "Dieser Arbeitsbereich hat das App-Limit seines aktuellen Tarifs erreicht. Führen Sie ein Upgrade durch, um mehr Apps zu erstellen.",
+  "studio.activeAppLimit.dialogTitle": "App-Limit erreicht",
   "studio.activeAppLimit.lockedApps": "Einige Apps sind deaktiviert.",
   "studio.activeAppLimit.title": "Limit für aktive Apps erreicht",
   "studio.allApps": "Alle Apps",

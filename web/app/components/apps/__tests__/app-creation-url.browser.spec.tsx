@@ -164,3 +164,24 @@ it.each([true, false])(
     }
   },
 )
+
+it('opens the upgrade dialog at the app limit without creating an app', async () => {
+  const { screen } = await setup('/apps', { size: 5, limit: 5 })
+  await screen.getByRole('button', { name: 'Create', exact: true }).click()
+  const dialog = screen.getByRole('dialog', { name: 'App limit reached' })
+  await expect.element(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'Upgrade plan' }).click()
+  await expect.element(dialog).not.toBeInTheDocument()
+  await expect.poll(currentUrl).toBe('/apps?pricing=open')
+})
+
+it('replaces a direct creation link with the app limit dialog at quota', async () => {
+  const { screen } = await setup('/apps?create=blank', { size: 5, limit: 5 })
+  const dialog = screen.getByRole('dialog', { name: 'App limit reached' })
+  await expect.element(dialog).toBeVisible()
+  await expect
+    .element(screen.getByRole('dialog', { name: 'Create from Blank' }))
+    .not.toBeInTheDocument()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect.poll(currentUrl).toBe('/apps')
+})

@@ -219,6 +219,8 @@
   "studio.activeAppLimit.description_many": "Votre forfait autorise jusqu’à {{count}} applications actives.",
   "studio.activeAppLimit.description_one": "Votre forfait autorise jusqu’à {{count}} application active.",
   "studio.activeAppLimit.description_other": "Votre forfait autorise jusqu’à {{count}} applications actives.",
+  "studio.activeAppLimit.dialogDescription": "Cet espace de travail a atteint la limite d’applications de son forfait actuel. Passez à un forfait supérieur pour créer d’autres applications.",
+  "studio.activeAppLimit.dialogTitle": "Limite d’applications atteinte",
   "studio.activeAppLimit.lockedApps": "Certaines applications sont désactivées.",
   "studio.activeAppLimit.title": "Limite d’applications actives atteinte",
   "studio.allApps": "Toutes les applications",

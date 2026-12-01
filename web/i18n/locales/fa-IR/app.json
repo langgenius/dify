@@ -218,6 +218,8 @@
   "structOutput.structuredTip": "خروجی‌های ساختاری یک ویژگی است که تضمین می‌کند مدل همیشه پاسخ‌هایی تولید می‌کند که به طرح JSON ارائه شده شما پایبند باشد.",
   "studio.activeAppLimit.description_one": "طرح شما اجازه می‌دهد حداکثر {{count}} برنامهٔ فعال داشته باشید.",
   "studio.activeAppLimit.description_other": "طرح شما اجازه می‌دهد حداکثر {{count}} برنامهٔ فعال داشته باشید.",
+  "studio.activeAppLimit.dialogDescription": "این فضای کاری به سقف تعداد برنامه‌ها در طرح فعلی رسیده است. برای ایجاد برنامه‌های بیشتر طرح را ارتقا دهید.",
+  "studio.activeAppLimit.dialogTitle": "سقف تعداد برنامه‌ها پر شده است",
   "studio.activeAppLimit.lockedApps": "برخی از برنامه‌ها غیرفعال هستند.",
   "studio.activeAppLimit.title": "به سقف تعداد برنامه‌های فعال رسیده‌اید",
   "studio.allApps": "همه برنامه‌ها",

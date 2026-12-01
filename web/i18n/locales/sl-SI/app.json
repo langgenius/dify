@@ -220,6 +220,8 @@
   "studio.activeAppLimit.description_one": "Vaš paket omogoča največ {{count}} aktivno aplikacijo.",
   "studio.activeAppLimit.description_other": "Vaš paket omogoča največ {{count}} aktivnih aplikacij.",
   "studio.activeAppLimit.description_two": "Vaš paket omogoča največ {{count}} aktivni aplikaciji.",
+  "studio.activeAppLimit.dialogDescription": "Ta delovni prostor je dosegel omejitev aplikacij trenutnega paketa. Nadgradite paket, da ustvarite več aplikacij.",
+  "studio.activeAppLimit.dialogTitle": "Dosežena je omejitev aplikacij",
   "studio.activeAppLimit.lockedApps": "Nekatere aplikacije so onemogočene.",
   "studio.activeAppLimit.title": "Dosežena je omejitev števila aktivnih aplikacij",
   "studio.allApps": "Vse aplikacije",

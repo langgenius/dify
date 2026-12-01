@@ -220,6 +220,8 @@
   "studio.activeAppLimit.description_many": "Ваш тариф позволяет использовать до {{count}} активных приложений.",
   "studio.activeAppLimit.description_one": "Ваш тариф позволяет использовать до {{count}} активного приложения.",
   "studio.activeAppLimit.description_other": "Ваш тариф позволяет использовать до {{count}} активных приложений.",
+  "studio.activeAppLimit.dialogDescription": "В этом рабочем пространстве достигнут лимит приложений по текущему тарифу. Повысьте тариф, чтобы создавать больше приложений.",
+  "studio.activeAppLimit.dialogTitle": "Достигнут лимит приложений",
   "studio.activeAppLimit.lockedApps": "Некоторые приложения отключены.",
   "studio.activeAppLimit.title": "Достигнут лимит активных приложений",
   "studio.allApps": "Все приложения",

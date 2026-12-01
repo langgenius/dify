@@ -218,6 +218,8 @@
   "structOutput.structuredTip": "Output Terstruktur adalah fitur yang memastikan model akan selalu menghasilkan respons yang mematuhi Skema JSON yang Anda sediakan",
   "studio.activeAppLimit.description_one": "Paket Anda mengizinkan hingga {{count}} aplikasi aktif.",
   "studio.activeAppLimit.description_other": "Paket Anda mengizinkan hingga {{count}} aplikasi aktif.",
+  "studio.activeAppLimit.dialogDescription": "Ruang kerja ini telah mencapai batas jumlah aplikasi pada paket saat ini. Tingkatkan paket untuk membuat lebih banyak aplikasi.",
+  "studio.activeAppLimit.dialogTitle": "Batas aplikasi tercapai",
   "studio.activeAppLimit.lockedApps": "Beberapa aplikasi dinonaktifkan.",
   "studio.activeAppLimit.title": "Batas aplikasi aktif tercapai",
   "studio.allApps": "Semua Aplikasi",

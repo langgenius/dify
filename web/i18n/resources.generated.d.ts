@@ -838,6 +838,8 @@ export default interface Resources {
     'studio.activeAppLimit.description':
       | 'Your plan allows up to {{count}} active app.'
       | 'Your plan allows up to {{count}} active apps.'
+    'studio.activeAppLimit.dialogDescription': 'This workspace has reached the app limit for its current plan. Upgrade to create more apps.'
+    'studio.activeAppLimit.dialogTitle': 'App limit reached'
     'studio.activeAppLimit.lockedApps': 'Some apps are disabled.'
     'studio.activeAppLimit.title': 'Active app limit reached'
     'studio.allApps': 'All Apps'
@@ -1728,6 +1730,7 @@ export default interface Resources {
     'upgradeBtn.encourage': 'Upgrade Now'
     'upgradeBtn.encourageShort': 'Upgrade'
     'upgradeBtn.plain': 'View Plan'
+    'upgradeBtn.plan': 'Upgrade plan'
     'usagePage.annotationQuota': 'Annotation Quota'
     'usagePage.buildApps': 'Build Apps'
     'usagePage.documentsUploadQuota': 'Documents Upload Quota'
