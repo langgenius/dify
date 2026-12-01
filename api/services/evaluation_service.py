@@ -3011,8 +3011,11 @@ class EvaluationService:
         except UnicodeDecodeError as e:
             raise EvaluationDatasetInvalidError("CSV file must be UTF-8 encoded.") from e
 
-        reader = csv.reader(io.StringIO(decoded))
-        rows = list(reader)
+        reader = csv.reader(io.StringIO(decoded, newline=""), strict=True)
+        try:
+            rows = list(reader)
+        except csv.Error as e:
+            raise EvaluationDatasetInvalidError(f"Malformed CSV near line {reader.line_num}.") from e
         if len(rows) < 2:
             raise EvaluationDatasetInvalidError("Dataset must have at least a header row and one data row.")
 
