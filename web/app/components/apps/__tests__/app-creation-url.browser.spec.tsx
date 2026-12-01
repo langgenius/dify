@@ -1,3 +1,4 @@
+import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { GetFeaturesResponse } from '@dify/contracts/api/console/features/types.gen'
 import { zAppPagination } from '@dify/contracts/api/console/apps/zod.gen'
 import { createInstance } from 'i18next'
@@ -15,13 +16,18 @@ import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { installFakeApi } from '@/test/fake-api'
+import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createTestNavigation } from '@/test/next-navigation'
 import { List } from '../list'
 
 vi.unmock('react-i18next')
 
 // TODO(subscription-downgrade-preview): Replace preview cases with real downgrade and permission responses.
-const preview = vi.hoisted(() => ({ enabled: false, canUpgrade: undefined as boolean | undefined }))
+const preview = vi.hoisted(() => ({
+  enabled: false,
+  canUpgrade: undefined as boolean | undefined,
+  disableFirstApp: false,
+}))
 // boundary: Each scenario configures the local preview independently of the checked-in default.
 vi.mock(import('@/features/subscription-downgrade/preview-config'), () => ({
   subscriptionDowngradePreview: preview,
@@ -30,21 +36,27 @@ vi.mock(import('@/features/subscription-downgrade/preview-config'), () => ({
 beforeEach(() => {
   preview.enabled = false
   preview.canUpgrade = undefined
+  preview.disableFirstApp = false
 })
 const testPageUrl = window.location.href
 const currentUrl = () => `${window.location.pathname}${window.location.search}`
 afterEach(() => window.history.replaceState(null, '', testPageUrl))
 
 // The list renders behind the page the user came from, so Back can be checked against it.
-async function setup(listUrl: string, quota?: GetFeaturesResponse['apps']) {
+async function setup(
+  listUrl: string,
+  quota?: GetFeaturesResponse['apps'],
+  apps: AppPartial[] = [],
+) {
   await page.viewport(1280, 800)
   window.history.replaceState(null, '', '/previous-page')
   window.history.pushState(null, '', listUrl)
   const noApps = zAppPagination.parse({ data: [], page: 1, limit: 30, has_more: false, total: 0 })
+  const appPage = { ...noApps, data: apps, total: apps.length }
   onTestFinished(
     installFakeApi({
       console: {
-        apps: { get: () => noApps, starred: { get: () => noApps } },
+        apps: { get: () => appPage, starred: { get: () => noApps } },
         explore: { apps: { get: () => ({ recommended_apps: [], categories: [] }) } },
         features: { get: () => createFeaturesFixture(quota ? { apps: quota } : {}) },
         tags: { get: () => [] },
@@ -61,7 +73,7 @@ async function setup(listUrl: string, quota?: GetFeaturesResponse['apps']) {
   })
   const { queryClient } = createConsoleQueryWrapper({
     accountProfile: { id: 'user-1' },
-    workspacePermissionKeys: ['app.create_and_management'],
+    workspacePermissionKeys: ['app.create_and_management', 'app.tag.manage'],
     features: quota ? { apps: quota } : {},
     currentWorkspace: { role: 'owner' },
     systemFeatures: {
@@ -211,3 +223,45 @@ it('ignores dropped app files while Studio creation is at quota', async () => {
     .element(screen.getByRole('dialog', { name: /Import App|App limit reached/ }))
     .not.toBeInTheDocument()
 })
+
+it.each([
+  {
+    canUpgrade: true,
+    description: 'This app is unavailable due to plan limits. Upgrade your plan to restore access.',
+  },
+  {
+    canUpgrade: false,
+    description:
+      'This app is unavailable due to plan limits. Contact workspace owner or an admin to upgrade plan',
+  },
+])(
+  'opens the locked app dialog from the tag area with upgrade permission $canUpgrade',
+  async ({ canUpgrade, description }) => {
+    preview.enabled = true
+    preview.canUpgrade = canUpgrade
+    preview.disableFirstApp = true
+    const { screen } = await setup('/apps', { size: 2, limit: 5 }, [
+      createAppDetailFixture({ id: '00000000-0000-4000-8000-000000000001', name: 'Locked app' }),
+      createAppDetailFixture({ id: '00000000-0000-4000-8000-000000000002', name: 'Available app' }),
+    ])
+    const lockedApp = screen.getByRole('button', { name: 'Locked app' })
+    const addTags = screen.getByRole('combobox', { name: 'Add tags: Locked app' })
+    await expect.element(addTags).toBeDisabled()
+    const cardRect = lockedApp.element().getBoundingClientRect()
+    const tagRect = addTags.element().getBoundingClientRect()
+    await lockedApp.click({
+      position: {
+        x: tagRect.left + tagRect.width / 2 - cardRect.left,
+        y: tagRect.top + tagRect.height / 2 - cardRect.top,
+      },
+    })
+    const dialog = screen.getByRole('dialog', { name: 'This app is unavailable' })
+    await expect.element(dialog).toHaveAccessibleDescription(description)
+    const upgrade = dialog.getByRole('button', { name: 'Upgrade', exact: true })
+    if (canUpgrade) await expect.element(upgrade).toBeVisible()
+    else await expect.element(upgrade).not.toBeInTheDocument()
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect.element(lockedApp).toHaveFocus()
+    await expect.element(screen.getByRole('link', { name: 'Available app' })).toBeVisible()
+  },
+)

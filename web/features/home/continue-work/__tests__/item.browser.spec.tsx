@@ -1,17 +1,27 @@
 import type { RecentAppResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type { ReactNode } from 'react'
 import { createInstance } from 'i18next'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import appMessages from '@/i18n/locales/en-US/app.json'
+import billing from '@/i18n/locales/en-US/billing.json'
+import common from '@/i18n/locales/en-US/common.json'
 import explore from '@/i18n/locales/en-US/explore.json'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { AppACLPermission } from '@/utils/permission'
+import { ContinueWork } from '../continue-work'
 import { ContinueWorkItem } from '../item'
 
 vi.unmock('react-i18next')
+const preview = vi.hoisted(() => ({ enabled: false, canUpgrade: false, disableFirstApp: true }))
+// boundary: The local configuration varies across the preview scenarios.
+vi.mock(import('@/features/subscription-downgrade/preview-config'), () => ({
+  subscriptionDowngradePreview: preview,
+}))
 
 const createApp = (overrides: Partial<RecentAppResponse> = {}): RecentAppResponse => ({
   id: 'app-1',
@@ -28,34 +38,42 @@ const createApp = (overrides: Partial<RecentAppResponse> = {}): RecentAppRespons
   ...overrides,
 })
 
-async function renderItem(app: RecentAppResponse, rbacEnabled = true) {
+async function renderRecents(content: ReactNode, rbacEnabled = true) {
   onTestFinished(guardUnexpectedFetch())
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
-    resources: { 'en-US': { app: appMessages, explore } },
+    resources: { 'en-US': { app: appMessages, billing, common, explore } },
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
   const { wrapper: Providers } = createConsoleQueryWrapper({
     accountProfile: { id: 'user-1' },
     workspacePermissionKeys: ['app.create_and_management'],
-    systemFeatures: { rbac_enabled: rbacEnabled },
+    currentWorkspace: { role: 'owner' },
+    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: rbacEnabled },
   })
   return render(
     <Providers>
-      <I18nextProvider i18n={i18n}>
-        <button type="button">Before recent app</button>
-        <div style={{ width: 400 }}>
-          <ContinueWorkItem app={app} />
-        </div>
-        <AppToaster />
-      </I18nextProvider>
+      <NuqsTestingAdapter>
+        <I18nextProvider i18n={i18n}>
+          <button type="button">Before recent app</button>
+          <div style={{ width: 400 }}>{content}</div>
+          <AppToaster />
+        </I18nextProvider>
+      </NuqsTestingAdapter>
     </Providers>,
   )
 }
 
-beforeEach(() => vi.setSystemTime(new Date('2026-11-12T12:05:00Z')))
+const renderItem = (app: RecentAppResponse, rbacEnabled = true) =>
+  renderRecents(<ContinueWorkItem app={app} />, rbacEnabled)
+
+beforeEach(() => {
+  preview.enabled = false
+  preview.canUpgrade = false
+  vi.setSystemTime(new Date('2026-11-12T12:05:00Z'))
+})
 afterEach(() => vi.useRealTimers())
 
 it('names the keyboard entry separately from its author and real relative edit time', async () => {
@@ -105,3 +123,32 @@ it('explains preview-only access through the real notification for pointer, Ente
     await expect.element(card).toHaveFocus()
   }
 })
+
+it.each([true, false])(
+  'locks only the first recent app with upgrade permission %s',
+  async (canUpgrade) => {
+    preview.enabled = true
+    preview.canUpgrade = canUpgrade
+    const screen = await renderRecents(
+      <ContinueWork apps={[createApp(), createApp({ id: 'app-2', name: 'Other app' })]} />,
+    )
+    const card = screen.getByRole('button', { name: 'Continue App Chatbot', exact: true })
+    await card.click()
+    const dialog = screen.getByRole('dialog', { name: appMessages['studio.planLocked.title'] })
+    await expect
+      .element(dialog)
+      .toHaveAccessibleDescription(
+        canUpgrade
+          ? appMessages['studio.planLocked.upgradeDescription']
+          : appMessages['studio.planLocked.contactDescription'],
+      )
+    const upgrade = dialog.getByRole('button', { name: 'Upgrade', exact: true })
+    if (canUpgrade) await expect.element(upgrade).toBeVisible()
+    else await expect.element(upgrade).not.toBeInTheDocument()
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect.element(card).toHaveFocus()
+    await expect
+      .element(screen.getByRole('link', { name: 'Other app Chatbot', exact: true }))
+      .toHaveAttribute('href', '/app/app-2/configuration')
+  },
+)

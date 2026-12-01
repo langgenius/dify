@@ -1,9 +1,18 @@
 'use client'
 
 import type { RecentAppResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import { cn } from '@langgenius/dify-ui/cn'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
+import { useAtomValue } from 'jotai'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
+import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { AppPlanLockDialog } from '@/features/subscription-downgrade/app-plan-lock-dialog'
+import { subscriptionDowngradePreview } from '@/features/subscription-downgrade/preview-config'
+import { canManageDowngradeBilling } from '@/features/subscription-downgrade/upgrade-permission'
+import { deploymentEditionAtom } from '@/features/system-features/state'
 import Link from '@/next/link'
 import { ContinueWorkItem } from './item'
 
@@ -12,8 +21,23 @@ type ContinueWorkProps = {
   className?: string
 }
 
+function RecentAppPlanLockDialog({ handle }: { handle: DialogHandle }) {
+  const isWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const edition = useAtomValue(deploymentEditionAtom)
+  return (
+    <AppPlanLockDialog
+      canUpgrade={edition === 'CLOUD' && canManageDowngradeBilling(isWorkspaceManager)}
+      handle={handle}
+    />
+  )
+}
+
 export function ContinueWork({ apps, className }: ContinueWorkProps) {
   const { t } = useTranslation(['explore'])
+  const [planLockDialog] = useState(() => createDialogHandle())
+  // TODO(subscription-downgrade-preview): Use the app's lock state once the API provides it.
+  const disableFirstApp =
+    subscriptionDowngradePreview.enabled && subscriptionDowngradePreview.disableFirstApp
 
   if (apps.length === 0) return null
 
@@ -38,10 +62,15 @@ export function ContinueWork({ apps, className }: ContinueWorkProps) {
         </Link>
       </div>
       <div className={cn('gap-2.5 pt-2', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)}>
-        {apps.map((app) => (
-          <ContinueWorkItem key={app.id} app={app} />
+        {apps.map((app, index) => (
+          <ContinueWorkItem
+            key={app.id}
+            app={app}
+            previewLockDialog={index === 0 && disableFirstApp ? planLockDialog : undefined}
+          />
         ))}
       </div>
+      {disableFirstApp && <RecentAppPlanLockDialog handle={planLockDialog} />}
     </section>
   )
 }

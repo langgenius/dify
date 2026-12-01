@@ -1,10 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { useState } from 'react'
-import { PlanLimitDialog } from '@/app/components/billing/plan-limit/dialog'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { AppPlanLockDialog } from './app-plan-lock-dialog'
 import { AppPlanLockedDetails } from './app-plan-locked-details'
 
 type PreviewProps = Readonly<{
@@ -19,7 +20,7 @@ queryClient.setQueryData(
 )
 
 function Preview({ variant }: PreviewProps) {
-  const [open, setOpen] = useState(true)
+  const [dialog] = useState(() => createDialogHandle())
   return (
     <NuqsTestingAdapter>
       <div className="grid min-h-100 place-items-center bg-background-body p-8">
@@ -30,18 +31,7 @@ function Preview({ variant }: PreviewProps) {
             studioLinkLabel="Back to Studio"
           />
         ) : (
-          <PlanLimitDialog
-            title={title}
-            description={
-              variant === 'recents-owner'
-                ? 'This app is unavailable due to plan limits. Upgrade your plan to restore access.'
-                : 'This app is unavailable due to plan limits. Contact workspace owner or an admin to upgrade plan'
-            }
-            dismissLabel="Close"
-            upgradeLabelKey={variant === 'recents-owner' ? 'upgradeBtn.encourageShort' : null}
-            open={open}
-            onClose={() => setOpen(false)}
-          />
+          <AppPlanLockDialog canUpgrade={variant === 'recents-owner'} handle={dialog} defaultOpen />
         )}
       </div>
     </NuqsTestingAdapter>

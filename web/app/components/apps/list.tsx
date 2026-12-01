@@ -221,6 +221,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
           <AppListCatalog
             appListQuery={appListQuery}
             canCreateApp={canCreateApp}
+            canUpgrade={plan.canUpgrade}
             hasActiveFilters={hasActiveFilters}
             onCreateBlank={openCreateBlankModal}
             onCreateLearnDify={onCreateLearnDify}

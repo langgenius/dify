@@ -1,5 +1,6 @@
 'use client'
 
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
 import type { I18nKeysWithPrefix } from '@/types/i18n'
 import { Button } from '@langgenius/dify-ui/button'
@@ -20,17 +21,20 @@ import UpgradeBtn from '../upgrade-btn'
 type PlanLimitDialogProps = {
   title: string
   description: ReactNode
-  open: boolean
   dismissLabel?: string
   upgradeLabelKey?: I18nKeysWithPrefix<'billing', 'upgradeBtn.'> | null
-  onClose: () => void
-}
+} & (
+  | { open: boolean; onClose: () => void; handle?: never; defaultOpen?: never }
+  | { handle: DialogHandle; defaultOpen?: boolean; open?: never; onClose?: never }
+)
 
 export function PlanLimitDialog({
   title,
   description,
   open,
   onClose,
+  handle,
+  defaultOpen,
   dismissLabel,
   upgradeLabelKey = 'upgradeBtn.plan',
 }: PlanLimitDialogProps) {
@@ -38,7 +42,12 @@ export function PlanLimitDialog({
   const { t } = useTranslation(['common'])
   const [_pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   return (
-    <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
+    <Dialog
+      handle={handle}
+      open={open}
+      defaultOpen={defaultOpen}
+      onOpenChange={(nextOpen) => !nextOpen && onClose?.()}
+    >
       <DialogContent aria-describedby={descriptionId}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
@@ -56,7 +65,8 @@ export function PlanLimitDialog({
               labelKey={upgradeLabelKey}
               className="h-8 rounded-lg px-2"
               onClick={() => {
-                onClose()
+                if (handle) handle.close()
+                else onClose()
                 void setPricing('open')
               }}
             />

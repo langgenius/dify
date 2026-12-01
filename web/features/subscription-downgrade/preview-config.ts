@@ -2,6 +2,9 @@
 export const subscriptionDowngradePreview: Readonly<{
   enabled: boolean
   canUpgrade?: boolean
+  disableFirstApp?: boolean
 }> = {
-  enabled: false,
+  enabled: true,
+  canUpgrade: false,
+  disableFirstApp: true,
 }

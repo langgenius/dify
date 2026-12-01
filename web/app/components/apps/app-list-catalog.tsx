@@ -29,6 +29,8 @@ import { useTranslation } from 'react-i18next'
 import { DeleteAppForm } from '@/app/components/app/delete-app-form'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
+import { AppPlanLockDialog } from '@/features/subscription-downgrade/app-plan-lock-dialog'
+import { subscriptionDowngradePreview } from '@/features/subscription-downgrade/preview-config'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
@@ -59,6 +61,7 @@ type DeleteAppDialogPayload = Pick<AppPartial, 'id' | 'name'> & {
 type AppListCatalogProps = Readonly<{
   appListQuery: AppListQuery
   canCreateApp: boolean
+  canUpgrade: boolean
   hasActiveFilters: boolean
   onCreateBlank: () => void
   onCreateLearnDify?: (app: RecommendedAppResponse) => void
@@ -99,6 +102,7 @@ function CatalogSkeleton() {
 function AppListCatalogContent({
   appListPages,
   canCreateApp,
+  canUpgrade,
   hasActiveFilters,
   hasNextPage,
   isFetchNextPageError,
@@ -119,6 +123,7 @@ function AppListCatalogContent({
   systemFeatures,
 }: AppListCatalogContentProps) {
   const { t } = useTranslation(['app', 'common'])
+  const [planLockDialog] = useState(() => createDialogHandle())
   const [deleteDialog] = useState(() => createAlertDialogHandle<DeleteAppDialogPayload>())
   const [appListDialogs] = useState<AppListDialogHandles>(() => ({
     edit: createDialogHandle(),
@@ -144,6 +149,9 @@ function AppListCatalogContent({
   )
 
   const apps = useMemo(() => appListPages.flatMap(({ data: pageApps }) => pageApps), [appListPages])
+  // TODO(subscription-downgrade-preview): Use the app's lock state once the API provides it.
+  const disableFirstApp =
+    subscriptionDowngradePreview.enabled && subscriptionDowngradePreview.disableFirstApp
   const workflowOnlineUserAppIds = useMemo(() => {
     const appIds = new Set<string>()
     apps.forEach((app) => {
@@ -239,6 +247,7 @@ function AppListCatalogContent({
                   <AppCard
                     key={app.id}
                     app={app}
+                    previewLockDialog={index === 0 && disableFirstApp ? planLockDialog : undefined}
                     dialogs={appListDialogs}
                     onDelete={(item) => openDeleteDialog(app, item)}
                     onlineUsers={workflowOnlineUsersMap[app.id]}
@@ -323,6 +332,7 @@ function AppListCatalogContent({
         </div>
       )}
       <AppListDialogs handles={appListDialogs} />
+      {disableFirstApp && <AppPlanLockDialog handle={planLockDialog} canUpgrade={canUpgrade} />}
       <AlertDialog
         handle={deleteDialog}
         onOpenChange={(open, details) => {
@@ -378,6 +388,7 @@ export function AppListCatalog(props: AppListCatalogProps) {
   const {
     appListQuery,
     canCreateApp,
+    canUpgrade,
     hasActiveFilters,
     onCreateBlank,
     onCreateLearnDify,
@@ -430,6 +441,7 @@ export function AppListCatalog(props: AppListCatalogProps) {
     <AppListCatalogContent
       appListPages={appList.data.pages}
       canCreateApp={canCreateApp}
+      canUpgrade={canUpgrade}
       hasActiveFilters={hasActiveFilters}
       hasNextPage={appList.hasNextPage}
       isFetchNextPageError={appList.isFetchNextPageError}

@@ -1,7 +1,9 @@
 'use client'
 
 import type { RecentAppResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useId, useState } from 'react'
@@ -27,9 +29,11 @@ const appModeLabelKeys = {
 
 type ContinueWorkItemProps = {
   app: RecentAppResponse
+  // TODO(subscription-downgrade-preview): Remove the preview-only card override after API integration.
+  previewLockDialog?: DialogHandle
 }
 
-export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
+export function ContinueWorkItem({ app, previewLockDialog }: ContinueWorkItemProps) {
   const { t } = useTranslation(['app', 'explore'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const { data: currentUserId } = useSuspenseQuery({
@@ -46,6 +50,7 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
   const updatedAt = app.updated_at * 1000
   const appModeLabel = t(($) => $[appModeLabelKeys[app.mode]], { ns: 'app' })
   const isPreviewOnly = hasOnlyAppPreviewPermission(app.permission_keys)
+  const isLockedForPreview = previewLockDialog !== undefined
   const href = getRedirectionPath(app, {
     currentUserId,
     resourceMaintainer: app.maintainer,
@@ -54,7 +59,7 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
   })
   const cardClassName = cn(
     'relative flex min-w-0 items-center gap-3 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg px-4 pt-4 pb-4 text-start shadow-xs shadow-shadow-shadow-3',
-    isPreviewOnly && 'cursor-not-allowed opacity-60',
+    isPreviewOnly && !isLockedForPreview && 'cursor-not-allowed opacity-60',
   )
 
   const showPreviewOnlyAccessWarning = () => {
@@ -63,7 +68,7 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
 
   const cardContent = (
     <>
-      <div className="relative shrink-0">
+      <div className={cn('relative shrink-0', isLockedForPreview && 'opacity-60')}>
         <AppIcon size="large" icon={app} />
         <AppTypeIcon
           type={app.mode}
@@ -71,7 +76,7 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
           className="size-3"
         />
       </div>
-      <div className="min-w-0 py-px">
+      <div className={cn('min-w-0 py-px', isLockedForPreview && 'pe-6 opacity-60')}>
         <h3 id={appNameId} className="truncate system-md-semibold text-text-secondary">
           {app.name}
         </h3>
@@ -101,17 +106,33 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
     </>
   )
 
-  if (isPreviewOnly) {
+  if (isPreviewOnly || isLockedForPreview) {
+    const unavailableButton = (
+      <button
+        type="button"
+        aria-labelledby={`${appNameId} ${appModeId}`}
+        aria-describedby={appMetadataId}
+        className={cn(
+          'absolute inset-0 z-10 touch-manipulation appearance-none rounded-xl border-0 bg-transparent p-0 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid',
+          !isLockedForPreview && 'cursor-not-allowed',
+        )}
+        onClick={isLockedForPreview ? undefined : showPreviewOnlyAccessWarning}
+      />
+    )
     return (
       <div className={cardClassName}>
-        <button
-          type="button"
-          aria-labelledby={`${appNameId} ${appModeId}`}
-          aria-describedby={appMetadataId}
-          className="absolute inset-0 z-10 cursor-not-allowed touch-manipulation appearance-none rounded-xl border-0 bg-transparent p-0 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
-          onClick={showPreviewOnlyAccessWarning}
-        />
+        {previewLockDialog ? (
+          <DialogTrigger handle={previewLockDialog} render={unavailableButton} />
+        ) : (
+          unavailableButton
+        )}
         {cardContent}
+        {isLockedForPreview && (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-e-4 top-5 i-ri-lock-line size-4 text-text-tertiary"
+          />
+        )}
       </div>
     )
   }

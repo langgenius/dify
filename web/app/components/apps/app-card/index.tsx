@@ -1,9 +1,11 @@
 'use client'
 
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { AppListDialogHandles } from '../app-list-dialogs'
 import type { WorkflowOnlineUser } from '@/models/app'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { uniqBy } from 'es-toolkit'
 import { useAtomValue } from 'jotai'
@@ -30,6 +32,8 @@ const EMPTY_ONLINE_USERS: WorkflowOnlineUser[] = []
 
 type AppCardProps = {
   app: AppPartial
+  // TODO(subscription-downgrade-preview): Remove the preview-only card override after API integration.
+  previewLockDialog?: DialogHandle
   dialogs: AppListDialogHandles
   onDelete: (item: HTMLLIElement | null) => void
   onlineUsers?: WorkflowOnlineUser[]
@@ -43,6 +47,7 @@ type AppCardProps = {
 export const AppCard = memo(
   ({
     app,
+    previewLockDialog,
     dialogs,
     onDelete,
     onlineUsers = EMPTY_ONLINE_USERS,
@@ -122,9 +127,12 @@ export const AppCard = memo(
     const appDescriptionId = useId()
 
     const appHref = getRedirectionPath(app, maintainerPermissionOptions)
+    const disabledForPreview = previewLockDialog !== undefined
+    const isUnavailable = isPreviewOnly || disabledForPreview
     const appCardClassName = cn(
       'inline-flex h-full w-full touch-manipulation flex-col rounded-xl outline-hidden',
-      isPreviewOnly && 'cursor-not-allowed opacity-60',
+      isUnavailable && 'opacity-60',
+      isPreviewOnly && !disabledForPreview && 'cursor-not-allowed',
     )
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
@@ -147,7 +155,12 @@ export const AppCard = memo(
             </div>
           )}
         </AppCardSummary>
-        <div className="mt-6.5 flex min-w-0 shrink-0 items-center overflow-hidden ps-4 pe-4 pt-2 pb-3 system-xs-regular text-text-tertiary">
+        <div
+          className={cn(
+            'mt-6.5 flex min-w-0 shrink-0 items-center overflow-hidden ps-4 pe-4 pt-2 pb-3 system-xs-regular text-text-tertiary',
+            disabledForPreview && 'pe-10',
+          )}
+        >
           <div className="flex min-w-0 flex-1 items-center gap-1 whitespace-nowrap">
             {app.author_name && (
               <>
@@ -161,27 +174,35 @@ export const AppCard = memo(
       </>
     )
 
+    const unavailableButton = (
+      <button
+        type="button"
+        aria-labelledby={appNameId}
+        aria-describedby={app.description ? appDescriptionId : undefined}
+        data-step-by-step-tour-target={stepByStepTourCardTarget}
+        data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
+        className={cn(appCardClassName, 'text-start')}
+        onClick={disabledForPreview ? undefined : showPreviewOnlyAccessWarning}
+      >
+        {appCardContent}
+      </button>
+    )
+
     return (
       <li
         ref={itemRef}
         className={cn(
           "group relative isolate col-span-1 h-41.5 min-w-0 overflow-hidden rounded-xl border-[0.5px] border-solid border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt focus-within:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] has-[>a:focus-visible]:after:inset-ring-2 has-[>a:focus-visible]:after:inset-ring-state-accent-solid has-[>button:focus-visible]:after:inset-ring-2 has-[>button:focus-visible]:after:inset-ring-state-accent-solid motion-reduce:transition-none",
-          !isPreviewOnly &&
+          !isUnavailable &&
             'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 hover:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 has-data-popup-open:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] [@media(hover:none)]:bg-components-card-bg-alt [@media(hover:none)]:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)]',
         )}
       >
-        {isPreviewOnly ? (
-          <button
-            type="button"
-            aria-labelledby={appNameId}
-            aria-describedby={app.description ? appDescriptionId : undefined}
-            data-step-by-step-tour-target={stepByStepTourCardTarget}
-            data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
-            className={cn(appCardClassName, 'text-start')}
-            onClick={showPreviewOnlyAccessWarning}
-          >
-            {appCardContent}
-          </button>
+        {isUnavailable ? (
+          previewLockDialog ? (
+            <DialogTrigger handle={previewLockDialog} render={unavailableButton} />
+          ) : (
+            unavailableButton
+          )
         ) : (
           <AppCardInteractions
             app={app}
@@ -202,9 +223,15 @@ export const AppCard = memo(
             </StudioListLink>
           </AppCardInteractions>
         )}
-        <div className="absolute inset-s-3 inset-e-3 top-26 flex h-6.5 min-w-0 items-start">
+        <div
+          className={cn(
+            'absolute inset-s-3 inset-e-3 top-26 flex h-6.5 min-w-0 items-start',
+            disabledForPreview && 'pointer-events-none opacity-60',
+          )}
+        >
           <TagSelector
             type="app"
+            disabled={disabledForPreview}
             targetId={app.id}
             contextLabel={app.name}
             value={app.tags ?? []}
@@ -212,6 +239,12 @@ export const AppCard = memo(
             onOpenTagManagement={onOpenTagManagement}
           />
         </div>
+        {disabledForPreview && (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-e-3 bottom-3 i-ri-lock-line size-4 text-text-tertiary"
+          />
+        )}
       </li>
     )
   },
