@@ -116,14 +116,76 @@ class FileService:
         allowed_extensions: frozenset[str] | None = None,
         source_url: str = "",
         default_file_size_limit: int | None = None,
-        reserved_file_id: str | None = None,
     ) -> UploadFileRecord:
-        """Store a blob and publish its tenant-owned metadata.
+        """Store a blob and publish its tenant-owned metadata."""
+        file = self._prepare_upload(
+            actor=actor,
+            tenant_id=tenant_id,
+            filename=filename,
+            content=content,
+            mimetype=mimetype,
+            allowed_extensions=allowed_extensions,
+            source_url=source_url,
+            default_file_size_limit=default_file_size_limit,
+        )
+        return self._store_upload(file=file, content=content)
 
-        A reserved ID requires an owned cleanup intent and immutable upload
-        contents. Re-entry reuses matching metadata. The reservation owner
-        handles compensation for reserved writes.
+    def upload_reserved_file(
+        self,
+        *,
+        actor: FileUploadActor,
+        tenant_id: str,
+        filename: str,
+        content: bytes,
+        mimetype: str,
+        reserved_file_id: str,
+    ) -> UploadFileRecord:
+        """Store an upload under a prior reservation, or reuse matching metadata.
+
+        The caller must own a durable cleanup intent and supply immutable
+        contents. The reservation owner handles compensation after a failure.
         """
+        file = self._prepare_upload(
+            actor=actor,
+            tenant_id=tenant_id,
+            filename=filename,
+            content=content,
+            mimetype=mimetype,
+            allowed_extensions=None,
+            source_url="",
+            default_file_size_limit=None,
+        )
+        file = replace(
+            file,
+            id=str(UUID(reserved_file_id)),
+            key=self.reserved_upload_key(tenant_id=tenant_id, file_id=reserved_file_id, filename=filename),
+        )
+        existing = self._files.get_file(tenant_id=tenant_id, file_id=file.id)
+        if existing is not None:
+            if (existing.created_by, existing.created_by_role, existing.key, existing.hash, existing.mime_type) != (
+                file.created_by,
+                file.created_by_role,
+                file.key,
+                file.hash,
+                file.mime_type,
+            ):
+                raise ValueError("The reserved upload does not match its owned content.")
+            return existing
+        return self._store_upload(file=file, content=content, compensate_storage_failure=False)
+
+    def _prepare_upload(
+        self,
+        *,
+        actor: FileUploadActor,
+        tenant_id: str,
+        filename: str,
+        content: bytes,
+        mimetype: str,
+        allowed_extensions: frozenset[str] | None,
+        source_url: str,
+        default_file_size_limit: int | None,
+    ) -> UploadFileRecord:
+        """Validate upload identity and file policy before any storage operation."""
         self._validate_identity(actor=actor, tenant_id=tenant_id)
         filename, extension = self._upload_policy.prepare_upload(
             filename=filename,
@@ -131,7 +193,7 @@ class FileService:
             allowed_extensions=allowed_extensions,
             default_file_size_limit=default_file_size_limit,
         )
-        file = self._new_file(
+        return self._new_file(
             actor=actor,
             tenant_id=tenant_id,
             filename=filename,
@@ -140,24 +202,6 @@ class FileService:
             mimetype=mimetype,
             source_url=source_url,
         )
-        if reserved_file_id is not None:
-            file = replace(
-                file,
-                id=str(UUID(reserved_file_id)),
-                key=self.reserved_upload_key(tenant_id=tenant_id, file_id=reserved_file_id, filename=filename),
-            )
-            existing = self._files.get_file(tenant_id=tenant_id, file_id=file.id)
-            if existing is not None:
-                if (existing.created_by, existing.created_by_role, existing.key, existing.hash, existing.mime_type) != (
-                    file.created_by,
-                    file.created_by_role,
-                    file.key,
-                    file.hash,
-                    file.mime_type,
-                ):
-                    raise ValueError("The reserved upload does not match its owned content.")
-                return existing
-        return self._store_upload(file=file, content=content, compensate_storage_failure=reserved_file_id is None)
 
     @staticmethod
     def reserved_upload_key(*, tenant_id: str, file_id: str, filename: str) -> str:

@@ -111,13 +111,12 @@ class ExternalTestFileUpload:
 
     def upload(self, context: RequestContext, blob: FileBlob, *, reserved_file_id: str) -> str:
         validate_blob(blob, self._limits)
-        return self._files.upload_file(
+        return self._files.upload_reserved_file(
             actor=FileUploadActor(id=context.account_id, creator_role=CreatorUserRole.ACCOUNT),
             tenant_id=context.active_workspace_id,
             filename=blob.filename,
             content=blob.data,
             mimetype=blob.media_type,
-            source_url="",
             reserved_file_id=reserved_file_id,
         ).id
 

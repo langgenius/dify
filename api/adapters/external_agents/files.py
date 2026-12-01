@@ -264,13 +264,12 @@ class DifyFileAdapter:
         if expected_key != reservation.storage_key:
             raise ExternalIOError("file_materialization_conflict", "The original file materialization differs.")
         try:
-            uploaded = self._files.upload_file(
+            uploaded = self._files.upload_reserved_file(
                 actor=FileUploadActor(id=scope.actor_id, creator_role=role),
                 tenant_id=scope.tenant_id,
                 filename=blob.filename,
                 content=blob.data,
                 mimetype=blob.media_type,
-                source_url="",
                 reserved_file_id=reservation.file_id,
             )
             self._remaining(scope)
