@@ -151,7 +151,7 @@ function OptionCardsDemo() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="system-sm-semibold text-text-primary">{option.title}</div>
-                  <div className="mt-1 system-xs-regular text-text-tertiary">
+                  <div className="mt-1 system-xs-regular text-text-secondary">
                     {option.description}
                   </div>
                 </div>

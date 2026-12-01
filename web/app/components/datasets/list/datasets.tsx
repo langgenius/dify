@@ -12,13 +12,13 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { KnowledgeCardSkeleton } from '@/app/components/base/knowledge-card'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
 import { consoleQuery } from '@/service/console'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { DeleteDatasetConfirmation } from '../delete-dataset-confirmation'
 import DatasetCard from './dataset-card'
-import DatasetCardSkeleton from './dataset-card-skeleton'
 import { useInvalidDatasetList } from './use-dataset-list'
 
 const DATASET_GRID_CLASS_NAME = cn('content-start gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)
@@ -103,13 +103,13 @@ const Datasets = ({
       role="region"
       aria-label={t(($) => $.knowledge, { ns: 'dataset' })}
       aria-busy={isFetching}
-      className="relative grow px-8 pt-2 focus-visible:outline-2 focus-visible:outline-state-accent-solid"
+      className="relative grow px-8 pt-2 pb-8 focus-visible:outline-2 focus-visible:outline-state-accent-solid"
     >
       {showDatasetSkeleton ? (
         <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
-          <ul aria-hidden className={DATASET_GRID_CLASS_NAME}>
-            <DatasetCardSkeleton />
-          </ul>
+          <div aria-hidden className={DATASET_GRID_CLASS_NAME}>
+            <KnowledgeCardSkeleton meta />
+          </div>
         </div>
       ) : (
         datasets.length > 0 && (

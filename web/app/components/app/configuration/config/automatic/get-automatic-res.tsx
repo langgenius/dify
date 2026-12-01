@@ -52,7 +52,7 @@ const TryLabel: FC<{
   return (
     <button
       type="button"
-      className="me-1 mt-2 flex h-7 shrink-0 cursor-pointer items-center rounded-lg bg-components-button-secondary-bg px-2"
+      className="me-1 mt-2 flex h-7 shrink-0 items-center rounded-lg bg-components-button-secondary-bg px-2"
       onClick={onClick}
     >
       <span aria-hidden className={`${iconClassName} size-4 text-text-tertiary`} />

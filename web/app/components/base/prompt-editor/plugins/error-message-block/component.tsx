@@ -2,8 +2,9 @@ import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { useEffect } from 'react'
-import { DELETE_ERROR_MESSAGE_COMMAND, ErrorMessageBlockNode } from '.'
 import { useSelectOrDelete } from '../../hooks'
+import { hasRegisteredNodeType } from '../../utils'
+import { DELETE_ERROR_MESSAGE_COMMAND, ERROR_MESSAGE_BLOCK_NODE_TYPE } from './commands'
 
 type Props = Readonly<{
   nodeKey: string
@@ -14,7 +15,7 @@ const ErrorMessageBlockComponent: FC<Props> = ({ nodeKey }) => {
   const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_ERROR_MESSAGE_COMMAND)
 
   useEffect(() => {
-    if (!editor.hasNodes([ErrorMessageBlockNode]))
+    if (!hasRegisteredNodeType(editor, ERROR_MESSAGE_BLOCK_NODE_TYPE))
       throw new Error('WorkflowVariableBlockPlugin: WorkflowVariableBlock not registered on editor')
   }, [editor])
 

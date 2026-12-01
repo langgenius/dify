@@ -103,7 +103,7 @@ export function SkillUploadStatusPanel({
                 })}
                 <button
                   type="button"
-                  className="block cursor-pointer text-text-accent outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                  className="block text-text-accent outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid"
                   onClick={onViewErrors}
                 >
                   {t(($) => $['skillManagement.detail.viewUploadErrors'])}
@@ -124,7 +124,7 @@ export function SkillUploadStatusPanel({
         {hasActiveUpload ? (
           <button
             type="button"
-            className="relative flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md p-0.5 text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="relative flex size-6 shrink-0 items-center justify-center rounded-md p-0.5 text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
             aria-label={tCommon(($) => $['operation.cancel'])}
             onClick={onCancel}
           >
@@ -135,7 +135,7 @@ export function SkillUploadStatusPanel({
             <button
               type="button"
               className={cn(
-                'flex size-6 cursor-pointer items-center justify-center rounded-md p-0.5 text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+                'flex size-6 items-center justify-center rounded-md p-0.5 text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid',
                 failedCount > 0 && 'absolute inset-e-1 top-1',
               )}
               aria-label={t(($) => $['skillManagement.detail.uploadStatusDismiss'])}

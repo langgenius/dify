@@ -31,6 +31,7 @@ import { useDatasetApiAccessUrl } from '@/hooks/use-api-access-url'
 import { DatasourceType } from '@/models/pipeline'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import RuleDetail from './rule-detail'
 
 const EMPTY_STATUS_LIST: DocumentStatusResponse[] = []
@@ -77,9 +78,7 @@ const EmbeddingProcess = ({
 
   const queryClient = useQueryClient()
   const invalidDocumentList = () =>
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.byDatasetId.documents.get.key(),
-    })
+    invalidateQueryKeys(queryClient, [consoleQuery.datasets.byDatasetId.documents.get.key()])
   const documentsHref = `/datasets/${datasetId}/documents`
   const apiReferenceUrl = useDatasetApiAccessUrl()
 

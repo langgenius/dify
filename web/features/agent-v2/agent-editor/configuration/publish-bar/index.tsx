@@ -13,7 +13,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { formatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useId, useRef, useState } from 'react'
@@ -74,6 +74,7 @@ function getPublishState({
 }
 
 function PublishShortcut() {
+  const formatForDisplay = useFormatForDisplay()
   return (
     <KbdGroup aria-hidden>
       {formatForDisplay(PUBLISH_AGENT_HOTKEY, { parts: true }).map((key) => (

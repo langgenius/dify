@@ -1,7 +1,7 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
 
@@ -25,9 +25,10 @@ const kbdVariants = cva(
   },
 )
 
-type KbdColor = NonNullable<VariantProps<typeof kbdVariants>['color']>
+type KbdColor = NonNullable<NonNullableVariantProps<typeof kbdVariants>['color']>
 
-type KbdProps = Omit<React.ComponentProps<'kbd'>, 'color'> & VariantProps<typeof kbdVariants>
+type KbdProps = Omit<React.ComponentProps<'kbd'>, 'color'> &
+  NonNullableVariantProps<typeof kbdVariants>
 
 function Kbd({ className, color, disabled, ...props }: KbdProps) {
   return (

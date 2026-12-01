@@ -1,4 +1,5 @@
-import type { InfiniteData, MutationFunctionContext, QueryKey } from '@tanstack/react-query'
+import type { MutationFunctionContext, QueryKey } from '@tanstack/react-query'
+import { zWorkspaceAccessMatrix } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
@@ -88,6 +89,28 @@ describe('sign-in policies', () => {
     profile.unsubscribe()
   })
 
+  it.each([signIns[0], signIns[1]])(
+    '%s does not refetch the Console profile after End User sign-in',
+    async (_name, procedure) => {
+      const { client, context } = setup()
+      const profile = observeProfile(client)
+
+      const state = track(
+        (procedure.mutationOptions().onSuccess as Callback)(
+          { result: 'success' },
+          { body: { mode: 'end_user' } },
+          undefined,
+          context,
+        ),
+      )
+      await settle()
+
+      expect(profile.queryFn).not.toHaveBeenCalled()
+      expect(state.done).toBe(true)
+      profile.unsubscribe()
+    },
+  )
+
   it('waits for the reloaded profile after the first account setup', async () => {
     const { client, context } = setup()
     const profile = observeProfile(client)
@@ -140,11 +163,12 @@ describe('access rule delete', () => {
   it('removes the deleted rule from every resource rule list', async () => {
     const { client, context } = setup()
     const lists = consoleQuery.workspaces.current.rbac.workspace
-    const page = (ids: string[]) => ({
-      items: ids.map((id) => ({ policy: { id } })),
-      pagination: { total_count: ids.length, current_page: 1, per_page: 20, total_pages: 1 },
-    })
-    const keys: QueryKey[] = [
+    const page = (ids: string[]) =>
+      zWorkspaceAccessMatrix.parse({
+        items: ids.map((id) => ({ policy: { id, name: id, resource_type: 'app' } })),
+        pagination: { total_count: ids.length, current_page: 1, per_page: 20, total_pages: 1 },
+      })
+    const keys = [
       lists.apps.accessPolicy.get.infiniteKey({
         input: (pageParam: number) => ({ query: { language: 'en', page: pageParam } }),
         initialPageParam: 1,
@@ -166,21 +190,20 @@ describe('access rule delete', () => {
       context,
     )
 
-    for (const key of keys)
-      expect(client.getQueryData<InfiniteData<unknown>>(key)?.pages).toEqual([page(['rule-2'])])
+    for (const key of keys) expect(client.getQueryData(key)?.pages).toEqual([page(['rule-2'])])
   })
 
   it('drops the total on every page when the rule is on a later page', async () => {
     const { client, context } = setup()
-    const key: QueryKey =
-      consoleQuery.workspaces.current.rbac.workspace.apps.accessPolicy.get.infiniteKey({
-        input: (pageParam: number) => ({ query: { language: 'en', page: pageParam } }),
-        initialPageParam: 1,
-      })
-    const page = (ids: string[], current_page: number) => ({
-      items: ids.map((id) => ({ policy: { id } })),
-      pagination: { total_count: 3, current_page, per_page: 2, total_pages: 2 },
+    const key = consoleQuery.workspaces.current.rbac.workspace.apps.accessPolicy.get.infiniteKey({
+      input: (pageParam: number) => ({ query: { language: 'en', page: pageParam } }),
+      initialPageParam: 1,
     })
+    const page = (ids: string[], current_page: number) =>
+      zWorkspaceAccessMatrix.parse({
+        items: ids.map((id) => ({ policy: { id, name: id, resource_type: 'app' } })),
+        pagination: { total_count: 3, current_page, per_page: 2, total_pages: 2 },
+      })
     client.setQueryData(key, {
       pages: [page(['rule-1', 'rule-2'], 1), page(['rule-3'], 2)],
       pageParams: [1, 2],
@@ -196,8 +219,8 @@ describe('access rule delete', () => {
     )
 
     // The section shows the first page's total.
-    const pages = client.getQueryData<InfiniteData<ReturnType<typeof page>>>(key)?.pages
-    expect(pages?.map((item) => item.pagination.total_count)).toEqual([2, 2])
+    const pages = client.getQueryData(key)?.pages
+    expect(pages?.map((item) => item.pagination?.total_count)).toEqual([2, 2])
     expect(pages?.[1]?.items).toEqual([])
   })
 })
