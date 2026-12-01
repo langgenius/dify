@@ -1,5 +1,6 @@
 import json
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from copy import deepcopy
 from datetime import UTC, datetime
 from decimal import Decimal
 from unittest.mock import MagicMock, create_autospec
@@ -7,6 +8,7 @@ from unittest.mock import MagicMock, create_autospec
 import pytest
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import TraceCorrelation, TraceEvent
+from pydantic import JsonValue
 from pytest_mock import MockerFixture
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
@@ -24,6 +26,7 @@ from core.app.entities.queue_entities import QueueMessageFileEvent
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.credit_usage import CreditUsageAppType
 from core.model_manager import ModelInstance
+from core.plugin.impl.model import PluginModelClient
 from core.tools.utils.dataset_retriever_tool import DatasetRetrieverTool as AgentDatasetRetrieverTool
 from enums.creator import CreatorUserRole
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
@@ -31,9 +34,11 @@ from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
     DocumentPromptMessageContent,
     ImagePromptMessageContent,
+    PromptMessage,
     PromptMessageContentType,
     SystemPromptMessage,
     TextPromptMessageContent,
+    ToolPromptMessage,
     UserPromptMessage,
 )
 from libs.datetime_utils import naive_utc_now
@@ -558,6 +563,51 @@ class TestBuildDatasetToolImageContents:
 
 
 class TestRunMethod:
+    @pytest.mark.usefixtures("agent_runtime_app")
+    @pytest.mark.parametrize("stream", [False, True])
+    @pytest.mark.parametrize("state", [None, False, 0, "", [], {}, {"signature": "signed", "id": 9007199254740993}])
+    @pytest.mark.parametrize(
+        "content",
+        [[], [TextPromptMessageContent(data="", opaque_body={"signature": "block"})]],
+        ids=["empty-array", "signed-empty-text"],
+    )
+    def test_run_replays_tool_calls_without_visible_text(
+        self,
+        real_runner: FunctionCallAgentRunner,
+        sqlite_session: Session,
+        agent_records: tuple[Conversation, Message],
+        monkeypatch: pytest.MonkeyPatch,
+        stream: bool,
+        state: JsonValue,
+        content: list[TextPromptMessageContent],
+    ) -> None:
+        """Replay a tool round with provider-compatible content and intact model state."""
+        real_runner.stream_tool_call = stream
+        reply = AssistantPromptMessage(
+            content=content,
+            opaque_body=state,
+            tool_calls=[_tool_call("call-1", "lookup", '{"id":9007199254740993}')],
+        )
+        requests: list[list[PromptMessage]] = []
+
+        def invoke(
+            _client: PluginModelClient, *, prompt_messages: list[PromptMessage], **_kwargs: object
+        ) -> Generator[LLMResultChunk]:
+            requests.append(deepcopy(prompt_messages))
+            response = reply.model_copy(deep=True) if len(requests) == 1 else AssistantPromptMessage(content="done")
+            yield _chunk(response)
+
+        monkeypatch.setattr(PluginModelClient, "invoke_llm", invoke)
+        list(real_runner.run(sqlite_session, agent_records[1], "query"))
+
+        assert len(requests) == 2
+        assistant = next(item for item in requests[1] if isinstance(item, AssistantPromptMessage))
+        assert assistant.content == (content or "")
+        assert assistant.tool_calls == reply.tool_calls
+        assert assistant.opaque_body == state
+        assert type(assistant.opaque_body) is type(state)
+        assert [item.tool_call_id for item in requests[1] if isinstance(item, ToolPromptMessage)] == ["call-1"]
+
     def test_run_non_streaming_no_tool_calls(self, runner: FunctionCallAgentRunner):
         message = _make_message()
         dummy_message = AssistantPromptMessage(content="hello")

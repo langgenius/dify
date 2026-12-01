@@ -115,8 +115,12 @@ class FunctionCallAgentRunner(BaseAgentRunner):
         return prompt_message_contents
 
     def run(self, session: Session, message: Message, query: str, **kwargs: Any) -> Generator[LLMResultChunk]:
-        """
-        Run FunctionCall agent application
+        """Run configured tool rounds, yielding model chunks and saving thoughts.
+
+        Requires an initialized agent configuration and a persisted message.
+        Replay uses empty strings for empty content arrays while preserving
+        tool calls, content blocks, and provider state.
+        Exhausting the configured tool rounds raises AgentMaxIterationError.
         """
         self.query = query
         app_generate_entity = self.application_generate_entity
@@ -230,6 +234,8 @@ class FunctionCallAgentRunner(BaseAgentRunner):
                 )
 
             assistant_message = result.message
+            if assistant_message.content == []:
+                assistant_message = assistant_message.model_copy(update={"content": ""})
             response = assistant_message.get_text_content()
             tool_calls = self.extract_blocking_tool_calls(result) or []
             function_call_state = bool(tool_calls)
