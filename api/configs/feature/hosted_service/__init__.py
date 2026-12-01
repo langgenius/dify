@@ -396,10 +396,10 @@ class HostedModerationConfig(BaseSettings):
         default=5_000,
     )
 
-    HOSTED_MODERATION_RPM_WAIT_TIMEOUT_MS: PositiveInt = Field(
-        description="Maximum milliseconds to wait for request admission before skipping an unchecked batch",
-        default=100,
-        le=1_000,
+    HOSTED_MODERATION_CHECK_TIMEOUT_MS: PositiveInt = Field(
+        description="Milliseconds shared by all live batches for queueing, RPM admission and HTTP response bodies",
+        default=15_000,
+        le=120_000,
     )
 
     HOSTED_MODERATION_CACHE_TTL: NonNegativeInt = Field(

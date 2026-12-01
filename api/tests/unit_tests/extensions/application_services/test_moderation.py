@@ -460,7 +460,7 @@ def test_platform_rpm_admission_offloads_only_blocking_redis_queries(
     monkeypatch.setattr(gevent, "sleep", wait)
     hosted_moderation_quota.side_effect = deny
     service = build_platform_moderation_service()
-    with pytest.raises(HostedModerationUnavailableError, match="RPM admission timed out"):
+    with pytest.raises(HostedModerationUnavailableError, match="RPM slot unavailable before the check deadline"):
         service.check_segments(
             AppRequestContext(tenant_id="tenant", app_id="app"),
             rule=ModerationRule(type="openai_moderation", config={"inputs_config": {"enabled": True}}),

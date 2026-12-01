@@ -10,6 +10,8 @@ from machinery.context import AppRequestContext
 from services.hosted_moderation_service import (
     BatchedHostedModerationService,
     HostedModerationBatchPool,
+    HostedModerationCheckTimeoutError,
+    HostedModerationDeadline,
     HostedModerationUnavailableError,
 )
 from services.moderation_service import ModerationRejectedError, ModerationRule
@@ -30,9 +32,14 @@ class _BatchClient:
     def __init__(self, classify: Callable[[Sequence[str]], tuple[bool, ...]] | None = None) -> None:
         self.classify = classify
         self.calls: list[tuple[str, ...]] = []
+        self.worker_modes: list[bool] = []
         self.incomplete = False
 
-    def moderate(self, texts: Sequence[str]) -> tuple[bool, ...]:
+    def moderate(
+        self, texts: Sequence[str], *, deadline: HostedModerationDeadline, in_batch_worker: bool = False
+    ) -> tuple[bool, ...]:
+        deadline.require_remaining()
+        self.worker_modes.append(in_batch_worker)
         self.calls.append(tuple(texts))
         if self.classify is not None:
             return self.classify(texts)
@@ -55,7 +62,7 @@ class _VerdictCache:
 def test_checks_only_distinct_misses_across_turns_and_phases() -> None:
     client = _BatchClient()
     service = BatchedHostedModerationService(
-        client=client, cache=_VerdictCache(), batch_max_items=32, batch_max_text_bytes=8192
+        client=client, cache=_VerdictCache(), check_timeout_ms=15_000, batch_max_items=32, batch_max_text_bytes=8192
     )
     service.check_segments(_CONTEXT, rule=_RULE, segments=["system", "first turn", "system", ""], phase="input")
     service.check_segments(_CONTEXT, rule=_RULE, segments=["answer"], phase="output")
@@ -68,7 +75,7 @@ def test_checks_only_distinct_misses_across_turns_and_phases() -> None:
 def test_cached_rejection_uses_current_phase_and_does_not_reclassify() -> None:
     client = _BatchClient()
     service = BatchedHostedModerationService(
-        client=client, cache=_VerdictCache(), batch_max_items=32, batch_max_text_bytes=8192
+        client=client, cache=_VerdictCache(), check_timeout_ms=15_000, batch_max_items=32, batch_max_text_bytes=8192
     )
     with pytest.raises(ModerationRejectedError, match="Output rejected"):
         service.check_segments(_CONTEXT, rule=_RULE, segments=["safe", "blocked"], phase="output")
@@ -89,7 +96,9 @@ def test_cached_rejection_uses_current_phase_and_does_not_reclassify() -> None:
 )
 def test_batches_preserve_order_and_segment_contents(texts: list[str], sizes: list[int]) -> None:
     client = _BatchClient()
-    service = BatchedHostedModerationService(client=client, cache=None, batch_max_items=32, batch_max_text_bytes=8192)
+    service = BatchedHostedModerationService(
+        client=client, cache=None, check_timeout_ms=15_000, batch_max_items=32, batch_max_text_bytes=8192
+    )
     service.check_segments(_CONTEXT, rule=_RULE, segments=texts, phase="input")
     assert [len(batch) for batch in client.calls] == sizes
     assert [text for batch in client.calls for text in batch] == texts
@@ -98,7 +107,9 @@ def test_batches_preserve_order_and_segment_contents(texts: list[str], sizes: li
 def test_incomplete_batch_does_not_approve_or_cache_any_returned_verdict() -> None:
     client = _BatchClient()
     cache = _VerdictCache()
-    service = BatchedHostedModerationService(client=client, cache=cache, batch_max_items=32, batch_max_text_bytes=8192)
+    service = BatchedHostedModerationService(
+        client=client, cache=cache, check_timeout_ms=15_000, batch_max_items=32, batch_max_text_bytes=8192
+    )
     client.incomplete = True
     with pytest.raises(HostedModerationUnavailableError, match="invalid batch verdicts"):
         service.check_segments(_CONTEXT, rule=_RULE, segments=["one", "two"], phase="input")
@@ -112,14 +123,72 @@ def test_incomplete_batch_does_not_approve_or_cache_any_returned_verdict() -> No
 def test_batch_limits_must_be_positive(max_items: int, max_text_bytes: int) -> None:
     with pytest.raises(ValueError, match="batch limits must be positive"):
         BatchedHostedModerationService(
-            client=_BatchClient(), cache=None, batch_max_items=max_items, batch_max_text_bytes=max_text_bytes
+            client=_BatchClient(),
+            cache=None,
+            check_timeout_ms=15_000,
+            batch_max_items=max_items,
+            batch_max_text_bytes=max_text_bytes,
         )
+
+
+def test_serial_batches_share_one_deadline_and_only_cache_timely_results(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 0.0
+    monkeypatch.setattr("services.hosted_moderation_service.monotonic", lambda: now)
+
+    def classify(_texts: Sequence[str]) -> tuple[bool, ...]:
+        nonlocal now
+        now += 0.06
+        return (False,)
+
+    client, cache = _BatchClient(classify), _VerdictCache()
+    service = BatchedHostedModerationService(
+        client=client, cache=cache, check_timeout_ms=100, batch_max_items=1, batch_max_text_bytes=8192
+    )
+    with pytest.raises(HostedModerationCheckTimeoutError):
+        service.check_segments(_CONTEXT, rule=_RULE, segments=["first", "late", "unsent"], phase="input")
+    assert client.calls == [("first",), ("late",)]
+    assert cache.entries == {(_CONTEXT.tenant_id, "first"): False}
+    service.check_segments(_CONTEXT, rule=_RULE, segments=["late"], phase="input")
+    assert client.calls[-1] == ("late",)
+    assert cache.lookup(_CONTEXT.tenant_id, ["late"]) == {"late": False}
+
+
+@pytest.mark.parametrize("pool_busy", [False, True], ids=["in-flight", "queued"])
+def test_parallel_deadline_bounds_queue_and_drain_without_late_work(pool_busy: bool) -> None:
+    release = Event()
+
+    def stalled(_texts: Sequence[str]) -> tuple[bool, ...]:
+        assert release.wait(3)
+        return (False,)
+
+    client, cache = _BatchClient(stalled), _VerdictCache()
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        if pool_busy:
+            for _ in range(2):
+                executor.submit(stalled, ())
+        service = BatchedHostedModerationService(
+            client=client,
+            cache=cache,
+            check_timeout_ms=100,
+            batch_max_items=1,
+            batch_max_text_bytes=8192,
+            batch_pool=HostedModerationBatchPool(executor, 2),
+        )
+        try:
+            with pytest.raises(HostedModerationCheckTimeoutError):
+                service.check_segments(_CONTEXT, rule=_RULE, segments=["first", "second", "unsent"], phase="input")
+        finally:
+            release.set()
+    assert sorted(client.calls) == ([] if pool_busy else [("first",), ("second",)])
+    assert cache.entries == {}
 
 
 def test_missing_platform_credentials_cannot_use_a_cached_approval() -> None:
     cache = _VerdictCache()
     cache.store(_CONTEXT.tenant_id, {"cached": False})
-    service = BatchedHostedModerationService(client=None, cache=cache, batch_max_items=32, batch_max_text_bytes=8192)
+    service = BatchedHostedModerationService(
+        client=None, cache=cache, check_timeout_ms=15_000, batch_max_items=32, batch_max_text_bytes=8192
+    )
     with pytest.raises(HostedModerationUnavailableError, match="credentials are not configured"):
         service.check_segments(_CONTEXT, rule=_RULE, segments=["cached"], phase="input")
 
@@ -165,6 +234,7 @@ def test_parallel_window_refills_before_slow_batch_and_keeps_cache_on_caller() -
             service = BatchedHostedModerationService(
                 client=client,
                 cache=cache,
+                check_timeout_ms=15_000,
                 batch_max_items=1,
                 batch_max_text_bytes=8192,
                 batch_pool=HostedModerationBatchPool(executor=executor, max_in_flight=2),
@@ -174,6 +244,7 @@ def test_parallel_window_refills_before_slow_batch_and_keeps_cache_on_caller() -
             )
     finally:
         trace.reset(token)
+    assert all(client.worker_modes)
     assert peak == 2
     assert active == 0
     assert sorted(client.calls) == [("fast",), ("last",), ("next",), ("slow",)]
@@ -209,6 +280,7 @@ def test_parallel_outage_does_not_hide_inflight_results_or_submit_more_batches(
         service = BatchedHostedModerationService(
             client=client,
             cache=cache,
+            check_timeout_ms=15_000,
             batch_max_items=1,
             batch_max_text_bytes=8192,
             batch_pool=HostedModerationBatchPool(executor=executor, max_in_flight=2),
@@ -231,6 +303,7 @@ def test_parallel_mode_keeps_single_batch_inline_and_skips_cached_and_cache_only
         service = BatchedHostedModerationService(
             client=client,
             cache=_VerdictCache(),
+            check_timeout_ms=15_000,
             batch_max_items=1,
             batch_max_text_bytes=8192,
             batch_pool=HostedModerationBatchPool(executor=executor, max_in_flight=2),
@@ -238,4 +311,5 @@ def test_parallel_mode_keeps_single_batch_inline_and_skips_cached_and_cache_only
         service.check_segments(_CONTEXT, rule=_RULE, segments=["buffer"], phase="output")
         service.check_segments(_CONTEXT, rule=_RULE, segments=["buffer"], phase="output")
         service.check_segments(_CONTEXT, rule=_RULE, segments=["x", "y"], phase="output", cache_only=True)
+    assert client.worker_modes == [False]
     assert client.calls == [("buffer",)]

@@ -66,6 +66,7 @@ only misses. API and worker processes accept these positive integer settings:
 | `HOSTED_MODERATION_BATCH_MAX_ITEMS` | 32 | Segments per platform moderation request. |
 | `HOSTED_MODERATION_BATCH_MAX_TEXT_BYTES` | 131072 (128 KiB) | Combined UTF-8 text bytes per platform batch, excluding JSON overhead. |
 | `HOSTED_MODERATION_BATCH_CONCURRENCY` | 1 (serial) | Maximum in-flight batches per check and shared fan-out workers per API/worker process (1–16). |
+| `HOSTED_MODERATION_CHECK_TIMEOUT_MS` | 15000 | One remote-check deadline (1–120000 ms) shared by all miss batches, including queueing, RPM admission, HTTP and reading the response bodies. |
 
 These are local limits, not OpenAI limits. Batching never cuts a segment again:
 an individually oversized segment is sent alone. Results must contain one
@@ -75,12 +76,15 @@ checks and releases each existing buffer independently.
 
 With concurrency above 1, multiple miss batches can call the synchronous
 moderations endpoint in parallel. Each completion frees one slot without queuing
-all remaining batches. Single batches (including streaming buffers) still run
-inline and do not compete for fan-out workers. Cache reads and writes stay on
-the caller. Concurrency alone does not limit fleet RPM or TPM: each worker process
-has its own pool, and the response for each batch must still fit the client's
-256 KiB response cap. Start with 4 slots in staging and compare cold-cache
-moderation latency, HTTP 429s, timeouts and unavailable checks before raising it.
+all remaining batches. Single batches (including streaming buffers) bypass the fan-out pool.
+They send HTTP directly with cooperative sockets. With native sockets the caller waits on its
+hub thread pool only until the deadline. Cache reads and writes stay on the caller. Each worker
+process has its own pool, so concurrency alone does not limit fleet RPM or TPM. Each batch response
+must still fit the client's 256 KiB cap. For a 500k-token input taking 30 s across 11 serial requests,
+start in staging with concurrency 3, 128 items / 512 KiB per batch and a 15000 ms check
+budget. Four waves of equally slow batches would take about 11 s; this is not a p95 estimate.
+Measure cold-cache check latency, unchecked batches and HTTP 429s before tuning the budget.
+At concurrency 1 a 15 s budget will not finish the same 30 s workload.
 
 Redis stores only HMAC-SHA256 digests scoped to the tenant, credential,
 endpoint, organization, and requested model, plus the boolean verdict. Positive
@@ -101,23 +105,25 @@ never counts individual segments or tokens.
 | Environment variable | Default | Scope |
 | --- | ---: | --- |
 | `HOSTED_MODERATION_RPM_LIMIT` | 5000 | Positive shared request budget for API and worker processes using the same Redis database and key prefix. |
-| `HOSTED_MODERATION_RPM_WAIT_TIMEOUT_MS` | 100 | Maximum admission wait per batch (1–1000 ms), including local contention, Redis I/O and any retry delay. |
 
 Use the same RPM setting across processes sharing a counter. Separate Redis databases or
 prefixes **do not** share a counter: if deployments share a 5000 RPM upstream quota, split
 that budget between them and leave headroom for any other clients. RPM is independent of TPM.
 
-Both paths reuse the application's Redis client and connection pool. With gevent-patched sockets,
-the sending greenlet queries Redis directly. With blocking sockets (e.g. Celery prefork), it submits
-only the Redis query to its hub's shared thread pool; an in-flight query can occupy a thread until
-Redis I/O finishes. Pool queueing, the Redis round trip, and waiting to retry all count toward the
-same deadline. Expired queued work does not query Redis.
+Both admission paths reuse the application's Redis client and connection pool. With gevent-patched
+sockets, the sending greenlet queries Redis directly. With blocking sockets (e.g. Celery prefork),
+it offloads the query, not the quota retry wait, to its hub thread pool. A query can occupy a thread until
+Redis I/O finishes. There is no separate RPM timeout: pool queueing, Redis and retries spend the same
+`HOSTED_MODERATION_CHECK_TIMEOUT_MS` budget as HTTP. A Redis stall can consume all the remaining time.
+If the next slot would arrive too late, the check skips immediately instead of sleeping until expiry.
 
-If the next slot is too far away, the budget expires, or Redis is unavailable, Dify skips
+If admission fails or the check budget expires, Dify skips
 unchecked platform moderation without sending an unmetered request or caching an approval.
 The guard logs the reason. A stalled Redis operation can conservatively consume an unused
-slot after timeout, but it cannot send a late POST. This deadline is not an HTTP timeout
-and does not shorten verdict-cache reads or provider requests already in flight.
+slot after timeout, but it cannot send a late POST. Admission never adds a fresh HTTP budget:
+HTTP pool, connect, write and read use only the time left when sending the request. The check
+clock starts after verdict-cache lookup; cache I/O keeps its own Redis timeouts. Each streaming
+buffer gets a separate check, not a new deadline for each batch within that check.
 
 ### Platform backend unavailability
 
@@ -128,8 +134,10 @@ not populate the cache. A verified cached or live rejection still blocks.
 
 Input and non-streaming checks stop submitting new batches in that phase once
 a rejection or failure is observed. Queued work is cancelled where possible;
-already running calls finish before the check returns. An unavailable batch
-does not mask a confirmed rejection from another in-flight batch.
+already running calls are collected only until the shared deadline. A blocking POST already in
+flight may finish after its caller stops waiting. It cannot cache a late verdict or start another
+request. Supervised native batch workers keep their executor slots until their I/O ends.
+An unavailable batch does not mask a timely rejection from another in-flight batch.
 On a streaming output failure, the rest of that stream
 checks cached flags only, including its final partial buffer, so it does not
 wait for repeated upstream timeouts. A new invocation can try OpenAI again.

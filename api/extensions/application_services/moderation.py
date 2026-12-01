@@ -41,12 +41,13 @@ from services.moderation_service import (
 
 if TYPE_CHECKING:
     from core.model_manager import LLMModerationPolicy
+    from services.hosted_moderation_service import HostedModerationDeadline
 
 
 _batch_pools: dict[tuple[int, int], HostedModerationBatchPool] = {}
 
 
-def _hosted_request_admission() -> Callable[[], None]:
+def _hosted_request_admission() -> Callable[[HostedModerationDeadline], None]:
     """Bind the shared Redis budget without I/O or assumptions about the thread that will send the batch."""
     limiter = RateLimiter(
         prefix="hosted_moderation:rpm:v1",
@@ -54,9 +55,7 @@ def _hosted_request_admission() -> Callable[[], None]:
         time_window=60,
         redis_client=redis_client,
     )
-    return partial(
-        acquire_hosted_moderation_slot, limiter, timeout_ms=dify_config.HOSTED_MODERATION_RPM_WAIT_TIMEOUT_MS
-    )
+    return partial(acquire_hosted_moderation_slot, limiter)
 
 
 def _hosted_batch_pool(concurrency: int) -> HostedModerationBatchPool:
@@ -90,6 +89,7 @@ def build_platform_moderation_service() -> BatchedHostedModerationService:
     return BatchedHostedModerationService(
         client=client,
         cache=cache,
+        check_timeout_ms=dify_config.HOSTED_MODERATION_CHECK_TIMEOUT_MS,
         batch_max_items=dify_config.HOSTED_MODERATION_BATCH_MAX_ITEMS,
         batch_max_text_bytes=dify_config.HOSTED_MODERATION_BATCH_MAX_TEXT_BYTES,
         batch_pool=_hosted_batch_pool(concurrency) if client is not None and concurrency > 1 else None,
