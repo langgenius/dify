@@ -37,11 +37,6 @@
       "count": 1
     }
   },
-  "web/__tests__/base/file-uploader-flow.test.tsx": {
-    "typescript/no-deprecated": {
-      "count": 1
-    }
-  },
   "web/app/(auth)/device/page.tsx": {
     "dify/require-disable-directive-description": {
       "count": 5
@@ -424,11 +419,6 @@
   },
   "web/app/components/base/features/types.ts": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/file-uploader/__tests__/hooks.spec.ts": {
-    "typescript/no-deprecated": {
       "count": 1
     }
   },
@@ -1143,11 +1133,6 @@
       "count": 2
     }
   },
-  "web/app/components/header/account-setting/preference-page/__tests__/index.spec.tsx": {
-    "typescript/no-deprecated": {
-      "count": 1
-    }
-  },
   "web/app/components/header/github-star/index.tsx": {
     "no-restricted-globals": {
       "count": 1
@@ -1341,11 +1326,6 @@
       "count": 1
     }
   },
-  "web/app/components/rag-pipeline/hooks/__tests__/use-pipeline-init.spec.tsx": {
-    "typescript/no-deprecated": {
-      "count": 1
-    }
-  },
   "web/app/components/rag-pipeline/hooks/use-pipeline-run.ts": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -1416,11 +1396,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 2
-    }
-  },
-  "web/app/components/tools/mcp/__tests__/modal.spec.tsx": {
-    "typescript/no-deprecated": {
-      "count": 1
     }
   },
   "web/app/components/tools/types.ts": {
@@ -1859,11 +1834,6 @@
   "web/app/components/workflow/nodes/human-input/components/variable-in-markdown.tsx": {
     "react/only-export-components": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/human-input/hooks/__tests__/use-single-run-form-params.spec.ts": {
-    "typescript/no-deprecated": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/if-else/components/condition-list/condition-input.tsx": {
@@ -2442,11 +2412,6 @@
       "count": 1
     }
   },
-  "web/features/account-profile/__tests__/client.spec.ts": {
-    "typescript/no-deprecated": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/agent-editor/configuration/skills/use-skill-detail.ts": {
     "no-restricted-properties": {
       "count": 1
@@ -2517,54 +2482,13 @@
       "count": 3
     }
   },
-  "web/service/__tests__/base-request.spec.ts": {
-    "typescript/no-deprecated": {
-      "count": 10
-    }
-  },
   "web/service/__tests__/base.spec.ts": {
     "no-restricted-imports": {
       "count": 1
     }
   },
-  "web/service/__tests__/ip-access-denied.spec.ts": {
-    "typescript/no-deprecated": {
-      "count": 18
-    }
-  },
-  "web/service/__tests__/plugin-credential-commands.spec.ts": {
-    "typescript/no-deprecated": {
-      "count": 1
-    }
-  },
-  "web/service/__tests__/plugin-credential-queries.spec.ts": {
-    "typescript/no-deprecated": {
-      "count": 1
-    }
-  },
-  "web/service/__tests__/use-workflow.spec.tsx": {
-    "typescript/no-deprecated": {
-      "count": 2
-    }
-  },
   "web/service/access-control/__tests__/use-app-access-control.spec.tsx": {
     "no-restricted-imports": {
-      "count": 1
-    },
-    "typescript/no-deprecated": {
-      "count": 7
-    }
-  },
-  "web/service/base.ts": {
-    "no-restricted-imports": {
-      "count": 1
-    },
-    "typescript/no-deprecated": {
-      "count": 3
-    }
-  },
-  "web/service/console/browser.ts": {
-    "typescript/no-deprecated": {
       "count": 1
     }
   },
@@ -2578,25 +2502,12 @@
       "count": 2
     }
   },
-  "web/service/fetch.spec.ts": {
-    "typescript/no-deprecated": {
-      "count": 12
-    }
-  },
   "web/service/fetch.ts": {
     "no-restricted-imports": {
-      "count": 2
+      "count": 1
     },
     "no-restricted-properties": {
       "count": 1
-    },
-    "typescript/no-deprecated": {
-      "count": 1
-    }
-  },
-  "web/service/http-error.spec.ts": {
-    "typescript/no-deprecated": {
-      "count": 10
     }
   },
   "web/service/marketplace.ts": {
@@ -2609,15 +2520,7 @@
       "count": 8
     }
   },
-  "web/service/share.spec.ts": {
-    "typescript/no-deprecated": {
-      "count": 1
-    }
-  },
   "web/service/share.ts": {
-    "no-restricted-imports": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 1
     }

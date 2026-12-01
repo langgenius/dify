@@ -7,14 +7,6 @@ const mockPublicRequest = vi.hoisted(() => vi.fn())
 const mockUpload = vi.hoisted(() => vi.fn())
 
 vi.mock('../base', () => ({
-  del: vi.fn(),
-  get: vi.fn(),
-  patch: vi.fn(),
-  post: vi.fn(),
-  delPublic: vi.fn(),
-  getPublic: vi.fn(),
-  patchPublic: vi.fn(),
-  postPublic: vi.fn(),
   request: async (
     url: string,
     _init: unknown,
@@ -43,7 +35,6 @@ vi.mock('../base', () => ({
     )
     return Response.json(result ?? {})
   },
-  ssePost: vi.fn(),
 }))
 
 vi.mock('../webapp-auth', () => ({

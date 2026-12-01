@@ -4,22 +4,10 @@ import { selectAppParameters } from '@/service/console/app-parameters-select'
 import { userInputsFormToPromptVariables } from '@/utils/model-config'
 import { createHttpError } from './http-error'
 
-const getMock = vi.hoisted(() => vi.fn())
-const publicPost = vi.hoisted(() => vi.fn())
 const request = vi.hoisted(() => vi.fn<typeof import('./base').request>())
 
 vi.mock('./base', () => ({
   request,
-  del: vi.fn(),
-  delPublic: vi.fn(),
-  get: vi.fn(),
-  getPublic: getMock,
-  patch: vi.fn(),
-  patchPublic: vi.fn(),
-  post: vi.fn(),
-  postPublic: publicPost,
-  ssePost: vi.fn(),
-  upload: vi.fn(),
 }))
 
 vi.mock('./webapp-auth', () => ({
@@ -150,7 +138,6 @@ describe('fetchAccessToken', () => {
 describe('getUserCanAccess', () => {
   beforeEach(() => {
     request.mockReset()
-    getMock.mockReset()
     window.history.replaceState({}, '', '/chat/shared-app')
   })
 
@@ -163,14 +150,12 @@ describe('getUserCanAccess', () => {
     expect(url.pathname).toBe('/console/api/enterprise/webapp/permission')
     expect(url.searchParams.get('appId')).toBe('app & special')
     expect(request.mock.calls[0]?.[2]?.request?.method).toBe('GET')
-    expect(getMock).not.toHaveBeenCalled()
   })
 
   it('keeps public app access checks on the public transport', async () => {
     request.mockResolvedValueOnce(Response.json({ result: false }))
     await expect(getUserCanAccess('shared-app', false)).resolves.toEqual({ result: false })
     expect(publicRequestCalls()).toEqual([['/webapp/permission?appId=shared-app', 'GET']])
-    expect(getMock).not.toHaveBeenCalled()
   })
 })
 
@@ -183,7 +168,6 @@ describe('console commands shared with public apps', () => {
           ? new Response(null, { status: 204 })
           : Response.json({ result: 'success' }),
       )
-    publicPost.mockReset().mockResolvedValue({ result: 'success' })
   })
 
   it.each([
@@ -200,7 +184,6 @@ describe('console commands shared with public apps', () => {
       'POST',
       'POST',
     ])
-    expect(publicPost).not.toHaveBeenCalled()
   })
 
   it('keeps public task cancellation on the public transport and ignores an absent workflow task', async () => {
@@ -213,7 +196,6 @@ describe('console commands shared with public apps', () => {
       ['/workflows/tasks/workflow-task/stop', 'POST'],
     ])
     expect(request).toHaveBeenCalledTimes(2)
-    expect(publicPost).not.toHaveBeenCalled()
     window.history.replaceState({}, '', '/')
   })
 
@@ -234,7 +216,6 @@ describe('console commands shared with public apps', () => {
       ['/console/api/installed-apps/installed-1/conversations/conversation-1', 'DELETE'],
     ])
     expect(await request.mock.calls[2]?.[2]?.request?.json()).toEqual({ name: '' })
-    expect(publicPost).not.toHaveBeenCalled()
   })
 
   it('saves and removes messages in the installed app scope', async () => {
@@ -259,15 +240,12 @@ describe('console commands shared with public apps', () => {
       stopWorkflowMessage('app', 'task', AppSourceType.installedApp, 'installed'),
     ).rejects.toThrow('offline')
     expect(request).toHaveBeenCalledOnce()
-    expect(publicPost).not.toHaveBeenCalled()
   })
 })
 
 describe('console message queries and feedback', () => {
   beforeEach(() => {
     request.mockReset()
-    getMock.mockReset()
-    publicPost.mockReset()
   })
 
   it.each([
@@ -281,7 +259,6 @@ describe('console message queries and feedback', () => {
     expect(new URL(request.mock.calls[0]![0]).pathname).toBe(
       `/console/api/${prefix}/selected-app/messages/message-1/suggested-questions`,
     )
-    expect(getMock).not.toHaveBeenCalled()
   })
 
   it('reads saved messages and requests more-like-this in blocking mode', async () => {
@@ -314,7 +291,6 @@ describe('console message queries and feedback', () => {
       '/console/api/installed-apps/installed-1/messages/message-1/feedbacks',
     )
     expect(await request.mock.calls[0]?.[2]?.request?.json()).toEqual({ rating: null, content: '' })
-    expect(publicPost).not.toHaveBeenCalled()
   })
 
   it('keeps suggested questions and feedback for public apps on the public transport', async () => {
@@ -329,8 +305,6 @@ describe('console message queries and feedback', () => {
       ['/messages/message-1/feedbacks', 'POST'],
     ])
     expect(await request.mock.calls[1]?.[2]?.request?.json()).toEqual({ rating: 'like' })
-    expect(getMock).not.toHaveBeenCalled()
-    expect(publicPost).not.toHaveBeenCalled()
     window.history.replaceState({}, '', '/')
   })
 })
@@ -509,8 +483,6 @@ describe('public app requests through the generated WebApp client', () => {
           ? new Response(null, { status: 204 })
           : Response.json({ data: [], has_more: false, limit: 20 }),
       )
-    getMock.mockReset()
-    publicPost.mockReset()
   })
 
   afterEach(() => window.history.replaceState({}, '', '/'))
@@ -539,7 +511,6 @@ describe('public app requests through the generated WebApp client', () => {
     ])
     expect(await request.mock.calls[3]?.[2]?.request?.json()).toEqual({ name: 'Renamed' })
     expect(await request.mock.calls[4]?.[2]?.request?.json()).toEqual({ auto_generate: true })
-    expect(getMock).not.toHaveBeenCalled()
   })
 
   it('reads saved messages and resolves empty deletes as success', async () => {
@@ -570,7 +541,6 @@ describe('web app saved messages and trial app limits', () => {
 
     expect(publicRequestCalls()).toEqual([['/saved-messages', 'POST']])
     expect(await request.mock.calls[0]?.[2]?.request?.json()).toEqual({ message_id: 'message-1' })
-    expect(publicPost).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -604,26 +574,65 @@ describe('web app saved messages and trial app limits', () => {
 })
 
 describe('textToAudioStream', () => {
-  beforeEach(() => request.mockReset())
+  beforeEach(() => {
+    request.mockReset()
+    window.history.replaceState({}, '', '/chat/shared-app')
+  })
+
+  afterEach(() => window.history.replaceState({}, '', '/'))
 
   it.each([
-    { source: AppSourceType.webApp, url: '/text-to-audio', isPublicAPI: true },
+    {
+      source: AppSourceType.webApp,
+      url: '/text-to-audio',
+      expectedPath: '/api/text-to-audio',
+      isPublicAPI: true,
+      expectedBody: { streaming: true, message_id: 'message-1' },
+    },
     {
       source: AppSourceType.installedApp,
       url: '/installed-apps/installed-1/text-to-audio',
+      expectedPath: '/console/api/installed-apps/installed-1/text-to-audio',
       isPublicAPI: false,
+      expectedBody: { streaming: true, message_id: 'message-1' },
     },
-  ])('returns the streamed $source audio response as is', async ({ source, url, isPublicAPI }) => {
-    const audio = new Response(new Blob(['audio']), { headers: { 'content-type': 'audio/mpeg' } })
-    request.mockResolvedValueOnce(audio)
-    const body = { streaming: true, message_id: 'message-1' }
+    {
+      source: AppSourceType.installedApp,
+      url: '/apps/app-1/text-to-audio',
+      expectedPath: '/console/api/apps/app-1/text-to-audio',
+      isPublicAPI: false,
+      expectedBody: { streaming: true, message_id: 'message-1', text: '' },
+    },
+    {
+      source: AppSourceType.tryApp,
+      url: '/trial-apps/trial-1/text-to-audio',
+      expectedPath: '/console/api/trial-apps/trial-1/text-to-audio',
+      isPublicAPI: false,
+      expectedBody: { streaming: true, message_id: 'message-1' },
+    },
+  ])(
+    'returns the streamed $source audio response through the generated client ($url)',
+    async ({ source, url, expectedPath, isPublicAPI, expectedBody }) => {
+      const audio = new Response(new Blob(['audio']), { headers: { 'content-type': 'audio/mpeg' } })
+      request.mockResolvedValueOnce(audio)
+      const body = { streaming: true, message_id: 'message-1' }
 
-    await expect(textToAudioStream(url, source, body)).resolves.toBe(audio)
-    expect(request).toHaveBeenCalledExactlyOnceWith(
-      url,
-      { body, method: 'POST' },
-      { isPublicAPI, needAllResponseContent: true },
-    )
+      await expect(textToAudioStream(url, source, body)).resolves.toBe(audio)
+      expect(request).toHaveBeenCalledOnce()
+      const [calledUrl, , options] = request.mock.calls[0]!
+      expect(new URL(calledUrl).pathname).toBe(expectedPath)
+      expect(options?.fetchCompat).toBe(true)
+      expect(Boolean(options?.isPublicAPI)).toBe(isPublicAPI)
+      expect(options?.request?.method).toBe('POST')
+      await expect(options?.request?.json()).resolves.toEqual(expectedBody)
+    },
+  )
+
+  it('rejects unsupported text-to-audio endpoints without making a request', async () => {
+    await expect(
+      textToAudioStream('/unknown/text-to-audio', AppSourceType.installedApp, { streaming: true }),
+    ).rejects.toThrow('Unsupported text-to-audio endpoint')
+    expect(request).not.toHaveBeenCalled()
   })
 })
 
