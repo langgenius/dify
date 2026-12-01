@@ -8,6 +8,7 @@ import {
   pluginCredentialSchemaQueryOptions,
   pluginOAuthClientSchemaQueryOptions,
 } from '@/service/plugin-credential-queries'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   useAddPluginCredential,
   useDeletePluginCredential,
@@ -42,7 +43,7 @@ export const useInvalidPluginCredentialInfoHook = (pluginPayload: PluginPayload)
   const toolListQueryKey = getToolListQueryKey(providerType)
 
   return (options?: InvalidateOptions) => {
-    if (toolListQueryKey) void queryClient.invalidateQueries({ queryKey: toolListQueryKey })
+    if (toolListQueryKey) void invalidateQueryKeys(queryClient, [toolListQueryKey])
     if (category !== AuthCategory.tool) return
     return queryClient.invalidateQueries(
       {

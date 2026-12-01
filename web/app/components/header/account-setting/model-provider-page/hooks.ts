@@ -21,6 +21,7 @@ import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { getModelLanguage } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useExpandModelProviderList } from './atoms'
 import { CustomConfigurationStatusEnum, ModelStatusEnum, ModelTypeEnum } from './declarations'
 import { modelProviderDetailsQueryOptions } from './utils'
@@ -132,15 +133,15 @@ export const useUpdateModelList = () => {
 
   const updateModelList = useCallback(
     (type: ModelTypeEnum | ModelType) => {
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryKey({
+      void invalidateQueryKeys(queryClient, [
+        consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryKey({
           input: {
             params: {
               model_type: type,
             },
           },
         }),
-      })
+      ])
     },
     [queryClient],
   )
@@ -153,11 +154,11 @@ export const useInvalidateDefaultModel = () => {
 
   return useCallback(
     (type: ModelTypeEnum) => {
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.defaultModel.get.queryKey({
+      void invalidateQueryKeys(queryClient, [
+        consoleQuery.workspaces.current.defaultModel.get.queryKey({
           input: { query: { model_type: type } },
         }),
-      })
+      ])
     },
     [queryClient],
   )
@@ -166,12 +167,10 @@ export const useUpdateModelProviders = () => {
   const queryClient = useQueryClient()
 
   const updateModelProviders = useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.workspaces.current.modelProviders.summary.get.key(),
-    })
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.workspaces.current.modelProviders.get.key(),
-    })
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.workspaces.current.modelProviders.summary.get.key(),
+      consoleQuery.workspaces.current.modelProviders.get.key(),
+    ])
   }, [queryClient])
 
   return updateModelProviders
