@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -20,7 +20,9 @@ from libs.oauth_bearer import (
     ResolvedRow,
     Resolver,
     _TokenTypeResolver,
+    sha256_hex,
 )
+from libs.rate_limit import LIMIT_BEARER_PER_TOKEN, RateLimit
 from models import OAuthAccessToken
 
 """The bearer catalog: which subject each token type serves and what it may do."""
@@ -95,6 +97,16 @@ def test_token_cache_accepts_legacy_entries_without_client_id(
     resolver = OAuthAccessTokenResolver(sessionmaker(), redis)
 
     assert resolver.cache_get("token-hash") == row
+
+
+def test_from_cache_reads_a_naive_cached_expiry_as_utc() -> None:
+    """A cache entry written without an offset is read as UTC, so every later comparison is aware."""
+    payload = _row(None).to_cache()
+    payload["expires_at"] = "2020-01-01T00:00:00"
+
+    rebuilt = ResolvedRow.from_cache(payload)
+
+    assert rebuilt.expires_at == datetime(2020, 1, 1, tzinfo=UTC)
 
 
 @pytest.mark.parametrize("raw", [None, "invalid", b"invalid", bytearray(b"invalid")])
@@ -180,6 +192,193 @@ def test_token_resolver_recovers_from_malformed_cache(
     commands.assert_called_with(
         "SETEX", TOKEN_CACHE_KEY_FMT.format(hash="token-hash"), POSITIVE_TTL_SECONDS, json.dumps(resolved.to_cache())
     )
+
+
+class _FakeRedis:
+    """In-memory cache client: `get` answers what `setex` stored, so a cache hit needs no network."""
+
+    def __init__(self) -> None:
+        self.store: dict[str, str] = {}
+
+    def get(self, key: str) -> str | None:
+        return self.store.get(key)
+
+    def setex(self, key: str, _ttl: int, value: str) -> None:
+        self.store[key] = value
+
+    def delete(self, *names: str) -> None:
+        for name in names:
+            self.store.pop(name, None)
+
+
+class _FrozenClock:
+    """Stand-in for the module-level `datetime` in `libs.oauth_bearer`: `now` answers one
+    fixed instant, so an exact `expires_at == now` boundary can be pinned instead of raced
+    against the wall clock, and `fromisoformat` still parses real timestamps.
+    """
+
+    def __init__(self, instant: datetime) -> None:
+        self._instant = instant
+
+    def now(self, tz: tzinfo | None = None) -> datetime:
+        return self._instant if tz is None else self._instant.astimezone(tz)
+
+    def fromisoformat(self, value: str) -> datetime:
+        return datetime.fromisoformat(value)
+
+
+def _disable_bearer_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zero the per-token limit so `authenticate` exercises only the resolver (limit <= 0 disables it)."""
+    monkeypatch.setattr(
+        "libs.rate_limit.LIMIT_BEARER_PER_TOKEN",
+        RateLimit(0, LIMIT_BEARER_PER_TOKEN.window, LIMIT_BEARER_PER_TOKEN.scopes),
+    )
+
+
+def _cache_hit_over_a_live_row(
+    sqlite_session_factory: sessionmaker[Session],
+    cached_expires_at: datetime | None,
+) -> tuple[BearerAuthenticator, _FakeRedis, str, str]:
+    """Persist one live, unexpired account-bound row and answer an authenticator whose cache
+    entry for it holds `cached_expires_at` — cache and row may disagree on purpose, since the
+    entry is what a 60s TTL leaves behind after the row's expiry passes.
+
+    Precondition: `cached_expires_at` is None or a datetime (naive or aware); its ISO form is
+    what the cache entry holds. The cached row is account-bound, so only `TokenType.OAUTH_ACCOUNT`
+    can resolve it.
+    Postcondition: authenticating the returned `token` consults that cache entry first; `row_id`
+    addresses the persisted row so tests can verify whether it was hard-expired.
+    """
+    account_id = uuid.uuid4()
+    token = f"{TokenType.OAUTH_ACCOUNT.prefix}cache-expiry"
+    token_hash = sha256_hex(token)
+    row = OAuthAccessToken(
+        subject_email="who@example.com",
+        subject_issuer="dify:account",
+        account_id=str(account_id),
+        client_id="client",
+        device_label="test-device",
+        prefix=TokenType.OAUTH_ACCOUNT.prefix,
+        token_hash=token_hash,
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+    )
+    with sqlite_session_factory() as session:
+        session.add(row)
+        session.commit()
+    row_id = row.id
+    cached = replace(_row(account_id), token_id=uuid.UUID(row_id), expires_at=cached_expires_at)
+    redis = _FakeRedis()
+    redis.store[TOKEN_CACHE_KEY_FMT.format(hash=token_hash)] = json.dumps(cached.to_cache())
+    resolver = OAuthAccessTokenResolver(sqlite_session_factory, redis)
+    return _authenticator_with(resolver.for_token_type(TokenType.OAUTH_ACCOUNT)), redis, token, row_id
+
+
+def _assert_row_hard_expired(sqlite_session_factory: sessionmaker[Session], row_id: str) -> None:
+    """The CAS flip is the observable half of a hard expiry: revoked once, hash dropped."""
+    with sqlite_session_factory() as verify:
+        stored = verify.get(OAuthAccessToken, row_id)
+        assert stored is not None
+        assert stored.revoked_at is not None
+        assert stored.token_hash is None
+
+
+def _assert_row_still_live(sqlite_session_factory: sessionmaker[Session], row_id: str) -> None:
+    with sqlite_session_factory() as verify:
+        stored = verify.get(OAuthAccessToken, row_id)
+        assert stored is not None
+        assert stored.revoked_at is None
+
+
+def _cache_entry(redis: _FakeRedis, token: str) -> str | None:
+    return redis.store.get(TOKEN_CACHE_KEY_FMT.format(hash=sha256_hex(token)))
+
+
+def test_an_expired_cache_hit_hard_expires_the_row_and_refuses_the_bearer(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cache entry can outlive its row's expiry inside the positive TTL, so the hit itself is
+    checked against `expires_at`: refuse, hard-expire the row, and mark the entry negative.
+    """
+    expired = datetime.now(UTC) - timedelta(seconds=1)
+    auth, redis, token, row_id = _cache_hit_over_a_live_row(sqlite_session_factory, expired)
+    _disable_bearer_rate_limit(monkeypatch)
+
+    with pytest.raises(InvalidBearerError):
+        auth.authenticate(token)
+
+    _assert_row_hard_expired(sqlite_session_factory, row_id)
+    assert _cache_entry(redis, token) == "invalid"
+
+
+def test_a_naive_cache_expiry_in_the_past_is_read_as_utc_and_refused(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cached expiry without an offset must not slip through on an impossible comparison —
+    it is read as UTC and refused like any other expired hit.
+    """
+    naive_past = (datetime.now(UTC) - timedelta(seconds=1)).replace(tzinfo=None)
+    auth, redis, token, row_id = _cache_hit_over_a_live_row(sqlite_session_factory, naive_past)
+    _disable_bearer_rate_limit(monkeypatch)
+
+    with pytest.raises(InvalidBearerError):
+        auth.authenticate(token)
+
+    _assert_row_hard_expired(sqlite_session_factory, row_id)
+    assert _cache_entry(redis, token) == "invalid"
+
+
+def test_a_naive_cache_expiry_in_the_future_is_read_as_utc_and_admitted(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A future cached expiry without an offset is admitted as UTC, and the published context
+    carries the aware instant (aware == naive compares False, so equality proves awareness).
+    """
+    naive_future = (datetime.now(UTC) + timedelta(hours=1)).replace(tzinfo=None)
+    auth, redis, token, row_id = _cache_hit_over_a_live_row(sqlite_session_factory, naive_future)
+    _disable_bearer_rate_limit(monkeypatch)
+
+    ctx = auth.authenticate(token)
+
+    assert ctx.expires_at == naive_future.replace(tzinfo=UTC)
+    _assert_row_still_live(sqlite_session_factory, row_id)
+    assert _cache_entry(redis, token) != "invalid"
+
+
+def test_a_cache_hit_at_the_exact_instant_of_expiry_is_refused(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Expiry is inclusive: a hit whose `expires_at` equals `now` is already expired."""
+    instant = datetime.now(UTC)
+    auth, redis, token, row_id = _cache_hit_over_a_live_row(sqlite_session_factory, instant)
+    _disable_bearer_rate_limit(monkeypatch)
+    monkeypatch.setattr("libs.oauth_bearer.datetime", _FrozenClock(instant))
+
+    with pytest.raises(InvalidBearerError):
+        auth.authenticate(token)
+
+    _assert_row_hard_expired(sqlite_session_factory, row_id)
+    assert _cache_entry(redis, token) == "invalid"
+
+
+def test_a_cache_hit_without_an_expiry_is_admitted(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`expires_at=None` on the cache hit means the row never expires: admit it and leave the
+    row and the cache entry untouched.
+    """
+    auth, redis, token, row_id = _cache_hit_over_a_live_row(sqlite_session_factory, None)
+    _disable_bearer_rate_limit(monkeypatch)
+
+    ctx = auth.authenticate(token)
+
+    assert ctx.expires_at is None
+    _assert_row_still_live(sqlite_session_factory, row_id)
+    assert _cache_entry(redis, token) != "invalid"
 
 
 def _authenticator_with(resolver: Resolver) -> BearerAuthenticator:
