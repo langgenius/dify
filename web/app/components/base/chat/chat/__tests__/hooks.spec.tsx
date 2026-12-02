@@ -1156,6 +1156,32 @@ describe('useChat', () => {
       expect(onConversationComplete).not.toHaveBeenCalled()
     })
 
+    it('keeps the generic reason on a failed Agent answer', async () => {
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(
+          {} as ChatConfig,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { isNewAgent: true },
+        ),
+      )
+
+      act(() => {
+        result.current.handleSend(streams.sender('chat-messages'), { query: 'translate' }, {})
+      })
+      const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+      act(() => {
+        callbacks.onError('SECRET provider detail', 'invalid_param', { messageId: 'answer-1' })
+      })
+
+      expect(result.current.chatList.at(-1)?.isError).toBe(true)
+      expect(result.current.chatList.at(-1)?.errorMessage).toBeUndefined()
+    })
+
     it('does not mark a stopped answer as failed', async () => {
       const { result } = renderHookWithConsoleQuery(() => useChat({} as ChatConfig))
 

@@ -309,13 +309,16 @@ function writeGeneratedConversation(
   )
 }
 
-/** Marks a history answer the server recorded as failed, with the server's reason. */
-function getHistoryAnswerError(message: {
-  status?: string | null
-  error?: string | null
-}): Pick<ChatItem, 'isError' | 'errorMessage'> {
+/**
+ * Marks a history answer the server recorded as failed. Agent errors can carry provider
+ * details, so their answers omit the server's reason and show the generic one.
+ */
+function getHistoryAnswerError(
+  message: { status?: string | null; error?: string | null },
+  { withReason = true }: { withReason?: boolean } = {},
+): Pick<ChatItem, 'isError' | 'errorMessage'> {
   if (message.status !== 'error') return {}
-  return { isError: true, errorMessage: message.error || undefined }
+  return { isError: true, errorMessage: (withReason && message.error) || undefined }
 }
 
 export {

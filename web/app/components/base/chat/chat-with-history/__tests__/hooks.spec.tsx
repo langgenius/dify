@@ -1590,6 +1590,33 @@ describe('useChatWithHistory', () => {
       })
     })
 
+    it('keeps the generic reason for failed Agent answers in history', async () => {
+      mockFetchConversations.mockResolvedValue(
+        createConversationData({ data: [createConversationItem({ id: 'conversation-1' })] }),
+      )
+      mockFetchChatList.mockResolvedValue({
+        data: [
+          {
+            id: 'failed',
+            query: 'Translate',
+            answer: '',
+            message_files: [],
+            status: 'error',
+            error: 'SECRET provider detail',
+          },
+        ],
+      })
+      const { result } = await renderWithClient(() =>
+        useChatWithHistory(undefined, { isNewAgent: true }),
+      )
+
+      await waitFor(() => {
+        const failed = result.current.appPrevChatTree[0]?.children?.[0]
+        expect(failed).toMatchObject({ id: 'failed', isError: true })
+        expect(failed?.errorMessage).toBeUndefined()
+      })
+    })
+
     it('should parse human input payloads regardless of message status', async () => {
       const listData = createConversationData({
         data: [createConversationItem({ id: 'conversation-1' })],

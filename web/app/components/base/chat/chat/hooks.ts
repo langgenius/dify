@@ -1607,10 +1607,11 @@ export const useChat = (
             responseItem.parentMessageId = questionItem.id
           }
           if (options.isNewAgent && hasStopRespondedRef.current) return
-          // A stopped answer is not a failure; otherwise the answer shows why it failed.
+          // A stopped answer is not a failure. Agent errors can carry provider details, so Agent
+          // answers keep the generic reason; other chats repeat the reason the toast already shows.
           if (!hasStopRespondedRef.current) {
             responseItem.isError = true
-            if (message) responseItem.errorMessage = message
+            if (message && !options.isNewAgent) responseItem.errorMessage = message
           }
           handleResponding(false)
           settleSend(true)
