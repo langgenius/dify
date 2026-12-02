@@ -177,17 +177,17 @@ export const useDocumentCreation = (options: UseDocumentCreationOptions) => {
       } as CreateDocumentReq
       // Add data source specific info
       if (dataSourceType === DataSourceType.FILE) {
-        params.data_source!.info_list.file_info_list = {
+        params.data_source.info_list.file_info_list = {
           file_ids: files.map((file) => file.id || '').filter(Boolean),
         }
       }
       if (dataSourceType === DataSourceType.NOTION)
-        params.data_source!.info_list.notion_info_list = getNotionInfo(
+        params.data_source.info_list.notion_info_list = getNotionInfo(
           notionPages,
           notionCredentialId,
         )
       if (dataSourceType === DataSourceType.WEB) {
-        params.data_source!.info_list.website_info_list = getWebsiteInfo({
+        params.data_source.info_list.website_info_list = getWebsiteInfo({
           websiteCrawlProvider,
           websiteCrawlJobId,
           websitePages,
@@ -225,7 +225,7 @@ export const useDocumentCreation = (options: UseDocumentCreationOptions) => {
             onSuccess(data) {
               updateIndexingTypeCache?.(indexType)
               updateResultCache?.(data)
-              updateRetrievalMethodCache?.(retrievalConfig.search_method as RETRIEVE_METHOD)
+              updateRetrievalMethodCache?.(retrievalConfig.search_method)
             },
           },
         )
@@ -236,7 +236,7 @@ export const useDocumentCreation = (options: UseDocumentCreationOptions) => {
             onSuccess(data) {
               updateIndexingTypeCache?.(indexType)
               updateResultCache?.(data)
-              updateRetrievalMethodCache?.(retrievalConfig.search_method as RETRIEVE_METHOD)
+              updateRetrievalMethodCache?.(retrievalConfig.search_method)
             },
           },
         )

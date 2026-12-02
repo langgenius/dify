@@ -20,23 +20,21 @@ vi.mock('@/service/access-control', () => ({
     mockUseSearchForWhiteListCandidates(...args),
 }))
 
-const createGroup = (overrides: Partial<AccessControlGroup> = {}): AccessControlGroup =>
-  ({
-    id: 'group-1',
-    name: 'Group One',
-    groupSize: 5,
-    ...overrides,
-  }) as AccessControlGroup
+const createGroup = (overrides: Partial<AccessControlGroup> = {}): AccessControlGroup => ({
+  id: 'group-1',
+  name: 'Group One',
+  groupSize: 5,
+  ...overrides,
+})
 
-const createMember = (overrides: Partial<AccessControlAccount> = {}): AccessControlAccount =>
-  ({
-    id: 'member-1',
-    name: 'Member One',
-    email: 'member@example.com',
-    avatar: '',
-    avatarUrl: '',
-    ...overrides,
-  }) as AccessControlAccount
+const createMember = (overrides: Partial<AccessControlAccount> = {}): AccessControlAccount => ({
+  id: 'member-1',
+  name: 'Member One',
+  email: 'member@example.com',
+  avatar: '',
+  avatarUrl: '',
+  ...overrides,
+})
 
 function ControlledDialog({
   onChange = () => {},
@@ -74,12 +72,12 @@ describe('AddMemberOrGroupDialog', () => {
     subjectId: baseGroup.id,
     subjectType: SubjectType.GROUP,
     groupData: baseGroup,
-  } as Subject
+  }
   const memberSubject: Subject = {
     subjectId: baseMember.id,
     subjectType: SubjectType.ACCOUNT,
     accountData: baseMember,
-  } as Subject
+  }
 
   beforeAll(() => {
     class MockIntersectionObserver {

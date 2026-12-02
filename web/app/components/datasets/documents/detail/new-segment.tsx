@@ -154,7 +154,7 @@ const NewSegmentModal: FC<NewSegmentModalProps> = ({
             {t(($) => $['segment.addChunk'], { ns: 'datasetDocuments' })}
           </div>
           <div className="flex items-center gap-x-2">
-            <SegmentIndexTag label={t(($) => $['segment.newChunk'], { ns: 'datasetDocuments' })!} />
+            <SegmentIndexTag label={t(($) => $['segment.newChunk'], { ns: 'datasetDocuments' })} />
             <Dot />
             <span className="system-xs-medium text-text-tertiary">{wordCountText}</span>
           </div>

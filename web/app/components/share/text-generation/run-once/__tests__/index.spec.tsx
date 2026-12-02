@@ -53,8 +53,7 @@ beforeEach(() => {
   })
 })
 
-const getInputs = () =>
-  JSON.parse(screen.getByRole('status', { name: 'Input values' }).textContent!)
+const getInputs = () => JSON.parse(screen.getByRole('status', { name: 'Input values' }).textContent)
 
 const createPromptVariable = (overrides: Partial<PromptVariable>): PromptVariable => ({
   key: 'input',
@@ -472,7 +471,7 @@ describe('RunOnce', () => {
           createPromptVariable({
             key: 'jsonInput',
             name: 'JSON Input',
-            type: 'json_object' as PromptVariable['type'],
+            type: 'json_object',
           }),
         ],
       }

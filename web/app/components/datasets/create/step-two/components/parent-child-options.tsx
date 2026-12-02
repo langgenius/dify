@@ -139,7 +139,7 @@ export const ParentChildOptions: FC<ParentChildOptionsProps> = ({
                     value={parentChildConfig.parent.delimiter}
                     tooltip={t(($) => $['stepTwo.parentChildDelimiterTip'], {
                       ns: 'datasetCreation',
-                    })!}
+                    })}
                     onValueChange={onParentDelimiterChange}
                   />
                   <MaxLengthInput
@@ -174,7 +174,7 @@ export const ParentChildOptions: FC<ParentChildOptionsProps> = ({
               value={parentChildConfig.child.delimiter}
               tooltip={t(($) => $['stepTwo.parentChildChunkDelimiterTip'], {
                 ns: 'datasetCreation',
-              })!}
+              })}
               onValueChange={onChildDelimiterChange}
             />
             <MaxLengthInput

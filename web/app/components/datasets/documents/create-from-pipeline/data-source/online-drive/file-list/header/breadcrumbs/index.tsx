@@ -161,7 +161,7 @@ const Breadcrumbs = ({
                 <BreadcrumbItem
                   onClick={() => handleClickBreadcrumb(breadcrumbs.length - 1)}
                   name={breadcrumbsConfig.lastBreadcrumb!}
-                  title={breadcrumbsConfig.lastBreadcrumb!}
+                  title={breadcrumbsConfig.lastBreadcrumb}
                   current
                 />
               </>

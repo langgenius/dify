@@ -149,8 +149,8 @@ function render(ui: ReactElement) {
 }
 
 const currentInputs = () =>
-  JSON.parse(screen.getByLabelText('Current conversation inputs').textContent!)
-const newInputs = () => JSON.parse(screen.getByLabelText('New conversation inputs').textContent!)
+  JSON.parse(screen.getByLabelText('Current conversation inputs').textContent)
+const newInputs = () => JSON.parse(screen.getByLabelText('New conversation inputs').textContent)
 
 describe('InputsFormContent', () => {
   let user: ReturnType<typeof userEvent.setup>

@@ -358,10 +358,10 @@ const ModelLoadBalancingModal = ({
             </DialogTitle>
             {Boolean(model) && (
               <div className="flex h-5 items-center">
-                <ModelIcon className="me-2 shrink-0" provider={provider} modelName={model!.model} />
+                <ModelIcon className="me-2 shrink-0" provider={provider} modelName={model.model} />
                 <ModelName
                   className="grow system-md-regular text-text-secondary"
-                  modelItem={model!}
+                  modelItem={model}
                   showModelType
                   showMode
                   showContextSize
@@ -400,7 +400,7 @@ const ModelLoadBalancingModal = ({
                         <ModelIcon
                           className="shrink-0"
                           provider={provider}
-                          modelName={model!.model}
+                          modelName={model.model}
                         />
                       )}
                     </div>
