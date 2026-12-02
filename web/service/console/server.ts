@@ -85,6 +85,7 @@ function createServerConsoleOpenAPILink(
       const normalizedURL = normalizeConsoleOpenAPIURL(request.url)
       const normalizedRequest =
         normalizedURL === request.url ? request : new Request(normalizedURL, request)
+      // oxlint-disable-next-line no-restricted-properties -- Server Console OpenAPILink transport executes the underlying fetch for normalized server requests.
       const response = await globalThis.fetch(normalizedRequest, {
         ...init,
         cache: 'no-store',

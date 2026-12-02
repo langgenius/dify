@@ -67,7 +67,7 @@ const ConfigVision: FC<Props> = ({
   return (
     <Field
       title={t(($) => $[`${i18nPrefix}.vision`], { ns: 'workflowModels' })}
-      tooltip={t(($) => $['vision.description'], { ns: 'fileUpload' })!}
+      tooltip={t(($) => $['vision.description'], { ns: 'fileUpload' })}
       operations={
         <Tooltip>
           <TooltipTrigger
@@ -82,7 +82,7 @@ const ConfigVision: FC<Props> = ({
             }
           />
           <TooltipContent>
-            {t(($) => $['vision.onlySupportVisionModelTip'], { ns: 'fileUpload' })!}
+            {t(($) => $['vision.onlySupportVisionModelTip'], { ns: 'fileUpload' })}
           </TooltipContent>
         </Tooltip>
       }

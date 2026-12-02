@@ -154,7 +154,7 @@ const VarGroupItem: FC<Props> = ({
             )}
           </div>
         ) : (
-          t(($) => $[`${i18nPrefix}.title`], { ns: 'workflow' })!
+          t(($) => $[`${i18nPrefix}.title`], { ns: 'workflow' })
         )
       }
       operations={

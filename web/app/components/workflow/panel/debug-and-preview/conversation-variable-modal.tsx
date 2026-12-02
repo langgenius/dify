@@ -28,7 +28,7 @@ type Props = Readonly<{
 const ConversationVariableModal = ({ conversationID, onHide }: Props) => {
   const { t } = useTranslation(['appLog', 'common', 'workflow'])
   const { formatTime } = useTimestamp()
-  const varList = useStore((s) => s.conversationVariables) as ConversationVariable[]
+  const varList = useStore((s) => s.conversationVariables)
   const appID = useAtomValue(editorAppIdAtom)
   const [currentVar, setCurrentVar] = React.useState<ConversationVariable>(varList[0]!)
   const { data: latestValues } = useQuery(

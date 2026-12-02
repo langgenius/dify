@@ -442,7 +442,7 @@ const EnvPanel = () => {
   const collaborativeWorkflow = useCollaborativeWorkflow()
   const workflowStore = useWorkflowStore()
   const setShowEnvPanel = useStore((s) => s.setShowEnvPanel)
-  const envList = useStore((s) => s.environmentVariables) as EnvironmentVariable[]
+  const envList = useStore((s) => s.environmentVariables)
   const updateEnvList = useStore((s) => s.setEnvironmentVariables)
   const setEnvSecrets = useStore((s) => s.setEnvSecrets)
   const setControlPromptEditorRerenderKey = useStore((s) => s.setControlPromptEditorRerenderKey)
