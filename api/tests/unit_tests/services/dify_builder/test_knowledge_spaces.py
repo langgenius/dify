@@ -1,0 +1,75 @@
+from unittest.mock import Mock
+
+import pytest
+
+from services.dify_builder import knowledge_spaces
+from services.dify_builder.agent import build, resources
+from services.dify_builder.knowledge_spaces import KnowledgeSelectionError
+from services.dify_builder.plan import WorkflowPlan
+from services.workflow.graph_check import validate_runtime_node
+from tests.unit_tests.services.dify_builder.test_bound_resource_plan_reconciliation import ReconciliationAgent
+from tests.unit_tests.services.dify_builder.test_knowledge_discovery import confirm
+
+SPACE = "019f0000-0000-7000-8000-000000000001"
+SELECTED = knowledge_spaces.SPACE_PREFIX + SPACE
+
+
+def test_manual_selection_reaches_approval_without_being_recommended(monkeypatch):
+    allowed = resources.ResourceRef(id=SELECTED, label="Refund policy")
+    monkeypatch.setattr(build, "_space_refs", Mock(return_value=[allowed]))
+    monkeypatch.setattr(build, "_inventory_for_selection", Mock(return_value=resources.TenantResources([], [], [])))
+    plan = WorkflowPlan(
+        "Policy", "Question", "Grounded answer", [f"Retrieve from {SELECTED}"], used_resource_ids=[SELECTED]
+    )
+    planner = Mock(return_value=plan)
+    monkeypatch.setattr(build, "propose_plan_v1", planner)
+    result = build.reconcile_resource_plan(
+        object(), "tenant", plan, [SELECTED], account_id="member", goal_text="Use refund policy", requirements={}
+    )
+    assert result == plan
+    assert "Refund policy" in planner.call_args.kwargs["selected_resource_facts"][0]
+    session, context, _, _ = confirm(ReconciliationAgent(plan), offered=[], ids=[SELECTED])
+    assert str(session.current_state) == "build.plan_approval"
+    assert context.resource_selection["resource_ids"] == [SELECTED]
+
+
+def test_native_graph_uses_only_confirmed_spaces_and_preserves_query_and_result(monkeypatch):
+    graph = {
+        "nodes": [
+            {
+                "id": "kb",
+                "data": {
+                    "type": "knowledge-retrieval",
+                    "title": "Refund policy",
+                    "dataset_ids": ["invented"],
+                    "query_variable_selector": ["start", "question"],
+                },
+            },
+            {
+                "id": "end",
+                "data": {"type": "end", "outputs": [{"variable": "evidence", "value_selector": ["kb", "result"]}]},
+            },
+        ],
+        "edges": [{"source": "kb", "target": "end", "data": {"sourceType": "knowledge-retrieval"}}],
+    }
+    assert knowledge_spaces.bind_generated_retrieval(graph, [SPACE]) == []
+    node = graph["nodes"][0]
+    assert validate_runtime_node(node).type == "knowledge-retrieval-v2"
+    assert node["data"]["control_space_ids"] == [SPACE]
+    assert "dataset_ids" not in node["data"]
+    assert graph["edges"][0]["data"]["sourceType"] == node["data"]["type"]
+    lookup = Mock(side_effect=KnowledgeSelectionError("permission revoked"))
+    monkeypatch.setattr(knowledge_spaces, "list_spaces", lookup)
+    with pytest.raises(KnowledgeSelectionError, match="confirmed"):
+        knowledge_spaces.validate_space_changes({}, graph, tenant_id="tenant", account_id="member", confirmed_ids=[])
+    lookup.assert_not_called()
+    with pytest.raises(KnowledgeSelectionError, match="revoked"):
+        knowledge_spaces.validate_space_changes(
+            {}, graph, tenant_id="tenant", account_id="member", confirmed_ids=[SELECTED]
+        )
+    lookup.assert_called_once_with("tenant", "member", [SPACE])
+    knowledge_spaces.validate_space_changes(graph, graph, tenant_id="tenant", account_id="member", confirmed_ids=[])
+
+
+def test_no_substitution_for_required_retrieval():
+    assert knowledge_spaces.bind_generated_retrieval({"nodes": [{"id": "llm", "data": {"type": "llm"}}]}, [SPACE])

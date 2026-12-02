@@ -757,10 +757,11 @@ def _interaction_response_for(
         selected_ids = [value for value in raw_ids if isinstance(value, str)] if isinstance(raw_ids, list) else []
         resources = card.payload.get("recommended")
         resource_options = resources if isinstance(resources, list) else []
+        labels = {
+            resource.get("id"): resource.get("label") for resource in resource_options if isinstance(resource, dict)
+        }
         selected_labels = [
-            str(resource.get("label") or resource.get("id") or "")
-            for resource in resource_options
-            if isinstance(resource, dict) and resource.get("id") in selected_ids
+            str(labels.get(rid) or rid) for rid in selected_ids if rid in labels or rid.startswith("knowledge-fs:")
         ]
         return InteractionResponseItem(
             reply_language=reply_language,

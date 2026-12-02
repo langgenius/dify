@@ -44,6 +44,7 @@ from core.dify_builder.state import PcState
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from runtime_contracts.builder.execution import canonical_digest
 from runtime_contracts.builder.presentation import BuilderText, copy_text, text_parts
+from services.dify_builder import knowledge_spaces
 from services.dify_builder.application.handlers_fix import (
     MAX_REPEATED_REPAIRS,
     NO_OUTPUT_BODY,
@@ -283,8 +284,8 @@ def _offer_clarification(fc: DifyBuilderContext, clarification: BuildClarificati
 def handle_goal_analysis(env: Env, turn: Turn, s: Session, fc: DifyBuilderContext) -> StepResult:
     """Merge validated answers before knowledge discovery or executable planning.
 
-    Unwaived knowledge requirements reach actor-scoped discovery without an
-    executable plan: retrieval is unsupported, not an unanswered business rule.
+    Knowledge requirements reach actor-scoped discovery before executable planning.
+    A usable retrieval step needs a member-confirmed knowledge space.
     Genuine business forms still require valid submission; explicit waiver may
     resume planning and its business clarification. Continue adjusting
     first collects a fresh required change request in this existing form gate.
@@ -293,6 +294,10 @@ def handle_goal_analysis(env: Env, turn: Turn, s: Session, fc: DifyBuilderContex
     if kind != "submit_requirements":
         return StepResult(next=PcState.BUILD_GOAL_ANALYSIS, context=fc)
     if fc.resource_selection.get("knowledge_decision_pending"):
+        if knowledge_spaces.get_knowledge_fs_features().enabled:
+            fc.resource_selection = {}
+            fc.form_fields = []
+            return StepResult(next=PcState.BUILD_INITIAL_PLAN, context=fc)
         return _handle_knowledge_decision(env, turn, s, fc)
 
     visible_fields = build_form_fields(fc.form_fields)
@@ -591,8 +596,8 @@ def _knowledge_requirements(fc: DifyBuilderContext) -> dict[str, Any]:
 def _knowledge_discovery_required(fc: DifyBuilderContext) -> bool:
     """Keep an unwaived knowledge constraint out of executable-plan clarification.
 
-    Discovery and the actor-bound goal decision own this unsupported capability.
-    Preserve all business answers; only explicit waiver permits normal planning.
+    Preserve business answers while locating queryable spaces. Classic-only
+    workspaces retain their explicit goal-change path.
     """
     if _knowledge_waived(fc):
         return False
@@ -644,12 +649,12 @@ def _ask_knowledge_decision(env: Env, turn: Turn, s: Session, fc: DifyBuilderCon
         variant="build_requirements",
         title="确认知识库目标" if chinese else "Confirm the knowledge goal",
         description=(
-            "本期可以发现和选择知识库，但不能生成、绑定或执行知识检索，也不能完成依赖检索的回答与引用。"
+            "当前工作区未启用 Agent 知识库。要构建依赖知识检索的工作流，请先启用该功能。"
             "尚未生成或执行工作流。未选择知识库并不代表您同意更改原目标，请明确选择。"
             if chinese
             else (
-                "This phase can discover knowledge bases but cannot generate, bind or execute retrieval, "
-                "or complete answers and citations that depend on it. No workflow has been generated or executed. "
+                "Agent Knowledge Base is disabled in this workspace. Enable it to build a workflow with retrieval, "
+                "grounded answers and citations. No workflow has been generated or executed. "
                 "An empty selection does not waive your original goal; choose explicitly."
             )
         ),
@@ -781,6 +786,7 @@ def _knowledge_wait(
     """
     chinese = fc.reply_language.lower().startswith("zh")
     if unavailable:
+        fc.resource_selection["refresh_required"] = True
         message = (
             "知识库选择不可用或已变更，请重新发现当前有权限的资源；尚未确认、绑定或执行任何知识库。"
             if chinese
@@ -791,13 +797,13 @@ def _knowledge_wait(
         )
     else:
         message = (
-            "已保留知识库目标与已记录的发现偏好。本期仅支持知识库发现与需求澄清，不能生成、绑定或执行知识检索，也不能完成依赖检索的回答与引用。请调整目标或等待后续检索能力；本次未生成或执行工作流。"
+            "已保留知识库目标。请联系管理员启用 Agent 知识库后重新选择，或调整本次需求。"
             if chinese
             else (
-                "The knowledge goal and any recorded preferences are retained for discovery only. "
-                "This phase cannot generate, bind or execute "
-                "retrieval, or complete answers and citations that depend on it. Adjust the goal or wait for retrieval "
-                "support; this selection did not generate or execute a workflow."
+                "The knowledge goal is retained. "
+                "Ask a workspace administrator to enable Agent Knowledge Base, "
+                "then choose a space, or adjust your goal. "
+                "No workflow was generated or executed."
             )
         )
     items = []
@@ -877,9 +883,19 @@ def handle_resource_recommendation(env: Env, turn: Turn, s: Session, fc: DifyBui
         return _knowledge_wait(
             env, s, fc, unavailable=True, execution=progress.finish(status=ExecutionProgressStatus.ERROR)
         )
-    if not requested_knowledge and _knowledge_discovery_required(fc):
+    selected_space_ids = knowledge_spaces.selected_spaces(resource_ids)
+    if not selected_space_ids and not requested_knowledge and _knowledge_discovery_required(fc):
         progress.fail_step("build-bind-resources")
         progress.finish(status=ExecutionProgressStatus.ERROR)
+        if knowledge_spaces.get_knowledge_fs_features().enabled:
+            message = (
+                "请选择一个可查询的 Agent 知识库。如果列表为空，请先添加知识库并启用 Workflow 访问。"
+                if fc.reply_language.lower().startswith("zh")
+                else "Choose an Agent Knowledge Base. If the list is empty, add a space and enable Workflow access."
+            )
+            return StepResult(
+                next=PcState.BUILD_RESOURCE_RECOMMENDATION, context=fc, items=append_assistant(env, s, fc, message)
+            )
         return _ask_knowledge_decision(env, turn, s, fc)
     try:
         plan = env.agent.reconcile_resource_plan(
@@ -889,6 +905,11 @@ def handle_resource_recommendation(env: Env, turn: Turn, s: Session, fc: DifyBui
             requirements=_knowledge_requirements(fc),
             reply_language=fc.reply_language or None,
         )
+    except knowledge_spaces.KnowledgeSelectionError as exc:
+        progress.fail_step("build-bind-resources")
+        fc.resource_selection["refresh_required"] = True
+        items = append_assistant(env, s, fc, str(exc), execution=progress.finish(status=ExecutionProgressStatus.ERROR))
+        return StepResult(next=PcState.BUILD_RESOURCE_RECOMMENDATION, context=fc, items=items)
     except AgentSnapshotChanged:
         fc.resource_selection = {"refresh_required": True}
         progress.fail_step("build-bind-resources")
@@ -1073,7 +1094,7 @@ def handle_plan_approval(env: Env, turn: Turn, s: Session, fc: DifyBuilderContex
     current_graph, _current_hash = env.dify.read_graph(s.app_id, turn.actor)
     progress.activate("build-apply-graph")
     confirmed_resources: dict[str, Any] = {}
-    if any(item.startswith("agent:") for item in selected_resource_ids):
+    if any(item.startswith(("agent:", knowledge_spaces.SPACE_PREFIX)) for item in selected_resource_ids):
         confirmed_resources["confirmed_resource_ids"] = selected_resource_ids
     try:
         to_apply = build_intents_for_draft(

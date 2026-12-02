@@ -178,7 +178,15 @@ def validate_changed_resources(
                 for p in declared.values()
             ):
                 raise ResourceBindingError("resource_configuration_incompatible", str(node.get("id")), kind)
-        if selected is not None and f"{kind}:{ref.id}" not in selected:
+        # A retrieval-only Build may use the configured default model for its answering LLM.
+        implicit_model = (
+            kind == "model"
+            and expected_node_resources is None
+            and selected is not None
+            and any(rid.startswith("knowledge-fs:") for rid in selected)
+            and not any(rid.startswith("model:") for rid in selected)
+        )
+        if selected is not None and f"{kind}:{ref.id}" not in selected and not implicit_model:
             raise ResourceBindingError("resource_selection_required", str(node.get("id")), kind)
         if expected_node_resources is not None:
             node_id = str(node.get("id"))
@@ -504,6 +512,9 @@ def validate_workspace_resources(
     expected_node_resources: dict[str, str] | None = None,
 ) -> None:
     """Recheck explicit targets even for an otherwise idempotent/no-op edit."""
+    from services.dify_builder.knowledge_spaces import validate_space_changes
+
+    validate_space_changes(before, after, tenant_id=tenant_id, account_id=account_id, confirmed_ids=confirmed_ids)
     if not expected_node_resources and not changed_resource_nodes(before, after):
         _validate_unbound_tool_drafts(before, after)
         return
