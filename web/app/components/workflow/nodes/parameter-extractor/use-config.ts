@@ -34,6 +34,10 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
   const { inputs, setInputs: doSetInputs } = useNodeCrud<ParameterExtractorNodeType>(id, payload)
   const inputRef = useRef(inputs)
 
+  useEffect(() => {
+    inputRef.current = inputs
+  }, [inputs])
+
   const setInputs = useCallback(
     (newInputs: ParameterExtractorNodeType) => {
       if (newInputs.memory && !newInputs.memory.role_prefix) {

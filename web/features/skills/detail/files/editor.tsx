@@ -5,7 +5,7 @@ import type {
   SkillFileResponse,
   SkillVersionResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { ChangeEvent, InputEvent, KeyboardEvent } from 'react'
+import type { ChangeEvent, InputEvent, KeyboardEvent, RefObject } from 'react'
 import type { SkillDraftMutationCoordinator } from '../mutations'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -126,8 +126,12 @@ type SkillFileEditorProps = {
 
 export function SkillFileEditor(props: SkillFileEditorProps) {
   const editorInstanceKey = `${props.selectedVersionId ?? 'draft'}:${props.file?.path ?? 'empty'}:${props.readonly ? 'readonly' : 'draft'}`
+  const latestDetailRef = useRef(props.detail)
+  latestDetailRef.current = props.detail
 
-  return <SkillFileEditorContent key={editorInstanceKey} {...props} />
+  return (
+    <SkillFileEditorContent key={editorInstanceKey} latestDetailRef={latestDetailRef} {...props} />
+  )
 }
 
 function SkillFileEditorContent({
@@ -136,6 +140,7 @@ function SkillFileEditorContent({
   file,
   draftMutationCoordinator,
   hasLocalUnpublishedChanges,
+  latestDetailRef,
   onLocalUnpublishedChangesChange,
   onPromoteFile,
   onOpenBuilder,
@@ -155,7 +160,7 @@ function SkillFileEditorContent({
   selectedVersion,
   selectedVersionId,
   skillId,
-}: SkillFileEditorProps) {
+}: SkillFileEditorProps & { latestDetailRef: RefObject<SkillDetailResponse | undefined> }) {
   const { t } = useTranslation(['skill'])
   const describeRequestError = useRequestErrorDescriber()
   const queryClient = useQueryClient()
@@ -339,10 +344,15 @@ function SkillFileEditorContent({
   })
 
   const saveDraftContent = useCallback(
-    async (content: string) => {
+    async (content: string, options?: { skipIfMissing?: boolean }) => {
       const currentDetail = detailRef.current
       const currentFile = fileRef.current
       if (!currentDetail || !currentFile || !canEdit || isSavingDraft) return false
+      if (options?.skipIfMissing) {
+        const latestFiles =
+          latestDetailRef.current?.files ?? draftMutationCoordinator.latestDetail?.files
+        if (latestFiles && !findFileByPath(latestFiles, currentFile.path)) return false
+      }
       if (saveConflictContentRef.current === content) {
         setHasSaveConflict(true)
         if (saveConflictReloadContentRef.current != null)
@@ -353,10 +363,19 @@ function SkillFileEditorContent({
       setHasSaveConflict(false)
       setSaveStatus('saving')
       try {
+        let skippedBecauseMissing = false
         const nextCachedDetail = await runSkillDraftMutation(
           draftMutationCoordinator,
-          async (expectedUpdatedAt) =>
-            saveDraftFile({
+          async (expectedUpdatedAt) => {
+            if (options?.skipIfMissing) {
+              const queuedFiles =
+                draftMutationCoordinator.latestDetail?.files ?? latestDetailRef.current?.files
+              if (queuedFiles && !findFileByPath(queuedFiles, currentFile.path)) {
+                skippedBecauseMissing = true
+                return draftMutationCoordinator.latestDetail ?? currentDetail
+              }
+            }
+            return saveDraftFile({
               params: {
                 skill_id: skillId,
               },
@@ -369,8 +388,10 @@ function SkillFileEditorContent({
                 path: currentFile.path,
                 size: content.length,
               },
-            }),
+            })
+          },
         )
+        if (skippedBecauseMissing) return false
 
         detailRef.current = nextCachedDetail
         fileRef.current =
@@ -466,6 +487,7 @@ function SkillFileEditorContent({
       describeRequestError,
       draftMutationCoordinator,
       isSavingDraft,
+      latestDetailRef,
       onDraftDetailChange,
       onSaveConflictConfirm,
       queryClient,
@@ -600,7 +622,7 @@ function SkillFileEditorContent({
       if (!canEditRef.current) return
       if (draftContentRef.current === lastSavedContentRef.current) return
 
-      void saveDraftContentRef.current(draftContentRef.current)
+      void saveDraftContentRef.current(draftContentRef.current, { skipIfMissing: true })
     }
   }, [])
 
