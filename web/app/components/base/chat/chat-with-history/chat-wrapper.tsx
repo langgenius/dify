@@ -188,6 +188,11 @@ const ChatWrapper = () => {
   // Resume once when history arrives, including histories loaded after the initial render.
   const resumedWorkflowRef = useRef<string | undefined>(undefined)
   useEffect(() => {
+    return () => {
+      resumedWorkflowRef.current = undefined
+    }
+  }, [])
+  useEffect(() => {
     if (!appPrevChatTree || appPrevChatTree.length === 0) return
 
     // Find the last answer item with workflow_run_id that needs resumption (DFS - find deepest first)
