@@ -8724,14 +8724,13 @@ match. Invalid IDs fail before the service and do not start a task.
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /features
-**Get workspace features and Console EndUser auth configuration availability**
+**Get workspace features and Console-only limits and settings**
 
 Get feature availability and limits for the current workspace
 Preconditions: an admitted Console account has an active workspace; the
 Console feature flag comes only from trusted deployment configuration.
-Postconditions: preserve workspace features and report the Console-only
-configuration gate without changing WebApp login, Guest personal-Connection
-policies, runtime authorization, or state. Feature-query failures propagate unchanged.
+Postconditions: report workspace features, EndUser auth configuration availability,
+and the limit enforced by Workflow Agent. Feature-query failures propagate unchanged.
 
 #### Responses
 
@@ -26113,6 +26112,7 @@ Expose Console feature entry points only after account admission.
 | model_load_balancing_enabled | boolean |  | Yes |
 | trigger_event | [Quota](#quota) |  | Yes |
 | webapp_copyright_enabled | boolean |  | Yes |
+| workflow_agent_text_variable_character_limit | integer | Maximum characters retained from each text variable referenced in a Workflow Agent task. | Yes |
 | workflow_collaboration_enabled | boolean |  | Yes |
 | workflow_collaboration_upgrade_available | boolean |  | Yes |
 | workspace_members | [LicenseLimitationModel](#licenselimitationmodel) |  | Yes |

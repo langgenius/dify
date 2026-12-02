@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol, assert_never, cast
+from typing import Any, Literal, Protocol, TypedDict, assert_never, cast
 
 from dify_agent.agent_stub.protocol import AgentStubFileMapping
 from dify_agent.layers.config import (
@@ -49,6 +49,7 @@ from clients.agent_backend import (
     redact_for_agent_backend_log,
 )
 from configs import dify_config
+from constants.workflow_agent import WORKFLOW_AGENT_TEXT_VARIABLE_CHARACTER_LIMIT
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
 from core.app.llm import model_access
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
@@ -115,6 +116,8 @@ _AGENT_STUB_FILE_TRANSFER_METHODS: Mapping[FileTransferMethod, AgentStubFileTran
     FileTransferMethod.REMOTE_URL: "remote_url",
 }
 _CANONICAL_DIFY_FILE_REFERENCE_PATTERN = r"^dify-file-ref:eyJyZWNvcmRfaWQiOi[A-Za-z0-9_-]+={0,2}$"
+_TRUNCATION_SUFFIX = "...[truncated]"
+_WORKFLOW_AGENT_NON_TEXT_CONTEXT_CHARACTER_LIMIT = 2_000
 
 
 class WorkflowAgentRuntimeRequestBuildError(ValueError):
@@ -129,6 +132,15 @@ class VariablePoolReader(Protocol):
     def get(self, selector: Sequence[str], /) -> Segment | None: ...
 
     def get_by_prefix(self, prefix: str, /) -> Mapping[str, object]: ...
+
+
+class WorkflowAgentTextTruncation(TypedDict):
+    """Describe the retained prefix of one referenced text value without storing its contents."""
+
+    selector: tuple[str, ...]
+    original_characters: int
+    limit: int
+    sent_characters: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +172,8 @@ class WorkflowAgentRuntimeRequest:
     available_tools: tuple[AgentRuntimeToolDefinition, ...] = ()
     # Display labels belong to the prepared API run, never the native request.
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
+    # Only the workflow execution record uses these diagnostics.
+    input_text_truncations: tuple[WorkflowAgentTextTruncation, ...] = ()
 
 
 class WorkflowAgentRuntimeRequestBuilder:
@@ -198,7 +212,9 @@ class WorkflowAgentRuntimeRequestBuilder:
             update={"previous_node_output_refs": self._effective_previous_node_output_refs(node_job)}
         )
         workflow_task_prompt = self._build_workflow_task_prompt(context, effective_node_job)
-        workflow_context_prompt = self._build_workflow_context_prompt(context, effective_node_job)
+        workflow_context_prompt, input_text_truncations = self._build_workflow_context_prompt(
+            context, effective_node_job
+        )
         workflow_job_prompt = workflow_task_prompt or self._WORKFLOW_JOB_PROMPT_FALLBACK
         user_prompt = workflow_context_prompt or self._WORKFLOW_USER_PROMPT_FALLBACK
         try:
@@ -332,6 +348,7 @@ class WorkflowAgentRuntimeRequestBuilder:
                 else ()
             ),
             tool_labels={name: label.copy() for name, label in tool_layers.tool_labels.items()},
+            input_text_truncations=input_text_truncations,
         )
 
     @staticmethod
@@ -449,16 +466,21 @@ class WorkflowAgentRuntimeRequestBuilder:
         self,
         context: WorkflowAgentRuntimeBuildContext,
         node_job: WorkflowNodeJobConfig,
-    ) -> str:
+    ) -> tuple[str, tuple[WorkflowAgentTextTruncation, ...]]:
+        """Render the context and describe any text prefixes sent in place of full values.
+
+        Each reference must resolve before the request can be sent. Diagnostics
+        describe the rendered context and contain only selectors and counts.
+        """
         lines: list[str] = []
         query = get_system_text(context.variable_pool, SystemVariableKey.QUERY)
         uploaded_files = self._summarize_uploaded_workflow_files(context.variable_pool)
-        resolved_outputs = self._resolve_previous_node_outputs(
+        resolved_outputs, input_text_truncations = self._resolve_previous_node_outputs(
             context.variable_pool,
             node_job.previous_node_output_refs,
         )
         if not query and uploaded_files is None and not resolved_outputs:
-            return ""
+            return "", ()
 
         lines.append("Workflow context loaded for this run:")
         if query:
@@ -469,11 +491,11 @@ class WorkflowAgentRuntimeRequestBuilder:
 
         if resolved_outputs:
             lines.append("- Previous node outputs:")
-            for item in resolved_outputs:
-                lines.append(f"  - {item['label']}: {item['value']}")
+            for label, value in resolved_outputs:
+                lines.append(f"  - {label}: {value}")
 
         lines.append("The above workflow context is run-specific. Do not treat it as Agent Soul or persistent memory.")
-        return "\n".join(lines)
+        return "\n".join(lines), tuple(input_text_truncations)
 
     def _summarize_uploaded_workflow_files(self, variable_pool: VariablePoolReader) -> str | None:
         files = get_system_value(variable_pool, SystemVariableKey.FILES)
@@ -512,18 +534,36 @@ class WorkflowAgentRuntimeRequestBuilder:
         self,
         variable_pool: VariablePoolReader,
         refs: Sequence[WorkflowPreviousNodeOutputRef],
-    ) -> list[dict[str, Any]]:
-        resolved: list[dict[str, Any]] = []
+    ) -> tuple[list[tuple[str, str]], list[WorkflowAgentTextTruncation]]:
+        """Resolve each reference before rendering and record each clipped text value."""
+        resolved: list[tuple[str, str]] = []
+        truncations: list[WorkflowAgentTextTruncation] = []
+        limit = WORKFLOW_AGENT_TEXT_VARIABLE_CHARACTER_LIMIT
         for ref in refs:
-            label, value = self._resolve_previous_node_output(variable_pool, ref)
-            resolved.append({"label": label, "value": self._summarize_value(value)})
-        return resolved
+            selector, value = self._resolve_previous_node_output(variable_pool, ref)
+            if isinstance(value, str):
+                original_characters = len(value)
+                if original_characters > limit:
+                    truncations.append(
+                        {
+                            "selector": selector,
+                            "original_characters": original_characters,
+                            "limit": limit,
+                            "sent_characters": limit,
+                        }
+                    )
+                    value = value[:limit] + _TRUNCATION_SUFFIX
+                rendered_value = value
+            else:
+                rendered_value = self._summarize_value(value)
+            resolved.append((".".join(selector), rendered_value))
+        return resolved, truncations
 
     @staticmethod
     def _resolve_previous_node_output(
         variable_pool: VariablePoolReader, ref: WorkflowPreviousNodeOutputRef
-    ) -> tuple[str, Any]:
-        """Resolve a canonical selector to its label and unmodified workflow value.
+    ) -> tuple[tuple[str, ...], Any]:
+        """Resolve a canonical selector to its path and unmodified workflow value.
 
         The pool must contain the referenced segment. Invalid or missing references
         raise the existing request-build error; no pool state is changed.
@@ -540,17 +580,18 @@ class WorkflowAgentRuntimeRequestBuilder:
                 "missing_previous_node_output",
                 f"Workflow Agent node cannot resolve previous node output {'.'.join(selector)}.",
             )
-        return ".".join(selector), segment.value
+        return selector, segment.value
 
     @staticmethod
     def _summarize_value(value: Any) -> str:
+        """Render file mappings and retain the legacy preview limit for other values."""
         prompt_payload, used_download_mapping = WorkflowAgentRuntimeRequestBuilder._resolve_prompt_payload_value(value)
         if used_download_mapping:
             return json.dumps(prompt_payload, ensure_ascii=False, separators=(",", ":"))
 
         text = str(value)
-        if len(text) > 2000:
-            return text[:2000] + "...[truncated]"
+        if len(text) > _WORKFLOW_AGENT_NON_TEXT_CONTEXT_CHARACTER_LIMIT:
+            return text[:_WORKFLOW_AGENT_NON_TEXT_CONTEXT_CHARACTER_LIMIT] + _TRUNCATION_SUFFIX
         return text
 
     @classmethod

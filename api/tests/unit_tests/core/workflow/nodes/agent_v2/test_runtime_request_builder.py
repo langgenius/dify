@@ -1712,6 +1712,47 @@ def test_scalar_previous_node_output_appears_in_workflow_context_section():
     assert "  - previous-node.text: Previous result" in user_prompt
 
 
+def test_previous_node_text_limit_applies_per_variable_and_counts_unicode_code_points():
+    at_limit = "界🙂" * 2_000
+    short_value = "x" * 500
+    values = {
+        ("previous-node", "boundary"): at_limit,
+        ("previous-node", "overflow"): at_limit + "余",
+        ("previous-node", "short"): short_value,
+    }
+
+    class TextVariablePool(FakeVariablePool):
+        def get(self, selector):
+            value = values.get(tuple(selector))
+            return StringSegment(value=value) if value is not None else super().get(selector)
+
+    context = replace(_context(), variable_pool=TextVariablePool())
+    context.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
+        {
+            "workflow_prompt": (
+                "Read {{#previous-node.boundary#}}, {{#previous-node.overflow#}}, "
+                "{{#previous-node.short#}}, and {{#previous-node.overflow#}} again."
+            )
+        }
+    )
+
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
+
+    prompt_lines = _workflow_user_prompt(result).splitlines()
+    assert f"  - previous-node.boundary: {at_limit}" in prompt_lines
+    assert prompt_lines.count(f"  - previous-node.overflow: {at_limit}...[truncated]") == 1
+    assert f"  - previous-node.short: {short_value}" in prompt_lines
+    assert result.input_text_truncations == (
+        {
+            "selector": ("previous-node", "overflow"),
+            "original_characters": 4_001,
+            "limit": 4_000,
+            "sent_characters": 4_000,
+        },
+    )
+    assert "input_text_truncations" not in result.request.metadata
+
+
 def test_stale_previous_node_refs_are_ignored_when_workflow_prompt_has_no_frontend_markers():
     context = _context()
     context.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
@@ -1919,7 +1960,7 @@ def test_workflow_image_conversion_rejects_non_image_content(monkeypatch: pytest
 
 
 def test_previous_node_remote_url_file_mapping_is_not_truncated_in_workflow_context():
-    remote_url = "https://example.com/" + ("a" * 2100) + ".pdf"
+    remote_url = "https://example.com/" + ("a" * 4_500) + ".pdf"
 
     class LongRemoteUrlVariablePool(FakeVariablePool):
         def get(self, selector):
@@ -1952,6 +1993,7 @@ def test_previous_node_remote_url_file_mapping_is_not_truncated_in_workflow_cont
         "url": remote_url,
     }
     assert "...[truncated]" not in _workflow_user_prompt(result)
+    assert not result.input_text_truncations
 
 
 # ── Agent config declaration layer ────────────────────────────────────────────

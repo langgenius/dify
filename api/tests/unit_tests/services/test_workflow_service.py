@@ -3256,6 +3256,23 @@ class TestWorkflowServiceCases:
             assert node_execution.status == WorkflowNodeExecutionStatus.FAILED
             assert node_execution.error == "catastrophic failure"
 
+        def test_failed_agent_preview_keeps_input_and_truncation_diagnostics(self, service: WorkflowService) -> None:
+            note = {"selector": ["start", "text"], "original_characters": 4001, "limit": 4000, "sent_characters": 4000}
+            result = NodeRunResult(
+                status=WorkflowNodeExecutionStatus.FAILED,
+                inputs={"agent_backend_request": {"prompt": "accepted request"}},
+                error="Agent failed after accepting the request",
+                metadata={WorkflowNodeExecutionMetadataKey.AGENT_LOG: {"input_text_truncations": [note]}},
+            )
+            execution = MagicMock()
+
+            service._populate_execution_result(execution, result, False, result.error)
+
+            assert execution.status == WorkflowNodeExecutionStatus.FAILED
+            assert execution.error == result.error
+            assert execution.inputs == result.inputs
+            assert execution.metadata == result.metadata
+
         def test_populate_execution_result_should_set_error_field_for_exception_status(
             self, service: WorkflowService
         ) -> None:
