@@ -16,7 +16,14 @@ from services.retention.log_export_task import (
     LogExportLeaseBusyError,
     LogExportStatus,
 )
-from services.retention.log_export_task_cache import RedisLogExportTasks
+from services.retention.log_export_task_cache import (
+    _LOG_EXPORT_QUEUED_TENANTS_KEY,
+    _QUEUED_TENANT_PRUNE_GRACE_MS,
+    _RECORD_LOG_EXPORT_QUEUE_TENANT,
+    RedisLogExportTasks,
+    iter_log_export_queue_tenants,
+    prune_empty_log_export_queue_tenant,
+)
 from tasks import log_export_tasks
 from tests.helpers.unit.log_export_fixtures import LogExportRedisIo
 from tests.helpers.unit.tasks.task_options import task_options
@@ -164,3 +171,69 @@ def test_worker_dispatches_next_workspace_export_after_failure(
         },
         task_id=second.task_id,
     )
+
+
+def test_recover_log_export_queues_dispatches_indexed_tenants_without_keyspace_scan(
+    log_export_publish: MagicMock,
+    log_export_redis: LogExportRedisIo,
+    conversation_export_task: ConversationLogExportTask,
+) -> None:
+    """Recover queued heads via the ZSet index and prune empty workspaces only after the grace window."""
+    store = RedisLogExportTasks(
+        redis=log_export_redis.client, task_type=ConversationLogExportTask, export_kind=LogExportKind.CONVERSATION
+    )
+    pending = conversation_export_task.model_copy(update={"tenant_id": "tenant-pending", "task_id": "pending-task"})
+    completed = conversation_export_task.model_copy(update={"tenant_id": "tenant-done", "task_id": "done-task"})
+    assert store.save(pending)
+    assert store.save(completed)
+    claimed = store.claim(completed)
+    assert claimed is not None
+    assert store.finish(claimed, status=LogExportStatus.READY, storage_key="done.csv") is not None
+
+    with patch.object(
+        log_export_redis.client,
+        "_require_client",
+        side_effect=AssertionError("recovery must not fall back to raw Redis commands like scan_iter"),
+    ):
+        log_export_tasks.recover_log_export_queues.run()
+
+        log_export_publish.assert_called_once_with(
+            kwargs={
+                "tenant_id": pending.tenant_id,
+                "app_id": pending.app_id,
+                "task_id": pending.task_id,
+                "export_kind": "conversation",
+            },
+            task_id=pending.task_id,
+        )
+        assert set(log_export_redis.queued_tenants) == {"tenant-pending", "tenant-done"}
+
+        log_export_redis.clock_ms += _QUEUED_TENANT_PRUNE_GRACE_MS
+        log_export_tasks.recover_log_export_queues.run()
+
+    log_export_publish.assert_called_once()
+    assert set(log_export_redis.queued_tenants) == {"tenant-pending"}
+
+
+def test_prune_empty_queue_tenant_skips_when_concurrent_save_bumps_index_score(
+    log_export_redis: LogExportRedisIo,
+    conversation_export_task: ConversationLogExportTask,
+) -> None:
+    """Keep a workspace indexed if a newer save registers it before recovery finishes pruning."""
+    store = RedisLogExportTasks(
+        redis=log_export_redis.client, task_type=ConversationLogExportTask, export_kind=LogExportKind.CONVERSATION
+    )
+    assert store.save(conversation_export_task)
+    claimed = store.claim(conversation_export_task)
+    assert claimed is not None
+    assert store.finish(claimed, status=LogExportStatus.READY, storage_key="done.csv") is not None
+
+    log_export_redis.clock_ms += _QUEUED_TENANT_PRUNE_GRACE_MS
+    (snapshot,) = list(iter_log_export_queue_tenants(log_export_redis.client))
+
+    record_tenant = log_export_redis.client.register_script(_RECORD_LOG_EXPORT_QUEUE_TENANT)
+    bumped_score = record_tenant(keys=[_LOG_EXPORT_QUEUED_TENANTS_KEY], args=[conversation_export_task.tenant_id])
+    assert bumped_score > snapshot.recorded_at_ms
+
+    assert not prune_empty_log_export_queue_tenant(log_export_redis.client, snapshot)
+    assert conversation_export_task.tenant_id in log_export_redis.queued_tenants

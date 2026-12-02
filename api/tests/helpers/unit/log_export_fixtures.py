@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -27,6 +27,8 @@ class LogExportRedisIo:
     renew_calls: int = 0
     renew_error: Exception | None = None
     finish_error: Exception | None = None
+    queued_tenants: dict[str, int] = field(default_factory=dict)
+    clock_ms: int = 1_700_000_000_000
 
 
 @pytest.fixture
@@ -37,6 +39,42 @@ def log_export_redis(monkeypatch: pytest.MonkeyPatch) -> Iterator[LogExportRedis
     ttls: dict[str, int] = {}
     queues: dict[str, list[str]] = {}
     active: dict[str, set[str]] = {}
+    scan_snapshot: list[tuple[str, int]] = []
+
+    def record_queue_tenant(*, keys: list[str], args: list[Any]) -> int:
+        assert keys == [log_export_task_cache._LOG_EXPORT_QUEUED_TENANTS_KEY]
+        tenant_id = str(args[0])
+        score = io.clock_ms
+        current = io.queued_tenants.get(tenant_id)
+        if current is not None and current >= score:
+            score = current + 1
+        io.queued_tenants[tenant_id] = score
+        return score
+
+    def scan_queue_tenants(*, keys: list[str], args: list[Any]) -> list[Any]:
+        nonlocal scan_snapshot
+        assert keys == [log_export_task_cache._LOG_EXPORT_QUEUED_TENANTS_KEY]
+        cursor = int(args[0])
+        count = max(1, int(args[1]))
+        if cursor == 0:
+            scan_snapshot = list(io.queued_tenants.items())
+        chunk = scan_snapshot[cursor : cursor + count]
+        next_cursor = cursor + len(chunk)
+        cursor_token = b"0" if next_cursor >= len(scan_snapshot) else str(next_cursor).encode()
+        entries: list[bytes] = []
+        for tenant_id, score in chunk:
+            entries.extend((tenant_id.encode(), str(score).encode()))
+        return [io.clock_ms, cursor_token, entries]
+
+    def prune_queue_tenant(*, keys: list[str], args: list[Any]) -> int:
+        assert keys == [log_export_task_cache._LOG_EXPORT_QUEUED_TENANTS_KEY]
+        tenant_id = str(args[0])
+        expected_score = int(args[1])
+        current = io.queued_tenants.get(tenant_id)
+        if current is not None and current <= expected_score:
+            del io.queued_tenants[tenant_id]
+            return 1
+        return 0
 
     def setex(key: str, ttl: int, payload: str) -> None:
         cache[key] = payload
@@ -139,6 +177,9 @@ def log_export_redis(monkeypatch: pytest.MonkeyPatch) -> Iterator[LogExportRedis
 
     scripts = {
         _CHANGE_EMAIL_STATE: read_email_preference,
+        log_export_task_cache._RECORD_LOG_EXPORT_QUEUE_TENANT: record_queue_tenant,
+        log_export_task_cache._SCAN_LOG_EXPORT_QUEUE_TENANTS: scan_queue_tenants,
+        log_export_task_cache._PRUNE_LOG_EXPORT_QUEUE_TENANT: prune_queue_tenant,
         log_export_task_cache._SAVE_LOG_EXPORT_TASK: save,
         log_export_task_cache._READ_LOG_EXPORT_HEAD: read_head,
         log_export_task_cache._RESERVE_LOG_EXPORT_DISPATCH: reserve_dispatch,

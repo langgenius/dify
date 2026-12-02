@@ -19,9 +19,15 @@ from services.retention.log_export_task import (
 )
 from services.retention.log_export_task_cache import (
     _CLAIM_LOG_EXPORT_TASK,
+    _LOG_EXPORT_QUEUED_TENANTS_KEY,
+    _QUEUED_TENANT_PRUNE_GRACE_MS,
+    _RECORD_LOG_EXPORT_QUEUE_TENANT,
     _RESERVE_LOG_EXPORT_DISPATCH,
     _SAVE_LOG_EXPORT_TASK,
+    QueuedLogExportTenant,
     RedisLogExportTasks,
+    iter_log_export_queue_tenants,
+    prune_empty_log_export_queue_tenant,
     reserve_log_export_dispatch,
 )
 
@@ -474,3 +480,65 @@ def test_repeated_worker_loss_stops_after_three_attempts(application_redis: Redi
     assert result.status == LogExportStatus.FAILED
     assert store.claim(next_task) is not None
     store.save(LogExportTask[str].pending(tenant_id="tenant", app_id="app", requested_by="admin", filters="all"))
+
+
+def test_queue_recovery_index_tracks_workspaces_and_prunes_empty_queues_with_cas(
+    application_redis: RedisClientWrapper,
+) -> None:
+    """Index active workspaces in a ZSet and prune empty ones only after grace expiry without racing new saves."""
+    store = RedisLogExportTasks(
+        redis=application_redis, task_type=LogExportTask[str], export_kind=LogExportKind.CONVERSATION
+    )
+    active = LogExportTask[str].pending(tenant_id="tenant-active", app_id="app", requested_by="admin", filters="all")
+    finished = LogExportTask[str].pending(
+        tenant_id="tenant-finished", app_id="app", requested_by="admin", filters="all"
+    )
+    assert store.save(active)
+    assert store.save(finished)
+
+    indexed = {entry.tenant_id: entry for entry in iter_log_export_queue_tenants(application_redis)}
+    assert set(indexed) == {"tenant-active", "tenant-finished"}
+    active_entry = indexed["tenant-active"]
+    finished_entry = indexed["tenant-finished"]
+
+    aged_active = QueuedLogExportTenant(
+        tenant_id=active_entry.tenant_id,
+        recorded_at_ms=active_entry.recorded_at_ms,
+        observed_at_ms=active_entry.recorded_at_ms + _QUEUED_TENANT_PRUNE_GRACE_MS,
+    )
+    assert not prune_empty_log_export_queue_tenant(application_redis, aged_active)
+
+    claimed = store.claim(finished)
+    assert claimed is not None
+    assert store.finish(claimed, status=LogExportStatus.READY, storage_key="finished.csv") is not None
+
+    within_grace = QueuedLogExportTenant(
+        tenant_id=finished_entry.tenant_id,
+        recorded_at_ms=finished_entry.recorded_at_ms,
+        observed_at_ms=finished_entry.recorded_at_ms + _QUEUED_TENANT_PRUNE_GRACE_MS - 1,
+    )
+    assert not prune_empty_log_export_queue_tenant(application_redis, within_grace)
+
+    stale_finished = QueuedLogExportTenant(
+        tenant_id=finished_entry.tenant_id,
+        recorded_at_ms=finished_entry.recorded_at_ms,
+        observed_at_ms=finished_entry.recorded_at_ms + _QUEUED_TENANT_PRUNE_GRACE_MS,
+    )
+    record_tenant = application_redis.register_script(_RECORD_LOG_EXPORT_QUEUE_TENANT)
+    bumped_score = record_tenant(keys=[_LOG_EXPORT_QUEUED_TENANTS_KEY], args=[finished.tenant_id])
+    assert bumped_score > finished_entry.recorded_at_ms
+    assert not prune_empty_log_export_queue_tenant(application_redis, stale_finished)
+
+    refreshed = {entry.tenant_id: entry for entry in iter_log_export_queue_tenants(application_redis)}
+    assert set(refreshed) == {"tenant-active", "tenant-finished"}
+    refreshed_finished = refreshed["tenant-finished"]
+    assert refreshed_finished.recorded_at_ms == bumped_score
+
+    aged_finished = QueuedLogExportTenant(
+        tenant_id=refreshed_finished.tenant_id,
+        recorded_at_ms=refreshed_finished.recorded_at_ms,
+        observed_at_ms=refreshed_finished.recorded_at_ms + _QUEUED_TENANT_PRUNE_GRACE_MS,
+    )
+    assert prune_empty_log_export_queue_tenant(application_redis, aged_finished)
+    remaining = {entry.tenant_id for entry in iter_log_export_queue_tenants(application_redis)}
+    assert remaining == {"tenant-active"}

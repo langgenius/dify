@@ -7,7 +7,11 @@ from celery import shared_task
 
 from extensions.ext_redis import redis_client
 from services.retention.log_export_task import LogExportKind, LogExportLeaseBusyError
-from services.retention.log_export_task_cache import iter_log_export_queue_tenants, reserve_log_export_dispatch
+from services.retention.log_export_task_cache import (
+    iter_log_export_queue_tenants,
+    prune_empty_log_export_queue_tenant,
+    reserve_log_export_dispatch,
+)
 
 if TYPE_CHECKING:
     from extensions.ext_redis import RedisClientWrapper
@@ -76,5 +80,9 @@ def prepare_log_export_task(*, tenant_id: str, app_id: str, task_id: str, export
 @shared_task(name="tasks.log_export_tasks.recover_log_export_queues", queue="retention", ignore_result=True)
 def recover_log_export_queues() -> None:
     """Retry dispatch for workspace heads whose delivery or worker acknowledgment was lost."""
-    for tenant_id in iter_log_export_queue_tenants(redis_client):
-        dispatch_log_export_head(tenant_id, redis=redis_client)
+    for tenant in iter_log_export_queue_tenants(redis_client):
+        dispatch_log_export_head(tenant.tenant_id, redis=redis_client)
+        try:
+            prune_empty_log_export_queue_tenant(redis_client, tenant)
+        except Exception:
+            logger.exception("Could not prune empty log export queue index entry: tenant=%s", tenant.tenant_id)

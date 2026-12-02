@@ -2,6 +2,7 @@
 
 from collections.abc import Generator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -17,7 +18,6 @@ from redis.exceptions import (
     TryAgainError,
 )
 
-from extensions.redis_names import serialize_redis_name
 from libs.datetime_utils import utc_now
 from services.retention.log_export_task import (
     LogExportKind,
@@ -39,6 +39,35 @@ _DISPATCH_LEASE_SECONDS = 600
 _READY_TASK_TTL = timedelta(days=7)
 _TERMINAL_TASK_TTL = timedelta(days=1)
 _LOG_EXPORT_QUEUE_KEY_PREFIX = "log_export_queue:"
+_LOG_EXPORT_QUEUED_TENANTS_KEY = "log_export_queued_tenants"
+_QUEUED_TENANT_PRUNE_GRACE_MS = 60_000
+_QUEUED_TENANT_SCAN_COUNT = 500
+
+_RECORD_LOG_EXPORT_QUEUE_TENANT = """
+local clock = redis.call("TIME")
+local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+local current = redis.call("ZSCORE", KEYS[1], ARGV[1])
+if current and tonumber(current) >= now then
+    now = tonumber(current) + 1
+end
+redis.call("ZADD", KEYS[1], now, ARGV[1])
+return now
+"""
+
+_SCAN_LOG_EXPORT_QUEUE_TENANTS = """
+local clock = redis.call("TIME")
+local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+local page = redis.call("ZSCAN", KEYS[1], ARGV[1], "COUNT", ARGV[2])
+return {now, page[1], page[2]}
+"""
+
+_PRUNE_LOG_EXPORT_QUEUE_TENANT = """
+local score = redis.call("ZSCORE", KEYS[1], ARGV[1])
+if score and tonumber(score) <= tonumber(ARGV[2]) then
+    return redis.call("ZREM", KEYS[1], ARGV[1])
+end
+return 0
+"""
 
 _SAVE_LOG_EXPORT_TASK = """
 -- The task key identifies a previously admitted submission after a lost Redis response.
@@ -205,12 +234,52 @@ def _active_key(tenant_id: str) -> str:
     return f"log_export_active:{{{tenant_id}}}"
 
 
-def iter_log_export_queue_tenants(redis: "RedisClientWrapper") -> Generator[str]:
-    """Read workspace IDs from the physical Redis keys for active export queues."""
-    prefix = serialize_redis_name(f"{_LOG_EXPORT_QUEUE_KEY_PREFIX}{{")
-    for raw in redis.scan_iter(match=f"{prefix}*}}", count=500):
-        key = raw.decode() if isinstance(raw, bytes) else raw
-        yield key.removeprefix(prefix).removesuffix("}")
+@dataclass(frozen=True, slots=True)
+class QueuedLogExportTenant:
+    """Snapshot of a workspace tracked in the recovery index alongside Redis server time."""
+
+    tenant_id: str
+    recorded_at_ms: int
+    observed_at_ms: int
+
+
+def iter_log_export_queue_tenants(redis: "RedisClientWrapper") -> Generator[QueuedLogExportTenant]:
+    """Iterate workspaces registered in the active export index without scanning the full Redis keyspace."""
+    scan = redis.register_script(_SCAN_LOG_EXPORT_QUEUE_TENANTS)
+    cursor = "0"
+    seen: set[str] = set()
+    while True:
+        now_ms, raw_cursor, entries = scan(
+            keys=[_LOG_EXPORT_QUEUED_TENANTS_KEY], args=[cursor, _QUEUED_TENANT_SCAN_COUNT]
+        )
+        observed_at_ms = int(now_ms)
+        for index in range(0, len(entries), 2):
+            raw_tenant = entries[index]
+            raw_score = entries[index + 1]
+            tenant_id = raw_tenant.decode() if isinstance(raw_tenant, bytes) else str(raw_tenant)
+            if tenant_id in seen:
+                continue
+            seen.add(tenant_id)
+            score_text = raw_score.decode() if isinstance(raw_score, bytes) else str(raw_score)
+            yield QueuedLogExportTenant(
+                tenant_id=tenant_id,
+                recorded_at_ms=int(float(score_text)),
+                observed_at_ms=observed_at_ms,
+            )
+        cursor = raw_cursor.decode() if isinstance(raw_cursor, bytes) else str(raw_cursor)
+        if cursor == "0":
+            break
+
+
+def prune_empty_log_export_queue_tenant(redis: "RedisClientWrapper", tenant: QueuedLogExportTenant) -> bool:
+    """Remove an empty workspace from the recovery index once its grace window passes and no newer save bumped it."""
+    if tenant.observed_at_ms - tenant.recorded_at_ms < _QUEUED_TENANT_PRUNE_GRACE_MS:
+        return False
+    head = redis.register_script(_READ_LOG_EXPORT_HEAD)
+    if head(keys=[_queue_key(tenant.tenant_id)]):
+        return False
+    prune = redis.register_script(_PRUNE_LOG_EXPORT_QUEUE_TENANT)
+    return bool(prune(keys=[_LOG_EXPORT_QUEUED_TENANTS_KEY], args=[tenant.tenant_id, tenant.recorded_at_ms]))
 
 
 def reserve_log_export_dispatch(redis: "RedisClientWrapper", tenant_id: str) -> tuple[LogExportKind, str, str] | None:
@@ -280,6 +349,8 @@ class RedisLogExportTasks[FiltersT]:
         """Append once to the workspace FIFO unless the requester already has an active export in this app."""
         key, _, active, queue = self._execution_keys(task)
         latest_key = self._latest_key(tenant_id=task.tenant_id, app_id=task.app_id, requested_by=task.requested_by)
+        record_tenant = self._redis.register_script(_RECORD_LOG_EXPORT_QUEUE_TENANT)
+        record_tenant(keys=[_LOG_EXPORT_QUEUED_TENANTS_KEY], args=[task.tenant_id])
         save = self._redis.register_script(_SAVE_LOG_EXPORT_TASK)
         result = save(
             keys=[key, latest_key, active, queue],
