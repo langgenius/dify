@@ -24,6 +24,7 @@ from controllers.console.wraps import RBACPermission
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.end_user_fields import SimpleEndUser
+from fields.log_export_fields import MAX_LOG_FILTER_IDS
 from fields.member_fields import SimpleAccount
 from graphon.enums import WorkflowExecutionStatus
 from libs.exception import BaseHTTPException
@@ -44,8 +45,12 @@ class WorkflowAppLogQuery(BaseModel):
     created_at__after: datetime | None = Field(default=None, description="Filter logs created after this timestamp")
     created_by_end_user_session_id: str | None = Field(default=None, description="Filter by end user session ID")
     created_by_account: str | None = Field(default=None, description="Filter by account")
-    end_user_ids: list[UUID] = Field(default_factory=list, description="End user IDs to include")
-    account_ids: list[UUID] = Field(default_factory=list, description="Account IDs to include")
+    end_user_ids: list[UUID] = Field(
+        default_factory=list, max_length=MAX_LOG_FILTER_IDS, description="End user IDs to include"
+    )
+    account_ids: list[UUID] = Field(
+        default_factory=list, max_length=MAX_LOG_FILTER_IDS, description="Account IDs to include"
+    )
     detail: bool = Field(default=False, description="Whether to return detailed logs")
     page: int = Field(default=1, ge=1, le=99999, description="Page number (1-99999)")
     limit: int = Field(default=20, ge=1, le=100, description="Number of items per page (1-100)")

@@ -65,6 +65,7 @@ from fields.agent_fields import (
 )
 from fields.api_key_fields import ApiKeyItem, ApiKeyList
 from fields.base import ResponseModel
+from fields.log_export_fields import MAX_LOG_FILTER_IDS
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
@@ -258,8 +259,12 @@ class AgentLogMessagesQuery(BaseModel):
 class AgentLogsQuery(AgentLogMessagesQuery):
     """Add identity filters to the Agent log list query."""
 
-    end_user_ids: list[UUID] = Field(default_factory=list, description="Include logs from these end users")
-    account_ids: list[UUID] = Field(default_factory=list, description="Include logs from these workspace accounts")
+    end_user_ids: list[UUID] = Field(
+        default_factory=list, max_length=MAX_LOG_FILTER_IDS, description="Include logs from these end users"
+    )
+    account_ids: list[UUID] = Field(
+        default_factory=list, max_length=MAX_LOG_FILTER_IDS, description="Include logs from these workspace accounts"
+    )
 
     @override
     def to_query(self) -> AgentLogQuery:

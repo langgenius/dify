@@ -45,6 +45,7 @@ from fields.conversation_fields import (
 from fields.conversation_fields import (
     ConversationWithSummaryPagination as ConversationWithSummaryPaginationResponse,
 )
+from fields.log_export_fields import MAX_LOG_FILTER_IDS
 from libs.datetime_utils import parse_time_range
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
@@ -64,8 +65,12 @@ class ConversationLogFilterQuery(BaseModel):
     annotation_status: Literal["annotated", "not_annotated", "all"] = Field(
         default="all", description="Annotation status filter"
     )
-    end_user_ids: list[UUID] = Field(default_factory=list, description="End user IDs to include")
-    account_ids: list[UUID] = Field(default_factory=list, description="Account IDs to include")
+    end_user_ids: list[UUID] = Field(
+        default_factory=list, max_length=MAX_LOG_FILTER_IDS, description="End user IDs to include"
+    )
+    account_ids: list[UUID] = Field(
+        default_factory=list, max_length=MAX_LOG_FILTER_IDS, description="Account IDs to include"
+    )
 
     @field_validator("start", "end", mode="before")
     @classmethod

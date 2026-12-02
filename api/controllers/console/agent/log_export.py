@@ -29,6 +29,8 @@ from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.log_export_fields import (
+    MAX_LOG_EXPORT_IDENTITY_LABELS,
+    MAX_LOG_FILTER_IDS,
     LogExportEmailNotificationPayload,
     LogExportEmailNotificationResponse,
     LogExportEstimatedRows,
@@ -63,9 +65,15 @@ from services.retention.log_export_task import (
 
 
 class AgentLogExportPreviewQuery(BaseModel):
-    sources: list[str] = Field(default_factory=list, description="Source IDs from the Agent Logs filters")
-    end_user_ids: list[UUID] = Field(default_factory=list, description="Include logs from these end users")
-    account_ids: list[UUID] = Field(default_factory=list, description="Include logs from these workspace accounts")
+    sources: list[str] = Field(
+        default_factory=list, max_length=MAX_LOG_FILTER_IDS, description="Source IDs from the Agent Logs filters"
+    )
+    end_user_ids: list[UUID] = Field(
+        default_factory=list, max_length=MAX_LOG_FILTER_IDS, description="Include logs from these end users"
+    )
+    account_ids: list[UUID] = Field(
+        default_factory=list, max_length=MAX_LOG_FILTER_IDS, description="Include logs from these workspace accounts"
+    )
     start: str | None = Field(
         default=None, description="Inclusive start time in the account timezone (YYYY-MM-DD HH:MM)"
     )
@@ -93,7 +101,7 @@ class AgentLogExportCreatePayload(AgentLogExportPreviewQuery):
 
     model_config = ConfigDict(extra="forbid")
 
-    identity_labels: tuple[LogExportIdentityLabel, ...] = ()
+    identity_labels: tuple[LogExportIdentityLabel, ...] = Field(default=(), max_length=MAX_LOG_EXPORT_IDENTITY_LABELS)
     estimated_rows: LogExportEstimatedRows = None
 
 
@@ -110,13 +118,16 @@ class AgentLogExportTaskResponse(LogExportTaskResponse):
     status: Literal["pending"]
 
 
-class AgentLogExportStatusResponse(LogExportTaskResponse):
+class _AgentLogExportTaskStateResponse(LogExportTaskResponse):
     status: LogExportStatus
     progress: LogExportProgressResponse | None = None
+
+
+class AgentLogExportStatusResponse(_AgentLogExportTaskStateResponse):
     email_notification: LogExportEmailState | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
-class AgentLogExportLatestTaskResponse(AgentLogExportStatusResponse):
+class AgentLogExportLatestTaskResponse(_AgentLogExportTaskStateResponse):
     filters: AgentLogExportFilters
     identity_labels: tuple[LogExportIdentityLabel, ...] = ()
     expires_at: datetime | None = Field(default=None, description="UTC deadline for downloading the export")

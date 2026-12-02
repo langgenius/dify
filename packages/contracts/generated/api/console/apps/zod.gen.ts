@@ -3706,12 +3706,12 @@ export const zLogExportIdentityLabel = z.object({
  * ConversationLogExportCreatePayload
  */
 export const zConversationLogExportCreatePayload = z.object({
-  account_ids: z.array(z.uuid()).optional(),
+  account_ids: z.array(z.uuid()).max(100).optional(),
   annotation_status: z.enum(['all', 'annotated', 'not_annotated']).optional().default('all'),
   end: z.string().nullish(),
-  end_user_ids: z.array(z.uuid()).optional(),
+  end_user_ids: z.array(z.uuid()).max(100).optional(),
   estimated_rows: z.int().gte(0).nullish(),
-  identity_labels: z.array(zLogExportIdentityLabel).optional().default([]),
+  identity_labels: z.array(zLogExportIdentityLabel).max(200).optional().default([]),
   keyword: z.string().nullish(),
   sort_by: z
     .enum(['-created_at', '-updated_at', 'created_at', 'updated_at'])
@@ -3726,12 +3726,12 @@ export const zConversationLogExportCreatePayload = z.object({
  * Submit unpaginated preview filters and their display labels for the export.
  */
 export const zWorkflowLogExportCreatePayload = z.object({
-  account_ids: z.array(z.uuid()).optional(),
+  account_ids: z.array(z.uuid()).max(100).optional(),
   created_at__after: z.iso.datetime().nullish(),
   created_at__before: z.iso.datetime().nullish(),
-  end_user_ids: z.array(z.uuid()).optional(),
+  end_user_ids: z.array(z.uuid()).max(100).optional(),
   estimated_rows: z.int().gte(0).nullish(),
-  identity_labels: z.array(zLogExportIdentityLabel).optional().default([]),
+  identity_labels: z.array(zLogExportIdentityLabel).max(200).optional().default([]),
   keyword: z.string().nullish(),
   status: zWorkflowExecutionStatus.nullish(),
 })
@@ -4285,7 +4285,6 @@ export const zWorkflowLogExportFiltersResponse = z.object({
  * WorkflowLogExportLatestTaskResponse
  */
 export const zWorkflowLogExportLatestTaskResponse = z.object({
-  email_notification: zLogExportEmailState.nullish(),
   estimated_rows: z.int().gte(0).nullish(),
   expires_at: z.iso.datetime().nullish(),
   filters: zWorkflowLogExportFiltersResponse,
@@ -4989,7 +4988,6 @@ export const zConversationLogExportFiltersResponse = z.object({
  * ConversationLogExportLatestTaskResponse
  */
 export const zConversationLogExportLatestTaskResponse = z.object({
-  email_notification: zLogExportEmailState.nullish(),
   estimated_rows: z.int().gte(0).nullish(),
   expires_at: z.iso.datetime().nullish(),
   filters: zConversationLogExportFiltersResponse,
@@ -8069,10 +8067,10 @@ export const zGetAppsByAppIdChatConversationsPath = z.object({
 })
 
 export const zGetAppsByAppIdChatConversationsQuery = z.object({
-  account_ids: z.array(z.uuid()).optional(),
+  account_ids: z.array(z.uuid()).max(100).optional(),
   annotation_status: z.enum(['all', 'annotated', 'not_annotated']).optional().default('all'),
   end: z.string().optional(),
-  end_user_ids: z.array(z.uuid()).optional(),
+  end_user_ids: z.array(z.uuid()).max(100).optional(),
   keyword: z.string().optional(),
   limit: z.int().gte(1).lte(100).optional().default(20),
   page: z.int().gte(1).lte(99999).optional().default(1),
@@ -8163,10 +8161,10 @@ export const zGetAppsByAppIdCompletionConversationsPath = z.object({
 })
 
 export const zGetAppsByAppIdCompletionConversationsQuery = z.object({
-  account_ids: z.array(z.uuid()).optional(),
+  account_ids: z.array(z.uuid()).max(100).optional(),
   annotation_status: z.enum(['all', 'annotated', 'not_annotated']).optional().default('all'),
   end: z.string().optional(),
-  end_user_ids: z.array(z.uuid()).optional(),
+  end_user_ids: z.array(z.uuid()).max(100).optional(),
   keyword: z.string().optional(),
   limit: z.int().gte(1).lte(100).optional().default(20),
   page: z.int().gte(1).lte(99999).optional().default(1),
@@ -8246,10 +8244,10 @@ export const zGetAppsByAppIdConversationLogExportsPreviewPath = z.object({
 })
 
 export const zGetAppsByAppIdConversationLogExportsPreviewQuery = z.object({
-  account_ids: z.array(z.uuid()).optional(),
+  account_ids: z.array(z.uuid()).max(100).optional(),
   annotation_status: z.enum(['all', 'annotated', 'not_annotated']).optional().default('all'),
   end: z.string().optional(),
-  end_user_ids: z.array(z.uuid()).optional(),
+  end_user_ids: z.array(z.uuid()).max(100).optional(),
   keyword: z.string().optional(),
   sort_by: z
     .enum(['-created_at', '-updated_at', 'created_at', 'updated_at'])
@@ -8834,13 +8832,13 @@ export const zGetAppsByAppIdWorkflowAppLogsPath = z.object({
 })
 
 export const zGetAppsByAppIdWorkflowAppLogsQuery = z.object({
-  account_ids: z.array(z.uuid()).optional(),
+  account_ids: z.array(z.uuid()).max(100).optional(),
   created_at__after: z.iso.datetime().optional(),
   created_at__before: z.iso.datetime().optional(),
   created_by_account: z.string().optional(),
   created_by_end_user_session_id: z.string().optional(),
   detail: z.boolean().optional().default(false),
-  end_user_ids: z.array(z.uuid()).optional(),
+  end_user_ids: z.array(z.uuid()).max(100).optional(),
   keyword: z.string().optional(),
   limit: z.int().gte(1).lte(100).optional().default(20),
   page: z.int().gte(1).lte(99999).optional().default(1),
@@ -8893,10 +8891,10 @@ export const zGetAppsByAppIdWorkflowLogExportsPreviewPath = z.object({
 })
 
 export const zGetAppsByAppIdWorkflowLogExportsPreviewQuery = z.object({
-  account_ids: z.array(z.uuid()).optional(),
+  account_ids: z.array(z.uuid()).max(100).optional(),
   created_at__after: z.iso.datetime().optional(),
   created_at__before: z.iso.datetime().optional(),
-  end_user_ids: z.array(z.uuid()).optional(),
+  end_user_ids: z.array(z.uuid()).max(100).optional(),
   keyword: z.string().optional(),
   status: z
     .enum(['failed', 'partial-succeeded', 'paused', 'running', 'scheduled', 'stopped', 'succeeded'])

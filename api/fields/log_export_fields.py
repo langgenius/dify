@@ -6,6 +6,9 @@ from fields.base import ResponseModel
 from services.retention.log_export_email import LogExportEmailState
 from services.retention.log_export_task import LogExportStage
 
+MAX_LOG_FILTER_IDS = 100
+MAX_LOG_EXPORT_IDENTITY_LABELS = MAX_LOG_FILTER_IDS * 2
+
 LogExportEstimatedRows = Annotated[
     int | None,
     Field(ge=0, strict=True, description="CSV row count from the preview at submission, if available."),

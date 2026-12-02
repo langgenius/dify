@@ -2262,7 +2262,6 @@ export type LogExportIdentityLabel = {
 }
 
 export type ConversationLogExportLatestTaskResponse = {
-  email_notification?: LogExportEmailState | null
   estimated_rows?: number | null
   expires_at?: string | null
   filters: ConversationLogExportFiltersResponse
@@ -2694,7 +2693,6 @@ export type WorkflowExecutionStatus =
   | 'succeeded'
 
 export type WorkflowLogExportLatestTaskResponse = {
-  email_notification?: LogExportEmailState | null
   estimated_rows?: number | null
   expires_at?: string | null
   filters: WorkflowLogExportFiltersResponse

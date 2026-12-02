@@ -1255,7 +1255,6 @@ export type LogExportIdentityLabel = {
 }
 
 export type AgentLogExportLatestTaskResponse = {
-  email_notification?: LogExportEmailState | null
   estimated_rows?: number | null
   expires_at?: string | null
   filters: AgentLogExportFilters

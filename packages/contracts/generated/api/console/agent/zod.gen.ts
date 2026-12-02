@@ -1968,12 +1968,12 @@ export const zLogExportIdentityLabel = z.object({
  * Submit unpaginated preview filters and their display labels for the export.
  */
 export const zAgentLogExportCreatePayload = z.object({
-  account_ids: z.array(z.uuid()).optional(),
+  account_ids: z.array(z.uuid()).max(100).optional(),
   end: z.string().nullish(),
-  end_user_ids: z.array(z.uuid()).optional(),
+  end_user_ids: z.array(z.uuid()).max(100).optional(),
   estimated_rows: z.int().gte(0).nullish(),
-  identity_labels: z.array(zLogExportIdentityLabel).optional().default([]),
-  sources: z.array(z.string()).optional(),
+  identity_labels: z.array(zLogExportIdentityLabel).max(200).optional().default([]),
+  sources: z.array(z.string()).max(100).optional(),
   start: z.string().nullish(),
 })
 
@@ -2034,7 +2034,6 @@ export const zAgentLogExportStatusResponse = z.object({
  * AgentLogExportLatestTaskResponse
  */
 export const zAgentLogExportLatestTaskResponse = z.object({
-  email_notification: zLogExportEmailState.nullish(),
   estimated_rows: z.int().gte(0).nullish(),
   expires_at: z.iso.datetime().nullish(),
   filters: zAgentLogExportFilters,
@@ -4847,10 +4846,10 @@ export const zGetAgentByAgentIdLogExportsPreviewPath = z.object({
 })
 
 export const zGetAgentByAgentIdLogExportsPreviewQuery = z.object({
-  account_ids: z.array(z.uuid()).optional(),
+  account_ids: z.array(z.uuid()).max(100).optional(),
   end: z.string().optional(),
-  end_user_ids: z.array(z.uuid()).optional(),
-  sources: z.array(z.string()).optional(),
+  end_user_ids: z.array(z.uuid()).max(100).optional(),
+  sources: z.array(z.string()).max(100).optional(),
   start: z.string().optional(),
 })
 
@@ -4919,9 +4918,9 @@ export const zGetAgentByAgentIdLogsPath = z.object({
 })
 
 export const zGetAgentByAgentIdLogsQuery = z.object({
-  account_ids: z.array(z.uuid()).optional(),
+  account_ids: z.array(z.uuid()).max(100).optional(),
   end: z.string().optional(),
-  end_user_ids: z.array(z.uuid()).optional(),
+  end_user_ids: z.array(z.uuid()).max(100).optional(),
   keyword: z.string().optional(),
   limit: z.int().gte(1).lte(100).optional().default(20),
   page: z.int().gte(1).optional().default(1),

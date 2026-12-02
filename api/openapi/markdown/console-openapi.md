@@ -23174,7 +23174,6 @@ Agent log export file not found.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| email_notification | [LogExportEmailState](#logexportemailstate) |  | No |
 | estimated_rows | integer | CSV row count from the preview at submission, if available. | No |
 | expires_at | string | UTC deadline for downloading the export | No |
 | filters | [AgentLogExportFilters](#agentlogexportfilters) |  | Yes |
@@ -27107,7 +27106,6 @@ Submitted filters for the export, with any date bounds in UTC.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| email_notification | [LogExportEmailState](#logexportemailstate) |  | No |
 | estimated_rows | integer | CSV row count from the preview at submission, if available. | No |
 | expires_at | string | UTC deadline for downloading the export | No |
 | filters | [ConversationLogExportFiltersResponse](#conversationlogexportfiltersresponse) |  | Yes |
@@ -42995,7 +42993,6 @@ Submitted filters for the export, with log time bounds in UTC.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| email_notification | [LogExportEmailState](#logexportemailstate) |  | No |
 | estimated_rows | integer | CSV row count from the preview at submission, if available. | No |
 | expires_at | string | UTC deadline for downloading the export | No |
 | filters | [WorkflowLogExportFiltersResponse](#workflowlogexportfiltersresponse) |  | Yes |

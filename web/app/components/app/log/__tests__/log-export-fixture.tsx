@@ -98,6 +98,7 @@ export async function openExport(
         },
       }
     : null
+  let emailNotification: ConversationLogExportStatusResponse['email_notification']
   let statusReads = 0
   const limitReached = () =>
     Response.json(
@@ -163,6 +164,7 @@ export async function openExport(
           },
         }
         statusReads = 0
+        emailNotification = undefined
         if (responses?.createFailure === 'response-lost') throw new TypeError('Failed to fetch')
         if (responses?.createFailure === 'active-export') return limitReached()
         return Response.json(
@@ -177,13 +179,13 @@ export async function openExport(
       case 'conversation-log-exports/latest':
         await responses?.waitForLatest?.()
         if (!task) return Response.json({ task: null })
-        if (task.status !== 'canceled')
-          task = {
-            ...task,
-            ...(responses?.getTaskStatus?.() ?? {
+        if (task.status !== 'canceled') {
+          const { email_notification: _ignoredEmail, ...nextState } =
+            responses?.getTaskStatus?.() ?? {
               status: task.status !== 'ready' && ++statusReads === 1 ? 'processing' : 'ready',
-            }),
-          }
+            }
+          task = { ...task, ...nextState }
+        }
         return Response.json({ task })
       default:
         if (task && route === `conversation-log-exports/${task.task_id}/cancel`) {
@@ -207,7 +209,7 @@ export async function openExport(
             const { enabled } = (await request.json()) as { enabled: boolean }
             emailRequests.push({ taskId: task.task_id, enabled })
             const { state, failed } = responses.updateEmailNotification(enabled)
-            task = { ...task, email_notification: state }
+            emailNotification = state
             if (failed)
               return Response.json(
                 { message: 'Email notification update unavailable' },
@@ -217,8 +219,14 @@ export async function openExport(
           }
           statusTaskIds.push(task.task_id)
           await responses?.waitForStatus?.()
-          if (task.status !== 'canceled')
-            task = { ...task, ...(responses?.getTaskStatus?.() ?? { status: 'ready' }) }
+          if (task.status !== 'canceled') {
+            const { email_notification: nextEmail, ...nextState } =
+              responses?.getTaskStatus?.() ?? {
+                status: 'ready' as const,
+              }
+            task = { ...task, ...nextState }
+            if (nextEmail !== undefined) emailNotification = nextEmail
+          }
           return Response.json({
             task_id: task.task_id,
             status: task.status,
@@ -226,7 +234,7 @@ export async function openExport(
             estimated_rows: task.estimated_rows,
             email_notification:
               responses?.isEmailSetup && !responses.omitEmailNotificationOnStatus
-                ? (task.email_notification ?? 'off')
+                ? (emailNotification ?? 'off')
                 : undefined,
           })
         }

@@ -41,6 +41,8 @@ from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.log_export_fields import (
+    MAX_LOG_EXPORT_IDENTITY_LABELS,
+    MAX_LOG_FILTER_IDS,
     LogExportEmailNotificationPayload,
     LogExportEmailNotificationResponse,
     LogExportEstimatedRows,
@@ -76,8 +78,12 @@ class WorkflowLogExportPreviewQuery(BaseModel):
     status: WorkflowExecutionStatus | None = Field(default=None, description="Execution status filter")
     created_at__before: datetime | None = Field(default=None, description="Inclusive upper bound on log creation time")
     created_at__after: datetime | None = Field(default=None, description="Inclusive lower bound on log creation time")
-    end_user_ids: list[UUID] = Field(default_factory=list, description="End user IDs to include")
-    account_ids: list[UUID] = Field(default_factory=list, description="Account IDs to include")
+    end_user_ids: list[UUID] = Field(
+        default_factory=list, max_length=MAX_LOG_FILTER_IDS, description="End user IDs to include"
+    )
+    account_ids: list[UUID] = Field(
+        default_factory=list, max_length=MAX_LOG_FILTER_IDS, description="Account IDs to include"
+    )
 
     def to_filters(self) -> WorkflowLogExportFilters:
         """Normalize timestamps to naive UTC and reject a reversed time range."""
@@ -102,7 +108,7 @@ class WorkflowLogExportPreviewResponse(ResponseModel):
 class WorkflowLogExportCreatePayload(WorkflowLogExportPreviewQuery):
     """Submit unpaginated preview filters and their display labels for the export."""
 
-    identity_labels: tuple[LogExportIdentityLabel, ...] = ()
+    identity_labels: tuple[LogExportIdentityLabel, ...] = Field(default=(), max_length=MAX_LOG_EXPORT_IDENTITY_LABELS)
     estimated_rows: LogExportEstimatedRows = None
 
 
@@ -110,9 +116,12 @@ class WorkflowLogExportTaskResponse(LogExportTaskResponse):
     status: Literal["pending"]
 
 
-class WorkflowLogExportStatusResponse(LogExportTaskResponse):
+class _WorkflowLogExportTaskStateResponse(LogExportTaskResponse):
     status: LogExportStatus
     progress: LogExportProgressResponse | None = None
+
+
+class WorkflowLogExportStatusResponse(_WorkflowLogExportTaskStateResponse):
     email_notification: LogExportEmailState | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
@@ -132,7 +141,7 @@ class WorkflowLogExportFiltersResponse(ResponseModel):
         return ensure_naive_utc(value).replace(tzinfo=UTC) if value is not None else None
 
 
-class WorkflowLogExportLatestTaskResponse(WorkflowLogExportStatusResponse):
+class WorkflowLogExportLatestTaskResponse(_WorkflowLogExportTaskStateResponse):
     filters: WorkflowLogExportFiltersResponse
     identity_labels: tuple[LogExportIdentityLabel, ...] = ()
     expires_at: datetime | None = Field(default=None, description="UTC deadline for downloading the export")
