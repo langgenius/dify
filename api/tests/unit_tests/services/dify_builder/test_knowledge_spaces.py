@@ -1,13 +1,20 @@
-from unittest.mock import Mock
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from typing import Never
 
 import pytest
 
 from core.dify_builder.models import Graph
+from models.knowledge_fs import KnowledgeFSControlSpaceState, KnowledgeFSControlSpaceVisibility
 from services.dify_builder import knowledge_spaces
 from services.dify_builder.agent import build, resources
 from services.dify_builder.knowledge_spaces import KnowledgeSelectionError
 from services.dify_builder.plan import WorkflowPlan
+from services.knowledge_fs.product_dto import KnowledgeFSSpaceListItemResponse, KnowledgeFSTechnicalSummary
+from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 from services.workflow.graph_check import validate_runtime_node
+from tests.helpers.unit.config_override import apply_config_overrides
+from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, InMemoryRepository, StubAgent
 from tests.unit_tests.services.dify_builder.test_bound_resource_plan_reconciliation import ReconciliationAgent
 from tests.unit_tests.services.dify_builder.test_knowledge_discovery import confirm
 
@@ -15,20 +22,54 @@ SPACE = "019f0000-0000-7000-8000-000000000001"
 SELECTED = knowledge_spaces.SPACE_PREFIX + SPACE
 
 
-def test_manual_selection_reaches_approval_without_being_recommended(monkeypatch: pytest.MonkeyPatch) -> None:
-    allowed = resources.ResourceRef(id=SELECTED, label="Refund policy")
-    monkeypatch.setattr(build, "_space_refs", Mock(return_value=[allowed]))
-    monkeypatch.setattr(build, "_inventory_for_selection", Mock(return_value=resources.TenantResources([], [], [])))
+@pytest.fixture
+def refund_space() -> KnowledgeFSSpaceListItemResponse:
+    created = datetime(2026, 12, 2, tzinfo=UTC)
+    return KnowledgeFSSpaceListItemResponse(
+        control_space_id=SPACE,
+        knowledge_space_id=SPACE,
+        owner_account_id="member",
+        created_at=created,
+        updated_at=created,
+        resource_version=1,
+        linked_apps=0,
+        state=KnowledgeFSControlSpaceState.ACTIVE,
+        visibility=KnowledgeFSControlSpaceVisibility.ONLY_ME,
+        permission_keys=[KnowledgeFSProductPermission.READ, KnowledgeFSProductPermission.QUERY],
+        technical_status="available",
+        technical_summary=KnowledgeFSTechnicalSummary(
+            knowledge_space_id=SPACE,
+            revision=1,
+            name="Refund policy",
+            slug="refund-policy",
+            document_count=1,
+            model_profile={"embeddingProfile": None, "retrievalProfile": None},
+        ),
+    )
+
+
+def test_manual_selection_reaches_approval_without_being_recommended(
+    monkeypatch: pytest.MonkeyPatch, refund_space: KnowledgeFSSpaceListItemResponse
+) -> None:
+    monkeypatch.setattr(knowledge_spaces, "list_spaces", lambda *_args: [refund_space])
+    monkeypatch.setattr(
+        resources, "list_tenant_resources", lambda *_args, **_kwargs: resources.TenantResources([], [], [])
+    )
     plan = WorkflowPlan(
         "Policy", "Question", "Grounded answer", [f"Retrieve from {SELECTED}"], used_resource_ids=[SELECTED]
     )
-    planner = Mock(return_value=plan)
-    monkeypatch.setattr(build, "propose_plan_v1", planner)
+
+    def propose_plan(
+        _model: object, _requirements: object, *, selected_resource_facts: Sequence[str], **_kwargs: object
+    ) -> WorkflowPlan:
+        assert "Refund policy" in selected_resource_facts[0]
+        return plan
+
+    monkeypatch.setattr(build, "propose_plan_v1", propose_plan)
     result = build.reconcile_resource_plan(
         object(), "tenant", plan, [SELECTED], account_id="member", goal_text="Use refund policy", requirements={}
     )
     assert result == plan
-    assert "Refund policy" in planner.call_args.kwargs["selected_resource_facts"][0]
     session, context, _, _ = confirm(ReconciliationAgent(plan), offered=[], ids=[SELECTED])
     assert str(session.current_state) == "build.plan_approval"
     assert context.resource_selection["resource_ids"] == [SELECTED]
@@ -61,30 +102,28 @@ def test_native_graph_uses_only_confirmed_spaces_and_preserves_query_and_result(
     assert node["data"]["control_space_ids"] == [SPACE]
     assert "dataset_ids" not in node["data"]
     assert graph["edges"][0]["data"]["sourceType"] == node["data"]["type"]
-    lookup = Mock(side_effect=KnowledgeSelectionError("permission revoked"))
-    monkeypatch.setattr(knowledge_spaces, "list_spaces", lookup)
+
+    lookups: list[tuple[str, str, list[str]]] = []
+
+    def deny_access(tenant_id: str, account_id: str, ids: list[str]) -> Never:
+        lookups.append((tenant_id, account_id, ids))
+        raise KnowledgeSelectionError("permission revoked")
+
+    monkeypatch.setattr(knowledge_spaces, "list_spaces", deny_access)
     with pytest.raises(KnowledgeSelectionError, match="confirmed"):
         knowledge_spaces.validate_space_changes({}, graph, tenant_id="tenant", account_id="member", confirmed_ids=[])
-    lookup.assert_not_called()
     with pytest.raises(KnowledgeSelectionError, match="revoked"):
         knowledge_spaces.validate_space_changes(
             {}, graph, tenant_id="tenant", account_id="member", confirmed_ids=[SELECTED]
         )
-    lookup.assert_called_once_with("tenant", "member", [SPACE])
     knowledge_spaces.validate_space_changes(graph, graph, tenant_id="tenant", account_id="member", confirmed_ids=[])
+    assert lookups == [("tenant", "member", [SPACE])]
 
 
-def test_space_without_models_is_offered_as_needing_setup(monkeypatch: pytest.MonkeyPatch) -> None:
-    summary = Mock(
-        name="summary",
-        model_profile={"embeddingProfile": None, "retrievalProfile": None},
-        document_count=1,
-        description="Refund policy",
-    )
-    summary.name = "Refund policy"
-    monkeypatch.setattr(
-        knowledge_spaces, "list_spaces", Mock(return_value=[Mock(control_space_id=SPACE, technical_summary=summary)])
-    )
+def test_space_without_models_is_offered_as_needing_setup(
+    monkeypatch: pytest.MonkeyPatch, refund_space: KnowledgeFSSpaceListItemResponse
+) -> None:
+    monkeypatch.setattr(knowledge_spaces, "list_spaces", lambda *_args: [refund_space])
     (ref,) = build._space_refs("tenant", "member")
     assert (ref.id, ref.label, ref.readiness) == (SELECTED, "Refund policy", "waiting_setup")
 
@@ -97,10 +136,10 @@ def test_existing_waiting_card_can_rediscover_without_waiving_its_goal(monkeypat
     from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
     from core.dify_builder.state import PcState
     from services.dify_builder.application.handlers_build import handle_goal_analysis
+    from services.dify_builder.application.runner import Env
     from services.dify_builder.service import _actions_for
-    from services.knowledge_fs import feature_service
 
-    monkeypatch.setattr(feature_service, "get_knowledge_fs_features", Mock(return_value=Mock(enabled=True)))
+    apply_config_overrides(monkeypatch, KNOWLEDGE_FS_ENABLED=True, KNOWLEDGE_FS_COMMUNITY_DEV_ENABLED=True)
     context = DifyBuilderContext(
         goal_text="Use the refund policy",
         resource_selection={"knowledge_decision_pending": {"options": ["retain", "waive"]}},
@@ -108,7 +147,7 @@ def test_existing_waiting_card_can_rediscover_without_waiving_its_goal(monkeypat
     assert [action.id for action in _actions_for(PcState.BUILD_GOAL_ANALYSIS, context)] == ["rediscover_resources"]
     turn = Turn(actor=Actor(account_id="member", tenant_id="tenant"), action=Action(kind="rediscover_resources"))
     result = handle_goal_analysis(
-        Mock(),
+        Env(agent=StubAgent(), dify=FakeDifyPort(), repo=InMemoryRepository(), now=lambda: datetime.min),
         turn,
         Session(app_id="app", entry_mode=EntryMode.BUILD, current_state=PcState.BUILD_GOAL_ANALYSIS),
         context,
