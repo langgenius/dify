@@ -124,13 +124,13 @@ class ErrorBoundaryInner extends React.Component<
       return (
         <div
           className={cn(
-            'flex flex-col items-center justify-center rounded-lg border p-8',
+            'flex flex-col items-center justify-center rounded-lg border border-divider-subtle p-8',
             isolate && 'min-h-50',
             className,
           )}
         >
           <div className="mb-4 flex items-center gap-2">
-            <RiAlertLine className="size-8" />
+            <RiAlertLine className="size-8 text-text-destructive" />
             <h2 className="text-xl font-semibold text-text-primary">{customTitle || copy.title}</h2>
           </div>
 
