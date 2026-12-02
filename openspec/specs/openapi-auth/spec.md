@@ -172,7 +172,7 @@ An `sk-` credential SHALL authenticate a workspace-bound machine identity with s
 
 ### Requirement: Authenticate an external SSO bearer
 
-A `dfoe_` credential SHALL authenticate an external identity asserted by the deployment's SSO provider, as an end user of the app the route addresses, with scopes `apps:run` and `apps:read:permitted-external`. It SHALL be served only on an Enterprise deployment and only on app-scoped routes.
+A `dfoe_` credential SHALL authenticate an external identity asserted by the deployment's SSO provider and SHALL carry the `apps:run` and `apps:read:permitted-external` scopes. It SHALL be accepted only on Enterprise deployments, for permitted-app discovery or on app-scoped operations that serve external identities. On those app-scoped operations the caller acts as an end user of the addressed app.
 
 #### Scenario: SSO branch of the device flow
 
@@ -184,6 +184,12 @@ A `dfoe_` credential SHALL authenticate an external identity asserted by the dep
 - **GIVEN** a deployment without a valid Enterprise licence
 - **WHEN** a caller requests any external-SSO route
 - **THEN** the response is 404, so the route is indistinguishable from one that does not exist
+
+#### Scenario: External identity discovers permitted apps without an app id
+
+- **GIVEN** a licensed Enterprise deployment and a valid `dfoe_` bearer
+- **WHEN** the caller requests `GET /openapi/v1/permitted-external-apps` without an `app_id`
+- **THEN** the response is 200 with a paginated list of apps available to external identities, without resolving the caller as an end user of any app
 
 #### Scenario: External identity runs a signed-in app
 
@@ -197,7 +203,7 @@ A `dfoe_` credential SHALL authenticate an external identity asserted by the dep
 - **WHEN** an authenticated `dfoe_` bearer calls a route that serves external identities
 - **THEN** the response is 403 `external_sso_requires_ee`
 
-#### Scenario: Non-app route
+#### Scenario: Workspace-level operation does not serve external identities
 
 - **GIVEN** a `dfoe_` bearer
 - **WHEN** it calls a workspace-level operation that does not address an app
