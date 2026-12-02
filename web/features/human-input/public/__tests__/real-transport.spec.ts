@@ -32,19 +32,17 @@ describe('Human Input v2 transports', () => {
     async (status, code, category) => {
       const formToken = 'secret-form-token'
       const challengeToken = 'secret-challenge-token'
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue(
-          new Response(
-            JSON.stringify({
-              code,
-              status,
-              message: `Form ${formToken}, OTP ${HUMAN_INPUT_V2_MOCK_OTP}, challenge ${challengeToken}`,
-            }),
-            { status, headers: { 'Content-Type': 'application/json' } },
-          ),
+      const fetch = vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            code,
+            status,
+            message: `Form ${formToken}, OTP ${HUMAN_INPUT_V2_MOCK_OTP}, challenge ${challengeToken}`,
+          }),
+          { status, headers: { 'Content-Type': 'application/json' } },
         ),
       )
+      vi.stubGlobal('fetch', fetch)
 
       const request =
         status === 429
@@ -58,6 +56,7 @@ describe('Human Input v2 transports', () => {
       const normalized = await request.catch(normalizeHumanInputV2Error)
 
       expect(normalized).toMatchObject({ category, code, status })
+      if (status === 429) expect(await fetch.mock.calls[0]![0].text()).toBe('')
       for (const secret of [formToken, HUMAN_INPUT_V2_MOCK_OTP, challengeToken]) {
         expect(String(normalized)).not.toContain(secret)
         expect(JSON.stringify(normalized)).not.toContain(secret)
@@ -127,7 +126,9 @@ describe('Human Input v2 transports', () => {
         }),
       )
     vi.stubGlobal('fetch', fetch)
-    await expect(realHumanInputV2FormTransport.requestAccess('form-token')).resolves.toEqual({
+    await expect(
+      realHumanInputV2FormTransport.requestAccess('form-token', { language: 'ja-JP' }),
+    ).resolves.toEqual({
       challengeToken: 'proof',
       expiresInSeconds: 300,
       resendAfterSeconds: 60,
@@ -148,6 +149,7 @@ describe('Human Input v2 transports', () => {
     expect(fetch.mock.calls[0]![0].url).toContain(
       '/form/human-input/v2/public/form-token/access-request',
     )
+    expect(await fetch.mock.calls[0]![0].json()).toEqual({ language: 'ja-JP' })
     expect(fetch.mock.calls[2]![0].url).toContain(
       '/form/human-input/v2/public/form-token/upload-token',
     )
