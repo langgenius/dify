@@ -12,13 +12,28 @@ type IAutoResizeTextAreaProps = Omit<TextareaProps, 'defaultValue' | 'onValueCha
   onValueChange: (value: string) => void
   containerRef: React.RefObject<HTMLDivElement | null>
   labelRef: React.RefObject<HTMLDivElement | null>
+  focusOnMount?: boolean
 }
 
 const AutoResizeTextArea: FC<IAutoResizeTextAreaProps> = React.memo(
-  ({ className, placeholder, value, onValueChange, disabled, containerRef, labelRef, ...rest }) => {
+  ({
+    className,
+    placeholder,
+    value,
+    onValueChange,
+    disabled,
+    containerRef,
+    labelRef,
+    focusOnMount,
+    ...rest
+  }) => {
     const textareaRef = useRef<HTMLTextAreaElement>(null)
     const observerRef = useRef<ResizeObserver>(null)
     const [maxHeight, setMaxHeight] = useState(0)
+
+    useEffect(() => {
+      if (focusOnMount && !disabled) textareaRef.current?.focus()
+    }, [focusOnMount, disabled])
 
     useEffect(() => {
       const textarea = textareaRef.current
@@ -116,7 +131,7 @@ const QATextArea: FC<IQATextAreaProps> = React.memo(
           placeholder={t(($) => $['segment.answerPlaceholder'], { ns: 'datasetDocuments' })}
           onValueChange={(value) => onAnswerChange?.(value)}
           disabled={!isEditMode}
-          autoFocus
+          focusOnMount
           containerRef={containerRef}
           labelRef={labelRef}
         />
@@ -145,6 +160,11 @@ const ChunkContent: FC<IChunkContentProps> = ({
   docForm,
 }) => {
   const { t } = useTranslation(['datasetDocuments'])
+  const contentTextareaRef = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    if (docForm !== ChunkingMode.qa && isEditMode) contentTextareaRef.current?.focus()
+  }, [docForm, isEditMode])
 
   if (docForm === ChunkingMode.qa) {
     return (
@@ -170,13 +190,13 @@ const ChunkContent: FC<IChunkContentProps> = ({
 
   return (
     <Textarea
+      ref={contentTextareaRef}
       className="h-full min-h-0 w-full resize-none rounded-none border-none bg-transparent p-0 pb-6 body-md-regular tracking-[-0.07px] text-text-secondary caret-[#295EFF] hover:border-none hover:bg-transparent focus:border-none focus:bg-transparent focus-visible:ring-inset disabled:bg-transparent disabled:text-text-secondary disabled:hover:bg-transparent"
       value={question}
       aria-label={t(($) => $['segment.contentPlaceholder'], { ns: 'datasetDocuments' })}
       placeholder={t(($) => $['segment.contentPlaceholder'], { ns: 'datasetDocuments' })}
       onValueChange={(value) => onQuestionChange(value)}
       disabled={!isEditMode}
-      autoFocus
     />
   )
 }

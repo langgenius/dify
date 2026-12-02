@@ -5,7 +5,7 @@ import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflo
 import { RiDeleteBinLine } from '@remixicon/react'
 import { produce } from 'immer'
 import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
@@ -86,6 +86,11 @@ const VarGroupItem: FC<Props> = ({
   )
 
   const [isEditGroupName, setIsEditGroupName] = useState(false)
+  const groupNameInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (isEditGroupName) groupNameInputRef.current?.focus()
+  }, [isEditGroupName])
 
   const handleGroupNameChange = useCallback(
     (e: ChangeEvent<any>) => {
@@ -127,6 +132,7 @@ const VarGroupItem: FC<Props> = ({
                 )
               ) : (
                 <input
+                  ref={groupNameInputRef}
                   type="text"
                   disabled={readOnly}
                   className="h-6 rounded-lg border border-components-input-border-active bg-components-input-bg-normal px-1 text-text-primary focus:outline-hidden"
@@ -134,7 +140,6 @@ const VarGroupItem: FC<Props> = ({
                   //   width: `${((payload.group_name?.length || 0) + 1) / 2}em`,
                   // }}
                   size={payload.group_name?.length} // to fit the input width
-                  autoFocus
                   value={payload.group_name}
                   onChange={handleGroupNameChange}
                   onBlur={() => setIsEditGroupName(false)}

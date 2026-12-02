@@ -376,25 +376,12 @@
       "count": 2
     }
   },
-  "web/app/components/app/configuration/config-var/config-modal/form-fields.tsx": {
-    "jsx-a11y/anchor-has-content": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/configuration/config-var/var-item.tsx": {
-    "jsx-a11y/mouse-events-have-key-events": {
-      "count": 1
-    }
-  },
   "web/app/components/app/configuration/config/agent/agent-tools/__tests__/setting-built-in-tool.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 3
     }
   },
   "web/app/components/app/configuration/config/agent/agent-tools/index.tsx": {
-    "jsx-a11y/mouse-events-have-key-events": {
-      "count": 2
-    },
     "typescript/no-explicit-any": {
       "count": 5
     }
@@ -434,14 +421,6 @@
   },
   "web/app/components/app/configuration/config/code-generator/get-code-generator-res.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/configuration/dataset-config/params-config/config-content.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
       "count": 1
     }
   },
@@ -729,16 +708,8 @@
     }
   },
   "web/app/components/base/audio-gallery/AudioPlayer.tsx": {
-    "jsx-a11y/media-has-caption": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 2
-    }
-  },
-  "web/app/components/base/auto-height-textarea/index.tsx": {
-    "jsx-a11y/no-autofocus": {
-      "count": 1
     }
   },
   "web/app/components/base/chat/chat-with-history/__tests__/chat-wrapper.spec.tsx": {
@@ -861,11 +832,6 @@
       "count": 5
     }
   },
-  "web/app/components/base/chat/chat/question.tsx": {
-    "jsx-a11y/no-autofocus": {
-      "count": 1
-    }
-  },
   "web/app/components/base/chat/chat/type.ts": {
     "typescript/no-explicit-any": {
       "count": 3
@@ -945,11 +911,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/features/new-feature-panel/conversation-opener/modal.tsx": {
-    "jsx-a11y/no-autofocus": {
-      "count": 1
-    }
-  },
   "web/app/components/base/features/new-feature-panel/moderation/__tests__/index.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 2
@@ -986,19 +947,6 @@
   "web/app/components/base/file-uploader/file-from-link-or-local/__tests__/index.browser.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 8
-    }
-  },
-  "web/app/components/base/file-uploader/file-preview-content.tsx": {
-    "jsx-a11y/media-has-caption": {
-      "count": 2
-    }
-  },
-  "web/app/components/base/file-uploader/file-uploader-in-attachment/file-item.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
     }
   },
   "web/app/components/base/file-uploader/utils.ts": {
@@ -1068,9 +1016,6 @@
     "dify/no-always-open-overlay": {
       "count": 1
     },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     },
@@ -1133,58 +1078,13 @@
       "count": 3
     }
   },
-  "web/app/components/base/notion-page-selector/page-selector/page-row.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
   "web/app/components/base/param-item/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
-  "web/app/components/base/prompt-editor/plugins/component-picker-block/prompt-option.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/current-block/component.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/error-message-block/component.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/component-ui.tsx": {
     "dify/no-always-open-overlay": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/hitl-input-block/pre-populate.tsx": {
-    "jsx-a11y/no-autofocus": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/last-run-block/component.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
       "count": 1
     }
   },
@@ -1199,26 +1099,11 @@
     }
   },
   "web/app/components/base/video-gallery/VideoPlayer.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 2
-    },
-    "jsx-a11y/media-has-caption": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 2
-    },
     "typescript/no-floating-promises": {
       "count": 2
     }
   },
   "web/app/components/base/voice-input/index.stories.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 2
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 2
-    },
     "typescript/no-explicit-any": {
       "count": 1
     }
@@ -1374,11 +1259,6 @@
       "count": 2
     }
   },
-  "web/app/components/datasets/create/website/base/crawled-result-item.tsx": {
-    "jsx-a11y/label-has-associated-control": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/create/website/firecrawl/index.tsx": {
     "typescript/no-explicit-any": {
       "count": 5
@@ -1467,14 +1347,6 @@
       "count": 9
     }
   },
-  "web/app/components/datasets/documents/create-from-pipeline/data-source/local-file/components/file-list-item.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/documents/create-from-pipeline/data-source/online-documents/index.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -1491,11 +1363,6 @@
   "web/app/components/datasets/documents/create-from-pipeline/data-source/online-drive/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/datasets/documents/create-from-pipeline/data-source/website-crawl/base/crawled-result-item.tsx": {
-    "jsx-a11y/label-has-associated-control": {
-      "count": 2
     }
   },
   "web/app/components/datasets/documents/create-from-pipeline/data-source/website-crawl/base/options/index.tsx": {
@@ -1571,12 +1438,6 @@
     }
   },
   "web/app/components/datasets/documents/detail/completed/child-segment-list.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -1589,11 +1450,6 @@
   "web/app/components/datasets/documents/detail/completed/common/batch-action.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/datasets/documents/detail/completed/common/chunk-content.tsx": {
-    "jsx-a11y/no-autofocus": {
-      "count": 2
     }
   },
   "web/app/components/datasets/documents/detail/completed/components/__tests__/menu-bar.spec.tsx": {
@@ -1617,12 +1473,6 @@
     }
   },
   "web/app/components/datasets/documents/detail/completed/segment-card/index.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 2
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 2
-    },
     "typescript/no-misused-promises": {
       "count": 2
     }
@@ -1706,25 +1556,9 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/formatted-text/flavours/__tests__/edit-slice.spec.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/hit-testing/components/query-input/__tests__/index.spec.tsx": {
     "typescript/no-misused-promises": {
       "count": 4
-    }
-  },
-  "web/app/components/datasets/hit-testing/components/result-item.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
     }
   },
   "web/app/components/datasets/hit-testing/index.tsx": {
@@ -1849,12 +1683,6 @@
     }
   },
   "web/app/components/explore/try-app/app/text-generation.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -2234,11 +2062,6 @@
       "count": 1
     }
   },
-  "web/app/components/main-nav/components/workspace-switcher.tsx": {
-    "jsx-a11y/no-autofocus": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/base/key-value-item.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -2355,11 +2178,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/marketplace/home/home-trending.tsx": {
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/marketplace/plugin-type-switch.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -2428,14 +2246,6 @@
   "web/app/components/plugins/plugin-auth/authorized/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 5
-    }
-  },
-  "web/app/components/plugins/plugin-auth/authorized/item.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
     }
   },
   "web/app/components/plugins/plugin-auth/hooks/__tests__/use-credential.spec.ts": {
@@ -2917,12 +2727,6 @@
     }
   },
   "web/app/components/share/text-generation/text-generation-result-panel.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -3285,23 +3089,7 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/comment/comment-input.tsx": {
-    "jsx-a11y/no-autofocus": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/comment/mention-input.spec.tsx": {
-    "jsx-a11y/no-autofocus": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/comment/mention-input.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-autofocus": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 2
     },
@@ -3469,9 +3257,6 @@
     }
   },
   "web/app/components/workflow/nodes/_base/components/before-run-form/form-item.tsx": {
-    "jsx-a11y/no-autofocus": {
-      "count": 3
-    },
     "typescript/no-explicit-any": {
       "count": 9
     }
@@ -3487,12 +3272,6 @@
     }
   },
   "web/app/components/workflow/nodes/_base/components/editor/base.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -3512,14 +3291,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/_base/components/field.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/_base/components/form-input-item.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -3532,22 +3303,6 @@
   },
   "web/app/components/workflow/nodes/_base/components/install-plugin-button.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/layout/field-title.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/node-control.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
       "count": 1
     }
   },
@@ -3564,21 +3319,8 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/_base/components/switch-plugin-version.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/_base/components/title-description-input.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/variable/object-child-tree-panel/picker/field.tsx": {
-    "jsx-a11y/no-static-element-interactions": {
       "count": 1
     }
   },
@@ -3587,32 +3329,8 @@
       "count": 27
     }
   },
-  "web/app/components/workflow/nodes/_base/components/variable/var-reference-picker.trigger.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 3
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 3
-    }
-  },
   "web/app/components/workflow/nodes/_base/components/variable/var-reference-picker.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/variable/var-reference-vars.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/variable/variable-label/base/variable-label.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
       "count": 1
     }
   },
@@ -3807,26 +3525,7 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/human-input/components/delivery-method/recipient/email-input.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/human-input/components/delivery-method/recipient/email-item.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/human-input/components/delivery-method/test-email-sender.tsx": {
-    "jsx-a11y/no-autofocus": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -4005,12 +3704,6 @@
     }
   },
   "web/app/components/workflow/nodes/tool/components/mixed-variable-text-input/placeholder.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 2
-    },
     "typescript/no-explicit-any": {
       "count": 1
     }
@@ -4096,9 +3789,6 @@
     }
   },
   "web/app/components/workflow/nodes/variable-assigner/components/var-group-item.tsx": {
-    "jsx-a11y/no-autofocus": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 1
     }
@@ -4124,19 +3814,6 @@
     },
     "vitest/no-conditional-expect": {
       "count": 3
-    }
-  },
-  "web/app/components/workflow/note-node/note-editor/plugins/link-editor-plugin/component.tsx": {
-    "jsx-a11y/no-autofocus": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/note-node/note-editor/toolbar/index.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
     }
   },
   "web/app/components/workflow/operator/control.tsx": {
@@ -4202,25 +3879,12 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/panel/chat-variable-panel/components/variable-item.tsx": {
-    "jsx-a11y/mouse-events-have-key-events": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/panel/chat-variable-panel/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
     },
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow/panel/comments-panel/index.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/__tests__/chat-wrapper.spec.tsx": {
@@ -4275,11 +3939,6 @@
       "count": 4
     }
   },
-  "web/app/components/workflow/panel/debug-and-preview/user-input.tsx": {
-    "jsx-a11y/no-autofocus": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/panel/env-panel/__tests__/index.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 3
@@ -4294,9 +3953,6 @@
     }
   },
   "web/app/components/workflow/panel/inputs-panel.tsx": {
-    "jsx-a11y/no-autofocus": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 4
     },
@@ -4320,11 +3976,6 @@
       "count": 3
     }
   },
-  "web/app/components/workflow/panel/version-history-panel/version-history-item.tsx": {
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/panel/workflow-preview.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -4341,22 +3992,6 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/run/__tests__/special-result-panel.spec.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/run/__tests__/tracing-panel.spec.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/run/__tests__/workflow-tool-tracing.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 3
@@ -4364,14 +3999,6 @@
   },
   "web/app/components/workflow/run/hooks.ts": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/run/loop-log/__tests__/loop-log-trigger.spec.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
       "count": 1
     }
   },
@@ -4388,35 +4015,6 @@
   "web/app/components/workflow/run/result-text.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow/run/retry-log/__tests__/retry-log-trigger.spec.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/run/special-result-panel.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/run/status.tsx": {
-    "jsx-a11y/anchor-has-content": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/run/tracing-panel.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 1
     }
   },
   "web/app/components/workflow/run/utils/format-log/agent/index.ts": {
@@ -4489,14 +4087,6 @@
   },
   "web/app/components/workflow/variable-inspect/listening.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/variable-inspect/panel.tsx": {
-    "jsx-a11y/click-events-have-key-events": {
-      "count": 1
-    },
-    "jsx-a11y/no-static-element-interactions": {
       "count": 1
     }
   },
@@ -4994,11 +4584,6 @@
   "web/features/skills/detail/files/editor.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/features/skills/detail/files/tree-items.tsx": {
-    "jsx-a11y/no-static-element-interactions": {
-      "count": 2
     }
   },
   "web/features/skills/detail/files/tree.tsx": {

@@ -33,6 +33,7 @@ describe('EditSlice', () => {
     const onDelete = vi.fn()
     const parentClick = vi.fn()
     render(
+      // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Test-only ancestor observes click propagation without being a control.
       <div onClick={parentClick}>
         <EditSlice {...defaultProps} onDelete={onDelete} />
       </div>,

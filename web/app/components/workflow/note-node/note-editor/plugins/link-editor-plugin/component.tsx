@@ -30,6 +30,9 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
     setPrevSelectedLinkUrl(selectedLinkUrl)
     setUrl(selectedLinkUrl)
   }
+  const focusUrlInput = useCallback((node: HTMLInputElement | null) => {
+    node?.focus()
+  }, [])
   const handleCancelLinkEdit = useCallback(() => {
     if (!linkOperatorShow && !selectedLinkUrl) {
       handleUnlink()
@@ -94,7 +97,7 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
                     }
                   }}
                   placeholder={t(($) => $['nodes.note.editor.enterUrl'], { ns: 'workflow' })}
-                  autoFocus
+                  ref={focusUrlInput}
                 />
                 <Button
                   variant="primary"
