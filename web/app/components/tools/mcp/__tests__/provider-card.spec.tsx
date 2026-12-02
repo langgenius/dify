@@ -53,6 +53,16 @@ describe('MCP provider card', () => {
     },
   )
 
+  it('displays the saved MCP mark with the color selected in the editor', () => {
+    setup({ data: createMcpProviderFixture({ icon: { content: '🔗', background: '#5264dc' } }) })
+    const glyph = screen
+      .getByRole('button', { name: /Existing Server/ })
+      .querySelector('.i-custom-vender-other-mcp')
+    expect(glyph).toBeVisible()
+    expect(glyph?.parentElement).toHaveStyle({ background: '#5264dc' })
+    expect(glyph).toHaveStyle({ color: '#fff' })
+  })
+
   it('selects the provider when its card is clicked', async () => {
     const { user, handleSelect } = setup()
     await user.click(screen.getByRole('button', { name: /Existing Server/ }))

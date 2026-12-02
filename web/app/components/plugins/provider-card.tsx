@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import usePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
+import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
 import { useMarketplaceDetailNavigation } from '@/app/components/plugins/marketplace/use-detail-navigation'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
@@ -53,7 +54,15 @@ const ProviderCardComponent: FC<Props> = ({ className, marketplace, payload }) =
     >
       {/* Header */}
       <div className="flex">
-        <Icon src={payload.icon} />
+        <Icon
+          src={payload.icon}
+          darkSrc={
+            typeof payload.icon_dark === 'string'
+              ? getDarkIconUrl(payload.icon, payload.icon_dark)
+              : undefined
+          }
+          category={payload.type === 'bundle' ? 'bundle' : payload.category}
+        />
         <div className="ms-3 w-0 grow">
           <div className="flex h-5 items-center">
             <h2

@@ -30,7 +30,7 @@ const OptionCard = ({ label, value, selected, nodeData }: OptionCardProps) => {
         aria-hidden="true"
         className="flex size-7 shrink-0 items-center justify-center rounded-lg border-[0.5px] border-components-panel-border bg-background-default-dodge p-1"
       >
-        <BlockIcon type={BlockEnum.DataSource} toolIcon={toolIcon} />
+        <BlockIcon className="shrink-0" type={BlockEnum.DataSource} toolIcon={toolIcon} />
       </div>
       <div
         className={cn(

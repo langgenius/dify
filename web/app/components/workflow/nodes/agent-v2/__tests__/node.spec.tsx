@@ -47,7 +47,7 @@ vi.mock('../hooks', async (importOriginal) => ({
 
 vi.mock('../../../hooks/use-tool-icon', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../hooks/use-tool-icon')>()),
-  useToolIcon: () => undefined,
+  useToolIconSources: () => ({}),
 }))
 
 vi.mock('@/app/components/workflow/collaboration/hooks/use-collaboration', () => ({

@@ -101,7 +101,7 @@ const Loaded: React.FC<LoadedProps> = ({
               plugin_unique_identifier: uniqueIdentifier,
             },
           })
-      handleInstallTaskStart(response)
+      handleInstallTaskStart(response, { identifier: uniqueIdentifier, declaration: payload })
       const { all_installed: isInstalled, task_id: taskId } = response
       if (isInstalled) {
         await onInstalled()

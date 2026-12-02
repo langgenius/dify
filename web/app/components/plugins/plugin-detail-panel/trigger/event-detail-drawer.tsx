@@ -116,7 +116,12 @@ export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
                   {t(($) => $['detailPanel.operation.back'], { ns: 'plugin' })}
                 </button>
                 <div className="flex items-center gap-1">
-                  <Icon size="tiny" className="size-6" src={providerInfo.icon!} />
+                  <Icon
+                    size="tiny"
+                    src={providerInfo.icon}
+                    darkSrc={providerInfo.icon_dark}
+                    category="trigger"
+                  />
                   <OrgInfo
                     packageNameClassName="w-auto"
                     orgName={providerInfo.author}

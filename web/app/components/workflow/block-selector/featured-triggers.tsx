@@ -21,6 +21,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
+import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
 import Action from '@/app/components/workflow/block-selector/marketplace-plugin/action'
 import { useFeaturedTriggersCollapsed } from '@/app/components/workflow/block-selector/storage'
 import { useGetLanguage } from '@/context/i18n'
@@ -291,6 +292,7 @@ function FeaturedTriggerUninstalledItem({
         type={BlockEnum.TriggerPlugin}
         size="sm"
         toolIcon={plugin.icon}
+        toolIconDark={getDarkIconUrl(plugin.icon, plugin.icon_dark)}
       />
       <span className="ms-2 truncate system-sm-medium text-text-secondary">{label}</span>
       <span
@@ -388,6 +390,7 @@ function FeaturedTriggerPreviewCard({ payload }: FeaturedTriggerPreviewCardProps
         className="mb-2"
         type={BlockEnum.TriggerPlugin}
         toolIcon={payload.plugin.icon}
+        toolIconDark={getDarkIconUrl(payload.plugin.icon, payload.plugin.icon_dark)}
       />
       <div className="mb-1 text-sm/5 text-text-primary">{payload.label}</div>
       <div className="text-xs leading-4.5 wrap-break-word text-text-secondary">
