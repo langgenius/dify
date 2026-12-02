@@ -17,6 +17,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
@@ -92,7 +93,7 @@ export function WebAppAccessPointCard({
     'navigation',
   ])
   const [showAccess, setShowAccess] = useState(false)
-  const [regenerationAppId, setRegenerationAppId] = useState<string | null>(null)
+  const [regenerateDialog] = useState(() => createAlertDialogHandle())
   const [showWorkflowLaunch, setShowWorkflowLaunch] = useState(false)
   const queryClient = useQueryClient()
   const toggleSiteMutation = useMutation(
@@ -121,7 +122,7 @@ export function WebAppAccessPointCard({
     resetSiteAccessTokenMutation.mutationOptions({
       meta: { errorToast: false },
       onSuccess: (_site, { params }) => {
-        setRegenerationAppId((current) => (current === params.app_id ? null : current))
+        if (params.app_id === appInfo.id) regenerateDialog.close()
       },
       onError: (error) => {
         toast.error(
@@ -269,8 +270,8 @@ export function WebAppAccessPointCard({
             ns: 'appOverview',
           })}
           regenerateDisabled={!site || !canManageAccessPoint}
+          regenerateDialogHandle={regenerateDialog}
           regenerating={regenerating}
-          onRegenerate={() => setRegenerationAppId(appInfo.id)}
         />
         {showAccessControl &&
           (siteAvailability === 'available' && appInfo.access_mode !== null ? (
@@ -304,14 +305,16 @@ export function WebAppAccessPointCard({
         onOpenChange={setShowWorkflowLaunch}
       />
       <AlertDialog
-        open={regenerationAppId === appInfo.id}
+        key={appInfo.id}
+        handle={regenerateDialog}
         onOpenChange={(open, eventDetails) => {
-          if (open) return
-          if (regenerating || queryClient.isMutating(rotationFilter) > 0) {
+          if (
+            !open &&
+            eventDetails.reason !== 'imperative-action' &&
+            (regenerating || queryClient.isMutating(rotationFilter) > 0)
+          ) {
             eventDetails.cancel()
-            return
           }
-          setRegenerationAppId(null)
         }}
       >
         <AlertDialogContent>
