@@ -674,6 +674,27 @@ export const jsxA11yRules = {
   'jsx-a11y/tabindex-no-positive': 'error',
 } satisfies NonNullable<OxlintConfig['rules']>
 
+const coreTypeAwareTypeScriptRules = {
+  'no-implied-eval': 'off',
+  'no-throw-literal': 'off',
+  'prefer-promise-reject-errors': 'off',
+  'typescript/await-thenable': 'error',
+  'typescript/no-array-delete': 'error',
+  'typescript/no-base-to-string': 'error',
+  'typescript/no-duplicate-type-constituents': 'error',
+  'typescript/no-floating-promises': 'error',
+  'typescript/no-for-in-array': 'error',
+  'typescript/no-implied-eval': 'error',
+  'typescript/no-misused-promises': 'error',
+  'typescript/no-redundant-type-constituents': 'error',
+  'typescript/no-unnecessary-type-assertion': 'error',
+  'typescript/only-throw-error': 'error',
+  'typescript/prefer-promise-reject-errors': 'error',
+  'typescript/restrict-plus-operands': 'error',
+  'typescript/restrict-template-expressions': 'error',
+  'typescript/switch-exhaustiveness-check': 'error',
+} satisfies NonNullable<OxlintConfig['rules']>
+
 /**
  * Oxlint equivalent of the ESLint configurations that were active before the migration.
  * Keep rules explicit so changes in upstream presets do not silently alter the lint baseline.
@@ -1574,20 +1595,8 @@ export const lintConfig = {
     {
       files: ['packages/dify-ui/**/*.{ts,cts,mts,tsx}'],
       rules: {
-        'no-implied-eval': 'off',
-        'no-throw-literal': 'off',
-        'prefer-promise-reject-errors': 'off',
-        'typescript/await-thenable': 'error',
-        'typescript/no-array-delete': 'error',
-        'typescript/no-base-to-string': 'error',
+        ...coreTypeAwareTypeScriptRules,
         'typescript/no-deprecated': 'error',
-        'typescript/no-duplicate-type-constituents': 'error',
-        'typescript/no-floating-promises': 'error',
-        'typescript/no-for-in-array': 'error',
-        'typescript/no-implied-eval': 'error',
-        'typescript/no-misused-promises': 'error',
-        'typescript/no-redundant-type-constituents': 'error',
-        'typescript/no-unnecessary-type-assertion': 'error',
         'typescript/no-unsafe-argument': 'error',
         'typescript/no-unsafe-assignment': 'error',
         'typescript/no-unsafe-call': 'error',
@@ -1595,12 +1604,7 @@ export const lintConfig = {
         'typescript/no-unsafe-member-access': 'error',
         'typescript/no-unsafe-return': 'error',
         'typescript/no-unsafe-unary-minus': 'error',
-        'typescript/only-throw-error': 'error',
-        'typescript/prefer-promise-reject-errors': 'error',
         'typescript/require-await': 'error',
-        'typescript/restrict-plus-operands': 'error',
-        'typescript/restrict-template-expressions': 'error',
-        'typescript/switch-exhaustiveness-check': 'error',
         'typescript/unbound-method': 'error',
       },
     },
@@ -1982,6 +1986,18 @@ export const lintConfig = {
       files: ['web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
       rules: {
         'typescript/no-deprecated': 'error',
+      },
+    },
+    {
+      files: ['web/**/*.{ts,cts,mts,tsx}'],
+      rules: {
+        ...coreTypeAwareTypeScriptRules,
+        // Large Web unions (such as BlockEnum and Locale) use `default` intentionally as a fallback;
+        // switches without `default` remain strictly checked for exhaustiveness.
+        'typescript/switch-exhaustiveness-check': [
+          'error',
+          { considerDefaultExhaustiveForUnions: true },
+        ],
       },
     },
     {

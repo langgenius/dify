@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react'
 import type { TestRunOptions, TriggerOption } from '../header/test-run-menu'
 import type { CommonNodeType } from '../types'
 import { useQuery } from '@tanstack/react-query'
@@ -57,7 +58,7 @@ export const useDynamicTestRunOptions = (): TestRunOptions => {
           enabled: true,
         })
       } else if (nodeData.type === BlockEnum.TriggerPlugin) {
-        let triggerIcon: string | any
+        let triggerIcon: ComponentProps<typeof BlockIcon>['toolIcon']
 
         if (nodeData.provider_id) {
           const targetTriggers = triggerPlugins || []

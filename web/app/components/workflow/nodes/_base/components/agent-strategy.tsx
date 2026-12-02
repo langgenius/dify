@@ -247,6 +247,8 @@ export const AgentStrategy = memo((props: AgentStrategyProps) => {
             </Field>
           )
         }
+        default:
+          return undefined
       }
     },
   ]

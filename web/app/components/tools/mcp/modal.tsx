@@ -65,13 +65,13 @@ type MCPModalConfirmPayload = {
 type DuplicateAppModalProps = {
   data?: ToolWithProvider
   show: boolean
-  onConfirm: (info: MCPModalConfirmPayload) => void
+  onConfirm: (info: MCPModalConfirmPayload) => Promise<void> | void
   onHide: () => void
 }
 
 type MCPModalContentProps = {
   data?: ToolWithProvider
-  onConfirm: (info: MCPModalConfirmPayload) => void
+  onConfirm: (info: MCPModalConfirmPayload) => Promise<void> | void
   onHide: () => void
 }
 

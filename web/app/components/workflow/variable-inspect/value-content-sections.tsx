@@ -23,6 +23,13 @@ type TextEditorSectionProps = {
   onTextChange: (value: string) => void
 }
 
+function formatUnknownText(value: unknown): string {
+  if (value == null) return ''
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+    return String(value)
+  return JSON.stringify(value) ?? ''
+}
+
 export const TextEditorSection = ({
   currentVar,
   value,
@@ -40,7 +47,7 @@ export const TextEditorSection = ({
           <DisplayContent
             previewType={PreviewType.Markdown}
             varType={currentVar.value_type}
-            mdString={typeof value === 'string' ? value : String(value ?? '')}
+            mdString={formatUnknownText(value)}
             readonly={textEditorDisabled || isTruncated}
             handleTextChange={onTextChange}
           />
@@ -50,7 +57,7 @@ export const TextEditorSection = ({
             readOnly={textEditorDisabled}
             disabled={textEditorDisabled || isTruncated}
             className="h-full"
-            value={typeof value === 'number' ? value : String(value ?? '')}
+            value={typeof value === 'number' ? value : formatUnknownText(value)}
             onValueChange={(value) => onTextChange(value)}
           />
         )}

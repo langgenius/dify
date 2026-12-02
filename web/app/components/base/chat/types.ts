@@ -87,13 +87,13 @@ export type ChatItemInTree = {
 } & ChatItem
 
 export type OnSend = {
-  (message: string, files?: FileEntity[]): void
+  (message: string, files?: FileEntity[]): void | boolean | Promise<void | boolean>
   (
     message: string,
     files: FileEntity[] | undefined,
     isRegenerate: boolean,
     lastAnswer?: ChatItem | null,
-  ): void
+  ): void | boolean | Promise<void | boolean>
 }
 
 export type OnRegenerate = (

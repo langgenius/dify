@@ -138,7 +138,8 @@ function ImportSnippetDSLDialog({ isOpen, onClose }: ImportSnippetDSLDialogProps
   const readFile = useCallback((file: File) => {
     const reader = new FileReader()
     reader.onload = (event) => {
-      setFileContent(String(event.target?.result ?? ''))
+      const result = event.target?.result
+      setFileContent(typeof result === 'string' ? result : '')
     }
     reader.readAsText(file)
   }, [])

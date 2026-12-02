@@ -66,7 +66,7 @@ const SubmittedFieldValues = ({ fields, values }: SubmittedFieldValuesProps) => 
             className="body-md-regular wrap-break-word text-text-primary"
             data-testid={`submitted-field-${fieldName}`}
           >
-            {String(value)}
+            {typeof value === 'string' ? value : JSON.stringify(value)}
           </div>
         )
       })}

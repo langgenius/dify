@@ -152,6 +152,8 @@ const useConfig = (id: string, payload: CodeNodeType) => {
             case VarType.arrayObject:
               param_type = ': list[dict]'
               break
+            default:
+              break
           }
           param += param_type
           param_list.push(`${param}`)

@@ -657,7 +657,7 @@ it.each(['succeeded', 'failed', 'stopped'] as const)(
         ...paused,
         data: { ...paused.data, reasons: [{ TYPE: 'external_wait', node_id: 'node-1' }] },
       })
-      callbacks.onCompleted?.(false)
+      void callbacks.onCompleted?.(false)
     })
     expect(store.getState().workflowRunningData?.result).toMatchObject({
       status: 'paused',
@@ -682,7 +682,7 @@ it.each(['succeeded', 'failed', 'stopped'] as const)(
 it('honors the trigger retry interval before consuming the eventual run stream', async () => {
   const { result, store } = await setup()
   api.triggerRun
-    .mockResolvedValueOnce({ status: 'waiting', retry_in: 2000 } as TriggerResponse)
+    .mockResolvedValueOnce({ status: 'waiting', retry_in: 2000 })
     .mockResolvedValueOnce(eventStream([started, finished]))
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   let run: Promise<void>
@@ -714,8 +714,7 @@ it.each([
   'leaves listening mode when a trigger request fails at the $failure boundary',
   async ({ failure, message }) => {
     const { result, store } = await setup()
-    if (failure === 'server')
-      api.triggerRun.mockResolvedValueOnce({ status: 'failed', message } as TriggerResponse)
+    if (failure === 'server') api.triggerRun.mockResolvedValueOnce({ status: 'failed', message })
     else api.triggerRun.mockRejectedValueOnce(new Error(message))
     await act(async () =>
       result.current.run.handleRun({}, undefined, {

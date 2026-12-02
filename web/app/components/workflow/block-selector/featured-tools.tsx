@@ -43,7 +43,7 @@ type FeaturedToolsProps = {
   onSelect: (type: BlockEnum, tool: ToolDefaultValue) => void
   selectedTools?: ToolValue[]
   isLoading?: boolean
-  onInstallSuccess?: () => void
+  onInstallSuccess?: () => Promise<void> | void
 }
 type FeaturedToolPreviewPayload = {
   plugin: Plugin

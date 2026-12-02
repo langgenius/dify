@@ -76,7 +76,7 @@ export function useSilentAuthorize({
     void authorize({ body: { client_id: clientId } })
       .then(async ({ code }) => {
         await flushRegistrationSuccess()
-        await flushEvents()
+        await flushEvents()?.promise
         globalThis.location.href = buildOAuthCallbackUrl(redirectUri, code, state)
       })
       .catch((error: unknown) => {

@@ -45,7 +45,7 @@ const MarkdownButton = ({ node }: MarkdownButtonProps) => {
       className={className}
       onClick={() => {
         if (!message) return
-        onSend?.(message)
+        void onSend?.(message)
       }}
     >
       <span className="text-[13px]">{label}</span>

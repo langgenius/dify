@@ -158,7 +158,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       invalidAllLastRun()
       invalidateRunHistory()
       const failed = run.status === 'failed' || run.status === 'stopped'
-      externalCallbacksRef.current.onCompleted?.(failed, run.error ?? undefined)
+      void externalCallbacksRef.current.onCompleted?.(failed, run.error ?? undefined)
     },
     [fetchInspectVars, invalidAllLastRun, invalidateRunHistory],
   )

@@ -30,7 +30,6 @@
     "lint:a11y": "node ../packages/tooling/scripts/lint-a11y.ts",
     "lint:browser-spec-policy": "node ./scripts/check-browser-spec-policy.ts",
     "lint:tss": "tsslint --project tsconfig.json",
-    "migrate:type-assertions": "TSSLINT_TYPE_ASSERTION_MIGRATION=true tsslint --project tsconfig.json --force --fix",
     "prebuild": "pnpm --filter @dify/openapi-content-mapper build",
     "prebuild:cloudflare": "pnpm --filter @dify/openapi-content-mapper build",
     "prebuild:vinext": "pnpm --filter @dify/openapi-content-mapper build",

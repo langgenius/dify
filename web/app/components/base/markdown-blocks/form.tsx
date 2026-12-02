@@ -130,8 +130,9 @@ function getLabelTarget(node: HastElement): string {
 }
 
 function str(val: unknown): string {
-  if (val == null) return ''
-  return String(val)
+  if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean')
+    return String(val)
+  return ''
 }
 
 function computeInitialFormValues(children: HastElement[]): FormValues {

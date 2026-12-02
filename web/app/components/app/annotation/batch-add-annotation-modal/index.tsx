@@ -53,7 +53,7 @@ const BatchModal: FC<IBatchModalProps> = ({ appId, isShow, onCancel, onAdded }) 
     if (!isShow) setCurrentCSV(undefined)
   }, [isShow])
 
-  const [importStatus, setImportStatus] = useState<ProcessStatus | string>()
+  const [importStatus, setImportStatus] = useState<string>()
   const checkProcess = async (jobID: string) => {
     try {
       const res = await consoleClient.apps.byAppId.annotations.batchImportStatus.byJobId.get({
