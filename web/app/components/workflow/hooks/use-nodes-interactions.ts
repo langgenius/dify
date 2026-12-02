@@ -484,7 +484,7 @@ export const useNodesInteractions = () => {
       })
       setEdges(newEdges, false)
     },
-    [collaborativeWorkflow],
+    [collaborativeWorkflow, workflowStore],
   )
 
   const handleNodeClick = useCallback<NodeMouseHandler>(
@@ -574,13 +574,7 @@ export const useNodesInteractions = () => {
         nodeId: targetNode?.id,
       })
     },
-    [
-      getNodesReadOnly,
-      collaborativeWorkflow,
-      workflowStore,
-      handleSyncWorkflowDraft,
-      saveStateToHistory,
-    ],
+    [getNodesReadOnly, collaborativeWorkflow, handleSyncWorkflowDraft, saveStateToHistory],
   )
 
   const handleNodeConnectStart = useCallback<OnConnectStart>(

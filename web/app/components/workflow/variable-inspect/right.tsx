@@ -87,13 +87,17 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
   const blockType = node?.data?.type
   const isCodeBlock = blockType === BlockEnum.Code
   const canShowPromptGenerator = [BlockEnum.LLM, BlockEnum.Code].includes(blockType)
+  const promptTemplate = node?.data?.prompt_template
+  const llmPromptText = Array.isArray(promptTemplate)
+    ? (promptTemplate[0]?.text ?? '')
+    : (promptTemplate?.text ?? '')
+  const codeText = node?.data?.code
   const currentPrompt = useMemo(() => {
     if (!canShowPromptGenerator) return ''
-    if (blockType === BlockEnum.LLM)
-      return node?.data?.prompt_template?.text || node?.data?.prompt_template?.[0].text
+    if (blockType === BlockEnum.LLM) return llmPromptText
 
-    if (blockType === BlockEnum.Code) return node?.data?.code
-  }, [canShowPromptGenerator])
+    if (blockType === BlockEnum.Code) return codeText
+  }, [canShowPromptGenerator, blockType, llmPromptText, codeText])
 
   const [
     isShowPromptGenerator,
@@ -128,7 +132,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
       })
       handleHidePromptGenerator()
     },
-    [setInputs, blockType, nodeId, node?.data, handleHidePromptGenerator],
+    [setInputs, blockType, nodeId, node?.data, eventEmitter, handleHidePromptGenerator],
   )
 
   const displaySchemaType = currentNodeVar?.var.schemaType

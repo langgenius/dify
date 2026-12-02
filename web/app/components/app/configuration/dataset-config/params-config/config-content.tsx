@@ -198,7 +198,7 @@ const ConfigContent: FC<Props> = ({
         reranking_enable: enable,
       })
     },
-    [currentRerankModel, datasetConfigs, onChange],
+    [currentRerankModel, datasetConfigs, onChange, t],
   )
 
   return (

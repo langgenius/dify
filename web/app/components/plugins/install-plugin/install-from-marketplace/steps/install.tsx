@@ -5,7 +5,7 @@ import type { Plugin, PluginManifestInMarket } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { skipToken, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import * as React from 'react'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useEffectEvent, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -50,6 +50,7 @@ const Installed: FC<Props> = ({
   })
   const installedInfoPayload = installedInfo?.[pluginId]
   const installedVersion = installedInfoPayload?.installedVersion
+  const installedUniqueIdentifier = installedInfoPayload?.uniqueIdentifier
   const hasInstalled = !!installedVersion
 
   const { mutateAsync: installPackageFromMarketPlace } = useMutation(
@@ -69,9 +70,13 @@ const Installed: FC<Props> = ({
     }),
   )
 
+  const notifyInstalled = useEffectEvent(() => {
+    onInstalled()
+  })
+
   useEffect(() => {
-    if (hasInstalled && uniqueIdentifier === installedInfoPayload?.uniqueIdentifier) onInstalled()
-  }, [hasInstalled, uniqueIdentifier, installedInfoPayload?.uniqueIdentifier, onInstalled])
+    if (hasInstalled && uniqueIdentifier === installedUniqueIdentifier) notifyInstalled()
+  }, [hasInstalled, uniqueIdentifier, installedUniqueIdentifier])
 
   const handleCancel = () => {
     stop()

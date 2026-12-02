@@ -14,7 +14,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { unionBy } from 'es-toolkit/compat'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStoreApi } from 'reactflow'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
@@ -788,17 +788,20 @@ const useOneStepRun = <T>({
   const [iterationRunResult, setIterationRunResult] = useState<NodeTracing[]>([])
   const [loopRunResult, setLoopRunResult] = useState<NodeTracing[]>([])
 
+  const hasCheckValid = Boolean(checkValid)
+  const validateSingleRun = useEffectEvent(() => checkValidWrap())
+
   useEffect(() => {
-    if (!checkValid) {
+    if (!hasCheckValid) {
       setCanShowSingleRun(true)
       return
     }
 
     if (data._isSingleRun) {
-      const { isValid } = checkValidWrap()
+      const { isValid } = validateSingleRun()
       setCanShowSingleRun(isValid)
     }
-  }, [data._isSingleRun])
+  }, [data._isSingleRun, hasCheckValid])
 
   useEffect(() => {
     setShowSingleRunPanel(!!isShowSingleRun)
@@ -1194,7 +1197,6 @@ const useOneStepRun = <T>({
     stopTriggerListening,
     updateNodeInspectRunningState,
     workflowStore,
-    data,
   ])
 
   const toVarInputs = (variables: Variable[]): InputVar[] => {

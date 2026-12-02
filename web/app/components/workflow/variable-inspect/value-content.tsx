@@ -53,18 +53,68 @@ const ValueContent = ({ currentVar, handleValueChange, isTruncated }: Props) => 
     wait: 500,
   })
 
-  // update default value when id changed
-  useEffect(() => {
-    if (showTextEditor) {
-      if (currentVar.value_type === 'number') return setValue(JSON.stringify(currentVar.value))
-      if (!currentVar.value) return setValue('')
-      setValue(currentVar.value)
-    }
-    if (showJSONEditor)
-      setJson(currentVar.value != null ? JSON.stringify(currentVar.value, null, 2) : '')
+  const {
+    id: varId,
+    name: varName,
+    type: varType,
+    value: varValue,
+    value_type: varValueType,
+  } = currentVar
+  const lastSyncedVarRef = useRef<{
+    id: string
+    name: string
+    type: VarInInspect['type']
+    value: unknown
+    valueType: VarInInspect['value_type']
+  } | null>(null)
 
-    if (showFileEditor) setFileValue(formatInspectFileValue(currentVar))
-  }, [currentVar.id, currentVar.value])
+  // update default value when id or persisted value changed
+  useEffect(() => {
+    const prev = lastSyncedVarRef.current
+    if (
+      prev &&
+      prev.id === varId &&
+      prev.name === varName &&
+      prev.type === varType &&
+      prev.valueType === varValueType &&
+      Object.is(prev.value, varValue)
+    )
+      return
+
+    lastSyncedVarRef.current = {
+      id: varId,
+      name: varName,
+      type: varType,
+      value: varValue,
+      valueType: varValueType,
+    }
+
+    if (showTextEditor) {
+      if (varValueType === 'number') return setValue(JSON.stringify(varValue))
+      if (!varValue) return setValue('')
+      setValue(varValue)
+    }
+    if (showJSONEditor) setJson(varValue != null ? JSON.stringify(varValue, null, 2) : '')
+
+    if (showFileEditor)
+      setFileValue(
+        formatInspectFileValue({
+          name: varName,
+          type: varType,
+          value: varValue,
+          value_type: varValueType,
+        }),
+      )
+  }, [
+    varId,
+    varName,
+    varType,
+    varValue,
+    varValueType,
+    showFileEditor,
+    showJSONEditor,
+    showTextEditor,
+  ])
 
   const handleTextChange = (value: string) => {
     if (isTruncated) return

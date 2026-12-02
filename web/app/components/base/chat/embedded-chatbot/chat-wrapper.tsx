@@ -95,6 +95,7 @@ const ChatWrapper = () => {
     handleSend,
     handleStop,
     handleSwitchSibling,
+    syncChatTree,
     prepareHumanInputSubmission,
     isResponding: respondingState,
     suggestedQuestions,
@@ -166,7 +167,13 @@ const ChatWrapper = () => {
   }, [respondingState, setIsResponding])
 
   // Resume once when history arrives, including histories loaded after the initial render.
+  const syncedPrevChatListRef = useRef(appPrevChatList)
   const resumedWorkflow = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    return () => {
+      resumedWorkflow.current = undefined
+    }
+  }, [])
   useEffect(() => {
     if (!appPrevChatList || appPrevChatList.length === 0) return
 
@@ -197,6 +204,10 @@ const ChatWrapper = () => {
         lastPausedNode.workflow_run_id,
       ])
       if (resumedWorkflow.current === key) return
+      if (syncedPrevChatListRef.current !== appPrevChatList) {
+        if (!syncChatTree(appPrevChatList)) return
+        syncedPrevChatListRef.current = appPrevChatList
+      }
       resumedWorkflow.current = key
       handleSwitchSibling(lastPausedNode.id, {
         onGetSuggestedQuestions: (responseItemId) =>
@@ -209,6 +220,7 @@ const ChatWrapper = () => {
     appPrevChatList,
     currentConversationId,
     handleSwitchSibling,
+    syncChatTree,
     appSourceType,
     appId,
     handleNewConversationCompleted,

@@ -19,7 +19,7 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useDebounce, useGetState } from 'ahooks'
 import { produce } from 'immer'
 import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   IconPicker,
@@ -110,7 +110,7 @@ function EditCustomCollectionModalContent({
   const isAdd = !payload
   const isEdit = !!payload
 
-  const [editFirst, setEditFirst] = useState(!isAdd)
+  const lastParsedSchemaRef = useRef<string | undefined>(isEdit ? payload.schema : undefined)
   const [paramsSchemas, setParamsSchemas] = useState<CustomParamSchema[]>(payload?.tools || [])
   const [labels, setLabels] = useState<string[]>(payload?.labels || [])
   const [customCollection, setCustomCollection, getCustomCollection] =
@@ -142,7 +142,7 @@ function EditCustomCollectionModalContent({
       setParamsSchemas(payload.tools || [])
       setLabels(payload.labels || [])
     }
-  }, [isEdit, payload])
+  }, [isEdit, payload, setCustomCollection])
 
   const emoji = customCollection.icon
   const setEmoji = (emoji: Emoji) => {
@@ -162,10 +162,8 @@ function EditCustomCollectionModalContent({
 
   useEffect(() => {
     if (!debouncedSchema) return
-    if (isEdit && editFirst) {
-      setEditFirst(false)
-      return
-    }
+    if (lastParsedSchemaRef.current === debouncedSchema) return
+    lastParsedSchemaRef.current = debouncedSchema
     ;(async () => {
       try {
         const { parameters_schema, schema_type } = await parseParamsSchema(debouncedSchema)
@@ -185,7 +183,7 @@ function EditCustomCollectionModalContent({
         setParamsSchemas([])
       }
     })()
-  }, [debouncedSchema])
+  }, [debouncedSchema, getCustomCollection, setCustomCollection])
 
   const [credentialsModalShow, setCredentialsModalShow] = useState(false)
   const credential = customCollection.credentials

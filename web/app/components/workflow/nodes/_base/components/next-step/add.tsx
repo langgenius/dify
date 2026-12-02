@@ -39,7 +39,7 @@ const Add = ({ nodeId, nodeData, sourceHandle, isParallel, isFailBranch }: AddPr
         },
       )
     },
-    [handleNodeAdd],
+    [handleNodeAdd, nodeId, sourceHandle],
   )
 
   const handleOpenChange = useCallback((newOpen: boolean) => {

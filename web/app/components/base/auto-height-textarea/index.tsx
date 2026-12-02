@@ -1,6 +1,19 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { useEffect, useRef } from 'react'
+import { useEffect, useEffectEvent, useRef } from 'react'
 import { sleep } from '@/utils'
+
+const retryFocusUntilMounted = (tryFocus: () => boolean) => {
+  let cancelled = false
+  const run = async () => {
+    if (cancelled || tryFocus()) return
+    await sleep(100)
+    await run()
+  }
+  void run()
+  return () => {
+    cancelled = true
+  }
+}
 
 type IProps = {
   'aria-label'?: string
@@ -37,29 +50,20 @@ const AutoHeightTextarea = ({
   const innerRef = useRef<HTMLTextAreaElement>(null)
   const ref = outerRef || innerRef
 
-  const doFocus = () => {
+  const doFocus = useEffectEvent(() => {
     if (ref.current) {
       ref.current.setSelectionRange(value.length, value.length)
       ref.current.focus()
       return true
     }
     return false
-  }
-
-  const focus = async () => {
-    if (!doFocus()) {
-      let hasFocus = false
-      await sleep(100)
-      hasFocus = doFocus()
-      if (!hasFocus) focus()
-    }
-  }
+  })
 
   useEffect(() => {
-    if (autoFocus) focus()
-  }, [])
+    if (autoFocus) return retryFocusUntilMounted(() => doFocus())
+  }, [autoFocus])
   useEffect(() => {
-    if (controlFocus) focus()
+    if (controlFocus) return retryFocusUntilMounted(() => doFocus())
   }, [controlFocus])
 
   return (

@@ -182,7 +182,7 @@ function SettingBuiltInToolContent({
   const [currType, setCurrType] = useState('info')
   useEffect(() => {
     setCurrType(!readonly && hasSetting ? 'setting' : 'info')
-  }, [hasSetting])
+  }, [hasSetting, readonly])
 
   const effectiveSetting = addDefaultValue(
     tempSetting,

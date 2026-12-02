@@ -1990,6 +1990,13 @@ export const useChat = (
     [chatList, updateChatTreeNode],
   )
 
+  const syncChatTree = useCallback((nextTree: ChatItemInTree[]) => {
+    if (isRespondingRef.current) return false
+    chatTreeRef.current = nextTree
+    setChatTree(nextTree)
+    return true
+  }, [])
+
   const handleSwitchSibling = useCallback(
     (siblingMessageId: string, callbacks: SendCallback) => {
       setTargetMessageId(siblingMessageId)
@@ -2034,6 +2041,7 @@ export const useChat = (
     handleSend,
     handleResume,
     handleSwitchSibling,
+    syncChatTree,
     prepareHumanInputSubmission,
     suggestedQuestions,
     handleRestart,

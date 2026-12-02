@@ -62,7 +62,7 @@ const AutoResizeTextArea: FC<IAutoResizeTextAreaProps> = React.memo(
       return () => {
         observerRef.current?.disconnect()
       }
-    }, [])
+    }, [containerRef, labelRef])
 
     return (
       <Textarea

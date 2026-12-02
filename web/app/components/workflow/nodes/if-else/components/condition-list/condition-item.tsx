@@ -304,6 +304,7 @@ const ConditionItem = ({
       customTools,
       mcpTools,
       workflowTools,
+      workflowStore,
     ],
   )
 

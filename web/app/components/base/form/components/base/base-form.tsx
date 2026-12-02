@@ -32,9 +32,11 @@ export type BaseFormProps = {
   'fieldClassName' | 'labelClassName' | 'inputContainerClassName' | 'inputClassName'
 >
 
+const EMPTY_FORM_SCHEMAS: FormSchema[] = []
+
 const BaseForm = ({
   id,
-  formSchemas = [],
+  formSchemas = EMPTY_FORM_SCHEMAS,
   defaultValues,
   formClassName,
   fieldClassName,
@@ -59,7 +61,7 @@ const BaseForm = ({
       },
       {} as Record<string, any>,
     )
-  }, [defaultValues])
+  }, [defaultValues, formSchemas])
   const formFromHook = useForm({
     defaultValues: initialDefaultValues,
   })

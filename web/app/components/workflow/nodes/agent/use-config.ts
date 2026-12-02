@@ -4,7 +4,7 @@ import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/ty
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo } from 'react'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import {
   generateAgentToolValue,
@@ -182,11 +182,15 @@ const useConfig = (id: string, payload: AgentNodeType) => {
     return newData
   }
 
+  const syncLegacyData = useEffectEvent(() => {
+    const newData = formattingLegacyData()
+    setInputs(newData)
+  })
+
   // formatting legacy data
   useEffect(() => {
     if (!currentStrategy) return
-    const newData = formattingLegacyData()
-    setInputs(newData)
+    syncLegacyData()
   }, [currentStrategy])
 
   // vars

@@ -2,7 +2,7 @@ import type { Memory, MoreInfo, ValueSelector, Var } from '../../types'
 import type { Param, ParameterExtractorNodeType, ReasoningModeType } from './types'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { checkHasQueryBlock } from '@/app/components/base/prompt-editor/constants'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import {
@@ -178,11 +178,15 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
     }
   }, [model?.provider, currentProvider, currentModel, handleModelChanged])
 
+  const syncVisionConfigAfterModelChanged = useEffectEvent(() => {
+    handleVisionConfigAfterModelChanged()
+  })
+
   // change to vision model to set vision enabled, else disabled
   useEffect(() => {
     if (!modelChanged) return
     setModelChanged(false)
-    handleVisionConfigAfterModelChanged()
+    syncVisionConfigAfterModelChanged()
   }, [isVisionModel, modelChanged])
 
   const { currentModel: currModel } = useTextGenerationCurrentProviderAndModelAndModelList({
