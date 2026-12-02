@@ -11,7 +11,7 @@ import {
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uploader'
+import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import { InputVarType } from '@/app/components/workflow/types'
 
 const toAppInputFile = (file: FileEntity): FileEntity => {

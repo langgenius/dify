@@ -20,15 +20,7 @@ import { toast } from '@/app/notifications'
 import { consoleClient, consoleQuery } from '@/service/console'
 import CSVDownloader from './csv-downloader'
 import CSVUploader from './csv-uploader'
-
-export const ProcessStatus = {
-  WAITING: 'waiting',
-  PROCESSING: 'processing',
-  COMPLETED: 'completed',
-  ERROR: 'error',
-} as const
-
-export type ProcessStatus = (typeof ProcessStatus)[keyof typeof ProcessStatus]
+import { ProcessStatus } from './types'
 
 export type IBatchModalProps = {
   appId: string

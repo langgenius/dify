@@ -10,7 +10,7 @@ import { EditTitle } from '@/app/components/app/annotation/edit-annotation-modal
 import AnswerIcon from '@/app/components/base/answer-icon'
 import Citation from '@/app/components/base/chat/chat/citation'
 import LoadingAnim from '@/app/components/base/chat/chat/loading-anim'
-import { FileList } from '@/app/components/base/file-uploader'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import ContentSwitch from '../content-switch'
 import { useChatContextSelector } from '../context'
 import { areMessagePropsEqual } from '../utils'

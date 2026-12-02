@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import type { Features } from './types'
 import { useState } from 'react'
-import { FeaturesProvider } from '.'
+import { FeaturesProvider } from './context'
 import NewFeaturePanel from './new-feature-panel'
 
 const DEFAULT_FEATURES: Features = {

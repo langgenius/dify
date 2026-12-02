@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useStore as useReactflow } from 'reactflow'
 import { useShallow } from 'zustand/react/shallow'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 
 export const useFloatingRight = (targetElementWidth: number) => {
   const nodePanelWidth = useStore((state) => state.nodePanelWidth)

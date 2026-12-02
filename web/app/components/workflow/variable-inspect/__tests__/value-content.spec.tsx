@@ -31,12 +31,8 @@ vi.mock(
 )
 
 // Upload mechanics are independently tested; this boundary supplies completed and pending file states.
-vi.mock('@/app/components/base/file-uploader', () => ({
-  FileUploaderInAttachmentWrapper: ({
-    onChange,
-  }: {
-    onChange: (files: Array<Record<string, unknown>>) => void
-  }) => (
+vi.mock('@/app/components/base/file-uploader/file-uploader-in-attachment', () => ({
+  default: ({ onChange }: { onChange: (files: Array<Record<string, unknown>>) => void }) => (
     <div>
       <button onClick={() => onChange([{ uploadedId: '' }])}>file-pending</button>
       <button onClick={() => onChange([{ uploadedId: 'file-1', name: 'report.pdf' }])}>

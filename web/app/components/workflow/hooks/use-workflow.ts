@@ -8,16 +8,16 @@ import { getIncomers, getOutgoers } from 'reactflow'
 import { CUSTOM_ITERATION_START_NODE } from '@/app/components/workflow/nodes/iteration-start/constants'
 import { CUSTOM_LOOP_START_NODE } from '@/app/components/workflow/nodes/loop-start/constants'
 import { SUPPORT_OUTPUT_VARS_NODE } from '../constants'
-import { useHooksStore } from '../hooks-store'
+import { useHooksStore } from '../hooks-store/store'
 import {
   findUsedVarNodes,
   getNodeOutputVars,
   updateNodeVars,
 } from '../nodes/_base/components/variable/utils'
 import { CUSTOM_NOTE_NODE } from '../note-node/constants'
-import { useStore, useWorkflowStore } from '../store'
+import { useStore, useWorkflowStore } from '../store/workflow'
 import { BlockEnum, WorkflowRunningStatus } from '../types'
-import { getNodeCatalogType } from '../utils'
+import { getNodeCatalogType } from '../utils/node'
 import { getWorkflowEntryNode, isWorkflowEntryNode } from '../utils/workflow-entry'
 import { useAvailableBlocks } from './use-available-blocks'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'

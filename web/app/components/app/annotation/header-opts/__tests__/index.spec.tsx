@@ -1,7 +1,7 @@
 import type { Window } from 'happy-dom'
 import type { ComponentProps } from 'react'
 import type { Mock } from 'vite-plus/test'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import type { consoleClient } from '@/service/console'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'

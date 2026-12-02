@@ -13,7 +13,7 @@ import BlockIcon from '@/app/components/workflow/block-icon'
 import { getNextExecutionTime } from '@/app/components/workflow/nodes/trigger-schedule/utils/execution-time-calculator'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { useGetToolIconSources } from '../hooks/use-tool-icon'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 
 const resolveListeningDescription = (
   message: string | undefined,

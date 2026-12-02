@@ -64,8 +64,8 @@ vi.mock('../use-trial-credits', () => ({
 }))
 
 // Credential editing is covered in the auth flow; retain the real dropdown and priority controls.
-vi.mock('../../model-auth/hooks', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model-auth/hooks')>()),
+vi.mock('../../model-auth/hooks/use-auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../model-auth/hooks/use-auth')>()),
   useAuth: () => ({
     openConfirmDelete: vi.fn(),
     closeConfirmDelete: vi.fn(),

@@ -1,5 +1,6 @@
 import type { Ref } from 'react'
 import type { ShortcutMapping } from './test-run-menu-helpers'
+import type { TestRunMenuRef, TestRunOptions, TriggerOption } from './test-run-menu.types'
 import {
   Menu,
   MenuContent,
@@ -12,43 +13,14 @@ import {
 import { isValidElement, useCallback, useImperativeHandle, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ShortcutKbd } from '../shortcuts/shortcut-kbd'
-import { handleShortcutMenuKeyDown, SingleOptionTrigger } from './test-run-menu-helpers'
-
-export const TriggerType = {
-  UserInput: 'user_input',
-  Schedule: 'schedule',
-  Webhook: 'webhook',
-  Plugin: 'plugin',
-  All: 'all',
-} as const
-
-export type TriggerType = (typeof TriggerType)[keyof typeof TriggerType]
-
-export type TriggerOption = {
-  id: string
-  type: TriggerType
-  name: string
-  icon: React.ReactNode
-  nodeId?: string
-  relatedNodeIds?: string[]
-  enabled: boolean
-}
-
-export type TestRunOptions = {
-  userInput?: TriggerOption
-  triggers: TriggerOption[]
-  runAll?: TriggerOption
-}
+import { SingleOptionTrigger } from './single-option-trigger'
+import { handleShortcutMenuKeyDown } from './test-run-menu-helpers'
 
 type TestRunMenuProps = {
   options: TestRunOptions
   onSelect: (option: TriggerOption) => void
   children: React.ReactNode
   ref?: Ref<TestRunMenuRef>
-}
-
-export type TestRunMenuRef = {
-  toggle: () => void
 }
 
 const OptionRow = ({

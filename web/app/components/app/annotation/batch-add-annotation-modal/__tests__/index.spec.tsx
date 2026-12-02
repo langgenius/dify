@@ -4,7 +4,8 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as React from 'react'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
-import BatchModal, { ProcessStatus } from '../index'
+import BatchModal from '../index'
+import { ProcessStatus } from '../types'
 
 let annotationQuota = { size: 0, limit: 10 }
 
