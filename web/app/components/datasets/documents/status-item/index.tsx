@@ -13,9 +13,9 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { isDocumentDisplayStatus } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
-import { resolveNextDocumentStatus } from '@/service/console/document-status'
 import { asyncRunSafe } from '@/utils'
 import { getErrorMessage } from '@/utils/error-message'
+import { useDocumentStatusMutation } from '../hooks/use-document-status-mutation'
 import { useIndexStatus } from './hooks'
 
 const STATUS_TEXT_COLOR_MAP: Record<StatusDotStatus, string> = {
@@ -58,29 +58,21 @@ const StatusItem = ({
   const { id = '' } = detail || {}
   const documents = consoleQuery.datasets.byDatasetId.documents
   const {
-    mutateAsync: changeDocumentStatus,
-    isPending: isChangingStatus,
-    variables: statusVariables,
-  } = useMutation(
-    documents.status.byAction.batch.patch.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
+    optimisticStatus: optimisticFields,
+    isLocalStatusMutationPending,
+    mutateDocumentStatus,
+  } = useDocumentStatusMutation({
+    datasetId,
+    documentId: id,
+    currentStatus: {
+      enabled: detail?.enabled,
+      archived: detail?.archived,
+      display_status: status,
+    },
+  })
   const { mutateAsync: deleteDocuments } = useMutation(
     documents.delete.mutationOptions({ meta: { errorToast: false } }),
   )
-  const pendingStatusChangeRef = React.useRef(false)
-  const pendingStatusAction = isChangingStatus ? statusVariables?.params.action : undefined
-  const optimisticFields = pendingStatusAction
-    ? resolveNextDocumentStatus(
-        {
-          enabled: detail?.enabled,
-          archived: detail?.archived,
-          display_status: status,
-        },
-        pendingStatusAction,
-      )
-    : undefined
   const enabled = optimisticFields?.enabled ?? detail?.enabled ?? false
   const archived = optimisticFields?.archived ?? detail?.archived ?? false
   const effectiveStatus = isDocumentDisplayStatus(optimisticFields?.display_status)
@@ -91,31 +83,23 @@ const StatusItem = ({
   const onOperate = async (operationName: OperationName) => {
     if (!canEdit) return
     const isStatusMutation = operationName === 'enable' || operationName === 'disable'
-    if (isStatusMutation && (pendingStatusChangeRef.current || isChangingStatus)) return
-    if (isStatusMutation) pendingStatusChangeRef.current = true
+    if (isStatusMutation && isLocalStatusMutationPending()) return
 
-    try {
-      const [e] = await asyncRunSafe(
-        isStatusMutation
-          ? changeDocumentStatus({
-              params: { dataset_id: datasetId, action: operationName },
-              query: { document_id: [id] },
-            })
-          : deleteDocuments({ params: { dataset_id: datasetId }, query: { document_id: [id] } }),
+    const [e] = await asyncRunSafe(
+      isStatusMutation
+        ? mutateDocumentStatus(operationName)
+        : deleteDocuments({ params: { dataset_id: datasetId }, query: { document_id: [id] } }),
+    )
+    if (!e) {
+      onUpdate?.(operationName)
+    } else {
+      toast.error(
+        getErrorMessage(e) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
       )
-      if (!e) {
-        onUpdate?.(operationName)
-      } else {
-        toast.error(
-          getErrorMessage(e) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
-        )
-      }
-    } finally {
-      if (isStatusMutation) pendingStatusChangeRef.current = false
     }
   }
   const handleSwitch = (operationName: 'enable' | 'disable') => {
-    if (!canEdit || pendingStatusChangeRef.current || isChangingStatus || archived) return
+    if (!canEdit || isLocalStatusMutationPending() || archived) return
     if (operationName === 'enable' && enabled) return
     if (operationName === 'disable' && !enabled) return
     void onOperate(operationName)

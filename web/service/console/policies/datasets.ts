@@ -8,6 +8,7 @@ import type { DocumentStatusFields } from '../document-status'
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { hashKey } from '@tanstack/react-query'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { beginOptimisticSequence, notifyOptimisticSequence } from '@/service/optimistic-sequence'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { resolveDocumentDisplayStatus, resolveNextDocumentStatus } from '../document-status'
 import { addCreatedKeyToLists } from './shared'
@@ -497,6 +498,37 @@ function ledgerDocKey(datasetId: string, documentId: string): string {
   return `${datasetId}:${documentId}`
 }
 
+/** Returns the shared optimistic sequence key for a document's status transitions. */
+export function getDocumentStatusSequenceKey(datasetId: string, documentId: string): string {
+  return `dataset-document-status:${datasetId}:${documentId}`
+}
+
+/** Replays active shared status actions over the current fields for a document. */
+export function resolveOptimisticDocumentStatus(
+  client: QueryClient,
+  datasetId: string,
+  documentId: string,
+  current: DocumentStatusFields,
+): Pick<DocumentStatusFields, 'enabled' | 'archived' | 'display_status'> | undefined {
+  if (!datasetId || !documentId) return undefined
+  const actions = documentStatusLedgers
+    .get(client)
+    ?.entries.get(ledgerDocKey(datasetId, documentId))?.actions
+  if (!actions?.length) return undefined
+  let next: DocumentStatusFields = current
+  for (const entry of actions) {
+    next = {
+      ...next,
+      ...resolveNextDocumentStatus(next, entry.action),
+    }
+  }
+  return {
+    enabled: next.enabled,
+    archived: next.archived,
+    display_status: next.display_status,
+  }
+}
+
 function documentStatusScopes(query: ConsoleQuery, datasetId: string) {
   const input = { params: { dataset_id: datasetId } }
   return {
@@ -737,6 +769,8 @@ async function applyDocumentStatusOptimistically(
 
   const { listsScope, detailsScope } = documentStatusScopes(query, datasetId)
   const targetIds = new Set(documentIds)
+  for (const id of targetIds)
+    beginOptimisticSequence(client, getDocumentStatusSequenceKey(datasetId, id))
 
   const targetListKeys: QueryKey[] = []
   for (const [queryKey, list] of client.getQueriesData<DocumentWithSegmentsListResponse>(
@@ -823,6 +857,8 @@ async function applyDocumentStatusOptimistically(
     targetListKeys,
     targetDetailKeys,
   )
+  for (const id of targetIds)
+    notifyOptimisticSequence(client, getDocumentStatusSequenceKey(datasetId, id))
 
   return new DocumentStatusMutationToken(mutationId, datasetId, Array.from(targetIds))
 }
@@ -836,6 +872,7 @@ async function settleDocumentStatusMutation(
   if (!ledger) return
 
   const syncIds = new Set<string>()
+  const notifiedDocIds = new Set<string>()
   const baselineMapsToCancel: DocumentStatusBaselineMap[] = []
 
   for (const docId of token.documentIds) {
@@ -849,10 +886,12 @@ async function settleDocumentStatusMutation(
       // Single settled success already matches the cached optimistic value.
       ledger.entries.delete(key)
       ledger.hasSucceeded = true
+      notifiedDocIds.add(docId)
       continue
     }
 
     syncIds.add(docId)
+    notifiedDocIds.add(docId)
     baselineMapsToCancel.push(entry.baselinesByQueryHash)
   }
 
@@ -904,6 +943,9 @@ async function settleDocumentStatusMutation(
       detailKeys,
     )
   }
+
+  for (const docId of notifiedDocIds)
+    notifyOptimisticSequence(client, getDocumentStatusSequenceKey(token.datasetId, docId))
 
   ledger.activeMutationIds.delete(token.mutationId)
   if (ledger.activeMutationIds.size === 0)

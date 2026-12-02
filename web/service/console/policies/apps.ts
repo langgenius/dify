@@ -16,7 +16,11 @@ import {
   markAppDeletionSucceeded,
 } from '@/service/app-deletion'
 import { getHttpErrorStatus } from '@/service/http-error'
-import { resolveRestoredListIndex } from '@/service/optimistic-sequence'
+import {
+  beginOptimisticSequence,
+  notifyOptimisticSequence,
+  resolveRestoredListIndex,
+} from '@/service/optimistic-sequence'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   syncAppWorkflowVersionCaches,
@@ -936,6 +940,18 @@ function markAppDeletedInStarLedger(client: QueryClient, appId: string) {
   if (entry) entry.deleted = true
 }
 
+/** Returns the shared optimistic sequence key for an app's star state. */
+export function getAppStarSequenceKey(appId: string): string {
+  return `app-star:${appId}`
+}
+
+/** Returns the latest projected star state from the shared ledger while star mutations are active. */
+export function getOptimisticAppStarred(client: QueryClient, appId: string): boolean | undefined {
+  const entry = appStarLedgers.get(client)?.apps.get(appId)
+  if (!entry || entry.deleted) return undefined
+  return entry.actions.at(-1)?.starred
+}
+
 function starQueryScopes(query: ConsoleQuery) {
   return {
     appsQueriesScope: { queryKey: query.apps.get.key({ type: 'query' }) },
@@ -1329,6 +1345,7 @@ async function applyAppStarOptimistically(
   appId: string,
   nextStarred: boolean,
 ): Promise<AppStarMutationToken> {
+  beginOptimisticSequence(client, getAppStarSequenceKey(appId))
   const mutationId = ++nextAppStarMutationId
   const ledger = getAppStarLedger(client)
   ledger.activeMutationIds.add(mutationId)
@@ -1411,6 +1428,7 @@ async function applyAppStarOptimistically(
 
   entry.actions.push({ id: mutationId, starred: nextStarred, status: 'pending' })
   if (!entry.deleted) syncAppStarCaches(query, client, appId, ledger, entry)
+  notifyOptimisticSequence(client, getAppStarSequenceKey(appId))
 
   return new AppStarMutationToken(mutationId, appId)
 }
@@ -1454,6 +1472,7 @@ async function settleAppStarMutation(
     if (syncNeeded) syncAppStarCaches(query, client, token.appId, ledger, entry)
 
     if (entry.actions.length === 0) ledger.apps.delete(token.appId)
+    notifyOptimisticSequence(client, getAppStarSequenceKey(token.appId))
   }
 
   ledger.activeMutationIds.delete(token.mutationId)

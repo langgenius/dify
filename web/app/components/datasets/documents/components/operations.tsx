@@ -7,7 +7,7 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import * as React from 'react'
-import { useCallback, useRef } from 'react'
+import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isDownloadableFileDocument } from '@/app/components/datasets/documents/document-source'
 import { toast } from '@/app/notifications'
@@ -15,10 +15,10 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { DataSourceType, DocumentActionType } from '@/models/datasets'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { resolveNextDocumentStatus } from '@/service/console/document-status'
 import { asyncRunSafe } from '@/utils'
 import { downloadUrl } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
+import { useDocumentStatusMutation } from '../hooks/use-document-status-mutation'
 
 type OperationsProps = {
   onRename: () => void
@@ -66,23 +66,12 @@ const Operations = ({
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const router = useRouter()
   const documents = consoleQuery.datasets.byDatasetId.documents
-  const {
-    mutateAsync: changeDocumentStatus,
-    isPending: isChangingStatus,
-    variables: statusVariables,
-  } = useMutation(
-    documents.status.byAction.batch.patch.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
-  const pendingStatusChangeRef = useRef(false)
-  const pendingStatusAction = isChangingStatus ? statusVariables?.params.action : undefined
-  const optimisticStatus = pendingStatusAction
-    ? resolveNextDocumentStatus(
-        { enabled: detail.enabled, archived: detail.archived, display_status },
-        pendingStatusAction,
-      )
-    : undefined
+  const { optimisticStatus, isLocalStatusMutationPending, mutateDocumentStatus } =
+    useDocumentStatusMutation({
+      datasetId,
+      documentId: id,
+      currentStatus: { enabled: detail.enabled, archived: detail.archived, display_status },
+    })
   const enabled = optimisticStatus?.enabled ?? detail.enabled ?? false
   const archived = optimisticStatus?.archived ?? detail.archived ?? false
   const { mutateAsync: downloadDocument, isPending: isDownloading } = useMutation(
@@ -148,8 +137,7 @@ const Operations = ({
         operationName === 'un_archive' ||
         operationName === 'enable' ||
         operationName === 'disable'
-      if (isStatusMutation && (pendingStatusChangeRef.current || isChangingStatus)) return
-      if (isStatusMutation) pendingStatusChangeRef.current = true
+      if (isStatusMutation && isLocalStatusMutationPending()) return
 
       const documentParams = { dataset_id: datasetId, document_id: id }
       const runOperation = (): Promise<unknown> => {
@@ -158,10 +146,7 @@ const Operations = ({
           case 'un_archive':
           case 'enable':
           case 'disable':
-            return changeDocumentStatus({
-              params: { dataset_id: datasetId, action: operationName },
-              query: { document_id: [id] },
-            })
+            return mutateDocumentStatus(operationName)
           case 'sync':
             return data_source_type === 'notion_import'
               ? syncNotionDocument({ params: documentParams })
@@ -177,30 +162,26 @@ const Operations = ({
             return resumeDocument({ params: documentParams })
         }
       }
-      try {
-        const [e] = await asyncRunSafe(runOperation())
-        if (!e) {
-          // The switch already shows the result of enable and disable.
-          if (operationName !== 'enable' && operationName !== 'disable')
-            toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
-          onUpdate(operationName)
-        } else {
-          toast.error(
-            getErrorMessage(e) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
-          )
-        }
-      } finally {
-        if (isStatusMutation) pendingStatusChangeRef.current = false
+      const [e] = await asyncRunSafe(runOperation())
+      if (!e) {
+        // The switch already shows the result of enable and disable.
+        if (operationName !== 'enable' && operationName !== 'disable')
+          toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
+        onUpdate(operationName)
+      } else {
+        toast.error(
+          getErrorMessage(e) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+        )
       }
     },
     [
       canEdit,
-      changeDocumentStatus,
       data_source_type,
       datasetId,
       generateSummary,
       id,
-      isChangingStatus,
+      isLocalStatusMutationPending,
+      mutateDocumentStatus,
       onUpdate,
       pauseDocument,
       resumeDocument,
@@ -211,12 +192,12 @@ const Operations = ({
   )
   const handleSwitch = useCallback(
     (operationName: 'enable' | 'disable') => {
-      if (!canEdit || pendingStatusChangeRef.current || isChangingStatus || archived) return
+      if (!canEdit || isLocalStatusMutationPending() || archived) return
       if (operationName === DocumentActionType.enable && enabled) return
       if (operationName === DocumentActionType.disable && !enabled) return
       void onOperate(operationName)
     },
-    [archived, canEdit, enabled, isChangingStatus, onOperate],
+    [archived, canEdit, enabled, isLocalStatusMutationPending, onOperate],
   )
   const stopPropagation = useCallback((e: React.SyntheticEvent) => {
     e.stopPropagation()

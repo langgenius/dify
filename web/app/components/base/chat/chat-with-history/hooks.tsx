@@ -4,7 +4,13 @@ import type { ExtraContent } from '../chat/type'
 import type { Callback, ChatConfig, ChatItem, OnFeedback } from '../types'
 import type { AppData, ConversationItem } from '@/models/share'
 import type { HumanInputFilledFormData, HumanInputFormData } from '@/types/workflow'
-import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  hashKey,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -93,6 +99,7 @@ type SidebarOptimisticLedger = {
   conversations: Map<string, ConversationLedgerEntry>
   activeMutations: Map<number, ActiveSidebarMutation>
   pendingRenames: Map<string, PendingConversationRename>
+  queryKeys: Map<string, ConversationListQueryKey>
   pinnedBaselineOrder?: string[]
   unpinnedBaselineOrder?: string[]
   needsRefresh: boolean
@@ -113,11 +120,19 @@ function getSidebarLedger(client: QueryClient, scopeKey: string): SidebarOptimis
       conversations: new Map(),
       activeMutations: new Map(),
       pendingRenames: new Map(),
+      queryKeys: new Map(),
       needsRefresh: false,
     }
     scopeMap.set(scopeKey, ledger)
   }
   return ledger
+}
+
+function recordSidebarQueryKeys(
+  ledger: SidebarOptimisticLedger,
+  ...queryKeys: ConversationListQueryKey[]
+) {
+  for (const queryKey of queryKeys) ledger.queryKeys.set(hashKey(queryKey), queryKey)
 }
 
 function hasActiveMembershipMutation(ledger: SidebarOptimisticLedger): boolean {
@@ -327,6 +342,7 @@ async function cancelConversationListFetches(
   ledger: SidebarOptimisticLedger,
   options?: { cancelUncached?: boolean },
 ) {
+  recordSidebarQueryKeys(ledger, pinnedKey, unpinnedKey)
   // Preserve uncached initial loads unless a membership move will seed the target cache.
   const predicate = options?.cancelUncached ? undefined : cachedListPredicate
   if (
@@ -561,8 +577,16 @@ export const useChatWithHistory = (
   )
   const queryClient = useQueryClient()
   const invalidateShareConversations = useCallback(() => {
-    void invalidateQueryKeys(queryClient, [shareQueryKeys.conversations])
-  }, [queryClient])
+    void invalidateQueryKeys(
+      queryClient,
+      [pinnedConversationListQueryOptions.queryKey, conversationListQueryOptions.queryKey],
+      { exact: true },
+    )
+  }, [
+    conversationListQueryOptions.queryKey,
+    pinnedConversationListQueryOptions.queryKey,
+    queryClient,
+  ])
   const [clearChatList, setClearChatList] = useState(false)
   const [isResponding, setIsResponding] = useState(false)
   useEffect(() => {
@@ -822,9 +846,6 @@ export const useChatWithHistory = (
     setClearChatList,
     inputsForms,
   ])
-  const handleUpdateConversationList = useCallback(() => {
-    invalidateShareConversations()
-  }, [invalidateShareConversations])
   const sidebarScopeKey = `${appSourceType}:${appId ?? ''}`
   const appScopeId = installedAppInfo?.id ?? appId ?? null
   const pinMutationKey = useMemo(
@@ -839,11 +860,22 @@ export const useChatWithHistory = (
     `chat-conversation-rename:${scopeKey}:${conversationId}`
   const flushSidebarRefreshIfReady = useCallback(
     (ledger: SidebarOptimisticLedger) => {
-      if (!shouldFlushSidebarRefresh(ledger)) return
+      if (!shouldFlushSidebarRefresh(ledger)) {
+        if (ledger.activeMutations.size === 0 && !ledger.needsRefresh) ledger.queryKeys.clear()
+        return
+      }
       ledger.needsRefresh = false
-      handleUpdateConversationList()
+      const queryKeys = ledger.queryKeys.size
+        ? Array.from(ledger.queryKeys.values())
+        : [pinnedConversationListQueryOptions.queryKey, conversationListQueryOptions.queryKey]
+      if (ledger.activeMutations.size === 0) ledger.queryKeys.clear()
+      void invalidateQueryKeys(queryClient, queryKeys, { exact: true })
     },
-    [handleUpdateConversationList],
+    [
+      conversationListQueryOptions.queryKey,
+      pinnedConversationListQueryOptions.queryKey,
+      queryClient,
+    ],
   )
   const moveConversationOptimistically = async (conversationId: string, pin: boolean) => {
     const scopeKey = sidebarScopeKey
@@ -1025,6 +1057,11 @@ export const useChatWithHistory = (
     async (conversationId: string, { onSuccess }: Callback) => {
       if (conversationDeleting) return
       const ledger = getSidebarLedger(queryClient, sidebarScopeKey)
+      recordSidebarQueryKeys(
+        ledger,
+        pinnedConversationListQueryOptions.queryKey,
+        conversationListQueryOptions.queryKey,
+      )
       const mutationId = ++nextSidebarMutationId
       ledger.activeMutations.set(mutationId, { id: mutationId, conversationId, kind: 'delete' })
       try {

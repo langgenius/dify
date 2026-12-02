@@ -1,7 +1,9 @@
 import type { ComponentProps } from 'react'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { consoleQuery } from '@/service/console'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import StatusItem from '../index'
 
 const { changeStatus, toastError } = vi.hoisted(() => ({
@@ -140,4 +142,56 @@ it('rolls back optimistic switch state and reports failed status changes', async
   expect(toggle).toHaveAttribute('aria-checked', 'false')
   expect(screen.getByText('datasetDocuments.list.status.disabled')).toBeInTheDocument()
   expect(onUpdate).not.toHaveBeenCalled()
+})
+
+it('lets a newer shared enable supersede an older pending StatusItem disable', async () => {
+  const user = userEvent.setup()
+  const pendingDisable = createDeferred<{ result: 'success' }>()
+  const pendingBatchEnable = createDeferred<{ result: 'success' }>()
+  changeStatus
+    .mockReturnValueOnce(pendingDisable.promise)
+    .mockReturnValueOnce(pendingBatchEnable.promise)
+
+  const { queryClient } = show({
+    status: 'available',
+    detail: { ...detail, enabled: true },
+  })
+  const toggle = screen.getByRole('switch')
+  expect(toggle).toHaveAttribute('aria-checked', 'true')
+
+  await user.click(toggle)
+  await waitFor(() => {
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getByText('datasetDocuments.list.status.disabled')).toBeInTheDocument()
+  })
+
+  await act(async () => {
+    void queryClient
+      .getMutationCache()
+      .build(
+        queryClient,
+        consoleQuery.datasets.byDatasetId.documents.status.byAction.batch.patch.mutationOptions(),
+      )
+      .execute({
+        params: { dataset_id: 'dataset-1', action: 'enable' },
+        query: { document_id: ['doc-1'] },
+      })
+  })
+
+  await waitFor(() => {
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
+  })
+
+  await act(async () => {
+    pendingBatchEnable.resolve({ result: 'success' })
+  })
+  expect(toggle).toHaveAttribute('aria-checked', 'true')
+  expect(screen.getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
+
+  await act(async () => {
+    pendingDisable.resolve({ result: 'success' })
+  })
+  expect(toggle).toHaveAttribute('aria-checked', 'true')
+  expect(screen.getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
 })

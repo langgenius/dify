@@ -15,9 +15,10 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { Toggle } from '@langgenius/dify-ui/toggle'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { noop } from 'es-toolkit/function'
 import { useAtomValue } from 'jotai'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useExportAppDsl, useExportWorkflowAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { buildInstalledAppPath } from '@/app/components/explore/installed-app/routes'
@@ -34,6 +35,13 @@ import { AccessMode } from '@/models/access-control'
 import { useRouter } from '@/next/navigation'
 import { useGetUserCanAccessApp } from '@/service/access-control/use-app-access-control'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { getAppStarSequenceKey, getOptimisticAppStarred } from '@/service/console/policies/apps'
+import {
+  getLatestOptimisticSequence,
+  getOptimisticSequenceVersion,
+  isLatestOptimisticSequence,
+  subscribeOptimisticSequence,
+} from '@/service/optimistic-sequence'
 import { getAppACLCapabilities, hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
 
@@ -249,13 +257,34 @@ export function AppCardInteractions({
     },
     [t],
   )
-  const { mutate: starApp, isPending: isStarring } = useMutation(
+  const queryClient = useQueryClient()
+  const starSequenceKey = getAppStarSequenceKey(app.id)
+  useSyncExternalStore(
+    useCallback(
+      (onStoreChange) => subscribeOptimisticSequence(queryClient, starSequenceKey, onStoreChange),
+      [queryClient, starSequenceKey],
+    ),
+    () => getOptimisticSequenceVersion(queryClient, starSequenceKey),
+    () => getOptimisticSequenceVersion(queryClient, starSequenceKey),
+  )
+  const [localStarMutation, setLocalStarMutation] = useState<{
+    token: symbol
+    appId: string
+    starred: boolean
+    sequence: number | undefined
+  } | null>(null)
+  const pendingStarRef = useRef<{
+    token: symbol
+    appId: string
+    sequence: number | undefined
+  } | null>(null)
+  const { mutateAsync: starAppAsync, isPending: isStarring } = useMutation(
     consoleQuery.apps.byAppId.star.post.mutationOptions({
       meta: { errorToast: false },
       onError: handleStarError,
     }),
   )
-  const { mutate: unstarApp, isPending: isUnstarring } = useMutation(
+  const { mutateAsync: unstarAppAsync, isPending: isUnstarring } = useMutation(
     consoleQuery.apps.byAppId.star.delete.mutationOptions({
       meta: { errorToast: false },
       onError: handleStarError,
@@ -270,8 +299,19 @@ export function AppCardInteractions({
   const { exportAppDsl, isExporting: isAppDslExporting } = useExportAppDsl()
   const { exportWorkflowAppDsl, isExporting: isWorkflowAppDslExporting } = useExportWorkflowAppDsl()
   const isExporting = isAppDslExporting || isWorkflowAppDslExporting
-  const isTogglingStar = isStarring || isUnstarring
-  const isStarred = isStarring ? true : isUnstarring ? false : Boolean(app.is_starred)
+  const isLatestLocalSequence = useCallback(
+    (sequence: number | undefined) =>
+      sequence === undefined || isLatestOptimisticSequence(queryClient, starSequenceKey, sequence),
+    [queryClient, starSequenceKey],
+  )
+  const hasLatestLocalStarMutation =
+    (isStarring || isUnstarring) &&
+    localStarMutation?.appId === app.id &&
+    isLatestLocalSequence(localStarMutation.sequence)
+  const isTogglingStar = hasLatestLocalStarMutation
+  const isStarred = hasLatestLocalStarMutation
+    ? localStarMutation.starred
+    : (getOptimisticAppStarred(queryClient, app.id) ?? Boolean(app.is_starred))
   const resourceMaintainer = app.maintainer ?? undefined
   const maintainerPermissionOptions = useMemo(
     () => ({
@@ -301,12 +341,22 @@ export function AppCardInteractions({
 
   const handleToggleStar = useCallback(
     (pressed: boolean) => {
-      if (isTogglingStar) return
+      const pending = pendingStarRef.current
+      if (pending?.appId === app.id && isLatestLocalSequence(pending.sequence)) return
 
-      const mutateStar = pressed ? starApp : unstarApp
-      mutateStar({ params: { app_id: app.id } })
+      const token = Symbol('app-star-mutation')
+      const mutateStar = pressed ? starAppAsync : unstarAppAsync
+      const request = mutateStar({ params: { app_id: app.id } })
+      const sequence = getLatestOptimisticSequence(queryClient, starSequenceKey)
+      const nextPending = { token, appId: app.id, sequence }
+      pendingStarRef.current = nextPending
+      setLocalStarMutation({ ...nextPending, starred: pressed })
+      void request.catch(noop).finally(() => {
+        if (pendingStarRef.current?.token === token) pendingStarRef.current = null
+        setLocalStarMutation((current) => (current?.token === token ? null : current))
+      })
     },
-    [app.id, isTogglingStar, starApp, unstarApp],
+    [app.id, isLatestLocalSequence, queryClient, starAppAsync, starSequenceKey, unstarAppAsync],
   )
 
   const shouldShowEditOption = appACLCapabilities.canEdit

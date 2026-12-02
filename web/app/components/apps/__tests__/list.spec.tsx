@@ -993,3 +993,64 @@ it('does not prematurely refetch shared lists and wipe app B optimistic star whe
   expect(starButtonA).toHaveAttribute('aria-pressed', 'true')
   expect(starButtonB).toHaveAttribute('aria-pressed', 'true')
 })
+
+it('lets a newer unstar from the Starred card supersede a still-pending star from All Apps', async () => {
+  const unstarredApp = app({ id: 'app-1', name: 'Chat app', is_starred: false })
+  const otherApp = app({ id: 'app-2', name: 'Workflow app', mode: 'workflow', is_starred: false })
+  api.apps.mockResolvedValue(page([unstarredApp, otherApp]))
+  api.starred.mockResolvedValue(page([]))
+  const pendingStar = createDeferred<{ result: 'success' }>()
+  const pendingUnstar = createDeferred<{ result: 'success' }>()
+  api.star.mockReturnValueOnce(pendingStar.promise)
+  api.unstar.mockReturnValueOnce(pendingUnstar.promise)
+
+  const { user } = await setup()
+  const allAppsList = screen.getByRole('list', { name: 'app.studio.allApps' })
+  const allAppsStarButton = within(allAppsList).getByRole('button', {
+    name: 'app.studio.starApp: Chat app',
+  })
+  expect(allAppsStarButton).toHaveAttribute('aria-pressed', 'false')
+
+  await user.click(allAppsStarButton)
+
+  await waitFor(() => {
+    expect(allAppsStarButton).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      within(screen.getByRole('list', { name: 'app.studio.starred' })).getByRole('button', {
+        name: 'app.studio.starApp: Chat app',
+      }),
+    ).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  const starredCardButton = within(
+    screen.getByRole('list', { name: 'app.studio.starred' }),
+  ).getByRole('button', {
+    name: 'app.studio.starApp: Chat app',
+  })
+  await user.click(starredCardButton)
+
+  await waitFor(() => {
+    expect(screen.queryByRole('list', { name: 'app.studio.starred' })).not.toBeInTheDocument()
+    expect(allAppsStarButton).toHaveAttribute('aria-pressed', 'false')
+    expect(allAppsStarButton).not.toBeDisabled()
+  })
+
+  api.apps.mockClear()
+  api.starred.mockClear()
+  await act(async () => {
+    pendingStar.resolve({ result: 'success' })
+  })
+  expect(api.apps).not.toHaveBeenCalled()
+  expect(api.starred).not.toHaveBeenCalled()
+  expect(allAppsStarButton).toHaveAttribute('aria-pressed', 'false')
+
+  await act(async () => {
+    pendingUnstar.resolve({ result: 'success' })
+  })
+  await waitFor(() => {
+    expect(api.apps).toHaveBeenCalledTimes(1)
+    expect(api.starred).toHaveBeenCalledTimes(1)
+  })
+  expect(allAppsStarButton).toHaveAttribute('aria-pressed', 'false')
+  expect(screen.queryByRole('list', { name: 'app.studio.starred' })).not.toBeInTheDocument()
+})

@@ -3878,5 +3878,138 @@ describe('useChatWithHistory', () => {
         pendingGeneratedName.resolve(newConv)
       },
     )
+
+    it.each(['unmount-remount', 'rerender'] as const)(
+      'scopes deferred pin refresh to installed app A so settling A does not refetch installed app B while B rename is pending (%s)',
+      async (navigationMode) => {
+        const pendingPinA = createDeferred<void>()
+        const pendingRenameB = createDeferred<void>()
+        const installedAppA = createInstalledAppInfo('installed-app-a', 'Installed App A')
+        const installedAppB = createInstalledAppInfo('installed-app-b', 'Installed App B')
+        const convA = createConversationItem({ id: 'conv-a', name: 'App A Conv' })
+        const convB = createConversationItem({ id: 'conv-b', name: 'App B Conv' })
+        let appAPinned = false
+        let appBName = 'App B Conv'
+
+        localStorage.setItem(
+          CONVERSATION_ID_INFO,
+          JSON.stringify({
+            'installed-app-a': { 'user-1': 'conv-a', DEFAULT: 'conv-a' },
+            'installed-app-b': { 'user-1': 'conv-b', DEFAULT: 'conv-b' },
+          }),
+        )
+
+        mockFetchConversations.mockImplementation(async (_source, targetAppId, _lastId, pinned) => {
+          if (targetAppId === 'installed-app-a') {
+            if (pinned) return createConversationData({ data: appAPinned ? [convA] : [] })
+            return createConversationData({ data: appAPinned ? [] : [convA] })
+          }
+          if (pinned) return createConversationData({ data: [] })
+          return createConversationData({ data: [{ ...convB, name: appBName }] })
+        })
+        mockFetchChatList.mockResolvedValue({ data: [] })
+        mockPinConversation.mockReturnValueOnce(pendingPinA.promise)
+        mockRenameConversation.mockReturnValueOnce(pendingRenameB.promise)
+
+        useWebAppStore.setState(initialAppState)
+        const queryClient = createQueryClient()
+
+        const appAView = renderHook(
+          ({ app }: { app: InstalledAppResponse }) => useChatWithHistory(app),
+          {
+            initialProps: { app: installedAppA },
+            wrapper: createWrapper(queryClient),
+          },
+        )
+        await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+        await waitFor(() => {
+          expect(appAView.result.current.conversationList).toEqual([convA])
+        })
+
+        act(() => {
+          void appAView.result.current.handlePinConversation('conv-a')
+        })
+        await waitFor(() => {
+          expect(appAView.result.current.pinnedConversationList).toEqual([convA])
+        })
+
+        let activeResult = appAView.result
+        if (navigationMode === 'unmount-remount') {
+          appAView.unmount()
+          const appBView = renderHook(() => useChatWithHistory(installedAppB), {
+            wrapper: createWrapper(queryClient),
+          })
+          activeResult = appBView.result
+        } else {
+          appAView.rerender({ app: installedAppB })
+        }
+
+        await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+        await waitFor(() => {
+          expect(activeResult.current.conversationList).toEqual([convB])
+        })
+
+        const onRenameBSuccess = vi.fn()
+        act(() => {
+          void activeResult.current.handleRenameConversation('conv-b', 'App B Optimistic', {
+            onSuccess: onRenameBSuccess,
+          })
+        })
+        await waitFor(() => {
+          expect(activeResult.current.conversationList[0]!.name).toBe('App B Optimistic')
+          expect(activeResult.current.currentConversationItem?.name).toBe('App B Optimistic')
+        })
+
+        // Settling App A's pin while App B's rename is still pending must invalidate only App A's
+        // conversation queries and never refetch App B's lists or revert App B's optimistic title.
+        mockFetchConversations.mockClear()
+        await act(async () => {
+          appAPinned = true
+          pendingPinA.resolve()
+        })
+
+        const appAPinnedKey = shareQueryKeys.conversationList(null, {
+          appSourceType: AppSourceType.installedApp,
+          appId: 'installed-app-a',
+          pinned: true,
+          limit: 100,
+        })
+        const appAUnpinnedKey = shareQueryKeys.conversationList(null, {
+          appSourceType: AppSourceType.installedApp,
+          appId: 'installed-app-a',
+          pinned: false,
+          limit: 100,
+        })
+        const appBPinnedKey = shareQueryKeys.conversationList(null, {
+          appSourceType: AppSourceType.installedApp,
+          appId: 'installed-app-b',
+          pinned: true,
+          limit: 100,
+        })
+        const appBUnpinnedKey = shareQueryKeys.conversationList(null, {
+          appSourceType: AppSourceType.installedApp,
+          appId: 'installed-app-b',
+          pinned: false,
+          limit: 100,
+        })
+        await waitFor(() => {
+          expect(queryClient.getQueryState(appAPinnedKey)?.isInvalidated).toBe(true)
+          expect(queryClient.getQueryState(appAUnpinnedKey)?.isInvalidated).toBe(true)
+        })
+        expect(queryClient.getQueryState(appBPinnedKey)?.isInvalidated).toBe(false)
+        expect(queryClient.getQueryState(appBUnpinnedKey)?.isInvalidated).toBe(false)
+        expect(mockFetchConversations).not.toHaveBeenCalled()
+        expect(activeResult.current.conversationList[0]!.name).toBe('App B Optimistic')
+        expect(activeResult.current.currentConversationItem?.name).toBe('App B Optimistic')
+
+        await act(async () => {
+          appBName = 'App B Optimistic'
+          pendingRenameB.resolve()
+        })
+        await waitFor(() => expect(onRenameBSuccess).toHaveBeenCalledOnce())
+        expect(activeResult.current.conversationList[0]!.name).toBe('App B Optimistic')
+        expect(activeResult.current.currentConversationItem?.name).toBe('App B Optimistic')
+      },
+    )
   })
 })
