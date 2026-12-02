@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any, cast, override
 
 from sqlalchemy.orm import Session
 
@@ -16,6 +16,7 @@ from graphon.node_events import NodeRunResult
 from graphon.nodes.base.node import Node
 from graphon.nodes.base.template import Template
 from services.file_service import UploadFileCreator
+from services.knowledge.indexing.locks import PIPELINE_INDEX_LEASE, KnowledgeIndexingLease
 
 from .entities import KnowledgeIndexNodeData
 from .exc import (
@@ -61,8 +62,9 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
             init_params=init_params,
             runtime_state=runtime_state,
         )
+        self._lease = cast(KnowledgeIndexingLease | None, init_params.run_context.get(PIPELINE_INDEX_LEASE))
         self.index_processor: IndexProcessorProtocol = (
-            index_processor if index_processor is not None else IndexProcessor(files=files)
+            index_processor if index_processor is not None else IndexProcessor(files=files, lease=self._lease)
         )
         summary_service = (
             summary_index_service
@@ -185,6 +187,8 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
             summary_index_service = self.summary_index_service
             if summary_index_service is None:
                 raise KnowledgeIndexNodeError("Summary index service is required.")
+            if self._lease:
+                self._lease.assert_owned()
             summary_index_service.generate_and_vectorize_summary(
                 dataset_id,
                 document_id,

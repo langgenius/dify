@@ -58,7 +58,10 @@ from machinery.context import RequestContext
 from models.account import Account
 from models.dataset import Dataset, Pipeline
 from repositories.credentials.query_repository import CredentialQueryRepository
-from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
+from services.data_source.credential_gateway import (
+    ActorAwareDatasourceCredentialGateway,
+    DatasourceCredentialNotFoundError,
+)
 from services.data_source.provider_service import DatasourceProviderService
 from services.entities.upload_file import FileUploadActor, UploadFileRecord
 from services.errors.file import FileTooLargeError as FileTooLargeServiceError
@@ -745,6 +748,10 @@ class TestPipelineRunApiPost:
         mock_gen_svc.generate.assert_called_once()
         assert mock_gen_svc.generate.call_args.kwargs["generator"] is pipeline_application
         assert mock_gen_svc.generate.call_args.kwargs["session"] is sqlite_session
+
+        mock_gen_svc.generate.side_effect = DatasourceCredentialNotFoundError()
+        with app.test_request_context("/datasets/test/pipeline/run", method="POST"), pytest.raises(NotFound):
+            api.post.__wrapped__(api, sqlite_session, _request_context(tenant_id), uuid.UUID(dataset_id))
 
     def test_post_not_found(self, app: Flask, sqlite_session: Session):
         """Test NotFound when dataset check fails."""

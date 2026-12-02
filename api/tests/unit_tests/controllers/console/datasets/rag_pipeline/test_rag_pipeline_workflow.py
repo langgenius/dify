@@ -1,7 +1,9 @@
 """Serve console workflows through real admission, composition, and short SQLite transactions."""
 
 import json
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 
 import pytest
 from sqlalchemy import select
@@ -29,16 +31,20 @@ from libs.passport import PassportService
 from libs.token import generate_csrf_token
 from machinery.context import RequestContext
 from models.account import TenantAccountJoin
-from models.dataset import Dataset, Document, Pipeline
+from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipeline, PipelineDelivery
 from models.enums import PermissionEnum
 from models.oauth import DatasourceProvider
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from repositories.knowledge.pipeline_query_repository import get_pipeline_workflow
 from repositories.knowledge.pipeline_workflow_versions import PipelineWorkflowVersionRepository
 from services.errors.llm import InvokeRateLimitError
 from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError
+from services.knowledge.entities.resource_scope import DatasetRef
+from services.knowledge.indexing.locks import KnowledgeIndexingLockBusyError
 from services.rag_pipeline.adapters.execution import PipelineExecutionGateway
-from tests.helpers.unit.model_factories import make_account, make_dataset, make_document, make_tenant
+from services.rag_pipeline.rag_pipeline_task_proxy import RagPipelineTaskProxy
+from tests.helpers.unit.model_factories import make_account, make_dataset, make_document, make_tenant, make_upload_file
 
 TENANT = "00000000-0000-0000-0000-000000000001"
 PIPELINE = "00000000-0000-0000-0000-000000000002"
@@ -446,3 +452,144 @@ def test_published_content_preview_enforces_dataset_and_grant_before_plugin(
     with sqlite_session_factory.begin() as session:
         session.get_one(Dataset, DATASET).maintainer = "another"
     assert client.post(endpoint, json=payload).status_code == 403
+
+
+@pytest.fixture
+def reprocess(client, sqlite_session_factory):
+    assert client.post(BASE + "/workflows/draft", json={"graph": {"nodes": [], "edges": []}}).status_code == 200
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Dataset, DATASET).chunk_structure = "text_model"
+        doc = make_document(document_id="doc", dataset_id=DATASET, tenant_id=TENANT)
+        doc.indexing_status = "completed"
+        session.add(doc)
+
+    def request(sources, doc="doc", source_type="website_crawl"):
+        return client.post(
+            BASE + "/workflows/published/run",
+            json={
+                "start_node_id": "node",
+                "inputs": {},
+                "datasource_type": source_type,
+                "datasource_info_list": sources,
+                "original_document_id": doc,
+                "response_mode": "blocking",
+            },
+        )
+
+    return request
+
+
+@pytest.mark.parametrize("sources", [[], [{"url": "a"}, {"url": "b"}]])
+def test_replacement_requires_one_source_before_mutation(reprocess, sqlite_session_factory, sources):
+    assert reprocess(sources).status_code == 400
+    with sqlite_session_factory() as session:
+        assert session.get_one(Document, "doc").indexing_status == "completed"
+        assert session.scalar(select(DocumentPipelineExecutionLog.id)) is None
+
+
+@pytest.mark.parametrize("status", ["waiting", "parsing", "indexing", "completed"])
+def test_recovery_after_uncertain_delivery(reprocess, client, sqlite_session_factory, monkeypatch, status):
+    def unavailable(_proxy):
+        raise OSError("Delivery unconfirmed")
+
+    monkeypatch.setattr(RagPipelineTaskProxy, "delay", unavailable)
+    assert reprocess([{"url": "page"}]).status_code == 200
+
+    def make_due():
+        with sqlite_session_factory.begin() as session:
+            doc = session.get_one(Document, "doc")
+            delivery = session.get_one(PipelineDelivery, doc.pipeline_execution_log_id)
+            delivery.due_at = datetime(2020, 1, 1)
+            return delivery.id
+
+    marker = make_due()
+    with sqlite_session_factory.begin() as session:
+        doc = session.get_one(Document, "doc")
+        assert doc.data_source_info_dict == {"url": "page"}
+        assert doc.data_source_type == "website_crawl"
+        assert doc.indexing_status == "waiting"
+        doc.indexing_status = status
+    if status in {"parsing", "indexing"}:
+        assert reprocess([{"url": "next"}]).status_code == 409
+
+    service = client.application.extensions["application_services"].knowledge.pipeline_deliveries
+    busy = True
+
+    class Lease:
+        def assert_owned(self):
+            assert not busy
+
+    @contextmanager
+    def hold(doc_id):
+        assert doc_id == "doc"
+        if busy:
+            raise KnowledgeIndexingLockBusyError
+        yield Lease()
+
+    sent = []
+    monkeypatch.setattr(service, "hold", hold)
+    monkeypatch.setattr(RagPipelineTaskProxy, "delay", lambda proxy: sent.extend(proxy._rag_pipeline_invoke_entities))
+    service.recover()
+    with sqlite_session_factory() as session:
+        assert session.get_one(Document, "doc").indexing_status == status
+    busy = False
+    assert make_due() == marker
+    service.recover()
+    service.recover()
+    with sqlite_session_factory() as session:
+        assert session.get_one(Document, "doc").indexing_status == (
+            "error" if status in {"parsing", "indexing"} else status
+        )
+        assert (session.get(PipelineDelivery, marker) is not None) == (status == "waiting")
+    assert [job.execution_log_id for job in sent] == ([marker] if status == "waiting" else [])
+
+
+def test_failed_dispatch_without_recovery_is_visible(reprocess, sqlite_session_factory, monkeypatch, config_overrides):
+    config_overrides(ENABLE_PIPELINE_DELIVERY_RECOVERY=False)
+
+    def unavailable(_proxy):
+        raise OSError("Broker unavailable")
+
+    monkeypatch.setattr(RagPipelineTaskProxy, "delay", unavailable)
+    assert reprocess([{"url": "page"}]).status_code == 500
+    with sqlite_session_factory() as session:
+        assert session.get_one(Document, "doc").indexing_status == "error"
+        assert session.scalar(select(PipelineDelivery.id)) is None
+
+
+def test_replace_local_file_validates_owner_and_updates_download(reprocess, sqlite_session_factory, monkeypatch):
+    monkeypatch.setattr(RagPipelineTaskProxy, "delay", lambda _: None)
+    with sqlite_session_factory.begin() as session:
+        session.add_all([make_upload_file(file_id="owned", tenant_id=TENANT), make_upload_file(file_id="foreign")])
+    scope = DatasetRef(TENANT, DATASET)
+    documents = SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory)
+    assert reprocess([{"real_file_id": "owned"}], source_type="local_file").status_code == 200
+    assert documents.get_upload_file_ids(scope, ["doc"]) == {"doc": "owned"}
+    with sqlite_session_factory() as session:
+        marker = session.get_one(Document, "doc").pipeline_execution_log_id
+    for invalid in ({"name": "missing"}, {"real_file_id": "foreign"}):
+        assert reprocess([invalid], source_type="local_file").status_code == 400
+    with sqlite_session_factory() as session:
+        assert session.get_one(Document, "doc").pipeline_execution_log_id == marker
+    assert documents.get_upload_file_ids(scope, ["doc"]) == {"doc": "owned"}
+
+
+def test_superseded_runtime_failure_preserves_new_document(reprocess, sqlite_session_factory, monkeypatch):
+    monkeypatch.setattr(RagPipelineTaskProxy, "delay", lambda _: None)
+    assert reprocess([{"url": "old"}]).status_code == 200
+    with sqlite_session_factory() as session:
+        previous = session.get_one(Document, "doc").pipeline_execution_log_id
+    assert reprocess([{"url": "new"}]).status_code == 200
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Document, "doc").indexing_status = "completed"
+    SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory).mark_failed(
+        workspace_id=TENANT,
+        dataset_id=DATASET,
+        document_id="doc",
+        error="old worker",
+        execution_log_id=previous,
+        retry_started_at=None,
+    )
+    with sqlite_session_factory() as session:
+        assert session.get_one(Document, "doc").indexing_status == "completed"

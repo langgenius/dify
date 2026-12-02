@@ -1,4 +1,5 @@
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
 
@@ -384,6 +385,8 @@ class RagPipelineGenerateEntity(WorkflowAppGenerateEntity):
 
     # Older queue payloads have no evidence of interactive authorization.
     use_account_credentials: bool = False
+    execution_log_id: str | None = None
+    retry_started_at: datetime | None = None
 
     # pipeline config
     pipeline_config: WorkflowUIBasedAppConfig

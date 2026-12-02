@@ -1,6 +1,7 @@
 import logging
 import time
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import TYPE_CHECKING, Protocol, cast, override
 
 from sqlalchemy import select
@@ -32,7 +33,8 @@ from models.dataset import Dataset, DocumentPipelineExecutionLog, Pipeline
 from models.model import EndUser
 from models.workflow import Workflow
 from services.file_service import UploadFileCreator
-from services.knowledge.entities.resource_scope import DocumentRef
+from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
+from services.knowledge.indexing.locks import PIPELINE_INDEX_LEASE, current_pipeline_lease
 
 if TYPE_CHECKING:
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -46,8 +48,12 @@ class PipelineDocumentStore(Protocol):
     def get_pipeline_dataset(self, pipeline: Pipeline, *, session: Session) -> Dataset | None: ...
 
     def record_pipeline_execution(
-        self, session: Session, ref: DocumentRef, log: DocumentPipelineExecutionLog
+        self, session: Session, ref: DocumentRef, log: DocumentPipelineExecutionLog, *, replacing: bool
     ) -> None: ...
+
+    def finish_pipeline_execution(self, ref: DocumentRef, log_id: str | None, retry_at: datetime | None) -> None: ...
+    def fail_unclaimed_pipeline_deliveries(self, ref: DatasetRef, attempts: Mapping[str, str]) -> None: ...
+    def stage_delivery(self, session: Session, log_id: str, payload: dict) -> None: ...
 
     def next_document_position(
         self,
@@ -62,12 +68,22 @@ class PipelineDocumentStore(Protocol):
         session: Session,
         *,
         workspace_id: str,
+        datasource_type: str,
         payloads: Sequence[Mapping[str, object]],
     ) -> None: ...
 
     def exists(self, *, workspace_id: str, dataset_id: str, document_id: str) -> bool: ...
 
-    def mark_failed(self, *, workspace_id: str, dataset_id: str, document_id: str, error: str) -> None: ...
+    def mark_failed(
+        self,
+        *,
+        workspace_id: str,
+        dataset_id: str,
+        document_id: str,
+        error: str,
+        execution_log_id: str | None,
+        retry_started_at: datetime | None,
+    ) -> None: ...
 
 
 class PipelineRunner(WorkflowBasedAppRunner):
@@ -102,6 +118,13 @@ class PipelineRunner(WorkflowBasedAppRunner):
             app_id=application_generate_entity.app_config.app_id,
         )
         self.application_generate_entity = application_generate_entity
+        self._dataset_workspace_id = application_generate_entity.app_config.tenant_id
+        self._dataset_id = application_generate_entity.dataset_id
+        self._document_id = (
+            application_generate_entity.document_id
+            if application_generate_entity.invoke_from != InvokeFrom.DEBUGGER
+            else None
+        )
         self.workflow_thread_pool_id = workflow_thread_pool_id
         self._workflow = workflow
         self._sys_user_id = system_user_id
@@ -254,9 +277,6 @@ class PipelineRunner(WorkflowBasedAppRunner):
 
         self._queue_manager.graph_runtime_state = graph_runtime_state
 
-        self._dataset_workspace_id = dataset_workspace_id
-        self._dataset_id = dataset_id
-        self._document_id = document_id
         return PreparedWorkflowRun(
             entry=workflow_entry,
             application_layers=self._graph_engine_layers,
@@ -285,6 +305,8 @@ class PipelineRunner(WorkflowBasedAppRunner):
             dataset_id=self._dataset_id,
             document_id=document_id,
             error=error,
+            execution_log_id=self.application_generate_entity.execution_log_id,
+            retry_started_at=self.application_generate_entity.retry_started_at,
         )
 
     def get_workflow(self, session: Session, pipeline: Pipeline, workflow_id: str) -> Workflow | None:
@@ -321,30 +343,9 @@ class PipelineRunner(WorkflowBasedAppRunner):
 
         if not isinstance(graph_config.get("edges"), list):
             raise ValueError("edges in workflow graph must be a list")
-        # nodes = graph_config.get("nodes", [])
-        # edges = graph_config.get("edges", [])
-        # real_run_nodes = []
-        # real_edges = []
-        # exclude_node_ids = []
-        # for node in nodes:
-        #     node_id = node.get("id")
-        #     node_type = node.get("data", {}).get("type", "")
-        #     if node_type == "datasource":
-        #         if start_node_id != node_id:
-        #             exclude_node_ids.append(node_id)
-        #             continue
-        #     real_run_nodes.append(node)
-
-        # for edge in edges:
-        #     if edge.get("source") in exclude_node_ids:
-        #         continue
-        #     real_edges.append(edge)
-        # graph_config = dict(graph_config)
-        # graph_config["nodes"] = real_run_nodes
-        # graph_config["edges"] = real_edges
-        # init graph
-        # Create explicit graph init context for Graph.init.
         extra_context: dict[str, object] = {SUMMARY_INDEX_SERVICE_CONTEXT_KEY: self._summary_index_service}
+        if lease := current_pipeline_lease.get():
+            extra_context[PIPELINE_INDEX_LEASE] = lease
         run_context = build_dify_run_context(
             tenant_id=workflow.tenant_id,
             app_id=self._app_id,
@@ -394,4 +395,6 @@ class PipelineRunner(WorkflowBasedAppRunner):
             dataset_id=dataset_id,
             document_id=document_id,
             error=event.error or "Unknown error",
+            execution_log_id=self.application_generate_entity.execution_log_id,
+            retry_started_at=self.application_generate_entity.retry_started_at,
         )

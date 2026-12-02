@@ -1265,6 +1265,7 @@ export const post19 = oc
   )
   .output(zPostRagPipelinesByPipelineIdWorkflowsPublishedRunResponse)
   .errors({
+    dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError },
     pipeline_not_found: { status: 404, data: zPipelineNotFoundError },
     rate_limit_error: { status: 429, data: zRateLimitError },
   })

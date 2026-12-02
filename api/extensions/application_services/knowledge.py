@@ -21,6 +21,7 @@ from repositories.knowledge.metadata_repository import SQLAlchemyMetadataReposit
 from repositories.knowledge.retrieval_source_repository import SQLAlchemyRetrievalRepository
 from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
 from repositories.knowledge.upload_file_repository import SQLAlchemyKnowledgeUploadRepository
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.api_token_service import ApiTokenCache, get_effective_token_last_used_at
 from services.data_source.credential_gateway import (
@@ -96,6 +97,8 @@ from services.knowledge.segments.adapters import (
 from services.knowledge.segments.application import DatasetSegmentApplicationService
 from services.knowledge.segments.indexing import SegmentIndexingGateway
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
+from services.rag_pipeline.deliveries import PipelineDeliveries
+from services.rag_pipeline.rag_pipeline_task_proxy import dispatch_pipeline_jobs
 from services.rbac.members import MemberService
 from services.tag_application_service import TagTargetQuery
 from services.workflow_run_agg import WorkflowRunAgg
@@ -118,6 +121,7 @@ class KnowledgeServices:
     document_sync: DocumentSyncApplicationService
     indexing_estimates: IndexingEstimateApplicationService
     segments: DatasetSegmentApplicationService
+    pipeline_deliveries: PipelineDeliveries
     pipeline_generator: PipelineGenerator
     pipeline: ConsolePipelineServices
     upgrades: KnowledgeUpgradeApplicationService
@@ -212,6 +216,10 @@ def build_knowledge_services(
         limits=limits,
     )
     pipeline_generator = PipelineGenerator(
+        run_writer=partial(WorkflowRepositoryFactory.create_workflow_execution_repository, database_client),
+        node_writer=partial(
+            WorkflowRepositoryFactory.create_workflow_node_execution_repository, database_client, files=files
+        ),
         execution_driver=WorkflowRunAgg.run,
         files=files,
         documents=documents,
@@ -297,6 +305,7 @@ def build_knowledge_services(
             tasks=document_tasks,
             presenter=DocumentResponsePresentationAdapter(),
         ),
+        pipeline_deliveries=PipelineDeliveries(documents, indexing_locks, partial(dispatch_pipeline_jobs, files=files)),
         pipeline_generator=pipeline_generator,
         pipeline=build_console_pipeline_services(
             database_client,

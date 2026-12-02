@@ -33,7 +33,7 @@ class _FileServiceBoundary:
 
 @dataclass(frozen=True, slots=True)
 class _PipelineGeneratorBoundary:
-    _generate: Callable[..., object]
+    execute: Callable[..., object]
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,15 +55,15 @@ class TestRagPipelineRunTasks:
     - rag_pipeline_run_task function
     - run_single_rag_pipeline_task function
     - Real Redis-based TenantIsolatedTaskQueue operations
-    - PipelineGenerator._generate method mocking and parameter validation
+    - PipelineGenerator.execute method mocking and parameter validation
     - File operations and cleanup
     - Error handling and queue management
     """
 
     @pytest.fixture
     def mock_pipeline_generator(self):
-        """Mock PipelineGenerator._generate method."""
-        with patch("core.app.apps.pipeline.pipeline_generator.PipelineGenerator._generate") as mock_generate:
+        """Mock PipelineGenerator.execute method."""
+        with patch("core.app.apps.pipeline.pipeline_generator.PipelineGenerator.execute") as mock_generate:
             # Mock the _generate method to return a simple response
             mock_generate.return_value = {"answer": "Test response", "metadata": {"test": "data"}}
             yield mock_generate
@@ -75,7 +75,7 @@ class TestRagPipelineRunTasks:
         services = _ApplicationServicesBoundary(
             files=file_service,
             knowledge=_KnowledgeServicesBoundary(
-                pipeline_generator=_PipelineGeneratorBoundary(_generate=mock_pipeline_generator),
+                pipeline_generator=_PipelineGeneratorBoundary(execute=mock_pipeline_generator),
             ),
         )
         with (
@@ -263,7 +263,7 @@ class TestRagPipelineRunTasks:
         This test verifies:
         - Task execution with multiple RAG pipeline invoke entities
         - File content retrieval and parsing
-        - PipelineGenerator._generate method calls with correct parameters
+        - PipelineGenerator.execute method calls with correct parameters
         - Thread pool execution
         - File cleanup after execution
         - Queue management with no waiting tasks
@@ -285,7 +285,7 @@ class TestRagPipelineRunTasks:
         mock_file_service["get_content"].assert_called_once_with(tenant_id=tenant.id, file_id=file_id)
         mock_file_service["delete_file"].assert_called_once_with(tenant_id=tenant.id, file_id=file_id)
 
-        # Verify PipelineGenerator._generate was called for each entity
+        # Verify PipelineGenerator.execute was called for each entity
         assert mock_pipeline_generator.call_count == 2
 
         # Verify call parameters for each entity
@@ -308,7 +308,7 @@ class TestRagPipelineRunTasks:
         This test verifies:
         - Task execution with multiple RAG pipeline invoke entities
         - File content retrieval and parsing
-        - PipelineGenerator._generate method calls with correct parameters
+        - PipelineGenerator.execute method calls with correct parameters
         - Thread pool execution
         - File cleanup after execution
         - Queue management with no waiting tasks
@@ -330,7 +330,7 @@ class TestRagPipelineRunTasks:
         mock_file_service["get_content"].assert_called_once_with(tenant_id=tenant.id, file_id=file_id)
         mock_file_service["delete_file"].assert_called_once_with(tenant_id=tenant.id, file_id=file_id)
 
-        # Verify PipelineGenerator._generate was called for each entity
+        # Verify PipelineGenerator.execute was called for each entity
         assert mock_pipeline_generator.call_count == 3
 
         # Verify call parameters for each entity
@@ -771,7 +771,7 @@ class TestRagPipelineRunTasks:
         This test verifies:
         - Single RAG pipeline task execution within Flask app context
         - Entity validation and database queries
-        - PipelineGenerator._generate method call with correct parameters
+        - PipelineGenerator.execute method call with correct parameters
         - Proper Flask context handling
         """
         # Arrange: Create test data
@@ -784,7 +784,7 @@ class TestRagPipelineRunTasks:
             run_single_rag_pipeline_task(entity_data, flask_app_with_containers, entity_data["tenant_id"])
 
         # Assert: Verify expected outcomes
-        # Verify PipelineGenerator._generate was called
+        # Verify PipelineGenerator.execute was called
         assert mock_pipeline_generator.call_count == 1
 
         # Verify call parameters

@@ -7,7 +7,7 @@ from datetime import datetime
 import click
 from celery import Task, shared_task
 from redis.exceptions import RedisError
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from configs import dify_config
 from core.db.session_factory import session_factory
@@ -29,6 +29,7 @@ from services.knowledge.indexing.locks import (
     KnowledgeIndexingLease,
     KnowledgeIndexingLeaseLostError,
     KnowledgeIndexingLockBusyError,
+    bind_pipeline_lease,
     document_index_lock_name,
 )
 from tasks.indexing_task_retry import (
@@ -68,6 +69,8 @@ def _active_retry_generations(
                 Dataset.id == dataset_id,
                 Dataset.tenant_id == Document.tenant_id,
                 Document.id.in_(unique_document_ids),
+                # A queued pipeline run owns its waiting/parsing row until an explicit retry is admitted.
+                or_(Document.pipeline_execution_log_id.is_(None), Document.processing_started_at.is_not(None)),
                 Document.indexing_status.in_(_RETRY_ACTIVE_STATUSES),
             )
         )
@@ -111,12 +114,13 @@ def _run_retry_document_indexing(
                 return
             user = session.scalar(select(Account).where(Account.id == user_id).limit(1))
             if not user:
-                logger.info(click.style(f"User not found: {user_id}", fg="red"))
-                return
+                raise ValueError("Retry account no longer exists")
             tenant = session.scalar(select(Tenant).where(Tenant.id == dataset.tenant_id).limit(1))
             if not tenant:
                 raise ValueError("Tenant not found")
             user.set_current_tenant_with_session(tenant, session=session)
+            if dataset.runtime_mode == "rag_pipeline" and user.current_tenant_id != tenant.id:
+                raise ValueError("Retry account no longer belongs to the workspace")
 
             for document_id in document_ids:
                 lease = leases[document_id]
@@ -138,6 +142,12 @@ def _run_retry_document_indexing(
                         dataset_id,
                         document_id,
                     )
+                    continue
+                if dataset.runtime_mode == "rag_pipeline" and document.indexing_status != IndexingStatus.WAITING:
+                    # A lost worker may already have called external nodes. Only an explicit retry may replay them.
+                    mark_document_indexing_error(document, "Pipeline retry was interrupted. Retry the document.")
+                    lease.assert_owned()
+                    session.commit()
                     continue
                 # Validate and advance this generation atomically before any
                 # external cleanup or model/provider work begins.
@@ -197,7 +207,7 @@ def _run_retry_document_indexing(
                     lease.assert_owned()
 
                     if runtime_mode == "rag_pipeline":
-                        with session_factory.create_session() as rag_session:
+                        with bind_pipeline_lease(lease), session_factory.create_session() as rag_session:
                             rag_pipeline_service = build_rag_pipeline_service(session=rag_session)
                             rag_pipeline_service.retry_error_document(
                                 dataset,
@@ -217,13 +227,7 @@ def _run_retry_document_indexing(
                 except Exception as ex:
                     session.rollback()
                     document = session.scalar(
-                        select(Document)
-                        .where(
-                            Document.id == document_id,
-                            Document.tenant_id == dataset.tenant_id,
-                            Document.dataset_id == dataset.id,
-                        )
-                        .limit(1)
+                        document_stmt.with_for_update(of=Document).execution_options(populate_existing=True)
                     )
                     if document:
                         document.indexing_status = IndexingStatus.ERROR

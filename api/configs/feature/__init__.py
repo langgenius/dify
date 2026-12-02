@@ -1544,6 +1544,9 @@ class CeleryBeatConfig(BaseSettings):
 
 
 class CeleryScheduleTasksConfig(BaseSettings):
+    ENABLE_PIPELINE_DELIVERY_RECOVERY: bool = Field(
+        description="Recover unclaimed and interrupted document pipeline executions", default=True
+    )
     ENABLE_TRACE_PAYLOAD_SWEEP_TASK: bool = Field(
         description="Enable the daily cleanup of trace payloads that an interrupted delivery left in storage",
         default=True,

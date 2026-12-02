@@ -8,9 +8,7 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from models.dataset import Pipeline
 from models.model import Account, EndUser
 from models.workflow import Workflow
-from repositories.knowledge.document_repository import prepare_pipeline_document
-from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset, get_pipeline_workflow
-from services.knowledge.entities.resource_scope import DatasetRef
+from repositories.knowledge.pipeline_query_repository import get_pipeline_workflow
 
 
 class PipelineGenerateService:
@@ -40,13 +38,6 @@ class PipelineGenerateService:
         workflow = cls._get_workflow(pipeline, invoke_from, session, published=published)
         if invoke_from == InvokeFrom.DEBUGGER and "original_document_id" in args:
             args = {k: v for k, v in args.items() if k != "original_document_id"}
-        if original_document_id := args.get("original_document_id"):
-            dataset = get_pipeline_dataset(pipeline, session)
-            if dataset is None or dataset.tenant_id != pipeline.tenant_id:
-                raise ValueError("Pipeline dataset is required")
-            dataset_ref = DatasetRef(tenant_id=dataset.tenant_id, dataset_id=dataset.id)
-            document_ref = dataset_ref.document(original_document_id)
-            prepare_pipeline_document(document_ref, session=session)
         return PipelineGenerator.convert_to_event_stream(
             generator.generate(
                 session=session,

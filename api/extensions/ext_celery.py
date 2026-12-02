@@ -208,6 +208,7 @@ def init_app(app: DifyApp) -> Celery:
         "tasks.regenerate_summary_index_task",  # summary index regeneration
         "tasks.document_indexing_task",  # document indexing
         "tasks.duplicate_document_indexing_task",  # duplicate document indexing
+        "tasks.rag_pipeline.recovery",
         "tasks.rag_pipeline.rag_pipeline_run_task",  # regular RAG pipeline execution
         "tasks.rag_pipeline.priority_rag_pipeline_run_task",  # priority RAG pipeline execution
         "tasks.initialize_created_app_rbac_access_task",  # app access initialization
@@ -232,6 +233,11 @@ def init_app(app: DifyApp) -> Celery:
 
     # if you add a new task, please add the switch to CeleryScheduleTasksConfig
     beat_schedule: dict[str, CeleryBeatScheduleEntry] = {}
+    if dify_config.ENABLE_PIPELINE_DELIVERY_RECOVERY:
+        beat_schedule["recover_pipeline_deliveries"] = {
+            "task": "tasks.rag_pipeline.recovery.recover_pipeline_deliveries",
+            "schedule": timedelta(minutes=1),
+        }
     if dify_config.ENABLE_EVALUATION_RUN_RECONCILER:
         beat_schedule["evaluation-run-reconciler"] = {
             "task": "tasks.evaluation_task.reconcile_stale_evaluation_runs",

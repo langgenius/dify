@@ -367,6 +367,8 @@ class RagPipelineService:
                 "datasource_type": document_pipeline_execution_log.datasource_type,
                 "datasource_info_list": [json.loads(document_pipeline_execution_log.datasource_info)],
                 "original_document_id": document.id,
+                "execution_log_id": document.pipeline_execution_log_id,
+                "retry_started_at": document.processing_started_at,
             },
             invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
             streaming=False,

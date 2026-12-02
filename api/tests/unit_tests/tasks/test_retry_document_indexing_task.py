@@ -26,7 +26,7 @@ from services.knowledge.indexing.locks import (
     KnowledgeIndexingLockBusyError,
     document_index_lock_name,
 )
-from tasks.retry_document_indexing_task import retry_document_indexing_task
+from tasks.retry_document_indexing_task import _active_retry_generations, retry_document_indexing_task
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
@@ -141,12 +141,17 @@ def test_retry_uses_dataset_runtime(
         retry_document_indexing_task.run(dataset.id, [document.id], user.id)
 
         # Late-ack redelivery after worker loss may observe a later in-progress
-        # phase. The unchanged DB generation is still safe to restart.
+        # phase. A pipeline can already have executed external nodes.
         sqlite_session.expire_all()
         interrupted_document = sqlite_session.get_one(Document, document.id)
         interrupted_document.indexing_status = recovery_status
         sqlite_session.commit()
         retry_document_indexing_task.run(dataset.id, [document.id], user.id)
+
+        if runtime_mode == DatasetRuntimeMode.RAG_PIPELINE:
+            sqlite_session.refresh(interrupted_document)
+            assert interrupted_document.indexing_status == IndexingStatus.ERROR
+            assert pipeline_service.return_value.retry_error_document.call_count == 1
 
         # The unchanged message is intentionally a wake-up. If a same-actor
         # producer admitted a newer generation before claim, this delivery may
@@ -193,10 +198,10 @@ def test_retry_uses_dataset_runtime(
         assert indexing_runner.return_value.run.call_args.kwargs["owned_leases"] == {document.id: lease}
     else:
         indexing_runner.assert_not_called()
-        assert pipeline_service.call_count == 3
+        assert pipeline_service.call_count == 2
         pipeline_service.assert_called_with(session=ANY)
         retry = pipeline_service.return_value.retry_error_document
-        assert retry.call_count == 3
+        assert retry.call_count == 2
         retry_dataset, retry_document, retry_user = retry.call_args.args
         assert retry_dataset.id == dataset.id
         assert retry.call_args.kwargs["generator"] is account_application_services.knowledge.pipeline_generator
@@ -521,3 +526,33 @@ def test_quota_lookup_failure_only_fails_the_claimed_generation(
         assert document.processing_started_at == generation
         assert document.error == "billing unavailable"
         assert document.stopped_at is not None
+
+
+def test_pipeline_delivery_is_not_owned_by_an_old_retry_message(sqlite_session):
+    generation = datetime(2026, 12, 2, 0, 0)
+    doc = _persist_waiting_retry(sqlite_session, generation=generation)
+    doc.pipeline_execution_log_id = str(uuid4())
+    doc.processing_started_at = None
+    sqlite_session.commit()
+    assert _active_retry_generations(doc.dataset_id, [doc.id]) == {}
+    doc.processing_started_at = generation
+    sqlite_session.commit()
+    assert _active_retry_generations(doc.dataset_id, [doc.id]) == {doc.id: generation}
+
+
+def test_revoked_pipeline_member_cannot_start_document_retry(sqlite_session, monkeypatch):
+    doc = _persist_waiting_retry(sqlite_session, generation=datetime(2026, 12, 2, 0, 0))
+    dataset = sqlite_session.get_one(Dataset, doc.dataset_id)
+    dataset.runtime_mode = DatasetRuntimeMode.RAG_PIPELINE
+    sqlite_session.add_all([make_tenant(tenant_id=doc.tenant_id), make_account(account_id=doc.created_by)])
+    sqlite_session.commit()
+    lease = create_autospec(KnowledgeIndexingLease, instance=True, spec_set=True)
+    monkeypatch.setattr(
+        RedisKnowledgeIndexingLock, "hold_handoffs", lambda _self, names, **_kwargs: nullcontext({names[0]: lease})
+    )
+    with pytest.raises(ValueError, match="no longer belongs"):
+        retry_document_indexing_task.run(dataset.id, [doc.id], doc.created_by)
+    sqlite_session.refresh(doc)
+    assert doc.indexing_status == IndexingStatus.ERROR
+    assert doc.error
+    assert "no longer belongs" in doc.error

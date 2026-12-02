@@ -1126,6 +1126,17 @@ class DocumentPipelineExecutionLog(TypeBase):
     )
 
 
+class PipelineDelivery(TypeBase):
+    """Retain the worker envelope until the document has left this execution."""
+
+    __tablename__ = "pipeline_deliveries"
+    __table_args__ = (sa.Index("pipeline_delivery_due_idx", "due_at", "id"),)
+
+    id: Mapped[str] = mapped_column(StringUUID, primary_key=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(sa.JSON, nullable=False)
+    due_at: Mapped[datetime] = mapped_column(sa.DateTime, nullable=False)
+
+
 class PipelineRecommendedPlugin(TypeBase):
     __tablename__ = "pipeline_recommended_plugins"
     __table_args__ = (sa.PrimaryKeyConstraint("id", name="pipeline_recommended_plugin_pkey"),)

@@ -17,6 +17,7 @@ from core.workflow.nodes.knowledge_index.protocols import IndexingResultDict, Pr
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import IndexingStatus, SegmentStatus
 from services.file_service import UploadFileCreator
+from services.knowledge.indexing.locks import KnowledgeIndexingLease
 from services.vector_space_admission_service import VectorSpaceAdmissionService
 
 from .processor.paragraph_index_processor import ParagraphIndexProcessor
@@ -49,8 +50,9 @@ class IndexProcessorFactory:
 
 
 class IndexProcessor:
-    def __init__(self, *, files: UploadFileCreator | None = None) -> None:
+    def __init__(self, *, files: UploadFileCreator | None = None, lease: KnowledgeIndexingLease | None = None) -> None:
         self._files = files
+        self._lease = lease
 
     def format_preview(self, chunk_structure: str, chunks: Any) -> Preview:
         index_processor = IndexProcessorFactory(chunk_structure, files=self._files).init_index_processor()
@@ -144,6 +146,8 @@ class IndexProcessor:
                 session=session,
             )
 
+        if self._lease:
+            self._lease.assert_owned()
         if index_node_ids:
             index_processor.clean(
                 dataset, index_node_ids, with_keywords=True, delete_child_chunks=True, session=session
@@ -154,16 +158,26 @@ class IndexProcessor:
                 DocumentSegment.dataset_id == dataset.id,
                 DocumentSegment.tenant_id == dataset.tenant_id,
             )
+            if self._lease:
+                self._lease.assert_owned()
             session.execute(segment_delete_stmt)
             session.commit()
 
+        if self._lease:
+            self._lease.assert_owned()
         index_processor.index(dataset, document, chunks, session)
+        if self._lease:
+            self._lease.assert_owned()
         session.commit()
         indexing_end_at = time.perf_counter()
 
         document.indexing_latency = indexing_end_at - indexing_start_at
-        document.indexing_status = IndexingStatus.COMPLETED
-        document.completed_at = datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
+        # A leased pipeline only finishes once its remaining nodes and summary dispatch have returned.
+        if self._lease:
+            document.indexing_status = IndexingStatus.INDEXING
+        else:
+            document.indexing_status = IndexingStatus.COMPLETED
+            document.completed_at = datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
         document.word_count = (
             session.scalar(
                 select(func.sum(DocumentSegment.word_count)).where(

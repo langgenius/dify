@@ -46,6 +46,7 @@ from machinery.context import RequestContext
 from models import Account
 from models.dataset import Dataset, Pipeline
 from models.engine import db
+from services.data_source.credential_gateway import DatasourceCredentialNotFoundError
 from services.entities.upload_file import FileUploadActor
 from services.feature_service import FeatureService
 from services.rag_pipeline.entity.pipeline_service_api_entities import (
@@ -343,6 +344,8 @@ class PipelineRunApi(DatasetApiResource):
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
+        except DatasourceCredentialNotFoundError as exc:
+            raise NotFound("Datasource credential not available.") from exc
         except (ValueError, HTTPException):
             # Invalid caller input (missing or malformed pipeline variables, unknown start node,
             # plan limits) and already-mapped HTTP errors keep their own status code. The shared

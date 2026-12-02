@@ -1,6 +1,8 @@
 """Contracts and stable lock names for knowledge-index mutations."""
 
-from contextlib import AbstractContextManager
+from collections.abc import Generator
+from contextlib import AbstractContextManager, contextmanager
+from contextvars import ContextVar
 from typing import Protocol
 
 
@@ -21,6 +23,19 @@ class KnowledgeIndexingLease(Protocol):
     def renew(self) -> bool: ...
 
     def release(self) -> bool: ...
+
+
+PIPELINE_INDEX_LEASE = "pipeline_index_lease"
+current_pipeline_lease: ContextVar[KnowledgeIndexingLease | None] = ContextVar(PIPELINE_INDEX_LEASE, default=None)
+
+
+@contextmanager
+def bind_pipeline_lease(lease: KnowledgeIndexingLease) -> Generator[None]:
+    token = current_pipeline_lease.set(lease)
+    try:
+        yield
+    finally:
+        current_pipeline_lease.reset(token)
 
 
 class KnowledgeIndexingLock(Protocol):

@@ -1,7 +1,7 @@
 import uuid
 from contextlib import nullcontext
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, create_autospec, patch
 
 import pytest
 from flask import Flask
@@ -20,7 +20,10 @@ from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import bind_account_loader
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.dataset import Dataset, Document, DocumentSegment
-from models.enums import DataSourceType, DocumentCreatedFrom, SegmentStatus
+from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
+from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
+from services.knowledge.entities.resource_scope import DatasetRef
+from services.knowledge.indexing.locks import KnowledgeIndexingLease
 
 
 class TestIndexingAccountLookup:
@@ -118,14 +121,18 @@ class TestIndexProcessor:
         assert preview.qa_preview[0].question == "Q1"
         assert preview.qa_preview[0].answer == "A1"
 
-    def test_index_and_clean_ends_transactions_around_index_io(self, sqlite_session: Session) -> None:
+    @pytest.mark.parametrize("leased", [False, True])
+    def test_index_and_clean_ends_transactions_around_index_io(
+        self, sqlite_session: Session, sqlite_session_factory, leased: bool
+    ) -> None:
         dataset, document = _persist_dataset_and_document(sqlite_session)
         phase_events: list[str] = []
         event.listen(sqlite_session, "after_commit", lambda _session: phase_events.append("commit"))
 
         index_processor = MagicMock()
         index_processor.index.side_effect = lambda *args: phase_events.append("index")
-        processor = IndexProcessor()
+        lease = create_autospec(KnowledgeIndexingLease, instance=True, spec_set=True) if leased else None
+        processor = IndexProcessor(lease=lease)
         admission_service = MagicMock()
         chunks = {"general_chunks": ["content"]}
 
@@ -147,6 +154,16 @@ class TestIndexProcessor:
             )
 
         assert phase_events == ["commit", "index", "commit"]
+        sqlite_session.commit()
+        if leased:
+            assert document.indexing_status == IndexingStatus.INDEXING
+            assert document.completed_at is None
+            repo = SQLAlchemyDocumentRepository(session_factory=sqlite_session_factory)
+            ref = DatasetRef(dataset.tenant_id, dataset.id).document(document.id)
+            repo.finish_pipeline_execution(ref, document.pipeline_execution_log_id, document.processing_started_at)
+            sqlite_session.refresh(document)
+        assert document.indexing_status == IndexingStatus.COMPLETED
+        assert document.completed_at is not None
         admission_service.ensure_pipeline_can_be_indexed.assert_called_once_with(
             dataset=dataset,
             document_id=document.id,
