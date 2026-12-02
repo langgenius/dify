@@ -16,6 +16,7 @@ import type {
 } from '../../types'
 import type { PickerBlockMenuOption } from './menu'
 import type { Var } from '@/app/components/workflow/types'
+// oxlint-disable-next-line no-restricted-imports -- LexicalTypeaheadMenuPlugin owns menu lifecycle, caret anchor, and keyboard commands and only delegates coordinate styling to useFloating.
 import { flip, offset, shift, useFloating } from '@floating-ui/react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { LexicalTypeaheadMenuPlugin } from '@lexical/react/LexicalTypeaheadMenuPlugin'
