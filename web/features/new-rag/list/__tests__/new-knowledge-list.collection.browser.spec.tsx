@@ -8,6 +8,7 @@ import {
   search,
   setup,
   space,
+  spaceDetail,
   spacesPage,
 } from './new-knowledge-list-test-env'
 
@@ -16,7 +17,10 @@ const fake = setupFakeApi(() => ({
     knowledgeFs: {
       spaces: {
         get: async () => spacesPage(),
-        byControlSpaceId: { delete: async () => {} },
+        byControlSpaceId: {
+          get: async ({ params }) => spaceDetail(params.control_space_id),
+          delete: async () => {},
+        },
       },
     },
     workspaces: { current: { members: { get: async () => ({ accounts: members }) } } },
