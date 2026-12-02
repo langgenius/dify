@@ -47,7 +47,7 @@ from extensions.ext_application_services import ApplicationServices
 from graphon.node_events import NodeRunResult
 from libs.datetime_utils import naive_utc_now
 from models.account import TenantAccountJoin, TenantAccountRole
-from models.agent import AgentConfigVersionKind, AgentWorkspaceBinding
+from models.agent import AgentConfigVersionKind, AgentWorkingResourceStatus, AgentWorkspaceBinding
 from models.agent_config_entities import AgentSoulConfig
 from models.evaluation import (
     EvaluationRun,
@@ -1806,7 +1806,18 @@ def test_execute_agent_target_persists_backend_checkpoint_and_terminal_result(
     snapshot_id = "30000000-0000-0000-0000-000000000004"
     binding_id = "30000000-0000-0000-0000-000000000008"
     lease = _lease(run_id)
+    binding = AgentWorkspaceBinding(
+        id=binding_id,
+        tenant_id=tenant_id,
+        app_id="app-1",
+        workspace_id="workspace-1",
+        agent_id=agent_id,
+        agent_config_version_id=snapshot_id,
+        agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
+        backend_binding_ref="binding-ref-1",
+    )
     with sqlite_session_factory() as session:
+        session.add(binding)
         session.add(
             EvaluationRun(
                 id=run_id,
@@ -1836,16 +1847,6 @@ def test_execute_agent_target_persists_backend_checkpoint_and_terminal_result(
         "tasks.evaluation_task.AgentEvaluationTargetService.resolve_active_snapshot",
         lambda **_kwargs: target,
     )
-    binding = AgentWorkspaceBinding(
-        id=binding_id,
-        tenant_id=tenant_id,
-        app_id="app-1",
-        workspace_id="workspace-1",
-        agent_id=agent_id,
-        agent_config_version_id=snapshot_id,
-        agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
-        backend_binding_ref="binding-ref-1",
-    )
     monkeypatch.setattr(
         "tasks.evaluation_task.AgentEvaluationTargetService.ensure_row_binding",
         lambda **_kwargs: binding,
@@ -1867,17 +1868,6 @@ def test_execute_agent_target_persists_backend_checkpoint_and_terminal_result(
     if scenario == "stream_ended":
         monkeypatch.setattr(client, "stream_events", lambda *_args, **_kwargs: iter(()))
     monkeypatch.setattr("tasks.evaluation_task.create_agent_backend_run_client", lambda **_kwargs: client)
-    retired_bindings: list[tuple[str, str]] = []
-
-    def retire_binding(*, session: Session, tenant_id: str, binding_id: str) -> str:
-        assert isinstance(session, Session)
-        retired_bindings.append((tenant_id, binding_id))
-        return binding_id
-
-    monkeypatch.setattr(
-        "tasks.evaluation_task.AgentWorkspaceService.retire_binding",
-        retire_binding,
-    )
     enqueued_bindings: list[tuple[str, str]] = []
 
     def enqueue_binding(tenant_id: str, binding_id: str) -> None:
@@ -1945,13 +1935,16 @@ def test_execute_agent_target_persists_backend_checkpoint_and_terminal_result(
         )
         assert checkpoint.agent_backend_run_id == "backend-run-1"
         assert checkpoint.agent_workspace_binding_id == binding_id
+        persisted_binding = session.get_one(AgentWorkspaceBinding, binding_id)
+        assert persisted_binding.status == (
+            AgentWorkingResourceStatus.ACTIVE if scenario == "stream_ended" else AgentWorkingResourceStatus.RETIRED
+        )
         if scenario == "success":
             assert (
                 AgentEvaluationItem.model_validate_json(checkpoint.target_result_json or "{}").output == "hello agent"
             )
         else:
             assert checkpoint.target_result_json is None
-    assert retired_bindings == ([] if scenario == "stream_ended" else [(tenant_id, binding_id)])
     assert enqueued_bindings == ([] if scenario == "stream_ended" else [(tenant_id, binding_id)])
 
 
@@ -2038,29 +2031,51 @@ def test_retire_agent_binding_enqueues_only_a_successful_retirement(
     sqlite_session_factory: sessionmaker[Session],
     retire_result: str | None,
 ) -> None:
-    @contextmanager
-    def create_session() -> Generator[Session]:
-        with sqlite_session_factory() as session:
-            yield session
+    if retire_result is not None:
+        with sqlite_session_factory.begin() as session:
+            session.add(
+                AgentWorkspaceBinding(
+                    id="binding-1",
+                    tenant_id="tenant-1",
+                    app_id="app-1",
+                    workspace_id="workspace-1",
+                    agent_id="agent-1",
+                    agent_config_version_id="snapshot-1",
+                    agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
+                    backend_binding_ref="binding-ref",
+                )
+            )
 
-    def retire(*, session: Session, tenant_id: str, binding_id: str) -> str | None:
-        assert isinstance(session, Session)
-        assert (tenant_id, binding_id) == ("tenant-1", "binding-1")
-        if retire_result == "failure":
-            raise RuntimeError("cleanup unavailable")
-        return retire_result
+    def fail_commit(_session: Session) -> None:
+        raise RuntimeError("cleanup unavailable")
+
+    if retire_result == "failure":
+        event.listen(sqlite_session_factory, "before_commit", fail_commit, once=True)
 
     enqueued: list[tuple[str, str]] = []
-    monkeypatch.setattr("tasks.evaluation_task.session_factory.create_session", create_session)
-    monkeypatch.setattr("tasks.evaluation_task.AgentWorkspaceService.retire_binding", retire)
+
+    def enqueue_binding(tenant_id: str, binding_id: str) -> None:
+        with sqlite_session_factory() as observer:
+            binding = observer.get_one(AgentWorkspaceBinding, binding_id)
+            assert binding.tenant_id == tenant_id
+            assert binding.status is AgentWorkingResourceStatus.RETIRED
+        enqueued.append((tenant_id, binding_id))
+
     monkeypatch.setattr(
         "tasks.evaluation_task._enqueue_retired_agent_binding",
-        lambda tenant_id, binding_id: enqueued.append((tenant_id, binding_id)),
+        enqueue_binding,
     )
 
     _retire_agent_binding("tenant-1", "binding-1")
 
     assert enqueued == ([("tenant-1", "binding-1")] if retire_result == "binding-1" else [])
+    with sqlite_session_factory() as session:
+        binding = session.get(AgentWorkspaceBinding, "binding-1")
+        if retire_result == "failure":
+            assert binding is not None
+            assert binding.status is AgentWorkingResourceStatus.ACTIVE
+        elif retire_result is None:
+            assert binding is None
 
 
 def test_retired_agent_binding_enqueue_failure_is_contained(monkeypatch: pytest.MonkeyPatch) -> None:

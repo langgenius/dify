@@ -135,7 +135,7 @@ describe('SearchMethodOption', () => {
 
     renderSearchMethodOption(fullTextProps)
 
-    expect(screen.getByText('Full-text title'))!.toBeInTheDocument()
+    expect(screen.getByText('Full-text title')).toBeInTheDocument()
 
     await user.click(screen.getByText('Full-text title'))
 
@@ -167,10 +167,10 @@ describe('SearchMethodOption', () => {
 
     renderSearchMethodOption(hybridProps)
 
-    expect(screen.getByText('Weighted mode'))!.toBeInTheDocument()
-    expect(screen.getByText('Rerank mode'))!.toBeInTheDocument()
-    expect(screen.getByTitle('dataset.weightedScore.semantic'))!.toBeVisible()
-    expect(screen.getByTitle('dataset.weightedScore.keyword'))!.toBeVisible()
+    expect(screen.getByText('Weighted mode')).toBeInTheDocument()
+    expect(screen.getByText('Rerank mode')).toBeInTheDocument()
+    expect(screen.getByTitle('dataset.weightedScore.semantic')).toBeVisible()
+    expect(screen.getByTitle('dataset.weightedScore.keyword')).toBeVisible()
     expect(
       screen.queryByText('modelProvider.modelProvider.rerankModel.key'),
     ).not.toBeInTheDocument()
@@ -220,7 +220,7 @@ describe('SearchMethodOption', () => {
     expect(screen.queryByText('dataset.weightedScore.semantic')).not.toBeInTheDocument()
     expect(
       screen.getByText('datasetSettings.form.retrievalSetting.multiModalTip'),
-    )!.toBeInTheDocument()
+    ).toBeInTheDocument()
   })
 
   it('should hide the score-threshold control for keyword search', async () => {

@@ -13,11 +13,14 @@ import {
   KnowledgeCardStatus,
   KnowledgeCardTags,
 } from '@/app/components/base/knowledge-card'
+import { getDefaultDocumentListQuery } from '@/app/components/datasets/documents/status-filter'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { TagSelector } from '@/features/tag-management/tag-selector'
+import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import Link from '@/next/link'
+import { consoleQuery } from '@/service/console'
 import {
   getDatasetACLCapabilities,
   hasOnlyDatasetPreviewPermission,
@@ -84,6 +87,37 @@ const DatasetCard = ({
     toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
   }
 
+  const intentHandlers = usePrefetchOnIntent({
+    enabled: !isPreviewOnly && Boolean(dataset.id),
+    onPrefetch: (prefetch) => {
+      prefetch(
+        consoleQuery.datasets.byDatasetId.get.queryOptions({
+          input: { params: { dataset_id: dataset.id } },
+        }),
+      )
+      if (isExternalProvider) {
+        if (datasetACLCapabilities.canRetrievalRecall) {
+          prefetch(
+            consoleQuery.datasets.byDatasetId.queries.get.queryOptions({
+              input: { params: { dataset_id: dataset.id }, query: { limit: 10, page: 1 } },
+            }),
+          )
+        }
+        return
+      }
+      if (!isPipelineUnpublished) {
+        prefetch(
+          consoleQuery.datasets.byDatasetId.documents.get.queryOptions({
+            input: {
+              params: { dataset_id: dataset.id },
+              query: getDefaultDocumentListQuery(),
+            },
+          }),
+        )
+      }
+    },
+  })
+
   const describedBy = dataset.embedding_available ? undefined : statusId
 
   const href = isExternalProvider
@@ -129,6 +163,7 @@ const DatasetCard = ({
           render={<Link href={href} />}
           aria-labelledby={nameId}
           aria-describedby={describedBy}
+          {...intentHandlers}
         >
           {content}
         </KnowledgeCardLink>

@@ -25,15 +25,15 @@ vi.mock('@/service/marketplace', async (importOriginal) => {
   const { withMarketplaceResponses } = await import('@/test/marketplace-service')
   return withMarketplaceResponses(await importOriginal(), { pluginsByVersions: marketplace })
 })
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  checkTaskStatus: pollTask,
-}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.plugin.tasks.byTaskId.get': pollTask,
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.list.installations.ids.post': installedPlugins,
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
@@ -210,7 +210,9 @@ it('waits for a legacy task result without refreshing the catalog a second time'
   pollTask.mockReturnValueOnce(pending.promise)
   renderInstaller()
   await user.click(installButton())
-  await waitFor(() => expect(pollTask).toHaveBeenCalledExactlyOnceWith('task-123'))
+  await waitFor(() =>
+    expect(pollTask).toHaveBeenCalledExactlyOnceWith({ params: { task_id: 'task-123' } }),
+  )
   expect(
     screen.queryByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' }),
   ).not.toBeInTheDocument()

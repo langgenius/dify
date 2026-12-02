@@ -6,6 +6,7 @@ from typing import override
 from unittest.mock import MagicMock
 
 import pytest
+from flask import Flask
 from sqlalchemy import event, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -146,6 +147,7 @@ def test_issue_upload_token_returns_expiration_with_default_session_expiry(
 
 def test_conversation_cleanup_serializes_with_final_upload_owner_check(
     db_session_with_containers: Session,
+    flask_app_with_containers: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A publisher that loses the form lock must reject and compensate its file."""
@@ -262,11 +264,14 @@ def test_conversation_cleanup_serializes_with_final_upload_owner_check(
     event.listen(engine, "before_cursor_execute", observe_publisher_form_lock)
     cleanup_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="hitl-cleanup")
     publisher_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="hitl-publisher")
+
+    def run_cleanup() -> bool:
+        """Run the task's cleanup under the app context that its Celery worker supplies."""
+        with flask_app_with_containers.app_context():
+            return delete_conversation_module._cleanup_conversation_related_data(conversation_id)
+
     try:
-        cleanup_future = cleanup_executor.submit(
-            delete_conversation_module._cleanup_conversation_related_data,
-            conversation_id,
-        )
+        cleanup_future = cleanup_executor.submit(run_cleanup)
         assert cleanup_holds_form.wait(timeout=30)
         publisher_future = publisher_executor.submit(
             service.upload_local_file,

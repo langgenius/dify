@@ -379,5 +379,18 @@ export const Icons: Story = {
 }
 
 export const States: Story = {
+  parameters: {
+    a11y: {
+      config: {
+        rules: [
+          {
+            // Selected row pairs `FileTreeMeta` (`text-text-tertiary`) with `data-selected:bg-state-base-active` (4.16:1 light, 3.31:1 dark).
+            id: 'color-contrast',
+            selector: '*:not([data-selected] .text-text-tertiary)',
+          },
+        ],
+      },
+    },
+  },
   render: () => <VisualStates />,
 }

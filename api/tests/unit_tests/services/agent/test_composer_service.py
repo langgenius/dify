@@ -2,20 +2,24 @@
 
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from typing_extensions import TypedDict
 
 from models.agent import (
     Agent,
+    AgentConfigDraftType,
     AgentConfigSnapshot,
+    AgentDebugConversation,
     AgentScope,
     AgentSource,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
-from models.model import AppMode
+from models.model import App, AppMode, Conversation
 from models.workflow import Workflow
+from repositories.workflow_agent_composer_queries import read_workflow_composer_state
 from services.agent.composer_service import AgentComposerService
 from services.entities.agent_entities import ComposerSavePayload
 from tests.helpers.unit.model_factories import make_account, make_app, make_workflow
@@ -92,10 +96,10 @@ def test_composer_mode_changes_are_persisted_and_never_restore_an_old_generation
     enabled = _save_job(sqlite_session, {"continue_agent_session": True, "session_generation": disabled_generation})
     assert enabled.continue_agent_session is True
     assert enabled.session_generation not in {"", disabled_generation}
-    reloaded = AgentComposerService.load_workflow_composer(
+    reloaded = read_workflow_composer_state(
         session=sqlite_session, tenant_id="tenant-1", app_id="app-1", node_id="node-1"
     )
-    assert WorkflowNodeJobConfig.model_validate(reloaded["node_job"]) == enabled
+    assert WorkflowNodeJobConfig.model_validate(reloaded.node_job) == enabled
     assert workflow.graph_dict["nodes"][0]["data"]["agent_session_generation"] == enabled.session_generation
 
 
@@ -106,3 +110,53 @@ def test_legacy_composer_save_preserves_existing_chat_session_identity(sqlite_se
     assert state.session_generation == ""
     assert binding.node_job_config.session_generation == ""
     assert workflow.graph_dict["nodes"][0]["data"]["agent_session_generation"] == ""
+
+
+def test_inline_build_conversation_is_staged_in_the_composer_transaction(sqlite_session: Session) -> None:
+    """Stage the hidden App and account mapping for an editor and let the caller roll back both."""
+    workflow, binding = _create_composer_target(sqlite_session)
+    agent = sqlite_session.get_one(Agent, "agent-1")
+    agent.scope = AgentScope.WORKFLOW_ONLY
+    agent.source = AgentSource.WORKFLOW
+    agent.app_id = workflow.app_id
+    agent.workflow_id = workflow.id
+    agent.workflow_node_id = binding.node_id
+    binding.binding_type = WorkflowAgentBindingType.INLINE_AGENT
+    sqlite_session.commit()
+
+    state = read_workflow_composer_state(session=sqlite_session, tenant_id="tenant-1", app_id="app-1", node_id="node-1")
+    assert state.debug_conversation_id is None
+    assert agent.backing_app_id is None
+
+    state = read_workflow_composer_state(
+        session=sqlite_session, tenant_id="tenant-1", app_id="app-1", node_id="node-1", account_id="account-1"
+    )
+    backing_app_id = agent.backing_app_id
+    assert backing_app_id is not None
+    backing_app = sqlite_session.get_one(App, backing_app_id)
+    assert backing_app.tenant_id == "tenant-1"
+    assert not backing_app.enable_api
+    assert not backing_app.enable_site
+    mapping = sqlite_session.scalars(select(AgentDebugConversation)).one()
+    assert mapping.account_id == "account-1"
+    assert mapping.draft_type == AgentConfigDraftType.DEBUG_BUILD
+    assert mapping.app_id == backing_app_id
+    conversation_id = mapping.conversation_id
+    assert conversation_id == state.debug_conversation_id
+    assert sqlite_session.get_one(Conversation, conversation_id).from_account_id == "account-1"
+
+    sqlite_session.rollback()
+    assert sqlite_session.get(App, backing_app_id) is None
+    assert sqlite_session.get(Conversation, conversation_id) is None
+    assert sqlite_session.scalar(select(AgentDebugConversation.id)) is None
+    assert agent.backing_app_id is None
+
+
+def test_roster_bound_node_does_not_create_an_inline_build_conversation(sqlite_session: Session) -> None:
+    """An editor viewing a roster-bound node gets no inline conversation and creates no mapping."""
+    _create_composer_target(sqlite_session)
+    state = read_workflow_composer_state(
+        session=sqlite_session, tenant_id="tenant-1", app_id="app-1", node_id="node-1", account_id="account-1"
+    )
+    assert state.debug_conversation_id is None
+    assert sqlite_session.scalar(select(AgentDebugConversation.id)) is None

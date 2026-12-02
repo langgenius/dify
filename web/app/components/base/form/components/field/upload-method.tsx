@@ -7,7 +7,7 @@ import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TransferMethod } from '@/types/app'
-import { useFieldContext } from '../..'
+import { useFieldContext } from '../../form-context'
 
 type UploadMethodFieldProps = {
   label: string

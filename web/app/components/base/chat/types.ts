@@ -7,7 +7,12 @@ import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import type { AgentConfig } from '@/models/debug'
 import type { ModelConfig } from '@/types/app'
-import type { HumanInputFilledFormData, HumanInputFormData, NodeTracing } from '@/types/workflow'
+import type {
+  HumanInputFilledFormData,
+  HumanInputFormData,
+  NodeTracing,
+  WorkflowPausedResponse,
+} from '@/types/workflow'
 
 export type { Inputs } from '@/models/debug'
 
@@ -39,6 +44,7 @@ export type ChatConfig = Omit<ModelConfig, 'model' | 'system_parameters' | 'agen
 export type WorkflowProcess = {
   status: WorkflowRunningStatus
   tracing: NodeTracing[]
+  pauseReasons?: WorkflowPausedResponse['data']['reasons']
   error?: string
   expand?: boolean // for UI
   resultText?: string
@@ -68,6 +74,8 @@ export type WorkflowAgentToolActivity = {
 
 export type ChatItem = IChatItem & {
   isError?: boolean
+  /** The server's reason for a failed answer, shown in place of the generic failure text. */
+  errorMessage?: string
   workflowProcess?: WorkflowProcess
   workflowAgentActivities?: WorkflowAgentToolActivity[]
   conversationId?: string

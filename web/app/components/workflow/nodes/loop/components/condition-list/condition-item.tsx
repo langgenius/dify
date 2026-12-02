@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type {
   Condition,
   HandleAddSubVariableCondition,
@@ -7,6 +8,7 @@ import type {
   HandleUpdateCondition,
   HandleUpdateSubVariableCondition,
 } from '../../types'
+import type { ConditionWrapProps } from '../condition-wrap'
 import type { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import type { Node, NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -29,7 +31,6 @@ import BoolValue from '@/app/components/workflow/panel/chat-variable-panel/compo
 import { VarType } from '@/app/components/workflow/types'
 import { ComparisonOperator } from '../../types'
 import ConditionNumberInput from '../condition-number-input'
-import ConditionWrap from '../condition-wrap'
 import { FILE_TYPE_OPTIONS, SUB_VARIABLES, TRANSFER_METHOD } from './../../default'
 import { comparisonOperatorNotRequireValue, getOperators } from './../../utils'
 import ConditionInput from './condition-input'
@@ -56,6 +57,7 @@ type ConditionItemProps = {
   availableNodes: Node[]
   numberVariables: NodeOutPutVar[]
   availableVars: NodeOutPutVar[]
+  renderConditionWrap?: (props: ConditionWrapProps) => ReactNode
 }
 const ConditionItem = ({
   className,
@@ -75,6 +77,7 @@ const ConditionItem = ({
   availableNodes,
   numberVariables,
   availableVars,
+  renderConditionWrap,
 }: ConditionItemProps) => {
   const containmentOperators: readonly ComparisonOperator[] = [
     ComparisonOperator.contains,
@@ -378,22 +381,21 @@ const ConditionItem = ({
         )}
         {!comparisonOperatorNotRequireValue(condition.comparison_operator) && isSubVariable && (
           <div className="p-1">
-            <ConditionWrap
-              isSubVariable
-              conditions={condition.sub_variable_condition?.conditions || []}
-              logicalOperator={condition.sub_variable_condition?.logical_operator}
-              conditionId={conditionId}
-              readOnly={!!disabled}
-              handleAddSubVariableCondition={onAddSubVariableCondition}
-              handleRemoveSubVariableCondition={onRemoveSubVariableCondition}
-              handleUpdateSubVariableCondition={onUpdateSubVariableCondition}
-              handleToggleSubVariableConditionLogicalOperator={
-                onToggleSubVariableConditionLogicalOperator
-              }
-              nodeId={nodeId}
-              availableNodes={availableNodes}
-              availableVars={availableVars}
-            />
+            {renderConditionWrap?.({
+              isSubVariable: true,
+              conditions: condition.sub_variable_condition?.conditions || [],
+              logicalOperator: condition.sub_variable_condition?.logical_operator,
+              conditionId,
+              readOnly: !!disabled,
+              handleAddSubVariableCondition: onAddSubVariableCondition,
+              handleRemoveSubVariableCondition: onRemoveSubVariableCondition,
+              handleUpdateSubVariableCondition: onUpdateSubVariableCondition,
+              handleToggleSubVariableConditionLogicalOperator:
+                onToggleSubVariableConditionLogicalOperator,
+              nodeId,
+              availableNodes,
+              availableVars,
+            })}
           </div>
         )}
       </div>

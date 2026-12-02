@@ -3,8 +3,9 @@ import type { ErrorInfo, ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RiAlertLine, RiBugLine } from '@remixicon/react'
+import { QueryErrorResetBoundary, useQueryErrorResetBoundary } from '@tanstack/react-query'
 import * as React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { IS_DEV } from '@/config'
 
@@ -46,7 +47,6 @@ class ErrorBoundaryInner extends React.Component<
   ErrorBoundaryProps & {
     copy: ErrorBoundaryCopy
     resetErrorBoundary: () => void
-    onResetKeysChange: (prevResetKeys?: Array<string | number>) => void
   },
   ErrorBoundaryState
 > {
@@ -85,18 +85,18 @@ class ErrorBoundaryInner extends React.Component<
     const { resetKeys, resetOnPropsChange } = this.props
     const { hasError } = this.state
 
-    if (hasError && prevProps.resetKeys !== resetKeys) {
-      if (
-        (resetKeys?.length ?? 0) !== (prevProps.resetKeys?.length ?? 0) ||
-        resetKeys?.some((key, idx) => key !== prevProps.resetKeys?.[idx])
-      )
-        this.props.resetErrorBoundary()
-    }
+    if (!hasError) return
 
-    if (hasError && resetOnPropsChange && prevProps.children !== this.props.children)
-      this.props.resetErrorBoundary()
+    const hasResetKeysChanged =
+      prevProps.resetKeys !== resetKeys &&
+      ((resetKeys?.length ?? 0) !== (prevProps.resetKeys?.length ?? 0) ||
+        resetKeys?.some((key, idx) => !Object.is(key, prevProps.resetKeys?.[idx])))
 
-    if (prevProps.resetKeys !== resetKeys) this.props.onResetKeysChange(prevProps.resetKeys)
+    const hasChildrenChanged = Boolean(
+      resetOnPropsChange && prevProps.children !== this.props.children,
+    )
+
+    if (hasResetKeysChanged || hasChildrenChanged) this.props.resetErrorBoundary()
   }
 
   override render() {
@@ -124,13 +124,13 @@ class ErrorBoundaryInner extends React.Component<
       return (
         <div
           className={cn(
-            'flex flex-col items-center justify-center rounded-lg border p-8',
+            'flex flex-col items-center justify-center rounded-lg border border-divider-subtle p-8',
             isolate && 'min-h-50',
             className,
           )}
         >
           <div className="mb-4 flex items-center gap-2">
-            <RiAlertLine className="size-8" />
+            <RiAlertLine className="size-8 text-text-destructive" />
             <h2 className="text-xl font-semibold text-text-primary">{customTitle || copy.title}</h2>
           </div>
 
@@ -144,27 +144,27 @@ class ErrorBoundaryInner extends React.Component<
                   {copy.details}
                 </span>
               </summary>
-              <div className="rounded-lg bg-gray-100 p-4">
+              <div className="rounded-lg bg-background-section p-4">
                 <div className="mb-2">
-                  <span className="font-mono text-xs font-semibold text-gray-600">
+                  <span className="font-mono text-xs font-semibold text-text-tertiary">
                     {copy.error}
                   </span>
-                  <pre className="mt-1 overflow-auto font-mono text-xs whitespace-pre-wrap text-gray-800">
+                  <pre className="mt-1 overflow-auto font-mono text-xs whitespace-pre-wrap text-text-primary">
                     {error.toString()}
                   </pre>
                 </div>
                 {errorInfo && (
                   <div>
-                    <span className="font-mono text-xs font-semibold text-gray-600">
+                    <span className="font-mono text-xs font-semibold text-text-tertiary">
                       {copy.componentStack}
                     </span>
-                    <pre className="mt-1 max-h-40 overflow-auto font-mono text-xs whitespace-pre-wrap text-gray-700">
+                    <pre className="mt-1 max-h-40 overflow-auto font-mono text-xs whitespace-pre-wrap text-text-secondary">
                       {errorInfo.componentStack}
                     </pre>
                   </div>
                 )}
                 {errorCount > 1 && (
-                  <div className="mt-2 text-xs text-gray-600">
+                  <div className="mt-2 text-xs text-text-tertiary">
                     {copy.formatErrorCount(errorCount)}
                   </div>
                 )}
@@ -190,12 +190,12 @@ class ErrorBoundaryInner extends React.Component<
   }
 }
 
-// Main functional component wrapper
-const ErrorBoundary: React.FC<ErrorBoundaryProps> = (props) => {
+// Functional boundary content wired to a local Query error reset domain
+const ErrorBoundaryContent: React.FC<ErrorBoundaryProps> = (props) => {
   const { t } = useTranslation(['common'])
+  const { reset: resetQueries } = useQueryErrorResetBoundary()
   const [errorBoundaryKey, setErrorBoundaryKey] = useState(0)
-  const resetKeysRef = useRef(props.resetKeys)
-  const prevResetKeysRef = useRef<Array<string | number> | undefined>(undefined)
+  const { onReset } = props
   const copy = {
     componentStack: t(($) => $['errorBoundary.componentStack'], { ns: 'common' }),
     details: t(($) => $['errorBoundary.details'], { ns: 'common' }),
@@ -209,17 +209,10 @@ const ErrorBoundary: React.FC<ErrorBoundaryProps> = (props) => {
   }
 
   const resetErrorBoundary = useCallback(() => {
+    resetQueries()
     setErrorBoundaryKey((prev) => prev + 1)
-    props.onReset?.()
-  }, [props])
-
-  const onResetKeysChange = useCallback((prevResetKeys?: Array<string | number>) => {
-    prevResetKeysRef.current = prevResetKeys
-  }, [])
-
-  useEffect(() => {
-    if (prevResetKeysRef.current !== props.resetKeys) resetKeysRef.current = props.resetKeys
-  }, [props.resetKeys])
+    onReset?.()
+  }, [onReset, resetQueries])
 
   return (
     <ErrorBoundaryInner
@@ -227,10 +220,16 @@ const ErrorBoundary: React.FC<ErrorBoundaryProps> = (props) => {
       {...props}
       copy={copy}
       resetErrorBoundary={resetErrorBoundary}
-      onResetKeysChange={onResetKeysChange}
     />
   )
-} // HOC for wrapping components with error boundary
+}
+
+// Main functional component wrapper with a scoped Query error reset boundary
+const ErrorBoundary: React.FC<ErrorBoundaryProps> = (props) => (
+  <QueryErrorResetBoundary>
+    <ErrorBoundaryContent {...props} />
+  </QueryErrorResetBoundary>
+) // HOC for wrapping components with error boundary
 export function withErrorBoundary<P extends object>(
   Component: React.ComponentType<P>,
   errorBoundaryProps?: Omit<ErrorBoundaryProps, 'children'>,

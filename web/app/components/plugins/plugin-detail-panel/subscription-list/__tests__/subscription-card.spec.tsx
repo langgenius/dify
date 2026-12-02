@@ -45,8 +45,8 @@ describe('SubscriptionCard', () => {
   it('should render subscription name and endpoint', () => {
     render(<SubscriptionCard data={createSubscription()} />)
 
-    expect(screen.getByText('Subscription One'))!.toBeInTheDocument()
-    expect(screen.getByText('https://example.com'))!.toBeInTheDocument()
+    expect(screen.getByText('Subscription One')).toBeInTheDocument()
+    expect(screen.getByText('https://example.com')).toBeInTheDocument()
   })
 
   it('should render used-by text when workflows are present', () => {
@@ -54,7 +54,7 @@ describe('SubscriptionCard', () => {
 
     expect(
       screen.getByText(/pluginTrigger\.subscription\.list\.item\.usedByNum/),
-    )!.toBeInTheDocument()
+    ).toBeInTheDocument()
   })
 
   it('should open delete confirmation when delete action is clicked', async () => {
@@ -65,7 +65,7 @@ describe('SubscriptionCard', () => {
 
     expect(
       screen.getByText(/pluginTrigger\.subscription\.list\.item\.actions\.deleteConfirm\.title/),
-    )!.toBeInTheDocument()
+    ).toBeInTheDocument()
   })
 
   it('should open edit modal when edit action is clicked', async () => {
@@ -76,6 +76,6 @@ describe('SubscriptionCard', () => {
 
     expect(
       screen.getByText(/pluginTrigger\.subscription\.list\.item\.actions\.edit\.title/),
-    )!.toBeInTheDocument()
+    ).toBeInTheDocument()
   })
 })

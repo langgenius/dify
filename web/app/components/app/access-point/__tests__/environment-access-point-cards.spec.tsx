@@ -472,9 +472,7 @@ describe('environment access point cards', () => {
       input: { params: { app_id: 'app-1' } },
     })
     await waitFor(() =>
-      expect(
-        queryClient.getQueryData<ReturnType<typeof createEnvironmentApp>>(appKey)?.site?.title,
-      ).toBe('Environment portal'),
+      expect(queryClient.getQueryData(appKey)?.site?.title).toBe('Environment portal'),
     )
 
     await user.click(screen.getByRole('button', { name: /settings\.settings/ }))

@@ -1,0 +1,524 @@
+name: Update dify-ui Visual Baselines
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Pull request number whose branch receives updated Linux visual baselines'
+        required: false
+        type: string
+      branch:
+        description: 'Target branch name (used when pr_number is omitted; defaults to workflow branch)'
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: dify-ui-visual-baselines-${{ inputs.pr_number || inputs.branch || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    name: Generate dify-ui Linux Visual Baselines
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      target_branch: ${{ steps.target.outputs.branch }}
+      pr_number: ${{ steps.target.outputs.pr_number }}
+      head_sha: ${{ steps.checked_out.outputs.sha }}
+      has_changes: ${{ steps.collect.outputs.has_changes }}
+
+    steps:
+      - name: Resolve target branch and commit
+        id: target
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          INPUT_BRANCH: ${{ inputs.branch }}
+          WORKFLOW_REF: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+
+          resolved_pr_number=''
+          target_sha=''
+          if [[ -n "$PR_NUMBER" ]]; then
+            if [[ ! "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+              echo "Invalid pr_number: $PR_NUMBER" >&2
+              exit 1
+            fi
+            pr_json=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}")
+            pr_state=$(jq -r '.state // ""' <<< "$pr_json")
+            if [[ "$pr_state" != 'open' ]]; then
+              echo "Refusing to update baselines on non-open PR #$PR_NUMBER (state: $pr_state)." >&2
+              exit 1
+            fi
+            head_repo=$(jq -r '.head.repo.full_name // ""' <<< "$pr_json" | tr '[:upper:]' '[:lower:]')
+            base_repo=$(jq -r '.base.repo.full_name // ""' <<< "$pr_json" | tr '[:upper:]' '[:lower:]')
+            current_repo=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+            if [[ -z "$head_repo" || "$head_repo" != "$current_repo" || "$base_repo" != "$current_repo" ]]; then
+              echo "Cannot push visual baselines back to a cross-repository fork PR (#$PR_NUMBER)." >&2
+              exit 1
+            fi
+            target_branch=$(jq -r '.head.ref // ""' <<< "$pr_json")
+            target_sha=$(jq -r '.head.sha // ""' <<< "$pr_json")
+            resolved_pr_number="$PR_NUMBER"
+          elif [[ -n "$INPUT_BRANCH" ]]; then
+            target_branch="$INPUT_BRANCH"
+          else
+            target_branch="$WORKFLOW_REF"
+          fi
+
+          if [[ -z "$target_branch" || "$target_branch" == 'main' || "$target_branch" == 'master' || ( -n "$DEFAULT_BRANCH" && "$target_branch" == "$DEFAULT_BRANCH" ) ]]; then
+            echo "Refusing to update baselines without a non-default branch target (resolved: '${target_branch}')." >&2
+            exit 1
+          fi
+
+          if [[ "$target_branch" =~ [[:cntrl:]] || "$target_branch" == -* ]] || ! git check-ref-format "refs/heads/${target_branch}"; then
+            echo "Invalid target branch name: ${target_branch}" >&2
+            exit 1
+          fi
+
+          if [[ -z "$target_sha" ]]; then
+            encoded_branch=$(jq -rn --arg b "$target_branch" '$b | @uri')
+            branch_json=$(gh api "repos/${GITHUB_REPOSITORY}/branches/${encoded_branch}")
+            resolved_name=$(jq -r '.name // ""' <<< "$branch_json")
+            if [[ "$resolved_name" != "$target_branch" ]]; then
+              echo "Resolved branch '${resolved_name}' did not match target '${target_branch}'." >&2
+              exit 1
+            fi
+            target_sha=$(jq -r '.commit.sha // ""' <<< "$branch_json")
+          fi
+
+          if [[ ! "$target_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid resolved target commit SHA: ${target_sha}" >&2
+            exit 1
+          fi
+
+          {
+            echo "branch=$target_branch"
+            echo "pr_number=$resolved_pr_number"
+            echo "sha=$target_sha"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout target commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.target.outputs.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify checked-out commit
+        id: checked_out
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ steps.target.outputs.sha }}
+        run: |
+          set -euo pipefail
+          actual_sha=$(git rev-parse HEAD)
+          if [[ "$actual_sha" != "$EXPECTED_SHA" ]]; then
+            echo "Checked-out commit ${actual_sha} did not match expected ${EXPECTED_SHA}." >&2
+            exit 1
+          fi
+          echo "sha=$actual_sha" >> "$GITHUB_OUTPUT"
+
+      # Inline toolchain setup without local composite actions or Actions cache reads/writes
+      # so workflow_dispatch never runs untrusted local action YAML or touches default-branch caches.
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-manager: false
+          cache: false
+          cache-save: false
+          cache-toolchain: false
+          run-install: false
+
+      - name: Install web dependencies
+        shell: bash
+        run: vp install --frozen-lockfile
+
+      - name: Install Chromium for Browser Mode
+        timeout-minutes: 15
+        working-directory: ./packages/dify-ui
+        shell: bash
+        run: vp exec playwright install --with-deps --only-shell chromium
+
+      - name: Regenerate Linux visual regression baselines
+        working-directory: ./packages/dify-ui
+        shell: bash
+        run: vp run --no-cache test:visual:update
+
+      - name: Collect updated visual baseline PNGs
+        id: collect
+        shell: bash
+        env:
+          TARGET_BRANCH: ${{ steps.target.outputs.branch }}
+        run: |
+          set -euo pipefail
+
+          validate_baseline_path() {
+            local rel_path=$1
+            local path_regex='^packages/dify-ui/src/(.+/)?__tests__/(.+/)?__screenshots__/(.+/)?[^/]+\.png$'
+
+            if [[ "$rel_path" =~ [[:cntrl:]] || ! "$rel_path" =~ $path_regex ]]; then
+              echo "Refusing unexpected baseline path: ${rel_path}" >&2
+              exit 1
+            fi
+
+            local part
+            local -a parts=()
+            IFS='/' read -r -a parts <<< "$rel_path"
+            for part in "${parts[@]}"; do
+              if [[ -z "$part" || "$part" == .* || "$part" == -* ]]; then
+                echo "Refusing unsafe path segment '${part}' in ${rel_path}" >&2
+                exit 1
+              fi
+            done
+          }
+
+          # Capture status output directly instead of piping into `grep -q` under `pipefail`,
+          # and expand untracked directories so every generated PNG is inspected individually.
+          status_output=$(git status --porcelain --untracked-files=all -- ':(glob)packages/dify-ui/src/**/__tests__/**/__screenshots__/**/*.png')
+          if [[ -z "$status_output" ]]; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "No __screenshots__/ PNG changes detected."
+            {
+              echo "### dify-ui visual baselines"
+              echo ""
+              echo "No baseline changes on \`${TARGET_BRANCH}\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          status_file="${RUNNER_TEMP}/visual-baseline-status.z"
+          git status --porcelain=v1 -z --untracked-files=all --no-renames -- ':(glob)packages/dify-ui/src/**/__tests__/**/__screenshots__/**/*.png' > "$status_file"
+
+          stage_dir="${RUNNER_TEMP}/visual-baselines-artifact"
+          rm -rf "$stage_dir"
+          mkdir -p "$stage_dir/files"
+          : > "$stage_dir/deleted.txt"
+
+          collected=0
+          while IFS= read -r -d '' entry <&3; do
+            xy=${entry:0:2}
+            rel_path=${entry:3}
+            if [[ "$xy" == *R* || "$xy" == *C* ]]; then
+              echo "Unexpected rename or copy entry in baseline status: ${entry}" >&2
+              exit 1
+            fi
+
+            validate_baseline_path "$rel_path"
+
+            if [[ -e "$rel_path" || -L "$rel_path" ]]; then
+              if [[ -L "$rel_path" || ! -f "$rel_path" ]]; then
+                echo "Refusing non-regular baseline entry: ${rel_path}" >&2
+                exit 1
+              fi
+              dest_path="${stage_dir}/files/${rel_path}"
+              mkdir -p -- "$(dirname -- "$dest_path")"
+              cp -- "$rel_path" "$dest_path"
+              collected=$((collected + 1))
+            elif [[ "$xy" == *D* ]]; then
+              printf '%s\n' "$rel_path" >> "$stage_dir/deleted.txt"
+              collected=$((collected + 1))
+            else
+              echo "Unexpected git status state '${xy}' for ${rel_path}" >&2
+              exit 1
+            fi
+          done 3< "$status_file"
+
+          if [[ "$collected" -eq 0 ]]; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "No valid __screenshots__/ PNG changes collected."
+            exit 0
+          fi
+
+          echo "has_changes=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload visual baseline artifact
+        if: ${{ steps.collect.outputs.has_changes == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dify-ui-visual-baselines
+          path: ${{ runner.temp }}/visual-baselines-artifact
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Validate and Publish dify-ui Visual Baselines
+    needs: generate
+    if: ${{ needs.generate.outputs.has_changes == 'true' }}
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+
+    steps:
+      - name: Check visual baseline GitHub App credentials
+        id: app-credentials
+        shell: bash
+        env:
+          APP_CLIENT_ID: ${{ vars.DIFY_UI_VISUAL_BASELINES_APP_CLIENT_ID || secrets.DIFY_UI_VISUAL_BASELINES_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.DIFY_UI_VISUAL_BASELINES_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$APP_CLIENT_ID" && -n "$APP_PRIVATE_KEY" ]]; then
+            echo "has_app_credentials=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_app_credentials=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint scoped GitHub App token (optional)
+        id: app-token
+        if: ${{ steps.app-credentials.outputs.has_app_credentials == 'true' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.DIFY_UI_VISUAL_BASELINES_APP_CLIENT_ID || secrets.DIFY_UI_VISUAL_BASELINES_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DIFY_UI_VISUAL_BASELINES_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: Checkout target branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/${{ needs.generate.outputs.target_branch }}
+          fetch-depth: 1
+          persist-credentials: false
+          token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+
+      - name: Download visual baseline artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dify-ui-visual-baselines
+          path: ${{ runner.temp }}/visual-baselines-artifact
+
+      - name: Validate, commit, and push visual baselines
+        shell: bash
+        env:
+          TARGET_BRANCH: ${{ needs.generate.outputs.target_branch }}
+          EXPECTED_HEAD_SHA: ${{ needs.generate.outputs.head_sha }}
+          PR_NUMBER: ${{ needs.generate.outputs.pr_number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$TARGET_BRANCH" || "$TARGET_BRANCH" == 'main' || "$TARGET_BRANCH" == 'master' || ( -n "$DEFAULT_BRANCH" && "$TARGET_BRANCH" == "$DEFAULT_BRANCH" ) ]]; then
+            echo "Refusing invalid target branch: '${TARGET_BRANCH}'." >&2
+            exit 1
+          fi
+
+          if [[ "$TARGET_BRANCH" =~ [[:cntrl:]] || "$TARGET_BRANCH" == -* ]] || ! git check-ref-format "refs/heads/${TARGET_BRANCH}"; then
+            echo "Invalid target branch name: ${TARGET_BRANCH}" >&2
+            exit 1
+          fi
+
+          if [[ ! "$EXPECTED_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid expected head SHA: ${EXPECTED_HEAD_SHA}" >&2
+            exit 1
+          fi
+
+          current_sha=$(git rev-parse HEAD)
+          if [[ "$current_sha" != "$EXPECTED_HEAD_SHA" ]]; then
+            echo "Target branch ${TARGET_BRANCH} moved from ${EXPECTED_HEAD_SHA} to ${current_sha}; re-run the workflow." >&2
+            exit 1
+          fi
+
+          validate_baseline_path() {
+            local rel_path=$1
+            local path_regex='^packages/dify-ui/src/(.+/)?__tests__/(.+/)?__screenshots__/(.+/)?[^/]+\.png$'
+
+            if [[ "$rel_path" =~ [[:cntrl:]] || ! "$rel_path" =~ $path_regex ]]; then
+              echo "Refusing unexpected baseline path: ${rel_path}" >&2
+              exit 1
+            fi
+
+            local part
+            local -a parts=()
+            IFS='/' read -r -a parts <<< "$rel_path"
+            for part in "${parts[@]}"; do
+              if [[ -z "$part" || "$part" == .* || "$part" == -* ]]; then
+                echo "Refusing unsafe path segment '${part}' in ${rel_path}" >&2
+                exit 1
+              fi
+            done
+          }
+
+          ensure_no_symlink_components() {
+            local rel_path=$1
+            local prefix=''
+            local part
+            local -a parts=()
+            IFS='/' read -r -a parts <<< "$rel_path"
+            for part in "${parts[@]}"; do
+              prefix="${prefix:+${prefix}/}${part}"
+              if [[ -L "$prefix" ]]; then
+                echo "Refusing symlink path component in workspace: ${prefix}" >&2
+                exit 1
+              fi
+            done
+          }
+
+          verify_png_magic() {
+            local file_path=$1
+            local magic
+            magic=$(od -An -tx1 -N8 "$file_path" | tr -d ' \n')
+            if [[ "$magic" != '89504e470d0a1a0a' ]]; then
+              echo "Refusing file without valid PNG header: ${file_path}" >&2
+              exit 1
+            fi
+          }
+
+          artifact_dir="${RUNNER_TEMP}/visual-baselines-artifact"
+          if [[ ! -d "$artifact_dir" || -L "$artifact_dir" ]]; then
+            echo "Missing or invalid artifact directory: ${artifact_dir}" >&2
+            exit 1
+          fi
+
+          while IFS= read -r -d '' top_entry; do
+            top_name=$(basename -- "$top_entry")
+            if [[ "$top_name" != 'files' && "$top_name" != 'deleted.txt' ]]; then
+              echo "Refusing unexpected artifact entry: ${top_name}" >&2
+              exit 1
+            fi
+          done < <(find "$artifact_dir" -mindepth 1 -maxdepth 1 -print0)
+
+          if [[ -e "$artifact_dir/files" || -L "$artifact_dir/files" ]]; then
+            if [[ -L "$artifact_dir/files" || ! -d "$artifact_dir/files" ]]; then
+              echo "Refusing invalid files directory in artifact." >&2
+              exit 1
+            fi
+
+            symlink_found=$(find "$artifact_dir/files" -type l -print -quit)
+            if [[ -n "$symlink_found" ]]; then
+              echo "Refusing symlink inside artifact: ${symlink_found}" >&2
+              exit 1
+            fi
+
+            special_found=$(find "$artifact_dir/files" ! -type d ! -type f -print -quit)
+            if [[ -n "$special_found" ]]; then
+              echo "Refusing non-regular entry inside artifact: ${special_found}" >&2
+              exit 1
+            fi
+
+            while IFS= read -r -d '' src_file; do
+              rel_path=${src_file#"${artifact_dir}/files/"}
+              validate_baseline_path "$rel_path"
+              verify_png_magic "$src_file"
+              ensure_no_symlink_components "$rel_path"
+              mkdir -p -- "$(dirname -- "$rel_path")"
+              cp -- "$src_file" "$rel_path"
+            done < <(find "$artifact_dir/files" -type f -print0)
+          fi
+
+          if [[ -e "$artifact_dir/deleted.txt" || -L "$artifact_dir/deleted.txt" ]]; then
+            if [[ -L "$artifact_dir/deleted.txt" || ! -f "$artifact_dir/deleted.txt" ]]; then
+              echo "Refusing invalid deleted.txt in artifact." >&2
+              exit 1
+            fi
+
+            while IFS= read -r rel_path || [[ -n "$rel_path" ]]; do
+              [[ -z "$rel_path" ]] && continue
+              validate_baseline_path "$rel_path"
+              ensure_no_symlink_components "$rel_path"
+              rm -f -- "$rel_path"
+            done < "$artifact_dir/deleted.txt"
+          fi
+
+          # Capture `git status` before checking emptiness so a broken pipe never hides failures.
+          status_output=$(git status --porcelain --untracked-files=all -- ':(glob)packages/dify-ui/src/**/__tests__/**/__screenshots__/**/*.png')
+          if [[ -z "$status_output" ]]; then
+            echo "No __screenshots__/ PNG changes detected after validation."
+            {
+              echo "### dify-ui visual baselines"
+              echo ""
+              echo "No baseline changes on \`${TARGET_BRANCH}\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          git add -A -- ':(glob)packages/dify-ui/src/**/__tests__/**/__screenshots__/**/*.png'
+          if git diff --cached --quiet; then
+            echo "No staged __screenshots__/ changes after git add."
+            exit 0
+          fi
+
+          staged_file="${RUNNER_TEMP}/staged-baselines.z"
+          git diff --cached --name-only -z > "$staged_file"
+          while IFS= read -r -d '' staged_path; do
+            validate_baseline_path "$staged_path"
+          done < "$staged_file"
+
+          changed_files=$(git diff --cached --name-status)
+
+          if [[ -n "$APP_TOKEN" && -n "$APP_SLUG" ]]; then
+            app_user_id=$(GH_TOKEN="$APP_TOKEN" gh api "/users/${APP_SLUG}[bot]" --jq .id 2>/dev/null || true)
+            git config user.name "${APP_SLUG}[bot]"
+            if [[ -n "$app_user_id" ]]; then
+              git config user.email "${app_user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+            else
+              git config user.email "${APP_SLUG}[bot]@users.noreply.github.com"
+            fi
+            push_token="$APP_TOKEN"
+            used_app_token='true'
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            push_token="$GITHUB_TOKEN"
+            used_app_token='false'
+          fi
+
+          git commit --no-verify -m "test(dify-ui): update Linux visual regression baselines"
+
+          git_askpass=$(mktemp)
+          trap 'rm -f "$git_askpass"' EXIT
+          chmod 700 "$git_askpass"
+          cat <<'EOF' > "$git_askpass"
+          #!/usr/bin/env bash
+          case "$1" in
+            *Username*) printf '%s\n' 'x-access-token' ;;
+            *Password*) printf '%s\n' "$GIT_PUSH_TOKEN" ;;
+          esac
+          EOF
+          GIT_PUSH_TOKEN="$push_token" GIT_ASKPASS="$git_askpass" GIT_TERMINAL_PROMPT=0 \
+            git push --force-with-lease="refs/heads/${TARGET_BRANCH}:${EXPECTED_HEAD_SHA}" origin "HEAD:refs/heads/${TARGET_BRANCH}"
+
+          {
+            echo "### dify-ui visual baselines updated on \`${TARGET_BRANCH}\`"
+            echo ""
+            echo '```text'
+            echo "$changed_files"
+            echo '```'
+            if [[ "$used_app_token" == 'true' ]]; then
+              echo ""
+              echo "Pushed via \`${APP_SLUG}[bot]\`; PR checks will trigger automatically."
+            else
+              echo ""
+              echo "> [!WARNING]"
+              echo "> Pushed with \`GITHUB_TOKEN\`, so GitHub Actions did not automatically start \`pull_request\` checks (such as \`Web Tests\`) on the new commit."
+              if [[ -n "$PR_NUMBER" ]]; then
+                echo "> Trigger checks on PR #${PR_NUMBER} by pushing a follow-up commit (\`git pull && git commit --allow-empty -m \"chore: trigger CI\" && git push\`) or closing and reopening the PR."
+              else
+                echo "> Trigger checks by pushing a follow-up commit (\`git pull && git commit --allow-empty -m \"chore: trigger CI\" && git push\`) or closing and reopening the PR."
+              fi
+              echo "> To trigger PR checks automatically, configure repository variable \`DIFY_UI_VISUAL_BASELINES_APP_CLIENT_ID\` and secret \`DIFY_UI_VISUAL_BASELINES_APP_PRIVATE_KEY\`."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$used_app_token" != 'true' ]]; then
+            echo "::warning::Pushed visual baselines with GITHUB_TOKEN; GitHub Actions does not auto-trigger pull_request checks (Web Tests) on this commit. Push a follow-up empty commit or close/reopen the PR to trigger required checks."
+          fi

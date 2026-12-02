@@ -2,8 +2,13 @@ import type { ReactElement } from 'react'
 import type { ChunkStructureEnum } from '../../types'
 import type { Option } from './type'
 import { Button } from '@langgenius/dify-ui/button'
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useCallback, useState } from 'react'
+import {
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@langgenius/dify-ui/popover'
 import { useTranslation } from 'react-i18next'
 import OptionCard from '../option-card'
 
@@ -16,25 +21,9 @@ type SelectorProps = {
 }
 const Selector = ({ options, value, onChange, readonly, trigger }: SelectorProps) => {
   const { t } = useTranslation(['workflow'])
-  const [open, setOpen] = useState(false)
-
-  const handleSelect = useCallback(
-    (optionId: ChunkStructureEnum) => {
-      onChange(optionId)
-      setOpen(false)
-    },
-    [onChange],
-  )
-  const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
-      if (readonly && nextOpen) return
-      setOpen(nextOpen)
-    },
-    [readonly],
-  )
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
+    <Popover>
       {/* Keep Space activation outside React Flow's document-level pan shortcut. */}
       {trigger ? (
         <PopoverTrigger className="nokey" disabled={readonly} render={trigger} />
@@ -67,9 +56,10 @@ const Selector = ({ options, value, onChange, readonly, trigger }: SelectorProps
                 title={option.title}
                 description={option.description}
                 readonly={readonly}
-                onClick={handleSelect}
+                onClick={onChange}
                 effectColor={option.effectColor}
-              ></OptionCard>
+                headerRender={<PopoverClose />}
+              />
             ))}
           </div>
         </div>

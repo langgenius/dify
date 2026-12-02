@@ -1,5 +1,5 @@
 import type { LexicalEditor } from 'lexical'
-import type { RoleName } from '../index'
+import type { RoleName } from '../../../types'
 import { act, waitFor } from '@testing-library/react'
 import { $nodesOfType } from 'lexical'
 import { HISTORY_PLACEHOLDER_TEXT } from '../../../constants'
@@ -12,12 +12,8 @@ import {
   waitForEditorReady,
 } from '../../__tests__/test-helpers'
 import { CustomTextNode } from '../../custom-text/node'
-import {
-  DELETE_HISTORY_BLOCK_COMMAND,
-  HistoryBlock,
-  HistoryBlockNode,
-  INSERT_HISTORY_BLOCK_COMMAND,
-} from '../index'
+import { DELETE_HISTORY_BLOCK_COMMAND } from '../commands'
+import { HistoryBlock, HistoryBlockNode, INSERT_HISTORY_BLOCK_COMMAND } from '../index'
 
 const createRoleName = (overrides?: Partial<RoleName>): RoleName => ({
   user: 'user-role',

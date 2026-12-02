@@ -1,6 +1,6 @@
 export { useDocumentCreation } from './use-document-creation'
 
-export { IndexingType, useIndexingConfig } from './use-indexing-config'
+export { useIndexingConfig } from './use-indexing-config'
 
 export { useIndexingEstimate } from './use-indexing-estimate'
 

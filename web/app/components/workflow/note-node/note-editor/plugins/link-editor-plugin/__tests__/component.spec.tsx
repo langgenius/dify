@@ -6,8 +6,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { $createParagraphNode, $createTextNode, $getRoot, $isElementNode } from 'lexical'
 import { TestLexicalComposer } from '@/test/lexical'
-import NoteEditorContext from '../../../context'
-import { createNoteEditorStore } from '../../../store'
+import { createNoteEditorStore, NoteEditorContext } from '../../../store'
 import LinkEditorComponent from '../component'
 
 const hosts: HTMLElement[] = []

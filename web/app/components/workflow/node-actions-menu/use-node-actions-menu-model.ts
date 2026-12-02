@@ -65,7 +65,7 @@ export function useNodeActionsMenuModel({
   }, [data.provider_id, data.provider_type, data.type, workflowTools])
 
   const handleRun = useCallback(() => {
-    if (singleRunDisabledReason) return
+    if (!canRun || singleRunDisabledReason) return
     const store = workflowStore.getState()
     store.setInitShowLastRunTab(true)
     store.setPendingSingleRun({
@@ -74,7 +74,15 @@ export function useNodeActionsMenuModel({
     })
     handleNodeSelect(id)
     onClose()
-  }, [handleNodeSelect, id, isSingleRunning, onClose, workflowStore, singleRunDisabledReason])
+  }, [
+    canRun,
+    handleNodeSelect,
+    id,
+    isSingleRunning,
+    onClose,
+    singleRunDisabledReason,
+    workflowStore,
+  ])
 
   const handleCopy = useCallback(() => {
     onClose()
