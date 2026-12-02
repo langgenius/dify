@@ -70,11 +70,6 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
     period: resolveLogTimePeriod(appliedQueryParams.period, cloudSandboxPlanState),
   }
   const isChatMode = appDetail.mode !== 'completion'
-  const supportsLogExport =
-    !isChatMode ||
-    appDetail.mode === 'chat' ||
-    appDetail.mode === 'advanced-chat' ||
-    appDetail.mode === 'agent-chat'
 
   const query = timezone
     ? buildAppLogQuery({
@@ -145,20 +140,19 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
         learnMoreLabel={t(($) => $['operation.learnMore'], { ns: 'common' })}
       />
       <div className="flex min-h-0 flex-1 grow flex-col py-4">
-        <Filter
-          isChatMode={isChatMode}
-          appId={appDetail.id}
-          filterOptions={filterOptions}
-          queryParams={effectiveQueryParams}
-          timezone={timezone}
-          setQueryParams={handleQueryParamsChange}
-          identityOptions={supportsLogExport ? identityOptions : undefined}
-          actions={
-            supportsLogExport &&
-            canExportLogs &&
-            timezone && (
+        <div className="mb-2 flex flex-row flex-wrap items-center gap-2">
+          <Filter
+            isChatMode={isChatMode}
+            appId={appDetail.id}
+            filterOptions={filterOptions}
+            queryParams={effectiveQueryParams}
+            timezone={timezone}
+            setQueryParams={handleQueryParamsChange}
+            identityOptions={identityOptions}
+          />
+          {canExportLogs && timezone && (
+            <div className="ms-auto shrink-0">
               <ConversationLogExportDialog
-                key={appDetail.id}
                 appId={appDetail.id}
                 appName={appDetail.name}
                 appMode={appDetail.mode}
@@ -168,9 +162,9 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
                 planState={cloudSandboxPlanState}
                 timezone={timezone}
               />
-            )
-          }
-        />
+            </div>
+          )}
+        </div>
         <RetentionUpgradeNotice />
         <List
           logs={logs}

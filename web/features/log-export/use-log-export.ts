@@ -1,232 +1,224 @@
 import type {
-  ConversationLogExportStatusResponse,
-  LogExportEmailNotificationPayload,
-  LogExportEmailNotificationResponse,
-} from '@dify/contracts/api/console/apps/types.gen'
-import type {
-  DefaultError,
-  MutationMeta,
-  UseMutationOptions,
-  UseQueryOptions,
+  LogExportApiNamespace,
+  LogExportEmailState,
+  LogExportLatestTask,
+  LogExportStatusApi,
+  LogExportTaskStatus,
+} from './types'
+import {
+  keepPreviousData,
+  skipToken,
+  useMutation,
+  useQuery,
+  useSuspenseQuery,
 } from '@tanstack/react-query'
-import { keepPreviousData, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
-import { toast } from '@/app/notifications'
+import { useRef, useState } from 'react'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { isTransientHttpError } from '@/service/http-error'
+import { isLogExportActive } from './types'
 
 const READY_EMAIL_WAIT_TIMEOUT_MS = 10_000
 
 export type LogExportPhase = 'checking' | 'exporting' | 'retry-status' | 'selecting'
+
 export type LogExportCancellation = {
   pending: boolean
   failed: boolean
   onCancel: () => void
 }
+
 export type LogExportEmailNotification = {
-  state: NonNullable<ConversationLogExportStatusResponse['email_notification']>
+  state: LogExportEmailState
   pending: boolean
   updateFailed: boolean
   onChange: (enabled: boolean) => void
 }
 
-function isActive(status: ConversationLogExportStatusResponse['status'] | undefined) {
-  return status === 'pending' || status === 'processing'
+const retryTransientOnce = (failureCount: number, error: unknown) =>
+  isTransientHttpError(error) && failureCount < 1
+
+export function useLogExportFilters<
+  TParams extends Record<string, string>,
+  TPreviewQuery,
+  TPreviewData,
+  TLatestTask extends LogExportLatestTask,
+  TCreateBody,
+  TLatestError = Error,
+  TPreviewError = Error,
+  TCreateError = Error,
+  TStatusError = Error,
+>({
+  exportsApi,
+  params,
+  query,
+  onCreated,
+  onCreateSettled,
+}: {
+  exportsApi: LogExportApiNamespace<
+    TParams,
+    TPreviewQuery,
+    TPreviewData,
+    TLatestTask,
+    TCreateBody,
+    TLatestError,
+    TPreviewError,
+    TCreateError,
+    TStatusError
+  >
+  params: TParams
+  query: TPreviewQuery
+  onCreated: (task: LogExportTaskStatus) => void
+  onCreateSettled?: () => void
+}) {
+  const [initialCheckSettled, setInitialCheckSettled] = useState(false)
+  const [taskIdAtSubmit, setTaskIdAtSubmit] = useState<string>()
+
+  const latest = useQuery(
+    exportsApi.latest.get.queryOptions({
+      input: { params },
+      meta: { errorToast: false },
+      staleTime: 0,
+      retry: retryTransientOnce,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      refetchInterval: ({ state }) =>
+        state.status !== 'error' && isLogExportActive(state.data?.task?.status) ? 1500 : false,
+    }),
+  )
+
+  if (!initialCheckSettled && !latest.isFetching) setInitialCheckSettled(true)
+
+  const createMutation = useMutation(
+    exportsApi.post.mutationOptions({
+      meta: { errorToast: false },
+      onSuccess: onCreated,
+      onSettled: onCreateSettled,
+    }),
+  )
+
+  const latestData = latest.isError && latest.data === undefined ? undefined : latest.data
+  const task = latestData?.task ?? null
+  const taskInProgress = isLogExportActive(task?.status)
+  // An export can finish before the client learns that its create response was lost.
+  const recoveredTask = task != null && (taskInProgress || task.task_id !== taskIdAtSubmit)
+  const checking = latest.isPending || (latest.isRefetching && !initialCheckSettled)
+  const statusFailed = latest.isError && latestData === undefined
+
+  const phase: LogExportPhase =
+    createMutation.isPending || taskInProgress
+      ? 'exporting'
+      : checking
+        ? 'checking'
+        : statusFailed
+          ? 'retry-status'
+          : 'selecting'
+
+  const preview = useQuery(
+    exportsApi.preview.get.queryOptions({
+      input: phase === 'selecting' ? { params, query } : skipToken,
+      meta: { errorToast: false },
+      staleTime: 0,
+      retry: false,
+      refetchOnWindowFocus: false,
+      placeholderData: keepPreviousData,
+    }),
+  )
+
+  return {
+    phase,
+    task,
+    latestError: statusFailed ? latest.error : null,
+    submitting: createMutation.isPending,
+    createError: createMutation.error != null && !recoveredTask ? createMutation.error : null,
+    preview: preview.isError ? undefined : preview.data,
+    pendingPreview: preview.isPending || preview.isPlaceholderData || preview.isFetching,
+    create: (body: TCreateBody) => {
+      setTaskIdAtSubmit(task?.task_id)
+      createMutation.mutate({ params, body })
+    },
+    retryStatus: () => {
+      setInitialCheckSettled(false)
+      void latest.refetch()
+    },
+  }
 }
 
-type ExportMutationOptions<Data, Input> = (
-  options: Pick<UseMutationOptions<Data, DefaultError, Input>, 'meta' | 'onSuccess'>,
-) => UseMutationOptions<Data, DefaultError, Input>
-
-export function useLogExport<
-  Latest extends { task: ConversationLogExportStatusResponse | null },
-  Preview,
-  Created extends ConversationLogExportStatusResponse,
-  Input,
-  TaskParams extends { task_id: string },
->({
-  enabled,
-  latestOptions,
-  previewOptions,
-  createOptions,
-  statusOptions,
-  cancelOptions,
-  emailOptions,
-  taskParams,
+export function useLogExportProgress<TParams extends Record<string, string>, TStatusError = Error>({
+  byTaskId,
+  params,
+  initialTask,
 }: {
-  enabled: boolean
-  latestOptions: UseQueryOptions<Latest>
-  previewOptions: UseQueryOptions<Preview>
-  createOptions: (options: {
-    meta: MutationMeta
-    onSuccess: (task: ConversationLogExportStatusResponse) => void
-  }) => UseMutationOptions<Created, DefaultError, Input>
-  statusOptions: (
-    taskId: string | undefined,
-  ) => UseQueryOptions<ConversationLogExportStatusResponse>
-  cancelOptions: ExportMutationOptions<ConversationLogExportStatusResponse, { params: TaskParams }>
-  emailOptions: ExportMutationOptions<
-    LogExportEmailNotificationResponse,
-    { params: TaskParams; body: LogExportEmailNotificationPayload }
-  >
-  taskParams: (taskId: string) => TaskParams
+  byTaskId: LogExportStatusApi<TParams, TStatusError>
+  params: TParams & { task_id: string }
+  initialTask: LogExportTaskStatus
 }) {
-  const { t } = useTranslation(['appLog'])
   const { data: isEmailSetup } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: ({ is_email_setup }) => is_email_setup,
   })
-  const [dialog, setDialog] = useState<'filters' | 'progress' | null>(null)
-  const [progressTask, setProgressTask] = useState<ConversationLogExportStatusResponse>()
-  const [taskIdAtSubmit, setTaskIdAtSubmit] = useState<string>()
   const readyEmailWaitDeadlineRef = useRef<number | null>(null)
-  const openProgress = (task: ConversationLogExportStatusResponse) => {
-    readyEmailWaitDeadlineRef.current = null
-    setProgressTask(task)
-    setDialog('progress')
-  }
-  const progressOptions = statusOptions(progressTask?.task_id)
-  const progress = useQuery({
-    ...progressOptions,
-    meta: { ...progressOptions.meta, errorToast: false },
-    enabled: enabled && dialog === 'progress',
-    placeholderData: progressTask,
-    staleTime: 0,
-    retry: 1,
-    refetchInterval: ({ state }) => {
-      if (state.status === 'error') return false
-      if (isActive(state.data?.status)) {
-        readyEmailWaitDeadlineRef.current = null
-        return 1500
-      }
-      if (state.data?.status === 'ready' && state.data.email_notification === 'waiting') {
-        const now = Date.now()
-        readyEmailWaitDeadlineRef.current ??= now + READY_EMAIL_WAIT_TIMEOUT_MS
-        return now < readyEmailWaitDeadlineRef.current ? 1500 : false
-      }
-      readyEmailWaitDeadlineRef.current = null
-      return false
-    },
-  })
-  const cancelMutation = useMutation(
-    cancelOptions({
+
+  const statusQuery = useQuery(
+    byTaskId.get.queryOptions({
+      input: { params },
       meta: { errorToast: false },
-      onSuccess: (_task, { params }) => {
-        if (progressTask?.task_id === params.task_id)
-          setDialog((current) => (current === 'progress' ? null : current))
-        toast.success(t(($) => $['export.canceled'], { ns: 'appLog' }))
+      placeholderData: initialTask,
+      staleTime: 0,
+      retry: retryTransientOnce,
+      refetchOnWindowFocus: false,
+      refetchInterval: ({ state }) => {
+        if (state.status === 'error') return false
+        if (isLogExportActive(state.data?.status)) {
+          readyEmailWaitDeadlineRef.current = null
+          return 1500
+        }
+        if (state.data?.status === 'ready' && state.data.email_notification === 'waiting') {
+          const now = Date.now()
+          readyEmailWaitDeadlineRef.current ??= now + READY_EMAIL_WAIT_TIMEOUT_MS
+          return now < readyEmailWaitDeadlineRef.current ? 1500 : false
+        }
+        readyEmailWaitDeadlineRef.current = null
+        return false
       },
     }),
   )
-  const emailMutation = useMutation(emailOptions({ meta: { errorToast: false } }))
-  const emailState = progress.data?.email_notification
-  const emailStatusLoading = !progress.data || progress.isPlaceholderData
+
+  const emailMutation = useMutation(
+    byTaskId.put.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+
+  const task = statusQuery.data
+  const emailState = task?.email_notification
+  const emailStatusLoading = !task || statusQuery.isPlaceholderData
   const emailUpdate = emailMutation.variables
   const emailUpdateForTask =
-    emailUpdate && emailUpdate.params.task_id === progressTask?.task_id
-      ? emailUpdate.body
-      : undefined
-  // A failed response can still leave the requested preference in place. A ready
-  // export that is still waiting can be queued by retrying the request.
+    emailUpdate && emailUpdate.params.task_id === params.task_id ? emailUpdate.body : undefined
   const emailUpdateFailed =
     emailMutation.isError &&
     emailUpdateForTask != null &&
     emailState !== 'queued' &&
     (emailUpdateForTask.enabled
-      ? emailState === 'off' || progress.data?.status === 'ready'
+      ? emailState === 'off' || task?.status === 'ready'
       : emailState === 'waiting')
-  const latest = useQuery({
-    ...latestOptions,
-    meta: { ...latestOptions.meta, errorToast: false },
-    enabled: enabled && dialog === 'filters',
-    staleTime: 0,
-    retry: 1,
-    refetchInterval: ({ state }) =>
-      state.status !== 'error' && isActive(state.data?.task?.status) ? 1500 : false,
-  })
-  const { error, isPending, mutate, reset } = useMutation(
-    createOptions({ meta: { errorToast: false }, onSuccess: openProgress }),
-  )
-  const latestData = latest.isError ? undefined : latest.data
-  const task = latestData?.task
-  const taskInProgress = isActive(task?.status)
-  // An export can finish before the client learns that its create response was lost.
-  const recoveredTask = task != null && (taskInProgress || task.task_id !== taskIdAtSubmit)
-  useEffect(() => {
-    if (error && recoveredTask) reset()
-  }, [error, recoveredTask, reset])
 
-  const phase: LogExportPhase =
-    isPending || taskInProgress
-      ? 'exporting'
-      : latest.isPending || latest.fetchStatus !== 'idle'
-        ? 'checking'
-        : latest.isError
-          ? 'retry-status'
-          : 'selecting'
-  const preview = useQuery({
-    ...previewOptions,
-    meta: { ...previewOptions.meta, errorToast: false },
-    enabled: enabled && dialog === 'filters' && phase === 'selecting',
-    staleTime: 0,
-    retry: false,
-    refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
-  })
-  const cancelForTask = cancelMutation.variables?.params.task_id === progressTask?.task_id
+  const emailNotification: LogExportEmailNotification | undefined =
+    isEmailSetup && (emailStatusLoading || emailState != null)
+      ? {
+          state: emailState ?? 'off',
+          pending: emailStatusLoading || (!!emailUpdateForTask && emailMutation.isPending),
+          updateFailed: emailUpdateFailed,
+          onChange: (enabled: boolean) => emailMutation.mutate({ params, body: { enabled } }),
+        }
+      : undefined
+
   return {
-    latest: latestData,
-    preview: preview.isError ? undefined : preview.data,
-    create: (input: Input) => {
-      setTaskIdAtSubmit(task?.task_id)
-      mutate(input)
-    },
-    onViewProgress: task && taskInProgress ? () => openProgress(task) : undefined,
-    dialogState: {
-      open: dialog === 'filters',
-      onOpenChange: (open: boolean) => {
-        if (open) reset()
-        setDialog(open ? 'filters' : null)
-      },
-      phase,
-      submitting: isPending,
-      createFailed: error != null && !recoveredTask,
-      pendingPreview:
-        preview.isPending || preview.isPlaceholderData || preview.fetchStatus !== 'idle',
-      onRetryStatus: () => {
-        void latest.refetch()
-      },
-    },
-    progressState: progressTask && {
-      open: enabled && dialog === 'progress',
-      taskId: progressTask.task_id,
-      task: progress.data,
-      statusError: progress.isError,
-      cancellation:
-        !progress.isError && progress.data?.status === 'pending'
-          ? ({
-              pending: cancelForTask && cancelMutation.isPending,
-              failed: cancelForTask && cancelMutation.isError,
-              onCancel: () => cancelMutation.mutate({ params: taskParams(progressTask.task_id) }),
-            } satisfies LogExportCancellation)
-          : undefined,
-      emailNotification:
-        isEmailSetup && (emailStatusLoading || emailState != null)
-          ? ({
-              state: emailState ?? 'off',
-              pending: emailStatusLoading || (!!emailUpdateForTask && emailMutation.isPending),
-              updateFailed: emailUpdateFailed,
-              onChange: (enabled: boolean) =>
-                emailMutation.mutate({
-                  params: taskParams(progressTask.task_id),
-                  body: { enabled },
-                }),
-            } satisfies LogExportEmailNotification)
-          : undefined,
-      onClose: () => setDialog(null),
-      onRetry: () => {
-        void progress.refetch()
-      },
+    task,
+    statusError: statusQuery.isError,
+    emailNotification,
+    retry: () => {
+      void statusQuery.refetch()
     },
   }
 }

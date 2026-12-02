@@ -2,6 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { GET as refreshSession } from '@/app/auth/refresh/route'
+import * as consoleServer from '@/service/console/server'
 import { GET } from '../route'
 
 vi.mock('server-only', () => ({}))
@@ -134,20 +135,72 @@ describe('log export download route', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it.each([
-    [401, `${downloadPath}?auth_retry=1`],
-    [403, downloadPath],
-    [404, downloadPath],
-  ])('returns a %i download failure without redirecting', async (status, url) => {
-    const error = { message: 'Download unavailable' }
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(error, { status })))
+  it('redirects to sign-in when upstream still returns 401 after auth_retry', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({}, { status: 401 })))
 
-    const response = await GET(createRequest(url), { params: Promise.resolve(params) })
+    const response = await GET(createRequest(`${downloadPath}?auth_retry=1`), {
+      params: Promise.resolve(params),
+    })
 
-    expect(response.status).toBe(status)
-    expect(response.headers.get('location')).toBeNull()
+    expect(response.status).toBe(303)
     expect(response.headers.get('cache-control')).toBe('no-store')
-    expect(await response.json()).toEqual(error)
+    const signinUrl = new URL(response.headers.get('location') ?? '', origin)
+    expect(signinUrl.pathname).toBe('/dify/signin')
+    expect(signinUrl.searchParams.get('redirect_url')).toBe(downloadPath)
+  })
+
+  it.each([
+    ['conversation', 404, `/dify/app/${ids.appId}/logs`],
+    ['workflow', 409, `/dify/app/${ids.appId}/logs`],
+    ['workflow', 403, `/dify/app/${ids.appId}/logs`],
+    ['agent', 404, `/dify/agents/${ids.appId}/logs`],
+  ])(
+    'redirects %s %i download errors to the Logs page instead of returning raw JSON',
+    async (kind, status, expectedLocation) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(Response.json({ message: 'Download unavailable' }, { status })),
+      )
+
+      const response = await GET(createRequest(downloadPath.replace('/workflow/', `/${kind}/`)), {
+        params: Promise.resolve({ ...params, kind }),
+      })
+
+      expect(response.status).toBe(303)
+      expect(response.headers.get('location')).toBe(expectedLocation)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(response.body).toBeNull()
+    },
+  )
+
+  it('returns 502 when upstream fetch throws', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('network down')))
+
+    const response = await GET(createRequest(), { params: Promise.resolve(params) })
+
+    expect(response.status).toBe(502)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+  })
+
+  it('returns 502 when upstream 302 omits Location', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 302 })))
+
+    const response = await GET(createRequest(), { params: Promise.resolve(params) })
+
+    expect(response.status).toBe(502)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+  })
+
+  it('returns 502 when the server console API URL cannot be resolved', async () => {
+    const resolveSpy = vi.spyOn(consoleServer, 'resolveServerConsoleApiUrl').mockReturnValue(null)
+    try {
+      const response = await GET(createRequest(), { params: Promise.resolve(params) })
+
+      expect(response.status).toBe(502)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+    } finally {
+      resolveSpy.mockRestore()
+    }
   })
 
   it.each(['workspaceId', 'kind', 'appId', 'taskId'] as const)(

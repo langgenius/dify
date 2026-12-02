@@ -111,18 +111,18 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
         description={t(($) => $.workflowSubtitle, { ns: 'appLog' })}
       />
       <div className="flex max-h-[calc(100%-16px)] flex-1 flex-col py-4">
-        <Filter
-          appId={appDetail.id}
-          queryParams={effectiveQueryParams}
-          setQueryParams={handleQueryParamsChange}
-          filterOptions={filterOptions}
-          identityOptions={identityOptions}
-          timezone={timezone}
-          actions={
-            canExportLogs &&
-            timezone && (
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <Filter
+            appId={appDetail.id}
+            queryParams={effectiveQueryParams}
+            setQueryParams={handleQueryParamsChange}
+            filterOptions={filterOptions}
+            identityOptions={identityOptions}
+            timezone={timezone}
+          />
+          {canExportLogs && timezone && (
+            <div className="ms-auto shrink-0">
               <WorkflowLogExportDialog
-                key={appDetail.id}
                 appId={appDetail.id}
                 appName={appDetail.name}
                 filterOptions={filterOptions}
@@ -131,9 +131,9 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
                 planState={cloudSandboxPlanState}
                 timezone={timezone}
               />
-            )
-          }
-        />
+            </div>
+          )}
+        </div>
         <RetentionUpgradeNotice />
         {showArchivedLogsNotice && <ArchivedLogsNotice />}
         {/* workflow log */}

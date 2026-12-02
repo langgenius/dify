@@ -1,5 +1,5 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { FC } from 'react'
 import type { LogFilterOptions, QueryParam } from './log-filters'
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import * as React from 'react'
@@ -18,7 +18,6 @@ type IFilterProps = {
   setQueryParams: (v: QueryParam) => void
   identityOptions?: LogIdentity[]
   timezone?: string
-  actions?: ReactNode
 }
 
 const Filter: FC<IFilterProps> = ({
@@ -29,12 +28,11 @@ const Filter: FC<IFilterProps> = ({
   setQueryParams,
   identityOptions,
   timezone,
-  actions,
 }: IFilterProps) => {
   const { t } = useTranslation(['appLog', 'common'])
 
   return (
-    <div className="mb-2 flex flex-row flex-wrap items-center gap-2">
+    <>
       <LogTimeRangePicker
         value={queryParams}
         options={periods}
@@ -98,8 +96,7 @@ const Filter: FC<IFilterProps> = ({
           />
         </>
       )}
-      {actions ? <div className="ms-auto shrink-0">{actions}</div> : null}
-    </div>
+    </>
   )
 }
 

@@ -1,4 +1,3 @@
-import type { ConversationLogExportStatusResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { RouterUtils } from '@orpc/tanstack-query'
 import type { MutationFunctionContext, QueryClient, QueryKey } from '@tanstack/react-query'
 import type { ConsoleClient } from '../index'
@@ -10,7 +9,6 @@ export function logExportMutationPolicies<Scope>(
 ) {
   type ExportInput = { params: Scope }
   type TaskInput = { params: Scope & { task_id: string } }
-  // Each write owns a small set of export keys; other queries in the domain stay fresh.
   const meta = { invalidate: false } as const
 
   return {
@@ -24,8 +22,6 @@ export function logExportMutationPolicies<Scope>(
           { client }: MutationFunctionContext,
         ) => {
           const key = latestKey(params)
-          // Progress opens from the response, and the next open of Filters reads latest.
-          // Stop any earlier request so it cannot clear the stale flag.
           await client.cancelQueries({ queryKey: key, exact: true })
           return invalidateQueryKeys(client, [key], { exact: true, refetchType: 'none' })
         },
@@ -35,7 +31,6 @@ export function logExportMutationPolicies<Scope>(
           _result: unknown,
           { client }: MutationFunctionContext,
         ) => {
-          // The task may have been saved even if its create response was lost.
           return invalidateQueryKeys(client, [latestKey(params)])
         },
       },
@@ -46,7 +41,7 @@ export function logExportMutationPolicies<Scope>(
           mutationOptions: {
             meta,
             onSettled: async (
-              canceled: ConversationLogExportStatusResponse | undefined,
+              canceled: unknown,
               _error: unknown,
               { params }: TaskInput,
               _result: unknown,
@@ -66,7 +61,6 @@ export function logExportMutationPolicies<Scope>(
       put: {
         mutationOptions: {
           meta,
-          // A lost response can also leave the desired preference in place.
           onSettled: (
             _data: unknown,
             _error: unknown,

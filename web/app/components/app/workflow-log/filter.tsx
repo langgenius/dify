@@ -1,6 +1,5 @@
 'use client'
 
-import type { ReactNode } from 'react'
 import type { WorkflowLogFilterOptions, WorkflowLogQuery } from './log-filters'
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import { useTranslation } from 'react-i18next'
@@ -17,7 +16,6 @@ type IFilterProps = {
   filterOptions: WorkflowLogFilterOptions
   identityOptions: LogIdentity[]
   timezone?: string
-  actions?: ReactNode
 }
 
 export default function Filter({
@@ -27,12 +25,11 @@ export default function Filter({
   filterOptions,
   identityOptions,
   timezone,
-  actions,
 }: IFilterProps) {
   const { t } = useTranslation(['appLog', 'common'])
 
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-2">
+    <>
       <Chip
         label={t(($) => $['table.header.status'], { ns: 'appLog' })}
         value={queryParams.status ?? 'all'}
@@ -70,7 +67,6 @@ export default function Filter({
         placeholder={t(($) => $['operation.search'], { ns: 'common' })}
         onValueChange={(keyword) => setQueryParams({ ...queryParams, keyword })}
       />
-      {actions ? <div className="ms-auto">{actions}</div> : null}
-    </div>
+    </>
   )
 }

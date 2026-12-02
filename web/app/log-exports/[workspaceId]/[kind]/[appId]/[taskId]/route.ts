@@ -5,6 +5,10 @@ import { basePath } from '@/utils/var'
 const noStore = { 'Cache-Control': 'no-store' }
 const authRetryParam = 'auth_retry'
 
+function logsPagePath(kind: 'conversation' | 'workflow' | 'agent', app: string) {
+  return kind === 'agent' ? `${basePath}/agents/${app}/logs` : `${basePath}/app/${app}/logs`
+}
+
 export async function GET(
   request: Request,
   {
@@ -23,6 +27,7 @@ export async function GET(
 
   const app = appId.toLowerCase()
   const task = taskId.toLowerCase()
+  const downloadPath = `${basePath}/log-exports/${workspaceId}/${kind}/${app}/${task}`
   const filePath =
     kind === 'agent'
       ? `/agent/${app}/log-exports/${task}/file`
@@ -46,9 +51,19 @@ export async function GET(
     return new Response(null, { status: 502, headers: noStore })
   }
 
-  if (upstream.status === 401 && new URL(request.url).searchParams.get(authRetryParam) !== '1') {
+  if (upstream.status === 401) {
     void upstream.body?.cancel().catch(() => {})
-    const returnPath = `${basePath}/log-exports/${workspaceId}/${kind}/${app}/${task}?${authRetryParam}=1`
+    const alreadyRetried = new URL(request.url).searchParams.get(authRetryParam) === '1'
+    if (alreadyRetried) {
+      return new Response(null, {
+        status: 303,
+        headers: {
+          ...noStore,
+          Location: `${basePath}/signin?redirect_url=${encodeURIComponent(downloadPath)}`,
+        },
+      })
+    }
+    const returnPath = `${downloadPath}?${authRetryParam}=1`
     return new Response(null, {
       status: 303,
       headers: {
@@ -64,6 +79,17 @@ export async function GET(
     const location = upstream.headers.get('Location')
     if (!location) return new Response(null, { status: 502, headers: noStore })
     return new Response(null, { status: 302, headers: { ...noStore, Location: location } })
+  }
+
+  if (!upstream.ok) {
+    void upstream.body?.cancel().catch(() => {})
+    return new Response(null, {
+      status: 303,
+      headers: {
+        ...noStore,
+        Location: logsPagePath(kind, app),
+      },
+    })
   }
 
   const headers = new Headers(noStore)

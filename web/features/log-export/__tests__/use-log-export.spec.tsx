@@ -1,9 +1,9 @@
-import type { ConversationLogExportStatusResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type { LogExportStatusApi, LogExportTaskStatus } from '../types'
 import { act } from '@testing-library/react'
 import { renderHookWithConsoleQuery } from '@/test/console/query-data'
-import { useLogExport } from '../use-log-export'
+import { useLogExportProgress } from '../use-log-export'
 
-describe('useLogExport', () => {
+describe('useLogExportProgress', () => {
   beforeEach(() => {
     vi.useFakeTimers()
   })
@@ -13,47 +13,47 @@ describe('useLogExport', () => {
   })
 
   it('stops polling ready exports whose email notification remains waiting', async () => {
-    const statusRead = vi.fn(async (): Promise<ConversationLogExportStatusResponse> => ({
+    const statusRead = vi.fn(async (): Promise<LogExportTaskStatus> => ({
       task_id: 'task-1',
       status: 'ready',
       email_notification: 'waiting',
     }))
 
-    const { result, unmount } = renderHookWithConsoleQuery(
-      () =>
-        useLogExport({
-          enabled: true,
-          latestOptions: {
-            queryKey: ['log-export-test', 'latest'],
-            queryFn: async () => ({ task: null }),
-          },
-          previewOptions: {
-            queryKey: ['log-export-test', 'preview'],
-            queryFn: async () => ({ counts: null }),
-          },
-          createOptions: (options) => ({
-            ...options,
-            mutationFn: async () => ({ task_id: 'task-1', status: 'pending' as const }),
-          }),
-          cancelOptions: (options) => ({
+    const byTaskId = {
+      get: {
+        queryOptions: (options: Record<string, unknown>) => ({
+          ...options,
+          queryKey: ['log-export-test', 'status', 'task-1'],
+          queryFn: statusRead,
+        }),
+      },
+      put: {
+        mutationOptions: (options: Record<string, unknown>) => ({
+          ...options,
+          mutationFn: async () => ({ email_notification: 'waiting' as const }),
+        }),
+      },
+      cancel: {
+        post: {
+          mutationOptions: (options: Record<string, unknown>) => ({
             ...options,
             mutationFn: async () => ({ task_id: 'task-1', status: 'canceled' as const }),
           }),
-          emailOptions: (options) => ({
-            ...options,
-            mutationFn: async () => ({ email_notification: 'waiting' as const }),
-          }),
-          taskParams: (task_id) => ({ task_id }),
-          statusOptions: (taskId) => ({
-            queryKey: ['log-export-test', 'status', taskId],
-            queryFn: statusRead,
-          }),
+        },
+      },
+    } as unknown as LogExportStatusApi<{ app_id: string }>
+
+    const { unmount } = renderHookWithConsoleQuery(
+      () =>
+        useLogExportProgress({
+          byTaskId,
+          params: { app_id: 'app-1', task_id: 'task-1' },
+          initialTask: { task_id: 'task-1', status: 'pending' },
         }),
       { systemFeatures: { is_email_setup: true } },
     )
 
     await act(async () => {
-      result.current.create({})
       await vi.advanceTimersByTimeAsync(0)
     })
     expect(statusRead).toHaveBeenCalledTimes(1)

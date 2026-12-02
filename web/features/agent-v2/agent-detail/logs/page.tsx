@@ -151,11 +151,11 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
           </div>
           {canExportLogs && timezone && (
             <AgentLogExportDialog
-              key={agentId}
               agentId={agentId}
               currentFilters={effectiveFilters}
               sourcePicker={sourcePicker}
               identityOptions={identityOptions}
+              planState={planState}
               timezone={timezone}
             />
           )}

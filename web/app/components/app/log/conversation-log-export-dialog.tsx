@@ -2,12 +2,9 @@ import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.g
 import type { LogFilterOptions, QueryParam } from './log-filters'
 import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
-import { skipToken } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { API_PREFIX } from '@/config'
 import { LogExportDialog } from '@/features/log-export/dialog'
-import { useLogExport } from '@/features/log-export/use-log-export'
 import { LogFilterSelect } from '@/features/logs/filters/log-filter-select'
 import { logIdentityLabels } from '@/features/logs/filters/log-identity'
 import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
@@ -39,69 +36,49 @@ export function ConversationLogExportDialog({
   const { t } = useTranslation(['appLog'])
   const [selection, setSelection] = useState(currentQueryParams)
   const { period, customRange, annotation_status, identities, sort_by } = selection
-  const params = { app_id: appId }
-  const taskParams = (taskId: string) => ({ ...params, task_id: taskId })
   const query = toLogFilters(
     { period, customRange, annotation_status, identities, sort_by },
     planState,
     timezone,
   )
-  const { create, latest, preview, dialogState, progressState, onViewProgress } = useLogExport({
-    enabled: planState === 'unrestricted',
-    latestOptions: exportsApi.latest.get.queryOptions({ input: { params } }),
-    previewOptions: exportsApi.preview.get.queryOptions({ input: { params, query } }),
-    createOptions: exportsApi.post.mutationOptions,
-    cancelOptions: exportsApi.byTaskId.cancel.post.mutationOptions,
-    emailOptions: exportsApi.byTaskId.put.mutationOptions,
-    taskParams,
-    statusOptions: (taskId) =>
-      exportsApi.byTaskId.get.queryOptions({
-        input: taskId ? { params: taskParams(taskId) } : skipToken,
-      }),
-  })
-  const fileUrl = (taskId: string) =>
-    `${API_PREFIX}/apps/${appId}/conversation-log-exports/${taskId}/file`
-  const task = latest?.task
-  const counts = preview?.counts
-  const disabled = dialogState.phase !== 'selecting'
   const completion = appMode === 'completion'
   const description = completion
     ? 'export.previewCompletionDescription'
     : appMode === 'advanced-chat'
       ? 'export.previewChatflowDescription'
       : 'export.previewConversationDescription'
-  const status = task?.filters.annotation_status
-  const statusLabel =
-    status === 'annotated'
-      ? t(($) => $['export.annotated'], { ns: 'appLog' })
-      : status === 'not_annotated'
-        ? t(($) => $['filter.annotation.not_annotated'], { ns: 'appLog' })
-        : undefined
 
   return (
     <LogExportDialog
-      {...dialogState}
+      kind="conversation"
+      appId={appId}
       appName={appName}
       planState={planState}
       timezone={timezone}
-      onOpenChange={(next) => {
-        if (next) setSelection(currentQueryParams)
-        dialogState.onOpenChange(next)
-      }}
-      progress={progressState && { ...progressState, fileUrl: fileUrl(progressState.taskId) }}
-      counts={
-        counts
+      exportsApi={exportsApi}
+      params={{ app_id: appId }}
+      query={query}
+      previewDescription={t(($) => $[description], { ns: 'appLog' })}
+      onOpen={() => setSelection(currentQueryParams)}
+      mapCounts={(preview) =>
+        preview?.counts
           ? {
-              rows: counts.message_count,
-              conversations: completion ? undefined : counts.conversation_count,
+              rows: preview.counts.message_count,
+              conversations: completion ? undefined : preview.counts.conversation_count,
             }
           : undefined
       }
-      previewDescription={t(($) => $[description], { ns: 'appLog' })}
-      lastExport={
-        task && {
+      mapLastExport={(task, fileUrl, onViewProgress) => {
+        const status = task.filters.annotation_status
+        const statusLabel =
+          status === 'annotated'
+            ? t(($) => $['export.annotated'], { ns: 'appLog' })
+            : status === 'not_annotated'
+              ? t(($) => $['filter.annotation.not_annotated'], { ns: 'appLog' })
+              : undefined
+        return {
           status: task.status,
-          fileUrl: fileUrl(task.task_id),
+          fileUrl,
           expiresAt: task.expires_at,
           onViewProgress,
           start: task.filters.start,
@@ -110,42 +87,42 @@ export function ConversationLogExportDialog({
           statusLabel,
           identities: logIdentityLabels(task.filters, task.identity_labels ?? []),
         }
-      }
-      onExport={() =>
-        create({
-          params,
-          body: {
-            ...query,
-            estimated_rows: counts?.message_count,
-            identity_labels: identities?.length ? identities : undefined,
-          },
-        })
-      }
-    >
-      <LogTimeRangePicker
-        value={selection}
-        options={filterOptions.periods}
-        onChange={(timeRange) => setSelection((previous) => ({ ...previous, ...timeRange }))}
-        timezone={timezone}
-        disabled={disabled}
-      />
-      <LogFilterSelect
-        label={t(($) => $['table.header.status'], { ns: 'appLog' })}
-        value={annotation_status ?? 'all'}
-        options={filterOptions.annotations}
-        onChange={(annotation_status) =>
-          setSelection((previous) => ({ ...previous, annotation_status }))
-        }
-        disabled={disabled || !filterOptions.hasAnnotationCount}
-      />
-      <LogIdentityField
-        appId={appId}
-        options={identityOptions}
-        value={identities ?? []}
-        onChange={(identities) => setSelection((previous) => ({ ...previous, identities }))}
-        disabled={disabled}
-        showLabel
-      />
-    </LogExportDialog>
+      }}
+      buildCreateBody={(counts) => ({
+        ...query,
+        estimated_rows: counts?.rows,
+        identity_labels: identities?.length ? identities : undefined,
+      })}
+      renderFields={(disabled) => (
+        <>
+          <LogTimeRangePicker
+            value={selection}
+            options={filterOptions.periods}
+            onChange={(timeRange) => setSelection((previous) => ({ ...previous, ...timeRange }))}
+            timezone={timezone}
+            disabled={disabled}
+          />
+          <LogFilterSelect
+            label={t(($) => $['table.header.status'], { ns: 'appLog' })}
+            value={annotation_status ?? 'all'}
+            options={filterOptions.annotations}
+            onChange={(nextStatus) =>
+              setSelection((previous) => ({ ...previous, annotation_status: nextStatus }))
+            }
+            disabled={disabled || !filterOptions.hasAnnotationCount}
+          />
+          <LogIdentityField
+            appId={appId}
+            options={identityOptions}
+            value={identities ?? []}
+            onChange={(nextIdentities) =>
+              setSelection((previous) => ({ ...previous, identities: nextIdentities }))
+            }
+            disabled={disabled}
+            showLabel
+          />
+        </>
+      )}
+    />
   )
 }
