@@ -246,7 +246,7 @@ const CollectionSection = ({
         {collection.searchable && !hasMultiplePages && (
           <button
             type="button"
-            className="flex cursor-pointer items-center system-xs-medium text-text-accent"
+            className="flex items-center system-xs-medium text-text-accent"
             onClick={() => onMoreClick(collection.search_params)}
           >
             {t(($) => $['marketplace.viewMore'], { ns: 'plugin' })}

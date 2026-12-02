@@ -98,7 +98,7 @@ function PreviewDocumentList({
         <button
           key={item.id}
           type="button"
-          className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2 text-start hover:bg-state-base-hover"
+          className="flex h-8 w-full items-center gap-2 rounded-lg border-0 bg-transparent px-2 text-start hover:bg-state-base-hover"
           onClick={() => onChange(item)}
         >
           <FileIcon name={item.name} extension={item.extension} size="lg" />

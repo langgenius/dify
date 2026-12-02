@@ -15,6 +15,7 @@ from graphon.nodes.tool.exc import ToolRuntimeResolutionError
 from services.end_user_connection_runtime_adapters import get_tool_runtime
 from tests.helpers.end_user_api_key import plugin_provider
 from tests.helpers.workflow_test_credentials import SCOPE, BuilderCredentialHarness, tool_node
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 _SPEC = _WorkflowToolRuntimeSpec(
     provider_type=ToolProviderType.BUILT_IN,
@@ -25,7 +26,8 @@ _SPEC = _WorkflowToolRuntimeSpec(
 
 
 def test_debugger_injects_workspace_test_credential_without_personal_context(
-    monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
+    monkeypatch: pytest.MonkeyPatch,
+    application_service_graph: ApplicationServices,
 ) -> None:
     graph = {"nodes": [tool_node("a")]}
     harness = BuilderCredentialHarness(graph)
@@ -52,7 +54,13 @@ def test_debugger_injects_workspace_test_credential_without_personal_context(
         invoke_from=InvokeFrom.DEBUGGER,
     )
     tool = get_tool_runtime(
-        run_context=context, workflow_id="workflow", graph=graph, node_id="a", spec=spec, variable_pool=None
+        knowledge_retrieval=make_knowledge_retriever(),
+        run_context=context,
+        workflow_id="workflow",
+        graph=graph,
+        node_id="a",
+        spec=spec,
+        variable_pool=None,
     )
     assert tool is captured[0]
     assert tool.runtime.credential_id == "credential"
@@ -83,7 +91,13 @@ def test_non_builder_execution_never_uses_test_credential(invoke_from: InvokeFro
     )
     with pytest.raises(ToolRuntimeResolutionError):
         get_tool_runtime(
-            run_context=context, workflow_id="workflow", graph=graph, node_id="a", spec=spec, variable_pool=None
+            knowledge_retrieval=make_knowledge_retriever(),
+            run_context=context,
+            workflow_id="workflow",
+            graph=graph,
+            node_id="a",
+            spec=spec,
+            variable_pool=None,
         )
 
 
@@ -101,12 +115,20 @@ def test_caller_without_a_connection_context_is_told_where_the_app_runs() -> Non
 
     with pytest.raises(ToolRuntimeResolutionError, match="Run the app from the WebApp"):
         get_tool_runtime(
-            run_context=context, workflow_id="workflow", graph=graph, node_id="a", spec=spec, variable_pool=None
+            knowledge_retrieval=make_knowledge_retriever(),
+            run_context=context,
+            workflow_id="workflow",
+            graph=graph,
+            node_id="a",
+            spec=spec,
+            variable_pool=None,
         )
 
 
 def test_installed_app_resolves_workspace_selection_without_using_preview_credential(
-    monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, application_service_graph: ApplicationServices
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    application_service_graph: ApplicationServices,
 ) -> None:
     from context.connection_execution import (
         ConnectionExecutionContext,
@@ -155,7 +177,13 @@ def test_installed_app_resolves_workspace_selection_without_using_preview_creden
         connection_context=execution,
     )
     tool = get_tool_runtime(
-        run_context=context, workflow_id="workflow", graph=graph, node_id="a", spec=spec, variable_pool=None
+        knowledge_retrieval=make_knowledge_retriever(),
+        run_context=context,
+        workflow_id="workflow",
+        graph=graph,
+        node_id="a",
+        spec=spec,
+        variable_pool=None,
     )
     assert tool.runtime.credential_id == "selected"
     assert tool.runtime.connection_id is None

@@ -61,6 +61,8 @@ type Props = Readonly<{
   filterVar: (varPayload: Var) => boolean
 }>
 
+export type ConditionWrapProps = Props
+
 const ConditionWrap: FC<Props> = ({
   isSubVariable,
   caseId,
@@ -185,6 +187,7 @@ const ConditionWrap: FC<Props> = ({
                       handleToggleSubVariableConditionLogicalOperator
                     }
                     isSubVariable={isSubVariable}
+                    renderConditionWrap={renderConditionWrap}
                   />
                 </div>
               )}
@@ -271,4 +274,10 @@ const ConditionWrap: FC<Props> = ({
     </>
   )
 }
-export default React.memo(ConditionWrap)
+const MemoConditionWrap = React.memo(ConditionWrap)
+
+function renderConditionWrap(props: ConditionWrapProps) {
+  return <MemoConditionWrap {...props} />
+}
+
+export default MemoConditionWrap

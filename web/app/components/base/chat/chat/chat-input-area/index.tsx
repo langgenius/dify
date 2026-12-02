@@ -12,9 +12,14 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { useTranslation } from 'react-i18next'
 import Textarea from 'react-textarea-autosize'
 import FeatureBar from '@/app/components/base/features/new-feature-panel/feature-bar'
+import { FileDrop } from '@/app/components/base/file-drop'
 import { FileListInChatInput } from '@/app/components/base/file-uploader'
 import { useFile } from '@/app/components/base/file-uploader/hooks'
-import { FileContextProvider, useFileStore } from '@/app/components/base/file-uploader/store'
+import {
+  FileContextProvider,
+  useStore as useFilesStore,
+  useFileStore,
+} from '@/app/components/base/file-uploader/store'
 import VoiceInput from '@/app/components/base/voice-input'
 import { toast } from '@/app/notifications'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -96,7 +101,7 @@ const ChatInputArea = ({
   const footerNoticeLabelId = useId()
   const textareaId = useId()
 
-  const { t } = useTranslation(['appDebug', 'common'])
+  const { t } = useTranslation(['appDebug', 'common', 'datasetCreation'])
   const describeRequestError = useRequestErrorDescriber()
   const {
     wrapperRef,
@@ -112,14 +117,8 @@ const ChatInputArea = ({
   const [showVoiceInput, setShowVoiceInput] = useState(false)
   if ((disabled || readonly) && showVoiceInput) setShowVoiceInput(false)
   const filesStore = useFileStore()
-  const {
-    handleDragFileEnter,
-    handleDragFileLeave,
-    handleDragFileOver,
-    handleDropFile,
-    handleClipboardPasteFile,
-    isDragActive,
-  } = useFile(visionConfig, false)
+  const fileCount = useFilesStore((state) => state.files.length)
+  const { handleClipboardPasteFile, handleLocalFileUpload } = useFile(visionConfig, false)
   const { checkInputsForm } = useCheckInputsForms()
   const historyRef = useRef([''])
   const [currentIndex, setCurrentIndex] = useState(-1)
@@ -311,13 +310,21 @@ const ChatInputArea = ({
   const shouldShowFooterNotice = footerNotice !== undefined && footerNotice !== null
   const shouldShowFooterNoticeTooltip =
     footerNoticeTooltip !== undefined && footerNoticeTooltip !== null
+  const fileLimit = visionConfig.number_limits
+  const multipleFiles = !!fileLimit && fileLimit > 1
   return (
     <>
-      <div
+      <FileDrop
+        disabled={disabled || !visionConfig.enabled || (!!fileLimit && fileCount >= fileLimit)}
+        multiple={multipleFiles}
+        maxFiles={fileLimit ? fileLimit - fileCount : undefined}
+        onFilesSelect={(dropped) => dropped.forEach(handleLocalFileUpload)}
+        onFilesReject={() => {
+          if (!multipleFiles)
+            toast.error(t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' }))
+        }}
         className={cn(
-          'pointer-events-auto relative z-10 overflow-hidden rounded-xl border border-components-chat-input-border bg-components-panel-bg-blur pb-2.25 shadow-md',
-          isDragActive &&
-            'border border-dashed border-components-option-card-option-selected-border',
+          'pointer-events-auto relative z-10 overflow-hidden rounded-xl border border-components-chat-input-border bg-components-panel-bg-blur pb-2.25 shadow-md data-dragging:border-dashed data-dragging:border-components-option-card-option-selected-border',
           disabled && 'pointer-events-none border-components-panel-border opacity-50 shadow-none',
         )}
       >
@@ -369,10 +376,6 @@ const ChatInputArea = ({
                 onCompositionStart={handleCompositionStart}
                 onCompositionEnd={handleCompositionEnd}
                 onPaste={disabled ? undefined : handleClipboardPasteFile}
-                onDragEnter={disabled ? undefined : handleDragFileEnter}
-                onDragLeave={disabled ? undefined : handleDragFileLeave}
-                onDragOver={disabled ? undefined : handleDragFileOver}
-                onDrop={disabled ? undefined : handleDropFile}
                 readOnly={readonly}
                 disabled={disabled}
               />
@@ -396,7 +399,7 @@ const ChatInputArea = ({
         {disabled && disabledInputAction ? (
           <div className="pointer-events-auto absolute inset-0">{disabledInputAction}</div>
         ) : null}
-      </div>
+      </FileDrop>
       {shouldShowFooterNotice && (
         <div className="m-1 mt-0 -translate-y-2 rounded-b-[10px] border-s border-e border-b border-components-panel-border-subtle bg-util-colors-indigo-indigo-50 px-2.5 py-2 pt-4">
           <div className="flex items-center gap-1">

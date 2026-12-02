@@ -22,6 +22,7 @@ import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { updateAnnotationStatus } from '@/service/annotation'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { sleep } from '@/utils'
 import { getErrorMessage } from '@/utils/error-message'
 import PageTitle from '../log-annotation/page-title'
@@ -102,11 +103,11 @@ function Annotation({ appDetail }: AnnotationProps) {
 
   // Bulk deletes and CSV imports have no cache policy, so the list and export are refreshed here.
   const invalidateAnnotations = () =>
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.apps.byAppId.annotations.key({
+    invalidateQueryKeys(queryClient, [
+      consoleQuery.apps.byAppId.annotations.key({
         input: { params: { app_id: appDetail.id } },
       }),
-    })
+    ])
 
   const ensureJobCompleted = async (jobId: string, status: AnnotationEnableStatus) => {
     while (true) {

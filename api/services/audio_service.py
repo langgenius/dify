@@ -25,7 +25,7 @@ from models.enums import MessageStatus
 from models.model import App, AppMode, Message, load_annotation_reply_config
 from repositories.conversation_access import message_actor_scope
 from services import audio_provider_gateway
-from services.agent.roster_service import AgentRosterService
+from services.agent.runtime_config_service import AgentRuntimeConfigService
 from services.app_ref_service import MessageRef
 from services.audio_types import AudioAppRef, AudioOutput, AudioUpload
 from services.errors.audio import (
@@ -124,7 +124,7 @@ class AudioService:
     def prepare_asr(cls, app_model: App, *, session: Session) -> None:
         """Validate the effective published ASR feature using the caller's session."""
         if app_model.mode == AppMode.AGENT:
-            agent_soul = AgentRosterService(session).get_published_agent_soul_for_app(
+            agent_soul = AgentRuntimeConfigService(session).get_published_soul(
                 tenant_id=app_model.tenant_id,
                 app_id=app_model.id,
             )

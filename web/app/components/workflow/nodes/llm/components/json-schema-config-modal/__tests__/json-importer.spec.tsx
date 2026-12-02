@@ -2,8 +2,8 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { JSON_SCHEMA_MAX_DEPTH } from '@/config'
 import JsonImporter from '../json-importer'
-import { MittProvider, VisualEditorContext } from '../visual-editor/context'
-import { createVisualEditorStore } from '../visual-editor/store'
+import { MittProvider } from '../visual-editor/context'
+import { createVisualEditorStore, VisualEditorContext } from '../visual-editor/store'
 
 // Use the shared external Monaco shim, keeping Dify's code editor real.
 function setup() {
