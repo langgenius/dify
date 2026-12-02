@@ -86,17 +86,7 @@ const { mockReferenceSetting, mockAutoUpgradeError } = vi.hoisted(() => ({
 const { mockSummaryState } = vi.hoisted(() => ({
   mockSummaryState: {
     isLoading: false,
-    plugins: {} as Record<
-      string,
-      {
-        installation_id: string
-        plugin_id: string
-        plugin_unique_identifier: string
-        runtime_type: string
-        source: 'github' | 'marketplace' | 'package' | 'remote'
-        version: string
-      }
-    >,
+    plugins: {},
   },
 }))
 

@@ -157,8 +157,8 @@ export function SegmentAdd({
         <PlanUpgradeModal
           show
           onClose={() => setIsPlanUpgradeModalOpen(false)}
-          title={t(($) => $['upgrade.addChunks.title'], { ns: 'billing' })!}
-          description={t(($) => $['upgrade.addChunks.description'], { ns: 'billing' })!}
+          title={t(($) => $['upgrade.addChunks.title'], { ns: 'billing' })}
+          description={t(($) => $['upgrade.addChunks.description'], { ns: 'billing' })}
         />
       )}
     </div>

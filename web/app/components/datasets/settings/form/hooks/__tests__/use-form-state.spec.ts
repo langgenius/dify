@@ -157,7 +157,7 @@ const createDefaultMockDataset = (): DatasetDetailWithPartialMembersResponse => 
     top_k: 3,
     score_threshold_enabled: false,
     score_threshold: 0.5,
-  } as RetrievalConfig,
+  },
   built_in_field_enabled: false,
   keyword_number: 10,
   created_by: 'user-1',
