@@ -188,7 +188,9 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
           <Textarea
             id={`${fieldId}-default`}
             value={
-              typeof tempPayload.default === 'string' || typeof tempPayload.default === 'number'
+              typeof tempPayload.default === 'string' ||
+              typeof tempPayload.default === 'number' ||
+              typeof tempPayload.default === 'boolean'
                 ? String(tempPayload.default)
                 : ''
             }

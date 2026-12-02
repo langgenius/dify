@@ -555,9 +555,6 @@
     }
   },
   "web/app/components/app/configuration/config-var/config-modal/__tests__/form-fields.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "vitest/no-conditional-expect": {
       "count": 2
     }
