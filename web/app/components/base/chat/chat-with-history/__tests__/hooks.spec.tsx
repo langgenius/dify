@@ -965,6 +965,40 @@ describe('useChatWithHistory', () => {
       })
     })
 
+    it('should update the pinned list when renaming a pinned conversation', async () => {
+      // Arrange
+      const pinnedData = createConversationData({
+        data: [createConversationItem({ id: 'pinned-1', name: 'Old Pinned' })],
+      })
+      const listData = createConversationData({
+        data: [createConversationItem({ id: 'conversation-1', name: 'Unpinned' })],
+      })
+      mockFetchConversations.mockImplementation(async (_isInstalledApp, _appId, _lastId, pinned) =>
+        pinned ? pinnedData : listData,
+      )
+      mockFetchChatList.mockResolvedValue({ data: [] })
+      mockRenameConversation.mockResolvedValue(undefined)
+
+      const { result } = await renderWithClient(() => useChatWithHistory())
+
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList).toHaveLength(1)
+      })
+
+      // Act
+      await act(async () => {
+        await result.current.handleRenameConversation('pinned-1', 'New Pinned', {
+          onSuccess: vi.fn(),
+        })
+      })
+
+      // Assert
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList[0]!.name).toBe('New Pinned')
+      })
+      expect(result.current.conversationList[0]!.name).toBe('Unpinned')
+    })
+
     it('should not rename when new name is empty (whitespace)', async () => {
       // Arrange
       mockFetchConversations.mockResolvedValue(createConversationData())
