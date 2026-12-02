@@ -1,9 +1,10 @@
-"""Agent Workspace persistence within a caller-owned session and transaction."""
+"""Agent Workspace transaction participants and physical collection persistence."""
 
 from collections.abc import Sequence
 
-from sqlalchemy import ColumnElement, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, delete, or_, select, tuple_
+from sqlalchemy.engine import CursorResult
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError, WorkspaceOwnerScope
 from libs.datetime_utils import naive_utc_now
@@ -18,6 +19,11 @@ from models.agent import (
     AgentWorkspaceOwnerType,
 )
 from models.workflow import WorkflowNodeExecutionModel
+from services.agent.resource_collection_store import (
+    AgentResourceCollectionError,
+    RetiredBindingReference,
+    RetiredWorkspaceReferences,
+)
 
 
 def validate_binding_generation(
@@ -237,15 +243,190 @@ class AgentWorkspaceRepository:
 
     def retire_home_snapshots_for_agent(self, *, tenant_id: str, agent_id: str) -> list[str]:
         """Retire active tenant snapshots and return all matched ids for cleanup retries."""
-        rows = self._session.scalars(
-            select(AgentHomeSnapshot).where(
-                AgentHomeSnapshot.tenant_id == tenant_id,
-                AgentHomeSnapshot.agent_id == agent_id,
-            )
-        ).all()
+        return self._retire_home_snapshots(
+            AgentHomeSnapshot.tenant_id == tenant_id, AgentHomeSnapshot.agent_id == agent_id
+        )
+
+    def retire_home_snapshots_for_tenant(self, *, tenant_id: str) -> list[str]:
+        """Retire the tenant's snapshots, including orphans, in the caller's transaction."""
+        return self._retire_home_snapshots(AgentHomeSnapshot.tenant_id == tenant_id)
+
+    def _retire_home_snapshots(self, *owner_filters: ColumnElement[bool]) -> list[str]:
+        """Stage matched retirements and include already-retired IDs for retry."""
+        rows = self._session.scalars(select(AgentHomeSnapshot).where(*owner_filters)).all()
         now = naive_utc_now()
         for row in rows:
             if row.status == AgentWorkingResourceStatus.ACTIVE:
                 row.status = AgentWorkingResourceStatus.RETIRED
                 row.retired_at = now
         return [row.id for row in rows]
+
+
+class AgentResourceCollectionRepository:
+    """Own short sessions around reads and finalization of retired resources."""
+
+    def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
+        """Use the supplied factory so no read session remains open during backend I/O."""
+        self._sessions = session_factory
+
+    def get_retired_binding_reference(self, *, tenant_id: str, binding_id: str) -> RetiredBindingReference | None:
+        """Read detached references for a retired binding in the given tenant.
+
+        A retired parent ID directs collection to the entire workspace.
+        Missing, foreign, and active bindings return None.
+        """
+        retired_workspace_id = (
+            select(AgentWorkspace.id)
+            .where(
+                AgentWorkspace.id == AgentWorkspaceBinding.workspace_id,
+                AgentWorkspace.tenant_id == tenant_id,
+                AgentWorkspace.status == AgentWorkingResourceStatus.RETIRED,
+            )
+            .scalar_subquery()
+        )
+        with self._sessions() as session:
+            row = (
+                session.execute(
+                    select(AgentWorkspaceBinding.backend_binding_ref, retired_workspace_id).where(
+                        AgentWorkspaceBinding.id == binding_id,
+                        AgentWorkspaceBinding.tenant_id == tenant_id,
+                        AgentWorkspaceBinding.status == AgentWorkingResourceStatus.RETIRED,
+                    )
+                )
+                .tuples()
+                .one_or_none()
+            )
+            return RetiredBindingReference(*row) if row is not None else None
+
+    def get_retired_workspace_references(
+        self, *, tenant_id: str, workspace_id: str
+    ) -> RetiredWorkspaceReferences | None:
+        """Read one retired workspace and its retired bindings, oldest first.
+
+        The detached result is safe to use after closing the session. A retired
+        workspace can have an empty collection plan, which the caller handles.
+        """
+        with self._sessions() as session:
+            workspace_ref = session.scalar(
+                select(AgentWorkspace.backend_workspace_ref).where(
+                    AgentWorkspace.id == workspace_id,
+                    AgentWorkspace.tenant_id == tenant_id,
+                    AgentWorkspace.status == AgentWorkingResourceStatus.RETIRED,
+                )
+            )
+            if workspace_ref is None:
+                return None
+            bindings = session.execute(
+                select(AgentWorkspaceBinding.id, AgentWorkspaceBinding.backend_binding_ref)
+                .where(
+                    AgentWorkspaceBinding.tenant_id == tenant_id,
+                    AgentWorkspaceBinding.workspace_id == workspace_id,
+                    AgentWorkspaceBinding.status == AgentWorkingResourceStatus.RETIRED,
+                )
+                .order_by(AgentWorkspaceBinding.created_at)
+            ).tuples()
+            return RetiredWorkspaceReferences(
+                workspace_ref,
+                tuple((binding_id, backend_ref) for binding_id, backend_ref in bindings),
+            )
+
+    def get_retired_home_snapshot_ref(self, *, tenant_id: str, home_snapshot_id: str) -> str | None:
+        """Return the backend reference of an owned retired snapshot, or None if unavailable."""
+        with self._sessions() as session:
+            return session.scalar(
+                select(AgentHomeSnapshot.snapshot_ref).where(
+                    AgentHomeSnapshot.id == home_snapshot_id,
+                    AgentHomeSnapshot.tenant_id == tenant_id,
+                    AgentHomeSnapshot.status == AgentWorkingResourceStatus.RETIRED,
+                )
+            )
+
+    def delete_retired_binding(self, *, tenant_id: str, binding_id: str, backend_binding_ref: str) -> None:
+        """Commit removal of the exact retired binding whose backend resource was destroyed.
+
+        A still-retired row with a changed reference raises so the collector
+        can retry before aggregate purge. Absent or active rows are skipped.
+        """
+        retired_binding = (
+            AgentWorkspaceBinding.id == binding_id,
+            AgentWorkspaceBinding.tenant_id == tenant_id,
+            AgentWorkspaceBinding.status == AgentWorkingResourceStatus.RETIRED,
+        )
+        with self._sessions() as session:
+            result = session.execute(
+                delete(AgentWorkspaceBinding).where(
+                    *retired_binding, AgentWorkspaceBinding.backend_binding_ref == backend_binding_ref
+                )
+            )
+            if isinstance(result, CursorResult) and result.rowcount != 0:
+                session.commit()
+            elif session.scalar(select(AgentWorkspaceBinding.id).where(*retired_binding)) is not None:
+                raise AgentResourceCollectionError(f"Retired Binding {binding_id} changed during collection")
+
+    def delete_retired_workspace(
+        self, *, tenant_id: str, workspace_id: str, references: RetiredWorkspaceReferences
+    ) -> None:
+        """Commit removal of the retired workspace and collected bindings in one transaction.
+
+        Call after backend cleanup succeeds. The tenant, retired status and
+        backend references must still match the collection plan, and no binding
+        for this tenant and workspace may remain visible to the final delete.
+        Remaining bindings or changed references roll back both deletes for
+        retry. Binding inserts that commit after the final check require
+        coordination with the insert path.
+        """
+        retired_workspace = (
+            AgentWorkspace.id == workspace_id,
+            AgentWorkspace.tenant_id == tenant_id,
+            AgentWorkspace.status == AgentWorkingResourceStatus.RETIRED,
+        )
+        workspace_match = (*retired_workspace, AgentWorkspace.backend_workspace_ref == references.backend_workspace_ref)
+        remaining_bindings = (
+            select(AgentWorkspaceBinding.id)
+            .where(
+                AgentWorkspaceBinding.tenant_id == tenant_id,
+                AgentWorkspaceBinding.workspace_id == workspace_id,
+            )
+            .exists()
+        )
+        with self._sessions.begin() as session:
+            session.execute(
+                delete(AgentWorkspaceBinding).where(
+                    AgentWorkspaceBinding.tenant_id == tenant_id,
+                    AgentWorkspaceBinding.workspace_id == workspace_id,
+                    AgentWorkspaceBinding.status == AgentWorkingResourceStatus.RETIRED,
+                    tuple_(AgentWorkspaceBinding.id, AgentWorkspaceBinding.backend_binding_ref).in_(
+                        references.bindings
+                    ),
+                    select(AgentWorkspace.id).where(*workspace_match).exists(),
+                )
+            )
+            result = session.execute(delete(AgentWorkspace).where(*workspace_match, ~remaining_bindings))
+            if (
+                isinstance(result, CursorResult)
+                and result.rowcount == 0
+                and session.scalar(select(AgentWorkspace.id).where(*retired_workspace)) is not None
+            ):
+                raise AgentResourceCollectionError(f"Retired Workspace {workspace_id} changed during collection")
+
+    def delete_retired_home_snapshot(self, *, tenant_id: str, home_snapshot_id: str, snapshot_ref: str) -> None:
+        """Commit removal of the exact retired snapshot after backend deletion.
+
+        A still-retired snapshot with a changed reference raises so collection
+        retries before aggregate purge. Absent or active rows are skipped.
+        """
+        retired_snapshot = (
+            AgentHomeSnapshot.id == home_snapshot_id,
+            AgentHomeSnapshot.tenant_id == tenant_id,
+            AgentHomeSnapshot.status == AgentWorkingResourceStatus.RETIRED,
+        )
+        with self._sessions() as session:
+            result = session.execute(
+                delete(AgentHomeSnapshot).where(*retired_snapshot, AgentHomeSnapshot.snapshot_ref == snapshot_ref)
+            )
+            if isinstance(result, CursorResult) and result.rowcount != 0:
+                session.commit()
+            elif session.scalar(select(AgentHomeSnapshot.id).where(*retired_snapshot)) is not None:
+                raise AgentResourceCollectionError(
+                    f"Retired Home Snapshot {home_snapshot_id} changed during collection"
+                )
