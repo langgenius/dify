@@ -523,10 +523,12 @@ def test_platform_guard_uses_openai_and_preserves_quota_and_failure_contracts(
     elif scenario == "rpm_redis_unavailable":
         hosted_moderation_quota.side_effect = RedisConnectionError("private-redis-error")
     elif scenario == "rpm_pool_unavailable":
+
+        def fail_dispatch(*_args: object, **_kwargs: object) -> None:
+            raise RuntimeError("no thread")
+
         monkeypatch.setattr("services.hosted_moderation_adapters.is_module_patched", lambda _name: False)
-        monkeypatch.setattr(
-            type(gevent.get_hub().threadpool), "apply", MagicMock(side_effect=RuntimeError("no thread"))
-        )
+        monkeypatch.setattr(type(gevent.get_hub().threadpool), "apply", fail_dispatch)
     unbound, provider = make_moderated_model(quota=False, parts=["safe"])
     bundle = unbound.provider_model_bundle
     bundle.configuration.using_provider_type = ProviderType.SYSTEM

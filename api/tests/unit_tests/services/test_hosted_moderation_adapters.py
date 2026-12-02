@@ -464,15 +464,16 @@ def test_native_http_connection_ready_after_timeout_cannot_write_the_post(
 ) -> None:
     gate = get_original("_thread", "allocate_lock")()
     stream = httpcore.MockStream([])
+    events: list[str] = []
 
     def connect(*_args: object, **_kwargs: object) -> httpcore.MockStream:
+        events.append("connect")
         assert gate.acquire(timeout=3)
         gate.release()
         return stream
 
-    opened, write = MagicMock(side_effect=connect), MagicMock(wraps=stream.write)
-    monkeypatch.setattr(httpcore.SyncBackend, "connect_tcp", opened)
-    monkeypatch.setattr(stream, "write", write)
+    monkeypatch.setattr(httpcore.SyncBackend, "connect_tcp", connect)
+    monkeypatch.setattr(stream, "write", lambda *_args, **_kwargs: events.append("write"))
     monkeypatch.setattr("services.hosted_moderation_adapters.is_module_patched", lambda _name: False)
     with httpx.Client(transport=httpx.HTTPTransport(trust_env=False)) as transport:
         monkeypatch.setattr(ssrf_module, "_get_ssrf_client", lambda _verify: transport)
@@ -482,8 +483,7 @@ def test_native_http_connection_ready_after_timeout_cannot_write_the_post(
             with pytest.raises(expected), gevent.Timeout(0.1 if parent_cancels else 2):
                 _client().moderate(["no late bytes"], deadline=deadline)
         gevent.get_hub().threadpool.join()
-    opened.assert_called_once()
-    write.assert_not_called()
+    assert events == ["connect"]
 
 
 def test_redis_failure_is_a_miss_and_cache_writes_are_best_effort() -> None:
