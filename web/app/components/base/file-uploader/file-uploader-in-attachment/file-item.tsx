@@ -140,9 +140,12 @@ const FileInAttachmentItem = ({
           )}
         </div>
       </div>
-      {imagePreviewUrl && canPreview && (
-        <ImagePreview title={name} url={imagePreviewUrl} onCancel={() => setImagePreviewUrl('')} />
-      )}
+      <ImagePreview
+        open={Boolean(imagePreviewUrl && canPreview)}
+        title={name}
+        url={imagePreviewUrl}
+        onCancel={() => setImagePreviewUrl('')}
+      />
     </>
   )
 }

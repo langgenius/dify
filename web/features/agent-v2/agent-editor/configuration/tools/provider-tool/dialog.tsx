@@ -5,7 +5,7 @@ import type { Tool } from '@/app/components/tools/types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import type { AgentProviderTool } from '@/features/agent-v2/agent-composer/form-state'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import SettingBuiltInTool from '@/app/components/app/configuration/config/agent/agent-tools/setting-built-in-tool'
 import {
   agentComposerToolsAtom,
@@ -86,14 +86,30 @@ export function ProviderToolSettingsDialog({
     [currentTarget, onClose, saveProviderToolActionSettings],
   )
 
-  if (!currentTarget || !toolCollection) return null
+  const isOpen = Boolean(currentTarget && toolCollection)
+  const [retainedSelection, setRetainedSelection] = useState(() =>
+    currentTarget && toolCollection ? { target: currentTarget, collection: toolCollection } : null,
+  )
+
+  if (
+    currentTarget &&
+    toolCollection &&
+    (currentTarget.action.id !== retainedSelection?.target.action.id ||
+      toolCollection !== retainedSelection?.collection ||
+      currentTarget.tool !== retainedSelection?.target.tool)
+  ) {
+    setRetainedSelection({ target: currentTarget, collection: toolCollection })
+  }
+
+  if (!retainedSelection) return null
 
   return (
     <SettingBuiltInTool
-      toolName={currentTarget.action.toolName}
-      setting={toolSettings[currentTarget.action.id]}
-      collection={toolCollection}
-      credentialId={currentTarget.tool.credentialId}
+      open={isOpen}
+      toolName={retainedSelection.target.action.toolName}
+      setting={toolSettings[retainedSelection.target.action.id]}
+      collection={retainedSelection.collection}
+      credentialId={retainedSelection.target.tool.credentialId}
       onSave={handleSave}
       onHide={onClose}
     />

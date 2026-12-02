@@ -156,77 +156,77 @@ export function ToolPickerContent({
     ])
   }
 
-  if (isShowEditCollectionToolModal && canManageTools) {
-    return (
-      <EditCustomToolModal
-        dialogClassName="bg-background-overlay"
-        payload={null}
-        onHide={hideEditCustomCollectionModal}
-        onAdd={doCreateCustomToolCollection}
-      />
-    )
-  }
-
   return (
-    <div
-      className={cn(
-        'relative min-h-20 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-xs',
-        panelClassName,
-      )}
-    >
-      <div className="flex items-center gap-2 p-2 pb-1">
-        <PluginSearchInput
-          value={searchText}
-          onValueChange={setSearchText}
-          tags={tags}
-          onTagsChange={setTags}
-          placeholder={t(($) => $.searchTools, { ns: 'plugin' })}
-          // The picker replaces the focused menu item inside an already-open popover.
-          // Focusing search keeps keyboard users in the same add-tool workflow.
-          /* oxlint-disable-next-line jsx-a11y/no-autofocus -- The picker replaces the focused menu item in an open popover. */
-          autoFocus={focusSearchOnMount}
-          className="flex-1"
+    <>
+      {canManageTools && (
+        <EditCustomToolModal
+          open={isShowEditCollectionToolModal}
+          dialogClassName="bg-background-overlay"
+          payload={null}
+          onHide={hideEditCustomCollectionModal}
+          onAdd={doCreateCustomToolCollection}
         />
-        {supportAddCustomTool && canManageTools && (
-          <IconButton
-            variant="primary"
-            size="md"
-            aria-label={t(($) => $['addToolModal.custom.tip'], { ns: 'tools' })}
-            className="shrink-0 rounded-full"
-            onClick={showEditCustomCollectionModal}
-          >
-            <span className="i-ri-add-line size-4" aria-hidden />
-          </IconButton>
+      )}
+      <div
+        className={cn(
+          'relative min-h-20 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-xs',
+          panelClassName,
         )}
+      >
+        <div className="flex items-center gap-2 p-2 pb-1">
+          <PluginSearchInput
+            value={searchText}
+            onValueChange={setSearchText}
+            tags={tags}
+            onTagsChange={setTags}
+            placeholder={t(($) => $.searchTools, { ns: 'plugin' })}
+            // The picker replaces the focused menu item inside an already-open popover.
+            // Focusing search keeps keyboard users in the same add-tool workflow.
+            /* oxlint-disable-next-line jsx-a11y/no-autofocus -- The picker replaces the focused menu item in an open popover. */
+            autoFocus={focusSearchOnMount}
+            className="flex-1"
+          />
+          {supportAddCustomTool && canManageTools && (
+            <IconButton
+              variant="primary"
+              size="md"
+              aria-label={t(($) => $['addToolModal.custom.tip'], { ns: 'tools' })}
+              className="shrink-0 rounded-full"
+              onClick={showEditCustomCollectionModal}
+            >
+              <span className="i-ri-add-line size-4" aria-hidden />
+            </IconButton>
+          )}
+        </div>
+        <ToolBrowser
+          className="mt-1"
+          toolContentClassName="max-w-full"
+          tags={tags}
+          searchText={searchText}
+          onSelect={handleSelect}
+          onSelectMultiple={handleSelectMultiple}
+          buildInTools={builtinToolList || []}
+          installedPluginIds={installedPluginIds}
+          customTools={customToolList || []}
+          workflowTools={workflowToolList || []}
+          mcpTools={mcpTools || []}
+          selectedTools={selectedTools}
+          onTagsChange={setTags}
+          featuredPlugins={featuredPlugins}
+          featuredLoading={isFeaturedLoading}
+          showFeatured={scope === 'all' && enable_marketplace}
+          onFeaturedInstallSuccess={async () => {
+            const tools = consoleQuery.workspaces.current.tools
+            await invalidateQueryKeys(queryClient, [
+              tools.builtin.get.queryKey(),
+              tools.api.get.queryKey(),
+              tools.workflow.get.queryKey(),
+              tools.mcp.get.queryKey(),
+            ])
+          }}
+        />
       </div>
-      <ToolBrowser
-        className="mt-1"
-        toolContentClassName="max-w-full"
-        tags={tags}
-        searchText={searchText}
-        onSelect={handleSelect}
-        onSelectMultiple={handleSelectMultiple}
-        buildInTools={builtinToolList || []}
-        installedPluginIds={installedPluginIds}
-        customTools={customToolList || []}
-        workflowTools={workflowToolList || []}
-        mcpTools={mcpTools || []}
-        selectedTools={selectedTools}
-        onTagsChange={setTags}
-        featuredPlugins={featuredPlugins}
-        featuredLoading={isFeaturedLoading}
-        showFeatured={scope === 'all' && enable_marketplace}
-        onFeaturedInstallSuccess={async () => {
-          const tools = consoleQuery.workspaces.current.tools
-          await invalidateQueryKeys(queryClient, [
-            tools.builtin.get.queryKey(),
-            tools.api.get.queryKey(),
-            tools.workflow.get.queryKey(),
-            tools.mcp.get.queryKey(),
-          ])
-        }}
-      />
-    </div>
+    </>
   )
 }
 

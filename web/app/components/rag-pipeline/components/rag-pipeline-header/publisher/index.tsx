@@ -121,13 +121,12 @@ const Publisher = () => {
           />
         </PopoverContent>
       </Popover>
-      {showPublishAsKnowledgePipelineModal && (
-        <PublishAsKnowledgePipelineModal
-          confirmDisabled={isPublishingAsCustomizedPipeline}
-          onConfirm={handlePublishAsKnowledgePipeline}
-          onCancel={hidePublishAsKnowledgePipelineModal}
-        />
-      )}
+      <PublishAsKnowledgePipelineModal
+        open={showPublishAsKnowledgePipelineModal}
+        confirmDisabled={isPublishingAsCustomizedPipeline}
+        onConfirm={handlePublishAsKnowledgePipeline}
+        onCancel={hidePublishAsKnowledgePipelineModal}
+      />
     </>
   )
 }
