@@ -13,7 +13,6 @@ from repositories.agent.agent_workspace_repository import AgentWorkspaceReposito
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.workspace.resource_cleanup_repository import WorkspaceResourceCleanupRepository
-from services.agent.workspace_service import AgentWorkspaceService
 from services.app_service import AppService
 from services.knowledge.datasets.task_gateway import dispatch_dataset_cleanup
 from services.knowledge.entities.resource_scope import DatasetRef
@@ -91,16 +90,13 @@ class WorkspaceResourceCleanupService:
         workspace_ids = self._agent_resources.list_agent_workspace_ids(workspace_id)
         binding_ids = self._agent_resources.list_agent_workspace_binding_ids(workspace_id)
         with self._session_factory.begin() as session:
-            snapshot_ids = AgentWorkspaceRepository(session=session).retire_home_snapshots_for_tenant(
-                tenant_id=workspace_id
-            )
+            workspaces = AgentWorkspaceRepository(session=session)
+            snapshot_ids = workspaces.retire_home_snapshots_for_tenant(tenant_id=workspace_id)
             # Both retire calls skip resources that are no longer active.
             for resource_id in workspace_ids:
-                AgentWorkspaceService.retire_workspace(
-                    session=session, tenant_id=workspace_id, workspace_id=resource_id
-                )
+                workspaces.retire_workspace(tenant_id=workspace_id, workspace_id=resource_id)
             for binding_id in binding_ids:
-                AgentWorkspaceService.retire_binding(session=session, tenant_id=workspace_id, binding_id=binding_id)
+                workspaces.retire_binding(tenant_id=workspace_id, binding_id=binding_id)
         self._agent_resources.delete_agent_bindings(workspace_id)
 
         # Backing App records can already be gone; re-publish their idempotent
