@@ -81,7 +81,7 @@ export const FieldTitle = memo(
               </Infotip>
             )}
           </div>
-          {operation && <div className="relative z-1">{operation}</div>}
+          {!!operation && <div className="relative z-1">{operation}</div>}
         </div>
         {subTitle}
       </div>
