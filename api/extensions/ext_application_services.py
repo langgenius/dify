@@ -5,7 +5,7 @@ import logging
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import cast
 from uuid import uuid4
 
@@ -31,6 +31,7 @@ from extensions.application_services.agent import (
     build_agent_app_services,
     build_agent_invite_options_service,
     build_agent_observability,
+    build_agent_resource_collection_service,
     build_agent_version_service,
 )
 from extensions.application_services.app import AppServices, build_app_api_key_service, build_app_services
@@ -106,6 +107,8 @@ from repositories.network_access_group_repository import SQLAlchemyNetworkAccess
 from repositories.oauth_device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
 from repositories.oauth_server_repository import RedisOAuthServerTokenRepository, SQLAlchemyOAuthServerRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
+from repositories.run_job_result_repository import SQLAlchemyRunResultReader
+from repositories.run_job_store import RedisRunJobStore
 from repositories.saved_message_repository import SQLAlchemySavedMessageRepository
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from repositories.sqlalchemy_execution_extra_content_repository import SQLAlchemyExecutionExtraContentRepository
@@ -139,6 +142,7 @@ from services.agent.agent_tracing_config_service import AgentTracingConfigServic
 from services.agent.app_composer import redact_published_agent_composer
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.observability_contracts import AgentObservability
+from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer_gateway import WorkflowComposerGateway
@@ -261,6 +265,7 @@ from services.retention.workflow_run.archive_download_adapters import (
 )
 from services.retention.workflow_run.archive_download_task_cache import WorkflowRunArchiveDownloadTaskCache
 from services.retention.workflow_run.archive_log_service import WorkflowRunArchiveService
+from services.run_job import RunJobService
 from services.saved_message_service import SavedMessageService
 from services.schema_definition_service import SchemaDefinitionService
 from services.setup_adapters import RedisSetupLock
@@ -371,6 +376,7 @@ class ApplicationServices:
     annotation_reply: AnnotationReplyService
     rbac: RBACServices
     agent_apps: AgentAppServices
+    agent_resource_collection: AgentResourceCollectionService
     agent_tools: AgentToolInnerService
     plugin_apps: PluginAppInvocationService
     plugin_nodes: PluginNodeInvocationService
@@ -442,6 +448,7 @@ class ApplicationServices:
     remote_files: RemoteFileService
     saved_messages: SavedMessageService
     app_tasks: AppTaskControlService
+    run_jobs: RunJobService
     app_audio: AppAudio
     trial_apps: TrialAppServices
     workflow_run_archives: WorkflowRunArchiveService
@@ -555,6 +562,7 @@ def build_application_services(
     initialization_password: str,
     redis: RedisClientWrapper,
 ) -> ApplicationServices:
+    app_tasks = AppTaskControlService(redis_client=redis)
     installation_state = InstallationStateRepository(session_factory=database_client)
     app_definition_repository = AppDefinitionQueryRepository(session_factory=database_client)
     app_definitions = AppDefinitionQueryService(
@@ -900,6 +908,7 @@ def build_application_services(
             app_generation=app_generation,
             config_files=file_grant_repository,
         ),
+        agent_resource_collection=build_agent_resource_collection_service(database_client=database_client),
         agent_versions=build_agent_version_service(database_client=database_client),
         agent_invite_options=build_agent_invite_options_service(
             database_client=database_client, rbac_members=rbac.members
@@ -1082,7 +1091,14 @@ def build_application_services(
         saved_messages=SavedMessageService(
             saved_messages=SQLAlchemySavedMessageRepository(session_factory=database_client),
         ),
-        app_tasks=AppTaskControlService(redis_client=redis),
+        app_tasks=app_tasks,
+        run_jobs=RunJobService(
+            store=RedisRunJobStore(redis_client=redis, job_ttl_seconds=dify_config.RUN_JOB_TTL_SECONDS),
+            results=SQLAlchemyRunResultReader(session_factory=database_client),
+            tasks=app_tasks,
+            run_time_limit=timedelta(seconds=dify_config.WORKFLOW_MAX_EXECUTION_TIME),
+            paused_job_life=timedelta(seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS),
+        ),
         app_audio=AppAudioRuntime(session_factory=database_client, agent_audio=agent_app_repository),
         trial_apps=build_trial_app_services(
             database_client=database_client,

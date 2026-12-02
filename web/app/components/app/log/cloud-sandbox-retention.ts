@@ -1,5 +1,6 @@
 'use client'
 
+import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
@@ -37,6 +38,16 @@ export function resolveLogTimePeriodOption<T extends { value: number; name: stri
   return option
 }
 
+export function getCloudSandboxPlanState(
+  deploymentEdition: DeploymentEdition,
+  plan?: string,
+): CloudSandboxPlanState {
+  if (deploymentEdition !== 'CLOUD') return 'unrestricted'
+  if (!plan) return 'pending'
+
+  return plan === 'sandbox' ? 'sandbox' : 'unrestricted'
+}
+
 export function useCloudSandboxPlanStatus(): CloudSandboxPlanState {
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -49,8 +60,5 @@ export function useCloudSandboxPlanStatus(): CloudSandboxPlanState {
     }),
   )
 
-  if (deploymentEdition !== 'CLOUD') return 'unrestricted'
-  if (!plan) return 'pending'
-
-  return plan === 'sandbox' ? 'sandbox' : 'unrestricted'
+  return getCloudSandboxPlanState(deploymentEdition, plan)
 }

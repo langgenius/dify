@@ -4,6 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from dify_agent.protocol import DestroyExecutionBindingRequest
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -58,7 +59,6 @@ from models.workflow import (
 )
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.human_input_v2.form_repository import Form
-from services.agent.workspace_service import AgentWorkspaceService
 from services.file_adapters import build_file_service
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.unit_tests.core.app.apps.pipeline.test_pipeline_runner import (
@@ -72,6 +72,7 @@ from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_k
 from tests.unit_tests.core.workflow.nodes.agent_v2.test_binding_resolver import _agent, _binding, _snapshot
 from tests.unit_tests.core.workflow.nodes.agent_v2.test_session_store import _install_backend_client
 from tests.unit_tests.core.workflow.nodes.human_input_v2.test_node import form as _v2_form_fixture
+from tests.unit_tests.services.agent.test_resource_collection_service import _serve_collection_backend
 
 """Pipeline tool lifecycle through the real Engine and SQLAlchemy repositories."""
 
@@ -238,7 +239,7 @@ class TestPipelineWorkflowToolsCases:
                 )
             )
             session.commit()
-        backend_client = _install_backend_client(monkeypatch)
+        _install_backend_client(monkeypatch)
         monkeypatch.setattr(
             "clients.agent_backend.factory.create_agent_backend_run_client",
             lambda **_kwargs: FakeAgentBackendRunClient(scenario=scenario),
@@ -278,8 +279,13 @@ class TestPipelineWorkflowToolsCases:
                 "purge_agent_ids": [],
             }
         ]
-        AgentWorkspaceService.collect_retired_workspace(tenant_id="tenant", workspace_id=workspace_id)
-        backend_client.destroy_execution_binding_sync.assert_called_once()
+        with _serve_collection_backend(sessionmaker(bind=sqlite_engine)) as (collector, backend):
+            collector.collect_retired_workspace(tenant_id="tenant", workspace_id=workspace_id)
+        assert backend.bindings == [
+            DestroyExecutionBindingRequest(
+                binding_ref="backend-binding-1", workspace_ref="workspace-1-ref", destroy_workspace=True
+            )
+        ]
         with Session(sqlite_engine) as session:
             assert session.get(AgentWorkspace, workspace_id) is None
             assert session.get(AgentWorkspaceBinding, binding_id) is None

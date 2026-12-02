@@ -23,7 +23,6 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
-import { useDeleteWorkflow, useUpdateWorkflow } from '@/service/use-workflow'
 import {
   lastRunQueryKey,
   restoreWorkflowMutationOptions,
@@ -46,6 +45,7 @@ import Empty from './empty'
 import Filter from './filter'
 import Loading from './loading'
 import RestoreConfirmModal from './restore-confirm-modal'
+import { useVersionMutations } from './use-version-mutations'
 import VersionHistoryItem from './version-history-item'
 
 const HISTORY_PER_PAGE = 10
@@ -315,7 +315,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
     ],
   )
 
-  const deleteWorkflow = useDeleteWorkflow(resource)
+  const { deleteWorkflow, updateWorkflow } = useVersionMutations(resource)
 
   const handleDelete = useCallback(
     async (id: string) => {
@@ -342,14 +342,12 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
     [deleteWorkflow, t, deleteAllInspectVars, workflowStore, showBackupDraft],
   )
 
-  const { mutateAsync: updateWorkflow } = useUpdateWorkflow()
-
   const handleUpdateWorkflow = useCallback(
     async (params: { id?: string; title: string; releaseNotes: string }) => {
       const { id, ...rest } = params
       if (!id) return
       try {
-        await updateWorkflow({ resource, versionId: id, ...rest })
+        await updateWorkflow({ versionId: id, ...rest })
       } catch (error) {
         toast.error(
           getErrorMessage(error) ??
@@ -359,7 +357,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         setEditModalOpen(false)
       }
     },
-    [resource, t, updateWorkflow],
+    [t, updateWorkflow],
   )
 
   return (

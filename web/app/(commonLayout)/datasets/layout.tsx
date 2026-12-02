@@ -32,6 +32,9 @@ export default function DatasetsLayout({ children }: { children: React.ReactNode
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const router = useRouter()
   const pathname = usePathname()
+  const requiresCreatePermission = isDatasetCreatePath(pathname)
+  const requiresExternalConnectPermission = isDatasetExternalConnectPath(pathname)
+  const requiresPermissionGuard = requiresCreatePermission || requiresExternalConnectPermission
   const isLoadingAccess = isLoadingCurrentWorkspace || !!isLoadingWorkspacePermissionKeys
   const canCreateDataset = hasPermission(workspacePermissionKeys, 'dataset.create_and_management')
   const canConnectExternalDataset = hasPermission(
@@ -39,16 +42,18 @@ export default function DatasetsLayout({ children }: { children: React.ReactNode
     'dataset.external.connect',
   )
   const shouldRedirectToDatasets =
+    requiresPermissionGuard &&
     !isLoadingAccess &&
     !!currentWorkspaceId &&
-    ((isDatasetCreatePath(pathname) && !canCreateDataset) ||
-      (isDatasetExternalConnectPath(pathname) && !canConnectExternalDataset))
+    ((requiresCreatePermission && !canCreateDataset) ||
+      (requiresExternalConnectPermission && !canConnectExternalDataset))
 
   useEffect(() => {
     if (shouldRedirectToDatasets) router.replace('/datasets')
   }, [shouldRedirectToDatasets, router])
 
-  if (isLoadingAccess || !currentWorkspaceId) return <LoadingPlaceholder className="h-full" />
+  if (requiresPermissionGuard && (isLoadingAccess || !currentWorkspaceId))
+    return <LoadingPlaceholder className="h-full" />
 
   if (shouldRedirectToDatasets) {
     return null

@@ -105,3 +105,13 @@ it('withholds stale chunk actions while loading', () => {
   expect(screen.queryByText('Chunk content')).not.toBeInTheDocument()
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
 })
+
+it('keeps previous chunks visible with aria-busy when showing placeholder data', () => {
+  const { container } = render(<SegmentList {...props} isPlaceholderData />)
+  expect(screen.getByText('Chunk content')).toBeInTheDocument()
+  expect(
+    screen.getByRole('checkbox', { name: 'datasetDocuments.segment.chunk 1' }),
+  ).toBeInTheDocument()
+  const region = container.querySelector('[aria-busy="true"]')
+  expect(region).toHaveClass('opacity-60')
+})

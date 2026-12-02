@@ -19,6 +19,7 @@ import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { resetViewportWidth, setViewportWidth } from '@/test/viewport'
@@ -62,6 +63,10 @@ const mocks = vi.hoisted(() => {
     resume:
       vi.fn<
         typeof import('@/service/console').consoleClient.datasets.byDatasetId.documents.byDocumentId.processing.resume.patch
+      >(),
+    changeStatus:
+      vi.fn<
+        typeof import('@/service/console').consoleClient.datasets.byDatasetId.documents.status.byAction.batch.patch
       >(),
   }
 })
@@ -183,6 +188,7 @@ describe('DocumentDetail', () => {
     mocks.state.searchParams = ''
     mocks.indexing.mockReset().mockResolvedValue(indexingStatus())
     mocks.resume.mockReset().mockResolvedValue({ result: 'success' })
+    mocks.changeStatus.mockReset().mockResolvedValue({ result: 'success' })
   })
 
   afterEach(() => {
@@ -592,6 +598,44 @@ describe('DocumentDetail', () => {
       ).toBeInTheDocument()
     })
   })
+
+  describe('Optimistic Status Switch', () => {
+    it('optimistically updates status and switch before request resolves and rolls back on failure', async () => {
+      const user = userEvent.setup()
+      const pendingStatus = createDeferred<{ result: 'success' }>()
+      mocks.changeStatus.mockReturnValueOnce(pendingStatus.promise)
+      mocks.state.documentDetail = createDocumentDetail({
+        enabled: false,
+        archived: false,
+        display_status: 'disabled',
+      })
+
+      render(<DocumentDetail datasetId="ds-1" documentId="doc-1" />)
+
+      const toggle = screen.getByRole('switch')
+      expect(toggle).toHaveAttribute('aria-checked', 'false')
+      expect(screen.getByText('datasetDocuments.list.status.disabled')).toBeInTheDocument()
+
+      await user.click(toggle)
+
+      await waitFor(() => {
+        expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+        expect(screen.getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
+      })
+      expect(mocks.changeStatus).toHaveBeenCalledExactlyOnceWith({
+        params: { dataset_id: 'ds-1', action: 'enable' },
+        query: { document_id: ['doc-1'] },
+      })
+
+      await act(async () => {
+        pendingStatus.reject(new Error('Status update failed'))
+      })
+
+      expect(await screen.findByText('Status update failed')).toBeInTheDocument()
+      expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false')
+      expect(screen.getByText('datasetDocuments.list.status.disabled')).toBeInTheDocument()
+    })
+  })
 })
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -608,6 +652,10 @@ vi.mock('@/service/console', async (importOriginal) => {
         mocks.resume(input),
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.byDatasetId.documents.byDocumentId.indexingStatus.get': (input) =>
+        mocks.indexing(input),
+      'datasets.byDatasetId.documents.byDocumentId.processing.resume.patch': (input) =>
+        mocks.resume(input),
       'datasets.byDatasetId.documents.byDocumentId.get': (input: {
         query?: { metadata?: string }
       }) =>
@@ -640,9 +688,8 @@ vi.mock('@/service/console', async (importOriginal) => {
         built_in_field_enabled: false,
       }),
       'datasets.byDatasetId.documents.delete': (input: unknown) => mocks.deleteDocuments(input),
-      'datasets.byDatasetId.documents.status.byAction.batch.patch': async () => ({
-        result: 'success',
-      }),
+      'datasets.byDatasetId.documents.status.byAction.batch.patch': (input) =>
+        mocks.changeStatus(input),
       'datasets.batchImportStatus.byJobId.get': (input) => mocks.checkProgress(input),
       'datasets.byDatasetId.documents.byDocumentId.segments.batchImport.post': (input) =>
         mocks.batchImport(input),

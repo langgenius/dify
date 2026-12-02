@@ -1,6 +1,7 @@
 'use client'
 import type { HumanInputV2FormTransport } from './types'
-import { useCallback, useEffect, useReducer, useState } from 'react'
+import type { Locale } from '@/i18n'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { isTerminalFormError, normalizeHumanInputV2Error } from './errors'
 import { humanInputV2SessionReducer, initialHumanInputV2SessionState } from './session-reducer'
 
@@ -8,12 +9,14 @@ type UseHumanInputV2FormSessionOptions = {
   token: string
   transport: HumanInputV2FormTransport
   now?: () => number
+  language?: Locale
 }
 
 export const useHumanInputV2FormSession = ({
   token,
   transport,
   now = Date.now,
+  language,
 }: UseHumanInputV2FormSessionOptions) => {
   const [state, dispatch] = useReducer(humanInputV2SessionReducer, initialHumanInputV2SessionState)
   const [runtime] = useState(() => ({
@@ -23,6 +26,11 @@ export const useHumanInputV2FormSession = ({
     accessing: false,
     submitting: false,
   }))
+  const requestLanguageRef = useRef(language)
+  useEffect(() => {
+    // A locale change affects the next request without restarting this challenge.
+    requestLanguageRef.current = language
+  }, [language])
   const isCurrent = useCallback(
     (signal: AbortSignal) => runtime.controller?.signal === signal && !signal.aborted,
     [runtime],
@@ -33,7 +41,10 @@ export const useHumanInputV2FormSession = ({
       runtime.accessing = true
       dispatch({ type: 'access-requested' })
       try {
-        const response = await runtime.transport.requestAccess(runtime.token, { signal })
+        const response = await runtime.transport.requestAccess(runtime.token, {
+          signal,
+          language: requestLanguageRef.current,
+        })
         if (!isCurrent(signal)) return
         const receivedAt = now()
         dispatch({

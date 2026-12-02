@@ -1222,6 +1222,34 @@ export const zInvalidInputError = zErrorBody.and(
   }),
 )
 
+/**
+ * JobStatus
+ */
+export const zJobStatus = z.enum(['failed', 'paused', 'running', 'stopped', 'succeeded'])
+
+/**
+ * JobState
+ */
+export const zJobState = z.object({
+  answer: z.string().nullish(),
+  conversation_id: z.string().nullish(),
+  error: z.string().nullish(),
+  hints: z.array(zHint).optional(),
+  id: z.string(),
+  message_id: z.string().nullish(),
+  note: z.string().nullish(),
+  outputs: z.record(z.string(), z.unknown()).nullish(),
+  run_id: z.string().nullish(),
+  status: zJobStatus,
+})
+
+/**
+ * JobWaitQuery
+ */
+export const zJobWaitQuery = z.object({
+  wait_seconds: z.int().gte(0).lte(10).optional().default(10),
+})
+
 export const zJsonValue = z.unknown()
 
 /**
@@ -1988,6 +2016,8 @@ export const zOpenApiErrorCode = z.enum([
   'form_not_found',
   'internal_server_error',
   'invalid_param',
+  'job_not_found',
+  'job_not_supported',
   'knowledge_fs_access_denied',
   'knowledge_fs_conflict',
   'knowledge_fs_invalid_request',
@@ -2011,6 +2041,7 @@ export const zOpenApiErrorCode = z.enum([
   'plugin_install_forbidden',
   'plugin_not_installed',
   'plugin_service_unavailable',
+  'private_app_access_denied',
   'provider_not_found',
   'provider_not_initialize',
   'provider_quota_exceeded',
@@ -2643,7 +2674,7 @@ export const zAppListQuery = z.object({
   mode: zSupportedAppType.nullish(),
   name: z.string().max(200).nullish(),
   page: z.int().gte(1).optional().default(1),
-  workspace_id: z.uuid(),
+  workspace_id: z.uuid().nullish(),
 })
 
 /**
@@ -3498,7 +3529,7 @@ export const zGetAppsQuery = z.object({
   mode: z.enum(['advanced-chat', 'agent-chat', 'chat', 'completion', 'workflow']).optional(),
   name: z.string().max(200).optional(),
   page: z.int().gte(1).optional().default(1),
-  workspace_id: z.uuid(),
+  workspace_id: z.uuid().optional(),
 })
 
 /**
@@ -3535,7 +3566,7 @@ export const zPostAppsByAppIdAdvancedChatRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdAdvancedChatRunResponse = zEventStreamResponse
 
@@ -3694,7 +3725,7 @@ export const zPostAppsByAppIdChatRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdChatRunResponse = zEventStreamResponse
 
@@ -3705,7 +3736,7 @@ export const zPostAppsByAppIdCompletionRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdCompletionRunResponse = zEventStreamResponse
 
@@ -3738,7 +3769,7 @@ export const zPostAppsByAppIdDraftAdvancedChatRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdDraftAdvancedChatRunResponse = zEventStreamResponse
 
@@ -3762,7 +3793,7 @@ export const zPostAppsByAppIdDraftWorkflowRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdDraftWorkflowRunResponse = zEventStreamResponse
 
@@ -3843,6 +3874,30 @@ export const zPostAppsByAppIdHumanInputFormsByFormTokenSubmitPath = z.object({
  * Form submitted
  */
 export const zPostAppsByAppIdHumanInputFormsByFormTokenSubmitResponse = zFormSubmitResponse
+
+export const zPostAppsByAppIdJobsByJobIdStopPath = z.object({
+  app_id: z.string(),
+  job_id: z.string(),
+})
+
+/**
+ * Job state
+ */
+export const zPostAppsByAppIdJobsByJobIdStopResponse = zJobState
+
+export const zGetAppsByAppIdJobsByJobIdWaitPath = z.object({
+  app_id: z.string(),
+  job_id: z.string(),
+})
+
+export const zGetAppsByAppIdJobsByJobIdWaitQuery = z.object({
+  wait_seconds: z.int().gte(0).lte(10).optional().default(10),
+})
+
+/**
+ * Job state
+ */
+export const zGetAppsByAppIdJobsByJobIdWaitResponse = zJobState
 
 export const zGetAppsByAppIdReleaseCheckPath = z.object({
   app_id: z.string(),
@@ -4174,7 +4229,7 @@ export const zPostAppsByAppIdWorkflowRunPath = z.object({
 })
 
 /**
- * Run result (SSE stream)
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdWorkflowRunResponse = zEventStreamResponse
 
@@ -4188,6 +4243,11 @@ export const zPostAppsByAppIdPublishPath = z.object({
  * Published
  */
 export const zPostAppsByAppIdPublishResponse = zPublishResponse
+
+/**
+ * Success
+ */
+export const zPostMcpResponse = z.record(z.string(), z.unknown())
 
 /**
  * Node types

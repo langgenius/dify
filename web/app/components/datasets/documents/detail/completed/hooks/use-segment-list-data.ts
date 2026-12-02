@@ -15,6 +15,7 @@ import { ChunkingMode } from '@/models/datasets'
 import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { segmentImportStatus } from '@/types/dataset'
 import { getErrorMessage } from '@/utils/error-message'
 import { formatNumber } from '@/utils/format'
@@ -34,6 +35,7 @@ type UseSegmentListDataOptions = {
 type UseSegmentListDataReturn = {
   segments: SegmentResponse[]
   isLoadingSegmentList: boolean
+  isPlaceholderSegmentList: boolean
   segmentListData: ConsoleSegmentListResponse | undefined
   totalText: string
   isFullDocMode: boolean
@@ -101,10 +103,20 @@ export const useSegmentListData = (
         params: { dataset_id: datasetId, document_id: documentId },
         query: { ...queryParams, enabled: String(queryParams.enabled) },
       },
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
+          input: { params: { dataset_id: datasetId, document_id: documentId } },
+          type: 'query',
+        }),
+      ),
     })
   // Query key for optimistic updates
   const currentQueryKey = segmentListQuery.queryKey
-  const { isLoading: isLoadingSegmentList, data: segmentListData } = useQuery(segmentListQuery)
+  const {
+    isLoading: isLoadingSegmentList,
+    isPlaceholderData: isPlaceholderSegmentList,
+    data: segmentListData,
+  } = useQuery(segmentListQuery)
   // Derive segments from query data
   const segments = useMemo(() => segmentListData?.data || [], [segmentListData])
   const segmentListPrefixKey = useMemo(
@@ -370,6 +382,7 @@ export const useSegmentListData = (
   return {
     segments,
     isLoadingSegmentList,
+    isPlaceholderSegmentList,
     segmentListData,
     totalText,
     isFullDocMode,

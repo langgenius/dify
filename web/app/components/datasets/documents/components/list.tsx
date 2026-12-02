@@ -5,6 +5,7 @@ import type { DocumentToRename } from './rename-document-form'
 import type { SortType } from '@/service/datasets'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
+import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { Pagination } from '@langgenius/dify-ui/pagination'
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
@@ -41,6 +42,7 @@ type DocumentListProps = {
   selectedIds: string[]
   onSelectedIdChange: (selectedIds: string[]) => void
   datasetId: string
+  isPlaceholderData?: boolean
   pagination: PaginationProps
   onDelete: (id: string, row: HTMLTableRowElement | null) => void
   onUpdate: (operationName?: string) => void
@@ -58,6 +60,7 @@ const DocumentList = ({
   selectedIds,
   onSelectedIdChange,
   datasetId,
+  isPlaceholderData,
   pagination,
   onUpdate,
   onDelete,
@@ -208,7 +211,13 @@ const DocumentList = ({
               </th>
             </tr>
           </thead>
-          <tbody className="text-text-secondary [&>tr>td]:box-border [&>tr>td]:max-w-50 [&>tr>td]:py-1.25 [&>tr>td]:ps-3 [&>tr>td]:pe-2.5">
+          <tbody
+            aria-busy={isPlaceholderData || undefined}
+            className={cn(
+              'text-text-secondary [&>tr>td]:box-border [&>tr>td]:max-w-50 [&>tr>td]:py-1.25 [&>tr>td]:ps-3 [&>tr>td]:pe-2.5',
+              isPlaceholderData && 'opacity-60 transition-opacity',
+            )}
+          >
             {documents.map((doc, index) => (
               <DocumentTableRow
                 key={doc.id}

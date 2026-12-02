@@ -92,8 +92,8 @@ export function AudioBtn({ id, voice, value, className, isAudition }: AudioBtnPr
                 aria-label={tooltipContent}
                 disabled={audioState === 'loading'}
                 className={cn(
-                  'box-border flex size-6 items-center justify-center border-none bg-transparent',
-                  isAudition ? 'p-0.5' : 'rounded-md bg-white p-0',
+                  'box-border flex size-6 items-center justify-center border-none text-text-secondary',
+                  isAudition ? 'bg-transparent p-0.5' : 'rounded-md bg-components-panel-bg p-0',
                 )}
                 onClick={handleToggle}
               >
@@ -102,7 +102,7 @@ export function AudioBtn({ id, voice, value, className, isAudition }: AudioBtnPr
                     <SpinnerIcon />
                   </div>
                 ) : (
-                  <div className="flex size-full items-center justify-center rounded-md hover:bg-gray-50">
+                  <div className="flex size-full items-center justify-center rounded-md hover:bg-state-base-hover">
                     <span
                       aria-hidden="true"
                       className={cn(
