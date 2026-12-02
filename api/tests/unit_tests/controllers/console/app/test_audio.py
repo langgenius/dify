@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import io
+import json
+import os
 from collections.abc import Callable, Iterator
 from http import HTTPStatus
 from inspect import unwrap
@@ -8,14 +10,15 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import pytest
-from flask import Flask
+from flask import Flask, Response
 from sqlalchemy import Engine, event
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import InternalServerError
 from werkzeug.test import TestResponse
 
 from controllers.console.app import audio as audio_module
+from controllers.console.app import wraps as app_wraps_module
 from controllers.console.app.audio import (
     ChatMessageAudioApi,
     ChatMessageTextApi,
@@ -38,7 +41,7 @@ from controllers.console.app.error import (
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
-from models import Account
+from models import Account, AppModelConfig
 from models import App as _audio_App
 from models import AppMode as _audio_AppMode
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
@@ -348,8 +351,14 @@ def _account(account_id: str = "account-1") -> Account:
 
 class TestAudioCases:
     @staticmethod
-    def test_console_audio_api_success(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(AudioService, "transcript_asr", lambda **_kwargs: {"text": "ok"})
+    def test_console_audio_api_success(app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls: dict[str, object] = {}
+
+        def fake_transcript_asr(**kwargs: object) -> dict[str, str]:
+            calls.update(kwargs)
+            return {"text": "ok"}
+
+        monkeypatch.setattr(AudioService, "transcript_asr", fake_transcript_asr)
         api = ChatMessageAudioApi()
         handler = unwrap(api.post)
         app_model = _app()
@@ -357,9 +366,10 @@ class TestAudioCases:
         with app.test_request_context(
             "/console/api/apps/app/audio-to-text", method="POST", data={"file": _file_data()}
         ):
-            response = handler(api, app_model=app_model)
+            response = handler(api, sqlite_session, app_model=app_model)
 
         assert response == {"text": "ok"}
+        assert calls["session"] is sqlite_session
 
     @staticmethod
     def test_console_audio_api_accepts_published_agent_apps() -> None:
@@ -382,7 +392,11 @@ class TestAudioCases:
         ],
     )
     def test_console_audio_api_error_mapping(
-        app: Flask, monkeypatch: pytest.MonkeyPatch, exc: Exception, expected: type[Exception]
+        app: Flask,
+        sqlite_session: Session,
+        monkeypatch: pytest.MonkeyPatch,
+        exc: Exception,
+        expected: type[Exception],
     ) -> None:
         monkeypatch.setattr(AudioService, "transcript_asr", lambda **_kwargs: (_ for _ in ()).throw(exc))
         api = ChatMessageAudioApi()
@@ -393,10 +407,12 @@ class TestAudioCases:
             "/console/api/apps/app/audio-to-text", method="POST", data={"file": _file_data()}
         ):
             with pytest.raises(expected):
-                handler(api, app_model=app_model)
+                handler(api, sqlite_session, app_model=app_model)
 
     @staticmethod
-    def test_console_audio_api_unhandled_error(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_console_audio_api_unhandled_error(
+        app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(
             AudioService, "transcript_asr", lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("boom"))
         )
@@ -408,10 +424,10 @@ class TestAudioCases:
             "/console/api/apps/app/audio-to-text", method="POST", data={"file": _file_data()}
         ):
             with pytest.raises(InternalServerError):
-                handler(api, app_model=app_model)
+                handler(api, sqlite_session, app_model=app_model)
 
     @staticmethod
-    def test_console_text_api_success(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_console_text_api_success(app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(AudioService, "transcript_tts", lambda **_kwargs: {"audio": "ok"})
 
         api = ChatMessageTextApi()
@@ -423,12 +439,14 @@ class TestAudioCases:
             method="POST",
             json={"text": "hello", "voice": "v"},
         ):
-            response = handler(api, TextToSpeechPayload(text="hello"), app_model=app_model)
+            response = handler(api, TextToSpeechPayload(text="hello"), sqlite_session, app_model=app_model)
 
         assert response == {"audio": "ok"}
 
     @staticmethod
-    def test_console_text_api_builds_message_ref(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_console_text_api_builds_message_ref(
+        app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         api = ChatMessageTextApi()
         handler = unwrap(api.post)
         app_model = _app(app_id="app-1")
@@ -448,13 +466,18 @@ class TestAudioCases:
             ),
             patch("controllers.console.app.audio.current_user", _account()),
         ):
-            response = handler(api, TextToSpeechPayload(text="hello", message_id="message-1"), app_model=app_model)
+            response = handler(
+                api, TextToSpeechPayload(text="hello", message_id="message-1"), sqlite_session, app_model=app_model
+            )
 
         assert response == {"audio": "ok"}
+        assert calls["session"] is sqlite_session
         assert calls["message_ref"] == MessageRef(AppRef("tenant-1", "app-1"), "message-1", account_id="account-1")
 
     @staticmethod
-    def test_console_text_api_error_mapping(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_console_text_api_error_mapping(
+        app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(
             AudioService, "transcript_tts", lambda **_kwargs: (_ for _ in ()).throw(QuotaExceededError())
         )
@@ -469,7 +492,7 @@ class TestAudioCases:
             json={"text": "hello"},
         ):
             with pytest.raises(ProviderQuotaExceededError):
-                handler(api, TextToSpeechPayload(text="hello"), app_model=app_model)
+                handler(api, TextToSpeechPayload(text="hello"), sqlite_session, app_model=app_model)
 
     @staticmethod
     def test_console_text_modes_success(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -486,7 +509,7 @@ class TestAudioCases:
         assert response == expected_voices
 
     @staticmethod
-    def test_audio_to_text_success(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_audio_to_text_success(app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
         api = ChatMessageAudioApi()
         method = unwrap(api.post)
 
@@ -502,12 +525,14 @@ class TestAudioCases:
             data=data,
             content_type="multipart/form-data",
         ):
-            response = method(api, app_model=app_model)
+            response = method(api, sqlite_session, app_model=app_model)
 
         assert response == response_payload
 
     @staticmethod
-    def test_audio_to_text_maps_audio_too_large(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_audio_to_text_maps_audio_too_large(
+        app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         api = ChatMessageAudioApi()
         method = unwrap(api.post)
 
@@ -527,10 +552,10 @@ class TestAudioCases:
             content_type="multipart/form-data",
         ):
             with pytest.raises(AudioTooLargeError):
-                method(api, app_model=app_model)
+                method(api, sqlite_session, app_model=app_model)
 
     @staticmethod
-    def test_text_to_audio_success(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_text_to_audio_success(app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
         api = ChatMessageTextApi()
         method = unwrap(api.post)
 
@@ -543,7 +568,7 @@ class TestAudioCases:
             method="POST",
             json={"text": "hello"},
         ):
-            response = method(api, TextToSpeechPayload(text="hello"), app_model=app_model)
+            response = method(api, TextToSpeechPayload(text="hello"), sqlite_session, app_model=app_model)
 
         assert response == {"audio": "ok"}
 
@@ -567,7 +592,9 @@ class TestAudioCases:
         assert response == expected_voices
 
     @staticmethod
-    def test_audio_to_text_with_invalid_file(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_audio_to_text_with_invalid_file(
+        app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         api = ChatMessageAudioApi()
         method = unwrap(api.post)
 
@@ -583,11 +610,13 @@ class TestAudioCases:
             content_type="multipart/form-data",
         ):
             # Should not raise, AudioService is mocked
-            response = method(api, app_model=app_model)
+            response = method(api, sqlite_session, app_model=app_model)
             assert response == {"text": "test"}
 
     @staticmethod
-    def test_text_to_audio_with_language_param(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_text_to_audio_with_language_param(
+        app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         api = ChatMessageTextApi()
         method = unwrap(api.post)
 
@@ -600,7 +629,7 @@ class TestAudioCases:
             method="POST",
             json={"text": "hello", "language": "en-US"},
         ):
-            response = method(api, TextToSpeechPayload(text="hello"), app_model=app_model)
+            response = method(api, TextToSpeechPayload(text="hello"), sqlite_session, app_model=app_model)
             assert response == {"audio": "test"}
 
     @staticmethod
@@ -622,3 +651,259 @@ class TestAudioCases:
         ):
             response = method(api, TextToSpeechVoiceQuery(language="en-US"), app_model=app_model)
             assert isinstance(response, list)
+
+
+def _unwrap_to_controller_session(handler: Callable[..., object]) -> Callable[..., object]:
+    """Unwrap auth decorators down to `@with_session` and verify `@get_app_model` sits directly below it."""
+
+    def is_controller_session_layer(candidate: Callable[..., object]) -> bool:
+        return os.path.normpath(candidate.__code__.co_filename).endswith(
+            os.path.join("controllers", "common", "session.py")
+        )
+
+    method: Callable[..., object] = unwrap(handler, stop=is_controller_session_layer)
+    assert is_controller_session_layer(method)
+    wrapped_view = vars(method)["__wrapped__"]
+    assert callable(wrapped_view)
+    assert os.path.normpath(wrapped_view.__code__.co_filename).endswith(
+        os.path.join("controllers", "console", "app", "wraps.py")
+    )
+    return method
+
+
+def _forbid_scoped_app_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _fail(_app_id: str) -> None:
+        raise AssertionError("scoped db.session app lookup must not run for @with_session handlers")
+
+    monkeypatch.setattr(app_wraps_module, "_load_app_model_from_scoped_session", _fail)
+
+
+def _seed_chat_app(
+    sqlite_session: Session,
+    *,
+    app_id: str,
+    tenant_id: str = "tenant-1",
+    speech_to_text_enabled: bool = True,
+) -> _audio_App:
+    config = AppModelConfig(
+        app_id=app_id,
+        speech_to_text=json.dumps({"enabled": speech_to_text_enabled}),
+        text_to_speech=json.dumps({"enabled": True, "voice": "alloy"}),
+    )
+    sqlite_session.add(config)
+    sqlite_session.flush()
+    model = make_app(app_id=app_id, tenant_id=tenant_id, mode=_audio_AppMode.CHAT)
+    model.app_model_config_id = config.id
+    sqlite_session.add(model)
+    sqlite_session.commit()
+    return model
+
+
+class TestConsoleAudioSessionBoundary:
+    @staticmethod
+    def test_audio_to_text_shares_request_session_across_app_lookup_and_service(
+        app: Flask,
+        sqlite_session: Session,
+        sqlite_engine: Engine,
+        audio_runtime: AudioRuntimeObservations,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        app_id = str(uuid4())
+        user = _account()
+        _seed_chat_app(sqlite_session, app_id=app_id, speech_to_text_enabled=True)
+        _forbid_scoped_app_lookup(monkeypatch)
+        monkeypatch.setattr(app_wraps_module, "current_account_with_tenant", lambda: (user, "tenant-1"))
+        audio_runtime.speech_to_text_result = "hello from sqlite"
+
+        observed_same_session: list[bool] = []
+        original_asr = AudioService.transcript_asr
+
+        def spy_asr(
+            app_model: _audio_App,
+            file: FileStorage | None,
+            *,
+            session: Session,
+            end_user: str | None = None,
+        ) -> dict[str, str]:
+            observed_same_session.append(object_session(app_model) is session)
+            return original_asr(app_model, file, session=session, end_user=end_user)
+
+        monkeypatch.setattr(AudioService, "transcript_asr", spy_asr)
+
+        writes: list[str] = []
+
+        def record_statement(
+            _connection: object,
+            _cursor: object,
+            statement: str,
+            _parameters: object,
+            _context: object,
+            _executemany: bool,
+        ) -> None:
+            operation = statement.lstrip().split(maxsplit=1)[0].upper()
+            if operation in {"INSERT", "UPDATE", "DELETE"}:
+                writes.append(operation)
+
+        def record_commit(_session: Session) -> None:
+            writes.append("COMMIT")
+
+        event.listen(sqlite_engine, "before_cursor_execute", record_statement)
+        event.listen(Session, "before_commit", record_commit)
+        try:
+            method = _unwrap_to_controller_session(ChatMessageAudioApi.post)
+            app.config["RESTX_MASK_HEADER"] = "X-Fields"
+            with app.test_request_context(
+                f"/console/api/apps/{app_id}/audio-to-text",
+                method="POST",
+                data={"file": (io.BytesIO(b"uploaded audio"), "test.mp3", "audio/mp3")},
+            ):
+                result = method(ChatMessageAudioApi(), app_id=app_id)
+        finally:
+            event.remove(sqlite_engine, "before_cursor_execute", record_statement)
+            event.remove(Session, "before_commit", record_commit)
+
+        assert result == {"text": "hello from sqlite"}
+        assert observed_same_session == [True]
+        assert audio_runtime.speech_to_text_calls == [b"uploaded audio"]
+        assert writes == []
+
+    @staticmethod
+    def test_audio_to_text_rejects_disabled_stt_through_request_session(
+        app: Flask,
+        sqlite_session: Session,
+        audio_runtime: AudioRuntimeObservations,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        app_id = str(uuid4())
+        user = _account()
+        _seed_chat_app(sqlite_session, app_id=app_id, speech_to_text_enabled=False)
+        _forbid_scoped_app_lookup(monkeypatch)
+        monkeypatch.setattr(app_wraps_module, "current_account_with_tenant", lambda: (user, "tenant-1"))
+
+        method = _unwrap_to_controller_session(ChatMessageAudioApi.post)
+        with app.test_request_context(
+            f"/console/api/apps/{app_id}/audio-to-text",
+            method="POST",
+            data={"file": (io.BytesIO(b"uploaded audio"), "test.mp3", "audio/mp3")},
+        ):
+            with pytest.raises(SpeechToTextDisabledError):
+                method(ChatMessageAudioApi(), app_id=app_id)
+
+        assert audio_runtime.resolutions == []
+        assert audio_runtime.daemon_calls == []
+
+    @staticmethod
+    @pytest.mark.parametrize("owner", ["current", "other-app", "other-account"])
+    def test_text_to_audio_shares_request_session_and_scopes_owned_message(
+        owner: str,
+        app: Flask,
+        sqlite_session: Session,
+        sqlite_engine: Engine,
+        audio_runtime: AudioRuntimeObservations,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        app_id = str(uuid4())
+        other_app_id = str(uuid4())
+        message_id = str(uuid4())
+        user = _account(account_id="account-1")
+        _seed_chat_app(sqlite_session, app_id=app_id)
+        conversation = make_conversation(
+            conversation_id=None,
+            app_id=other_app_id if owner == "other-app" else app_id,
+            mode=_audio_AppMode.CHAT,
+            from_source=ConversationFromSource.CONSOLE,
+            from_account_id="account-2" if owner == "other-account" else user.id,
+        )
+        message = make_message(
+            message_id=message_id,
+            app_id=conversation.app_id,
+            conversation_id=conversation.id,
+            query="Question",
+            message=[],
+            answer="persisted console answer",
+            from_source=ConversationFromSource.CONSOLE,
+            from_account_id=conversation.from_account_id,
+        )
+        sqlite_session.add_all([conversation, message])
+        sqlite_session.commit()
+
+        _forbid_scoped_app_lookup(monkeypatch)
+        monkeypatch.setattr(app_wraps_module, "current_account_with_tenant", lambda: (user, "tenant-1"))
+        audio_runtime.tts_result = b"ID3audio"
+
+        observed_same_session: list[bool] = []
+        original_tts = AudioService.transcript_tts
+
+        def spy_tts(
+            app_model: _audio_App,
+            *,
+            session: Session,
+            text: str | None = None,
+            voice: str | None = None,
+            end_user: str | None = None,
+            message_ref: MessageRef | None = None,
+            is_draft: bool = False,
+        ) -> Response | None:
+            observed_same_session.append(object_session(app_model) is session)
+            return original_tts(
+                app_model,
+                session=session,
+                text=text,
+                voice=voice,
+                end_user=end_user,
+                message_ref=message_ref,
+                is_draft=is_draft,
+            )
+
+        monkeypatch.setattr(AudioService, "transcript_tts", spy_tts)
+
+        writes: list[str] = []
+
+        def record_statement(
+            _connection: object,
+            _cursor: object,
+            statement: str,
+            _parameters: object,
+            _context: object,
+            _executemany: bool,
+        ) -> None:
+            operation = statement.lstrip().split(maxsplit=1)[0].upper()
+            if operation in {"INSERT", "UPDATE", "DELETE"}:
+                writes.append(operation)
+
+        def record_commit(_session: Session) -> None:
+            writes.append("COMMIT")
+
+        event.listen(sqlite_engine, "before_cursor_execute", record_statement)
+        event.listen(Session, "before_commit", record_commit)
+        try:
+            method = _unwrap_to_controller_session(ChatMessageTextApi.post)
+            with (
+                app.test_request_context(
+                    f"/console/api/apps/{app_id}/text-to-audio",
+                    method="POST",
+                    json={"text": "fallback", "voice": "echo", "message_id": message_id},
+                ),
+                patch("controllers.console.app.audio.current_user", user),
+            ):
+                result = method(ChatMessageTextApi(), app_id=app_id)
+                if owner == "current":
+                    assert isinstance(result, Response)
+                    try:
+                        assert result.get_data() == b"ID3audio"
+                        assert result.content_type == "audio/mpeg"
+                    finally:
+                        result.close()
+                else:
+                    assert result is None
+        finally:
+            event.remove(sqlite_engine, "before_cursor_execute", record_statement)
+            event.remove(Session, "before_commit", record_commit)
+
+        assert observed_same_session == [True]
+        assert writes == []
+        if owner == "current":
+            assert audio_runtime.tts_calls == [{"content_text": "persisted console answer", "voice": "echo"}]
+        else:
+            assert audio_runtime.tts_calls == []
+            assert audio_runtime.resolutions == []
