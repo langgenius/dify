@@ -77,7 +77,6 @@ const AutoHeightTextarea = ({
       <textarea
         ref={ref}
         aria-label={ariaLabel}
-        autoFocus={autoFocus}
         className={cn(className, 'absolute inset-0 resize-none overflow-auto')}
         style={{
           paddingRight: value && value.trim().length > 10000 ? 140 : 130,

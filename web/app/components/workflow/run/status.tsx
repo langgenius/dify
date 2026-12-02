@@ -119,7 +119,9 @@ const StatusPanel: FC<ResultProps> = ({
               e.preventDefault()
               onOpenTracingTab()
             }}
-          />
+          >
+            {t(($) => $.tracing, { ns: 'runLog' })}
+          </a>
         ) : (
           <span />
         ),

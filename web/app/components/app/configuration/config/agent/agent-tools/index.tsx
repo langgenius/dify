@@ -309,14 +309,16 @@ const AgentTools: FC = () => {
                         formattingChangedDispatcher()
                       }}
                       onMouseOver={() => setIsDeleting(index)}
+                      onFocus={() => setIsDeleting(index)}
                       onMouseLeave={() => setIsDeleting(-1)}
+                      onBlur={() => setIsDeleting(-1)}
                     >
                       <RiDeleteBinLine className="size-4" aria-hidden="true" />
                     </button>
                   </div>
                 )}
                 {!item.isDeleted && !readonly && (
-                  <div className="me-2 hidden items-center gap-1 group-hover:flex">
+                  <div className="me-2 hidden items-center gap-1 group-focus-within:flex group-hover:flex">
                     {!item.notAuthor && (
                       <Tooltip>
                         <TooltipTrigger
@@ -353,7 +355,9 @@ const AgentTools: FC = () => {
                         formattingChangedDispatcher()
                       }}
                       onMouseOver={() => setIsDeleting(index)}
+                      onFocus={() => setIsDeleting(index)}
                       onMouseLeave={() => setIsDeleting(-1)}
+                      onBlur={() => setIsDeleting(-1)}
                     >
                       <RiDeleteBinLine className="size-4" aria-hidden="true" />
                     </button>
