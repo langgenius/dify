@@ -125,12 +125,19 @@ type SkillFileEditorProps = {
 }
 
 export function SkillFileEditor(props: SkillFileEditorProps) {
-  const editorInstanceKey = `${props.selectedVersionId ?? 'draft'}:${props.file?.path ?? 'empty'}:${props.readonly ? 'readonly' : 'draft'}`
+  const editorInstanceKey = `${props.selectedVersionId ?? 'draft'}:${props.file?.path ?? props.selectedPath ?? 'empty'}:${props.readonly ? 'readonly' : 'draft'}`
+  const [markdownMode, setMarkdownMode] = useState<'live' | 'source'>('live')
   const latestDetailRef = useRef(props.detail)
   latestDetailRef.current = props.detail
 
   return (
-    <SkillFileEditorContent key={editorInstanceKey} latestDetailRef={latestDetailRef} {...props} />
+    <SkillFileEditorContent
+      key={editorInstanceKey}
+      latestDetailRef={latestDetailRef}
+      markdownMode={markdownMode}
+      onMarkdownModeChange={setMarkdownMode}
+      {...props}
+    />
   )
 }
 
@@ -141,6 +148,8 @@ function SkillFileEditorContent({
   draftMutationCoordinator,
   hasLocalUnpublishedChanges,
   latestDetailRef,
+  markdownMode,
+  onMarkdownModeChange,
   onLocalUnpublishedChangesChange,
   onPromoteFile,
   onOpenBuilder,
@@ -160,7 +169,11 @@ function SkillFileEditorContent({
   selectedVersion,
   selectedVersionId,
   skillId,
-}: SkillFileEditorProps & { latestDetailRef: RefObject<SkillDetailResponse | undefined> }) {
+}: SkillFileEditorProps & {
+  latestDetailRef: RefObject<SkillDetailResponse | undefined>
+  markdownMode: 'live' | 'source'
+  onMarkdownModeChange: (mode: 'live' | 'source') => void
+}) {
   const { t } = useTranslation(['skill'])
   const describeRequestError = useRequestErrorDescriber()
   const queryClient = useQueryClient()
@@ -169,7 +182,6 @@ function SkillFileEditorContent({
     file && isTextFile(file) ? normalizeSkillDraftContentForEditing(file.content ?? '') : ''
   const initialSavedAt = detail?.updated_at ? detail.updated_at * 1000 : undefined
   const [draftContent, setDraftContent] = useState(initialContent)
-  const [markdownMode, setMarkdownMode] = useState<'live' | 'source'>('live')
   const [metadataAdding, setMetadataAdding] = useState(false)
   const [metadataKey, setMetadataKey] = useState('')
   const [metadataValue, setMetadataValue] = useState('')
@@ -1117,7 +1129,7 @@ function SkillFileEditorContent({
           </div>
         ) : isMarkdown && markdownMode === 'live' ? (
           <div className="relative h-full overflow-hidden bg-background-default">
-            <MarkdownModeSwitch mode={markdownMode} onChange={setMarkdownMode} />
+            <MarkdownModeSwitch mode={markdownMode} onChange={onMarkdownModeChange} />
             <div className="h-full scrollbar-none overflow-y-auto px-12 py-8">
               <div className="mx-auto max-w-3xl">
                 {showMarkdownMetadataPanel && (
@@ -1348,7 +1360,7 @@ function SkillFileEditorContent({
           </div>
         ) : isMarkdown ? (
           <div className="relative h-full overflow-hidden bg-background-default">
-            <MarkdownModeSwitch mode={markdownMode} onChange={setMarkdownMode} />
+            <MarkdownModeSwitch mode={markdownMode} onChange={onMarkdownModeChange} />
             <MarkdownSourceEditor
               key={editorRenderKey}
               editorRef={sourceTextareaRef}

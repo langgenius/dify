@@ -287,7 +287,7 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
         />
         <SkillFileEditor
           canPublish={canPublish}
-          key={`${activeVersionId ?? 'draft'}:${activeSelectedPath ?? 'empty'}`}
+          key={skillId}
           detail={detail}
           file={selectedFile}
           draftMutationCoordinator={draftMutationCoordinator}
