@@ -83,12 +83,14 @@ describe('use-credential hooks', () => {
   })
 
   describe('useGetPluginCredentialInfoHook', () => {
-    it('should load the tool credential info with the included credential IDs', () => {
+    it('should load the tool credential info with the included credential IDs', async () => {
       // Queries stay pending; this spec only asserts which cache entries the hook owns.
       mockRequest.mockReturnValue(new Promise<Response>(() => {}))
       const { queryClient } = renderWithClient(() =>
         useGetPluginCredentialInfoHook(toolPayload, true, ['credential-1', '']),
       )
+      // The console contract loads lazily, so let the request reach this test's mock.
+      await waitFor(() => expect(mockRequest).toHaveBeenCalledTimes(1))
       expect(
         queryClient.getQueryState(
           credentialInfo.queryKey({
@@ -148,11 +150,12 @@ describe('use-credential hooks', () => {
   describe('useGetPluginCredentialSchemaHook', () => {
     it.each([CredentialTypeEnum.API_KEY, CredentialTypeEnum.OAUTH2])(
       'should load the %s credential schema',
-      (credentialType) => {
+      async (credentialType) => {
         mockRequest.mockReturnValue(new Promise<Response>(() => {}))
         const { queryClient } = renderWithClient(() =>
           useGetPluginCredentialSchemaHook(toolPayload, credentialType),
         )
+        await waitFor(() => expect(mockRequest).toHaveBeenCalledTimes(1))
         expect(
           queryClient.getQueryState(
             consoleQuery.workspaces.current.toolProvider.builtin.byProvider.credential.schema.byCredentialType.get.queryKey(
@@ -169,9 +172,10 @@ describe('use-credential hooks', () => {
   })
 
   describe('useGetPluginOAuthClientSchemaHook', () => {
-    it('should load the OAuth client schema', () => {
+    it('should load the OAuth client schema', async () => {
       mockRequest.mockReturnValue(new Promise<Response>(() => {}))
       const { queryClient } = renderWithClient(() => useGetPluginOAuthClientSchemaHook(toolPayload))
+      await waitFor(() => expect(mockRequest).toHaveBeenCalledTimes(1))
       expect(
         queryClient.getQueryState(
           oauthClientSchema.queryKey({ input: { params: { provider: toolPayload.provider } } }),
@@ -207,12 +211,13 @@ describe('use-credential hooks', () => {
             const unrelated = keys('other')
             for (const key of [...affected, ...unrelated])
               queryClient.setQueryData(key, { cached: true })
-            mockRequest.mockReset().mockResolvedValue(Response.json({ result: 'success' }))
+            mockRequest.mockReset().mockResolvedValueOnce(Response.json({ result: 'success' }))
             await act(async () => {
               if (operation === 'default')
                 await result.current.setDefault.mutateAsync('credential-1')
               else await result.current.remove.mutateAsync({ credential_id: 'credential-1' })
             })
+            expect(mockRequest).toHaveBeenCalledTimes(1)
             const [url, , options] = mockRequest.mock.calls[0]!
             expect(new URL(url).pathname).toBe(
               `/console/api${path}/${operation === 'default' ? defaultPath : 'delete'}`,
@@ -316,7 +321,7 @@ describe('use-credential hooks', () => {
             const unrelated = oauthKeys('other')
             for (const key of [...affected, ...unrelated])
               queryClient.setQueryData(key, { cached: true })
-            mockRequest.mockReset().mockResolvedValue(Response.json({ result: 'success' }))
+            mockRequest.mockReset().mockResolvedValueOnce(Response.json({ result: 'success' }))
             const body = {
               client_params: { client_id: 'test-client' },
               enable_oauth_custom_client: false,
@@ -325,6 +330,7 @@ describe('use-credential hooks', () => {
               if (operation === 'save') await result.current.save.mutateAsync(body)
               else await result.current.remove.mutateAsync()
             })
+            expect(mockRequest).toHaveBeenCalledTimes(1)
             const [url, , options] = mockRequest.mock.calls[0]!
             expect(new URL(url).pathname).toBe(
               `/console/api${path}/${category === AuthCategory.tool ? 'oauth/' : ''}custom-client`,
@@ -359,7 +365,7 @@ describe('use-credential hooks', () => {
           for (const operation of ['add', 'update'] as const) {
             for (const key of [...keys('owner'), ...keys('other')])
               queryClient.setQueryData(key, { cached: true })
-            mockRequest.mockReset().mockResolvedValue(
+            mockRequest.mockReset().mockResolvedValueOnce(
               Response.json(
                 { result: 'success' },
                 {
@@ -382,6 +388,7 @@ describe('use-credential hooks', () => {
                   name: 'Renamed',
                 })
             })
+            expect(mockRequest).toHaveBeenCalledTimes(1)
             const [url, , options] = mockRequest.mock.calls[0]!
             expect(new URL(url).pathname).toBe(
               `/console/api${path}${operation === 'add' && category === AuthCategory.datasource ? '' : `/${operation}`}`,
