@@ -72,11 +72,7 @@ class _DifyTemplateStream(_TemplateStream):
             return events, is_complete
 
         source_selector_prefix = segment.selector[0] if segment.selector else ""
-        output_node_id = (
-            source_selector_prefix
-            if source_selector_prefix in graph.nodes
-            else session.node_id
-        )
+        output_node_id = source_selector_prefix if source_selector_prefix in graph.nodes else session.node_id
         events.append(
             self._create_stream_chunk_event(
                 node_id=output_node_id,
@@ -114,11 +110,7 @@ class _DifyTemplateStream(_TemplateStream):
         if value is None or not value.markdown:
             return events, is_complete
 
-        node_id = (
-            segment.selector[0]
-            if segment.selector and segment.selector[0] in graph.nodes
-            else session.node_id
-        )
+        node_id = segment.selector[0] if segment.selector and segment.selector[0] in graph.nodes else session.node_id
         event = self._create_stream_chunk_event(
             node_id,
             self._get_or_create_execution_id(node_id),
