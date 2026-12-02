@@ -28,6 +28,7 @@ import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   difyBuilderCanvasAppliedViewAtom,
   difyBuilderCanvasReadyAtom,
@@ -822,17 +823,14 @@ export function useDifyBuilderSessionController(
         if (signal.aborted) return false
         store.set(difyBuilderSessionErrorCodeAtom, code)
         if (code === 'model_unavailable') {
-          const queryClient = store.get(queryClientAtom)
-          void queryClient.invalidateQueries({
-            queryKey: consoleQuery.workspaces.current.defaultModel.get.queryKey({
+          void invalidateQueryKeys(store.get(queryClientAtom), [
+            consoleQuery.workspaces.current.defaultModel.get.queryKey({
               input: { query: { model_type: ModelTypeEnum.textGeneration } },
             }),
-          })
-          void queryClient.invalidateQueries({
-            queryKey: consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryKey({
+            consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryKey({
               input: { params: { model_type: ModelTypeEnum.textGeneration } },
             }),
-          })
+          ])
         }
         if (submitted && sessionId && !signal.aborted) {
           try {

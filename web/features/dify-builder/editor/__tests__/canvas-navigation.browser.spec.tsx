@@ -157,7 +157,7 @@ vi.mock('@/app/components/workflow-app/hooks/use-workflow-run', () => ({
 }))
 // boundary: starting a run calls the server; the test seeds the running state instead.
 vi.mock('@/app/components/workflow-app/hooks/use-workflow-start-run', () => ({
-  useWorkflowStartRunByCanEdit: () => ({}),
+  useWorkflowStartRun: () => ({}),
 }))
 // boundary: inspect-variable reads stop at the console transport; no run has happened.
 vi.mock('@/app/components/workflow/hooks/use-fetch-workflow-inspect-vars', () => ({
