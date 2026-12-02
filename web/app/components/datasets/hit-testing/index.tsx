@@ -22,7 +22,7 @@ import {
 } from '@langgenius/dify-ui/drawer'
 import { Pagination } from '@langgenius/dify-ui/pagination'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { keepPreviousData, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useBoolean } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import * as React from 'react'
@@ -37,6 +37,7 @@ import DatasetDetailContext from '@/context/dataset-detail'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import { CardSkelton } from '../documents/detail/completed/skeleton/general-list-skeleton'
@@ -82,11 +83,17 @@ const HitTestingPage: FC<Props> = ({ datasetId }: Props) => {
     data: recordsRes,
     refetch: recordsRefetch,
     isLoading: isRecordsLoading,
+    isPlaceholderData: isRecordsPlaceholderData,
   } = useQuery(
     consoleQuery.datasets.byDatasetId.queries.get.queryOptions({
       input: { params: { dataset_id: datasetId }, query: { limit, page: currPage + 1 } },
       enabled: !!datasetId && canRunRetrievalRecall,
-      placeholderData: keepPreviousData,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.datasets.byDatasetId.queries.get.key({
+          input: { params: { dataset_id: datasetId } },
+          type: 'query',
+        }),
+      ),
     }),
   )
 
@@ -239,7 +246,11 @@ const HitTestingPage: FC<Props> = ({ datasetId }: Props) => {
         )}
         {!isRecordsLoading && recordsRes?.data && recordsRes.data.length > 0 && (
           <>
-            <Records records={recordsRes?.data} onClickRecord={handleClickRecord} />
+            <Records
+              records={recordsRes?.data}
+              isPlaceholderData={isRecordsPlaceholderData}
+              onClickRecord={handleClickRecord}
+            />
             {total && total > limit ? (
               <Pagination
                 page={currPage + 1}

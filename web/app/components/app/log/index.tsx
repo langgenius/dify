@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next'
 import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import PageTitle from '../log-annotation/page-title'
 import {
   resolveLogTimePeriod,
@@ -106,15 +107,35 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
   }
 
   // When the details are obtained, proceed to the next request
-  const { data: chatConversations, refetch: mutateChatList } = useQuery(
+  const {
+    data: chatConversations,
+    isPlaceholderData: isChatPlaceholderData,
+    refetch: mutateChatList,
+  } = useQuery(
     consoleQuery.apps.byAppId.chatConversations.get.queryOptions({
       input: isChatMode ? { params: { app_id: appDetail.id }, query } : skipToken,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.apps.byAppId.chatConversations.get.key({
+          input: { params: { app_id: appDetail.id } },
+          type: 'query',
+        }),
+      ),
     }),
   )
 
-  const { data: completionConversations, refetch: mutateCompletionList } = useQuery(
+  const {
+    data: completionConversations,
+    isPlaceholderData: isCompletionPlaceholderData,
+    refetch: mutateCompletionList,
+  } = useQuery(
     consoleQuery.apps.byAppId.completionConversations.get.queryOptions({
       input: !isChatMode ? { params: { app_id: appDetail.id }, query } : skipToken,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.apps.byAppId.completionConversations.get.key({
+          input: { params: { app_id: appDetail.id } },
+          type: 'query',
+        }),
+      ),
     }),
   )
 
@@ -147,6 +168,7 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
         <List
           logs={isChatMode ? chatConversations : completionConversations}
           appDetail={appDetail}
+          isPlaceholderData={isChatMode ? isChatPlaceholderData : isCompletionPlaceholderData}
           onRefresh={isChatMode ? mutateChatList : mutateCompletionList}
         />
         {/* Show Pagination only if the total is more than the limit */}

@@ -99,8 +99,9 @@ async function setup({
       cached,
     )
   const onUrlUpdate = vi.fn<(event: UrlUpdateEvent) => void>()
-  await act(async () =>
-    renderWithConsoleQuery(
+  let rendered!: ReturnType<typeof renderWithConsoleQuery>
+  await act(async () => {
+    rendered = renderWithConsoleQuery(
       <NuqsTestingAdapter hasMemory searchParams={searchParams} onUrlUpdate={onUrlUpdate}>
         {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component. */}
         <DatasetDetailContext.Provider value={{ dataset: currentDataset }}>
@@ -108,11 +109,11 @@ async function setup({
         </DatasetDetailContext.Provider>
       </NuqsTestingAdapter>,
       { queryClient, accountProfile: { id: 'user-1' }, workspacePermissionKeys: [], features: {} },
-    ),
-  )
+    )
+  })
   if (waitForList)
     await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument())
-  return { user: userEvent.setup(), queryClient, onUrlUpdate }
+  return { ...rendered, user: userEvent.setup(), queryClient, onUrlUpdate }
 }
 const filter = () =>
   screen.getByRole('combobox', { name: 'datasetDocuments.list.table.header.status' })
@@ -380,4 +381,84 @@ it('opens real metadata management and returns to the document list', async () =
   await user.click(within(dialog).getByRole('button', { name: 'common.operation.close' }))
   await waitFor(() => expect(dialog).not.toBeInTheDocument())
   expect(screen.getByText('Guide')).toBeInTheDocument()
+})
+
+it('keeps page 1 documents visible with aria-busy while page 2 is pending', async () => {
+  const page1 = documentList({ total: 20, has_more: true })
+  const page2Deferred = createDeferred<ReturnType<typeof documentList>>()
+  api.documents.mockImplementation(async ({ query }) => {
+    if (query?.page === 2) return page2Deferred.promise
+    return page1
+  })
+
+  const { user } = await setup()
+  expect(screen.getByText('Guide')).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Go to page 2' }))
+  await waitFor(() =>
+    expect(api.documents).toHaveBeenCalledWith(
+      expect.objectContaining({ query: expect.objectContaining({ page: 2 }) }),
+    ),
+  )
+
+  expect(screen.getByText('Guide')).toBeInTheDocument()
+  expect(screen.getByText('Reference')).toBeInTheDocument()
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  const tbody = screen.getByRole('table').querySelector('tbody')
+  expect(tbody).toHaveAttribute('aria-busy', 'true')
+  expect(tbody).toHaveClass('opacity-60')
+
+  await act(async () => {
+    page2Deferred.resolve(
+      documentList({
+        page: 2,
+        total: 20,
+        data: [
+          {
+            ...page1.data[0]!,
+            id: 'doc-page-2',
+            name: 'Page Two Guide',
+          },
+        ],
+      }),
+    )
+  })
+
+  expect(await screen.findByText('Page Two Guide')).toBeInTheDocument()
+  expect(screen.queryByText('Guide')).not.toBeInTheDocument()
+  expect(screen.getByRole('table').querySelector('tbody')).not.toHaveAttribute('aria-busy')
+})
+
+it('does not retain previous dataset documents when datasetId changes', async () => {
+  const { rerender, queryClient, onUrlUpdate } = await setup()
+  expect(screen.getByText('Guide')).toBeInTheDocument()
+
+  const dataset2Deferred = createDeferred<ReturnType<typeof documentList>>()
+  api.documents.mockReturnValue(dataset2Deferred.promise)
+
+  await act(async () => {
+    rerender(
+      <NuqsTestingAdapter hasMemory searchParams="" onUrlUpdate={onUrlUpdate}>
+        {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component. */}
+        <DatasetDetailContext.Provider
+          value={{ dataset: createDatasetFixture({ id: 'dataset-2' }) }}
+        >
+          <Documents datasetId="dataset-2" />
+        </DatasetDetailContext.Provider>
+      </NuqsTestingAdapter>,
+    )
+  })
+  expect(
+    queryClient.getQueryData(
+      consoleQuery.datasets.byDatasetId.documents.get.queryKey({
+        input: {
+          params: { dataset_id: 'dataset-2' },
+          query: { page: 1, limit: 10, keyword: '', sort: '-created_at' },
+        },
+      }),
+    ),
+  ).toBeUndefined()
+
+  await waitFor(() => expect(screen.queryByText('Guide')).not.toBeInTheDocument())
+  expect(screen.getByRole('progressbar')).toBeInTheDocument()
 })

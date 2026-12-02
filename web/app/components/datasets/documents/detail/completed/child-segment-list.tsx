@@ -26,6 +26,7 @@ type IChildSegmentCardProps = {
   inputValue?: string
   onClearFilter?: () => void
   isLoading?: boolean
+  isPlaceholderData?: boolean
   focused?: boolean
 }
 
@@ -76,6 +77,7 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
   inputValue,
   onClearFilter,
   isLoading,
+  isPlaceholderData,
   focused = false,
 }) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
@@ -224,7 +226,14 @@ const ChildSegmentList: FC<IChildSegmentCardProps> = ({
       </div>
       {isLoading && <FullDocListSkeleton />}
       {showContent && (
-        <div className={cn('flex gap-x-0.5', isFullDocMode ? 'mb-6 grow' : 'items-center')}>
+        <div
+          aria-busy={isPlaceholderData || undefined}
+          className={cn(
+            'flex gap-x-0.5',
+            isFullDocMode ? 'mb-6 grow' : 'items-center',
+            isPlaceholderData && 'opacity-60 transition-opacity',
+          )}
+        >
           {isParagraphMode && (
             <div className="self-stretch">
               <Separator
