@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define the transport contract of the `/openapi/v1` HTTP surface: how one operation is declared, how requests are authenticated, admitted, validated and bound at the API boundary, and how typed responses, recovery hints and stable errors are shaped. This surface is distinct from the Console, Service and Web API surfaces; their contracts do not apply here. This specification covers only the design layer every operation shares, not any business operation inventory. Domain operations, resources and field examples in this document are synthetic. The published per-operation machine contract is owned by [OpenAPI Operation Catalog](../openapi-operation-catalog/spec.md).
+Define the transport contract of the `/openapi/v1` HTTP surface: how one operation is declared, how requests are admitted, validated and bound at the API boundary, and how typed responses, recovery hints and stable errors are shaped. This surface is distinct from the Console, Service and Web API surfaces; their contracts do not apply here. This specification covers only the design layer every operation shares, not any business operation inventory. Domain operations, resources and field examples in this document are synthetic. Credential kinds and the resource rules of each caller identity are owned by [OpenAPI Authentication](../openapi-auth/spec.md); the published per-operation machine contract is owned by [OpenAPI Operation Catalog](../openapi-operation-catalog/spec.md).
 
 ## Requirements
 
@@ -70,31 +70,25 @@ The system SHALL validate query parameters and request bodies against the operat
 - **WHEN** a request exceeds them
 - **THEN** the system answers 413 with code `request_entity_too_large`
 
-### Requirement: Apply authentication and admission before dispatch
+### Requirement: Admit a request before dispatch
 
-The system SHALL authenticate the bearer token before admission or dispatch, with one identical rejection for every invalid-token reason. Public bootstrap routes SHALL be reachable without an operation bearer or catalog fingerprint. Browser approval and denial are not public bootstrap requests: they require Console account admission, even though they are not catalog operations. Catalog operations SHALL require authentication and pass every admission requirement before dispatch.
+The system SHALL admit every catalog operation before dispatch: credential authentication first, as defined by [OpenAPI Authentication](../openapi-auth/spec.md), then every admission requirement the operation declares. Public bootstrap routes SHALL be reachable without an operation bearer or catalog fingerprint. Browser approval and denial are not public bootstrap requests: they require Console account admission, even though they are not catalog operations.
 
 #### Scenario: Guard order
 
 - **GIVEN** any guarded catalog operation
-- **THEN** the evaluation order is: edition gate first (404 before any bearer is read), then the enterprise licence check on enterprise deployments (403 before a missing-bearer 401), then bearer feature availability (503), then bearer extraction — a missing token answers 401 `bearer required`, and an unknown, expired or unrecognized token answers 401 `invalid bearer`, identical for every rejection reason so a caller cannot probe which one it hit
+- **THEN** the evaluation order is: edition gate first (404 before any bearer is read), then the enterprise licence check on enterprise deployments (403 before a missing-bearer 401), then bearer feature availability (503), then credential authentication, which rejects a missing credential and every invalid credential as [OpenAPI Authentication](../openapi-auth/spec.md) defines
 
 #### Scenario: Bootstrap operations need no token
 
-- **WHEN** a caller requests `GET /openapi/v1/_health`, `GET /openapi/v1/_version`, `GET /openapi/v1/_catalog` or the public OAuth device-flow routes under `/openapi/v1/oauth/` — device code, token and lookup, not the browser approval or denial routes — without any token
+- **WHEN** a caller requests `GET /openapi/v1/_health`, `GET /openapi/v1/_version`, `GET /openapi/v1/_catalog`, the public OAuth device-flow routes under `/openapi/v1/oauth/` — device code, token and lookup, not the browser approval or denial routes — or, on a licensed Enterprise deployment, the external-SSO routes `sso-initiate`, `sso-complete`, `approval-context` and `approve-external` — without any token
 - **THEN** the system answers them without authentication, and none of them appear in the operation catalog
 
 #### Scenario: Admission failure prevents dispatch
 
-- **GIVEN** a valid bearer token and an operation failing an admission requirement, such as the catalog fingerprint guard or a token-kind permission check
+- **GIVEN** an authenticated caller and an operation failing an admission requirement, such as the catalog fingerprint guard or a token-kind permission check
 - **WHEN** the caller sends the request
 - **THEN** the system answers with the requirement's status and code, the handler never runs, and no admission-side database change is committed
-
-#### Scenario: Token kinds are distinguished without probing
-
-- **GIVEN** the deployment distinguishes personal access tokens, resource access tokens and external SSO subjects by token form
-- **WHEN** a token kind the deployment does not support is presented
-- **THEN** an unauthenticated token receives 401 without exposing the authentication rejection reason; an authenticated external SSO subject on a non-enterprise edition receives 403 `external_sso_requires_ee`
 
 ### Requirement: Expose typed responses and recovery hints
 
