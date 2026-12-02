@@ -4,6 +4,7 @@ import type {
   AppDetailWithSite,
   AppSiteUpdatePayload,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { MutationFilters } from '@tanstack/react-query'
 import type { SelectorParam } from 'i18next'
 import type { PublishedWorkflow } from '../shared/utils'
 import type { AccessPointAvailability } from '@/app/components/base/access-point/status'
@@ -19,7 +20,8 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { useMutation } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
+import { isPlainObject } from 'es-toolkit/predicate'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AccessControl from '@/app/components/app/app-access-control'
@@ -90,8 +92,9 @@ export function WebAppAccessPointCard({
     'navigation',
   ])
   const [showAccess, setShowAccess] = useState(false)
-  const [showRegenerate, setShowRegenerate] = useState(false)
+  const [regenerationAppId, setRegenerationAppId] = useState<string | null>(null)
   const [showWorkflowLaunch, setShowWorkflowLaunch] = useState(false)
+  const queryClient = useQueryClient()
   const toggleSiteMutation = useMutation(
     consoleQuery.apps.byAppId.siteEnable.post.mutationOptions({
       meta: { errorToast: false },
@@ -106,16 +109,25 @@ export function WebAppAccessPointCard({
       },
     }),
   )
-  const resetSiteAccessToken = useMutation(
-    consoleQuery.apps.byAppId.site.accessTokenReset.post.mutationOptions({
+  const resetSiteAccessTokenMutation = consoleQuery.apps.byAppId.site.accessTokenReset.post
+  const rotationFilter: MutationFilters = {
+    mutationKey: resetSiteAccessTokenMutation.mutationKey(),
+    exact: true,
+    predicate: ({ state: { variables } }) =>
+      isPlainObject(variables) && variables.params?.app_id === appInfo.id,
+  }
+  const regenerating = useIsMutating(rotationFilter) > 0
+  const { mutate: resetSiteAccessToken } = useMutation(
+    resetSiteAccessTokenMutation.mutationOptions({
       meta: { errorToast: false },
-      onSuccess: () => setShowRegenerate(false),
+      onSuccess: (_site, { params }) => {
+        setRegenerationAppId((current) => (current === params.app_id ? null : current))
+      },
       onError: (error) => {
         toast.error(
           getErrorMessage(error) ??
             t(($) => $['actionMsg.generatedUnsuccessfully'], { ns: 'common' }),
         )
-        setShowRegenerate(false)
       },
     }),
   )
@@ -151,9 +163,9 @@ export function WebAppAccessPointCard({
       (appInfo.access_mode !== AccessMode.EXTERNAL_MEMBERS && !userCanAccessApp?.result))
 
   const handleRegenerate = () => {
-    if (!canManageAccessPoint || resetSiteAccessToken.isPending) return
+    if (!canManageAccessPoint || !site || queryClient.isMutating(rotationFilter)) return
 
-    resetSiteAccessToken.mutate({ params: { app_id: appInfo.id } })
+    resetSiteAccessToken({ params: { app_id: appInfo.id } })
   }
 
   const handleEnabledChange = (enabled: boolean) => {
@@ -239,6 +251,7 @@ export function WebAppAccessPointCard({
           label={t(($) => $['agentDetail.access.webApp.accessUrl'], { ns: 'agentV2' })}
           value={webAppUrl}
           enabled={running}
+          copyDisabled={regenerating}
           loading={siteAvailability === 'loading'}
           unavailable={siteAvailability === 'unavailable'}
           unavailableLabel={t(($) => $['health.ENVIRONMENT_STATUS_FAILED'], {
@@ -251,13 +264,13 @@ export function WebAppAccessPointCard({
           openDisabledReason={
             noAccessPermission ? t(($) => $.noAccessPermission, { ns: 'app' }) : undefined
           }
-          openUrl={actionsAvailable && !noAccessPermission ? webAppUrl : undefined}
+          openUrl={actionsAvailable && !noAccessPermission && !regenerating ? webAppUrl : undefined}
           regenerateLabel={t(($) => $['overview.appInfo.regenerate'], {
             ns: 'appOverview',
           })}
           regenerateDisabled={!site || !canManageAccessPoint}
-          regenerating={resetSiteAccessToken.isPending}
-          onRegenerate={() => setShowRegenerate(true)}
+          regenerating={regenerating}
+          onRegenerate={() => setRegenerationAppId(appInfo.id)}
         />
         {showAccessControl &&
           (siteAvailability === 'available' && appInfo.access_mode !== null ? (
@@ -290,7 +303,17 @@ export function WebAppAccessPointCard({
         targetUrl={webAppUrl}
         onOpenChange={setShowWorkflowLaunch}
       />
-      <AlertDialog open={showRegenerate} onOpenChange={(open) => !open && setShowRegenerate(false)}>
+      <AlertDialog
+        open={regenerationAppId === appInfo.id}
+        onOpenChange={(open, eventDetails) => {
+          if (open) return
+          if (regenerating || queryClient.isMutating(rotationFilter) > 0) {
+            eventDetails.cancel()
+            return
+          }
+          setRegenerationAppId(null)
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
@@ -301,13 +324,10 @@ export function WebAppAccessPointCard({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancelButton>
+            <AlertDialogCancelButton disabled={regenerating}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              disabled={resetSiteAccessToken.isPending}
-              onClick={handleRegenerate}
-            >
+            <AlertDialogConfirmButton loading={regenerating} onClick={handleRegenerate}>
               {t(($) => $['operation.confirm'], { ns: 'common' })}
             </AlertDialogConfirmButton>
           </AlertDialogFooter>
