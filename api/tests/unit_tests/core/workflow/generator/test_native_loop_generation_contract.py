@@ -12,8 +12,9 @@ from core.workflow.generator.prompts.node_builder_prompts import (
     get_node_builder_system_prompt,
 )
 from core.workflow.generator.prompts.planner_prompts import PLANNER_SYSTEM_PROMPT
+from graphon.engine_events.node import NodeRunSucceededEvent, NodeRunVariableUpdatedEvent
 from graphon.model_runtime.entities.message_entities import PromptMessage
-from graphon.node_events.node import StreamCompletedEvent, VariableUpdatedEvent
+from graphon.nodes.container_effects import LoopFrameRequest
 from graphon.nodes.loop.entities import LoopNodeData
 from graphon.nodes.loop.loop_node import LoopNode
 from graphon.nodes.variable_assigner.v2.entities import VariableAssignerNodeData
@@ -73,7 +74,8 @@ def test_prompt_state_initializes_native_pool_and_assigner_increments_same_selec
     variable["value_type"] = initialization
     variable["value"] = 0 if initialization == "constant" else ["start", "initial_counter"]
     pool = VariablePool()
-    pool.add(["start", "initial_counter"], 0)
+    pool.add(["start", "initial_counter"], 4)
+    initial_counter = 0 if initialization == "constant" else 4
     runtime = RuntimeState(workflow_id="workflow", variable_pool=pool, start_at=0)
     init = InitParams(workflow_id="workflow", graph_config={}, run_context={}, call_depth=0)
     loop = LoopNode(
@@ -82,9 +84,16 @@ def test_prompt_state_initializes_native_pool_and_assigner_increments_same_selec
         init_params=init,
         runtime_state=runtime,
     )
-    inputs: dict[str, object] = {}
-    assert loop._initialize_loop_variables(inputs=inputs) == {"counter": ("loop", "counter")}
-    assert inputs == {"counter": 0}
+    loop.bind_execution_id("loop-execution")
+    loop_events = list(loop.run())
+    frame = loop_events[-1]
+    assert isinstance(frame, LoopFrameRequest)
+    assert frame.loop_variable_selectors == {"counter": ("loop", "counter")}
+    assert frame.inputs["counter"].to_object() == initial_counter
+    # The engine applies variable updates before it executes the requested loop body.
+    for event in loop_events[:-1]:
+        if isinstance(event, NodeRunVariableUpdatedEvent):
+            pool.add(event.variable.selector, event.variable)
     assigner = VariableAssignerNode(
         "increment",
         VariableAssignerNodeData.model_validate(
@@ -103,12 +112,13 @@ def test_prompt_state_initializes_native_pool_and_assigner_increments_same_selec
         init_params=init,
         runtime_state=runtime,
     )
-    events = list(assigner._run())
-    updates = [event for event in events if isinstance(event, VariableUpdatedEvent)]
+    assigner.bind_execution_id("increment-execution")
+    events = list(assigner.run())
+    updates = [event for event in events if isinstance(event, NodeRunVariableUpdatedEvent)]
     assert len(updates) == 1
     assert list(updates[0].variable.selector) == ["loop", "counter"]
-    assert updates[0].variable.value == 1
-    assert isinstance(events[-1], StreamCompletedEvent)
+    assert updates[0].variable.value == initial_counter + 1
+    assert isinstance(events[-1], NodeRunSucceededEvent)
     assert events[-1].node_run_result.status == "succeeded"
 
 
