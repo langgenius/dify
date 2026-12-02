@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from constants.trigger import is_trigger_node_type
+from constants.workflow_agent import WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
 from core.app.file_access import DatabaseFileAccessController
@@ -31,6 +32,7 @@ from core.workflow.llm_environment_variable import (
     should_resolve_llm_model_selector,
     validate_llm_environment_model_references,
 )
+from core.workflow.node_execution_process_data import recover_agent_input_text_truncations
 from core.workflow.node_factory import (
     LATEST_VERSION,
     get_node_type_classes_mapping,
@@ -2301,12 +2303,12 @@ class WorkflowService:
             return node, node_run_result, run_succeeded, error
 
     def _apply_error_strategy(self, node: Node, node_run_result: NodeRunResult) -> NodeRunResult:
-        """Apply configured failure outputs, retaining External execution facts.
+        """Apply configured failure outputs, retaining Agent input diagnostics.
 
         Preconditions: node_run_result is the failed result of this node.
         Postconditions: explicit External nodes retain their frozen inputs and
-        reported-usage metadata while selecting error handling. Other node
-        profiles keep their existing metadata behavior; no execution is retried.
+        reported-usage metadata. Dify Agent input diagnostics survive a failure
+        after request acceptance. No execution is retried.
         """
         # TODO(Novice): Maybe we should apply error strategy to node level?
         error_outputs = {
@@ -2321,6 +2323,10 @@ class WorkflowService:
         metadata = {WorkflowNodeExecutionMetadataKey.ERROR_STRATEGY: node.error_strategy}
         if is_external_node(node.node_data.model_dump()):
             metadata = {**node_run_result.metadata, **metadata}
+        elif self._has_agent_input_text_truncations(node_run_result):
+            metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG] = node_run_result.metadata[
+                WorkflowNodeExecutionMetadataKey.AGENT_LOG
+            ]
         return NodeRunResult(
             status=WorkflowNodeExecutionStatus.EXCEPTION,
             error=node_run_result.error,
@@ -2336,8 +2342,14 @@ class WorkflowService:
         run_succeeded: bool,
         error: str | None,
     ) -> None:
-        """Populate node execution with result data."""
-        if run_succeeded and node_run_result:
+        """Save completed preview data, including Agent Input after an accepted request fails.
+
+        A missing result or a failure without input diagnostics keeps the usual
+        error-only record. A result with diagnostics retains the Input it describes.
+        """
+        if node_run_result is not None:
+            node_run_result = recover_agent_input_text_truncations(node_run_result)
+        if node_run_result and (run_succeeded or self._has_agent_input_text_truncations(node_run_result)):
             node_execution.inputs = (
                 WorkflowEntry.handle_special_values(node_run_result.inputs) if node_run_result.inputs else None
             )
@@ -2353,11 +2365,17 @@ class WorkflowService:
             node_execution.status = node_run_result.status
             if node_run_result.status == WorkflowNodeExecutionStatus.PAUSED:
                 node_execution.finished_at = None
-            if node_run_result.status == WorkflowNodeExecutionStatus.EXCEPTION:
-                node_execution.error = node_run_result.error
+            if node_run_result.status in {WorkflowNodeExecutionStatus.EXCEPTION, WorkflowNodeExecutionStatus.FAILED}:
+                node_execution.error = error or node_run_result.error
         else:
             node_execution.status = WorkflowNodeExecutionStatus.FAILED
             node_execution.error = error
+
+    @staticmethod
+    def _has_agent_input_text_truncations(node_run_result: NodeRunResult) -> bool:
+        """Return whether the node result contains diagnostics for an accepted Agent request."""
+        agent_log = node_run_result.metadata.get(WorkflowNodeExecutionMetadataKey.AGENT_LOG)
+        return isinstance(agent_log, Mapping) and bool(agent_log.get(WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY))
 
     def convert_to_workflow(self, app_model: App, account: Account, args: dict[str, Any], *, session: Session) -> App:
         """

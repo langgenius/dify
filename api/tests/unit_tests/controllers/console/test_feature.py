@@ -70,6 +70,7 @@ class TestFeatureApi:
         assert result == {
             **features.model_dump(mode="json"),
             "end_user_auth_enabled": feature.dify_config.CONSOLE_END_USER_AUTH_ENABLED,
+            "workflow_agent_text_variable_character_limit": 4000,
         }
         assert result["apps"] == {"size": 3, "limit": 10}
         retired_fields = {
@@ -98,7 +99,9 @@ class TestFeatureApi:
 
     def test_missing_end_user_auth_flag_cannot_default_to_disabled(self) -> None:
         with pytest.raises(ValidationError) as error:
-            feature.ConsoleFeatureResponse.model_validate(FeatureModel().model_dump(mode="json"))
+            feature.ConsoleFeatureResponse.model_validate(
+                {**FeatureModel().model_dump(mode="json"), "workflow_agent_text_variable_character_limit": 4000}
+            )
 
         assert error.value.errors(include_input=False)[0]["loc"] == ("end_user_auth_enabled",)
 
@@ -387,6 +390,7 @@ def test_authenticated_workspace_features_exposes_console_gate_independent_of_we
     assert response.status_code == 200
     payload = response.get_json()
     assert payload["end_user_auth_enabled"] is end_user_auth_enabled
+    assert payload["workflow_agent_text_variable_character_limit"] == 4000
     assert "account_login_enabled" not in payload
     assert "allow_anonymous_end_user_auth" not in payload
     assert "agent_tracing_api_collection_enabled" not in payload

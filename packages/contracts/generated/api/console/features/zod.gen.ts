@@ -134,6 +134,7 @@ export const zConsoleFeatureResponse = z.object({
     usage: 0,
   }),
   webapp_copyright_enabled: z.boolean().default(false),
+  workflow_agent_text_variable_character_limit: z.int(),
   workflow_collaboration_enabled: z.boolean().default(false),
   workflow_collaboration_upgrade_available: z.boolean().default(false),
   workspace_members: zLicenseLimitationModel.default({

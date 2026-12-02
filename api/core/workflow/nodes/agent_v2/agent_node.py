@@ -25,7 +25,8 @@ from clients.agent_backend import (
     AgentBackendTransportError,
     AgentBackendValidationError,
 )
-from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
+from constants.workflow_agent import WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY
+from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom
 from core.tools.entities.common_entities import I18nObjectDict
 from core.workflow.agent_log_events import (
     AgentLogEvent,
@@ -33,6 +34,7 @@ from core.workflow.agent_log_events import (
     node_run_agent_log_event,
 )
 from core.workflow.node_execution_process_data import (
+    AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY,
     AGENT_SESSION_BRANCH_KEY,
     AGENT_SESSION_GENERATION_KEY,
     CONTINUE_AGENT_SESSION_KEY,
@@ -77,6 +79,7 @@ from .runtime_request_builder import (
     WorkflowAgentRuntimeBuildContext,
     WorkflowAgentRuntimeRequestBuilder,
     WorkflowAgentRuntimeRequestBuildError,
+    WorkflowAgentTextTruncation,
 )
 from .session_store import WorkflowAgentSessionScope, WorkflowAgentWorkspaceStore
 from .tool_activity import (
@@ -235,17 +238,53 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             }
         }
         try:
-            yield from self._run_inner(inputs=inputs, process_data=process_data, metadata=metadata)
+            for event in self._run_inner(inputs=inputs, process_data=process_data, metadata=metadata):
+                yield self._carry_input_diagnostics_through_failure_strategy(event)
         except Exception as error:
             if not process_data:
                 raise
-            yield self._failure_event(
-                inputs=inputs,
-                process_data=process_data,
-                metadata=metadata,
-                error=str(error),
-                error_type="agent_workflow_node_runtime_error",
+            yield self._carry_input_diagnostics_through_failure_strategy(
+                self._failure_event(
+                    inputs=inputs,
+                    process_data=process_data,
+                    metadata=metadata,
+                    error=str(error),
+                    error_type="agent_workflow_node_runtime_error",
+                )
             )
+
+    def _carry_input_diagnostics_through_failure_strategy(
+        self, event: NodeEventPayload | NodeRunPauseRequestedEvent
+    ) -> NodeEventPayload | NodeRunPauseRequestedEvent:
+        """Carry accepted-request diagnostics across Graphon's metadata replacement on failure.
+
+        Only a failed terminal result with an error strategy uses this internal
+        Process Data entry. Other events keep their original payloads.
+        """
+        if (
+            self.error_strategy is not None
+            and isinstance(event, StreamCompletedEvent)
+            and event.node_run_result.status == WorkflowNodeExecutionStatus.FAILED
+        ):
+            result = event.node_run_result
+            agent_log = result.metadata.get(WorkflowNodeExecutionMetadataKey.AGENT_LOG)
+            truncations = (
+                agent_log.get(WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY) if isinstance(agent_log, Mapping) else None
+            )
+            if truncations:
+                return event.model_copy(
+                    update={
+                        "node_run_result": result.model_copy(
+                            update={
+                                "process_data": {
+                                    **result.process_data,
+                                    AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY: truncations,
+                                }
+                            }
+                        )
+                    }
+                )
+        return event
 
     def _run_inner(
         self,
@@ -374,6 +413,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         )
         # ──── Retry loop (Stage 4 §7) ────
         attempt = 0
+        first_input_text_truncations: tuple[WorkflowAgentTextTruncation, ...] = ()
         while True:
             try:
                 runtime_request = self._runtime_request_builder.build(
@@ -419,6 +459,8 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             metadata.clear()
             metadata.update(runtime_request.metadata)
             metadata["attempt"] = attempt
+            if first_input_text_truncations:
+                metadata[WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY] = first_input_text_truncations
             evaluation_trace_collector = self._build_evaluation_trace_collector(
                 enabled=dify_ctx.capture_agent_evaluation_trace,
                 available_tools=runtime_request.available_tools,
@@ -435,6 +477,12 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                     error_type=self._agent_backend_error_type(error),
                 )
                 return
+
+            # Builder diagnostics describe the same first request shown in Input.
+            if attempt == 0 and dify_ctx.invoke_from == InvokeFrom.DEBUGGER:
+                first_input_text_truncations = runtime_request.input_text_truncations
+                if first_input_text_truncations:
+                    metadata[WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY] = first_input_text_truncations
 
             metadata["agent_backend"] = {
                 **dict(metadata.get("agent_backend") or {}),
