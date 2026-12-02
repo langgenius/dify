@@ -22,7 +22,7 @@ import GetCodeGeneratorResModal from '../../app/configuration/config/code-genera
 import { PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER } from '../../base/prompt-editor/plugins/update-block'
 import useCurrentVars from '../hooks/use-inspect-vars-crud'
 import { useNodesInteractions } from '../hooks/use-nodes-interactions'
-import { useToolIcon } from '../hooks/use-tool-icon'
+import { useToolIconSources } from '../hooks/use-tool-icon'
 import useNodeCrud from '../nodes/_base/hooks/use-node-crud'
 import useNodeInfo from '../nodes/_base/hooks/use-node-info'
 import { CodeLanguage } from '../nodes/code/types'
@@ -43,7 +43,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
   const { t } = useTranslation(['common', 'workflowDebug', 'appGeneration'])
   const setShowVariableInspectPanel = useStore((s) => s.setShowVariableInspectPanel)
   const setCurrentFocusNodeId = useStore((s) => s.setCurrentFocusNodeId)
-  const toolIcon = useToolIcon(currentNodeVar?.nodeData)
+  const toolIcons = useToolIconSources(currentNodeVar?.nodeData)
   const isTruncated = currentNodeVar?.var.is_truncated
   const fullContent = currentNodeVar?.var.full_content
 
@@ -169,7 +169,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
                       className="shrink-0"
                       type={currentNodeVar.nodeType as BlockEnum}
                       size="xs"
-                      toolIcon={toolIcon}
+                      {...toolIcons}
                     />
                     <div className="shrink-0 system-sm-regular text-text-secondary">
                       {currentNodeVar.title}

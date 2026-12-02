@@ -24,7 +24,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import Description from '@/app/components/plugins/card/base/description'
-import { API_PREFIX } from '@/config'
+import { getWorkspacePluginIconUrl } from '@/app/components/plugins/utils'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 
 type Props = Readonly<{
@@ -109,7 +109,9 @@ const StrategyDetail: FC<Props> = ({ provider, tenantId, detail, onHide }) => {
                   <Icon
                     size="tiny"
                     className="size-6"
-                    src={`${API_PREFIX}/workspaces/current/plugin/icon?tenant_id=${tenantId}&filename=${provider.icon}`}
+                    src={getWorkspacePluginIconUrl(provider.icon, tenantId)}
+                    darkSrc={getWorkspacePluginIconUrl(provider.icon_dark, tenantId)}
+                    category="agent-strategy"
                   />
                   <div className="">{getValueFromI18nObject(provider.label)}</div>
                 </div>

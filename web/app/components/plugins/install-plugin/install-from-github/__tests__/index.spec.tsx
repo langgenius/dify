@@ -2,6 +2,7 @@ import type { ComponentProps } from 'react'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { startedTaskIconOptions } from '@/service/console/plugin-task-cache'
 import { createHttpError } from '@/service/http-error'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -90,8 +91,10 @@ const releases = [
 const renderInstaller = (props: Partial<ComponentProps<typeof InstallFromGitHub>> = {}) => {
   const onSuccess = vi.fn()
   const onClose = vi.fn()
-  renderWithConsoleQuery(<InstallFromGitHub onSuccess={onSuccess} onClose={onClose} {...props} />)
-  return { onSuccess, onClose }
+  const { queryClient } = renderWithConsoleQuery(
+    <InstallFromGitHub onSuccess={onSuccess} onClose={onClose} {...props} />,
+  )
+  return { onSuccess, onClose, queryClient }
 }
 const nextButton = () => screen.getByRole('button', { name: 'plugin.installModal.next' })
 const versionSelect = () =>
@@ -294,7 +297,7 @@ it.each([TaskStatus.success, TaskStatus.failed])(
         ],
       },
     })
-    const { onSuccess } = renderInstaller()
+    const { onSuccess, queryClient } = renderInstaller()
     await user.click(await loadPackage(user))
     await screen.findByRole('dialog', {
       name:
@@ -303,6 +306,11 @@ it.each([TaskStatus.success, TaskStatus.failed])(
           : 'plugin.installFromGitHub.installFailed',
     })
     expect(pollTask).toHaveBeenCalledExactlyOnceWith({ params: { task_id: 'github-task' } })
+    expect(
+      queryClient.getQueryData(
+        startedTaskIconOptions('github-task', uploadedPackage.unique_identifier).queryKey,
+      ),
+    ).toMatchObject({ category: manifest.category, icon: expect.stringContaining('test-icon.png') })
     if (status === TaskStatus.failed) {
       expect(screen.getByText('Plugin initialization failed')).toBeInTheDocument()
       expect(onSuccess).not.toHaveBeenCalled()

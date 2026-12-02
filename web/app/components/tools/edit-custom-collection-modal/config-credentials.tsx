@@ -244,7 +244,7 @@ export default function ConfigCredential({ positionCenter, credential, onChange,
                               {
                                 ns: 'tools',
                               },
-                            )!}
+                            )}
                           />
                         </div>
                         <div>
@@ -268,7 +268,7 @@ export default function ConfigCredential({ positionCenter, credential, onChange,
                               {
                                 ns: 'tools',
                               },
-                            )!}
+                            )}
                           />
                         </div>
                       </>
@@ -303,7 +303,7 @@ export default function ConfigCredential({ positionCenter, credential, onChange,
                               {
                                 ns: 'tools',
                               },
-                            )!}
+                            )}
                           />
                         </div>
                         <div>
@@ -327,7 +327,7 @@ export default function ConfigCredential({ positionCenter, credential, onChange,
                               {
                                 ns: 'tools',
                               },
-                            )!}
+                            )}
                           />
                         </div>
                       </>

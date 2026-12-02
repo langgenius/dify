@@ -77,7 +77,8 @@ const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
           >
             {iconProvider && !isEmpty && (
               <ModelIcon
-                className="me-1 size-4!"
+                size={16}
+                className="me-1"
                 provider={iconProvider}
                 modelName={currentModel?.model || modelAndParameter.model}
               />

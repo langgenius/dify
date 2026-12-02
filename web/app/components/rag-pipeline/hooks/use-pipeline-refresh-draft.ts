@@ -1,4 +1,3 @@
-import type { WorkflowDataUpdater } from '@/app/components/workflow/types'
 import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
@@ -32,7 +31,7 @@ export const usePipelineRefreshDraft = () => {
           ...response.graph,
           nodes: processedNodes,
           viewport,
-        } as WorkflowDataUpdater)
+        })
         setSyncWorkflowDraftHash(response.hash)
         setEnvSecrets(
           (response.environment_variables || [])

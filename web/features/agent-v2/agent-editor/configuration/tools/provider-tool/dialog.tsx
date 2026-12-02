@@ -18,33 +18,32 @@ const localize = (value: string) => ({
   zh_Hans: value,
 })
 
-const createFallbackToolCollection = (tool: AgentProviderTool): ToolWithProvider =>
-  ({
-    id: tool.id,
-    name: tool.id,
+const createFallbackToolCollection = (tool: AgentProviderTool): ToolWithProvider => ({
+  id: tool.id,
+  name: tool.id,
+  author: tool.name,
+  description: localize(`${tool.name} tools`),
+  icon: tool.icon ?? '',
+  icon_dark: tool.iconDark,
+  label: localize(tool.displayName ?? tool.name),
+  type: tool.providerType,
+  team_credentials: {},
+  is_team_authorization: true,
+  allow_delete: tool.allowDelete ?? false,
+  labels: [],
+  meta: {
+    version: '0.0.0',
+  },
+  tools: tool.actions.map<Tool>((action) => ({
+    name: action.toolName,
     author: tool.name,
-    description: localize(`${tool.name} tools`),
-    icon: tool.icon ?? '',
-    icon_dark: tool.iconDark,
-    label: localize(tool.displayName ?? tool.name),
-    type: tool.providerType,
-    team_credentials: {},
-    is_team_authorization: true,
-    allow_delete: tool.allowDelete ?? false,
+    label: localize(action.name),
+    description: localize(action.description),
+    parameters: [],
     labels: [],
-    meta: {
-      version: '0.0.0',
-    },
-    tools: tool.actions.map<Tool>((action) => ({
-      name: action.toolName,
-      author: tool.name,
-      label: localize(action.name),
-      description: localize(action.description),
-      parameters: [],
-      labels: [],
-      output_schema: {},
-    })),
-  }) as ToolWithProvider
+    output_schema: {},
+  })),
+})
 
 export function ProviderToolSettingsDialog({
   settingTarget,

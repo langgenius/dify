@@ -186,11 +186,13 @@ function ModelSelectorTrigger({
                   </span>
                 </span>
               ) : (
-                <ModelIcon
-                  className="p-0.5"
-                  provider={isSelected ? currentProvider : resolvedProvider}
-                  modelName={isSelected ? currentModel.model : defaultModel?.model}
-                />
+                <span className="flex size-5 shrink-0 items-center justify-center">
+                  <ModelIcon
+                    size={16}
+                    provider={isSelected ? currentProvider : resolvedProvider}
+                    modelName={isSelected ? currentModel.model : defaultModel?.model}
+                  />
+                </span>
               )}
 
               <span

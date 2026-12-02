@@ -40,7 +40,7 @@ type FixedPlacementState = {
 }
 
 function getWorkflowPanelAdjacentPlacement(): FixedPlacementState {
-  const rightPanel = document.querySelector('[data-workflow-right-panel]') as HTMLElement | null
+  const rightPanel = document.querySelector<HTMLElement>('[data-workflow-right-panel]')
   const rightPanelRect = rightPanel?.getBoundingClientRect()
   const rightBoundary =
     rightPanelRect && rightPanelRect.left > 0 ? rightPanelRect.left : window.innerWidth
@@ -201,10 +201,10 @@ export default function ShortcutsPopupPlugin({
       if (rect && !(rect.top === 0 && rect.left === 0 && rect.width === 0 && rect.height === 0)) {
         const virtualEl = {
           getBoundingClientRect() {
-            return rect!
+            return rect
           },
         }
-        refs.setReference(virtualEl as Element)
+        refs.setReference(virtualEl)
       }
     }
 

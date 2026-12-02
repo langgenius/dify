@@ -61,7 +61,7 @@ export function KnowledgeCreationPermissions({
           permission={visibility}
           value={selectedMemberIds}
           onChange={(permission) => {
-            if (permission) onVisibilityChange(permission as KnowledgeVisibility)
+            if (permission) onVisibilityChange(permission)
           }}
           onMemberSelect={(memberIds) =>
             onSelectedMemberIdsChange(memberIds.filter((memberId) => memberId !== ownerAccountId))

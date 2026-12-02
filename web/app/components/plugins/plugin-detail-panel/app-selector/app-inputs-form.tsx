@@ -112,7 +112,7 @@ const AppInputsForm = ({ inputsForms, inputs, inputsRef, onFormChange }: Props) 
             allowed_file_extensions: form.allowed_file_extensions,
             allowed_file_upload_methods: form.allowed_file_upload_methods,
             number_limits: 1,
-            fileUploadConfig: (form as any).fileUploadConfig,
+            fileUploadConfig: form.fileUploadConfig,
           }}
         />
       )
@@ -127,7 +127,7 @@ const AppInputsForm = ({ inputsForms, inputs, inputsRef, onFormChange }: Props) 
             allowed_file_extensions: form.allowed_file_extensions,
             allowed_file_upload_methods: form.allowed_file_upload_methods,
             number_limits: form.max_length,
-            fileUploadConfig: (form as any).fileUploadConfig,
+            fileUploadConfig: form.fileUploadConfig,
           }}
         />
       )

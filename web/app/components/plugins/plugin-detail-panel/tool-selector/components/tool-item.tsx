@@ -8,7 +8,7 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import AppIcon from '@/app/components/base/app-icon'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { InstallPluginButton } from '@/app/components/workflow/nodes/_base/components/install-plugin-button'
 import { useMCPToolAvailability } from '@/app/components/workflow/nodes/_base/components/mcp-tool-availability'
 import McpToolNotSupportTooltip from '@/app/components/workflow/nodes/_base/components/mcp-tool-not-support-tooltip'
@@ -18,6 +18,7 @@ type Props = Readonly<{
   triggerRef?: React.Ref<HTMLButtonElement>
   triggerLabel?: string
   icon?: string | { content?: string; background?: string }
+  darkIcon?: string | { content?: string; background?: string }
   providerName?: string
   isMCPTool?: boolean
   providerShowName?: string
@@ -42,6 +43,7 @@ export function ToolItem({
   triggerLabel,
   open,
   icon,
+  darkIcon,
   isMCPTool,
   providerShowName,
   providerName,
@@ -88,46 +90,17 @@ export function ToolItem({
           />
         }
       />
-      {icon && (
-        <div
-          className={cn(
-            'pointer-events-none relative z-1 shrink-0',
-            isTransparent && 'opacity-50',
-            isShowCanNotChooseMCPTip && 'opacity-30',
-          )}
-        >
-          {typeof icon === 'string' && (
-            <div
-              className="h-7 w-7 rounded-lg border-[0.5px] border-components-panel-border-subtle bg-background-default-dodge bg-cover bg-center"
-              style={{ backgroundImage: `url(${icon})` }}
-            />
-          )}
-          {typeof icon !== 'string' && (
-            <AppIcon
-              className="h-7 w-7 rounded-lg border-[0.5px] border-components-panel-border-subtle bg-background-default-dodge"
-              size="xs"
-              icon={{
-                icon_type: 'emoji',
-                icon: icon?.content,
-                icon_background: icon?.background,
-              }}
-            />
-          )}
-        </div>
-      )}
-      {!icon && (
-        <div
-          className={cn(
-            'pointer-events-none relative z-1 flex h-7 w-7 items-center justify-center rounded-md border-[0.5px] border-components-panel-border-subtle bg-background-default-subtle',
-            isTransparent && 'opacity-50',
-            isShowCanNotChooseMCPTip && 'opacity-30',
-          )}
-        >
-          <div className="flex size-5 items-center justify-center opacity-35">
-            <span className="i-custom-vender-other-group text-text-tertiary" />
-          </div>
-        </div>
-      )}
+      <PluginIdentityIcon
+        size={28}
+        src={icon}
+        darkSrc={darkIcon}
+        category={isMCPTool ? 'mcp' : 'tool'}
+        className={cn(
+          'pointer-events-none relative z-1',
+          isTransparent && 'opacity-50',
+          isShowCanNotChooseMCPTip && 'opacity-30',
+        )}
+      />
       <div
         className={cn(
           'pointer-events-none relative z-1 grow truncate ps-0.5',

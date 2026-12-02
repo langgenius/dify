@@ -81,7 +81,7 @@ const Installed: FC<Props> = ({
         body: { plugin_unique_identifiers: [uniqueIdentifier] },
       })
       const { all_installed, task_id } = response
-      handleInstallTaskStart(response)
+      handleInstallTaskStart(response, { identifier: uniqueIdentifier, declaration: payload })
       const taskId = task_id
       const isInstalled = all_installed
 
