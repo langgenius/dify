@@ -472,7 +472,7 @@ export function ResearchProcess({
                       <span
                         className={cn(
                           'block size-1.75 shrink-0 rounded-full',
-                          completed ? 'bg-gray-400' : 'bg-divider-deep',
+                          completed ? 'bg-divider-solid-alt' : 'bg-divider-deep',
                           current &&
                             'i-ri-loader-4-line size-2.5 animate-spin rounded-none text-text-accent motion-reduce:animate-none',
                         )}

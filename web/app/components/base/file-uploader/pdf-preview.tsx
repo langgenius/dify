@@ -115,7 +115,10 @@ export function PdfPreview({ url, popupRef }: PdfPreviewProps) {
               className="absolute inset-e-24 top-6 flex size-8 items-center justify-center rounded-lg"
               onClick={zoomOut}
             >
-              <span aria-hidden className="i-ri-zoom-out-line size-4 text-gray-500" />
+              <span
+                aria-hidden
+                className="i-ri-zoom-out-line size-4 text-text-primary-on-surface"
+              />
             </button>
           }
         />
@@ -130,7 +133,7 @@ export function PdfPreview({ url, popupRef }: PdfPreviewProps) {
               className="absolute inset-e-16 top-6 flex size-8 items-center justify-center rounded-lg"
               onClick={zoomIn}
             >
-              <span aria-hidden className="i-ri-zoom-in-line size-4 text-gray-500" />
+              <span aria-hidden className="i-ri-zoom-in-line size-4 text-text-primary-on-surface" />
             </button>
           }
         />

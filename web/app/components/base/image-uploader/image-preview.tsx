@@ -282,7 +282,10 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
                 {isCopied ? (
                   <span className="i-ri-file-copy-line size-4 text-green-500" aria-hidden="true" />
                 ) : (
-                  <span className="i-ri-file-copy-line size-4 text-gray-500" aria-hidden="true" />
+                  <span
+                    className="i-ri-file-copy-line size-4 text-text-primary-on-surface"
+                    aria-hidden="true"
+                  />
                 )}
               </button>
             }
@@ -298,7 +301,10 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
                 className="absolute inset-e-40 top-6 flex size-8 items-center justify-center rounded-lg"
                 onClick={zoomOut}
               >
-                <span className="i-ri-zoom-out-line size-4 text-gray-500" aria-hidden="true" />
+                <span
+                  className="i-ri-zoom-out-line size-4 text-text-primary-on-surface"
+                  aria-hidden="true"
+                />
               </button>
             }
           />
@@ -313,7 +319,10 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
                 className="absolute inset-e-32 top-6 flex size-8 items-center justify-center rounded-lg"
                 onClick={zoomIn}
               >
-                <span className="i-ri-zoom-in-line size-4 text-gray-500" aria-hidden="true" />
+                <span
+                  className="i-ri-zoom-in-line size-4 text-text-primary-on-surface"
+                  aria-hidden="true"
+                />
               </button>
             }
           />
@@ -329,7 +338,7 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
                 onClick={downloadImage}
               >
                 <span
-                  className="i-ri-download-cloud-2-line size-4 text-gray-500"
+                  className="i-ri-download-cloud-2-line size-4 text-text-primary-on-surface"
                   aria-hidden="true"
                 />
               </button>
@@ -346,7 +355,10 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
                 className="absolute inset-e-16 top-6 flex size-8 items-center justify-center rounded-lg"
                 onClick={openInNewTab}
               >
-                <span className="i-ri-add-box-line size-4 text-gray-500" aria-hidden="true" />
+                <span
+                  className="i-ri-add-box-line size-4 text-text-primary-on-surface"
+                  aria-hidden="true"
+                />
               </button>
             }
           />
@@ -361,7 +373,10 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
                 className="absolute inset-e-6 top-6 flex h-8 w-8 items-center justify-center rounded-lg bg-white/8 backdrop-blur-[2px]"
                 onClick={onCancel}
               >
-                <span className="i-ri-close-line size-4 text-gray-500" aria-hidden="true" />
+                <span
+                  className="i-ri-close-line size-4 text-text-primary-on-surface"
+                  aria-hidden="true"
+                />
               </button>
             }
           />
