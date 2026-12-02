@@ -1,12 +1,9 @@
-from collections.abc import Generator
-from contextlib import contextmanager, nullcontext
 from decimal import Decimal
-from typing import cast
-from unittest.mock import MagicMock
 
 import pytest
-from sqlalchemy import Table, event
+from sqlalchemy import Table, event, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.dml import Delete
 
@@ -34,7 +31,14 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import AppStatus, ConversationFromSource, ConversationStatus
 from models.model import App, AppMode, Conversation, Message
-from services.agent.deletion_service import AgentDeletionInvariantError, AgentDeletionService
+from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
+from services.agent.resource_collection_store import AgentDeletionInvariantError
+
+
+@pytest.fixture
+def repository(sqlite_session_factory: sessionmaker[Session]) -> AgentResourceCollectionRepository:
+    """Use the same short-lived SQLite sessions as the resource collector."""
+    return AgentResourceCollectionRepository(session_factory=sqlite_session_factory)
 
 
 def _archived_agent(
@@ -57,7 +61,7 @@ def _archived_agent(
 
 
 def test_purge_archived_agent_deletes_complete_aggregate_and_preserves_workflow_binding(
-    monkeypatch: pytest.MonkeyPatch,
+    repository: AgentResourceCollectionRepository,
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -206,12 +210,8 @@ def test_purge_archived_agent_deletes_complete_aggregate_and_preserves_workflow_
     ]
     sqlite_session.add_all([*rows, dangling_binding, *preserved_rows])
     sqlite_session.commit()
-    monkeypatch.setattr(
-        "services.agent.deletion_service.session_factory.create_session",
-        sqlite_session_factory,
-    )
 
-    AgentDeletionService.purge_archived_agents(tenant_id=agent.tenant_id, agent_ids=[agent.id])
+    repository.purge_archived_agents(tenant_id=agent.tenant_id, agent_ids=[agent.id])
 
     with sqlite_session_factory() as observer_session:
         for row in rows:
@@ -224,7 +224,7 @@ def test_purge_archived_agent_deletes_complete_aggregate_and_preserves_workflow_
 
 
 def test_purge_bulk_deletes_aggregate_dependencies_before_agent(
-    monkeypatch: pytest.MonkeyPatch,
+    repository: AgentResourceCollectionRepository,
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
     sqlite_engine: Engine,
@@ -253,20 +253,17 @@ def test_purge_bulk_deletes_aggregate_dependencies_before_agent(
 
     def record_bulk_delete(_connection: object, statement: object, *_args: object) -> None:
         if isinstance(statement, Delete):
-            deleted_tables.append(cast(Table, statement.table).name)
+            assert isinstance(statement.table, Table)
+            deleted_tables.append(statement.table.name)
 
-    monkeypatch.setattr(
-        "services.agent.deletion_service.session_factory.create_session",
-        sqlite_session_factory,
-    )
     event.listen(sqlite_engine, "before_execute", record_bulk_delete)
     try:
-        AgentDeletionService.purge_archived_agents(tenant_id=agent.tenant_id, agent_ids=[agent.id])
+        repository.purge_archived_agents(tenant_id=agent.tenant_id, agent_ids=[agent.id])
     finally:
         event.remove(sqlite_engine, "before_execute", record_bulk_delete)
 
     assert deleted_tables == [
-        cast(Table, model.__table__).name
+        model.__tablename__
         for model in (
             AgentDebugConversation,
             AgentConfigRevision,
@@ -292,12 +289,13 @@ def test_purge_bulk_deletes_aggregate_dependencies_before_agent(
     ],
 )
 def test_purge_rejects_invalid_aggregate_invariants(
-    monkeypatch: pytest.MonkeyPatch,
+    repository: AgentResourceCollectionRepository,
     sqlite_session: Session,
     invariant: str,
     expected_error: str,
 ) -> None:
     agent = _archived_agent(status=AgentStatus.ACTIVE if invariant == "non_archived" else AgentStatus.ARCHIVED)
+    other_candidate = _archived_agent(agent_id="agent-2")
     related: AgentWorkspaceBinding | AgentHomeSnapshot | None = None
     if invariant == "active_binding":
         related = AgentWorkspaceBinding(
@@ -319,52 +317,48 @@ def test_purge_rejects_invalid_aggregate_invariants(
             snapshot_ref="home-ref",
             status=AgentWorkingResourceStatus.ACTIVE,
         )
-    sqlite_session.add(agent)
+    sqlite_session.add_all([agent, other_candidate])
     if related is not None:
         sqlite_session.add(related)
     sqlite_session.commit()
-    monkeypatch.setattr(
-        "services.agent.deletion_service.session_factory.create_session",
-        lambda: nullcontext(sqlite_session),
-    )
 
     with pytest.raises(AgentDeletionInvariantError, match=expected_error):
-        AgentDeletionService.purge_archived_agents(tenant_id=agent.tenant_id, agent_ids=[agent.id])
+        repository.purge_archived_agents(tenant_id=agent.tenant_id, agent_ids=[agent.id, other_candidate.id])
 
+    sqlite_session.expire_all()
     assert sqlite_session.get(Agent, agent.id) is not None
+    assert sqlite_session.get(Agent, other_candidate.id) is not None
     if related is not None:
         assert sqlite_session.get(type(related), related.id) is not None
 
 
 def test_purge_is_idempotent_for_empty_missing_and_repeated_ids(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    repository: AgentResourceCollectionRepository, sqlite_session: Session
 ) -> None:
     agent = _archived_agent()
     sqlite_session.add(agent)
     sqlite_session.commit()
-    monkeypatch.setattr(
-        "services.agent.deletion_service.session_factory.create_session",
-        lambda: nullcontext(sqlite_session),
-    )
 
     agent_id = agent.id
+    tenant_id = agent.tenant_id
 
-    AgentDeletionService.purge_archived_agents(tenant_id=agent.tenant_id, agent_ids=[])
+    repository.purge_archived_agents(tenant_id=tenant_id, agent_ids=[])
     assert sqlite_session.get(Agent, agent_id) is not None
 
-    AgentDeletionService.purge_archived_agents(tenant_id=agent.tenant_id, agent_ids=["missing-agent"])
+    repository.purge_archived_agents(tenant_id=tenant_id, agent_ids=["missing-agent"])
     assert sqlite_session.get(Agent, agent_id) is not None
 
-    AgentDeletionService.purge_archived_agents(tenant_id=agent.tenant_id, agent_ids=[agent_id, agent_id])
+    repository.purge_archived_agents(tenant_id=tenant_id, agent_ids=[agent_id, agent_id])
+    sqlite_session.expire_all()
     assert sqlite_session.get(Agent, agent_id) is None
 
-    AgentDeletionService.purge_archived_agents(tenant_id=agent.tenant_id, agent_ids=[agent_id])
+    repository.purge_archived_agents(tenant_id=tenant_id, agent_ids=[agent_id])
     assert sqlite_session.get(Agent, agent_id) is None
 
 
 @pytest.mark.parametrize("failure_stage", ["delete", "commit"])
 def test_purge_failure_rolls_back_complete_aggregate(
-    monkeypatch: pytest.MonkeyPatch,
+    repository: AgentResourceCollectionRepository,
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
     failure_stage: str,
@@ -382,24 +376,28 @@ def test_purge_failure_rolls_back_complete_aggregate(
     sqlite_session.commit()
     agent_id = agent.id
     draft_id = draft.id
-    error = RuntimeError(f"{failure_stage} failed")
 
-    @contextmanager
-    def failing_session() -> Generator[Session]:
-        with sqlite_session_factory() as service_session:
-            failure_method = failure_stage if failure_stage == "commit" else "execute"
-            monkeypatch.setattr(service_session, failure_method, MagicMock(side_effect=error))
-            yield service_session
+    def refuse_commit(session: Session) -> None:
+        """Flush staged deletes then fail before the transaction commits."""
+        session.flush()
+        raise RuntimeError("purge commit failed")
 
-    monkeypatch.setattr(
-        "services.agent.deletion_service.session_factory.create_session",
-        failing_session,
-    )
+    if failure_stage == "delete":
+        sqlite_session.execute(
+            text(
+                "CREATE TRIGGER reject_agent_purge BEFORE DELETE ON agents "
+                "BEGIN SELECT RAISE(ABORT, 'purge delete failed'); END"
+            )
+        )
+        sqlite_session.commit()
+        error = IntegrityError
+    else:
+        event.listen(sqlite_session_factory, "before_commit", refuse_commit, once=True)
+        error = RuntimeError
 
-    with pytest.raises(RuntimeError) as exc_info:
-        AgentDeletionService.purge_archived_agents(tenant_id=agent.tenant_id, agent_ids=[agent_id])
+    with pytest.raises(error, match=f"purge {failure_stage} failed"):
+        repository.purge_archived_agents(tenant_id=agent.tenant_id, agent_ids=[agent_id])
 
-    assert exc_info.value is error
     with sqlite_session_factory() as observer_session:
         assert observer_session.get(Agent, agent_id) is not None
         assert observer_session.get(AgentConfigDraft, draft_id) is not None

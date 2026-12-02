@@ -1,11 +1,16 @@
 """Detached contracts for collecting retired Agent resources."""
 
+from collections.abc import Iterable
 from contextlib import AbstractContextManager
 from typing import NamedTuple, Protocol
 
 
 class AgentResourceCollectionError(RuntimeError):
     """Collection could not safely finalize a retired resource."""
+
+
+class AgentDeletionInvariantError(AgentResourceCollectionError):
+    """A stored Agent fails archived aggregate purge checks."""
 
 
 class RetiredBindingReference(NamedTuple):
@@ -51,6 +56,14 @@ class AgentResourceCollectionStore(Protocol):
 
     def delete_retired_home_snapshot(self, *, tenant_id: str, home_snapshot_id: str, snapshot_ref: str) -> None:
         """Remove the retired snapshot matching the backend reference that was destroyed."""
+        ...
+
+    def purge_archived_agents(self, *, tenant_id: str, agent_ids: Iterable[str]) -> None:
+        """Purge archived Agents without active resources and their owned rows in one transaction.
+
+        Skip missing IDs. Raise AgentDeletionInvariantError if a stored target
+        is still active or has active Bindings or Home Snapshots.
+        """
         ...
 
 

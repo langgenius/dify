@@ -1,6 +1,7 @@
 """Destroy retired Agent resources and finalize their ledger entries."""
 
 import logging
+from collections.abc import Iterable
 
 from services.agent.resource_collection_store import (
     AgentResourceCleanupBackend,
@@ -18,6 +19,54 @@ class AgentResourceCollectionService:
         """Use the detached collection store and the Agent backend cleanup client."""
         self._store = store
         self._backend = backend
+
+    def collect_batch(
+        self,
+        *,
+        tenant_id: str,
+        binding_ids: Iterable[str],
+        workspace_ids: Iterable[str],
+        home_snapshot_ids: Iterable[str],
+        purge_agent_ids: Iterable[str],
+    ) -> None:
+        """Attempt workspace, binding and Home cleanup in order, then purge archived Agents.
+
+        Any cleanup failure skips purge and is reported after all explicit
+        resources have been attempted. Missing resources are safe to replay.
+        """
+        collectors = (
+            (workspace_ids, "workspace_id", self.collect_retired_workspace),
+            (binding_ids, "binding_id", self.collect_retired_binding),
+            (
+                home_snapshot_ids,
+                "home_snapshot_id",
+                self.collect_retired_home_snapshot,
+            ),
+        )
+        failures: list[str] = []
+        first_error: Exception | None = None
+        for resource_ids, argument_name, collector in collectors:
+            for resource_id in resource_ids:
+                try:
+                    collector(tenant_id=tenant_id, **{argument_name: resource_id})
+                except Exception as exc:
+                    resource_type = argument_name.removesuffix("_id")
+                    failures.append(f"{resource_type}:{resource_id}")
+                    if first_error is None:
+                        first_error = exc
+                    logger.exception(
+                        "Failed to collect retired Agent resource",
+                        extra={
+                            "tenant_id": tenant_id,
+                            "resource_type": resource_type,
+                            "resource_id": resource_id,
+                        },
+                    )
+        if failures:
+            raise RuntimeError(
+                f"Failed to collect {len(failures)} retired Agent resource(s): {', '.join(failures)}"
+            ) from first_error
+        self._store.purge_archived_agents(tenant_id=tenant_id, agent_ids=purge_agent_ids)
 
     def collect_retired_binding(self, *, tenant_id: str, binding_id: str) -> None:
         """Collect an owned retired binding, or its whole workspace if also retired.
