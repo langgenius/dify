@@ -5,10 +5,6 @@ const { mockOnSend } = vi.hoisted(() => ({
   mockOnSend: vi.fn(),
 }))
 
-vi.mock('@/app/components/base/chat/chat/context', () => ({
-  useChatContext: () => ({ onSend: mockOnSend }),
-}))
-
 describe('StreamdownWrapper Markdown form field names', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -25,7 +21,10 @@ describe('StreamdownWrapper Markdown form field names', () => {
 
   it('should preserve and submit field names containing configured punctuation', async () => {
     const user = userEvent.setup()
-    const { default: StreamdownWrapper } = await import('../streamdown-wrapper')
+    const [{ default: StreamdownWrapper }, { ChatContextProvider }] = await Promise.all([
+      import('../streamdown-wrapper'),
+      import('@/app/components/base/chat/chat/context-provider'),
+    ])
     const content = `
 <form data-format="json">
   <input type="text" name=营业&售后（SD） value="mixed" placeholder="mixed-width" />
@@ -35,7 +34,11 @@ describe('StreamdownWrapper Markdown form field names', () => {
 </form>
 `
 
-    render(<StreamdownWrapper latexContent={content} mode="static" />)
+    render(
+      <ChatContextProvider chatList={[]} onSend={mockOnSend}>
+        <StreamdownWrapper latexContent={content} mode="static" />
+      </ChatContextProvider>,
+    )
     await act(() => vi.dynamicImportSettled())
 
     expect(screen.getByPlaceholderText('mixed-width')).toBeInTheDocument()

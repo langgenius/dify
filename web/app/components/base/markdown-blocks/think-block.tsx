@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useChatContext } from '../chat/chat/context'
+import { useChatIsResponding } from '../chat/chat/context'
 import ThinkingDetails from './thinking-details'
 import { useElapsedTimer } from './use-elapsed-timer'
 
@@ -26,7 +26,7 @@ const removeEndThink = (children: React.ReactNode): React.ReactNode => {
 }
 
 const useThinkTimer = (children: React.ReactNode, responseState?: 'active' | 'complete') => {
-  const { isResponding } = useChatContext()
+  const isResponding = useChatIsResponding()
   const endThinkDetected = hasEndThink(children)
   const responseActive = responseState ? responseState === 'active' : isResponding === true
   // Stop when the marker arrives (normal completion) or the response is no longer
