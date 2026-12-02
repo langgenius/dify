@@ -19,6 +19,7 @@
 Description and rationale.
 
 **Alternatives considered:**
+
 - Alternative 1: Rejected because...
 
 ## Risks / Trade-offs
