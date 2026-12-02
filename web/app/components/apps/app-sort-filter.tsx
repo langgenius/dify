@@ -28,8 +28,6 @@ export function AppSortFilter({
   excludeLastModified = false,
 }: AppSortFilterProps) {
   const { t } = useTranslation(['app'])
-  const sortLabelId = useId()
-
   const options = [
     { value: 'last_modified', label: t(($) => $['studio.sort.lastModified'], { ns: 'app' }) },
     {
@@ -45,11 +43,31 @@ export function AppSortFilter({
     ? options.filter((option) => option.value !== 'last_modified')
     : options
 
-  const sortByLabel = t(($) => $['studio.sort.sortBy'], { ns: 'app' })
-
   return (
-    <Select<AppListSortBy>
-      items={items}
+    <AppSortSelect
+      label={t(($) => $['studio.sort.sortBy'], { ns: 'app' })}
+      options={items}
+      value={value}
+      onChange={onChange}
+    />
+  )
+}
+
+export function AppSortSelect<Value extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string
+  options: readonly { value: Value; label: string }[]
+  value: Value
+  onChange: (value: Value) => void
+}) {
+  const sortLabelId = useId()
+  return (
+    <Select<Value>
+      items={options}
       value={value}
       onValueChange={(nextValue) => {
         if (nextValue !== null) onChange(nextValue)
@@ -63,14 +81,14 @@ export function AppSortFilter({
             aria-hidden="true"
             className="shrink-0 font-normal text-text-tertiary"
           >
-            {sortByLabel}
+            {label}
           </span>{' '}
           <SelectValue className="min-w-0 truncate font-medium text-text-secondary" />
         </span>
       </SelectTrigger>
       <SelectContent>
-        {items.map((option) => (
-          <SelectItem<AppListSortBy> key={option.value} value={option.value}>
+        {options.map((option) => (
+          <SelectItem<Value> key={option.value} value={option.value}>
             <SelectItemText>{option.label}</SelectItemText>
             <SelectItemIndicator />
           </SelectItem>

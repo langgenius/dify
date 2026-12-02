@@ -12,7 +12,7 @@
   "errors.operationFailed": "無法完成此請求，請稍後重試。如果問題持續發生，請聯絡支援團隊。",
   "errors.requestInProgress": "上一個請求仍在處理中，請稍後再試。",
   "errors.unavailable": "服務暫時無法使用，請稍後再試。",
-  "planLimit.contactWorkspaceAdmin": "Contact your workspace admin to upgrade.",
+  "planLimit.contactWorkspaceAdmin": "請聯絡工作區擁有者或管理員升級方案。",
   "plans.community.btnText": "開始使用社區",
   "plans.community.description": "適用於個別使用者、小型團隊或非商業項目",
   "plans.community.features": [

@@ -12,7 +12,7 @@
   "errors.operationFailed": "हम यह अनुरोध पूरा नहीं कर सके। कृपया बाद में पुनः प्रयास करें। यदि समस्या बनी रहती है, तो सहायता से संपर्क करें।",
   "errors.requestInProgress": "आपका पिछला अनुरोध अभी भी संसाधित हो रहा है। कृपया थोड़ी देर में पुनः प्रयास करें।",
   "errors.unavailable": "यह सेवा अस्थायी रूप से अनुपलब्ध है। कृपया बाद में पुनः प्रयास करें।",
-  "planLimit.contactWorkspaceAdmin": "Contact your workspace admin to upgrade.",
+  "planLimit.contactWorkspaceAdmin": "योजना अपग्रेड करने के लिए कार्यस्थान के मालिक या किसी एडमिन से संपर्क करें।",
   "plans.community.btnText": "समुदाय के साथ आरंभ करें",
   "plans.community.description": "व्यक्तिगत उपयोगकर्ताओं, छोटे टीमों, या गैर-व्यावसायिक परियोजनाओं के लिए",
   "plans.community.features": [

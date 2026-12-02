@@ -33,6 +33,10 @@ const api = vi.hoisted(() => ({
   replace: vi.fn(),
   searchParams: new URLSearchParams(),
 }))
+// boundary: This suite exercises Studio with the temporary downgrade preview off.
+vi.mock(import('@/features/subscription-downgrade/preview-config'), () => ({
+  subscriptionDowngradePreview: { enabled: false },
+}))
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
   useRouter: () => ({ push: api.push, replace: api.replace }),

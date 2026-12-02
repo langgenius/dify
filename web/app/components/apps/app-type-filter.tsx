@@ -20,9 +20,14 @@ type AppListCategory = AppListUrlQuery['category']
 type AppTypeFilterProps = {
   value: AppListCategory
   onValueChange: (value: AppListCategory) => void
+  categories?: readonly AppListCategory[]
 }
 
-export function AppTypeFilter({ value, onValueChange }: AppTypeFilterProps) {
+export function AppTypeFilter({
+  value,
+  onValueChange,
+  categories = studioAppListCategories,
+}: AppTypeFilterProps) {
   const { t } = useTranslation(['app'])
 
   const options = useMemo(() => {
@@ -53,11 +58,11 @@ export function AppTypeFilter({ value, onValueChange }: AppTypeFilterProps) {
       },
     } satisfies Record<AppListCategory, { label: string; iconClassName: string }>
 
-    return studioAppListCategories.map((value) => ({
+    return categories.map((value) => ({
       value,
       ...optionsByCategory[value],
     }))
-  }, [t])
+  }, [categories, t])
 
   const isFiltered = value !== 'all'
   const typesLabel = t(($) => $['studio.filters.types'], { ns: 'app' })

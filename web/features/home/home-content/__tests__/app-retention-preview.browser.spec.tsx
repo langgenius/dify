@@ -39,6 +39,8 @@ async function renderPreview() {
   const { queryClient, wrapper } = createConsoleQueryWrapper()
   for (const app of recentApps) {
     const tags = app.id === 'app-3' ? [] : [{ id: 'support', name: 'Support', type: 'app' }]
+    if (app.id === 'app-3' || app.id === 'app-4')
+      tags.push({ id: 'billing', name: 'Billing', type: 'app' })
     seedAppDetail(queryClient, createAppDetailFixture({ id: app.id, tags }))
   }
   const i18n = createInstance()
@@ -121,10 +123,19 @@ it('combines filters and sorting while preserving selections outside the results
   await expect
     .element(dialog.getByRole('checkbox', { name: 'Recent app 3 Workflow' }))
     .not.toBeInTheDocument()
+  const billingTag = screen.getByRole('option', { name: 'Billing' })
+  await billingTag.click()
+  await expect.element(dialog.getByText('Apps (1)')).toBeVisible()
+  await billingTag.click()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(billingTag).not.toBeInTheDocument()
+  await expect.element(dialog).toBeVisible()
 
   await dialog.getByRole('combobox', { name: 'Creators' }).click()
   await screen.getByRole('option', { name: 'Sam' }).click()
   await expect.element(dialog.getByText('Apps (2)')).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(dialog).toBeVisible()
 
   await dialog.getByRole('combobox', { name: 'Sort by' }).click()
   await screen.getByRole('option', { name: 'Name Z–A' }).click()

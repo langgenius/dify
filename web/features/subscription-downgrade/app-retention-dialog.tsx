@@ -1,6 +1,7 @@
 'use client'
 
 import type { RecentAppResponse, Tag } from '@dify/contracts/api/console/apps/types.gen'
+import type { AppListUrlQuery } from '@/app/components/apps/query-params'
 import type { AppIconProps } from '@/app/components/base/app-icon'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
@@ -11,21 +12,16 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectItemIndicator,
-  SelectItemText,
-  SelectTrigger,
-  SelectValue,
-} from '@langgenius/dify-ui/select'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getAppModeLabel } from '@/app/components/app-sidebar/app-info/app-mode-labels'
+import { AppSortSelect } from '@/app/components/apps/app-sort-filter'
+import { AppTypeFilter } from '@/app/components/apps/app-type-filter'
+import { CreatorsFilterControl } from '@/app/components/apps/creators-filter'
 import AppIcon from '@/app/components/base/app-icon'
 import { SearchInput } from '@/app/components/base/search-input'
+import { TagFilterControl } from '@/features/tag-management/tag-filter'
 
 type RetentionCandidate = Readonly<{
   id: string
@@ -55,57 +51,6 @@ type AppRetentionDialogProps = Readonly<{
   }
 }>
 
-type SelectOption<Value> = { value: Value; label: string }
-
-function RetentionSelect<Value extends string>({
-  label,
-  value,
-  options,
-  onValueChange,
-  disabled,
-  showLabelPrefix,
-}: {
-  label: string
-  value: Value
-  options: readonly SelectOption<Value>[]
-  onValueChange: (value: Value) => void
-  disabled?: boolean
-  showLabelPrefix?: boolean
-}) {
-  return (
-    <Select<Value>
-      items={options}
-      value={value}
-      disabled={disabled}
-      onValueChange={(value) => {
-        if (value !== null) onValueChange(value)
-      }}
-    >
-      <SelectTrigger
-        aria-label={label}
-        className={cn('w-auto max-w-full min-w-0', showLabelPrefix && 'min-w-42')}
-      >
-        {showLabelPrefix && (
-          <span aria-hidden className="text-text-tertiary">
-            {label}{' '}
-          </span>
-        )}
-        <SelectValue className={value === '' ? 'text-text-tertiary' : 'text-text-secondary'}>
-          {value === '' ? label : undefined}
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        {options.map((option) => (
-          <SelectItem<Value> key={option.value} value={option.value}>
-            <SelectItemText>{option.label}</SelectItemText>
-            <SelectItemIndicator />
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  )
-}
-
 type SortOrder = 'lastUsed' | 'nameAscending' | 'nameDescending'
 
 function AppRetentionForm({
@@ -120,36 +65,38 @@ function AppRetentionForm({
   const { t } = useTranslation(['app', 'common'])
   const locale = useLocale()
   const [selectedIds, setSelectedIds] = useState(() => new Set(defaultSelectedIds))
-  const [mode, setMode] = useState<RetentionCandidate['mode'] | ''>('')
-  const [tagId, setTagId] = useState('')
-  const [creator, setCreator] = useState('')
+  const [category, setCategory] = useState<AppListUrlQuery['category']>('all')
+  const [tagIds, setTagIds] = useState<string[]>([])
+  const [creatorNames, setCreatorNames] = useState<string[]>([])
   const [sortOrder, setSortOrder] = useState<SortOrder>('lastUsed')
   const [search, setSearch] = useState('')
   const isAtLimit = selectedIds.size >= limit
-  const allOption = { value: '', label: t(($) => $['types.all'], { ns: 'app' }) } as const
-  const typeOptions = [...new Set(candidates.map((app) => app.mode))].map((value) => ({
-    value,
-    label: getAppModeLabel(value, t),
-  }))
-  const tagsById = new Map<string, string>()
-  const creators = new Set<string>()
-  for (const app of candidates) {
-    app.tags?.forEach((tag) => tagsById.set(tag.id, tag.name))
-    if (app.creatorName) creators.add(app.creatorName)
-  }
-  const tagOptions = Array.from(tagsById, ([value, label]) => ({ value, label }))
-  const creatorOptions = Array.from(creators, (name) => ({ value: name, label: name }))
-  const sortOptions: SelectOption<SortOrder>[] = [
+  const { categories, creatorOptions, tagOptions } = useMemo(() => {
+    const categories = new Set<AppListUrlQuery['category']>(['all'])
+    const creators = new Set<string>()
+    const tagsById = new Map<string, Pick<Tag, 'id' | 'name'>>()
+    for (const app of candidates) {
+      categories.add(app.mode)
+      if (app.creatorName) creators.add(app.creatorName)
+      app.tags?.forEach((tag) => tagsById.set(tag.id, tag))
+    }
+    return {
+      categories: [...categories],
+      creatorOptions: Array.from(creators, (name) => ({ id: name, name, avatarUrl: null })),
+      tagOptions: [...tagsById.values()],
+    }
+  }, [candidates])
+  const sortOptions = [
     { value: 'lastUsed', label: t(($) => $['endUser.lastUsed'], { ns: 'app' }) },
     { value: 'nameAscending', label: t(($) => $['endUser.nameAscending'], { ns: 'app' }) },
     { value: 'nameDescending', label: t(($) => $['endUser.nameDescending'], { ns: 'app' }) },
-  ]
+  ] satisfies { value: SortOrder; label: string }[]
   const searchTerm = search.trim().toLocaleLowerCase(locale)
   const visibleCandidates = candidates.filter(
     (app) =>
-      (!mode || app.mode === mode) &&
-      (!tagId || app.tags?.some((tag) => tag.id === tagId)) &&
-      (!creator || app.creatorName === creator) &&
+      (category === 'all' || app.mode === category) &&
+      tagIds.every((id) => app.tags?.some((tag) => tag.id === id)) &&
+      (creatorNames.length === 0 || (app.creatorName && creatorNames.includes(app.creatorName))) &&
       app.name.toLocaleLowerCase(locale).includes(searchTerm),
   )
   if (sortOrder !== 'lastUsed') {
@@ -183,32 +130,28 @@ function AppRetentionForm({
             <p className="system-xs-regular text-text-secondary">{labels.deadline}</p>
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <RetentionSelect
-            label={t(($) => $['studio.filters.types'], { ns: 'app' })}
-            value={mode}
-            options={[allOption, ...typeOptions]}
-            onValueChange={setMode}
-          />
-          <RetentionSelect
-            label={t(($) => $['tag.tags'], { ns: 'common' })}
-            value={tagId}
-            options={[allOption, ...tagOptions]}
-            onValueChange={setTagId}
+        <div className="flex flex-wrap items-center gap-2">
+          <AppTypeFilter value={category} onValueChange={setCategory} categories={categories} />
+          <TagFilterControl
+            type="app"
+            value={tagIds}
+            options={tagOptions}
+            onChange={setTagIds}
             disabled={tagsLoading}
+            showTagManagement={false}
+            showLeadingIcon={false}
+            triggerClassName="min-w-0"
           />
-          <RetentionSelect
-            label={t(($) => $['studio.filters.creators'], { ns: 'app' })}
-            value={creator}
-            options={[allOption, ...creatorOptions]}
-            onValueChange={setCreator}
+          <CreatorsFilterControl
+            value={creatorNames}
+            options={creatorOptions}
+            onChange={setCreatorNames}
           />
-          <RetentionSelect
+          <AppSortSelect
             label={t(($) => $['endUser.sortBy'], { ns: 'app' })}
             value={sortOrder}
             options={sortOptions}
-            onValueChange={setSortOrder}
-            showLabelPrefix
+            onChange={setSortOrder}
           />
           <SearchInput
             value={search}

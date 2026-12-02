@@ -17,12 +17,13 @@ import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { CompactTagFilterTrigger } from './compact-tag-filter-trigger'
 import { TagFilterPopover } from './tag-filter-popover'
-import { TagSearchContent } from './tag-search-content'
+import { TagSearchContent, TagSearchContentView } from './tag-search-content'
 
-const tagFilterComboboxFilter: NonNullable<ComboboxProps<Tag['id'], true, Tag>['filter']> = (
-  tag,
-  query,
-) => tag.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())
+type TagFilterOption = Pick<Tag, 'id' | 'name'> & Partial<Pick<Tag, 'type'>>
+
+const tagFilterComboboxFilter: NonNullable<
+  ComboboxProps<Tag['id'], true, TagFilterOption>['filter']
+> = (tag, query) => tag.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())
 
 type TagFilterProps = {
   iconOnly?: boolean
@@ -35,6 +36,12 @@ type TagFilterProps = {
   showLeadingIcon?: boolean
   triggerClassName?: string
 }
+
+type TagFilterControlProps = TagFilterProps & {
+  options: readonly TagFilterOption[]
+  disabled?: boolean
+}
+
 function useWorkspaceTags(type: TagType) {
   return useQuery(
     consoleQuery.tags.get.queryOptions({
@@ -88,7 +95,14 @@ export function CompactTagFilter({
   )
 }
 
-export const TagFilter = ({
+export function TagFilter(props: TagFilterProps) {
+  const { data: options = [] } = useWorkspaceTags(props.type)
+  return <TagFilterControl {...props} options={options} />
+}
+
+export function TagFilterControl({
+  options,
+  disabled = false,
   iconOnly = false,
   type,
   value,
@@ -98,15 +112,16 @@ export const TagFilter = ({
   showLeadingIcon = true,
   triggerClassName,
   portalProps,
-}: TagFilterProps) => {
+}: TagFilterControlProps) {
   const { t } = useTranslation(['common'])
   const [open, setOpen] = useState(false)
   const [inputValue, setInputValue] = useState('')
 
-  const { data: tagList = [] } = useWorkspaceTags(type)
-
-  const tagById = useMemo(() => new Map(tagList.map((tag) => [tag.id, tag])), [tagList])
-  const tagOptions = useMemo(() => tagList.filter((tag) => tag.type === type), [tagList, type])
+  const tagById = useMemo(() => new Map(options.map((tag) => [tag.id, tag])), [options])
+  const tagOptions = useMemo(
+    () => options.filter((tag) => tag.type === undefined || tag.type === type),
+    [options, type],
+  )
   const tagItems = useMemo(
     () =>
       createComboboxItems(tagOptions, {
@@ -136,10 +151,11 @@ export const TagFilter = ({
     : placeholderLabel
 
   return (
-    <Combobox<Tag['id'], true, Tag>
-      open={open}
+    <Combobox<Tag['id'], true, TagFilterOption>
+      open={open && !disabled}
       onOpenChange={setOpen}
       items={tagItems}
+      disabled={disabled}
       multiple
       value={value}
       onValueChange={(nextValue) => onChange(nextValue)}
@@ -149,6 +165,7 @@ export const TagFilter = ({
     >
       <div className="relative">
         <ComboboxTrigger
+          disabled={disabled}
           aria-label={triggerLabel}
           className={cn(
             'flex h-8 w-full min-w-0 items-center gap-1 rounded-lg border-[0.5px] border-transparent bg-components-input-bg-normal py-0 text-start system-sm-regular whitespace-nowrap select-none',
@@ -198,6 +215,7 @@ export const TagFilter = ({
         {!!value.length && (
           <IconButton
             size="xs"
+            disabled={disabled}
             aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
             className="group/clear absolute inset-e-2 top-1/2 -translate-y-1/2"
             onClick={(event) => {
@@ -217,14 +235,23 @@ export const TagFilter = ({
               aria-label={triggerLabel}
               className="w-60 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-0 shadow-lg backdrop-blur-[5px]"
             >
-              <TagSearchContent
-                type={type}
-                canBindOrUnbindTags
-                allowCreate={false}
-                onOpenTagManagement={onOpenTagManagement}
-                showTagManagement={showTagManagement}
-                onClose={() => setOpen(false)}
-              />
+              {showTagManagement ? (
+                <TagSearchContent
+                  type={type}
+                  canBindOrUnbindTags
+                  allowCreate={false}
+                  onOpenTagManagement={onOpenTagManagement}
+                  onClose={() => setOpen(false)}
+                />
+              ) : (
+                <TagSearchContentView
+                  type={type}
+                  canBindOrUnbindTags
+                  canManageTags={false}
+                  allowCreate={false}
+                  showTagManagement={false}
+                />
+              )}
             </ComboboxPopup>
           </ComboboxPositioner>
         </ComboboxPortal>

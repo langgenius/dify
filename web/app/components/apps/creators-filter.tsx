@@ -41,14 +41,13 @@ type CreatorOption = {
   id: string
   name: string
   avatarUrl: string | null
-  isYou: boolean
+  isYou?: boolean
 }
 
 const baseChipClassName =
   'flex h-8 items-center whitespace-nowrap rounded-lg border-[0.5px] px-2 text-[13px] leading-4 transition-colors motion-reduce:transition-none'
 
 const CreatorsFilter = ({ value, onChange }: CreatorsFilterProps) => {
-  const { t } = useTranslation(['app', 'common'])
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile.id,
@@ -56,7 +55,6 @@ const CreatorsFilter = ({ value, onChange }: CreatorsFilterProps) => {
   const { data: membersData } = useQuery(
     consoleQuery.workspaces.current.members.get.queryOptions({ input: {} }),
   )
-  const triggerRef = useRef<HTMLButtonElement>(null)
 
   const creatorOptions = useMemo<CreatorOption[]>(() => {
     const members = membersData?.accounts ?? []
@@ -75,6 +73,17 @@ const CreatorsFilter = ({ value, onChange }: CreatorsFilterProps) => {
         isYou: member.id === currentUserId,
       }))
   }, [currentUserId, membersData?.accounts])
+
+  return <CreatorsFilterControl options={creatorOptions} value={value} onChange={onChange} />
+}
+
+export function CreatorsFilterControl({
+  options: creatorOptions,
+  value,
+  onChange,
+}: CreatorsFilterProps & { options: readonly CreatorOption[] }) {
+  const { t } = useTranslation(['app', 'common'])
+  const triggerRef = useRef<HTMLButtonElement>(null)
 
   const creatorMap = useMemo(
     () => new Map(creatorOptions.map((creator) => [creator.id, creator])),

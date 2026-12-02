@@ -195,7 +195,7 @@ it.each([true, false])(
       await expect.element(dialogUpgrade).not.toBeInTheDocument()
       await expect
         .element(dialog)
-        .toHaveAccessibleDescription('Contact your workspace admin to upgrade.')
+        .toHaveAccessibleDescription('Contact workspace owner or an admin to upgrade plan')
     }
   },
 )

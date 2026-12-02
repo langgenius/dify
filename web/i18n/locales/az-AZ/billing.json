@@ -12,7 +12,7 @@
   "errors.operationFailed": "Bu sorğunu tamamlaya bilmədik. Zəhmət olmasa, sonra yenidən cəhd edin. Problem davam edərsə, dəstək xidməti ilə əlaqə saxlayın.",
   "errors.requestInProgress": "Əvvəlki sorğunuz hələ də emal olunur. Zəhmət olmasa, bir azdan yenidən cəhd edin.",
   "errors.unavailable": "Bu xidmət müvəqqəti olaraq əlçatan deyil. Zəhmət olmasa, sonra yenidən cəhd edin.",
-  "planLimit.contactWorkspaceAdmin": "Contact your workspace admin to upgrade.",
+  "planLimit.contactWorkspaceAdmin": "Planı yüksəltmək üçün iş sahəsinin sahibi və ya administratoru ilə əlaqə saxlayın.",
   "plans.community.btnText": "Başla",
   "plans.community.description": "Açıq mənbə həvəskarları, fərdi proqramçılar və qeyri-kommersiya layihələri üçün",
   "plans.community.features": [

@@ -12,7 +12,7 @@
   "errors.operationFailed": "We couldn't complete this request. Please try again later. If the problem persists, contact support.",
   "errors.requestInProgress": "Your previous request is still being processed. Please try again in a moment.",
   "errors.unavailable": "This service is temporarily unavailable. Please try again later.",
-  "planLimit.contactWorkspaceAdmin": "Contact your workspace admin to upgrade.",
+  "planLimit.contactWorkspaceAdmin": "Contact workspace owner or an admin to upgrade plan",
   "plans.community.btnText": "Get Started",
   "plans.community.description": "For open-source enthusiasts, individual developers, and non-commercial projects",
   "plans.community.features": [
