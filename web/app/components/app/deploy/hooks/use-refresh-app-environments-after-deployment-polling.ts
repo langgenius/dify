@@ -3,6 +3,7 @@
 import { hashKey, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { hasDeploymentsRequiringPolling } from '../utils/environment-deployment'
 
 export function useRefreshAppEnvironmentsAfterDeploymentPolling(appId: string) {
@@ -43,7 +44,7 @@ export function useRefreshAppEnvironmentsAfterDeploymentPolling(appId: string) {
 
       const isCurrentlyPolling = isPolling()
       if (wasPolling && !isCurrentlyPolling) {
-        void queryClient.invalidateQueries({ queryKey: appEnvironmentsQuery.queryKey })
+        void invalidateQueryKeys(queryClient, [appEnvironmentsQuery.queryKey])
       }
       wasPolling = isCurrentlyPolling
     })

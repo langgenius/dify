@@ -45,9 +45,9 @@ from models.agent_soul_state import build_initial_agent_soul
 from models.model import App, AppMode, AppModelConfig, IconType, Site, load_annotation_reply_config
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow, resolve_workflow_kind
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictError
-from services.agent.home_snapshot_service import AgentHomeSnapshotService
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.workspace_service import AgentWorkspaceService
 from services.billing_service import BillingService
@@ -712,8 +712,7 @@ class AppService:
                         binding_id=binding.id,
                     )
                 retired_binding_ids.append(binding.id)
-            retired_snapshot_ids = AgentHomeSnapshotService.retire_all_for_agent(
-                session=session,
+            retired_snapshot_ids = AgentWorkspaceRepository(session=session).retire_home_snapshots_for_agent(
                 tenant_id=app.tenant_id,
                 agent_id=backing_agent.id,
             )

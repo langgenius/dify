@@ -3,10 +3,10 @@ import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext
 import { mergeRegister } from '@lexical/utils'
 import { $insertNodes, COMMAND_PRIORITY_EDITOR, createCommand } from 'lexical'
 import { memo, useEffect } from 'react'
+import { DELETE_LAST_RUN_COMMAND } from './commands'
 import { $createLastRunBlockNode, LastRunBlockNode } from './node'
 
 export const INSERT_LAST_RUN_BLOCK_COMMAND = createCommand<void>('INSERT_LAST_RUN_BLOCK_COMMAND')
-export const DELETE_LAST_RUN_COMMAND = createCommand<void>('DELETE_LAST_RUN_COMMAND')
 
 const LastRunBlock = memo(({ onInsert, onDelete }: LastRunBlockType) => {
   const [editor] = useLexicalComposerContext()

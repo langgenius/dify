@@ -306,25 +306,23 @@ export const reconcileOverviewAfterTasksAtom = atom(
     // Stopped snapshots do not re-evaluate their interval, so a newly observed terminal task must
     // refresh them; their interval then keeps polling until they catch up with that task.
     if (refreshSnapshots) {
-      for (const queryKey of [
-        overview.stats.get.key({ input }),
-        overview.queryOutcomes.get.key({ input }),
-        overview.inventory.get.key({ input }),
-      ])
-        void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false })
+      void invalidateQueryKeys(
+        queryClient,
+        [
+          overview.stats.get.key({ input }),
+          overview.queryOutcomes.get.key({ input }),
+          overview.inventory.get.key({ input }),
+        ],
+        { cancelRefetch: false },
+      )
     }
     const keys = [overview.attention.get.key({ input }), overview.activity.get.key({ input })]
     if (get(deploymentEditionAtom) === 'CLOUD') {
-      void Promise.allSettled([
-        queryClient.invalidateQueries(
-          { queryKey: consoleQuery.features.get.key() },
-          { cancelRefetch: false },
-        ),
-        queryClient.invalidateQueries(
-          { queryKey: consoleQuery.features.vectorSpace.get.key() },
-          { cancelRefetch: false },
-        ),
-      ])
+      void invalidateQueryKeys(
+        queryClient,
+        [consoleQuery.features.get.key(), consoleQuery.features.vectorSpace.get.key()],
+        { cancelRefetch: false },
+      ).catch(() => undefined)
     }
     await Promise.all(
       keys.map(async (queryKey) => {
@@ -343,14 +341,16 @@ export const resumeOverviewPollingAtom = atom(null, async (get) => {
   const queryClient = get(queryClientAtom)
   const input = { params: { control_space_id: get(overviewKnowledgeSpaceIdAtom) } }
   const overview = consoleQuery.knowledgeFs.spaces.byControlSpaceId.overview
-  await Promise.all(
+  await invalidateQueryKeys(
+    queryClient,
     [
       overview.stats.get.key({ input }),
       overview.queryOutcomes.get.key({ input }),
       overview.inventory.get.key({ input }),
       overview.attention.get.key({ input }),
       overview.activity.get.key({ input }),
-    ].map((queryKey) => queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false })),
+    ],
+    { cancelRefetch: false },
   )
 })
 export const retryOverviewActivityPreviewAtom = atom(null, (get) => {

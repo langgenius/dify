@@ -32,6 +32,7 @@ import {
 import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { streamEvents } from '@/service/event-stream'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { lastRunQueryKey, workflowRunHistoryQueryOptions } from '@/service/workflow-queries'
 import { useExternalWaitRun } from './use-external-wait-run'
 import { useNodesSyncDraft, useNodesSyncDraftByCanEdit } from './use-nodes-sync-draft'
@@ -135,14 +136,11 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   const resource = useAtomValue(editorResourceAtom)
   const queryClient = useQueryClient()
   const invalidAllLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource) }),
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource)]),
     [queryClient, resource],
   )
   const invalidateRunHistory = useCallback(
-    () =>
-      queryClient.invalidateQueries({
-        queryKey: workflowRunHistoryQueryOptions(resource).queryKey,
-      }),
+    () => invalidateQueryKeys(queryClient, [workflowRunHistoryQueryOptions(resource).queryKey]),
     [queryClient, resource],
   )
 

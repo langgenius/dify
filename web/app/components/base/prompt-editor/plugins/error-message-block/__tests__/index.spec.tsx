@@ -7,8 +7,8 @@ import {
   selectRootEnd,
   waitForEditorReady,
 } from '../../__tests__/test-helpers'
+import { DELETE_ERROR_MESSAGE_COMMAND } from '../commands'
 import {
-  DELETE_ERROR_MESSAGE_COMMAND,
   ErrorMessageBlock,
   ErrorMessageBlockNode,
   INSERT_ERROR_MESSAGE_BLOCK_COMMAND,

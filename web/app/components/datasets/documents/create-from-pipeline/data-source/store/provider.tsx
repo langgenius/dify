@@ -1,12 +1,5 @@
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
-import { createContext } from 'react'
-import { createDataSourceStore } from './'
-
-type DataSourceStoreApi = ReturnType<typeof createDataSourceStore>
-
-type DataSourceContextType = DataSourceStoreApi | null
-
-export const DataSourceContext = createContext<DataSourceContextType>(null)
+import { createDataSourceStore, DataSourceContext } from './'
 
 type DataSourceProviderProps = {
   children: React.ReactNode

@@ -62,6 +62,7 @@ import { useExternalAgentSingleRun } from '@/features/agent-v2/external-agent/wo
 import { consoleClient, consoleQuery } from '@/service/console'
 import { streamEvents } from '@/service/event-stream'
 import { markErrorHandled } from '@/service/handled-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { fetchNodeInspectVars, singleNodeRun } from '@/service/workflow'
 import { lastRunQueryKey } from '@/service/workflow-queries'
 import useInspectVarsCrud from '../../../hooks/use-inspect-vars-crud'
@@ -368,10 +369,9 @@ const useOneStepRun = <T>({
     [workflowStore, store],
   )
   const queryClient = useQueryClient()
-  const invalidLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource, id) }),
-    [queryClient, id, resource],
-  )
+  const invalidLastRun = useCallback(async () => {
+    await invalidateQueryKeys(queryClient, [lastRunQueryKey(resource, id)])
+  }, [queryClient, id, resource])
   const [runResult, doSetRunResult] = useState<NodeTracing | null>(null)
   const { appendNodeInspectVars, invalidateSysVarValues, invalidateConversationVarValues } =
     useInspectVarsCrud()

@@ -35,13 +35,20 @@ function itemList(entries: unknown[]) {
 describe('matchesAccept', () => {
   it.each([
     ['report.PDF', '', '.pdf', true],
+    ['report.pdf', '', '.PDF', true],
+    ['report.pdf.exe', '', '.pdf', false],
     ['archive.tar.gz', '', '.gz', true],
     ['photo.png', 'image/png', 'image/*', true],
+    ['photo.png', 'images/png', 'image/*', false],
     ['notes.txt', 'text/plain;charset=utf-8', 'text/plain', true],
+    ['data.csv', 'text/csv;charset=utf-8', 'text/csv;charset=utf-8', true],
+    ['export', 'text/csv', '.csv, text/csv', true],
     ['anything.bin', '', '*/*', true],
     ['anything.bin', '', '', true],
+    ['anything.bin', '', ' , ', true],
+    ['anything.bin', '', undefined, true],
     ['photo.png', 'image/png', '.csv, text/csv', false],
-  ])('%s (%s) against "%s" is %s', (name, type, accept, expected) => {
+  ])('%s (%s) against %o is %s', (name, type, accept, expected) => {
     expect(matchesAccept(file(name, type), accept)).toBe(expected)
   })
 })
@@ -65,5 +72,41 @@ describe('expandDataTransferItems', () => {
     ])
 
     await expect(expandDataTransferItems(itemList([folder]))).resolves.toEqual([readable])
+  })
+
+  it('keeps entries read before a directory reader error and handles empty folders', async () => {
+    const readable = file('ok.md')
+    let called = false
+    const failingFolder = {
+      isFile: false,
+      isDirectory: true,
+      name: 'docs',
+      createReader: () => ({
+        readEntries: (resolve: (entries: unknown[]) => void, reject: (error: Error) => void) => {
+          if (!called) {
+            called = true
+            resolve([fileEntry(readable)])
+          } else {
+            reject(new Error('read failed'))
+          }
+        },
+      }),
+    }
+    const emptyFolder = directoryEntry('empty', [])
+
+    await expect(expandDataTransferItems(itemList([failingFolder, emptyFolder]))).resolves.toEqual([
+      readable,
+    ])
+  })
+
+  it('ignores non-file items and falls back to getAsFile when webkitGetAsEntry returns null', async () => {
+    const fallback = file('plain.txt', 'text/plain')
+    const items = [
+      { kind: 'string', webkitGetAsEntry: () => null, getAsFile: () => null },
+      { kind: 'file', webkitGetAsEntry: () => null, getAsFile: () => fallback },
+      { kind: 'file', webkitGetAsEntry: () => null, getAsFile: () => null },
+    ] as unknown as DataTransferItemList
+
+    await expect(expandDataTransferItems(items)).resolves.toEqual([fallback])
   })
 })

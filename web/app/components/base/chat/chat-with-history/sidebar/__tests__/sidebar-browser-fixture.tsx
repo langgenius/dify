@@ -98,7 +98,7 @@ export function setupSidebarBrowser() {
     })
     onTestFinished(fake)
     const oldUrl = window.location.href
-    window.history.replaceState({}, '', '/')
+    window.history.replaceState({}, '', '/chat/app-1')
     onTestFinished(() => {
       window.history.replaceState({}, '', oldUrl)
     })
@@ -123,11 +123,13 @@ export function setupSidebarBrowser() {
     connections: ConnectionsState = createChatConnections(),
     installedAppInfo?: InstalledAppResponse,
   ) {
+    const routeUrl = installedAppInfo ? `/explore/installed/${installedAppInfo.id}` : '/chat/app-1'
     const { Owner, queryClient } = createChatHistoryTestEnvironment({
       currentConversationId: '1',
       conversations,
       pinnedConversations,
       appInfo,
+      url: routeUrl,
       ...options,
     })
     const { wrapper: QueryProvider } = createConsoleQueryWrapper({
@@ -144,7 +146,7 @@ export function setupSidebarBrowser() {
       )
     }
     const HistoryOwner = installedAppInfo ? InstalledOwner : Owner
-    const { NavigationProvider } = createTestNavigation({ url: '/chat/app-1' })
+    const { NavigationProvider } = createTestNavigation({ url: routeUrl })
     const view = (displayProps = options.ownerProps) => (
       <NavigationProvider>
         <QueryProvider>

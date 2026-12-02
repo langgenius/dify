@@ -697,6 +697,9 @@ class TestCelerySslCases:
                 "schedule": timedelta(minutes=5),
             }
             assert "tasks.workflow_run_archive_deletion_tasks" in celery_app.conf["imports"]
+            from extensions.ext_celery import DATASET_TASK_MODULES
+
+            assert set(DATASET_TASK_MODULES) <= set(celery_app.conf["imports"])
             import_module("tasks.workflow_run_archive_deletion_tasks")
             task_name = "tasks.workflow_run_archive_deletion_tasks.delete_workflow_run_archive_task"
             archive_deletion = celery_app.tasks[task_name]
@@ -711,6 +714,20 @@ class TestCelerySslCases:
             assert celery_app.conf["beat_schedule"]["evaluation-run-reconciler"]["task"] == (
                 "tasks.evaluation_task.reconcile_stale_evaluation_runs"
             )
+
+        def test_celery_init_registers_dataset_tasks_dispatched_through_lazy_imports(self) -> None:
+            from extensions.ext_celery import DATASET_TASK_MODULES
+
+            celery_app = Celery("dataset-task-registration")
+            celery_app.conf.update(imports=DATASET_TASK_MODULES)
+            # The worker loads conf.imports at startup; the knowledge services only import
+            # these modules inside the functions that dispatch them.
+            celery_app.loader.import_default_modules()
+
+            registered = set(celery_app.tasks)
+            for module in DATASET_TASK_MODULES:
+                task_name = f"{module}.{module.rsplit('.', 1)[1]}"
+                assert task_name in registered
 
 
 class TestCommunityTelemetryCeleryCases:

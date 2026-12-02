@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type {
   Condition,
   HandleAddSubVariableCondition,
@@ -8,6 +9,7 @@ import type {
   HandleUpdateCondition,
   HandleUpdateSubVariableCondition,
 } from '../../types'
+import type { ConditionWrapProps } from '../condition-wrap'
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RiLoopLeftLine } from '@remixicon/react'
@@ -32,6 +34,7 @@ type ConditionListProps = {
   onUpdateSubVariableCondition?: HandleUpdateSubVariableCondition
   onToggleSubVariableConditionLogicalOperator?: HandleToggleSubVariableConditionLogicalOperator
   availableVars: NodeOutPutVar[]
+  renderConditionWrap?: (props: ConditionWrapProps) => ReactNode
 }
 const ConditionList = ({
   isSubVariable,
@@ -50,6 +53,7 @@ const ConditionList = ({
   availableNodes,
   numberVariables,
   availableVars,
+  renderConditionWrap,
 }: ConditionListProps) => {
   const doToggleConditionLogicalOperator = useCallback(
     (conditionId?: string) => {
@@ -111,6 +115,7 @@ const ConditionList = ({
           numberVariables={numberVariables}
           isSubVariableKey={isSubVariable}
           availableVars={availableVars}
+          renderConditionWrap={renderConditionWrap}
         />
       ))}
     </div>

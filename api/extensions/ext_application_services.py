@@ -31,6 +31,7 @@ from extensions.application_services.agent import (
     build_agent_app_services,
     build_agent_invite_options_service,
     build_agent_observability,
+    build_agent_resource_collection_service,
     build_agent_version_service,
 )
 from extensions.application_services.app import AppServices, build_app_api_key_service, build_app_services
@@ -139,10 +140,11 @@ from services.agent.agent_tracing_config_service import AgentTracingConfigServic
 from services.agent.app_composer import redact_published_agent_composer
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.observability_contracts import AgentObservability
+from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer_gateway import WorkflowComposerGateway
-from services.agent.workflow_composer_store import WorkflowComposerQuery
+from services.agent.workflow_composer_store import WorkflowComposerStore
 from services.agent_tool_inner_service import AgentToolInnerService
 from services.annotation_command_service import AnnotationCommandService
 from services.annotation_import_service import AnnotationImportLimits, AnnotationImportQuota, AnnotationImportService
@@ -371,6 +373,7 @@ class ApplicationServices:
     annotation_reply: AnnotationReplyService
     rbac: RBACServices
     agent_apps: AgentAppServices
+    agent_resource_collection: AgentResourceCollectionService
     agent_tools: AgentToolInnerService
     plugin_apps: PluginAppInvocationService
     plugin_nodes: PluginNodeInvocationService
@@ -378,7 +381,7 @@ class ApplicationServices:
     snippets: SnippetService
     snippet_generation: SnippetGenerateService
     app_generation: AppGenerateService
-    workflow_composer_query: WorkflowComposerQuery
+    workflow_composer_store: WorkflowComposerStore
     workflow_composer: WorkflowComposerGateway
     agent_versions: AgentVersionService
     agent_invite_options: AgentInviteOptionsService
@@ -872,7 +875,7 @@ def build_application_services(
             knowledge_retrieval=knowledge.retrieval,
         ),
         app_generation=app_generation,
-        workflow_composer_query=WorkflowComposerRepository(session_factory=database_client),
+        workflow_composer_store=WorkflowComposerRepository(session_factory=database_client),
         workflow_composer=WorkflowComposerGateway(session_factory=database_client),
         workflow_test_credentials=WorkflowTestCredentialService(
             drafts=AppDefinitionQueryRepository(session_factory=database_client),
@@ -900,6 +903,7 @@ def build_application_services(
             app_generation=app_generation,
             config_files=file_grant_repository,
         ),
+        agent_resource_collection=build_agent_resource_collection_service(database_client=database_client),
         agent_versions=build_agent_version_service(database_client=database_client),
         agent_invite_options=build_agent_invite_options_service(
             database_client=database_client, rbac_members=rbac.members

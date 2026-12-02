@@ -41,8 +41,6 @@ const { mockGet, mockPost, mockRequest } = vi.hoisted(() => ({
 }))
 
 vi.mock('@/service/base', () => ({
-  get: mockGet,
-  post: mockPost,
   request: mockRequest,
 }))
 
@@ -60,12 +58,6 @@ mockRequest.mockImplementation(
     })
   },
 )
-
-vi.mock('@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list', () => ({
-  default: () => ({
-    refreshPluginList: vi.fn(),
-  }),
-}))
 
 vi.mock('@/context/permission-state', async () => {
   const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
@@ -1032,6 +1024,41 @@ describe('useInvalidateInstalledPluginList', () => {
 
     expect(queryClient.getQueryState(providerToolsKey)?.isInvalidated).toBe(true)
   })
+
+  it('cancels an in-flight first load before invalidating so stale pre-write plugins cannot win', async () => {
+    const queryClient = createQueryClient()
+    const firstLoad = createDeferred<{ plugins: unknown[]; has_more: boolean }>()
+    const freshPlugin = createInstalledPlugin('fresh-tool-plugin', PluginCategoryEnum.tool)
+    const stalePlugin = createInstalledPlugin('stale-tool-plugin', PluginCategoryEnum.tool)
+    mockGet.mockReturnValueOnce(firstLoad.promise).mockResolvedValueOnce({
+      plugins: [freshPlugin],
+      has_more: false,
+    })
+
+    const { result } = renderHook(
+      () => ({
+        list: useInstalledPluginList({ category: PluginCategoryEnum.tool }),
+        invalidate: useInvalidateInstalledPluginList(),
+      }),
+      { wrapper: createWrapper(queryClient) },
+    )
+
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(1))
+
+    await act(async () => {
+      await result.current.invalidate(PluginCategoryEnum.tool)
+    })
+
+    await act(async () => {
+      firstLoad.resolve({ plugins: [stalePlugin], has_more: false })
+    })
+
+    await waitFor(() => {
+      expect(result.current.list.data?.plugins.map((plugin) => plugin.plugin_id)).toEqual([
+        'fresh-tool-plugin',
+      ])
+    })
+  })
 })
 
 describe('usePluginTaskList', () => {
@@ -1245,6 +1272,55 @@ describe('usePluginTaskList', () => {
       expect(queryClient.getQueryData(pluginTaskListKey)).toEqual({
         tasks: [startedTask, staleTask],
       })
+    })
+  })
+
+  it('cancels an in-flight first task-list load before invalidating', async () => {
+    const queryClient = createQueryClient()
+    queryClient.setQueryData(
+      consoleQuery.workspaces.current.plugin.permission.fetch.get.queryKey(),
+      {
+        install_permission: PermissionType.admin,
+        debug_permission: PermissionType.admin,
+      },
+    )
+    const firstLoad = createDeferred<{ tasks: PluginInstallTask[] }>()
+    const staleTask: PluginInstallTask = {
+      id: 'task-stale',
+      created_at: '2026-06-04T03:34:59.578653Z',
+      updated_at: '2026-06-04T03:34:59.578653Z',
+      status: TaskStatus.running,
+      total_plugins: 1,
+      completed_plugins: 0,
+      plugins: [],
+    }
+    const freshTask: PluginInstallTask = {
+      id: 'task-fresh',
+      created_at: '2026-06-05T03:34:59.578653Z',
+      updated_at: '2026-06-05T03:34:59.578653Z',
+      status: TaskStatus.success,
+      total_plugins: 1,
+      completed_plugins: 1,
+      plugins: [],
+    }
+    mockGet.mockReturnValueOnce(firstLoad.promise).mockResolvedValueOnce({ tasks: [freshTask] })
+
+    const { result } = renderHook(() => usePluginTaskList(PluginCategoryEnum.tool), {
+      wrapper: createWrapper(queryClient),
+    })
+
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(1))
+
+    await act(async () => {
+      await result.current.invalidatePluginTasks()
+    })
+
+    await act(async () => {
+      firstLoad.resolve({ tasks: [staleTask] })
+    })
+
+    await waitFor(() => {
+      expect(queryClient.getQueryData(pluginTaskListKey)).toEqual({ tasks: [freshTask] })
     })
   })
 })

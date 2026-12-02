@@ -18,6 +18,7 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
 import { useAppFavicon } from '@/hooks/use-app-favicon'
 import { changeLanguage } from '@/i18n/client'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   AppSourceType,
   delConversation,
@@ -202,21 +203,20 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
     if (currentConversationId === newConversationId) return ''
     return currentConversationId
   }, [currentConversationId, newConversationId])
-  const { data: appPinnedConversationData } = useQuery(
-    shareConversationsQueryOptions(
-      {
-        appSourceType,
-        appId,
-        pinned: true,
-        limit: 100,
-      },
-      {
-        enabled: !!appId,
-        refetchOnWindowFocus: false,
-        refetchOnReconnect: false,
-      },
-    ),
+  const pinnedConversationListQueryOptions = shareConversationsQueryOptions(
+    {
+      appSourceType,
+      appId,
+      pinned: true,
+      limit: 100,
+    },
+    {
+      enabled: !!appId,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+    },
   )
+  const { data: appPinnedConversationData } = useQuery(pinnedConversationListQueryOptions)
   const conversationListQueryOptions = shareConversationsQueryOptions(
     {
       appSourceType,
@@ -253,7 +253,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
   )
   const queryClient = useQueryClient()
   const invalidateShareConversations = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: shareQueryKeys.conversations })
+    void invalidateQueryKeys(queryClient, [shareQueryKeys.conversations])
   }, [queryClient])
   const [clearChatList, setClearChatList] = useState(false)
   const [isResponding, setIsResponding] = useState(false)
@@ -583,17 +583,23 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
       setConversationRenaming(true)
       try {
         await renameConversation(appSourceType, appId, conversationId, newName)
-        updateConversationList(
-          queryClient,
+        // The renamed conversation can be in either list, so patch both.
+        for (const queryKey of [
+          pinnedConversationListQueryOptions.queryKey,
           conversationListQueryOptions.queryKey,
-          (data) =>
-            data && {
-              ...data,
-              data: data.data.map((item) =>
-                item.id === conversationId ? { ...item, name: newName } : item,
-              ),
-            },
-        )
+        ]) {
+          updateConversationList(
+            queryClient,
+            queryKey,
+            (data) =>
+              data && {
+                ...data,
+                data: data.data.map((item) =>
+                  item.id === conversationId ? { ...item, name: newName } : item,
+                ),
+              },
+          )
+        }
         onSuccess()
       } catch (error) {
         reportRequestError(error)
@@ -607,6 +613,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
       t,
       conversationRenaming,
       queryClient,
+      pinnedConversationListQueryOptions.queryKey,
       conversationListQueryOptions.queryKey,
     ],
   )

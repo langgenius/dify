@@ -1,5 +1,5 @@
-import type { UpdateWorkflowNodesMapPayload } from './index'
-import type { WorkflowNodesMap } from './node'
+import type { WorkflowNodesMap } from '../../types'
+import type { UpdateWorkflowNodesMapPayload } from './commands'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import {
   PreviewCard,
@@ -24,9 +24,13 @@ import { VariableLabelInEditor } from '@/app/components/workflow/nodes/_base/com
 import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { isExceptionVariable } from '@/app/components/workflow/utils'
 import { useSelectOrDelete } from '../../hooks'
+import { hasRegisteredNodeType } from '../../utils'
+import {
+  DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND,
+  UPDATE_WORKFLOW_NODES_MAP,
+  WORKFLOW_VARIABLE_BLOCK_NODE_TYPE,
+} from './commands'
 import { WorkflowVariableWarningContext } from './context'
-import { DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND, UPDATE_WORKFLOW_NODES_MAP } from './index'
-import { WorkflowVariableBlockNode } from './node'
 import { useLlmModelPluginInstalled } from './use-llm-model-plugin-installed'
 
 type WorkflowVariableBlockComponentProps = {
@@ -84,7 +88,7 @@ const WorkflowVariableBlockComponent = ({
   const store = useStoreApi()
 
   useEffect(() => {
-    if (!editor.hasNodes([WorkflowVariableBlockNode]))
+    if (!hasRegisteredNodeType(editor, WORKFLOW_VARIABLE_BLOCK_NODE_TYPE))
       throw new Error('WorkflowVariableBlockPlugin: WorkflowVariableBlock not registered on editor')
 
     return mergeRegister(
