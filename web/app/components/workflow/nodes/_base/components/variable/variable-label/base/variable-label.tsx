@@ -32,16 +32,14 @@ const VariableLabel = ({
     isRagVariableVar(variables)
   )
 
-  const badge = (
-    <div
-      className={cn(
-        'inline-flex h-6 max-w-full items-center space-x-0.5 rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark px-1.5 shadow-xs',
-        className,
-      )}
-      onClick={onClick}
-      ref={ref}
-      {...(isExceptionVariable ? { 'data-testid': 'exception-variable' } : {})}
-    >
+  const badgeClassName = cn(
+    'inline-flex h-6 max-w-full items-center space-x-0.5 rounded-md border-[0.5px] border-components-panel-border-subtle bg-components-badge-white-to-dark px-1.5 shadow-xs',
+    onClick &&
+      'cursor-pointer focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+    className,
+  )
+  const badgeChildren = (
+    <>
       {isShowNodeLabel && <VariableNodeLabel nodeType={nodeType} nodeTitle={nodeTitle} />}
       {notShowFullPath && (
         <>
@@ -67,6 +65,32 @@ const VariableLabel = ({
         />
       )}
       {rightSlot}
+    </>
+  )
+  const badge = onClick ? (
+    <div
+      role="button"
+      tabIndex={0}
+      className={badgeClassName}
+      onClick={onClick}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onClick(e as unknown as React.MouseEvent<HTMLDivElement>)
+        }
+      }}
+      ref={ref}
+      {...(isExceptionVariable ? { 'data-testid': 'exception-variable' } : {})}
+    >
+      {badgeChildren}
+    </div>
+  ) : (
+    <div
+      className={badgeClassName}
+      ref={ref}
+      {...(isExceptionVariable ? { 'data-testid': 'exception-variable' } : {})}
+    >
+      {badgeChildren}
     </div>
   )
 

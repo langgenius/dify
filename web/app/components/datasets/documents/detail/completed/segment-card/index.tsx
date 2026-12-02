@@ -157,6 +157,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
   )
 
   return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Dedicated chunk-detail and view-more buttons expose keyboard activation while non-interactive card surface clicks also open details.
     <div
       data-testid="segment-card"
       className={cn(
@@ -165,7 +166,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
         focused.segmentContent ? 'bg-dataset-chunk-detail-card-hover-bg' : '',
         className,
       )}
-      onClick={handleClickCard}
+      onClick={isFullDocMode ? undefined : handleClickCard}
     >
       <div className="relative flex h-5 items-center justify-between">
         <>
@@ -257,17 +258,13 @@ const SegmentCard: FC<ISegmentCardProps> = ({
                       <Separator decorative orientation="vertical" className="mx-2 h-3.5" />
                     </>
                   )}
-                  <div
-                    onClick={(e: React.MouseEvent<HTMLDivElement, MouseEvent>) =>
-                      e.stopPropagation()
-                    }
-                    className="flex items-center"
-                  >
+                  <div className="flex items-center">
                     <Switch
                       size="md"
                       aria-label={t(($) => $['batchAction.enable'], { ns: 'dataset' })}
                       disabled={!canEdit || archived || detail?.status !== 'completed'}
                       checked={enabled}
+                      onClick={(e) => e.stopPropagation()}
                       onCheckedChange={async (val) => {
                         await onChangeSwitch?.(val, id)
                       }}
@@ -311,7 +308,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
           parentChunkId={id}
           childChunks={child_chunks}
           enabled={enabled}
-          onDelete={onDeleteChildChunk!}
+          onDelete={onDeleteChildChunk}
           handleAddNewChildChunk={handleAddNewChildChunk}
           onClickSlice={onClickSlice}
           focused={focused.segmentContent}

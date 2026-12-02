@@ -37,7 +37,7 @@ type Props = Readonly<{
   value: any
   onChange: (value: any) => void
   className?: string
-  autoFocus?: boolean
+  focusOnMount?: boolean
   inStepRun?: boolean
 }>
 
@@ -46,7 +46,7 @@ const FormItem: FC<Props> = ({
   value,
   onChange,
   className,
-  autoFocus,
+  focusOnMount,
   inStepRun = false,
 }) => {
   const collectionInputTypes: readonly InputVarType[] = [
@@ -57,6 +57,10 @@ const FormItem: FC<Props> = ({
   const { t } = useTranslation(['appDebug', 'common', 'workflow'])
   const labelId = React.useId()
   const { type } = payload
+  const focusTargetRef = React.useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
+  React.useEffect(() => {
+    if (focusOnMount) focusTargetRef.current?.focus()
+  }, [focusOnMount, type])
   const fileSettings = useHooksStore((s) => s.fileSettings)
   const jsonSchemaPlaceholder = React.useMemo(() => {
     const schema = (payload as any)?.json_schema
@@ -177,12 +181,14 @@ const FormItem: FC<Props> = ({
       <div className="grow">
         {type === InputVarType.textInput && (
           <Input
+            ref={(el) => {
+              focusTargetRef.current = el
+            }}
             name={payload.variable}
             aria-labelledby={labelId}
             value={value || ''}
             onValueChange={(value) => onChange(value)}
             placeholder={typeof payload.label === 'object' ? payload.label.variable : payload.label}
-            autoFocus={autoFocus}
           />
         )}
 
@@ -195,11 +201,13 @@ const FormItem: FC<Props> = ({
           >
             <NumberFieldGroup>
               <NumberFieldInput
+                ref={(el) => {
+                  focusTargetRef.current = el
+                }}
                 aria-labelledby={labelId}
                 placeholder={
                   typeof payload.label === 'object' ? payload.label.variable : payload.label
                 }
-                autoFocus={autoFocus}
               />
             </NumberFieldGroup>
           </NumberField>
@@ -207,11 +215,13 @@ const FormItem: FC<Props> = ({
 
         {type === InputVarType.paragraph && (
           <Textarea
+            ref={(el) => {
+              focusTargetRef.current = el
+            }}
             aria-labelledby={labelId}
             value={value || ''}
             onValueChange={(value) => onChange(value)}
             placeholder={typeof payload.label === 'object' ? payload.label.variable : payload.label}
-            autoFocus={autoFocus}
           />
         )}
 
@@ -363,7 +373,7 @@ const FormItem: FC<Props> = ({
                 value={item}
                 title={<span>JSON</span>}
                 headerRight={
-                  (value as any).length > 1 ? (
+                  value.length > 1 ? (
                     <button
                       type="button"
                       aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
@@ -395,7 +405,7 @@ const FormItem: FC<Props> = ({
                 }
                 onChange={handleArrayItemChange(index)}
                 headerRight={
-                  (value as any).length > 1 ? (
+                  value.length > 1 ? (
                     <button
                       type="button"
                       aria-label={t(($) => $['operation.delete'], { ns: 'common' })}

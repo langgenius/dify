@@ -150,7 +150,7 @@ describe('MentionInput', () => {
     vi.useFakeTimers()
     try {
       const { unmount } = render(
-        <MentionInput value="draft" onChange={vi.fn()} onSubmit={vi.fn()} autoFocus />,
+        <MentionInput value="draft" onChange={vi.fn()} onSubmit={vi.fn()} focusOnMount />,
         mentionUsers,
       )
 

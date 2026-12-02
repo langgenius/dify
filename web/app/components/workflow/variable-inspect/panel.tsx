@@ -151,7 +151,7 @@ const Panel: FC = () => {
   const { eventEmitter } = useEventEmitterContextContext()
 
   const handleStopListening = useCallback(() => {
-    eventEmitter?.emit({ type: EVENT_WORKFLOW_STOP } as any)
+    eventEmitter?.emit({ type: EVENT_WORKFLOW_STOP })
   }, [eventEmitter])
 
   useEffect(() => {
@@ -229,7 +229,14 @@ const Panel: FC = () => {
           handleOpenMenu={() => setShowLeftPanel(true)}
         />
       </div>
-      {showLeftPanel && <div className={styles.backdrop} onClick={() => setShowLeftPanel(false)} />}
+      {showLeftPanel && (
+        <button
+          type="button"
+          aria-label={t(($) => $['debug.variableInspect.title'], { ns: 'workflowDebug' })}
+          className={styles.backdrop}
+          onClick={() => setShowLeftPanel(false)}
+        />
+      )}
     </div>
   )
 }

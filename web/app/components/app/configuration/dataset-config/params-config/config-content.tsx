@@ -125,7 +125,7 @@ const ConfigContent: FC<Props> = ({
       weights: {
         ...datasetConfigs.weights!,
         vector_setting: {
-          ...datasetConfigs.weights!.vector_setting!,
+          ...datasetConfigs.weights!.vector_setting,
           vector_weight: value.value[0]!,
         },
         keyword_setting: {
@@ -243,19 +243,24 @@ const ConfigContent: FC<Props> = ({
                 <div
                   key={option.value}
                   className={cn(
-                    'flex h-8 w-[calc((100%-8px)/2)] cursor-pointer items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg system-sm-medium text-text-secondary',
+                    'relative flex h-8 w-[calc((100%-8px)/2)] items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg system-sm-medium text-text-secondary',
                     selectedRerankMode === option.value &&
                       'border-[1.5px] border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg text-text-primary',
                   )}
-                  onClick={() => handleRerankModeChange(option.value)}
                 >
-                  <div id={`${rerankOptionLabelId}-${option.value}`} className="truncate">
+                  <button
+                    type="button"
+                    id={`${rerankOptionLabelId}-${option.value}`}
+                    aria-pressed={selectedRerankMode === option.value}
+                    className="truncate rounded-lg border-0 bg-transparent p-0 text-inherit after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                    onClick={() => handleRerankModeChange(option.value)}
+                  >
                     {option.label}
-                  </div>
+                  </button>
                   <Infotip>
                     <InfotipTrigger
                       aria-labelledby={`${rerankOptionLabelId}-${option.value}`}
-                      className="ms-0.5"
+                      className="relative z-1 ms-0.5"
                     />
                     <InfotipContent
                       aria-labelledby={`${rerankOptionLabelId}-${option.value}`}

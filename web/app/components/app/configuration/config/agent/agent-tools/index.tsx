@@ -1,7 +1,7 @@
 'use client'
 import type { FC } from 'react'
 import type { Collection } from '@/app/components/tools/types'
-import type { ToolDefaultValue, ToolValue } from '@/app/components/workflow/block-selector/types'
+import type { ToolDefaultValue } from '@/app/components/workflow/block-selector/types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import type { AgentTool } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
@@ -201,7 +201,7 @@ const AgentTools: FC = () => {
                   supportAddCustomTool
                   onSelect={handleSelectTool}
                   onSelectMultiple={handleSelectMultipleTool}
-                  selectedTools={tools as ToolValue[]}
+                  selectedTools={tools}
                 />
               </>
             )}
@@ -318,14 +318,16 @@ const AgentTools: FC = () => {
                         formattingChangedDispatcher()
                       }}
                       onMouseOver={() => setIsDeleting(index)}
+                      onFocus={() => setIsDeleting(index)}
                       onMouseLeave={() => setIsDeleting(-1)}
+                      onBlur={() => setIsDeleting(-1)}
                     >
                       <RiDeleteBinLine className="size-4" aria-hidden="true" />
                     </button>
                   </div>
                 )}
                 {!item.isDeleted && !readonly && (
-                  <div className="me-2 hidden items-center gap-1 group-hover:flex">
+                  <div className="me-2 hidden items-center gap-1 group-focus-within:flex group-hover:flex">
                     {!item.notAuthor && (
                       <Tooltip>
                         <TooltipTrigger
@@ -362,7 +364,9 @@ const AgentTools: FC = () => {
                         formattingChangedDispatcher()
                       }}
                       onMouseOver={() => setIsDeleting(index)}
+                      onFocus={() => setIsDeleting(index)}
                       onMouseLeave={() => setIsDeleting(-1)}
+                      onBlur={() => setIsDeleting(-1)}
                     >
                       <RiDeleteBinLine className="size-4" aria-hidden="true" />
                     </button>

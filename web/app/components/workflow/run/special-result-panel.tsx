@@ -58,6 +58,7 @@ const SpecialResultPanel = ({
   renderTracingPanel,
 }: SpecialResultPanelProps) => {
   return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Isolates retry/iteration detail panel clicks from enclosing tracing cards.
     <div
       onClick={(e) => {
         e.stopPropagation()
