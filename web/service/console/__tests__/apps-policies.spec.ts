@@ -96,11 +96,11 @@ describe('skill mutation policies', () => {
     expect(invalidatedKeys()).toEqual([
       consoleQuery.workspaces.current.agents.byAgentId.skills.get.key({ type: 'query', input }),
     ])
-    // The agent composer refreshes through the fallback.
+    // The agent composer and skills list reference counts refresh through the fallback.
     expect(
       consoleQuery.workspaces.current.agents.byAgentId.skills.put.mutationOptions().meta
         ?.alsoInvalidate,
-    ).toEqual(['agent'])
+    ).toEqual(['agent', 'workspaces.current.skills'])
   })
 })
 
@@ -111,13 +111,13 @@ describe('app mutation policies', () => {
 
     await expect(
       success(consoleQuery.apps.byAppId.triggerEnable.post.mutationOptions(), {}, { params }),
-    ).resolves.toBeUndefined()
+    ).resolves.toBeDefined()
     await expect(
       success(consoleQuery.apps.byAppId.modelConfig.post.mutationOptions(), {}, { params }),
     ).resolves.toBeDefined()
     await expect(
       success(consoleQuery.workspaces.customConfig.post.mutationOptions(), {}, { body: {} }),
-    ).resolves.toBeUndefined()
+    ).resolves.toBeDefined()
 
     expect(invalidatedKeys()).toEqual([
       consoleQuery.apps.byAppId.triggers.get.queryKey({ input: { params } }),

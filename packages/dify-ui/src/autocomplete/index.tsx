@@ -1,7 +1,7 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Autocomplete as BaseAutocomplete } from '@base-ui/react/autocomplete'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
@@ -108,7 +108,7 @@ const autocompleteInputGroupVariants = cva(
 )
 
 type AutocompleteInputGroupProps = BaseAutocomplete.InputGroup.Props &
-  VariantProps<typeof autocompleteInputGroupVariants>
+  NonNullableVariantProps<typeof autocompleteInputGroupVariants>
 
 function AutocompleteInputGroup({
   className,
@@ -148,7 +148,7 @@ const autocompleteInputVariants = cva(
 )
 
 type AutocompleteInputProps = Omit<BaseAutocomplete.Input.Props, 'size'> &
-  VariantProps<typeof autocompleteInputVariants>
+  NonNullableVariantProps<typeof autocompleteInputVariants>
 
 function AutocompleteInput({
   className,
@@ -191,7 +191,7 @@ const autocompleteControlVariants = cva(
 )
 
 type AutocompleteTriggerProps = BaseAutocomplete.Trigger.Props &
-  VariantProps<typeof autocompleteControlVariants>
+  NonNullableVariantProps<typeof autocompleteControlVariants>
 
 function AutocompleteTrigger({
   className,
@@ -218,7 +218,7 @@ function AutocompleteTrigger({
 }
 
 type AutocompleteClearProps = BaseAutocomplete.Clear.Props &
-  VariantProps<typeof autocompleteControlVariants>
+  NonNullableVariantProps<typeof autocompleteControlVariants>
 
 function AutocompleteClear({
   className,

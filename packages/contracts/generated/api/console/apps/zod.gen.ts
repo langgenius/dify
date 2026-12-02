@@ -1549,6 +1549,25 @@ export const zDraftWorkflowNotSyncError = zErrorResponse.and(
 )
 
 /**
+ * ExternalWorkflowRebindPayload
+ */
+export const zExternalWorkflowRebindPayload = z.object({
+  expected_hash: z.string().min(1).max(255),
+  include_matching: z.boolean().optional().default(true),
+  target_agent_id: z.uuid(),
+})
+
+/**
+ * ExternalWorkflowRebindResponse
+ */
+export const zExternalWorkflowRebindResponse = z.object({
+  binding_epochs: z.record(z.string(), z.string().nullable()),
+  hash: z.string(),
+  node_ids: z.array(z.string()),
+  workflow_id: z.string(),
+})
+
+/**
  * HumanInputDeliveryTestPayload
  */
 export const zHumanInputDeliveryTestPayload = z.object({
@@ -3781,6 +3800,69 @@ export const zWorkflowLogExportStatusResponse = z.object({
 })
 
 /**
+ * ExternalTraceCapturePolicy
+ *
+ * Dispatch-frozen gates. A null source gate means there was no source App.
+ */
+export const zExternalTraceCapturePolicy = z.object({
+  source_app_capture_content: z.boolean().nullable(),
+  target_capture_content: z.boolean(),
+  version: z.literal(1),
+})
+
+/**
+ * ExternalTraceCaptureReason
+ */
+export const zExternalTraceCaptureReason = z.enum([
+  'content_not_available',
+  'legacy_snapshot_unavailable',
+  'payload_budget_exceeded',
+  'redaction_unavailable',
+  'source_app_disabled',
+  'target_content_disabled',
+])
+
+/**
+ * ExternalTraceCaptureStatus
+ */
+export const zExternalTraceCaptureStatus = z.enum([
+  'content_included',
+  'metadata_only',
+  'pending',
+  'unknown',
+])
+
+/**
+ * ExternalTraceTargetKind
+ */
+export const zExternalTraceTargetKind = z.enum(['app', 'asset'])
+
+/**
+ * ExternalTraceTargetCaptureResponse
+ */
+export const zExternalTraceTargetCaptureResponse = z.object({
+  capture_content: z.boolean(),
+  capture_policy: zExternalTraceCapturePolicy.nullable(),
+  config_revision: z.string(),
+  delivery_state: z.string().nullable(),
+  payload_revision: z.int().nullable(),
+  provider: z.string(),
+  reasons: z.array(zExternalTraceCaptureReason),
+  status: zExternalTraceCaptureStatus,
+  target_id: z.string(),
+  target_kind: zExternalTraceTargetKind,
+})
+
+/**
+ * ExternalTraceCaptureResponse
+ */
+export const zExternalTraceCaptureResponse = z.object({
+  invocation_id: z.string(),
+  targets: z.array(zExternalTraceTargetCaptureResponse),
+  targets_frozen: z.boolean(),
+})
+
+/**
  * SimpleAccount
  */
 export const zSimpleAccount = z.object({
@@ -3870,6 +3952,20 @@ export const zHumanInputFormSubmissionData = z.object({
 export const zExecutionContentType = z.enum(['human_input'])
 
 /**
+ * AttachmentInfoDict
+ *
+ * Published attachment metadata; MIME type may be null for legacy uploads.
+ */
+export const zAttachmentInfoDict = z.object({
+  extension: z.string(),
+  id: z.string(),
+  mime_type: z.string().nullable(),
+  name: z.string(),
+  size: z.int(),
+  source_url: z.string(),
+})
+
+/**
  * KnowledgeFsCitation
  *
  * Immutable evidence identity; no signed URLs, tokens or storage keys.
@@ -3898,13 +3994,13 @@ export const zRetrievalSourceMetadata = z.object({
   data_source_type: z.string().nullish(),
   dataset_id: z.string().nullish(),
   dataset_name: z.string().nullish(),
-  doc_metadata: z.record(z.string(), z.unknown()).nullish(),
+  doc_metadata: z.record(z.string(), zJsonValue).nullish(),
   document_asset_id: z.string().nullish(),
   document_id: z.string().nullish(),
   document_name: z.string().nullish(),
   document_revision: z.int().nullish(),
   document_version: z.int().nullish(),
-  files: z.array(z.record(z.string(), z.unknown())).nullish(),
+  files: z.array(zAttachmentInfoDict).nullish(),
   hit_count: z.int().nullish(),
   index_node_hash: z.string().nullish(),
   knowledge_fs_citation: zKnowledgeFsCitation.nullish(),
@@ -4529,6 +4625,18 @@ export const zWorkflowRunSnapshotView = z.object({
   workflow_run_id: z.string(),
   workflow_run_status: zWorkflowExecutionStatus,
 })
+
+/**
+ * TestCredentialStatus
+ */
+export const zTestCredentialStatus = z.enum([
+  'connected',
+  'disconnected',
+  'incompatible',
+  'invalid',
+  'reconnect_required',
+  'temporarily_unavailable',
+])
 
 /**
  * AppAgentPromptResponse
@@ -5715,6 +5823,67 @@ export const zAgentComposerCandidatesResponse = z.object({
 })
 
 /**
+ * CredentialCheckStatus
+ *
+ * Outcome of a single provider check, separate from stored credential state.
+ */
+export const zCredentialCheckStatus = z.enum([
+  'invalid',
+  'temporarily_unavailable',
+  'unsupported',
+  'valid',
+])
+
+/**
+ * TestCredentialCheck
+ */
+export const zTestCredentialCheck = z.object({
+  reason_code: z.string().nullable(),
+  retryable: z.boolean(),
+  status: zCredentialCheckStatus,
+})
+
+/**
+ * TestCredentialState
+ */
+export const zTestCredentialState = z.object({
+  check: zTestCredentialCheck.nullable(),
+  credential_id: z.string().nullable(),
+  node_id: z.string(),
+  node_ids: z.array(z.string()),
+  status: zTestCredentialStatus,
+})
+
+/**
+ * TestCredentialPreflightResponse
+ */
+export const zTestCredentialPreflightResponse = z.object({
+  credentials: z.array(zTestCredentialState),
+  ready: z.boolean().readonly(),
+})
+
+/**
+ * TestCredentialReadiness
+ */
+export const zTestCredentialReadiness = z.object({
+  credentials: z.array(zTestCredentialState),
+  ready: z.boolean().readonly(),
+})
+
+/**
+ * TestCredentialsNotReadyError
+ *
+ * Required test credentials are not ready.
+ */
+export const zTestCredentialsNotReadyError = zErrorResponse.and(
+  z.object({
+    code: z.literal('test_credentials_not_ready'),
+    details: zTestCredentialReadiness.optional(),
+    status: z.literal(400),
+  }),
+)
+
+/**
  * ToolProviderType
  *
  * Enum class for tool provider
@@ -6829,6 +6998,13 @@ export const zMessageTemplateTestResponseWritable = z.record(z.string(), z.unkno
 export const zGeneratedAppResponseWritable = zShallowJsonValue
 
 /**
+ * TestCredentialPreflightResponse
+ */
+export const zTestCredentialPreflightResponseWritable = z.object({
+  credentials: z.array(zTestCredentialState),
+})
+
+/**
  * AppPartial
  */
 export const zAppPartialWritable = z.object({
@@ -6959,6 +7135,26 @@ export const zRecentAppResponseWritable = z.object({
 export const zRecentAppListResponseWritable = z.object({
   data: z.array(zRecentAppResponseWritable),
 })
+
+/**
+ * TestCredentialReadiness
+ */
+export const zTestCredentialReadinessWritable = z.object({
+  credentials: z.array(zTestCredentialState),
+})
+
+/**
+ * TestCredentialsNotReadyError
+ *
+ * Required test credentials are not ready.
+ */
+export const zTestCredentialsNotReadyErrorWritable = zErrorResponse.and(
+  z.object({
+    code: z.literal('test_credentials_not_ready'),
+    details: zTestCredentialReadinessWritable.optional(),
+    status: z.literal(400),
+  }),
+)
 
 /**
  * AccountWithRoleResponse
@@ -8168,6 +8364,17 @@ export const zGetAppsByAppIdExportResponse = z.union([
   z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
 ])
 
+export const zGetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCapturePath = z.object({
+  app_id: z.uuid(),
+  invocation_id: z.uuid(),
+})
+
+/**
+ * Frozen capture permissions and actual immutable payload state
+ */
+export const zGetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCaptureResponse =
+  zExternalTraceCaptureResponse
+
 export const zPostAppsByAppIdFeedbacksBody = zAppMessageFeedbackPayload
 
 export const zPostAppsByAppIdFeedbacksPath = z.object({
@@ -9166,6 +9373,20 @@ export const zPostAppsByAppIdWorkflowsDraftEnvironmentVariablesPath = z.object({
  */
 export const zPostAppsByAppIdWorkflowsDraftEnvironmentVariablesResponse = zSimpleResultResponse
 
+export const zPostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindBody =
+  zExternalWorkflowRebindPayload
+
+export const zPostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindPath = z.object({
+  app_id: z.uuid(),
+  node_id: z.string(),
+})
+
+/**
+ * Committed binding set
+ */
+export const zPostAppsByAppIdWorkflowsDraftExternalAgentBindingsByNodeIdRebindResponse =
+  zExternalWorkflowRebindResponse
+
 export const zPostAppsByAppIdWorkflowsDraftFeaturesBody = zWorkflowFeaturesPayload
 
 export const zPostAppsByAppIdWorkflowsDraftFeaturesPath = z.object({
@@ -9475,6 +9696,16 @@ export const zGetAppsByAppIdWorkflowsDraftSystemVariablesPath = z.object({
  */
 export const zGetAppsByAppIdWorkflowsDraftSystemVariablesResponse =
   zWorkflowDraftVariableListResponse
+
+export const zPostAppsByAppIdWorkflowsDraftTestCredentialsPreflightPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Full draft test credential readiness
+ */
+export const zPostAppsByAppIdWorkflowsDraftTestCredentialsPreflightResponse =
+  zTestCredentialPreflightResponse
 
 export const zPostAppsByAppIdWorkflowsDraftTriggerRunBody = zDraftWorkflowTriggerRunPayload
 

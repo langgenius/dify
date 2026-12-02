@@ -207,7 +207,7 @@ const SnippetCard = ({
                     e.preventDefault()
                   }}
                 >
-                  <div className="flex size-8 cursor-pointer items-center justify-center rounded-md">
+                  <div className="flex size-8 items-center justify-center rounded-md">
                     <span aria-hidden className="i-ri-more-fill size-4 text-text-tertiary" />
                   </div>
                 </MenuTrigger>

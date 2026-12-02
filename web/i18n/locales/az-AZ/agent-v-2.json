@@ -180,7 +180,7 @@
   "agentDetail.configure.publishBar.published": "Dərc edilib",
   "agentDetail.configure.publishBar.publishedAt": "Dərc edilib: {{time}}",
   "agentDetail.configure.publishBar.publishing": "Dərc edilir…",
-  "agentDetail.configure.publishBar.saved": "5 dəq əvvəl yadda saxlanıldı",
+  "agentDetail.configure.publishBar.saved": "Yadda saxlanıldı",
   "agentDetail.configure.publishBar.savedAt": "Yadda saxlanıldı: {{time}}",
   "agentDetail.configure.publishBar.unpublishedChanges": "Dərc edilməmiş dəyişikliklər",
   "agentDetail.configure.publishBar.upToDate": "Aktualdır",

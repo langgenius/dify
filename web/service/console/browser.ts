@@ -1,5 +1,6 @@
 import type { ClientLink } from '@orpc/client'
 import type { AnyContractRouter } from '@orpc/contract'
+import type { OnUploadProgress } from '../xhr-fetch'
 import type { ConsoleClientContext } from './index'
 import { onError } from '@orpc/client'
 import { OpenAPILink } from '@orpc/openapi-client/fetch'
@@ -11,6 +12,27 @@ import { createConsoleContractLink } from './contract-loader'
 import { validateDefinedErrors } from './defined-errors'
 import { normalizeConsoleOpenAPIURL } from './openapi-url'
 
+type ConsoleTransportOptions = {
+  handleUnauthorizedLocally?: boolean
+  onUploadProgress?: OnUploadProgress
+  timeout?: false
+}
+
+/** Sends a same-origin request using the Console CSRF, refresh-token, and error transport. */
+export function fetchWithConsoleSession(
+  input: Request,
+  init?: RequestInit,
+  options?: ConsoleTransportOptions,
+): Promise<Response> {
+  return request<Response>(input.url, init, {
+    fetchCompat: true,
+    request: input,
+    handleUnauthorizedLocally: options?.handleUnauthorizedLocally,
+    onUploadProgress: options?.onUploadProgress,
+    timeout: options?.timeout,
+  })
+}
+
 export function createBrowserLink(contract: AnyContractRouter): ClientLink<ConsoleClientContext> {
   return new OpenAPILink<ConsoleClientContext>(contract, {
     url: () => new URL(API_PREFIX, window.location.origin),
@@ -19,13 +41,16 @@ export function createBrowserLink(contract: AnyContractRouter): ClientLink<Conso
       const normalizedURL = normalizeConsoleOpenAPIURL(input.url)
       const normalizedRequest =
         normalizedURL === input.url ? input : new Request(normalizedURL, input)
-      const response = await request<Response>(normalizedURL, requestInit, {
-        fetchCompat: true,
-        request: normalizedRequest,
+      const response = await fetchWithConsoleSession(normalizedRequest, requestInit, {
+        handleUnauthorizedLocally: options.context.handleUnauthorizedLocally,
         onUploadProgress: options.context.onUploadProgress,
         timeout: options.context.stream ? false : undefined,
       })
       options.context.onResponseHeaders?.(response.headers)
+      if (options.context.onRawResponse) {
+        options.context.onRawResponse(response)
+        return new Response(null, { status: 204 })
+      }
       return response
     },
     interceptors: [validateDefinedErrors(contract), onError((error) => reportClientError(error))],

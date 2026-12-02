@@ -23,17 +23,15 @@ import {
   TIME_PERIOD_MAPPING,
 } from '@/features/logs/filters/log-time-range'
 import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import PageTitle from '../log-annotation/page-title'
 import { ArchivedLogsNotice } from '../log/archived-logs-notice'
 import { shouldShowArchivedLogsNotice } from '../log/archived-logs-notice-utils'
 import { RetentionUpgradeNotice } from '../log/retention-upgrade-notice'
 import Filter from './filter'
 import List from './list'
-import {
-  getWorkflowLogIdentities,
-  toWorkflowLogFilters,
-  useWorkflowLogFilterOptions,
-} from './log-filters'
+import { buildWorkflowLogQuery, defaultWorkflowLogQueryParams } from './list-query'
+import { getWorkflowLogIdentities, useWorkflowLogFilterOptions } from './log-filters'
 import { WorkflowLogExportDialog } from './workflow-log-export-dialog'
 
 export type ILogsProps = {
@@ -43,7 +41,7 @@ export type ILogsProps = {
 const Logs: FC<ILogsProps> = ({ appDetail }) => {
   const { t } = useTranslation(['appLog', 'common'])
   const { data: timezone } = useQuery(userTimezoneQueryOptions())
-  const [queryParams, setQueryParams] = useState<WorkflowLogQuery>({ status: 'all', period: '2' })
+  const [queryParams, setQueryParams] = useState<WorkflowLogQuery>(defaultWorkflowLogQueryParams)
   const [identityOptionsBeforeFilter, setIdentityOptionsBeforeFilter] = useState<LogIdentity[]>([])
   const [currPage, setCurrPage] = React.useState<number>(0)
   const cloudSandboxPlanState = useCloudSandboxPlanStatus()
@@ -59,17 +57,28 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
   const [limit, setLimit] = React.useState<number>(APP_PAGE_LIMIT)
 
   const query = timezone
-    ? {
+    ? buildWorkflowLogQuery({
+        requestQueryParams,
         page: currPage + 1,
-        detail: true,
         limit,
-        ...toWorkflowLogFilters(requestQueryParams, cloudSandboxPlanState, timezone),
-      }
+        timezone,
+        planState: cloudSandboxPlanState,
+      })
     : undefined
 
-  const { data: workflowLogs, refetch: mutate } = useQuery(
+  const {
+    data: workflowLogs,
+    isPlaceholderData,
+    refetch: mutate,
+  } = useQuery(
     consoleQuery.apps.byAppId.workflowAppLogs.get.queryOptions({
       input: query ? { params: { app_id: appDetail.id }, query } : skipToken,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.apps.byAppId.workflowAppLogs.get.key({
+          input: { params: { app_id: appDetail.id } },
+          type: 'query',
+        }),
+      ),
     }),
   )
   const total = workflowLogs?.total
@@ -131,7 +140,12 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
         {total === undefined ? (
           <LoadingPlaceholder className="h-full" />
         ) : total > 0 ? (
-          <List logs={workflowLogs} appDetail={appDetail} onRefresh={mutate} />
+          <List
+            logs={workflowLogs}
+            appDetail={appDetail}
+            isPlaceholderData={isPlaceholderData}
+            onRefresh={mutate}
+          />
         ) : (
           <EmptyElement appDetail={appDetail} />
         )}

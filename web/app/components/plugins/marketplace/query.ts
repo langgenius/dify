@@ -1,8 +1,9 @@
 import type { MarketPlaceInputs, PluginsSearchParams } from '@dify/contracts/marketplace'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { marketplaceQuery } from '@/service/marketplace'
-import { getMarketplacePluginsInfiniteQueryOptions } from './query-options'
-import { getMarketplaceCollectionsAndPlugins } from './utils'
+import {
+  getMarketplaceCollectionsAndPluginsQueryOptions,
+  getMarketplacePluginsInfiniteQueryOptions,
+} from './query-options'
 
 /** Cache lifetimes for panels that keep the catalog longer than the app default. */
 type MarketplaceCacheOptions = {
@@ -22,13 +23,8 @@ export function useMarketplaceCollectionsAndPlugins(
   cacheOptions?: MarketplaceCacheOptions,
 ) {
   return useQuery({
-    queryKey: marketplaceQuery.collections.queryKey({ input: { query: collectionsParams } }),
-    queryFn: ({ signal }) => getMarketplaceCollectionsAndPlugins(collectionsParams, { signal }),
+    ...getMarketplaceCollectionsAndPluginsQueryOptions(collectionsParams),
     enabled,
-    // Matches the plugins query: the shared client default of 3 retries holds
-    // isFetching true for ~7s of backoff, which the catalog renders as a
-    // spinner indistinguishable from a hang.
-    retry: false,
     ...cacheOptions,
   })
 }

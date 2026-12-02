@@ -3,6 +3,7 @@ import type { IChatItem } from './chat/type'
 import type { ChatItem, ChatItemInTree } from './types'
 import type { AppConversationData, ConversationItem } from '@/models/share'
 import type { shareConversationsQueryOptions } from '@/service/share-queries'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { UUID_NIL } from './constants'
 
 async function decodeBase64AndDecompress(base64String: string) {
@@ -293,7 +294,8 @@ function updateConversationList(
   const state = queryClient.getQueryState(queryKey)
   const keepStale = state?.data === undefined || state.isInvalidated
   queryClient.setQueryData(queryKey, updater)
-  if (keepStale) queryClient.invalidateQueries({ queryKey, exact: true, refetchType: 'none' })
+  if (keepStale)
+    void invalidateQueryKeys(queryClient, [queryKey], { exact: true, refetchType: 'none' })
 }
 
 /** Writes a generated conversation into the conversation list cache. */
@@ -307,8 +309,21 @@ function writeGeneratedConversation(
   )
 }
 
+/**
+ * Marks a history answer the server recorded as failed. Agent errors can carry provider
+ * details, so their answers omit the server's reason and show the generic one.
+ */
+function getHistoryAnswerError(
+  message: { status?: string | null; error?: string | null },
+  { withReason = true }: { withReason?: boolean } = {},
+): Pick<ChatItem, 'isError' | 'errorMessage'> {
+  if (message.status !== 'error') return {}
+  return { isError: true, errorMessage: (withReason && message.error) || undefined }
+}
+
 export {
   buildChatItemTree,
+  getHistoryAnswerError,
   getLastAnswer,
   getProcessedInputsFromUrlParams,
   getProcessedSystemVariablesFromUrlParams,

@@ -180,7 +180,7 @@
   "agentDetail.configure.publishBar.published": "Yayınlandı",
   "agentDetail.configure.publishBar.publishedAt": "{{time}} yayınlandı",
   "agentDetail.configure.publishBar.publishing": "Yayınlanıyor…",
-  "agentDetail.configure.publishBar.saved": "5 dakika önce kaydedildi",
+  "agentDetail.configure.publishBar.saved": "Kaydedildi",
   "agentDetail.configure.publishBar.savedAt": "{{time}} kaydedildi",
   "agentDetail.configure.publishBar.unpublishedChanges": "Yayınlanmamış değişiklikler",
   "agentDetail.configure.publishBar.upToDate": "Güncel",

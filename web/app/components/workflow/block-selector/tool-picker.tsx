@@ -20,6 +20,7 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { useMarketplace } from '@/features/marketplace/client'
 import { consoleQuery } from '@/service/console'
 import { marketplaceCollectionPluginsQueryOptions } from '@/service/plugin-list-queries'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { createCustomCollection } from '@/service/tools'
 
 const ToolBrowser = dynamic(() => import('./tool-browser'), {
@@ -150,9 +151,9 @@ export function ToolPickerContent({
       return
     }
     hideEditCustomCollectionModal()
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.workspaces.current.tools.api.get.queryKey(),
-    })
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.workspaces.current.tools.api.get.queryKey(),
+    ])
   }
 
   if (isShowEditCollectionToolModal && canManageTools) {
@@ -217,10 +218,12 @@ export function ToolPickerContent({
         showFeatured={scope === 'all' && enable_marketplace}
         onFeaturedInstallSuccess={async () => {
           const tools = consoleQuery.workspaces.current.tools
-          queryClient.invalidateQueries({ queryKey: tools.builtin.get.queryKey() })
-          queryClient.invalidateQueries({ queryKey: tools.api.get.queryKey() })
-          queryClient.invalidateQueries({ queryKey: tools.workflow.get.queryKey() })
-          queryClient.invalidateQueries({ queryKey: tools.mcp.get.queryKey() })
+          await invalidateQueryKeys(queryClient, [
+            tools.builtin.get.queryKey(),
+            tools.api.get.queryKey(),
+            tools.workflow.get.queryKey(),
+            tools.mcp.get.queryKey(),
+          ])
         }}
       />
     </div>

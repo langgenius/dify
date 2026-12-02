@@ -10,6 +10,10 @@ import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppCharts } from '@/app/components/app/overview/app-chart'
+import {
+  getInitialOverviewPeriodQuery,
+  OVERVIEW_QUERY_DATE_FORMAT,
+} from '@/app/components/app/overview/app-chart-utils'
 import { useDocLink } from '@/context/i18n'
 import { TIME_PERIOD_MAPPING as LONG_TIME_PERIOD_MAPPING } from '@/features/logs/filters/log-time-range'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -25,8 +29,6 @@ const TIME_PERIOD_MAPPING: { value: number; name: TimePeriodName }[] = [
   { value: 7, name: 'last7days' },
   { value: 30, name: 'last30days' },
 ]
-
-const queryDateFormat = 'YYYY-MM-DD HH:mm'
 
 type IChartViewProps = {
   appId: string
@@ -62,22 +64,12 @@ function ChartViewContent({
   const docLink = useDocLink()
   const [period, setPeriod] = useState<PeriodParams>(() => {
     // Read the clock per render: a module-scope value goes stale (and is 1970 on Workers).
-    const today = dayjs()
-    return isCloudEdition
-      ? {
-          name: t(($) => $['filter.period.today'], { ns: 'appLog' }),
-          query: {
-            start: today.startOf('day').format(queryDateFormat),
-            end: today.endOf('day').format(queryDateFormat),
-          },
-        }
-      : {
-          name: t(($) => $['filter.period.last7days'], { ns: 'appLog' }),
-          query: {
-            start: today.subtract(7, 'day').startOf('day').format(queryDateFormat),
-            end: today.endOf('day').format(queryDateFormat),
-          },
-        }
+    return {
+      name: isCloudEdition
+        ? t(($) => $['filter.period.today'], { ns: 'appLog' })
+        : t(($) => $['filter.period.last7days'], { ns: 'appLog' }),
+      query: getInitialOverviewPeriodQuery(deploymentEdition),
+    }
   })
 
   return (
@@ -109,14 +101,14 @@ function ChartViewContent({
             <TimeRangePicker
               ranges={TIME_PERIOD_MAPPING}
               onSelect={setPeriod}
-              queryDateFormat={queryDateFormat}
+              queryDateFormat={OVERVIEW_QUERY_DATE_FORMAT}
             />
           )}
           {isNonCloudEdition && (
             <LongTimeRangePicker
               periodMapping={LONG_TIME_PERIOD_MAPPING}
               onSelect={setPeriod}
-              queryDateFormat={queryDateFormat}
+              queryDateFormat={OVERVIEW_QUERY_DATE_FORMAT}
             />
           )}
 

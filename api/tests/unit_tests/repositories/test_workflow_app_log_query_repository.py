@@ -12,11 +12,11 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
+from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import (
     AppTriggerType,
-    CreatorUserRole,
     EndUserType,
     WorkflowRunTriggeredFrom,
     WorkflowTriggerStatus,

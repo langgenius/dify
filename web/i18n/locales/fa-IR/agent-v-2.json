@@ -180,7 +180,7 @@
   "agentDetail.configure.publishBar.published": "منتشر شد",
   "agentDetail.configure.publishBar.publishedAt": "منتشر شد {{time}}",
   "agentDetail.configure.publishBar.publishing": "در حال انتشار…",
-  "agentDetail.configure.publishBar.saved": "۵ دقیقه پیش ذخیره شد",
+  "agentDetail.configure.publishBar.saved": "ذخیره شد",
   "agentDetail.configure.publishBar.savedAt": "ذخیره شد {{time}}",
   "agentDetail.configure.publishBar.unpublishedChanges": "تغییرات منتشرنشده",
   "agentDetail.configure.publishBar.upToDate": "به‌روز",

@@ -3,6 +3,7 @@
 import type { SettingsDestination } from './query-params'
 import dynamic from 'next/dynamic'
 import { useQueryState } from 'nuqs'
+import { startTransition } from 'react'
 import {
   isAccountSettingDestination,
   isIntegrationSettingDestination,
@@ -27,7 +28,13 @@ export function SettingsModal() {
   }
 
   const handleDestinationChange = (nextDestination: SettingsDestination) => {
-    setDestination(nextDestination, { history: 'replace', shallow: true })
+    startTransition(() => {
+      void setDestination(nextDestination, {
+        history: 'replace',
+        shallow: true,
+        startTransition,
+      })
+    })
   }
 
   if (isAccountSettingDestination(destination)) {

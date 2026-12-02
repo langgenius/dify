@@ -1,7 +1,7 @@
 import type { RouterUtils } from '@orpc/tanstack-query'
 import type { ConsoleClient } from './index'
 import type { ConsolePolicies } from './policies/types'
-import { createPolicyQueryUtils } from './mutation-policies'
+import { createPolicyQueryUtils } from '../mutation-policies'
 import { accountPolicies, authPolicies } from './policies/account'
 import { agentPolicies } from './policies/agents'
 import { apiBasedExtensionPolicies } from './policies/api-based-extensions'
@@ -10,6 +10,7 @@ import { dataSourceAuthPolicies } from './policies/data-source-auth'
 import { datasetPolicies } from './policies/datasets'
 import { enterprisePolicies } from './policies/enterprise'
 import { evaluationPolicies } from './policies/evaluation'
+import { externalAgentPolicies } from './policies/external-agents'
 import { fileScanPolicies } from './policies/file-scan'
 import { freshnessPolicies } from './policies/freshness'
 import { installedAppPolicies } from './policies/installed-apps'
@@ -42,6 +43,7 @@ export function createConsolePolicies(query: RouterUtils<ConsoleClient>) {
       installedApps: installedAppPolicies(query),
       onboarding: onboardingPolicies(query),
       agent: agentPolicies(query),
+      ...externalAgentPolicies(query),
       apiBasedExtension: apiBasedExtensionPolicies(query),
       fileScan: fileScanPolicies(query),
       resourceAccessTokens: resourceAccessTokenPolicies(query),

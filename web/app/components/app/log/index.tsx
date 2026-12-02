@@ -3,7 +3,6 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { FC } from 'react'
 import type { QueryParam } from './log-filters'
-import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import { Pagination } from '@langgenius/dify-ui/pagination'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useDebounceFn } from 'ahooks'
@@ -19,27 +18,18 @@ import { userTimezoneQueryOptions } from '@/features/account-profile/client'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { resolveLogTimePeriod } from '@/features/logs/filters/log-time-range'
 import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import PageTitle from '../log-annotation/page-title'
 import { ConversationLogExportDialog } from './conversation-log-export-dialog'
 import Filter from './filter'
 import List from './list'
-import { getLogIdentities, toLogFilters, useLogFilterOptions } from './log-filters'
+import { buildAppLogQuery, defaultLogQueryParams, logsStateCache } from './list-query'
+import { getLogIdentities, useLogFilterOptions } from './log-filters'
 import { RetentionUpgradeNotice } from './retention-upgrade-notice'
 
 type ILogsProps = {
   appDetail: AppDetailWithSite
 }
-
-const defaultQueryParams: QueryParam = {
-  period: '2',
-  annotation_status: 'all',
-  sort_by: '-created_at',
-}
-
-const logsStateCache = new Map<
-  string,
-  { queryParams: QueryParam; limit: number; identityOptionsBeforeFilter: LogIdentity[] }
->()
 
 const Logs: FC<ILogsProps> = ({ appDetail }) => {
   const { t, ready } = useTranslation(['appLog', 'common'], { useSuspense: false })
@@ -52,7 +42,7 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
   const cachedState = logsStateCache.get(appDetail.id)
   const [queryParams, setQueryParams] = useState<QueryParam>(
-    cachedState?.queryParams ?? defaultQueryParams,
+    cachedState?.queryParams ?? defaultLogQueryParams,
   )
   const [appliedQueryParams, setAppliedQueryParams] = useState(queryParams)
   const [limit, setLimit] = useState(cachedState?.limit ?? APP_PAGE_LIMIT)
@@ -87,19 +77,45 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
     appDetail.mode === 'agent-chat'
 
   const query = timezone
-    ? { ...toLogFilters(requestQueryParams, cloudSandboxPlanState, timezone), page, limit }
+    ? buildAppLogQuery({
+        requestQueryParams,
+        page,
+        limit,
+        planState: cloudSandboxPlanState,
+        timezone,
+      })
     : undefined
 
   // When the details are obtained, proceed to the next request
-  const { data: chatConversations, refetch: mutateChatList } = useQuery(
+  const {
+    data: chatConversations,
+    isPlaceholderData: isChatPlaceholderData,
+    refetch: mutateChatList,
+  } = useQuery(
     consoleQuery.apps.byAppId.chatConversations.get.queryOptions({
       input: isChatMode && query ? { params: { app_id: appDetail.id }, query } : skipToken,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.apps.byAppId.chatConversations.get.key({
+          input: { params: { app_id: appDetail.id } },
+          type: 'query',
+        }),
+      ),
     }),
   )
 
-  const { data: completionConversations, refetch: mutateCompletionList } = useQuery(
+  const {
+    data: completionConversations,
+    isPlaceholderData: isCompletionPlaceholderData,
+    refetch: mutateCompletionList,
+  } = useQuery(
     consoleQuery.apps.byAppId.completionConversations.get.queryOptions({
       input: !isChatMode && query ? { params: { app_id: appDetail.id }, query } : skipToken,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.apps.byAppId.completionConversations.get.key({
+          input: { params: { app_id: appDetail.id } },
+          type: 'query',
+        }),
+      ),
     }),
   )
 
@@ -159,6 +175,7 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
         <List
           logs={logs}
           appDetail={appDetail}
+          isPlaceholderData={isChatMode ? isChatPlaceholderData : isCompletionPlaceholderData}
           onRefresh={isChatMode ? mutateChatList : mutateCompletionList}
         />
         {/* Show Pagination only if the total is more than the limit */}

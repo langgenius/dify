@@ -180,7 +180,7 @@
   "agentDetail.configure.publishBar.published": "公開済み",
   "agentDetail.configure.publishBar.publishedAt": "{{time}} に公開",
   "agentDetail.configure.publishBar.publishing": "公開中…",
-  "agentDetail.configure.publishBar.saved": "5 分前に保存しました",
+  "agentDetail.configure.publishBar.saved": "保存しました",
   "agentDetail.configure.publishBar.savedAt": "{{time}} に保存",
   "agentDetail.configure.publishBar.unpublishedChanges": "未公開の変更",
   "agentDetail.configure.publishBar.upToDate": "最新です",

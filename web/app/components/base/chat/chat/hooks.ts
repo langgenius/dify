@@ -895,6 +895,7 @@ export const useChat = (
                 ...responseItem.workflowProcess,
                 status: WorkflowRunningStatus.Running,
                 error: undefined,
+                pauseReasons: undefined,
               }
             } else {
               taskIdRef.current = task_id
@@ -916,6 +917,7 @@ export const useChat = (
                 ...responseItem.workflowProcess,
                 status: workflowFinishedData.status as WorkflowRunningStatus,
                 error: workflowFinishedData.error,
+                pauseReasons: undefined,
               }
             }
           })
@@ -1080,6 +1082,7 @@ export const useChat = (
           ensureWorkflowEventsSubscription(workflowPausedData.workflow_run_id, otherOptions)
           updateChatTreeNode(messageId, (responseItem) => {
             responseItem.workflowProcess!.status = WorkflowRunningStatus.Paused
+            responseItem.workflowProcess!.pauseReasons = workflowPausedData.reasons
           })
         },
       }
@@ -1214,6 +1217,7 @@ export const useChat = (
 
       handleResponding(true)
       hasStopRespondedRef.current = false
+      const conversationIdAtSend = conversationIdRef.current
 
       const { query, files, inputs, overrideInputsForm, ...restData } = data
       const requestInputsForm = overrideInputsForm ?? formSettings?.inputsForm ?? []
@@ -1324,7 +1328,13 @@ export const useChat = (
           handleResponding(false)
 
           try {
-            if (hasError && !options.isNewAgent) return
+            if (hasError && !options.isNewAgent) {
+              // The server can create the conversation before the answer fails. Hand it over so
+              // the next message continues that conversation instead of starting another one.
+              if (conversationIdRef.current && conversationIdRef.current !== conversationIdAtSend)
+                notifyConversationComplete(currentWorkflowRunId || undefined)
+              return
+            }
 
             let completedWorkflowRunId = responseItem.workflow_run_id
 
@@ -1587,7 +1597,7 @@ export const useChat = (
         onMessageReplace: (messageReplace) => {
           responseItem.content = messageReplace.answer
         },
-        onError(_message, _code, identity) {
+        onError(message, _code, identity) {
           if (requestGeneration !== workflowRequestGenerationRef.current) return
 
           if (identity?.conversationId) conversationIdRef.current = identity.conversationId
@@ -1597,7 +1607,12 @@ export const useChat = (
             responseItem.parentMessageId = questionItem.id
           }
           if (options.isNewAgent && hasStopRespondedRef.current) return
-          if (options.isNewAgent) responseItem.isError = true
+          // A stopped answer is not a failure. Agent errors can carry provider details, so Agent
+          // answers keep the generic reason; other chats repeat the reason the toast already shows.
+          if (!hasStopRespondedRef.current) {
+            responseItem.isError = true
+            if (message && !options.isNewAgent) responseItem.errorMessage = message
+          }
           handleResponding(false)
           settleSend(true)
           updateCurrentQAOnTree({
@@ -1628,6 +1643,7 @@ export const useChat = (
               ...responseItem.workflowProcess,
               status: WorkflowRunningStatus.Running,
               error: undefined,
+              pauseReasons: undefined,
             }
           } else {
             taskIdRef.current = task_id
@@ -1652,6 +1668,7 @@ export const useChat = (
             ...responseItem.workflowProcess!,
             status: workflowFinishedData.status as WorkflowRunningStatus,
             error: workflowFinishedData.error,
+            pauseReasons: undefined,
           }
           updateCurrentQAOnTree({
             placeholderQuestionId,
@@ -1848,6 +1865,7 @@ export const useChat = (
           handleResponding(false)
           ensureWorkflowEventsSubscription(workflowPausedData.workflow_run_id, otherOptions)
           responseItem.workflowProcess!.status = WorkflowRunningStatus.Paused
+          responseItem.workflowProcess!.pauseReasons = workflowPausedData.reasons
           updateCurrentQAOnTree({
             placeholderQuestionId,
             questionItem,

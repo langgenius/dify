@@ -180,7 +180,7 @@
   "agentDetail.configure.publishBar.published": "Diterbitkan",
   "agentDetail.configure.publishBar.publishedAt": "Diterbitkan {{time}}",
   "agentDetail.configure.publishBar.publishing": "Menerbitkan…",
-  "agentDetail.configure.publishBar.saved": "Disimpan 5 menit lalu",
+  "agentDetail.configure.publishBar.saved": "Disimpan",
   "agentDetail.configure.publishBar.savedAt": "Disimpan {{time}}",
   "agentDetail.configure.publishBar.unpublishedChanges": "Perubahan belum diterbitkan",
   "agentDetail.configure.publishBar.upToDate": "Terbaru",

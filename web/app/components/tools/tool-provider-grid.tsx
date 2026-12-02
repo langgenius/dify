@@ -152,7 +152,6 @@ export function ToolProviderGrid({
               ) : (
                 <Card
                   className={cn(
-                    'cursor-pointer',
                     currentProviderId === collection.id &&
                       'border-[1.5px] border-components-option-card-option-selected-border',
                   )}

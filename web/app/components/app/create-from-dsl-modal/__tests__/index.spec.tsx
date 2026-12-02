@@ -33,7 +33,7 @@ vi.mock('@/utils/create-app-tracking', () => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { zGetFeaturesResponse } = await import('@dify/contracts/api/console/features/zod.gen')
+  const { createFeaturesFixture } = await import('@/test/console/features-fixture')
   const { withConsoleResponses, withConsoleClientResponses } =
     await import('@/test/console/service-responses')
   return {
@@ -42,8 +42,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.imports.post': ({ body }) => mockImportDSL(body),
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'features.get': () =>
-        zGetFeaturesResponse.parse({ apps: { size: appCount, limit: appLimit } }),
+      'features.get': () => createFeaturesFixture({ apps: { size: appCount, limit: appLimit } }),
       'apps.imports.post': ({ body }) => mockImportDSL(body),
       'apps.imports.byImportId.confirm.post': ({ params }) => mockImportDSLConfirm(params),
     }),
@@ -818,14 +817,16 @@ describe('CreateFromDSLModal', () => {
     ).toHaveAccessibleDescription('app.importAppFormats')
     const panel = screen.getByRole('tabpanel', { name: 'app.importFromFile' })
     const dropTarget = screen.getByText('app.importAppFormats')
-    fireEvent.drop(dropTarget, { dataTransfer: { files: [new File(['no'], 'invalid.zip')] } })
+    fireEvent.drop(dropTarget, {
+      dataTransfer: { types: ['Files'], files: [new File(['no'], 'invalid.zip')] },
+    })
     expect(getCreateButton()).toBeDisabled()
     expect(panel).not.toHaveTextContent('invalid.zip')
     expect(toastMocks.error).toHaveBeenCalledWith(
       expect.stringContaining('dslUploader.invalidFileType'),
     )
     const file = new File(['PK'], 'Agent.IFPKG')
-    fireEvent.drop(dropTarget, { dataTransfer: { files: [file] } })
+    fireEvent.drop(dropTarget, { dataTransfer: { types: ['Files'], files: [file] } })
     expect(screen.getByRole('group', { name: 'Agent.IFPKG' })).toHaveAccessibleDescription(
       expect.stringContaining('app.appPackage'),
     )

@@ -518,7 +518,7 @@ describe('DocumentDetail', () => {
 
       // The native file-picker input is intentionally hidden.
       await user.upload(
-        document.getElementById('fileUploader') as HTMLInputElement,
+        document.querySelector<HTMLInputElement>('input[type="file"]')!,
         new File(['content\nFirst chunk'], 'chunks.csv', { type: 'text/csv' }),
       )
       const run = screen.getByRole('button', { name: 'datasetDocuments.list.batchModal.run' })
@@ -554,7 +554,7 @@ describe('DocumentDetail', () => {
 
       // The native file-picker input is intentionally hidden.
       await user.upload(
-        document.getElementById('fileUploader') as HTMLInputElement,
+        document.querySelector<HTMLInputElement>('input[type="file"]')!,
         new File(['content\nFirst chunk'], 'chunks.csv', { type: 'text/csv' }),
       )
       const run = screen.getByRole('button', { name: 'datasetDocuments.list.batchModal.run' })
@@ -608,6 +608,10 @@ vi.mock('@/service/console', async (importOriginal) => {
         mocks.resume(input),
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.byDatasetId.documents.byDocumentId.indexingStatus.get': (input) =>
+        mocks.indexing(input),
+      'datasets.byDatasetId.documents.byDocumentId.processing.resume.patch': (input) =>
+        mocks.resume(input),
       'datasets.byDatasetId.documents.byDocumentId.get': (input: {
         query?: { metadata?: string }
       }) =>

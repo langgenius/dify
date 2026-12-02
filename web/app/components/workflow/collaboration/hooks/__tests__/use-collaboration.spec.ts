@@ -1,9 +1,8 @@
 import type { CursorPosition, NodePanelPresenceMap, OnlineUser } from '../../types/collaboration'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
-import { WorkflowContext } from '@/app/components/workflow/context'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
-import { createWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { useCollaboration } from '../use-collaboration'
 

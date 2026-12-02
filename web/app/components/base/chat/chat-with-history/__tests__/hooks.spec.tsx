@@ -46,10 +46,6 @@ vi.mock('@/service/share', async (importOriginal) => {
     fetchChatList: vi.fn(),
     fetchConversations: vi.fn(),
     generationConversationName: vi.fn(),
-    fetchAppInfo: vi.fn(),
-    fetchAppMeta: vi.fn(),
-    fetchAppParams: vi.fn(),
-    getAppAccessModeByAppCode: vi.fn(),
     delConversation: vi.fn(),
     pinConversation: vi.fn(),
     renameConversation: vi.fn(),
@@ -969,6 +965,40 @@ describe('useChatWithHistory', () => {
       })
     })
 
+    it('should update the pinned list when renaming a pinned conversation', async () => {
+      // Arrange
+      const pinnedData = createConversationData({
+        data: [createConversationItem({ id: 'pinned-1', name: 'Old Pinned' })],
+      })
+      const listData = createConversationData({
+        data: [createConversationItem({ id: 'conversation-1', name: 'Unpinned' })],
+      })
+      mockFetchConversations.mockImplementation(async (_isInstalledApp, _appId, _lastId, pinned) =>
+        pinned ? pinnedData : listData,
+      )
+      mockFetchChatList.mockResolvedValue({ data: [] })
+      mockRenameConversation.mockResolvedValue(undefined)
+
+      const { result } = await renderWithClient(() => useChatWithHistory())
+
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList).toHaveLength(1)
+      })
+
+      // Act
+      await act(async () => {
+        await result.current.handleRenameConversation('pinned-1', 'New Pinned', {
+          onSuccess: vi.fn(),
+        })
+      })
+
+      // Assert
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList[0]!.name).toBe('New Pinned')
+      })
+      expect(result.current.conversationList[0]!.name).toBe('Unpinned')
+    })
+
     it('should not rename when new name is empty (whitespace)', async () => {
       // Arrange
       mockFetchConversations.mockResolvedValue(createConversationData())
@@ -1517,6 +1547,73 @@ describe('useChatWithHistory', () => {
         expect(answer?.humanInputFilledFormDataList).toEqual([
           { ...filled, form_id: 'second', form_content: 'Second approval', inputs: [] },
         ])
+      })
+    })
+
+    it('marks answers the server recorded as failed with their reason', async () => {
+      mockFetchConversations.mockResolvedValue(
+        createConversationData({ data: [createConversationItem({ id: 'conversation-1' })] }),
+      )
+      mockFetchChatList.mockResolvedValue({
+        data: [
+          {
+            id: 'failed',
+            query: 'Translate',
+            answer: '',
+            message_files: [],
+            status: 'error',
+            error: 'Provider is not installed.',
+          },
+          {
+            id: 'answered',
+            parent_message_id: 'failed',
+            query: 'Again',
+            answer: 'Bonjour',
+            message_files: [],
+            status: 'normal',
+            error: null,
+          },
+        ],
+      })
+      const { result } = await renderWithClient(() => useChatWithHistory())
+
+      await waitFor(() => {
+        const failed = result.current.appPrevChatTree[0]?.children?.[0]
+        expect(failed).toMatchObject({
+          id: 'failed',
+          isError: true,
+          errorMessage: 'Provider is not installed.',
+        })
+        const answered = failed?.children?.[0]?.children?.[0]
+        expect(answered?.id).toBe('answered')
+        expect(answered?.isError).toBeUndefined()
+      })
+    })
+
+    it('keeps the generic reason for failed Agent answers in history', async () => {
+      mockFetchConversations.mockResolvedValue(
+        createConversationData({ data: [createConversationItem({ id: 'conversation-1' })] }),
+      )
+      mockFetchChatList.mockResolvedValue({
+        data: [
+          {
+            id: 'failed',
+            query: 'Translate',
+            answer: '',
+            message_files: [],
+            status: 'error',
+            error: 'SECRET provider detail',
+          },
+        ],
+      })
+      const { result } = await renderWithClient(() =>
+        useChatWithHistory(undefined, { isNewAgent: true }),
+      )
+
+      await waitFor(() => {
+        const failed = result.current.appPrevChatTree[0]?.children?.[0]
+        expect(failed).toMatchObject({ id: 'failed', isError: true })
+        expect(failed?.errorMessage).toBeUndefined()
       })
     })
 

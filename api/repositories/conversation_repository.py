@@ -11,6 +11,7 @@ from pydantic import JsonValue
 from sqlalchemy import DateTime, Select, and_, case, exists, func, literal, null, or_, select, tuple_, update
 from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
 
+from configs import dify_config
 from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from libs.helper import escape_like_pattern
@@ -22,7 +23,7 @@ from models.model import App, AppMode, Conversation, EndUser, InstalledApp, Mess
 from models.web import PinnedConversation
 from models.workflow import WorkflowRun
 from repositories.app.console_repository import find_console_app
-from repositories.conversation_lifecycle import retire_conversation, retire_debug_conversation_workspaces
+from repositories.conversation.lifecycle import retire_conversation, retire_debug_conversation_workspaces
 from repositories.log_export_queries import execute_log_export_count, read_log_export_with_retry
 from repositories.log_identity_queries import search_log_identities
 from repositories.message_projection import snapshot_console_message
@@ -778,7 +779,7 @@ class ConversationRepository:
 
     def rename(self, *, ref: ConversationRef, name: str, updated_at: datetime | None) -> ConversationRecord:
         with self._session_factory.begin() as session:
-            _, conversation = self._resolve(session=session, ref=ref)
+            _, conversation = self._resolve(session=session, ref=ref, lock=True)
             record = self._to_record(
                 conversation=conversation, inputs=conversation.inputs_with_session(session=session)
             )
@@ -791,7 +792,7 @@ class ConversationRepository:
 
     def delete(self, *, ref: ConversationRef) -> ConversationDeletion:
         with self._session_factory.begin() as session:
-            app, conversation = self._resolve(session=session, ref=ref)
+            app, conversation = self._resolve(session=session, ref=ref, lock=True)
             retired_workspace_ids = retire_conversation(app_model=app, conversation=conversation, session=session)
             return ConversationDeletion(
                 tenant_id=app.tenant_id,
@@ -873,7 +874,7 @@ class ConversationRepository:
             if is_pinned:
                 if pin is not None:
                     return
-                _, conversation = self._resolve(session=session, ref=ref)
+                _, conversation = self._resolve(session=session, ref=ref, lock=True)
                 session.add(
                     PinnedConversation(
                         app_id=app.id,
@@ -887,7 +888,7 @@ class ConversationRepository:
                 session.delete(pin)
 
     @classmethod
-    def _resolve(cls, *, session: Session, ref: ConversationRef) -> tuple[App, Conversation]:
+    def _resolve(cls, *, session: Session, ref: ConversationRef, lock: bool = False) -> tuple[App, Conversation]:
         if isinstance(ref, InstalledAppConversationRef):
             app = cls._get_app(session=session, installed_app=ref.installed_app)
             conversation = cls._get_conversation(
@@ -895,7 +896,7 @@ class ConversationRepository:
             )
             return app, conversation
 
-        result = session.execute(
+        statement = (
             select(App, Conversation)
             .join(Conversation, Conversation.app_id == App.id)
             .join(
@@ -911,7 +912,10 @@ class ConversationRepository:
                 Conversation.from_account_id.is_(None),
                 Conversation.is_deleted.is_(False),
             )
-        ).one_or_none()
+        )
+        if lock and dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED:
+            statement = statement.with_for_update(of=Conversation)
+        result = session.execute(statement).one_or_none()
         if result is None:
             raise ConversationNotExistsError(
                 f"Conversation {ref.conversation_id} does not belong to this end user and app."

@@ -18,6 +18,7 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
 import { useAppFavicon } from '@/hooks/use-app-favicon'
 import { changeLanguage } from '@/i18n/client'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   AppSourceType,
   delConversation,
@@ -39,6 +40,7 @@ import { addFileInfos, sortAgentSorts } from '../../../tools/utils'
 import { enrichSubmittedHumanInputFormData } from '../chat/answer/human-input-content/submitted-utils'
 import {
   buildChatItemTree,
+  getHistoryAnswerError,
   getProcessedSystemVariablesFromUrlParams,
   getRawInputsFromUrlParams,
   getRawUserVariablesFromUrlParams,
@@ -46,7 +48,7 @@ import {
   writeGeneratedConversation,
 } from '../utils'
 
-function getFormattedChatList(messages: any[]) {
+function getFormattedChatList(messages: any[], { isNewAgent }: { isNewAgent: boolean }) {
   const newChatList: ChatItem[] = []
   messages.forEach((item) => {
     const questionFiles =
@@ -130,11 +132,15 @@ function getFormattedChatList(messages: any[]) {
       humanInputFilledFormDataList,
       workflow_run_id: workflowRunId,
       more,
+      ...getHistoryAnswerError(item, { withReason: !isNewAgent }),
     })
   })
   return newChatList
 }
-export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
+export const useChatWithHistory = (
+  installedAppInfo?: InstalledAppResponse,
+  { isNewAgent = false }: { isNewAgent?: boolean } = {},
+) => {
   const isInstalledApp = useMemo(() => !!installedAppInfo, [installedAppInfo])
   const appSourceType = isInstalledApp ? AppSourceType.installedApp : AppSourceType.webApp
   const appInfo = useWebAppStore((s) => s.appInfo)
@@ -197,25 +203,25 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
     userId: isInstalledApp ? userId : appData?.end_user_id,
   })
   const [newConversationId, setNewConversationId] = useState('')
+  const [conversationSession, setConversationSession] = useState(0)
   const chatShouldReloadKey = useMemo(() => {
     if (currentConversationId === newConversationId) return ''
     return currentConversationId
   }, [currentConversationId, newConversationId])
-  const { data: appPinnedConversationData } = useQuery(
-    shareConversationsQueryOptions(
-      {
-        appSourceType,
-        appId,
-        pinned: true,
-        limit: 100,
-      },
-      {
-        enabled: !!appId,
-        refetchOnWindowFocus: false,
-        refetchOnReconnect: false,
-      },
-    ),
+  const pinnedConversationListQueryOptions = shareConversationsQueryOptions(
+    {
+      appSourceType,
+      appId,
+      pinned: true,
+      limit: 100,
+    },
+    {
+      enabled: !!appId,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+    },
   )
+  const { data: appPinnedConversationData } = useQuery(pinnedConversationListQueryOptions)
   const conversationListQueryOptions = shareConversationsQueryOptions(
     {
       appSourceType,
@@ -252,7 +258,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
   )
   const queryClient = useQueryClient()
   const invalidateShareConversations = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: shareQueryKeys.conversations })
+    void invalidateQueryKeys(queryClient, [shareQueryKeys.conversations])
   }, [queryClient])
   const [clearChatList, setClearChatList] = useState(false)
   const [isResponding, setIsResponding] = useState(false)
@@ -268,9 +274,9 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
   const appPrevChatTree = useMemo(
     () =>
       currentConversationId && appChatListData?.data.length
-        ? buildChatItemTree(getFormattedChatList(appChatListData.data))
+        ? buildChatItemTree(getFormattedChatList(appChatListData.data, { isNewAgent }))
         : [],
-    [appChatListData, currentConversationId],
+    [appChatListData, currentConversationId, isNewAgent],
   )
   const [showNewConversationItemInList, setShowNewConversationItemInList] = useState(false)
   const pinnedConversationList = useMemo(() => {
@@ -495,6 +501,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
     [handleConversationIdInfoChange, setClearChatList],
   )
   const handleNewConversation = useCallback(async () => {
+    setConversationSession((session) => session + 1)
     currentChatInstanceRef.current.handleStop()
     setShowNewConversationItemInList(true)
     const conversationInputs: Record<string, any> = {}
@@ -581,17 +588,23 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
       setConversationRenaming(true)
       try {
         await renameConversation(appSourceType, appId, conversationId, newName)
-        updateConversationList(
-          queryClient,
+        // The renamed conversation can be in either list, so patch both.
+        for (const queryKey of [
+          pinnedConversationListQueryOptions.queryKey,
           conversationListQueryOptions.queryKey,
-          (data) =>
-            data && {
-              ...data,
-              data: data.data.map((item) =>
-                item.id === conversationId ? { ...item, name: newName } : item,
-              ),
-            },
-        )
+        ]) {
+          updateConversationList(
+            queryClient,
+            queryKey,
+            (data) =>
+              data && {
+                ...data,
+                data: data.data.map((item) =>
+                  item.id === conversationId ? { ...item, name: newName } : item,
+                ),
+              },
+          )
+        }
         onSuccess()
       } catch (error) {
         reportRequestError(error)
@@ -605,6 +618,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
       t,
       conversationRenaming,
       queryClient,
+      pinnedConversationListQueryOptions.queryKey,
       conversationListQueryOptions.queryKey,
     ],
   )
@@ -698,6 +712,7 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
     handleNewConversationCompleted,
     newConversationId,
     chatShouldReloadKey,
+    conversationSession,
     handleFeedback,
     currentChatInstanceRef,
     sidebarCollapseState,

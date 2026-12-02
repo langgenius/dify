@@ -26,6 +26,7 @@ server = [
     # Explicit constraint because this package imports grpc directly for the
     # generated openshell stubs.
     "grpcio>=1.60.0,<2.0.0",
+    "h2>=4.0.0,<5.0.0",
     "jsonschema>=4.23.0,<5.0.0",
     "jwcrypto>=1.5.6,<2",
     "logfire[fastapi,httpx,redis]>=4.37.0,<5.0.0",
@@ -35,6 +36,7 @@ server = [
     "redis>=7.4.0,<8.0.0",
     "referencing>=0.37.0,<0.38.0",
     "uvicorn[standard]==0.46.0",
+    "websockets>=15.0,<17.0",
 ]
 
 [tool.setuptools.packages.find]

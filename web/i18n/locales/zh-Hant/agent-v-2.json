@@ -180,7 +180,7 @@
   "agentDetail.configure.publishBar.published": "已發佈",
   "agentDetail.configure.publishBar.publishedAt": "{{time}}發佈",
   "agentDetail.configure.publishBar.publishing": "發佈中…",
-  "agentDetail.configure.publishBar.saved": "5 分鐘前已儲存",
+  "agentDetail.configure.publishBar.saved": "已儲存",
   "agentDetail.configure.publishBar.savedAt": "{{time}}已儲存",
   "agentDetail.configure.publishBar.unpublishedChanges": "有未發佈的變更",
   "agentDetail.configure.publishBar.upToDate": "已是最新",
