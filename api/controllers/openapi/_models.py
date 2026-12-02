@@ -38,6 +38,7 @@ from models.model import AppMode, IconType
 from services.entities.app_entities import SupportedAppType
 from services.entities.dsl_entities import CheckDependenciesResult, Import, ImportMode
 from services.knowledge.entities.knowledge_entities import RetrievalModel
+from services.run_job import JobResult
 from services.workflow.graph_check import GraphIssue
 from services.workflow.graph_diff import WorkflowDiff
 
@@ -104,7 +105,10 @@ class AppListRow(BaseModel):
     id: str
     name: str
     description: str | None = None
-    mode: AppMode
+    mode: AppMode = Field(
+        description="The app's mode, such as workflow, advanced-chat, chat, agent-chat or completion; it decides "
+        "which operations run or test the app"
+    )
     updated_at: str | None = None
     workspace_id: str | None = None
     workspace_name: str | None = None
@@ -330,7 +334,9 @@ class AppDescribeQuery(BaseModel):
 class AppListQuery(PageQuery):
     """mode is a closed enum of listable app types."""
 
-    workspace_id: UUIDStr
+    workspace_id: UUIDStr | None = Field(
+        None, description="Only the apps of this workspace; leave it out to list the apps of every workspace"
+    )
     mode: SupportedAppType | None = None
     name: str | None = Field(
         None,
@@ -411,6 +417,12 @@ class AdvancedChatRunPayload(ChatRunPayload, _WorkflowVersionFields):
     """A chat run against an advanced-chat (chatflow) app, which can also pin a workflow version."""
 
     model_config = ConfigDict(extra="forbid")
+
+
+class JobState(JobResult, Hinted):
+    note: str | None = Field(
+        default=None, description="A line for the human when the next step is not a call this login can make"
+    )
 
 
 class CompletionRunPayload(RunPayloadBase):

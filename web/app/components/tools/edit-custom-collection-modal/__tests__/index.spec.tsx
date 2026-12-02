@@ -313,7 +313,7 @@ describe('EditCustomCollectionModal', () => {
       })
 
       await waitFor(() => {
-        expect(screen.getByText('newOp'))!.toBeInTheDocument()
+        expect(screen.getByText('newOp')).toBeInTheDocument()
       })
     })
 
@@ -423,9 +423,9 @@ describe('EditCustomCollectionModal', () => {
     it('should display tool information in the table', () => {
       renderModal({ payload: payloadWithTools })
 
-      expect(screen.getByText('testOp'))!.toBeInTheDocument()
-      expect(screen.getByText('Test operation'))!.toBeInTheDocument()
-      expect(screen.getByText('POST'))!.toBeInTheDocument()
+      expect(screen.getByText('testOp')).toBeInTheDocument()
+      expect(screen.getByText('Test operation')).toBeInTheDocument()
+      expect(screen.getByText('POST')).toBeInTheDocument()
     })
   })
 
@@ -500,13 +500,13 @@ describe('EditCustomCollectionModal', () => {
     it('should extract path from full URL', () => {
       renderModal({ payload: payloadWithVariousUrls('https://api.example.com/users/list') })
 
-      expect(screen.getByText('/users/list'))!.toBeInTheDocument()
+      expect(screen.getByText('/users/list')).toBeInTheDocument()
     })
 
     it('should handle URL with encoded characters', () => {
       renderModal({ payload: payloadWithVariousUrls('https://api.example.com/users%20list') })
 
-      expect(screen.getByText('/users list'))!.toBeInTheDocument()
+      expect(screen.getByText('/users list')).toBeInTheDocument()
     })
 
     it('should handle invalid URL by returning the original string', () => {
@@ -514,7 +514,7 @@ describe('EditCustomCollectionModal', () => {
 
       // Should show the original string
       // Should show the original string
-      expect(screen.getByText('not-a-valid-url'))!.toBeInTheDocument()
+      expect(screen.getByText('not-a-valid-url')).toBeInTheDocument()
     })
   })
 
@@ -524,8 +524,8 @@ describe('EditCustomCollectionModal', () => {
       renderModal()
 
       const link = screen.getByText('tools.createTool.viewSchemaSpec')
-      expect(link.closest('a'))!.toHaveAttribute('href', 'https://swagger.io/specification/')
-      expect(link.closest('a'))!.toHaveAttribute('target', '_blank')
+      expect(link.closest('a')).toHaveAttribute('href', 'https://swagger.io/specification/')
+      expect(link.closest('a')).toHaveAttribute('target', '_blank')
     })
   })
 })

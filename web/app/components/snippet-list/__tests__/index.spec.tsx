@@ -55,26 +55,6 @@ let intersectionCallback: IntersectionObserverCallback | undefined
 const mockObserve = vi.fn()
 const mockDisconnect = vi.fn()
 
-beforeEach(() => {
-  intersectionCallback = undefined
-  vi.stubGlobal(
-    'IntersectionObserver',
-    class MockIntersectionObserver {
-      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
-        if (options?.root) intersectionCallback = callback
-      }
-
-      observe = mockObserve
-      disconnect = mockDisconnect
-      unobserve = vi.fn()
-      root = null
-      rootMargin = ''
-      thresholds = []
-      takeRecords = () => []
-    } as unknown as typeof IntersectionObserver,
-  )
-})
-
 const snippet = (overrides: Partial<Snippet> = {}): Snippet => ({
   id: 'snippet-1',
   name: 'Sales Snippet',
@@ -153,6 +133,23 @@ const renderList = ({
 }
 
 beforeEach(() => {
+  intersectionCallback = undefined
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class MockIntersectionObserver {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        if (options?.root) intersectionCallback = callback
+      }
+
+      observe = mockObserve
+      disconnect = mockDisconnect
+      unobserve = vi.fn()
+      root = null
+      rootMargin = ''
+      thresholds = []
+      takeRecords = () => []
+    } as unknown as typeof IntersectionObserver,
+  )
   listSnippets.mockReset().mockResolvedValue(page())
   mockBindTags.mockReset().mockResolvedValue({ result: 'success' })
   workspacePermissionKeys = ['snippets.create_and_modify']

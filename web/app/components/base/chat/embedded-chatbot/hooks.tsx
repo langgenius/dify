@@ -28,6 +28,7 @@ import { TransferMethod } from '@/types/app'
 import { getProcessedFilesFromResponse } from '../../file-uploader/utils'
 import {
   buildChatItemTree,
+  getHistoryAnswerError,
   getProcessedInputsFromUrlParams,
   getProcessedSystemVariablesFromUrlParams,
   getProcessedUserVariablesFromUrlParams,
@@ -66,6 +67,7 @@ function getFormattedChatList(messages: any[]) {
         answerFiles.map((item: any) => ({ ...item, related_id: item.id })),
       ),
       parentMessageId: `question-${item.id}`,
+      ...getHistoryAnswerError(item),
     })
   })
   return newChatList
@@ -141,14 +143,13 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
     if (currentConversationId === newConversationId) return ''
     return currentConversationId
   }, [currentConversationId, newConversationId])
-  const { data: appPinnedConversationData } = useQuery(
-    shareConversationsQueryOptions({
-      appSourceType,
-      appId,
-      pinned: true,
-      limit: 100,
-    }),
-  )
+  const pinnedConversationListQueryOptions = shareConversationsQueryOptions({
+    appSourceType,
+    appId,
+    pinned: true,
+    limit: 100,
+  })
+  const { data: appPinnedConversationData } = useQuery(pinnedConversationListQueryOptions)
   const conversationListQueryOptions = shareConversationsQueryOptions({
     appSourceType,
     appId,
@@ -450,6 +451,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
             queryClient,
             conversationListQueryOptions.queryKey,
             conversation,
+            pinnedConversationListQueryOptions.queryKey,
           )
         })
         .catch(noop)
@@ -462,6 +464,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
       appSourceType,
       appId,
       conversationListQueryOptions.queryKey,
+      pinnedConversationListQueryOptions.queryKey,
     ],
   )
   const handleFeedback: OnFeedback = useCallback(

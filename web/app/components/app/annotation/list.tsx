@@ -5,6 +5,7 @@ import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import { AlertDialog, AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
+import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
   DialogBackdrop,
@@ -117,6 +118,7 @@ function AnnotationTableRow({
 
 type AnnotationListProps = {
   isLoading?: boolean
+  isPlaceholderData?: boolean
   appId: string
   list: Annotation[]
   /** Called after a save; the list itself refreshes through the annotation cache policies. */
@@ -130,6 +132,7 @@ type AnnotationListProps = {
 
 export function List({
   isLoading = false,
+  isPlaceholderData = false,
   appId,
   list,
   onEdited,
@@ -222,7 +225,13 @@ export function List({
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="system-sm-regular text-text-secondary">
+                  <tbody
+                    aria-busy={isPlaceholderData || undefined}
+                    className={cn(
+                      'system-sm-regular text-text-secondary',
+                      isPlaceholderData && 'opacity-60 transition-opacity',
+                    )}
+                  >
                     {list.map((item) => (
                       <AnnotationTableRow
                         key={item.id}

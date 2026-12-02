@@ -157,8 +157,8 @@ export function skillPolicies(
         skills: {
           put: {
             mutationOptions: {
-              // The agent's composer shows its skills.
-              meta: { alsoInvalidate: ['agent'] },
+              // The agent's composer shows its skills, and the skills list shows reference counts.
+              meta: { alsoInvalidate: ['agent', 'workspaces.current.skills'] },
               // Waits for the agent's skill bindings it replaces.
               onSuccess: (_data, { params }, _result, { client }) =>
                 invalidateQueryKeys(client, [

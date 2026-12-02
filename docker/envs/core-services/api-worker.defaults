@@ -181,6 +181,15 @@ LOG_DATEFORMAT=${LOG_DATEFORMAT-%Y-%m-%d %H:%M:%S}
 # SINGLE_CHUNK_ATTACHMENT_LIMIT=10
 
 # ------------------------------
+# Agents on /openapi/v1: the MCP endpoint and run jobs
+# ------------------------------
+# OPENAPI_MCP_ENABLED=true
+# How long a job's state is kept after its last change.
+# RUN_JOB_TTL_SECONDS=86400
+# Characters of one MCP tool result.
+# OPENAPI_MCP_RESULT_MAX_CHARS=40000
+
+# ------------------------------
 # File malware scanning
 # ------------------------------
 # Expose file malware scanning. Each knowledge base still turns it on in its own settings.

@@ -154,6 +154,7 @@ const communityFeatures = {
   documents_upload_quota: { size: 0, limit: 0 },
   trigger_event: { usage: 0, limit: -1, reset_date: -1 },
   api_rate_limit: { usage: 0, limit: -1, reset_date: -1 },
+  app_runs: { usage: 0, limit: -1, reset_date: -1 },
 } satisfies DeepPartial<GetFeaturesResponse>
 
 export const seedFeatures = (

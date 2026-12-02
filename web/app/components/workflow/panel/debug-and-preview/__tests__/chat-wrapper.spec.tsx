@@ -557,8 +557,10 @@ describe('ChatWrapper', () => {
     const onCancelFirst = vi.fn()
     const onCancelSecond = vi.fn()
     const firstRequest = onGetSuggestedQuestions('message-1', onCancelFirst)
+    // oxlint-disable-next-line vitest/valid-expect -- Attach rejection handler before cancelling; awaited below.
     const firstCancelled = expect(firstRequest).rejects.toThrow()
     const secondRequest = onGetSuggestedQuestions('message-2', onCancelSecond)
+    // oxlint-disable-next-line vitest/valid-expect -- Attach rejection handler before cancelling; awaited below.
     const secondCancelled = expect(secondRequest).rejects.toThrow()
 
     await waitFor(() => expect(mockRequest).toHaveBeenCalledTimes(2))
