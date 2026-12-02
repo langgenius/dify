@@ -11,6 +11,9 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
+from celery import Celery
+from celery import current_app as current_celery_app
+from celery.signals import before_task_publish
 from flask import Blueprint, Flask, request
 from flask.testing import FlaskClient
 from redis import Redis
@@ -79,7 +82,7 @@ from controllers.console.wraps import _is_setup_completed
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.impl import base as plugin_http
 from enums import DeploymentEdition
-from events.app_event import app_was_updated
+from events.app_event import app_was_created, app_was_updated
 from extensions.ext_application_services import application_services, build_application_services
 from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
 from extensions.ext_redis import RedisClientWrapper
@@ -134,7 +137,7 @@ from models.knowledge_fs_cutover import (
     KnowledgeFSWorkspaceCutoverLedger,
     KnowledgeFSWorkspaceCutoverPhase,
 )
-from models.model import ApiToken, App, AppMode, AppModelConfig, Conversation, UploadFile
+from models.model import ApiToken, App, AppMode, AppModelConfig, Conversation, InstalledApp, Site, UploadFile
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
 from models.snippet import CustomizedSnippet, SnippetType
 from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
@@ -952,10 +955,20 @@ def test_node_composer_resolves_only_the_current_workspace(
     assert composer_backends.tool_tenants == []
 
 
-def test_node_composer_preserves_legacy_version_saves(
-    harness: Harness, node_composer_target: NodeComposerTarget
+@pytest.mark.parametrize(
+    ("strategy", "operation"),
+    [
+        ("save_to_current_version", AgentConfigRevisionOperation.SAVE_CURRENT_VERSION),
+        ("save_as_new_version", AgentConfigRevisionOperation.SAVE_NEW_VERSION),
+    ],
+)
+def test_node_composer_saves_versions(
+    harness: Harness,
+    node_composer_target: NodeComposerTarget,
+    strategy: str,
+    operation: AgentConfigRevisionOperation,
 ) -> None:
-    """Save a new snapshot through the legacy strategy reached by the shared Composer."""
+    """Persist both version strategies in the Composer transaction while retaining the editor binding."""
     initial = harness.client.put(
         node_composer_target.path,
         headers=harness.headers,
@@ -968,7 +981,7 @@ def test_node_composer_preserves_legacy_version_saves(
         headers=harness.headers,
         json={
             "variant": "workflow",
-            "save_strategy": "save_to_current_version",
+            "save_strategy": strategy,
             "soul_lock": {"locked": False},
             "agent_soul": {"prompt": {"system_prompt": "Updated prompt"}},
         },
@@ -980,6 +993,252 @@ def test_node_composer_preserves_legacy_version_saves(
     with harness.sessions() as session:
         snapshot = session.get_one(AgentConfigSnapshot, updated_binding["current_snapshot_id"])
         assert snapshot.config_snapshot_dict["prompt"]["system_prompt"] == "Updated prompt"
+        revision = session.scalar(
+            select(AgentConfigRevision).where(AgentConfigRevision.current_snapshot_id == snapshot.id)
+        )
+        assert revision is not None
+        assert revision.operation == operation
+        assert revision.previous_snapshot_id == initial_binding["current_snapshot_id"]
+
+
+@pytest.mark.parametrize(
+    ("strategy", "operation", "fail_notification"),
+    [
+        ("save_as_new_agent", AgentConfigRevisionOperation.SAVE_NEW_AGENT, False),
+        ("save_to_roster", AgentConfigRevisionOperation.SAVE_TO_ROSTER, False),
+        ("save_to_roster", AgentConfigRevisionOperation.SAVE_TO_ROSTER, True),
+    ],
+)
+@pytest.mark.usefixtures("composer_backends")
+def test_node_composer_creates_roster_agent_before_notifying_and_retiring(
+    harness: Harness,
+    node_composer_target: NodeComposerTarget,
+    strategy: str,
+    operation: AgentConfigRevisionOperation,
+    fail_notification: bool,
+) -> None:
+    """A new roster App, its history and node binding are visible to the post-commit effects."""
+    path = node_composer_target.path
+    initial = harness.client.put(
+        path,
+        headers=harness.headers,
+        json={
+            "variant": "workflow",
+            "save_strategy": "node_job_only",
+            "agent_soul": {"prompt": {"system_prompt": "Original prompt"}},
+        },
+    )
+    assert initial.status_code == HTTPStatus.OK, initial.get_json()
+    initial_binding = initial.get_json()["binding"]
+    watermark: KnowledgeFSCutoverRevisionWatermark = {
+        "membership_epoch": 1,
+        "space_acl_epoch": 1,
+        "external_access_epoch": 1,
+        "content_policy_revision": 1,
+    }
+    now = naive_utc_now()
+    with harness.sessions.begin() as session:
+        space = KnowledgeFSControlSpace(
+            tenant_id=harness.tenant_id,
+            owner_account_id=harness.account_id,
+            provisioning_key=str(uuid4()),
+            knowledge_space_id=str(uuid4()),
+            state=KnowledgeFSControlSpaceState.ACTIVE,
+        )
+        session.add(space)
+        session.flush()
+        space_id = space.id
+        session.add_all(
+            [
+                KnowledgeFSWorkspaceCutoverLedger(
+                    tenant_id=harness.tenant_id,
+                    source_revision_watermark=watermark,
+                    applied_revision_watermark=watermark,
+                    phase=KnowledgeFSWorkspaceCutoverPhase.CUTOVER,
+                    freeze_at=now,
+                    cutover_at=now,
+                    product_routes_enabled=True,
+                    capability_v2_enabled=True,
+                    integrated_mode_enabled=True,
+                    legacy_acl_read_only=True,
+                ),
+                KnowledgeFSAuthorizationRevision(tenant_id=harness.tenant_id, control_space_id=space_id),
+            ]
+        )
+        knowledge = {"spaces": [{"id": "docs", "name": "Docs", "control_space_id": space_id}]}
+        session.get_one(
+            AgentConfigSnapshot, initial_binding["current_snapshot_id"]
+        ).config_snapshot = AgentSoulConfig.model_validate(
+            {"prompt": {"system_prompt": "Original prompt"}, "knowledge": knowledge}
+        )
+        skill = Skill(
+            tenant_id=harness.tenant_id,
+            name="composer-helper",
+            display_name="Composer helper",
+            created_by=harness.account_id,
+        )
+        session.add(skill)
+        session.flush()
+        skill_id = skill.id
+        session.add(
+            AgentSkillBindingSnapshot(
+                tenant_id=harness.tenant_id,
+                agent_id=initial_binding["agent_id"],
+                config_snapshot_id=initial_binding["current_snapshot_id"],
+                skill_id=skill_id,
+                priority=0,
+            )
+        )
+
+    created_events: list[AppEvent] = []
+    published_tasks: list[str] = []
+
+    def on_created(sender: object, *, created_records_initialized: bool) -> None:
+        """Read through a separate transaction before any cleanup starts."""
+        assert isinstance(sender, AppEvent)
+        assert created_records_initialized
+        with harness.sessions() as session:
+            binding = session.get_one(WorkflowAgentNodeBinding, initial_binding["id"])
+            agent = session.get_one(Agent, binding.agent_id)
+            assert agent.app_id == sender.id
+            assert session.scalar(select(Site.id).where(Site.app_id == sender.id)) is not None
+            assert session.scalar(select(InstalledApp.id).where(InstalledApp.app_id == sender.id)) is not None
+            grant = session.scalar(select(AppKnowledgeFSSpaceJoin).where(AppKnowledgeFSSpaceJoin.app_id == sender.id))
+            assert grant is not None
+            assert grant.control_space_id == space_id
+            assert grant.status == KnowledgeFSAppSpaceJoinStatus.ACTIVE
+        created_events.append(sender)
+        if fail_notification:
+            raise RuntimeError("Could not notify App creation")
+
+    def on_publish(sender: str | None = None, **_kwargs: object) -> None:
+        """Observe retirement enqueue after creation notification and the retirement commit."""
+        if sender is not None:
+            assert len(created_events) == 1
+            with harness.sessions() as session:
+                assert session.get_one(Agent, initial_binding["agent_id"]).status == AgentStatus.ARCHIVED
+            published_tasks.append(sender)
+
+    restore_app = current_celery_app.set_current
+    broker = Celery("agent-composer-roster-test", broker="memory://")
+    broker.conf.update(task_always_eager=False, task_ignore_result=True, task_publish_retry=False)
+    app_was_created.connect(on_created, weak=False)
+    before_task_publish.connect(on_publish, weak=False)
+    payload: dict[str, object] = {
+        "variant": "workflow",
+        "save_strategy": strategy,
+        "soul_lock": {"locked": False},
+        "new_agent_name": "Composer roster",
+    }
+    if strategy == "save_as_new_agent":
+        payload["agent_soul"] = {"prompt": {"system_prompt": "Replacement prompt"}, "knowledge": knowledge}
+    try:
+        with config_overrides_context(
+            KNOWLEDGE_FS_BASE_URL="https://knowledge-fs.example.test", KNOWLEDGE_FS_CAPABILITY_V2_ENABLED=False
+        ):
+            response = (
+                harness.client.post(f"{path}/save-to-roster", json=payload, headers=harness.headers)
+                if strategy == "save_to_roster"
+                else harness.client.put(path, json=payload, headers=harness.headers)
+            )
+    finally:
+        app_was_created.disconnect(on_created)
+        before_task_publish.disconnect(on_publish)  # type: ignore[attr-defined]  # Missing from celery-types.
+        restore_app()
+        broker.close()
+
+    expected_status = HTTPStatus.INTERNAL_SERVER_ERROR if fail_notification else HTTPStatus.OK
+    assert response.status_code == expected_status, response.get_json()
+    [created] = created_events
+    assert published_tasks
+    with harness.sessions() as session:
+        app = session.get_one(App, created.id)
+        assert app.mode == AppMode.AGENT
+        assert app.enable_site is False
+        assert app.enable_api is False
+        binding = session.get_one(WorkflowAgentNodeBinding, initial_binding["id"])
+        assert binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+        assert binding.agent_id is not None
+        agent_id = binding.agent_id
+        if not fail_notification:
+            saved = response.get_json()
+            assert saved["binding"]["binding_type"] == "roster_agent"
+            assert saved["binding"]["id"] == binding.id
+            assert saved["agent"]["app_id"] == created.id
+        revisions = list(
+            session.scalars(
+                select(AgentConfigRevision)
+                .where(AgentConfigRevision.agent_id == agent_id)
+                .order_by(AgentConfigRevision.revision)
+            )
+        )
+        assert [revision.operation for revision in revisions] == [
+            AgentConfigRevisionOperation.CREATE_VERSION,
+            operation,
+        ]
+        snapshot = session.get_one(AgentConfigSnapshot, binding.current_snapshot_id)
+        expected_prompt = "Replacement prompt" if strategy == "save_as_new_agent" else "Original prompt"
+        assert snapshot.config_snapshot_dict["prompt"]["system_prompt"] == expected_prompt
+        assert (
+            session.scalar(
+                select(AgentSkillBindingSnapshot.skill_id).where(
+                    AgentSkillBindingSnapshot.agent_id == agent_id,
+                    AgentSkillBindingSnapshot.config_snapshot_id == snapshot.id,
+                )
+            )
+            == skill_id
+        )
+
+
+@pytest.mark.usefixtures("composer_backends")
+def test_node_composer_rolls_back_roster_creation_on_binding_failure(
+    harness: Harness, node_composer_target: NodeComposerTarget
+) -> None:
+    """A late Binding write failure leaves no roster App or post-commit effects."""
+    path = node_composer_target.path
+    initial = harness.client.put(
+        path,
+        headers=harness.headers,
+        json={"variant": "workflow", "save_strategy": "node_job_only"},
+    )
+    assert initial.status_code == HTTPStatus.OK, initial.get_json()
+    initial_binding = initial.get_json()["binding"]
+    seen_apps: list[object] = []
+    staged_apps: list[str] = []
+    with harness.sessions.begin() as session:
+        before_apps = set(session.scalars(select(App.id)))
+        session.connection().exec_driver_sql(
+            "CREATE TRIGGER reject_roster_binding BEFORE UPDATE OF agent_id ON workflow_agent_node_bindings "
+            "BEGIN SELECT RAISE(ABORT, 'cannot assign roster Agent'); END"
+        )
+
+    def on_created(sender: object, **_kwargs: object) -> None:
+        seen_apps.append(sender)
+
+    def on_insert(_mapper: object, _connection: object, app: App) -> None:
+        """Observe the flush before the later Binding write is rejected."""
+        staged_apps.append(app.name)
+
+    event.listen(App, "after_insert", on_insert)
+    app_was_created.connect(on_created, weak=False)
+    try:
+        response = harness.client.post(
+            f"{path}/save-to-roster",
+            headers=harness.headers,
+            json={"variant": "workflow", "save_strategy": "save_to_roster", "new_agent_name": "Not committed"},
+        )
+    finally:
+        app_was_created.disconnect(on_created)
+        event.remove(App, "after_insert", on_insert)
+
+    assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    assert staged_apps == ["Not committed"]
+    assert seen_apps == []
+    with harness.sessions() as session:
+        assert set(session.scalars(select(App.id))) == before_apps
+        assert session.get_one(WorkflowAgentNodeBinding, initial_binding["id"]).agent_id == initial_binding["agent_id"]
+        assert session.get_one(Agent, initial_binding["agent_id"]).status == AgentStatus.ACTIVE
+        assert session.scalar(select(Agent.id).where(Agent.scope == AgentScope.ROSTER)) is None
 
 
 def test_node_composer_rolls_back_when_build_conversation_cannot_be_saved(

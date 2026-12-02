@@ -4,240 +4,47 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from models import Account
 from models.agent import (
     Agent,
     AgentConfigDraft,
     AgentConfigDraftType,
     AgentConfigRevisionOperation,
-    AgentConfigSnapshot,
-    AgentIconType,
     AgentKind,
     AgentScope,
     AgentSource,
     AgentStatus,
-    WorkflowAgentBindingType,
-    WorkflowAgentNodeBinding,
 )
-from models.agent_soul_state import agent_soul_has_model, backfill_cli_tool_ids
-from models.workflow import Workflow
-from repositories.agent.agent_app_composer_queries import read_composer_state
+from models.agent_soul_state import backfill_cli_tool_ids
+from repositories.agent.agent_app_composer_queries import find_composer_agent, read_composer_state
 from repositories.agent.agent_app_queries import get_app_backing_agent
 from repositories.agent.agent_drafts import (
     agent_soul_matches_active_config,
     create_composer_snapshot,
-    find_agent_snapshot,
     get_or_create_agent_draft,
-    next_composer_revision,
     save_agent_draft,
 )
 from repositories.agent.agent_roster_queries import project_agent_draft_summary
-from repositories.file.upload_file_repository import lock_added_upload_file_references
-from repositories.workflow_agent_composer_queries import (
-    find_workflow_composer_agent,
-    find_workflow_composer_binding,
-    project_workflow_composer_state,
-    require_workflow_composer_draft,
-    stage_workflow_node_job,
-    stage_workflow_session_policy,
-)
 from services.agent.app_composer import composer_validation_findings
-from services.agent.app_composer_store import AgentComposerAgentMissingError, AgentComposerSnapshotMissingError
+from services.agent.app_composer_store import AgentComposerSnapshotMissingError
 from services.agent.build_session_store import AgentBuildAgentNotFoundError, AgentBuildBaseUnavailableError
 from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.errors import (
     AgentNameConflictError,
     AgentNotFoundError,
-    AgentVersionConflictError,
     AgentVersionNotFoundError,
     InvalidComposerConfigError,
 )
-from services.agent.knowledge_datasets import (
-    list_missing_tenant_knowledge_dataset_ids,
-)
-from services.agent.knowledge_spaces import sync_agent_app_knowledge_bindings, validate_agent_knowledge_spaces
-from services.agent.retirement_service import WorkflowAgentRetirementService
-from services.agent.session_policy import merge_workflow_agent_session_policy
-from services.agent.workflow_composer_store import WorkflowComposerBindingChangedError, render_workflow_composer_state
-from services.app_service import AppService, CreateAppParams
+from services.agent.knowledge_spaces import validate_agent_knowledge_spaces
 from services.entities.agent_entities import (
     AgentSoulConfig,
     ComposerSavePayload,
     ComposerSaveStrategy,
     ComposerVariant,
-    WorkflowNodeJobConfig,
 )
-from services.skill_management_service import SkillManagementService
-
-# WorkflowAgentNodeBinding.workflow_version tag for the draft workflow row.
-# Mirrors Workflow.version when it is "draft" (see models/workflow.py).
-_DRAFT_WORKFLOW_VERSION = "draft"
-_PUBLISH_SAVE_STRATEGIES = frozenset(
-    {
-        ComposerSaveStrategy.SAVE_AS_NEW_VERSION,
-        ComposerSaveStrategy.SAVE_AS_NEW_AGENT,
-        ComposerSaveStrategy.SAVE_TO_ROSTER,
-    }
-)
-
-
-def _validate_composer_payload_for_strategy(payload: ComposerSavePayload) -> None:
-    if payload.save_strategy in _PUBLISH_SAVE_STRATEGIES:
-        ComposerConfigValidator.validate_publish_payload(payload)
-        return
-    ComposerConfigValidator.validate_draft_save_payload(payload)
 
 
 class AgentComposerService:
-    @classmethod
-    def save_workflow_composer(
-        cls,
-        *,
-        session: Session,
-        tenant_id: str,
-        app_id: str,
-        node_id: str,
-        account_id: str,
-        payload: ComposerSavePayload,
-    ) -> dict[str, Any]:
-        """Save one node job while serializing session-policy changes with graph saves.
-
-        Preconditions: the caller has admitted the tenant, App and account and
-        validated the Composer payload. Postconditions: all save strategies use
-        the persisted session generation, rotate it only for an actual mode
-        change, and atomically update the graph fields captured by future runs.
-        Validation failures leave the transaction uncommitted and never retire
-        running session resources.
-        """
-        # Read and lock the latest draft before any ORM autoflush can write a cached snapshot.
-        with session.no_autoflush:
-            if payload.variant != ComposerVariant.WORKFLOW:
-                raise ValueError("Workflow composer endpoint only accepts workflow variant")
-
-            backfill_cli_tool_ids(payload.agent_soul)
-            _validate_composer_payload_for_strategy(payload)
-            if payload.agent_soul is not None:
-                validate_agent_knowledge_spaces(
-                    session=session,
-                    tenant_id=tenant_id,
-                    account_id=account_id,
-                    agent_soul=payload.agent_soul,
-                )
-            if payload.save_strategy in _PUBLISH_SAVE_STRATEGIES:
-                cls.validate_knowledge_datasets(session=session, tenant_id=tenant_id, agent_soul=payload.agent_soul)
-            workflow = cls._get_draft_workflow(session=session, tenant_id=tenant_id, app_id=app_id, for_update=True)
-            binding = cls._get_workflow_binding(
-                session=session, tenant_id=tenant_id, workflow_id=workflow.id, node_id=node_id, for_update=True
-            )
-            previous_node_job = (
-                WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict) if binding is not None else None
-            )
-            previous_node_job_payload = binding.node_job_config_dict if binding is not None else None
-            retirement_candidates = (
-                {binding.agent_id}
-                if binding is not None
-                and binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
-                and binding.agent_id
-                and payload.save_strategy
-                in {
-                    ComposerSaveStrategy.SAVE_AS_NEW_AGENT,
-                    ComposerSaveStrategy.SAVE_TO_ROSTER,
-                }
-                else set()
-            )
-
-            match payload.save_strategy:
-                case ComposerSaveStrategy.NODE_JOB_ONLY:
-                    try:
-                        binding = stage_workflow_node_job(
-                            session=session,
-                            tenant_id=tenant_id,
-                            app_id=app_id,
-                            workflow_id=workflow.id,
-                            node_id=node_id,
-                            account_id=account_id,
-                            binding=binding,
-                            payload=payload,
-                        )
-                    except AgentComposerAgentMissingError as exc:
-                        raise AgentNotFoundError() from exc
-                    except AgentComposerSnapshotMissingError as exc:
-                        raise AgentVersionNotFoundError() from exc
-                    except WorkflowComposerBindingChangedError as exc:
-                        raise AgentVersionConflictError() from exc
-                case ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION:
-                    binding = cls._save_to_current_version(
-                        session=session, tenant_id=tenant_id, account_id=account_id, binding=binding, payload=payload
-                    )
-                case ComposerSaveStrategy.SAVE_AS_NEW_VERSION:
-                    binding = cls._save_as_new_version(
-                        session=session, tenant_id=tenant_id, account_id=account_id, binding=binding, payload=payload
-                    )
-                case ComposerSaveStrategy.SAVE_AS_NEW_AGENT:
-                    binding = cls._save_as_new_agent(
-                        session=session,
-                        tenant_id=tenant_id,
-                        app_id=app_id,
-                        workflow_id=workflow.id,
-                        node_id=node_id,
-                        account_id=account_id,
-                        binding=binding,
-                        payload=payload,
-                    )
-                case ComposerSaveStrategy.SAVE_TO_ROSTER:
-                    binding = cls._save_to_roster(
-                        session=session,
-                        tenant_id=tenant_id,
-                        account_id=account_id,
-                        binding=binding,
-                        payload=payload,
-                    )
-
-            binding.node_job_config = merge_workflow_agent_session_policy(
-                previous=previous_node_job,
-                node_job=WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict),
-                requested_enabled=(
-                    payload.node_job.continue_agent_session
-                    if payload.node_job is not None and "continue_agent_session" in payload.node_job.model_fields_set
-                    else None
-                ),
-            )
-            stage_workflow_session_policy(workflow=workflow, binding=binding)
-            lock_added_upload_file_references(
-                session=session,
-                tenant_id=tenant_id,
-                previous=previous_node_job_payload,
-                current=binding.node_job_config_dict,
-            )
-            session.flush()
-            agent = cls._get_agent_if_present(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
-            version_id = (
-                agent.active_config_snapshot_id
-                if agent and binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
-                else binding.current_snapshot_id
-            )
-            version = cls._get_version_if_present(
-                session=session,
-                tenant_id=tenant_id,
-                agent_id=agent.id if agent else None,
-                version_id=version_id,
-            )
-            state = cls._serialize_workflow_state(
-                session=session,
-                binding=binding,
-                agent=agent,
-                version=version,
-                account_id=account_id,
-                include_draft_files=True,
-            )
-            state["validation"] = cls.collect_validation_findings(payload=payload)
-            session.commit()
-            WorkflowAgentRetirementService.retire_unowned(
-                tenant_id=tenant_id,
-                agent_ids=retirement_candidates,
-                account_id=account_id,
-            )
-            return state
+    """Read and stage configuration for legacy Agent App and runtime callers."""
 
     @classmethod
     def load_agent_app_composer(cls, *, session: Session, tenant_id: str, app_id: str) -> dict[str, Any]:
@@ -310,7 +117,7 @@ class AgentComposerService:
         if payload.agent_soul is None:
             raise ValueError("agent_soul is required")
         backfill_cli_tool_ids(payload.agent_soul)
-        _validate_composer_payload_for_strategy(payload)
+        ComposerConfigValidator.validate_draft_save_payload(payload)
 
         validate_agent_knowledge_spaces(
             session=session,
@@ -336,7 +143,7 @@ class AgentComposerService:
             )
             session.add(agent)
             session.flush()
-            initial_version = cls._create_config_version(
+            initial_version = create_composer_snapshot(
                 session=session,
                 tenant_id=tenant_id,
                 agent_id=agent.id,
@@ -394,345 +201,6 @@ class AgentComposerService:
     ) -> dict[str, Any]:
         """Collect non-blocking composer validation findings."""
         return composer_validation_findings(payload)
-
-    @classmethod
-    def validate_knowledge_datasets(
-        cls, *, session: Session, tenant_id: str, agent_soul: AgentSoulConfig | None
-    ) -> None:
-        """Hard-validate tenant-scoped knowledge set datasets before saving.
-
-        DTO validators own set shape, duplicate set ids/names, and duplicate
-        dataset ids within one set. This service-level check owns database
-        existence and tenant ownership so invalid or cross-tenant datasets fail
-        before Agent Soul snapshots are persisted.
-        """
-        if agent_soul is None:
-            return
-        missing_ids = list_missing_tenant_knowledge_dataset_ids(
-            session=session, tenant_id=tenant_id, agent_soul=agent_soul
-        )
-        if missing_ids:
-            raise InvalidComposerConfigError(
-                "knowledge_dataset_not_found: knowledge sets reference missing or out-of-scope datasets: "
-                + ", ".join(missing_ids)
-            )
-
-    @classmethod
-    def _save_to_current_version(
-        cls,
-        *,
-        session: Session,
-        tenant_id: str,
-        account_id: str,
-        binding: WorkflowAgentNodeBinding | None,
-        payload: ComposerSavePayload,
-    ) -> WorkflowAgentNodeBinding:
-        binding = cls._require_binding(binding)
-        if payload.agent_soul is None:
-            raise ValueError("agent_soul is required")
-        current_snapshot = cls._require_version(
-            session=session,
-            tenant_id=tenant_id,
-            agent_id=binding.agent_id,
-            version_id=binding.current_snapshot_id,
-        )
-        version = cls._update_current_version(
-            session=session,
-            current_snapshot=current_snapshot,
-            account_id=account_id,
-            agent_soul=payload.agent_soul,
-            operation=AgentConfigRevisionOperation.SAVE_CURRENT_VERSION,
-            version_note=payload.version_note,
-        )
-        agent = cls._require_agent(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
-        agent.active_config_snapshot_id = version.id
-        agent.active_config_has_model = agent_soul_has_model(payload.agent_soul)
-        agent.active_config_is_published = True
-        agent.updated_by = account_id
-        if agent.scope == AgentScope.ROSTER and agent.app_id:
-            sync_agent_app_knowledge_bindings(
-                session=session,
-                tenant_id=tenant_id,
-                account_id=account_id,
-                agent=agent,
-                agent_soul=payload.agent_soul,
-            )
-        SkillManagementService(session=session).publish_agent_bindings(
-            tenant_id=tenant_id,
-            agent_id=agent.id,
-            snapshot_id=version.id,
-            user_id=account_id,
-        )
-        binding.current_snapshot_id = version.id
-        if payload.node_job is not None:
-            binding.node_job_config = payload.node_job
-        binding.updated_by = account_id
-        return binding
-
-    @classmethod
-    def _save_as_new_version(
-        cls,
-        *,
-        session: Session,
-        tenant_id: str,
-        account_id: str,
-        binding: WorkflowAgentNodeBinding | None,
-        payload: ComposerSavePayload,
-    ) -> WorkflowAgentNodeBinding:
-        binding = cls._require_binding(binding)
-        if not binding.agent_id or payload.agent_soul is None:
-            raise ValueError("agent_id and agent_soul are required")
-        current_snapshot = cls._require_version(
-            session=session,
-            tenant_id=tenant_id,
-            agent_id=binding.agent_id,
-            version_id=binding.current_snapshot_id,
-        )
-        version = cls._create_config_version(
-            session=session,
-            tenant_id=tenant_id,
-            agent_id=binding.agent_id,
-            account_id=account_id,
-            agent_soul=payload.agent_soul,
-            operation=AgentConfigRevisionOperation.SAVE_NEW_VERSION,
-            version_note=payload.version_note,
-            home_snapshot_id=current_snapshot.home_snapshot_id,
-            previous_snapshot_id=current_snapshot.id,
-        )
-        agent = cls._require_agent(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
-        agent.active_config_snapshot_id = version.id
-        agent.active_config_has_model = agent_soul_has_model(payload.agent_soul)
-        agent.active_config_is_published = True
-        agent.updated_by = account_id
-        if agent.scope == AgentScope.ROSTER and agent.app_id:
-            sync_agent_app_knowledge_bindings(
-                session=session,
-                tenant_id=tenant_id,
-                account_id=account_id,
-                agent=agent,
-                agent_soul=payload.agent_soul,
-            )
-        SkillManagementService(session=session).publish_agent_bindings(
-            tenant_id=tenant_id,
-            agent_id=agent.id,
-            snapshot_id=version.id,
-            user_id=account_id,
-        )
-        binding.current_snapshot_id = version.id
-        binding.updated_by = account_id
-        if payload.node_job is not None:
-            binding.node_job_config = payload.node_job
-        return binding
-
-    @classmethod
-    def _save_as_new_agent(
-        cls,
-        *,
-        session: Session,
-        tenant_id: str,
-        app_id: str,
-        workflow_id: str,
-        node_id: str,
-        account_id: str,
-        binding: WorkflowAgentNodeBinding | None,
-        payload: ComposerSavePayload,
-    ) -> WorkflowAgentNodeBinding:
-        if payload.agent_soul is None:
-            raise ValueError("agent_soul is required")
-        agent_name = payload.new_agent_name or "Untitled Agent"
-        agent = cls._create_roster_agent_for_composer(
-            session=session,
-            tenant_id=tenant_id,
-            account_id=account_id,
-            name=agent_name,
-            description=payload.description or "",
-            role=payload.role or "",
-            icon_type=payload.icon_type,
-            icon=payload.icon,
-            icon_background=payload.icon_background,
-            agent_soul=payload.agent_soul,
-            operation=AgentConfigRevisionOperation.SAVE_NEW_AGENT,
-            version_note=payload.version_note,
-        )
-        source_agent_id = binding.agent_id if binding else None
-        source_snapshot_id = binding.current_snapshot_id if binding else None
-        if source_agent_id and source_snapshot_id and agent.active_config_snapshot_id:
-            SkillManagementService(session=session).copy_agent_bindings(
-                tenant_id=tenant_id,
-                source_agent_id=source_agent_id,
-                source_snapshot_id=source_snapshot_id,
-                target_agent_id=agent.id,
-                target_snapshot_id=agent.active_config_snapshot_id,
-                user_id=account_id,
-            )
-        if not binding:
-            binding = WorkflowAgentNodeBinding(
-                tenant_id=tenant_id,
-                app_id=app_id,
-                workflow_id=workflow_id,
-                workflow_version=_DRAFT_WORKFLOW_VERSION,
-                node_id=node_id,
-                binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
-                node_job_config=WorkflowNodeJobConfig(),
-                created_by=account_id,
-            )
-            session.add(binding)
-        binding.binding_type = WorkflowAgentBindingType.ROSTER_AGENT
-        binding.agent_id = agent.id
-        binding.current_snapshot_id = agent.active_config_snapshot_id
-        if payload.node_job is not None:
-            binding.node_job_config = payload.node_job
-        binding.updated_by = account_id
-        session.flush()
-        return binding
-
-    @classmethod
-    def _save_to_roster(
-        cls,
-        *,
-        session: Session,
-        tenant_id: str,
-        account_id: str,
-        binding: WorkflowAgentNodeBinding | None,
-        payload: ComposerSavePayload,
-    ) -> WorkflowAgentNodeBinding:
-        binding = cls._require_binding(binding)
-        source_agent = cls._require_agent(session=session, tenant_id=tenant_id, agent_id=binding.agent_id)
-        source_version = cls._require_version(
-            session=session,
-            tenant_id=tenant_id,
-            agent_id=source_agent.id,
-            version_id=binding.current_snapshot_id,
-        )
-        agent_soul = payload.agent_soul or AgentSoulConfig.model_validate(source_version.config_snapshot_dict)
-        agent_name = payload.new_agent_name or source_agent.name
-        roster_agent = cls._create_roster_agent_for_composer(
-            session=session,
-            tenant_id=tenant_id,
-            account_id=account_id,
-            name=agent_name,
-            description=payload.description if payload.description is not None else source_agent.description,
-            role=payload.role if payload.role is not None else source_agent.role,
-            icon_type=payload.icon_type if payload.icon_type is not None else source_agent.icon_type,
-            icon=payload.icon if payload.icon is not None else source_agent.icon,
-            icon_background=payload.icon_background
-            if payload.icon_background is not None
-            else source_agent.icon_background,
-            agent_soul=agent_soul,
-            operation=AgentConfigRevisionOperation.SAVE_TO_ROSTER,
-            version_note=payload.version_note,
-        )
-        if source_agent.active_config_snapshot_id and roster_agent.active_config_snapshot_id:
-            SkillManagementService(session=session).copy_agent_bindings(
-                tenant_id=tenant_id,
-                source_agent_id=source_agent.id,
-                source_snapshot_id=source_version.id,
-                target_agent_id=roster_agent.id,
-                target_snapshot_id=roster_agent.active_config_snapshot_id,
-                user_id=account_id,
-            )
-        binding.binding_type = WorkflowAgentBindingType.ROSTER_AGENT
-        binding.agent_id = roster_agent.id
-        binding.current_snapshot_id = roster_agent.active_config_snapshot_id
-        binding.updated_by = account_id
-        if payload.node_job is not None:
-            binding.node_job_config = payload.node_job
-        return binding
-
-    @classmethod
-    def _create_roster_agent_for_composer(
-        cls,
-        *,
-        session: Session,
-        tenant_id: str,
-        account_id: str,
-        name: str,
-        agent_soul: AgentSoulConfig,
-        operation: AgentConfigRevisionOperation,
-        version_note: str | None,
-        description: str = "",
-        role: str = "",
-        icon_type: AgentIconType | None = None,
-        icon: str | None = None,
-        icon_background: str | None = None,
-    ) -> Agent:
-        """Use the caller's session to create the roster App and configure its backing Agent."""
-        account = cls._require_account(session=session, account_id=account_id)
-        try:
-            app = AppService().create_app(
-                tenant_id,
-                CreateAppParams(
-                    name=name,
-                    description=description,
-                    mode="agent",
-                    agent_role=role,
-                    icon_type=icon_type.value if isinstance(icon_type, AgentIconType) else icon_type,
-                    icon=icon,
-                    icon_background=icon_background,
-                ),
-                account,
-                session=session,
-            )
-        except IntegrityError as exc:
-            raise AgentNameConflictError() from exc
-
-        agent = get_app_backing_agent(session, tenant_id=tenant_id, app_id=app.id)
-        if agent is None:
-            raise AgentNotFoundError()
-
-        current_snapshot = cls._require_version(
-            session=session,
-            tenant_id=tenant_id,
-            agent_id=agent.id,
-            version_id=agent.active_config_snapshot_id,
-        )
-        version = cls._update_current_version(
-            session=session,
-            current_snapshot=current_snapshot,
-            account_id=account_id,
-            agent_soul=agent_soul,
-            operation=operation,
-            version_note=version_note,
-        )
-        agent.active_config_snapshot_id = version.id
-        agent.active_config_has_model = agent_soul_has_model(agent_soul)
-        agent.active_config_is_published = True
-        agent.updated_by = account_id
-        sync_agent_app_knowledge_bindings(
-            session=session,
-            tenant_id=tenant_id,
-            account_id=account_id,
-            agent=agent,
-            agent_soul=agent_soul,
-        )
-        return agent
-
-    _create_config_version = staticmethod(create_composer_snapshot)
-
-    @classmethod
-    def _update_current_version(
-        cls,
-        *,
-        session: Session,
-        current_snapshot: AgentConfigSnapshot,
-        account_id: str,
-        agent_soul: AgentSoulConfig,
-        operation: AgentConfigRevisionOperation,
-        version_note: str | None,
-    ) -> AgentConfigSnapshot:
-        return cls._create_config_version(
-            session=session,
-            tenant_id=current_snapshot.tenant_id,
-            agent_id=current_snapshot.agent_id,
-            account_id=account_id,
-            agent_soul=agent_soul,
-            operation=operation,
-            version_note=version_note,
-            previous_snapshot_id=current_snapshot.id,
-            home_snapshot_id=current_snapshot.home_snapshot_id,
-        )
-
-    _next_revision = staticmethod(next_composer_revision)
 
     @classmethod
     def get_or_create_normal_agent_draft(
@@ -824,97 +292,9 @@ class AgentComposerService:
         }
 
     @classmethod
-    def _get_draft_workflow(
-        cls, *, session: Session, tenant_id: str, app_id: str, for_update: bool = False
-    ) -> Workflow:
-        """Load the owned draft, optionally serializing an admitted write.
-
-        Preconditions: tenant and App identify the same admitted owner chain.
-        Postconditions: reads return the draft or raise ValueError; writes lock
-        and refresh it before policy and graph mutation, matching graph-save
-        locking. The caller retains commit or rollback ownership.
-        """
-        return require_workflow_composer_draft(session, tenant_id=tenant_id, app_id=app_id, for_update=for_update)
-
-    @classmethod
-    def _get_workflow_binding(
-        cls, *, session: Session, tenant_id: str, workflow_id: str, node_id: str, for_update: bool = False
-    ) -> WorkflowAgentNodeBinding | None:
-        return find_workflow_composer_binding(
-            session, tenant_id=tenant_id, workflow_id=workflow_id, node_id=node_id, for_update=for_update
-        )
-
-    @classmethod
-    def _require_binding(cls, binding: WorkflowAgentNodeBinding | None) -> WorkflowAgentNodeBinding:
-        if not binding:
-            raise ValueError("Workflow agent binding not found")
-        return binding
-
-    @classmethod
-    def _require_agent(
-        cls, *, session: Session, tenant_id: str, agent_id: str | None, for_update: bool = False
-    ) -> Agent:
-        """Require a tenant-owned Dify Agent and optionally lock it in the caller's session."""
-        agent = find_workflow_composer_agent(
-            session, tenant_id=tenant_id, agent_id=agent_id, agent_kind=AgentKind.DIFY_AGENT, for_update=for_update
-        )
+    def _require_agent(cls, *, session: Session, tenant_id: str, agent_id: str) -> Agent:
+        """Read an Agent in its tenant or raise the legacy not-found error."""
+        agent = find_composer_agent(session, tenant_id=tenant_id, agent_id=agent_id, agent_kind=AgentKind.DIFY_AGENT)
         if agent is None:
             raise AgentNotFoundError()
         return agent
-
-    @classmethod
-    def _require_account(cls, *, session: Session, account_id: str) -> Account:
-        account = session.get(Account, account_id)
-        if not account:
-            raise ValueError("Account not found")
-        return account
-
-    @classmethod
-    def _get_agent_if_present(cls, *, session: Session, tenant_id: str, agent_id: str | None) -> Agent | None:
-        return find_workflow_composer_agent(session, tenant_id=tenant_id, agent_id=agent_id)
-
-    @classmethod
-    def _require_version(
-        cls, *, session: Session, tenant_id: str, agent_id: str | None, version_id: str | None
-    ) -> AgentConfigSnapshot:
-        """Require a version in the given tenant and Agent scope using the caller's session."""
-        version = cls._get_version_if_present(
-            session=session, tenant_id=tenant_id, agent_id=agent_id, version_id=version_id
-        )
-        if version is None:
-            raise AgentVersionNotFoundError()
-        return version
-
-    @classmethod
-    def _get_version_if_present(
-        cls, *, session: Session, tenant_id: str, agent_id: str | None, version_id: str | None
-    ) -> AgentConfigSnapshot | None:
-        """Return a scoped snapshot, or None when either ID or the owned row is absent."""
-        if not agent_id:
-            return None
-        return find_agent_snapshot(session=session, tenant_id=tenant_id, agent_id=agent_id, version_id=version_id)
-
-    @classmethod
-    def _serialize_workflow_state(
-        cls,
-        *,
-        session: Session,
-        binding: WorkflowAgentNodeBinding,
-        agent: Agent | None,
-        version: AgentConfigSnapshot | None,
-        account_id: str | None = None,
-        include_draft_files: bool,
-    ) -> dict[str, Any]:
-        """Render a resolved node binding and its editor state inside the caller's transaction."""
-        try:
-            state = project_workflow_composer_state(
-                session,
-                binding=binding,
-                agent=agent,
-                version=version,
-                account_id=account_id,
-                include_draft_files=include_draft_files,
-            )
-        except AgentComposerAgentMissingError as exc:
-            raise AgentNotFoundError() from exc
-        return render_workflow_composer_state(state)

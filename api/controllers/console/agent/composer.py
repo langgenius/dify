@@ -44,6 +44,7 @@ from services.agent.workflow_composer_store import (
     WorkflowComposerAppMissingError,
     WorkflowComposerBindingChangedError,
     WorkflowComposerCopyRejectedError,
+    WorkflowComposerRosterNameConflictError,
     WorkflowComposerSnippetMissingError,
     WorkflowComposerSourceSnapshotChangedError,
     WorkflowComposerTarget,
@@ -89,6 +90,8 @@ def _workflow_composer_errors() -> Generator[None]:
         raise AppNotFoundError(*exc.args) from exc
     except WorkflowComposerSnippetMissingError as exc:
         raise SnippetNotFoundError from exc
+    except WorkflowComposerRosterNameConflictError as exc:
+        raise AgentNameConflictError from exc
     except AgentComposerAgentMissingError as exc:
         raise AgentNotFoundError from exc
     except AgentComposerSnapshotMissingError as exc:
@@ -160,6 +163,7 @@ class WorkflowAgentComposerApi(Resource):
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
@@ -282,6 +286,7 @@ class WorkflowAgentComposerSaveToRosterApi(Resource):
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
@@ -337,6 +342,7 @@ class SnippetAgentComposerApi(Resource):
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
@@ -452,6 +458,7 @@ class SnippetAgentComposerSaveToRosterApi(Resource):
         AgentNameConflictError,
         AgentNotFoundError,
         AgentSoulLockedError,
+        AgentVersionConflictError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,

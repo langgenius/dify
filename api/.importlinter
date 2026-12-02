@@ -2277,7 +2277,6 @@ forbidden_modules =
     repositories
     services.agent.composer_service
     services.agent.composer_tools
-    services.agent.workflow_composer_gateway
     sqlalchemy
     tasks
     werkzeug
@@ -2292,7 +2291,6 @@ forbidden_modules =
     models.agent
     repositories
     services.agent.composer_service
-    services.agent.workflow_composer_gateway
     sqlalchemy
 allow_indirect_imports = True
 
@@ -2301,10 +2299,13 @@ name = Workflow Composer persistence does not depend on Composer service impleme
 type = forbidden
 source_modules =
     repositories.workflow_agent_composer_queries
+    repositories.agent.workflow_composer_roster
 forbidden_modules =
     controllers
     services.agent.composer_service
+    services.agent.knowledge_spaces
     services.agent.roster_service
     services.agent.workflow_composer
-    services.agent.workflow_composer_gateway
+    services.app_service
+    services.skill_management_service
 allow_indirect_imports = True
