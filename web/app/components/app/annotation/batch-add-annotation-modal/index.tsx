@@ -127,6 +127,7 @@ const BatchModal: FC<IBatchModalProps> = ({ appId, isShow, onCancel, onAdded }) 
       }
     } catch (e: any) {
       if (!isMountedRef.current) return
+      setImportStatus(ProcessStatus.ERROR)
       toast.error(
         `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${'message' in e ? `: ${e.message}` : ''}`,
       )
@@ -140,17 +141,19 @@ const BatchModal: FC<IBatchModalProps> = ({ appId, isShow, onCancel, onAdded }) 
         body: { file: csv },
       })
       if (!isMountedRef.current) return
-      setImportStatus(res.job_status ?? undefined)
       // A rejected CSV or quota check returns `error_msg` without a job to poll.
       if (!res.job_id) {
+        setImportStatus(ProcessStatus.ERROR)
         toast.error(
           `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${res.error_msg ? `: ${res.error_msg}` : ''}`,
         )
         return
       }
+      setImportStatus(res.job_status ?? undefined)
       void checkProcess(res.job_id)
     } catch (e: any) {
       if (!isMountedRef.current) return
+      setImportStatus(ProcessStatus.ERROR)
       toast.error(
         `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${'message' in e ? `: ${e.message}` : ''}`,
       )

@@ -246,4 +246,40 @@ describe('BatchModal', () => {
     expect(props.onCancel).not.toHaveBeenCalled()
     vi.useRealTimers()
   })
+
+  it('clears pending status on polling failure so the user can reopen and retry', async () => {
+    const user = userEvent.setup()
+    const { rerender, props } = renderComponent()
+    annotationBatchImportMock
+      .mockResolvedValueOnce({ job_id: 'job-fail', job_status: ProcessStatus.PROCESSING })
+      .mockResolvedValueOnce({ job_id: 'job-retry', job_status: ProcessStatus.PROCESSING })
+    checkAnnotationBatchImportProgressMock
+      .mockRejectedValueOnce(new Error('Status endpoint unavailable'))
+      .mockResolvedValueOnce({ job_id: 'job-retry', job_status: ProcessStatus.COMPLETED })
+
+    await selectFile(user)
+    await user.click(screen.getByRole('button', { name: 'appAnnotation.batchModal.run' }))
+
+    await waitFor(() =>
+      expect(mockNotify).toHaveBeenCalledWith({
+        type: 'error',
+        message: 'appAnnotation.batchModal.runError: Status endpoint unavailable',
+      }),
+    )
+
+    rerender(<BatchModal {...props} isShow={false} />)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    rerender(<BatchModal {...props} isShow />)
+
+    await selectFile(user)
+    const runButton = screen.getByRole('button', { name: 'appAnnotation.batchModal.run' })
+    expect(runButton).toBeEnabled()
+    expect(runButton).not.toHaveAttribute('aria-busy', 'true')
+
+    await user.click(runButton)
+    await waitFor(() => {
+      expect(annotationBatchImportMock).toHaveBeenCalledTimes(2)
+      expect(props.onAdded).toHaveBeenCalledTimes(1)
+    })
+  })
 })
