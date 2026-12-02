@@ -160,7 +160,7 @@ const { checkValid: checkDocumentExtractorValid } = DocumentExtractorDefault
 const { checkValid: checkLoopValid } = LoopDefault
 const { checkValid: checkHumanInputValid } = HumanInputDefault
 
-// oxlint-disable-next-line typescript/no-unsafe-function-type
+// oxlint-disable-next-line typescript/no-unsafe-function-type -- Node validators accept distinct node-specific payload types; Function preserves bivariant lookup without widening validators to any.
 const checkValidFns: Partial<Record<BlockEnum, Function>> = {
   [BlockEnum.LLM]: checkLLMValid,
   [BlockEnum.KnowledgeRetrieval]: checkKnowledgeRetrievalValid,
