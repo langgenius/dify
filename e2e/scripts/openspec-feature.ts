@@ -2,15 +2,46 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export function extractGherkinFeatures(markdown: string, source: string): string[] {
-  const openings = [...markdown.matchAll(/^```gherkin[ \t]*\r?$/gm)]
-  const blocks = [...markdown.matchAll(/^```gherkin[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gm)]
-  if (blocks.length !== openings.length) throw new Error(`Unclosed Gherkin block in ${source}.`)
+const fenceOpening = /^ {0,3}(`{3,}|~{3,})/
 
-  return blocks.map(([, feature]) => {
-    if (!feature?.trim()) throw new Error(`Empty Gherkin block in ${source}.`)
-    return feature
-  })
+function closingFence(marker: string, length: number): RegExp {
+  return new RegExp(`^ {0,3}${marker}{${length},}[ \\t]*$`)
+}
+
+export function extractGherkinFeatures(markdown: string, source: string): string[] {
+  const lines = markdown.split(/\r?\n/)
+  const features: string[] = []
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? ''
+    const opening = fenceOpening.exec(line)
+    if (!opening) continue
+
+    const fence = opening[1] ?? ''
+    const marker = fence.charAt(0)
+    const length = fence.length
+    const language = line.slice(opening[0].length).trim().split(/\s+/)[0] ?? ''
+    const isClosing = closingFence(marker, length)
+    const body: string[] = []
+    let closed = false
+
+    for (index += 1; index < lines.length; index += 1) {
+      const current = lines[index] ?? ''
+      if (isClosing.test(current)) {
+        closed = true
+        break
+      }
+      body.push(current)
+    }
+
+    if (language !== 'gherkin') continue
+    if (!closed) throw new Error(`Unclosed Gherkin block in ${source}.`)
+    const feature = body.join('\n')
+    if (!feature.trim()) throw new Error(`Empty Gherkin block in ${source}.`)
+    features.push(feature)
+  }
+
+  return features
 }
 
 export function generateOpenSpecFeatures(): string[] {

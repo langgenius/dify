@@ -1,6 +1,6 @@
 # Spec Delta
 
-<!-- Add a Purpose for a new capability. Use the applicable OpenSpec delta headings. -->
+<!-- Add a Purpose for a new capability. Use the applicable OpenSpec delta headings. Attach each gherkin block to the requirement it verifies; for MODIFIED, preserve unchanged scenarios and existing gherkin blocks. -->
 
 ## ADDED Requirements
 

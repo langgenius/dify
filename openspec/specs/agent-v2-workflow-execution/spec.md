@@ -119,12 +119,26 @@ The node SHALL retry the entire Agent attempt while any failed custom output has
 
 ### Requirement: Preserve Local Inline Configuration During Editing
 
-The Workflow editor SHALL preserve unsaved inline Agent edits when newer server configuration becomes available. It SHALL persist Agent node output declarations and routes as part of the editable Workflow configuration.
+The Workflow editor SHALL preserve unsaved inline Agent edits when newer server configuration becomes available.
 
 #### Scenario: A newer inline snapshot arrives during editing
 
 - **WHEN** an editor has unsaved inline Agent instructions and receives a newer server snapshot
 - **THEN** the editor retains the unsaved instructions rather than replacing them with the incoming snapshot
+
+### Requirement: Persist Agent Node Output Declarations and References
+
+The Workflow editor SHALL persist Agent node output declarations as part of the editable Workflow configuration and SHALL keep task references to those outputs synchronized when an output is renamed.
+
+#### Scenario: Output declarations survive a refresh
+
+- **WHEN** an editor adds custom output declarations to an Agent node and refreshes after the draft is saved
+- **THEN** the editor shows the same output declarations
+
+#### Scenario: Renaming an output updates its task reference
+
+- **WHEN** an editor renames a custom output that a task prompt references
+- **THEN** the task prompt references the new output name and retains it after a refresh
 
 #### Executable Scenarios
 
@@ -176,6 +190,22 @@ Feature: Agent v2 output variables
     And I open the Agent v2 workflow node panel
     Then the Agent v2 workflow node task should reference the renamed output
 ```
+
+### Requirement: Preserve Agent Node Output Routes and Connections
+
+The Workflow editor SHALL persist Agent node output routes and their downstream connections as part of the editable Workflow configuration. It SHALL retain route order and SHALL restore routes and connections when an edit is undone.
+
+#### Scenario: Route order survives a refresh
+
+- **WHEN** an editor reorders Agent output routes and refreshes after the draft is saved
+- **THEN** the editor shows the routes in the saved order
+
+#### Scenario: Undoing route removal restores connections
+
+- **WHEN** an editor disables Agent output routes and undoes that change once
+- **THEN** the routes and their successful connections are restored
+
+#### Executable Scenarios
 
 ```gherkin
 @agent-v2 @authenticated @core @output-routes

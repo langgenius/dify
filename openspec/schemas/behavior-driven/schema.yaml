@@ -16,9 +16,10 @@ artifacts:
     template: specs/spec.md
     instruction: |
       Use OpenSpec Markdown deltas with ADDED, MODIFIED, REMOVED, or RENAMED Requirements headings as appropriate.
-      Preserve the full existing requirement block for MODIFIED, including its unchanged scenarios. Include a Purpose for a new capability and Reason and Migration for removed requirements.
+      OpenSpec applies deltas at the requirement-block boundary. Preserve the full existing requirement block for MODIFIED, including its unchanged Markdown scenarios and any existing Executable Scenario fenced gherkin block unless intentionally changed or removed. Include a Purpose for a new capability and Reason and Migration for removed requirements.
       Keep a Markdown Scenario with a bold WHEN or GIVEN and a bold THEN for each added or modified requirement, as required by the current OpenSpec validator. It must cover a distinct case, not paraphrase an executable example.
-      Write each executable scenario only once, in a fenced gherkin block under an Executable Scenario heading. Include a complete Feature. Extract the block as-is rather than maintaining a second hand-written .feature or a Markdown copy of its steps.
+      Attach each fenced gherkin block under an Executable Scenario (or Executable Scenarios) heading directly inside the specific Requirement it verifies—split a Feature or add a separate Requirement when scenarios verify distinct behaviors so removing one requirement cannot drop coverage for another.
+      Write each executable scenario only once, in a fenced gherkin block with a complete Feature (and its tags). Use a longer fence such as four backticks when a Gherkin doc string contains triple backticks. Extract the block as-is rather than maintaining a second hand-written .feature or a Markdown copy of its steps.
       Dify extracts fenced Gherkin from all canonical specs under openspec/specs/<capability>/spec.md. The runner does not automatically extract unmerged deltas.
     requires:
       - proposal
