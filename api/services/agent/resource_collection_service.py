@@ -31,8 +31,9 @@ class AgentResourceCollectionService:
     ) -> None:
         """Attempt workspace, binding and Home cleanup in order, then purge archived Agents.
 
-        Any cleanup failure skips purge and is reported after all explicit
-        resources have been attempted. Missing resources are safe to replay.
+        Raise AgentResourceCollectionError after attempting all explicit
+        resources if any cleanup failed, leaving the Agents for retry.
+        Missing resources are safe to replay.
         """
         collectors = (
             (workspace_ids, "workspace_id", self.collect_retired_workspace),
@@ -63,7 +64,7 @@ class AgentResourceCollectionService:
                         },
                     )
         if failures:
-            raise RuntimeError(
+            raise AgentResourceCollectionError(
                 f"Failed to collect {len(failures)} retired Agent resource(s): {', '.join(failures)}"
             ) from first_error
         self._store.purge_archived_agents(tenant_id=tenant_id, agent_ids=purge_agent_ids)

@@ -61,6 +61,7 @@ class AgentResourceCollectionStore(Protocol):
     def purge_archived_agents(self, *, tenant_id: str, agent_ids: Iterable[str]) -> None:
         """Purge archived Agents without active resources and their owned rows in one transaction.
 
+        Lock existing Agents in a consistent order to serialize duplicate purges.
         Skip missing IDs. Raise AgentDeletionInvariantError if a stored target
         is still active or has active Bindings or Home Snapshots.
         """

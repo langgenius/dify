@@ -18,6 +18,7 @@ from models.agent import (
     AgentWorkspaceBinding,
 )
 from services.agent.resource_collection_service import AgentResourceCollectionService
+from services.agent.resource_collection_store import AgentResourceCollectionError
 from tasks.collect_agent_resources_task import (
     collect_agent_resources,
     enqueue_agent_resource_collection,
@@ -126,15 +127,25 @@ def test_collection_runs_in_workspace_binding_snapshot_order(
 def test_collection_failure_propagates_after_attempting_remaining_resources(
     collection: _CleanupBackend, sqlite_session_factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Retain the Agent and failed resources while committing other successful cleanup."""
+    """Retain failed resources and still delete later snapshots before reporting the batch failure."""
     collection.failing_refs.update({"workspace-anchor-ref", "snapshot-ref-1"})
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            AgentHomeSnapshot(
+                id="home-2",
+                tenant_id="tenant-1",
+                agent_id="agent-1",
+                snapshot_ref="snapshot-ref-2",
+                status=AgentWorkingResourceStatus.RETIRED,
+            )
+        )
 
-    with pytest.raises(RuntimeError) as exc_info:
+    with pytest.raises(AgentResourceCollectionError) as exc_info:
         collect_agent_resources.run(
             tenant_id="tenant-1",
             workspace_ids=["workspace-1"],
             binding_ids=["binding-1"],
-            home_snapshot_ids=["home-1"],
+            home_snapshot_ids=["home-1", "home-2"],
             purge_agent_ids=["agent-1"],
         )
 
@@ -144,7 +155,7 @@ def test_collection_failure_propagates_after_attempting_remaining_resources(
     assert str(exc_info.value) == (
         "Failed to collect 2 retired Agent resource(s): workspace:workspace-1, home_snapshot:home-1"
     )
-    assert collection.requests == ["workspace-anchor-ref", "binding-1-ref", "snapshot-ref-1"]
+    assert collection.requests == ["workspace-anchor-ref", "binding-1-ref", "snapshot-ref-1", "snapshot-ref-2"]
     assert [
         (record.__dict__["tenant_id"], record.__dict__["resource_type"], record.__dict__["resource_id"])
         for record in caplog.records
@@ -155,6 +166,7 @@ def test_collection_failure_propagates_after_attempting_remaining_resources(
         assert session.get(AgentWorkspace, "workspace-1") is not None
         assert session.get(AgentWorkspaceBinding, "binding-1") is None
         assert session.get(AgentHomeSnapshot, "home-1") is not None
+        assert session.get(AgentHomeSnapshot, "home-2") is None
 
 
 def test_collection_retries_transient_workspace_failure(

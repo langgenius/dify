@@ -439,6 +439,7 @@ class AgentResourceCollectionRepository:
     def purge_archived_agents(self, *, tenant_id: str, agent_ids: Iterable[str]) -> None:
         """Idempotently hard-delete eligible archived Agent aggregates.
 
+        Lock existing targets by Agent ID to serialize concurrent purges.
         Missing targets are a no-op. Every stored target must be ``ARCHIVED``,
         have no ACTIVE Workspace Binding or Home Snapshot, and all dependent rows
         and Agents are deleted and committed in one transaction; an exception
@@ -449,8 +450,13 @@ class AgentResourceCollectionRepository:
         if not candidates:
             return
 
-        with self._sessions() as session:
-            agents = session.scalars(select(Agent).where(Agent.tenant_id == tenant_id, Agent.id.in_(candidates))).all()
+        with self._sessions.begin() as session:
+            agents = session.scalars(
+                select(Agent)
+                .where(Agent.tenant_id == tenant_id, Agent.id.in_(candidates))
+                .order_by(Agent.id)
+                .with_for_update()
+            ).all()
             if not agents:
                 return
 
@@ -501,4 +507,3 @@ class AgentResourceCollectionRepository:
                 )
             for agent in sorted(agents, key=lambda item: (item.icon or "", item.id)):
                 session.delete(agent)
-            session.commit()
