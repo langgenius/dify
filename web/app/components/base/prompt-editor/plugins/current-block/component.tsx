@@ -3,8 +3,9 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { useEffect } from 'react'
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
-import { CurrentBlockNode, DELETE_CURRENT_BLOCK_COMMAND } from '.'
 import { useSelectOrDelete } from '../../hooks'
+import { hasRegisteredNodeType } from '../../utils'
+import { CURRENT_BLOCK_NODE_TYPE, DELETE_CURRENT_BLOCK_COMMAND } from './commands'
 
 type CurrentBlockComponentProps = {
   nodeKey: string
@@ -20,7 +21,7 @@ const CurrentBlockComponent: FC<CurrentBlockComponentProps> = ({ nodeKey, genera
       ? 'i-custom-vender-line-general-magic-edit'
       : 'i-custom-vender-line-general-code-assistant'
   useEffect(() => {
-    if (!editor.hasNodes([CurrentBlockNode]))
+    if (!hasRegisteredNodeType(editor, CURRENT_BLOCK_NODE_TYPE))
       throw new Error('WorkflowVariableBlockPlugin: WorkflowVariableBlock not registered on editor')
   }, [editor])
 

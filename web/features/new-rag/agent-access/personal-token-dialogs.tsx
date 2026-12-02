@@ -58,7 +58,7 @@ import {
 } from './agent-access'
 import { AgentIcon } from './agent-icon'
 import { AGENT_TOKEN_ENV, AGENTS } from './agents'
-import { grantName, useGrantError, useInvalidateAgentAccess } from './grants'
+import { grantName, useGrantError } from './grants'
 import { KnowledgeBasePicker } from './knowledge-base-picker'
 
 export type PickerProps = {
@@ -166,7 +166,6 @@ function CreateTokenForm({
   const { t } = useTranslation(['knowledgeSpace'])
   const { t: tCommon } = useTranslation(['common'])
   const grantError = useGrantError()
-  const invalidate = useInvalidateAgentAccess()
   const expiryLabelId = useId()
   const customDaysId = useId()
   const [name, setName] = useState('')
@@ -176,9 +175,8 @@ function CreateTokenForm({
   const create = useMutation(
     consoleQuery.knowledgeFs.agentAccess.tokens.post.mutationOptions({
       meta: { errorToast: false },
-      onSuccess: async (result) => {
+      onSuccess: (result) => {
         onCreated(result)
-        await invalidate()
       },
     }),
   )
@@ -484,7 +482,6 @@ function EditGrantForm({
   const { t } = useTranslation(['knowledgeSpace'])
   const { t: tCommon } = useTranslation(['common'])
   const grantError = useGrantError()
-  const invalidate = useInvalidateAgentAccess()
   const [chosen, setChosen] = useState<string[]>(() => grant.knowledge_base_ids)
   // A connection can outlive what it was granted: a base may since have turned personal agents
   // off, or left the member's reach. The server refuses a save that still names one, and the
@@ -500,9 +497,8 @@ function EditGrantForm({
   const save = useMutation(
     consoleQuery.knowledgeFs.agentAccess.grants.byGrantId.patch.mutationOptions({
       meta: { errorToast: false },
-      onSuccess: async () => {
+      onSuccess: () => {
         onClose()
-        await invalidate()
       },
     }),
   )
@@ -578,13 +574,11 @@ export function RevokeGrantDialog({
 }) {
   const { t } = useTranslation(['knowledgeSpace'])
   const { t: tCommon } = useTranslation(['common'])
-  const invalidate = useInvalidateAgentAccess()
   const revoke = useMutation(
     consoleQuery.knowledgeFs.agentAccess.grants.byGrantId.delete.mutationOptions({
       meta: { errorToast: false },
-      onSuccess: async () => {
+      onSuccess: () => {
         onClose()
-        await invalidate()
       },
     }),
   )

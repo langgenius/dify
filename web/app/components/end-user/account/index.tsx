@@ -21,7 +21,6 @@ function AccountSession({ authSession }: { authSession: number }) {
   const [showEmailChange, setShowEmailChange] = useState(false)
   const profile = useQuery(
     webAppQuery.account.profile.get.queryOptions({
-      queryKey: [...webAppQuery.account.profile.get.queryKey(), authSession],
       context: { authSession },
       meta: { errorToast: false },
       retry: false,

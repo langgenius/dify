@@ -1,7 +1,7 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Switch as BaseSwitch } from '@base-ui/react/switch'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
@@ -75,7 +75,7 @@ type SwitchControlProps = ControlledSwitchProps | UncontrolledSwitchProps
 type SwitchChangeEventReason = BaseSwitch.Root.ChangeEventReason
 type SwitchChangeEventDetails = BaseSwitch.Root.ChangeEventDetails
 type SwitchProps = Omit<BaseSwitch.Root.Props, 'checked' | 'children' | 'defaultChecked' | 'size'> &
-  VariantProps<typeof switchRootVariants> &
+  NonNullableVariantProps<typeof switchRootVariants> &
   SwitchControlProps & {
     loading?: boolean
   }
@@ -122,7 +122,8 @@ const switchSkeletonVariants = cva('bg-text-quaternary opacity-20', {
   },
 })
 
-type SwitchSkeletonProps = React.ComponentProps<'div'> & VariantProps<typeof switchSkeletonVariants>
+type SwitchSkeletonProps = React.ComponentProps<'div'> &
+  NonNullableVariantProps<typeof switchSkeletonVariants>
 
 function SwitchSkeleton({ size = 'md', className, ...props }: SwitchSkeletonProps) {
   return <div className={cn(switchSkeletonVariants({ size }), className)} {...props} />

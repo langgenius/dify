@@ -445,6 +445,12 @@ export type HumanInputTestChannelsResponse = {
   channels: Array<DebugChannel>
 }
 
+export type WorkspaceMemberListResponse = {
+  accounts: Array<AccountWithRoleResponse>
+  pending_total?: number | null
+  total?: number | null
+}
+
 export type MemberInvitePayload = {
   emails: Array<string>
   language?: string | null
@@ -4021,10 +4027,12 @@ export type EndpointProviderConfigScope =
   | 'workflow'
 
 export type DefaultValueType =
+  | 'array[boolean]'
   | 'array[file]'
   | 'array[number]'
   | 'array[object]'
   | 'array[string]'
+  | 'boolean'
   | 'number'
   | 'object'
   | 'string'
@@ -4226,6 +4234,12 @@ export type ImChannelReplacementPayloadWritable = {
 
 export type DeleteImBindingResponseWritable = {
   [key: string]: unknown
+}
+
+export type WorkspaceMemberListResponseWritable = {
+  accounts: Array<AccountWithRoleResponseWritable>
+  pending_total?: number | null
+  total?: number | null
 }
 
 export type AccountWithRoleResponseWritable = {
@@ -5949,7 +5963,10 @@ export type GetWorkspacesCurrentMembersData = {
   body?: never
   path?: never
   query?: {
+    keyword?: string
     language?: 'en' | 'ja' | 'zh'
+    limit?: number
+    page?: number
   }
   url: '/workspaces/current/members'
 }
@@ -5962,7 +5979,7 @@ export type GetWorkspacesCurrentMembersError =
   GetWorkspacesCurrentMembersErrors[keyof GetWorkspacesCurrentMembersErrors]
 
 export type GetWorkspacesCurrentMembersResponses = {
-  200: AccountWithRoleListResponse
+  200: WorkspaceMemberListResponse
 }
 
 export type GetWorkspacesCurrentMembersResponse =

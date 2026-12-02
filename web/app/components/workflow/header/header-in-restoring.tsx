@@ -12,6 +12,7 @@ import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import {
   lastRunQueryKey,
@@ -47,7 +48,7 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
   const resourceId = getEditorResourceId(resource)
   const queryClient = useQueryClient()
   const invalidAllLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource) }),
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource)]),
     [queryClient, resource],
   )
   const { deleteAllInspectVars } = workflowStore.getState()

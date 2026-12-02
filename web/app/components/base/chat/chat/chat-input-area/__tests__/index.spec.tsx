@@ -5,6 +5,7 @@ import { act, fireEvent, render as rtlRender, screen, waitFor } from '@testing-l
 import userEvent from '@testing-library/user-event'
 import * as React from 'react'
 import { FeaturesProvider } from '@/app/components/base/features/context'
+import { uploadPublicFile } from '@/app/components/base/file-uploader/public-upload'
 import { transcribeAudio } from '@/app/components/base/voice-input/api'
 import { startVoiceRecorder } from '@/app/components/base/voice-input/recorder'
 import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow/types'
@@ -45,6 +46,11 @@ vi.mock('@/app/components/base/voice-input/recorder', () => ({
 }))
 
 vi.mock('@/app/components/base/voice-input/api', () => ({ transcribeAudio: vi.fn() }))
+
+// boundary: the public WebApp upload request.
+vi.mock('@/app/components/base/file-uploader/public-upload', () => ({
+  uploadPublicFile: vi.fn(),
+}))
 
 const { initialFiles, mockNotify } = vi.hoisted(() => ({
   initialFiles: { value: [] as FileEntity[] },
@@ -389,6 +395,97 @@ describe('ChatInputArea', () => {
       await user.paste('Pasted text')
 
       expect(textarea).toHaveValue('Pasted text')
+    })
+
+    it('validates a file dropped on the input like a picked file', () => {
+      render(<ChatInputArea visionConfig={mockVisionConfig} />)
+      const file = new File(['x'], 'notes.exe', { type: 'application/x-msdownload' })
+
+      fireEvent.drop(getTextarea()!, { dataTransfer: { types: ['Files'], files: [file] } })
+
+      expect(mockNotify).toHaveBeenCalledWith({
+        type: 'error',
+        message: 'common.fileUploader.fileExtensionNotSupport application/x-msdownload',
+      })
+    })
+
+    it('keeps the input interactive while ignoring file drops when upload is disabled', () => {
+      render(<ChatInputArea visionConfig={{ enabled: false }} />)
+      const textarea = getTextarea()!
+      const files = [
+        new File(['a'], 'a.png', { type: 'image/png' }),
+        new File(['b'], 'b.png', { type: 'image/png' }),
+      ]
+
+      expect(textarea).toBeEnabled()
+      fireEvent.dragEnter(textarea, { dataTransfer: { types: ['Files'], files } })
+      expect(textarea.closest('[data-dragging]')).toBeNull()
+
+      fireEvent.drop(textarea, { dataTransfer: { types: ['Files'], files } })
+      expect(mockNotify).not.toHaveBeenCalled()
+    })
+
+    describe('Dropping files against the attachment limit', () => {
+      const imageConfig: FileUpload = {
+        ...mockVisionConfig,
+        allowed_file_types: [SupportUploadFileTypes.image],
+      }
+      const image = (name: string) => new File([name], name, { type: 'image/png' })
+      const dropFiles = (files: File[]) =>
+        fireEvent.drop(getTextarea()!, { dataTransfer: { types: ['Files'], files } })
+
+      beforeEach(() => {
+        vi.mocked(uploadPublicFile).mockReturnValue(new Promise(() => {}))
+      })
+
+      it('rejects a multi-file drop with a count error when no limit is configured', () => {
+        render(<ChatInputArea visionConfig={{ ...imageConfig, number_limits: undefined }} />)
+
+        dropFiles([image('a.png'), image('b.png')])
+
+        expect(mockNotify).toHaveBeenCalledWith({
+          type: 'error',
+          message: 'datasetCreation.stepOne.uploader.validation.count',
+        })
+        expect(uploadPublicFile).not.toHaveBeenCalled()
+      })
+
+      it('uploads only as many dropped files as the remaining attachment slots', async () => {
+        initialFiles.value = [
+          makeFile({ id: 'first', name: 'first.png' }),
+          makeFile({ id: 'second', name: 'second.png' }),
+        ]
+        render(<ChatInputArea visionConfig={{ ...imageConfig, number_limits: 3 }} />)
+        const dropped = [image('a.png'), image('b.png')]
+
+        dropFiles(dropped)
+
+        await waitFor(() => expect(uploadPublicFile).toHaveBeenCalled())
+        expect(uploadPublicFile).toHaveBeenCalledTimes(1)
+        expect(uploadPublicFile).toHaveBeenCalledWith(dropped[0], expect.any(Function))
+      })
+
+      it('ignores drops while the attachments are full and accepts one once a slot frees', async () => {
+        const user = userEvent.setup()
+        initialFiles.value = [makeFile({ id: 'only', name: 'only.png' })]
+        render(<ChatInputArea visionConfig={{ ...imageConfig, number_limits: 1 }} />)
+        const textarea = getTextarea()!
+        const ignored = image('ignored.png')
+        const accepted = image('accepted.png')
+
+        fireEvent.dragEnter(textarea, { dataTransfer: { types: ['Files'], files: [ignored] } })
+        expect(textarea.closest('[data-dragging]')).toBeNull()
+        dropFiles([ignored])
+
+        await user.click(screen.getByRole('button', { name: 'common.operation.remove' }))
+        dropFiles([accepted])
+
+        await waitFor(() =>
+          expect(uploadPublicFile).toHaveBeenCalledWith(accepted, expect.any(Function)),
+        )
+        expect(uploadPublicFile).toHaveBeenCalledTimes(1)
+        expect(mockNotify).not.toHaveBeenCalled()
+      })
     })
   })
 

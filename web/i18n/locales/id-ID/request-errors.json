@@ -40,6 +40,7 @@
   "code.conversation_not_found": "Percakapan tidak ditemukan.",
   "code.current_password_incorrect": "Kata sandi saat ini salah.",
   "code.current_workspace_archived": "Workspace saat ini telah diarsipkan.",
+  "code.dataset_concurrent_update": "Basis pengetahuan berubah saat diperbarui. Muat ulang halaman dan coba lagi.",
   "code.dataset_name_duplicate": "Basis pengetahuan dengan nama ini sudah ada. Pilih nama lain.",
   "code.dataset_not_initialized": "Basis pengetahuan masih diinisialisasi atau diindeks. Tunggu sebentar lalu coba lagi.",
   "code.document_already_finished": "Dokumen sudah selesai diproses. Segarkan halaman atau buka detail dokumen.",

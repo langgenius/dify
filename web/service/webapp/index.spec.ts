@@ -377,3 +377,38 @@ describe('generated Web App client', () => {
     expect(appAccessStore.get(appAccessErrorAtom)).toBeNull()
   })
 })
+
+describe('webAppClient standalone public routes', () => {
+  beforeEach(() => {
+    window.history.replaceState({}, '', '/')
+    captureAppAccessScope()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    window.history.replaceState({}, '', '/')
+  })
+
+  it('allows standalone public routes without an active Web App while keeping app routes guarded', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ accessMode: 'public' }))
+      .mockResolvedValueOnce(Response.json({ result: 'success' }))
+
+    await expect(
+      webAppClient.webapp.accessMode.get({ query: { appCode: 'standalone-app' } }),
+    ).resolves.toEqual({ accessMode: 'public' })
+    await expect(
+      webAppClient.forgotPassword.post({ body: { email: 'user@example.com' } }),
+    ).resolves.toEqual({ result: 'success' })
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+
+    await expect(webAppClient.site.get()).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(
+      webAppClient.webapp.accessMode.get(
+        { query: { appCode: 'app-1' } },
+        { context: { address: { kind: 'default', code: 'app-1' } } },
+      ),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+  })
+})

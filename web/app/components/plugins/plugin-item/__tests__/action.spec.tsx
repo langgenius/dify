@@ -19,8 +19,6 @@ const requests = vi.hoisted(() => ({
 vi.mock('@/service/plugins', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/plugins')>()),
   uninstallPlugin: requests.uninstall,
-  uploadGitHub: requests.uploadGitHub,
-  updateFromGitHub: requests.updateFromGitHub,
 }))
 vi.mock('../../install-plugin/hooks', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../install-plugin/hooks')>()),
@@ -41,6 +39,8 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
+      'workspaces.current.plugin.upload.github.post': requests.uploadGitHub,
+      'workspaces.current.plugin.upgrade.github.post': requests.updateFromGitHub,
     }),
   }
 })
@@ -212,18 +212,22 @@ describe('installed plugin actions', () => {
     await user.click(await screen.findByRole('option', { name: 'test-plugin.difypkg' }))
     await user.click(screen.getByRole('button', { name: 'plugin.installModal.next' }))
     await user.click(await screen.findByRole('button', { name: 'plugin.installModal.install' }))
-    expect(requests.uploadGitHub).toHaveBeenCalledExactlyOnceWith(
-      'test-author/test-plugin',
-      '2.0.0',
-      'test-plugin.difypkg',
-    )
-    expect(requests.updateFromGitHub).toHaveBeenCalledExactlyOnceWith(
-      'test-author/test-plugin',
-      '2.0.0',
-      'test-plugin.difypkg',
-      'test-author/test-plugin@1.0.0',
-      'test-author/test-plugin@2.0.0',
-    )
+    expect(requests.uploadGitHub).toHaveBeenCalledExactlyOnceWith({
+      body: {
+        repo: 'test-author/test-plugin',
+        version: '2.0.0',
+        package: 'test-plugin.difypkg',
+      },
+    })
+    expect(requests.updateFromGitHub).toHaveBeenCalledExactlyOnceWith({
+      body: {
+        repo: 'test-author/test-plugin',
+        version: '2.0.0',
+        package: 'test-plugin.difypkg',
+        original_plugin_unique_identifier: 'test-author/test-plugin@1.0.0',
+        new_plugin_unique_identifier: 'test-author/test-plugin@2.0.0',
+      },
+    })
     expect(requests.invalidate).not.toHaveBeenCalled()
     pending.resolve({ all_installed: true, task_id: '' })
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())

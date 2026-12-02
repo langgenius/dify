@@ -6,6 +6,7 @@ import pytest
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.workflow.graph_config import WorkflowGraphConfigDict
 from core.workflow.node_factory import DifyNodeFactory
+from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.system_variables import build_system_variables
 from graphon.entities.graph_config import NodeConfigDict
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionStatus
@@ -17,6 +18,7 @@ from graphon.nodes.start.entities import StartNodeData
 from graphon.runtime import InitParams, RuntimeState, VariablePool
 from graphon.utils.condition.entities import Condition, SubCondition, SubVariableCondition
 from graphon.variables import ArrayFileSegment
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 
 
@@ -84,6 +86,8 @@ def test_execute_if_else_result_true() -> None:
     node_factory = DifyNodeFactory(
         init_params=init_params,
         runtime_state=graph_runtime_state,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=build_knowledge_index_files(),
     )
     Graph.init(graph_config=graph_config, node_factory=node_factory, root_node_id="start")
 
@@ -168,6 +172,8 @@ def test_execute_if_else_result_false() -> None:
     node_factory = DifyNodeFactory(
         init_params=init_params,
         runtime_state=graph_runtime_state,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=build_knowledge_index_files(),
     )
     Graph.init(graph_config=graph_config, node_factory=node_factory, root_node_id="start")
 
@@ -264,6 +270,8 @@ def test_array_file_contains_file_name() -> None:
     node_factory = DifyNodeFactory(
         init_params=init_params,
         runtime_state=graph_runtime_state,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=build_knowledge_index_files(),
     )
     Graph.init(graph_config=graph_config, node_factory=node_factory, root_node_id="start")
 
@@ -336,6 +344,8 @@ def test_execute_if_else_boolean_conditions(condition: Condition) -> None:
     node_factory = DifyNodeFactory(
         init_params=init_params,
         runtime_state=graph_runtime_state,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=build_knowledge_index_files(),
     )
     Graph.init(graph_config=graph_config, node_factory=node_factory, root_node_id="start")
 
@@ -385,6 +395,8 @@ def test_execute_if_else_boolean_false_conditions() -> None:
     node_factory = DifyNodeFactory(
         init_params=init_params,
         runtime_state=graph_runtime_state,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=build_knowledge_index_files(),
     )
     Graph.init(graph_config=graph_config, node_factory=node_factory, root_node_id="start")
 
@@ -445,6 +457,8 @@ def test_execute_if_else_boolean_cases_structure() -> None:
     node_factory = DifyNodeFactory(
         init_params=init_params,
         runtime_state=graph_runtime_state,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=build_knowledge_index_files(),
     )
     Graph.init(graph_config=graph_config, node_factory=node_factory, root_node_id="start")
 

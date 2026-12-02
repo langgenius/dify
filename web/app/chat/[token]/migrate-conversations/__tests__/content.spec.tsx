@@ -1,13 +1,14 @@
-import type { WebAppParametersResponse } from '@dify/contracts/api/web/types.gen'
-import type { AppData } from '@/models/share'
+import type {
+  WebAppParametersResponse,
+  WebAppSiteResponse,
+} from '@dify/contracts/api/web/types.gen'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { onTestFinished } from 'vite-plus/test'
 import { AUTHENTICATED_PASSPORT_LOCAL_STORAGE_NAME, PASSPORT_LOCAL_STORAGE_NAME } from '@/config'
-import { fetchAppInfo } from '@/service/share'
-import { shareQueryKeys } from '@/service/share-queries'
 import { webAppClient } from '@/service/webapp'
+import { resolveWebAppAddress } from '@/service/webapp-address'
 import { webAppLogout } from '@/service/webapp-auth'
 import { beginWebAppAccountLogin } from '@/service/webapp/login'
 import { createDeferred } from '@/test/deferred'
@@ -17,11 +18,6 @@ import MigrateConversationsContent from '../content'
 vi.mock('@/next/navigation', () => ({
   useParams: () => ({ token: 'current-app' }),
   useSearchParams: () => new URLSearchParams(window.location.search),
-}))
-
-vi.mock('@/service/share', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/share')>()),
-  fetchAppInfo: vi.fn(),
 }))
 
 vi.mock('@/service/webapp-auth', async (importOriginal) => ({
@@ -40,16 +36,27 @@ vi.mock('@/service/webapp', () => ({
       profile: {
         get: {
           queryKey: () => ['webapp', 'account', 'profile'],
-          queryOptions: (options: object) => ({
+          queryOptions: (options: { context?: { authSession?: number } } = {}) => ({
             ...options,
+            queryKey: ['webapp', 'account', 'profile', options.context?.authSession],
             queryFn: () => webAppClient.account.profile.get(),
           }),
         },
       },
     },
+    site: {
+      get: {
+        queryOptions: (options: { context?: { address?: unknown } } = {}) => ({
+          ...options,
+          queryKey: ['webapp', 'site', options.context?.address ?? resolveWebAppAddress()],
+          queryFn: () => webAppClient.site.get(),
+        }),
+      },
+    },
   },
   webAppClient: {
     account: { profile: { get: vi.fn() } },
+    site: { get: vi.fn() },
     parameters: { get: vi.fn() },
     migration: {
       claimablePassports: { post: vi.fn() },
@@ -60,16 +67,20 @@ vi.mock('@/service/webapp', () => ({
 
 const appInfo = {
   app_id: 'current-app',
+  can_replace_logo: false,
+  enable_site: true,
   mode: 'advanced-chat',
+  plan: 'basic',
   custom_config: null,
   site: {
+    chat_color_theme_inverted: false,
     title: 'Research Assistant',
     description: 'Search and organize research for this workspace.',
     icon_type: 'emoji',
     icon: '🔬',
     icon_background: '#E0F2FE',
   },
-} satisfies AppData
+} satisfies WebAppSiteResponse
 
 const parameters: WebAppParametersResponse = {
   account_login_enabled: true,
@@ -98,7 +109,7 @@ const parameters: WebAppParametersResponse = {
 }
 
 beforeEach(() => {
-  vi.mocked(fetchAppInfo).mockReset()
+  vi.mocked(webAppClient.site.get).mockReset()
   vi.mocked(webAppClient.parameters.get).mockReset().mockResolvedValue(parameters)
   vi.mocked(webAppLogout).mockReset().mockResolvedValue(undefined)
   vi.mocked(beginWebAppAccountLogin)
@@ -134,13 +145,13 @@ afterEach(() => {
 })
 
 it('loads the current WebApp metadata instead of another app or the preview data', async () => {
-  const request = createDeferred<AppData>()
-  vi.mocked(fetchAppInfo).mockReturnValueOnce(request.promise)
+  const request = createDeferred<WebAppSiteResponse>()
+  vi.mocked(webAppClient.site.get).mockReturnValueOnce(request.promise)
   const queryClient = createTestQueryClient()
   const previousApp = { ...appInfo, site: { ...appInfo.site, title: 'Previous App' } }
-  queryClient.setQueryData(shareQueryKeys.appInfo(null), previousApp)
+  queryClient.setQueryData(['webapp', 'site', null], previousApp)
   queryClient.setQueryData(
-    shareQueryKeys.appInfo({ kind: 'default', code: 'previous-app' }),
+    ['webapp', 'site', { kind: 'default', code: 'previous-app' }],
     previousApp,
   )
 
@@ -165,7 +176,7 @@ it('loads the current WebApp metadata instead of another app or the preview data
 })
 
 it('shows a load failure instead of confirmation actions when the WebApp cannot be loaded', async () => {
-  vi.mocked(fetchAppInfo).mockRejectedValueOnce(new Error('Service unavailable'))
+  vi.mocked(webAppClient.site.get).mockRejectedValueOnce(new Error('Service unavailable'))
 
   render(
     <QueryClientProvider client={createTestQueryClient()}>
@@ -183,7 +194,7 @@ it('skips migration when the response contains no connections or conversations',
 }) => {
   const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
   onTestFinished(() => replace.mockRestore())
-  vi.mocked(fetchAppInfo).mockResolvedValueOnce(appInfo)
+  vi.mocked(webAppClient.site.get).mockResolvedValueOnce(appInfo)
   vi.mocked(webAppClient.migration.claimablePassports.post).mockResolvedValueOnce({
     data: [
       {
@@ -225,7 +236,7 @@ it.each([
   async (redirect) => {
     const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
     onTestFinished(() => replace.mockRestore())
-    vi.mocked(fetchAppInfo).mockResolvedValueOnce(appInfo)
+    vi.mocked(webAppClient.site.get).mockResolvedValueOnce(appInfo)
     vi.mocked(webAppClient.migration.claimablePassports.post).mockResolvedValueOnce({ data: [] })
     const query = new URLSearchParams({ redirect_url: redirect, conversationId: 'existing-chat' })
     window.history.replaceState({}, '', `/chat/current-app/migrate-conversations?${query}`)
@@ -250,7 +261,7 @@ it('sanitizes the deferred link and explicit continue action for unsafe return t
   const user = userEvent.setup()
   const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
   onTestFinished(() => replace.mockRestore())
-  vi.mocked(fetchAppInfo).mockResolvedValueOnce(appInfo)
+  vi.mocked(webAppClient.site.get).mockResolvedValueOnce(appInfo)
   const query = new URLSearchParams({ redirect_url: 'javascript:alert(1)' })
   window.history.replaceState({}, '', `/chat/current-app/migrate-conversations?${query}`)
 
@@ -283,7 +294,7 @@ it('keeps anonymous passports when deferring to the original chat', async () => 
     '',
     '/chat/current-app/migrate-conversations?conversationId=existing-chat',
   )
-  vi.mocked(fetchAppInfo).mockResolvedValueOnce(appInfo)
+  vi.mocked(webAppClient.site.get).mockResolvedValueOnce(appInfo)
 
   try {
     render(
@@ -314,7 +325,7 @@ it('claims all eligible anonymous data, retains the account Passport, and return
     '',
     '/chat/current-app/migrate-conversations?redirect_url=%2Fchat%2Fcurrent-app%3FconversationId%3Dexisting-chat',
   )
-  vi.mocked(fetchAppInfo).mockResolvedValueOnce(appInfo)
+  vi.mocked(webAppClient.site.get).mockResolvedValueOnce(appInfo)
   vi.mocked(webAppClient.migration.claim.post).mockResolvedValueOnce({
     data: [
       {
@@ -362,7 +373,7 @@ it('deletes only matching anonymous passports locally and continues without clai
     localStorage.removeItem(unrelatedKey)
     localStorage.removeItem(accountKey)
   })
-  vi.mocked(fetchAppInfo).mockResolvedValueOnce(appInfo)
+  vi.mocked(webAppClient.site.get).mockResolvedValueOnce(appInfo)
   render(
     <QueryClientProvider client={createTestQueryClient()}>
       <MigrateConversationsContent />
@@ -385,7 +396,7 @@ it('does not load migration candidates for unsupported Apps and keeps the curren
   const user = userEvent.setup()
   const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
   onTestFinished(() => replace.mockRestore())
-  vi.mocked(fetchAppInfo).mockResolvedValueOnce({ ...appInfo, mode: 'completion' })
+  vi.mocked(webAppClient.site.get).mockResolvedValueOnce({ ...appInfo, mode: 'completion' })
   render(
     <QueryClientProvider client={createTestQueryClient()}>
       <MigrateConversationsContent />
@@ -421,7 +432,7 @@ it('deletes only the current unsupported App passport without loading or claimin
     localStorage.removeItem(unrelatedKey)
     localStorage.removeItem(accountKey)
   })
-  vi.mocked(fetchAppInfo).mockResolvedValueOnce({ ...appInfo, mode: 'completion' })
+  vi.mocked(webAppClient.site.get).mockResolvedValueOnce({ ...appInfo, mode: 'completion' })
   render(
     <QueryClientProvider client={createTestQueryClient()}>
       <MigrateConversationsContent />
@@ -446,7 +457,7 @@ it('requests Console account switching only after WebApp logout succeeds, preser
   const logout = createDeferred()
   const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {})
   onTestFinished(() => assign.mockRestore())
-  vi.mocked(fetchAppInfo).mockResolvedValueOnce(appInfo)
+  vi.mocked(webAppClient.site.get).mockResolvedValueOnce(appInfo)
   vi.mocked(webAppLogout).mockReturnValueOnce(logout.promise)
   window.history.replaceState(
     {},
@@ -486,7 +497,7 @@ it.each(['parameters', 'logout', 'login-disabled'] as const)(
   'retains the migration screen and stops account switching when %s fails',
   async (failure) => {
     const user = userEvent.setup()
-    vi.mocked(fetchAppInfo).mockResolvedValueOnce(appInfo)
+    vi.mocked(webAppClient.site.get).mockResolvedValueOnce(appInfo)
     const error = new Error('Unable to switch account')
     if (failure === 'parameters')
       vi.mocked(webAppClient.parameters.get).mockRejectedValueOnce(error)

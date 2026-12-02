@@ -40,6 +40,7 @@
   "code.conversation_not_found": "会話が見つかりません。",
   "code.current_password_incorrect": "現在のパスワードが正しくありません。",
   "code.current_workspace_archived": "現在のワークスペースはアーカイブされています。",
+  "code.dataset_concurrent_update": "更新中にナレッジベースが変更されました。ページを再読み込みして、もう一度お試しください。",
   "code.dataset_name_duplicate": "同じ名前のナレッジベースがすでに存在します。別の名前を選択してください。",
   "code.dataset_not_initialized": "ナレッジベースはまだ初期化中またはインデックス作成中です。しばらく待ってから再試行してください。",
   "code.document_already_finished": "ドキュメントはすでに処理されています。ページを更新するか、ドキュメントの詳細を開いてください。",

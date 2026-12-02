@@ -92,16 +92,16 @@ export default function ProviderConnections({ provider, connections, onRemove }:
           </colgroup>
           <thead className="border-b border-divider-subtle bg-background-gradient-mask-gray">
             <tr className="system-xs-medium leading-4 text-text-tertiary">
-              <th scope="col" className="px-2 py-3 ps-4 font-medium">
+              <th scope="col" className="px-2 py-3 ps-4">
                 {t(($) => $['endUser.connection'], { ns: 'app' })}
               </th>
-              <th scope="col" className="px-2 py-3 font-medium">
+              <th scope="col" className="px-2 py-3">
                 {t(($) => $['endUser.linkedApps'], { ns: 'app' })}
               </th>
-              <th scope="col" className="px-2 py-3 font-medium">
+              <th scope="col" className="px-2 py-3">
                 {t(($) => $['endUser.connectionType'], { ns: 'app' })}
               </th>
-              <th scope="col" className="px-2 py-3 pe-4 text-end font-medium">
+              <th scope="col" className="px-2 py-3 pe-4 text-end">
                 {t(($) => $['endUser.connectionActions'], { ns: 'app' })}
               </th>
             </tr>

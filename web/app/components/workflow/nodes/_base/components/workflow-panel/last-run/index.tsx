@@ -3,13 +3,16 @@
 import type { FC } from 'react'
 import type { ResultPanelProps } from '@/app/components/workflow/run/result-panel'
 import type { NodeTracing } from '@/types/workflow'
-import { RiLoader2Line } from '@remixicon/react'
+import { zGetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCapturePath } from '@dify/contracts/api/console/apps/zod.gen'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import * as React from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
-import { isBoundAgentV2Execution } from '@/app/components/workflow/nodes/agent-v2/execution'
+import {
+  getExternalAgentInvocationId,
+  isBoundAgentV2Execution,
+} from '@/app/components/workflow/nodes/agent-v2/execution'
 import ResultPanel from '@/app/components/workflow/run/result-panel'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 import { lastRunQueryOptions } from '@/service/workflow-queries'
@@ -17,6 +20,7 @@ import NoData from './no-data'
 
 type Props = Readonly<{
   nodeId: string
+  pendingExternalExecutionId?: string
   canSingleRun: boolean
   isRunAfterSingleRun: boolean
   updateNodeRunningStatus: (status: NodeRunningStatus) => void
@@ -31,6 +35,7 @@ type Props = Readonly<{
 
 const LastRun: FC<Props> = ({
   nodeId,
+  pendingExternalExecutionId,
   canSingleRun,
   isRunAfterSingleRun,
   updateNodeRunningStatus,
@@ -65,21 +70,44 @@ const LastRun: FC<Props> = ({
     !isRunAfterSingleRun ||
     isOneStepRunSucceed ||
     isOneStepRunFailed ||
-    (pageHasHide && hidePageOneStepRunFinished)
+    (pageHasHide && hidePageOneStepRunFinished) ||
+    oneStepRunRunningStatus === NodeRunningStatus.Paused ||
+    Boolean(singleRunResult && getExternalAgentInvocationId(singleRunResult))
+  const expectedExecutionId = pendingExternalExecutionId
   const { data: lastRunResult, isFetching } = useQuery({
     ...lastRunQueryOptions(resource, nodeId),
     enabled: canRunLastRun,
+    select: (execution) =>
+      execution && expectedExecutionId && execution.id !== expectedExecutionId
+        ? undefined
+        : execution,
   })
   const hasAuthoritativeLastRun = canRunLastRun && !!lastRunResult
+  const hasExternalLastRun = lastRunResult && Boolean(getExternalAgentInvocationId(lastRunResult))
   const isRunning =
     !isPaused &&
     (isRunAfterSingleRun
       ? !hasAuthoritativeLastRun && activeStatuses.includes(oneStepRunRunningStatus!)
-      : isFetching)
+      : isFetching && !hasExternalLastRun)
 
-  const noLastRun = lastRunResult === null
-  const runResult = (canRunLastRun ? lastRunResult : singleRunResult) || lastRunResult || {}
+  const noLastRun = lastRunResult === null && !expectedExecutionId
+  const runResult =
+    (canRunLastRun ? lastRunResult : singleRunResult) ||
+    lastRunResult ||
+    (expectedExecutionId ? singleRunResult : undefined) ||
+    {}
   const lastRunNode = runResult as Partial<NodeTracing>
+  const externalInvocationId = getExternalAgentInvocationId(lastRunNode)
+  const executionTokens = lastRunNode.execution_metadata?.total_tokens
+  const externalAgentCaptureSource =
+    resource.kind === 'app' &&
+    externalInvocationId &&
+    zGetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCapturePath.safeParse({
+      app_id: resource.appId,
+      invocation_id: externalInvocationId,
+    }).success
+      ? { appId: resource.appId, invocationId: externalInvocationId }
+      : undefined
   const externalTrace =
     resource.kind === 'app' && isBoundAgentV2Execution(lastRunNode) && lastRunNode.id
       ? { appId: resource.appId, kind: 'node' as const, nodeExecutionId: lastRunNode.id }
@@ -139,10 +167,10 @@ const LastRun: FC<Props> = ({
     }
   }, [handlePageVisibilityChange])
 
-  if (isFetching && !isRunAfterSingleRun) {
+  if (isFetching && !isRunAfterSingleRun && !hasExternalLastRun) {
     return (
       <div className="flex h-0 grow flex-col items-center justify-center">
-        <RiLoader2Line className="size-4 animate-spin text-text-tertiary" />
+        <span aria-hidden className="i-ri-loader-2-line size-4 animate-spin text-text-tertiary" />
       </div>
     )
   }
@@ -165,8 +193,9 @@ const LastRun: FC<Props> = ({
         {...otherResultPanelProps}
         status={resolvedStatus}
         total_tokens={
-          (runResult as any)?.execution_metadata?.total_tokens ||
-          otherResultPanelProps?.total_tokens
+          externalInvocationId
+            ? (executionTokens ?? otherResultPanelProps.total_tokens)
+            : executionTokens || otherResultPanelProps.total_tokens
         }
         created_by={
           (runResult as any)?.created_by_account?.created_by || otherResultPanelProps?.created_by
@@ -174,6 +203,8 @@ const LastRun: FC<Props> = ({
         nodeInfo={runResult as NodeTracing}
         showSteps={false}
         externalTrace={externalTrace}
+        externalInvocationId={externalInvocationId}
+        externalAgentCaptureSource={externalAgentCaptureSource}
       />
     </div>
   )

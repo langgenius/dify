@@ -1,8 +1,6 @@
 'use client'
 
-import type { DragEvent } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
 import {
   DialogBody,
   DialogClose,
@@ -13,8 +11,9 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useId, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { FileDrop, FileDropTrigger } from '@/app/components/base/file-drop'
 import { formatFileSize } from '@/utils/format'
 
 export function ImportSkillDialogForm({
@@ -26,28 +25,10 @@ export function ImportSkillDialogForm({
 }) {
   const { t } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])
-  const inputRef = useRef<HTMLInputElement>(null)
-  const dragDepthRef = useRef(0)
   const descriptionId = useId()
   const errorId = useId()
   const [file, setFile] = useState<File>()
   const [invalidFile, setInvalidFile] = useState(false)
-  const [dragging, setDragging] = useState(false)
-
-  const selectFiles = (files: File[]) => {
-    if (importing || files.length === 0) return
-    const [selectedFile] = files
-    if (files.length !== 1 || !selectedFile || !/\.(?:zip|skill)$/iu.test(selectedFile.name)) {
-      setFile(undefined)
-      setInvalidFile(true)
-      return
-    }
-    setFile(selectedFile)
-    setInvalidFile(false)
-  }
-
-  const hasFiles = (event: DragEvent<HTMLDivElement>) =>
-    Array.from(event.dataTransfer.types).includes('Files')
 
   return (
     <form
@@ -65,57 +46,21 @@ export function ImportSkillDialogForm({
         />
       </DialogHeader>
       <DialogBody>
-        <div
+        <FileDrop
+          accept=".zip,.skill"
+          disabled={importing}
+          onFileSelect={(selectedFile) => {
+            setFile(selectedFile)
+            setInvalidFile(false)
+          }}
+          onFilesReject={() => {
+            setFile(undefined)
+            setInvalidFile(true)
+          }}
           role="group"
           aria-label={t(($) => $['skillManagement.importDialog.title'])}
-          className={cn(
-            'flex min-h-34 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-components-dropzone-border-alt bg-components-dropzone-bg-alt px-5 py-4',
-            dragging && 'border-components-dropzone-border-accent bg-components-dropzone-bg-accent',
-          )}
-          onDragEnter={(event) => {
-            if (!hasFiles(event)) return
-            event.preventDefault()
-            event.stopPropagation()
-            if (importing) return
-            dragDepthRef.current += 1
-            setDragging(true)
-          }}
-          onDragOver={(event) => {
-            if (!hasFiles(event)) return
-            event.preventDefault()
-            event.stopPropagation()
-            event.dataTransfer.dropEffect = importing ? 'none' : 'copy'
-          }}
-          onDragLeave={(event) => {
-            if (!hasFiles(event)) return
-            event.preventDefault()
-            event.stopPropagation()
-            dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
-            if (dragDepthRef.current === 0) setDragging(false)
-          }}
-          onDrop={(event) => {
-            if (!hasFiles(event)) return
-            event.preventDefault()
-            event.stopPropagation()
-            dragDepthRef.current = 0
-            setDragging(false)
-            selectFiles(Array.from(event.dataTransfer.files))
-          }}
+          className="flex min-h-34 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-components-dropzone-border-alt bg-components-dropzone-bg-alt px-5 py-4 data-dragging:border-components-dropzone-border-accent data-dragging:bg-components-dropzone-bg-accent"
         >
-          <input
-            ref={inputRef}
-            type="file"
-            accept=".zip,.skill,application/zip"
-            className="hidden"
-            aria-label={t(($) => $['skillManagement.importDialog.browse'])}
-            aria-describedby={invalidFile ? `${descriptionId} ${errorId}` : descriptionId}
-            aria-invalid={invalidFile}
-            disabled={importing}
-            onChange={(event) => {
-              selectFiles(Array.from(event.currentTarget.files ?? []))
-              event.currentTarget.value = ''
-            }}
-          />
           <span aria-hidden className="i-ri-file-zip-line size-8 shrink-0 text-text-quaternary" />
           {file ? (
             <div className="flex w-full items-center justify-center gap-3">
@@ -138,12 +83,9 @@ export function ImportSkillDialogForm({
                 i18nKey={($) => $['skillManagement.importDialog.dropzone']}
                 components={{
                   browse: (
-                    <button
-                      type="button"
-                      disabled={importing}
+                    <FileDropTrigger
                       aria-describedby={invalidFile ? `${descriptionId} ${errorId}` : descriptionId}
                       className="rounded-sm text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-not-allowed"
-                      onClick={() => inputRef.current?.click()}
                     />
                   ),
                 }}
@@ -157,7 +99,7 @@ export function ImportSkillDialogForm({
           >
             {t(($) => $['skillManagement.importDialog.description'])}
           </DialogDescription>
-        </div>
+        </FileDrop>
         {invalidFile && (
           <p id={errorId} role="alert" className="mt-2 system-xs-regular text-text-destructive">
             {t(($) => $['skillManagement.importDialog.invalidFile'])}

@@ -45,9 +45,9 @@ from services.account_errors import (
     FrozenAccountError,
     InvalidInvitationError,
     InvitationAccountMismatchError,
-    InvitationWorkspaceFullError,
 )
 from services.entities.account_activation_entities import ActivationCheckResult, InvitationLookup, InvitationToken
+from services.errors.workspace import WorkspaceInvitationQuotaError
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.redis_commands import RedisCommandEmulator
 
@@ -107,8 +107,10 @@ def resolvable_activation_service(
         )
         session.commit()
 
-    _, commands = redis_transport
-    commands.return_value = b"account-123"
+    redis, commands = redis_transport
+    commands.side_effect = RedisCommandEmulator()
+    email_hash = sha256(b"invitee@example.com").hexdigest()
+    redis.setex(f"member_invite_token:workspace-123, {email_hash}:valid-token", 60, "account-123")
 
     return build_application_services(
         database_client=sqlite_session_factory,
@@ -245,9 +247,7 @@ class TestActivateCheckApi:
             blocked_account.id = "account-blocked"
             session.add(blocked_account)
 
-        redis, commands = redis_transport
-        commands.side_effect = RedisCommandEmulator()
-        invitation_token = RedisInvitationTokenStore(redis=redis).create(
+        invitation_token = RedisInvitationTokenStore(redis=redis_transport[0]).create(
             InvitationToken(account_id="account-123", email="invitee@example.com", workspace_id="workspace-123")
         )
         headers = {
@@ -278,15 +278,10 @@ class TestActivateCheckApi:
         console_client: FlaskClient,
         bind_application_services: Callable[[AccountActivationService], None],
         resolvable_activation_service: AccountActivationService,
-        redis_transport: tuple[RedisClientWrapper, MagicMock],
     ) -> None:
         """A stored legacy invitation resolves only for matching workspace and email values."""
         bind_application_services(resolvable_activation_service)
-        redis, commands = redis_transport
-        commands.side_effect = RedisCommandEmulator()
         email = "invitee@example.com"
-        email_hash = sha256(email.encode()).hexdigest()
-        redis.setex(f"member_invite_token:workspace-123, {email_hash}:valid-token", 60, "account-123")
         query = {"workspace_id": "workspace-123", "email": email, "token": "valid-token"}
         path = "/console/api/activate/check"
 
@@ -386,13 +381,13 @@ class TestActivateApi:
     ) -> None:
         """A token-only activation completes without a session, so the workspace and email come from the token."""
         bind_application_services(resolvable_activation_service)
-        _, commands = redis_transport
-        commands.return_value = (
-            b'{"account_id":"account-123","email":"invitee@example.com","workspace_id":"workspace-123",'
-            b'"role":null,"requires_setup":true}'
+        invitation_token = RedisInvitationTokenStore(redis=redis_transport[0]).create(
+            InvitationToken(
+                account_id="account-123", email="invitee@example.com", workspace_id="workspace-123", requires_setup=True
+            )
         )
         payload = {
-            "token": "valid-token",
+            "token": invitation_token,
             "name": "John Doe",
             "interface_language": "en-US",
             "timezone": "UTC",
@@ -477,7 +472,8 @@ class TestActivateApi:
             (InvitationAccountMismatchError(), InvitationAccountMismatchHTTPError),
             (FrozenAccountError(), AccountInFreezeError),
             (EmailDomainSuspendedRegistrationError(), EmailDomainSuspendedHTTPError),
-            (InvitationWorkspaceFullError(), InvitationWorkspaceMemberLimitError),
+            (WorkspaceInvitationQuotaError(), InvitationWorkspaceMemberLimitError),
+            (WorkspaceInvitationQuotaError(seats=True), InvitationWorkspaceMemberLimitError),
         ],
     )
     def test_translates_application_errors(
