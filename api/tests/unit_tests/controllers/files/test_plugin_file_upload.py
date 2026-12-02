@@ -2,19 +2,38 @@ import io
 import types
 from collections.abc import Callable
 from inspect import unwrap
+from pathlib import Path
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qsl, urlsplit
+from uuid import uuid4
 
 import pytest
 from flask import Flask
 from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 
 import controllers.files.plugin_file_upload as module
 from controllers.files import bp as files_blueprint
+from core.tools.signature import get_signed_file_uri_for_plugin
+from core.tools.tool_file_manager import ToolFileManager
 from core.workflow.file_reference import build_file_reference
 from enums import DeploymentEdition
+from extensions.ext_storage import Storage
+from extensions.storage.opendal_storage import OpenDALStorage
+from models.tools import ToolFile
+from repositories.file_grant_repository import FileGrantRepository
+from repositories.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
 from services.errors.file import FileTooLargeError as ServiceFileTooLargeError
 from services.errors.file import UnsupportedFileTypeError as ServiceUnsupportedFileTypeError
-from services.plugin_file_upload_service import PluginFileUploadAccessDeniedError, PluginFileUploadResult
+from services.file_grant_service import FileGrantService
+from services.plugin_file_upload_gateway import ToolFilePluginUploadGateway
+from services.plugin_file_upload_service import (
+    PluginFileUploadAccessDeniedError,
+    PluginFileUploadResult,
+    PluginFileUploadService,
+)
+from tests.helpers.unit.model_factories import make_app
 
 
 class DummyFile:
@@ -218,6 +237,67 @@ class TestPluginUploadFileApi:
 
 
 class TestPluginUploadFileHttpContract:
+    def test_signed_end_user_callback_persists_the_materialized_appdeploy_owner(
+        self,
+        files_app: Flask,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
+        tenant_id, app_id = str(uuid4()), str(uuid4())
+        with sqlite_session_factory.begin() as session:
+            session.add(make_app(app_id=app_id, tenant_id=tenant_id))
+        repository = FileGrantRepository(session_factory=sqlite_session_factory)
+        subject = "appdeploy-plugin-caller"
+        owner_id = repository.get_or_create_subject(
+            tenant_id=tenant_id,
+            app_id=app_id,
+            session_id=FileGrantService.session_id_for_subject(subject),
+            external_user_id=subject,
+            is_anonymous=False,
+        )
+        assert owner_id is not None
+
+        storage = Storage()
+        storage.storage_runner = OpenDALStorage(scheme="fs", root=str(tmp_path))
+        monkeypatch.setattr("core.tools.tool_file_manager.storage", storage)
+        service = PluginFileUploadService(
+            owners=SQLAlchemyPluginFileUploadOwnerRepository(session_factory=sqlite_session_factory),
+            files=ToolFilePluginUploadGateway(tool_files=ToolFileManager()),
+        )
+        monkeypatch.setattr(module, "application_services", lambda: types.SimpleNamespace(plugin_file_uploads=service))
+
+        signed = urlsplit(
+            get_signed_file_uri_for_plugin(
+                filename="report.pdf",
+                mimetype="application/pdf",
+                tenant_id=tenant_id,
+                user_id=owner_id,
+                user_from="end_user",
+                max_size=7,
+            )
+        )
+        client = files_app.test_client()
+        query = dict(parse_qsl(signed.query))
+        tampered = client.post(
+            signed.path,
+            query_string={**query, "user_from": "end-user"},
+            data={"file": (io.BytesIO(b"content"), "report.pdf", "application/pdf")},
+        )
+        assert tampered.status_code == 403
+        response = client.post(
+            signed.path,
+            query_string=query,
+            data={"file": (io.BytesIO(b"content"), "report.pdf", "application/pdf")},
+        )
+        assert response.status_code == 201, response.get_json()
+        body = response.get_json()
+        with sqlite_session_factory() as session:
+            stored = session.scalars(select(ToolFile)).one()
+        assert (stored.id, stored.tenant_id, stored.user_id) == (body["id"], tenant_id, owner_id)
+        assert body["user_id"] == owner_id
+        assert storage.load_once(stored.file_key) == b"content"
+
     @patch.object(module, "application_services")
     def test_multipart_upload_returns_strict_201_and_consumer_fields(
         self,

@@ -1,7 +1,5 @@
 """Signed plugin file upload endpoint."""
 
-from typing import Literal
-
 from flask import request
 from flask_restx import Resource
 from flask_restx.api import HTTPStatus
@@ -27,7 +25,7 @@ from libs.exception import BaseHTTPException
 from libs.helper import dump_response
 from services.errors.file import FileTooLargeError as ServiceFileTooLargeError
 from services.errors.file import UnsupportedFileTypeError as ServiceUnsupportedFileTypeError
-from services.plugin_file_upload_service import PluginFileUploadAccessDeniedError
+from services.plugin_file_upload_service import PluginFileUploadAccessDeniedError, PluginUploadUserFrom
 
 
 class PluginUploadQuery(BaseModel):
@@ -36,7 +34,7 @@ class PluginUploadQuery(BaseModel):
     sign: str = Field(..., description="HMAC signature")
     tenant_id: str = Field(..., description="Tenant identifier")
     user_id: str = Field(..., description="User identifier")
-    user_from: Literal["account", "end-user"] | None = Field(default=None, description="User identity type")
+    user_from: PluginUploadUserFrom = Field(default=None, description="Signed user identity type")
     conversation_id: str | None = Field(default=None, description="Conversation identifier")
     max_size: int | None = Field(default=None, ge=0, description="Signed maximum file size in bytes")
 

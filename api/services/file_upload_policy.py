@@ -28,6 +28,11 @@ class FileUploadPolicy:
             limit = self.file_size_limit_mib if default_file_size_limit is None else default_file_size_limit
         return limit * 1024 * 1024
 
+    def check_upload_extension(self, extension: str) -> None:
+        """Reject a normalized extension blocked by this deployment's upload policy."""
+        if extension and extension in self.blocked_extensions:
+            raise BlockedFileExtensionError(f"File extension '.{extension}' is not allowed for security reasons")
+
     def prepare_upload(
         self,
         *,
@@ -42,8 +47,7 @@ class FileUploadPolicy:
             raise ValueError("Filename contains invalid characters")
         if len(filename) > 200:
             filename = filename.split(".")[0][:200] + "." + extension
-        if extension and extension in self.blocked_extensions:
-            raise BlockedFileExtensionError(f"File extension '.{extension}' is not allowed for security reasons")
+        self.check_upload_extension(extension)
         if allowed_extensions is not None and extension not in allowed_extensions:
             raise UnsupportedFileTypeError()
         if size > self.size_limit(extension=extension, default_file_size_limit=default_file_size_limit):

@@ -34,7 +34,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 
     from . import datasource_credentials, mail, runtime_credentials
     from .agent import files, knowledge, llm, runtime_usage, tools, tracing
-    from .app import app, dsl, file_grants, human_input
+    from .app import app, dsl, human_input
     from .human_input_v2 import contact as human_input_contact
     from .human_input_v2 import im_channel as human_input_channel
     from .human_input_v2 import im_sync as human_input_sync
@@ -55,7 +55,6 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         tracing,
         app,
         dsl,
-        file_grants,
         human_input,
         human_input_contact,
         human_input_channel,
@@ -84,7 +83,6 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     _agent_tracing,
     _app_app,
     _app_dsl,
-    _app_file_grants,
     _app_human_input,
     _human_input_contact,
     _human_input_channel,
@@ -111,7 +109,6 @@ __all__ = [
     "_agent_tools",
     "_app_app",
     "_app_dsl",
-    "_app_file_grants",
     "_app_human_input",
     "_datasource_credentials",
     "_knowledge_fs_background",

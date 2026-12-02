@@ -10,6 +10,7 @@ handler tests use inspect.unwrap() to bypass them.
 import inspect
 from dataclasses import dataclass
 from unittest.mock import MagicMock, create_autospec, patch
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from flask import Flask
@@ -43,10 +44,14 @@ from core.plugin.entities.request import (
     RequestInvokeDatasource,
     RequestInvokeTextEmbedding,
     RequestListModels,
+    RequestRequestUploadFile,
 )
+from core.tools.signature import verify_plugin_file_signature
 from core.workflow.file_reference import build_file_reference
 from graphon.model_runtime.entities.model_entities import ModelType
 from models import Account, Tenant
+from models.enums import EndUserType
+from models.model import EndUser
 from services.plugin.app_invocation import PluginAppInvocationService
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_tenant
@@ -491,8 +496,34 @@ class TestPluginUploadFileRequestApi:
             tenant_id="tenant-id",
             user_id="user-id",
             conversation_id="conversation-id",
+            user_from=None,
         )
         assert result["data"]["url"] == "http://api:5001/files/upload/for-plugin?sign=1"
+
+    def test_appdeploy_upload_url_signs_the_persisted_end_user(self, api_instance, monkeypatch: pytest.MonkeyPatch):
+        apply_config_overrides(monkeypatch, INTERNAL_FILES_URL="http://api:5001", SECRET_KEY="test-signing-key")
+        tenant = _tenant()
+        user = EndUser(id="e01811bf-e0fb-4906-8043-9bba57d68d09", tenant_id=tenant.id, type=EndUserType.APP_DEPLOY)
+        payload = RequestRequestUploadFile(filename="test.pdf", mimetype="application/pdf")
+
+        raw_post = _extract_raw_post(PluginUploadFileRequestApi)
+        result = raw_post(api_instance, user_model=user, tenant_model=tenant, payload=payload)
+        url = urlsplit(result["data"]["url"])
+        query = parse_qs(url.query)
+
+        assert url.path == "/files/upload/for-plugin"
+        assert query["user_id"] == [user.id]
+        assert query["user_from"] == ["end_user"]
+        assert verify_plugin_file_signature(
+            filename=payload.filename,
+            mimetype=payload.mimetype,
+            tenant_id=tenant.id,
+            user_id=user.id,
+            user_from="end_user",
+            timestamp=query["timestamp"][0],
+            nonce=query["nonce"][0],
+            sign=query["sign"][0],
+        )
 
 
 class TestPluginDownloadFileRequestApi:

@@ -1,16 +1,24 @@
 import pytest
-from sqlalchemy import Engine, event
+from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
-from models.model import UploadFile
+from models.enums import EndUserType
+from models.model import App, AppMode, EndUser, UploadFile
 from models.tools import ToolFile
-from repositories.file.file_grant_repository import FileGrantRepository
-from services.entities.file_grant_entities import FileGrantContext, FileKind, FileRef, ResolvedFile
+from repositories.file_grant_repository import FileGrantRepository
+from services.entities.file_grant_entities import (
+    FileContentRecord,
+    FileGrantContext,
+    FileKind,
+    FileRef,
+    ResolvedFile,
+)
 
 _TENANT_ID = "22222222-2222-4222-8222-222222222222"
+_APP_ID = "55555555-5555-4555-8555-555555555555"
 _USER_ID = "11111111-1111-4111-8111-111111111111"
 _FILE_ID = "33333333-3333-4333-8333-333333333333"
 _OTHER_FILE_ID = "44444444-4444-4444-8444-444444444444"
@@ -73,7 +81,7 @@ def test_resolve_owned_files_rejects_each_mismatched_owner_dimension(
             session.add(tool_file)
 
     resolved = FileGrantRepository(session_factory=sqlite_session_factory).resolve_owned_files(
-        context=FileGrantContext(_TENANT_ID, "app-1", _USER_ID),
+        context=FileGrantContext(_TENANT_ID, _APP_ID, _USER_ID),
         refs=(FileRef(_OTHER_FILE_ID, kind), FileRef(_FILE_ID, FileKind.UPLOAD)),
     )
 
@@ -102,7 +110,7 @@ def test_resolve_owned_files_preserves_order_duplicates_and_file_kind(
         session.add(tool_file)
 
     resolved = FileGrantRepository(session_factory=sqlite_session_factory).resolve_owned_files(
-        context=FileGrantContext(_TENANT_ID, "app-1", _USER_ID),
+        context=FileGrantContext(_TENANT_ID, _APP_ID, _USER_ID),
         refs=(
             FileRef(_FILE_ID, FileKind.TOOL),
             FileRef(_OTHER_FILE_ID, FileKind.UPLOAD),
@@ -172,10 +180,10 @@ def test_resolve_owned_files_uses_one_query_per_file_kind(
             FileRef(id=upload_id, kind=FileKind.UPLOAD)
             if index % 2 == 0
             else FileRef(id=tool_file_id, kind=FileKind.TOOL)
-            for index in range(100)
+            for index in range(200)
         )
         resolved = FileGrantRepository(session_factory=sqlite_session_factory).resolve_owned_files(
-            context=FileGrantContext(tenant_id, "app-1", end_user_id),
+            context=FileGrantContext(tenant_id, _APP_ID, end_user_id),
             refs=refs,
         )
     finally:
@@ -183,3 +191,104 @@ def test_resolve_owned_files_uses_one_query_per_file_kind(
 
     assert len(statements) == 2
     assert [file.kind if file is not None else None for file in resolved] == [ref.kind for ref in refs]
+
+
+def test_get_subject_is_read_only_and_get_or_create_subject_creates_once(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            App(
+                id=_APP_ID,
+                tenant_id=_TENANT_ID,
+                name="deployed app",
+                mode=AppMode.WORKFLOW,
+                enable_site=True,
+                enable_api=True,
+            )
+        )
+
+    repo = FileGrantRepository(session_factory=sqlite_session_factory)
+    assert repo.get_subject(tenant_id=_TENANT_ID, app_id=_APP_ID, session_id="sess-1") is None
+    with sqlite_session_factory() as session:
+        assert session.scalars(select(EndUser)).all() == []
+
+    created_id = repo.get_or_create_subject(
+        tenant_id=_TENANT_ID,
+        app_id=_APP_ID,
+        session_id="sess-1",
+        external_user_id="subject-1",
+        is_anonymous=True,
+    )
+    assert created_id is not None
+    assert repo.get_subject(tenant_id=_TENANT_ID, app_id=_APP_ID, session_id="sess-1") == created_id
+    assert (
+        repo.get_or_create_subject(
+            tenant_id=_TENANT_ID,
+            app_id=_APP_ID,
+            session_id="sess-1",
+            external_user_id="subject-1",
+            is_anonymous=True,
+        )
+        == created_id
+    )
+    with sqlite_session_factory() as session:
+        rows = session.scalars(select(EndUser)).all()
+        assert len(rows) == 1
+        assert rows[0].type == EndUserType.APP_DEPLOY
+
+
+def test_get_owned_content_record_enforces_ownership_and_extension(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            App(
+                id=_APP_ID,
+                tenant_id=_TENANT_ID,
+                name="deployed app",
+                mode=AppMode.WORKFLOW,
+                enable_site=True,
+                enable_api=True,
+            )
+        )
+        session.add(
+            EndUser(id=_USER_ID, tenant_id=_TENANT_ID, app_id=_APP_ID, type=EndUserType.APP_DEPLOY, session_id="owner")
+        )
+        session.add(_upload(file_id=_FILE_ID, tenant_id=_TENANT_ID, owner_id=_USER_ID))
+        tool_file = ToolFile(
+            tenant_id=_TENANT_ID,
+            user_id=_USER_ID,
+            conversation_id=None,
+            file_key="tools/chart.PNG",
+            mimetype="image/png",
+            name="chart.PNG",
+            size=20,
+        )
+        tool_file.id = _OTHER_FILE_ID
+        session.add(tool_file)
+
+    repo = FileGrantRepository(session_factory=sqlite_session_factory)
+    owner_ctx = FileGrantContext(_TENANT_ID, _APP_ID, _USER_ID)
+    other_ctx = FileGrantContext(_TENANT_ID, _APP_ID, "other-user")
+
+    assert repo.get_owned_content_record(
+        context=owner_ctx, file_id=_FILE_ID, kind=FileKind.UPLOAD
+    ) == FileContentRecord(
+        name="report.pdf",
+        size=10,
+        mime_type="application/pdf",
+        storage_key=f"upload_files/{_FILE_ID}",
+        extension="pdf",
+    )
+    assert repo.get_owned_content_record(
+        context=owner_ctx, file_id=_OTHER_FILE_ID, kind=FileKind.TOOL
+    ) == FileContentRecord(
+        name="chart.PNG",
+        size=20,
+        mime_type="image/png",
+        storage_key="tools/chart.PNG",
+        extension="png",
+    )
+    assert repo.get_owned_content_record(context=other_ctx, file_id=_FILE_ID, kind=FileKind.UPLOAD) is None
+    assert repo.get_owned_content_record(context=other_ctx, file_id=_OTHER_FILE_ID, kind=FileKind.TOOL) is None

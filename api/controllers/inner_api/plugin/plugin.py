@@ -46,6 +46,7 @@ from graphon.model_runtime.errors.invoke import (
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs.helper import length_prefixed_response
 from models import Account, Tenant
+from models.enums import EndUserType
 from models.model import EndUser
 from services.errors.app import AppDeploymentSuspendedError, AppDeploymentSuspensionCheckError
 from services.file_request_service import FileRequestService
@@ -582,13 +583,15 @@ class PluginUploadFileRequestApi(Resource):
         }
     )
     def post(self, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestRequestUploadFile):
-        # generate signed url
+        # Slim supplies the persisted UUID. Bind the verified AppDeploy owner type into the callback URL.
+        is_appdeploy_owner = isinstance(user_model, EndUser) and user_model.type == EndUserType.APP_DEPLOY
         uri = get_signed_file_uri_for_plugin(
             filename=payload.filename,
             mimetype=payload.mimetype,
             tenant_id=tenant_model.id,
             user_id=user_model.id,
             conversation_id=payload.conversation_id,
+            user_from="end_user" if is_appdeploy_owner else None,
         )
         url = bind_file_uri(uri, dify_config.INTERNAL_FILES_URL or dify_config.FILES_URL)
         return BaseBackwardsInvocationResponse(data={"url": url}).model_dump()

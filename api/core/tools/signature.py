@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 
 from configs import dify_config
 
+PluginUploadUserFrom = Literal["account", "end-user", "end_user"] | None
+
 
 def bind_file_uri(uri: str, base_url: str) -> str:
     """Bind a Dify-owned file URI to one caller-selected origin.
@@ -95,7 +97,7 @@ def get_signed_file_uri_for_plugin(
     tenant_id: str,
     user_id: str,
     conversation_id: str | None = None,
-    user_from: Literal["account", "end-user"] | None = None,
+    user_from: PluginUploadUserFrom = None,
     max_size: int | None = None,
 ) -> str:
     """Build a signed plugin-upload URI without selecting a network origin."""
@@ -139,7 +141,7 @@ def verify_plugin_file_signature(
     tenant_id: str,
     user_id: str,
     conversation_id: str | None = None,
-    user_from: Literal["account", "end-user"] | None = None,
+    user_from: PluginUploadUserFrom = None,
     timestamp: str,
     nonce: str,
     sign: str,
@@ -182,7 +184,7 @@ def _plugin_upload_signature_payload(
     conversation_id: str | None,
     timestamp: str,
     nonce: str,
-    user_from: Literal["account", "end-user"] | None,
+    user_from: PluginUploadUserFrom,
     max_size: int | None,
 ) -> str:
     """Build the compatible upload signature payload with optional protected claims.

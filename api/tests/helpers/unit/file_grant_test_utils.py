@@ -1,9 +1,15 @@
 import time
 from collections.abc import Sequence
 
+import jwt
+
 from configs import dify_config
-from services.entities.file_grant_entities import FileGrantContext, FileGrantScope
-from services.file_grant_gateways import FileGrantTokenGateway
+from services.entities.file_grant_entities import FileGrantScope
+from services.file_grant_gateways import (
+    FILE_GRANT_AUDIENCE,
+    GATEWAY_UPLOAD_GRANT_AUDIENCE,
+    FileGrantTokenGateway,
+)
 
 
 def token_gateway() -> FileGrantTokenGateway:
@@ -18,14 +24,49 @@ def token_gateway() -> FileGrantTokenGateway:
 
 def issue_file_grant(
     *,
-    end_user_id: str,
+    subject: str,
     tenant_id: str,
     app_id: str,
     scopes: Sequence[FileGrantScope],
     ttl_seconds: int,
+    is_anonymous: bool = False,
 ) -> tuple[str, int]:
-    return token_gateway().issue_grant(
-        context=FileGrantContext(tenant_id=tenant_id, app_id=app_id, end_user_id=end_user_id),
-        scopes=scopes,
-        ttl_seconds=ttl_seconds,
+    expires_at = int(time.time()) + ttl_seconds
+    token = jwt.encode(
+        {
+            "aud": FILE_GRANT_AUDIENCE,
+            "tenant_id": tenant_id,
+            "app_id": app_id,
+            "subject": subject,
+            "is_anonymous": is_anonymous,
+            "scopes": [str(scope) for scope in scopes],
+            "exp": expires_at,
+        },
+        dify_config.SECRET_KEY,
+        algorithm="HS256",
     )
+    return token, expires_at
+
+
+def issue_gateway_upload_grant(
+    *,
+    tenant_id: str,
+    app_id: str,
+    environment_id: str,
+    ttl_seconds: int = 60,
+    scopes: Sequence[FileGrantScope] = (FileGrantScope.UPLOAD,),
+) -> tuple[str, int]:
+    expires_at = int(time.time()) + ttl_seconds
+    token = jwt.encode(
+        {
+            "aud": GATEWAY_UPLOAD_GRANT_AUDIENCE,
+            "tenant_id": tenant_id,
+            "app_id": app_id,
+            "environment_id": environment_id,
+            "scopes": [str(scope) for scope in scopes],
+            "exp": expires_at,
+        },
+        dify_config.SECRET_KEY,
+        algorithm="HS256",
+    )
+    return token, expires_at

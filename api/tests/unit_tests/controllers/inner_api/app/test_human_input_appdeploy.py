@@ -1,6 +1,7 @@
 """Exercise the served AppDeploy contract over the existing v2 services."""
 
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -13,6 +14,7 @@ from controllers.inner_api import bp
 from core.helper import encrypter
 from core.human_input_v2.shared.values import TenantId
 from enums import DeploymentEdition
+from extensions.ext_application_services import _build_file_grant_service
 from libs.datetime_utils import naive_utc_now, to_utc_timestamp
 from models.enums import EndUserType
 from models.model import AppMode, EndUser
@@ -45,6 +47,10 @@ def test_prepare_replay_submit_and_expire(
     monkeypatch.setattr(dify_config, "INNER_API", True)
     monkeypatch.setattr(dify_config, "INNER_API_KEY", "hitl-contract-key")
     monkeypatch.setattr(dify_config, "SECRET_KEY", "upload-contract-signing-key-long-enough")
+    file_grants = _build_file_grant_service(database_client=sqlite_session_factory)
+    monkeypatch.setattr(
+        "controllers.inner_api.app.human_input.application_services", lambda: SimpleNamespace(file_grants=file_grants)
+    )
     monkeypatch.setattr(
         "services.enterprise.human_input_run_gateway.EnterpriseRequest.send_request",
         lambda *_args, **_kwargs: {"state": "paused", "has_checkpoint": True},
@@ -88,19 +94,31 @@ def test_prepare_replay_submit_and_expire(
     raw_user = "customer/email@example.com:原始用户"
     if caller == "service_api":
         payload["initiator"] = {"type": "end_user", "id": raw_user, "source": "service_api"}
-    payload["file_owner_subject"] = "unminted-subject"
+    payload["file_owner_subject"] = "   "
     assert client.post(base + ":prepare", json=payload, headers=headers).status_code == 400
     subject = "minted-run-subject"
-    FileGrantRepository(session_factory=sqlite_session_factory).get_or_create_subject(
-        tenant_id=tenant.id,
-        app_id=app.id,
-        session_id=FileGrantService.session_id_for_subject(subject),
-        external_user_id=subject,
-        is_anonymous=False,
-    )
     payload["file_owner_subject"] = subject
+    payload["file_owner_is_anonymous"] = False
     response = client.post(base + ":prepare", json=payload, headers=headers)
     assert response.status_code == 200, response.json
+    repository = FileGrantRepository(session_factory=sqlite_session_factory)
+    assert (
+        repository.get_subject(
+            tenant_id=tenant.id, app_id=app.id, session_id=FileGrantService.session_id_for_subject(subject)
+        )
+        is not None
+    )
+    conflicting_subject = "different-run-subject"
+    conflict = client.post(
+        base + ":prepare", json={**payload, "file_owner_subject": conflicting_subject}, headers=headers
+    )
+    assert conflict.status_code == 400
+    assert (
+        repository.get_subject(
+            tenant_id=tenant.id, app_id=app.id, session_id=FileGrantService.session_id_for_subject(conflicting_subject)
+        )
+        is None
+    )
     prepared = response.json
     with sqlite_session_factory() as session:
         persisted = SQLAlchemyFormRepository(session, TenantId(tenant.id), app.id).get_form_by_id(prepared["form_id"])

@@ -1,15 +1,10 @@
 """File endpoints reached with an AppDeploy file grant.
 
-Upload, remote-upload, produce, and resolve authenticate with a Bearer grant;
-content authenticates with a per-file token in the query string, because an
-``<img src>`` cannot carry a header.
-
-They stay on the public ``files`` blueprint rather than moving under
-``inner_api``, whose contract is a fully trusted caller holding the master key.
-None of the five meets it: ``content`` is a browser-facing surface, ``upload``
-carries an end user's payload, and ``produced`` and ``resolve`` are called by
-workers executing third-party plugin code. The one genuinely server-to-server
-step, minting the grant, already lives in ``inner_api``.
+The public ``files`` blueprint admits subject-scoped Bearer grants for uploads,
+production, resolution and preview. Only multipart upload also accepts the
+gateway audience, which may supply the user in the form body. Content instead
+authenticates with a per-file query token so it can be used in ``<img src>``.
+Workers with a produce grant may also materialize the owner without storing a file.
 """
 
 from __future__ import annotations
@@ -35,7 +30,12 @@ from controllers.common.errors import (
 )
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.files import files_ns
-from controllers.files.wraps import FileGrantInvalidError, GrantedFileNotFoundError, file_grant_required
+from controllers.files.wraps import (
+    FileGrantInvalidError,
+    GrantedFileNotFoundError,
+    file_grant_required,
+    upload_grant_required,
+)
 from controllers.trigger.webhook_request import WebhookRequestParser
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -46,19 +46,22 @@ from libs.helper import dump_response
 from services.entities.file_grant_entities import (
     FileContent,
     FileGrantClaims,
-    FileGrantContext,
+    FileGrantOwnerRequest,
     FileGrantScope,
     FileKind,
     FileRef,
+    GatewayUploadGrantClaims,
     StoredUpload,
 )
 from services.errors.file_grant import (
+    AppNotFoundError,
     EndUserNotFoundError,
     InvalidFileGrantError,
+    InvalidSubjectError,
     RemoteFileUnavailableError,
     TooManyFileRefsError,
 )
-from services.file_grant_service import MAX_FILE_GRANT_REFS
+from services.file_grant_service import MAX_FILE_GRANT_REFS, FileGrantService
 
 # Everything outside this whitelist is served as an attachment. Produced files
 # carry a plugin-declared MIME type, so SVG and the rest of the XML family must
@@ -69,6 +72,12 @@ INLINE_MIME_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/we
 class InvalidFileRequestError(BaseHTTPException):
     error_code = "invalid_request"
     description = "The file request is malformed."
+    code = 400
+
+
+class InvalidParamError(BaseHTTPException):
+    error_code = "invalid_param"
+    description = "Invalid parameter."
     code = 400
 
 
@@ -87,6 +96,10 @@ class FileResolvePayload(BaseModel):
 
 class FileContentQuery(BaseModel):
     token: str = Field(description="Signed content token scoped to this file")
+
+
+class FilePreviewQuery(BaseModel):
+    kind: FileKind = Field(default=FileKind.UPLOAD, description="File kind to preview (upload or tool)")
 
 
 class RemoteFileUploadResponse(FileResponse):
@@ -113,22 +126,26 @@ class FileResolveResponse(ResponseModel):
     files: list[ResolvedFileResponse]
 
 
+class FileGrantOwnerResponse(ResponseModel):
+    end_user_id: str
+
+
 register_schema_models(files_ns, RemoteFileUploadPayload, FileResolvePayload)
 register_response_schema_models(
-    files_ns, FileResponse, RemoteFileUploadResponse, ProducedFileResponse, FileResolveResponse
+    files_ns, FileResponse, RemoteFileUploadResponse, ProducedFileResponse, FileResolveResponse, FileGrantOwnerResponse
 )
 
 
 @files_ns.route("/appdeploy/upload")
 class GrantedFileUploadApi(Resource):
-    """Store one uploaded file against the grant's end user."""
+    """Store one uploaded file against the grant's subject (or gateway-declared user)."""
 
-    @file_grant_required(FileGrantScope.UPLOAD)
+    @upload_grant_required()
     @files_ns.doc("grant_upload_file")
     @files_ns.doc(
         responses={
             201: "File uploaded",
-            400: "No file uploaded, the file has no name, or its extension is blocked",
+            400: "No file uploaded, invalid user, the file has no name, or its extension is blocked",
             401: "Invalid grant",
             403: "Grant lacks the upload scope",
             413: "File too large",
@@ -136,15 +153,33 @@ class GrantedFileUploadApi(Resource):
         }
     )
     @files_ns.response(201, "File uploaded", files_ns.models[FileResponse.__name__])
-    def post(self, grant: FileGrantClaims):
+    def post(self, grant: FileGrantClaims | GatewayUploadGrantClaims):
+        if isinstance(grant, GatewayUploadGrantClaims):
+            user = request.form.get("user")
+            if user is None:
+                raise InvalidParamError("user form field is required")
+            try:
+                FileGrantService.validate_run_user(user)
+            except InvalidSubjectError as exc:
+                raise InvalidParamError("user is invalid") from exc
+            upload = _single_upload(require_filename=True)
+            upload_file, signed_url = _store_gateway_upload(
+                grant,
+                user=user,
+                filename=upload.filename or "",
+                stream=upload.stream,
+                mimetype=upload.mimetype,
+            )
+            return _granted_file_response(upload_file, signed_url=signed_url), 201
+
         upload = _single_upload(require_filename=True)
-        upload_file = _store_upload(
+        upload_file, signed_url = _store_upload(
             grant,
             filename=upload.filename or "",
             stream=upload.stream,
             mimetype=upload.mimetype,
         )
-        return _granted_file_response(upload_file), 201
+        return _granted_file_response(upload_file, signed_url=signed_url), 201
 
 
 @files_ns.route("/appdeploy/remote-upload")
@@ -172,13 +207,15 @@ class GrantedRemoteFileUploadApi(Resource):
             raise InvalidFileRequestError(str(exc)) from exc
 
         try:
-            upload_file = application_services().file_grants.store_remote_upload(
-                context=_grant_context(grant),
+            upload_file, signed_url = application_services().file_grants.store_remote_upload(
+                claims=grant,
                 url=str(payload.url),
             )
         except RemoteFileUnavailableError as exc:
             raise RemoteFileUploadError(f"Failed to fetch file from {payload.url}") from exc
-        except EndUserNotFoundError as exc:
+        except InvalidSubjectError as exc:
+            raise FileGrantInvalidError() from exc
+        except (AppNotFoundError, EndUserNotFoundError) as exc:
             raise GrantedFileNotFoundError() from exc
         except services.errors.file.FileTooLargeError as exc:
             raise FileTooLargeError(exc.description) from exc
@@ -186,7 +223,33 @@ class GrantedRemoteFileUploadApi(Resource):
             raise BlockedFileExtensionError(exc.description) from exc
         except services.errors.file.UnsupportedFileTypeError as caught_error:
             raise UnsupportedFileTypeError() from caught_error
-        return _remote_granted_file_response(upload_file), 201
+        return _granted_file_response(upload_file, signed_url=signed_url) | {"url": signed_url}, 201
+
+
+@files_ns.route("/appdeploy/owner")
+class GrantedFileOwnerApi(Resource):
+    """Materialize the owner already authorized by a worker's produce grant."""
+
+    @file_grant_required(FileGrantScope.PRODUCE)
+    @files_ns.doc("grant_materialize_file_owner")
+    @files_ns.doc(responses={401: "Invalid grant", 403: "Grant lacks the produce scope", 404: "App not found"})
+    @files_ns.response(200, "File owner materialized", files_ns.models[FileGrantOwnerResponse.__name__])
+    def post(self, grant: FileGrantClaims) -> dict[str, object]:
+        """Return the grant's persisted EndUser ID, without using any request-body values."""
+        try:
+            owner = application_services().file_grants.ensure_owner(
+                FileGrantOwnerRequest(
+                    tenant_id=grant.tenant_id,
+                    app_id=grant.app_id,
+                    subject=grant.subject,
+                    is_anonymous=grant.is_anonymous,
+                )
+            )
+        except InvalidSubjectError as exc:
+            raise FileGrantInvalidError() from exc
+        except AppNotFoundError as exc:
+            raise GrantedFileNotFoundError() from exc
+        return FileGrantOwnerResponse(end_user_id=owner.end_user_id).model_dump(mode="json")
 
 
 @files_ns.route("/appdeploy/produced")
@@ -198,7 +261,7 @@ class ProducedFileApi(Resource):
     @files_ns.doc(
         responses={
             201: "Produced file stored",
-            400: "No file uploaded",
+            400: "No file uploaded or its extension is blocked",
             401: "Invalid grant",
             403: "Grant lacks the produce scope",
             413: "File too large",
@@ -220,14 +283,18 @@ class ProducedFileApi(Resource):
             upload.stream.seek(position)
         try:
             tool_file, access = application_services().file_grants.store_produced(
-                context=_grant_context(grant),
+                claims=grant,
                 filename=upload.filename or None,
                 stream=upload.stream,
                 mimetype=mimetype,
             )
         except services.errors.file.FileTooLargeError as exc:
             raise FileTooLargeError(exc.description) from exc
-        except EndUserNotFoundError as exc:
+        except services.errors.file.BlockedFileExtensionError as exc:
+            raise BlockedFileExtensionError(exc.description) from exc
+        except InvalidSubjectError as exc:
+            raise FileGrantInvalidError() from exc
+        except (AppNotFoundError, EndUserNotFoundError) as exc:
             raise GrantedFileNotFoundError() from exc
 
         return ProducedFileResponse(
@@ -253,6 +320,7 @@ class GrantedFileResolveApi(Resource):
             400: "Malformed request",
             401: "Invalid grant",
             403: "Grant lacks the resolve scope",
+            404: "Owner not found",
         }
     )
     @files_ns.response(200, "Files resolved", files_ns.models[FileResolveResponse.__name__])
@@ -265,9 +333,11 @@ class GrantedFileResolveApi(Resource):
         refs = [FileRef(id=ref.id, kind=ref.kind) for ref in payload.files]
         try:
             resolved = application_services().file_grants.resolve_file_access(
-                context=_grant_context(grant),
+                claims=grant,
                 refs=refs,
             )
+        except InvalidSubjectError as exc:
+            raise FileGrantInvalidError() from exc
         except EndUserNotFoundError as exc:
             raise GrantedFileNotFoundError() from exc
         except TooManyFileRefsError as exc:
@@ -278,9 +348,47 @@ class GrantedFileResolveApi(Resource):
         ).model_dump(mode="json")
 
 
+@files_ns.route("/appdeploy/<uuid:file_id>/preview")
+class GrantedFilePreviewApi(Resource):
+    """Authenticate ownership and stream one file's bytes in a single hop."""
+
+    @file_grant_required(FileGrantScope.RESOLVE)
+    @files_ns.doc("grant_file_preview")
+    @files_ns.doc(params=query_params_from_model(FilePreviewQuery))
+    @files_ns.doc(
+        responses={
+            200: "File stream returned",
+            400: "Invalid query parameters",
+            401: "Invalid grant",
+            403: "Grant lacks the resolve scope",
+            404: "File not found",
+        }
+    )
+    def get(self, file_id: UUID, grant: FileGrantClaims):
+        try:
+            query = FilePreviewQuery.model_validate(request.args.to_dict(flat=True))
+        except ValidationError as exc:
+            raise InvalidFileRequestError(str(exc)) from exc
+
+        try:
+            content = application_services().file_grants.load_preview(
+                claims=grant,
+                file_id=str(file_id),
+                kind=query.kind,
+            )
+        except InvalidSubjectError as exc:
+            raise FileGrantInvalidError() from exc
+        except EndUserNotFoundError as exc:
+            raise GrantedFileNotFoundError() from exc
+        if content is None:
+            raise GrantedFileNotFoundError()
+
+        return _preview_response(content)
+
+
 @files_ns.route("/appdeploy/<uuid:file_id>/content")
 class GrantedFileContentApi(Resource):
-    """Stream one file's bytes to a holder of its content token."""
+    """Stream one file only while it still belongs to the owner named by its content token."""
 
     @files_ns.doc("grant_file_content")
     @files_ns.doc(params=query_params_from_model(FileContentQuery))
@@ -333,6 +441,15 @@ def _content_response(content: FileContent) -> Response:
     return response
 
 
+def _preview_response(content: FileContent) -> Response:
+    response = _content_response(content)
+    response.headers["X-File-Name"] = quote(content.name or "", safe="")
+    response.headers["X-File-Mime-Type"] = _normalized_mime_type(content.mime_type)
+    response.headers["X-File-Extension"] = (content.extension or "").replace("\r", "").replace("\n", "")
+    response.headers["X-File-Size"] = str(content.size)
+    return response
+
+
 def _normalized_mime_type(mime_type: str | None) -> str:
     return mime_type.split(";", 1)[0].strip().lower() if mime_type else ""
 
@@ -345,7 +462,7 @@ def _single_upload(*, require_filename: bool) -> FileStorage:
     """
     if "file" not in request.files:
         raise NoFileUploadedError()
-    if len(request.files) > 1:
+    if len(request.files) > 1 or len(request.files.getlist("file")) != 1:
         raise TooManyFilesError()
 
     upload = request.files["file"]
@@ -360,15 +477,17 @@ def _store_upload(
     filename: str,
     stream: IO[bytes],
     mimetype: str,
-) -> StoredUpload:
+) -> tuple[StoredUpload, str]:
     try:
         return application_services().file_grants.store_upload(
-            context=_grant_context(grant),
+            claims=grant,
             filename=filename,
             stream=stream,
             mimetype=mimetype,
         )
-    except EndUserNotFoundError as exc:
+    except InvalidSubjectError as exc:
+        raise FileGrantInvalidError() from exc
+    except (AppNotFoundError, EndUserNotFoundError) as exc:
         raise GrantedFileNotFoundError() from exc
     except services.errors.file.FileTooLargeError as exc:
         raise FileTooLargeError(exc.description) from exc
@@ -378,11 +497,35 @@ def _store_upload(
         raise UnsupportedFileTypeError() from caught_error
 
 
-def _grant_context(grant: FileGrantClaims) -> FileGrantContext:
-    return FileGrantContext(tenant_id=grant.tenant_id, app_id=grant.app_id, end_user_id=grant.sub)
+def _store_gateway_upload(
+    grant: GatewayUploadGrantClaims,
+    *,
+    user: str,
+    filename: str,
+    stream: IO[bytes],
+    mimetype: str,
+) -> tuple[StoredUpload, str]:
+    try:
+        return application_services().file_grants.store_gateway_upload(
+            claims=grant,
+            user=user,
+            filename=filename,
+            stream=stream,
+            mimetype=mimetype,
+        )
+    except InvalidSubjectError as exc:
+        raise InvalidParamError("user is invalid") from exc
+    except (AppNotFoundError, EndUserNotFoundError) as exc:
+        raise GrantedFileNotFoundError() from exc
+    except services.errors.file.FileTooLargeError as exc:
+        raise FileTooLargeError(exc.description) from exc
+    except services.errors.file.BlockedFileExtensionError as exc:
+        raise BlockedFileExtensionError(exc.description) from exc
+    except services.errors.file.UnsupportedFileTypeError as caught_error:
+        raise UnsupportedFileTypeError() from caught_error
 
 
-def _granted_file_response(upload_file: StoredUpload) -> dict[str, object]:
+def _granted_file_response(upload_file: StoredUpload, *, signed_url: str) -> dict[str, object]:
     """Answer an upload exactly as dify's own upload endpoints answer it.
 
     A client moving off ``POST /v1/files/upload`` must not have to read a second
@@ -393,24 +536,13 @@ def _granted_file_response(upload_file: StoredUpload) -> dict[str, object]:
     retrieves the file while keeping the grant its only way in.
     """
 
-    signed_url, _ = application_services().file_grants.content_urls(file_id=upload_file.id, kind=FileKind.UPLOAD)
     return dump_response(FileResponse, upload_file) | {"source_url": signed_url}
-
-
-def _remote_granted_file_response(upload_file: StoredUpload) -> dict[str, object]:
-    """Answer a remote upload with the upload shape plus dify's ``url`` key.
-
-    Reuses the URL already signed for ``source_url`` rather than signing a
-    second one, so the two keys are one value under the two names dify's two
-    kinds of client look for.
-    """
-
-    response = _granted_file_response(upload_file)
-    return response | {"url": response["source_url"]}
 
 
 __all__ = [
     "GrantedFileContentApi",
+    "GrantedFileOwnerApi",
+    "GrantedFilePreviewApi",
     "GrantedFileResolveApi",
     "GrantedFileUploadApi",
     "GrantedRemoteFileUploadApi",

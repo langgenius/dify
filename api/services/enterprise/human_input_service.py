@@ -1,6 +1,7 @@
 """AppDeploy HITL application boundary reusing the ordinary v2 lifecycle."""
 
 import json
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -22,9 +23,11 @@ from libs.helper import to_timestamp
 from models.model import App, EndUser
 from models.utils.file_input_compat import restore_input_files
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
-from repositories.human_input_v2.sqlalchemy_file_upload_repository import SQLAlchemyFileUploadRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from services.app_scoped_end_user_service import AppScopedEndUserService
+from services.entities.file_grant_entities import FileGrantOwnerRequest, FileGrantOwnerResult
+from services.errors.file_grant import AppNotFoundError, InvalidSubjectError
+from services.file_grant_service import FileGrantService
 from services.human_input_v2.composition import (
     build_human_input_delivery_service,
     build_human_input_node_data_migration_service,
@@ -64,6 +67,7 @@ class PreparePayload(BaseModel):
     variables: dict[str, JsonValue]
     initiator: InitiatorPayload | None = None
     file_owner_subject: str | None = Field(default=None, min_length=1)
+    file_owner_is_anonymous: bool = False
     run_created_at: datetime
 
 
@@ -79,15 +83,29 @@ class AppDeployHumanInputService:
             raise LookupError("App not found")
         return TenantId(tenant)
 
-    def prepare(self, app_id: str, run_id: str, payload: PreparePayload) -> dict[str, JsonValue]:
+    def prepare(
+        self,
+        app_id: str,
+        run_id: str,
+        payload: PreparePayload,
+        *,
+        ensure_file_owner: Callable[[FileGrantOwnerRequest], FileGrantOwnerResult],
+    ) -> dict[str, JsonValue]:
         """Initialize once per execution and return the worker's versioned projection.
 
         Accept validated execution facts from the authenticated Enterprise caller.
         Enterprise owns run eligibility; this operation checks App and form ownership.
+        Materialize a supplied file owner inline, after rejecting conflicting replays.
         Freeze v1 as v2 data before delivery; retries read the original snapshot.
         Recipient resolution and provider failures retain ordinary Dify semantics.
         """
         tenant_id = self.tenant_id(app_id)
+        subject = payload.file_owner_subject
+        if subject is not None:
+            try:
+                FileGrantService.validate_subject(subject)
+            except InvalidSubjectError as exc:
+                raise ValueError("Invalid execution file owner subject") from exc
         if payload.initiator is not None and payload.initiator.source == "service_api":
             if payload.initiator.type != "end_user":
                 raise ValueError("Service API initiator must be an end user")
@@ -102,26 +120,32 @@ class AppDeployHumanInputService:
                 }
             )
         owner_ref = {**payload.owner_ref.model_dump(), "node_id": payload.node_id}
-        if payload.file_owner_subject is not None:
-            with session_factory.create_session() as session:
-                file_owner = SQLAlchemyFileUploadRepository(session).get_file_grant_owner(
-                    tenant_id=str(tenant_id), app_id=app_id, subject=payload.file_owner_subject
-                )
-            if file_owner is None:
-                raise ValueError("Execution file owner subject has no App-scoped file grant owner")
-            owner_ref["file_owner_subject"] = payload.file_owner_subject
+        if subject is not None:
+            owner_ref["file_owner_subject"] = subject
         if payload.initiator is not None:
             owner_ref.update(initiator_type=payload.initiator.type, initiator_id=payload.initiator.id)
         with session_factory.create_session() as session:
             repository = SQLAlchemyFormRepository(session, tenant_id, app_id)
             existing = repository.get_form(run_id, payload.node_execution_id)
+        if existing is not None and (
+            existing.run_gateway != "enterprise"
+            or existing.owner_ref != owner_ref
+            or existing.form_version != payload.form_version
+        ):
+            raise ValueError("Human Input execution ownership does not match")
+        if subject is not None:
+            try:
+                ensure_file_owner(
+                    FileGrantOwnerRequest(
+                        tenant_id=str(tenant_id),
+                        app_id=app_id,
+                        subject=subject,
+                        is_anonymous=payload.file_owner_is_anonymous,
+                    )
+                )
+            except AppNotFoundError as exc:
+                raise LookupError("App not found") from exc
         if existing is not None:
-            if (
-                existing.run_gateway != "enterprise"
-                or existing.owner_ref != owner_ref
-                or existing.form_version != payload.form_version
-            ):
-                raise ValueError("Human Input execution ownership does not match")
             return project_prepared(
                 recover_initiator_prepared_form(form=existing, session_factory=session_factory.create_session)
             )

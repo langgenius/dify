@@ -4,7 +4,7 @@ import mimetypes
 import os
 import re
 import urllib.parse
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from typing import IO, cast
 from uuid import uuid4
 
@@ -24,8 +24,8 @@ from services.entities.file_grant_entities import (
     FileContentRecord,
     FileGrantClaims,
     FileGrantContext,
-    FileGrantScope,
     FileKind,
+    GatewayUploadGrantClaims,
     RemoteFile,
     StoredProducedFile,
     StoredUpload,
@@ -34,9 +34,10 @@ from services.entities.upload_file import FileUploadActor
 from services.errors.file import FileTooLargeError
 from services.errors.file_grant import EndUserNotFoundError
 from services.file_service import FileService
-from services.file_upload_policy import file_size_limit
+from services.file_upload_policy import configured_file_upload_policy, file_size_limit
 
 FILE_GRANT_AUDIENCE = "dify-files"
+GATEWAY_UPLOAD_GRANT_AUDIENCE = "dify-files-gateway-upload"
 FILE_CONTENT_AUDIENCE = "dify-files-content"
 _ALGORITHM = "HS256"
 
@@ -57,31 +58,11 @@ class FileGrantTokenGateway:
         self._content_token_ttl_seconds = content_token_ttl_seconds
         self._now = now
 
-    def issue_grant(
-        self,
-        *,
-        context: FileGrantContext,
-        scopes: Sequence[FileGrantScope],
-        ttl_seconds: int,
-    ) -> tuple[str, int]:
-        expires_at = self._now() + ttl_seconds
-        token = jwt.encode(
-            {
-                "aud": FILE_GRANT_AUDIENCE,
-                "sub": context.end_user_id,
-                "tenant_id": context.tenant_id,
-                "app_id": context.app_id,
-                "scopes": [str(scope) for scope in scopes],
-                "exp": expires_at,
-            },
-            self._secret_key,
-            algorithm=_ALGORITHM,
-        )
-        return token, expires_at
-
     def decode_grant(self, token: str) -> FileGrantClaims | None:
         payload = self._decode(
-            token, audience=FILE_GRANT_AUDIENCE, required=["exp", "sub", "tenant_id", "app_id", "scopes"]
+            token,
+            audience=FILE_GRANT_AUDIENCE,
+            required=["exp", "tenant_id", "app_id", "subject", "scopes"],
         )
         if payload is None:
             return None
@@ -90,9 +71,34 @@ class FileGrantTokenGateway:
         except ValidationError:
             return None
 
-    def issue_content_urls(self, *, file_id: str, kind: FileKind) -> tuple[str, str]:
-        external_token = self._issue_content_token(file_id=file_id, kind=kind)
-        internal_token = self._issue_content_token(file_id=file_id, kind=kind)
+    def decode_upload_grant(self, token: str) -> FileGrantClaims | GatewayUploadGrantClaims | None:
+        try:
+            payload = cast(
+                dict[str, object],
+                jwt.decode(
+                    token,
+                    self._secret_key,
+                    algorithms=[_ALGORITHM],
+                    audience=[FILE_GRANT_AUDIENCE, GATEWAY_UPLOAD_GRANT_AUDIENCE],
+                    options={"require": ["aud", "exp", "tenant_id", "app_id", "scopes"]},
+                ),
+            )
+        except jwt.PyJWTError:
+            return None
+        aud = payload.get("aud")
+        try:
+            if aud == FILE_GRANT_AUDIENCE:
+                return FileGrantClaims.model_validate(payload)
+            if aud == GATEWAY_UPLOAD_GRANT_AUDIENCE:
+                return GatewayUploadGrantClaims.model_validate(payload)
+        except ValidationError:
+            return None
+        return None
+
+    def issue_content_urls(self, *, context: FileGrantContext, file_id: str, kind: FileKind) -> tuple[str, str]:
+        """Sign URLs for a file and its current AppDeploy owner, using the configured TTL."""
+        external_token = self._issue_content_token(context=context, file_id=file_id, kind=kind)
+        internal_token = self._issue_content_token(context=context, file_id=file_id, kind=kind)
         path = f"/files/appdeploy/{file_id}/content"
         return (
             f"{self._external_files_url}{path}?token={external_token}",
@@ -103,7 +109,7 @@ class FileGrantTokenGateway:
         payload = self._decode(
             token,
             audience=FILE_CONTENT_AUDIENCE,
-            required=["exp", "kind", "file_id"],
+            required=["exp", "kind", "file_id", "tenant_id", "app_id", "end_user_id"],
         )
         if payload is None:
             return None
@@ -112,12 +118,16 @@ class FileGrantTokenGateway:
         except ValidationError:
             return None
 
-    def _issue_content_token(self, *, file_id: str, kind: FileKind) -> str:
+    def _issue_content_token(self, *, context: FileGrantContext, file_id: str, kind: FileKind) -> str:
+        """Bind the token to the caller's already validated ownership context."""
         return jwt.encode(
             {
                 "aud": FILE_CONTENT_AUDIENCE,
                 "kind": str(kind),
                 "file_id": file_id,
+                "tenant_id": context.tenant_id,
+                "app_id": context.app_id,
+                "end_user_id": context.end_user_id,
                 "nonce": os.urandom(8).hex(),
                 "exp": self._now() + self._content_token_ttl_seconds,
             },
@@ -134,7 +144,7 @@ class FileGrantTokenGateway:
                     self._secret_key,
                     algorithms=[_ALGORITHM],
                     audience=audience,
-                    options={"require": ["aud", *required]},
+                    options={"require": ["aud", *required], "strict_aud": True},
                 ),
             )
         except jwt.PyJWTError:
@@ -146,13 +156,11 @@ class FileGrantFileGateway:
         self,
         *,
         load_end_user: Callable[[FileGrantContext], EndUser | None],
-        subject_exists: Callable[[FileGrantContext], bool],
         file_service: FileService,
         tool_files: ToolFileManager,
         storage: Storage,
     ) -> None:
         self._load_end_user = load_end_user
-        self._subject_exists = subject_exists
         self._file_service = file_service
         self._tool_files = tool_files
         self._storage = storage
@@ -165,8 +173,6 @@ class FileGrantFileGateway:
         stream: IO[bytes],
         mimetype: str,
     ) -> StoredUpload:
-        if not self._subject_exists(context):
-            raise EndUserNotFoundError(context.end_user_id)
         extension = os.path.splitext(filename)[1].lstrip(".").lower()
         limit = file_size_limit(extension=extension)
         content = stream.read(limit + 1)
@@ -220,7 +226,9 @@ class FileGrantFileGateway:
         mimetype: str,
     ) -> StoredProducedFile:
         extension = resolve_extension(filename=filename, mimetype=mimetype).lstrip(".").lower()
-        limit = file_size_limit(extension=extension)
+        policy = configured_file_upload_policy()
+        policy.check_upload_extension(extension)
+        limit = policy.size_limit(extension=extension)
         content = stream.read(limit + 1)
         if len(content) > limit:
             raise FileTooLargeError(f"File size exceeded. The limit is {limit} bytes.")
@@ -245,6 +253,7 @@ class FileGrantFileGateway:
             size=record.size,
             mime_type=record.mime_type,
             stream=self._storage.load(record.storage_key, stream=True),
+            extension=record.extension,
         )
 
 
@@ -325,6 +334,7 @@ class FileGrantRemoteFileGateway:
 __all__ = [
     "FILE_CONTENT_AUDIENCE",
     "FILE_GRANT_AUDIENCE",
+    "GATEWAY_UPLOAD_GRANT_AUDIENCE",
     "FileGrantFileGateway",
     "FileGrantRemoteFileGateway",
     "FileGrantTokenGateway",

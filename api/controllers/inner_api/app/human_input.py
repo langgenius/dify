@@ -23,6 +23,7 @@ from controllers.web.human_input_file_upload import InvalidUploadTokenForbiddenE
 from core.db.session_factory import session_factory
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from enums import DeploymentEdition
+from extensions.ext_application_services import application_services
 from factories.human_input_v2_form_presentation import build_form_presentation
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -126,7 +127,10 @@ class PrepareHumanInputForm(Resource):
         _require_enterprise()
         try:
             return AppDeployHumanInputService().prepare(
-                app_id, workflow_run_id, PreparePayload.model_validate(request.get_json())
+                app_id,
+                workflow_run_id,
+                PreparePayload.model_validate(request.get_json()),
+                ensure_file_owner=application_services().file_grants.ensure_owner,
             )
         except LookupError as error:
             raise NotFound(str(error)) from error

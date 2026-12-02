@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class FileKind(StrEnum):
@@ -20,9 +20,18 @@ class FileGrantScope(StrEnum):
 
 
 class FileGrantClaims(BaseModel):
-    sub: str
-    tenant_id: str
-    app_id: str
+    tenant_id: str = Field(min_length=1)
+    app_id: str = Field(min_length=1)
+    subject: str = Field(min_length=1)
+    is_anonymous: bool = False
+    scopes: list[FileGrantScope]
+    exp: int
+
+
+class GatewayUploadGrantClaims(BaseModel):
+    tenant_id: str = Field(min_length=1)
+    app_id: str = Field(min_length=1)
+    environment_id: str = Field(min_length=1)
     scopes: list[FileGrantScope]
     exp: int
 
@@ -30,6 +39,9 @@ class FileGrantClaims(BaseModel):
 class FileContentClaims(BaseModel):
     kind: FileKind
     file_id: str
+    tenant_id: str = Field(min_length=1)
+    app_id: str = Field(min_length=1)
+    end_user_id: str = Field(min_length=1)
     exp: int
 
 
@@ -69,6 +81,7 @@ class FileContentRecord:
     size: int
     mime_type: str | None
     storage_key: str
+    extension: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +90,7 @@ class FileContent:
     size: int
     mime_type: str | None
     stream: Iterable[bytes]
+    extension: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,32 +122,13 @@ class RemoteFile:
 
 
 @dataclass(frozen=True, slots=True)
-class FileGrantLimits:
-    file_size_limit: int
-    image_file_size_limit: int
-    audio_file_size_limit: int
-    video_file_size_limit: int
-    workflow_file_upload_limit: int
-    batch_count_limit: int
-
-
-@dataclass(frozen=True, slots=True)
-class FileGrantMintRequest:
+class FileGrantOwnerRequest:
     tenant_id: str
     app_id: str
     subject: str
-    is_anonymous: bool
-    scopes: tuple[FileGrantScope, ...]
-    ttl_seconds: int
-    file_refs: tuple[FileRef, ...]
-    optional_file_refs: tuple[FileRef, ...]
-    run_deadline: int | None
+    is_anonymous: bool = False
 
 
 @dataclass(frozen=True, slots=True)
-class FileGrantMintResult:
-    grant: str
-    expires_at: int
-    limits: FileGrantLimits
-    files: tuple[ResolvedFile, ...]
-    optional_files: tuple[ResolvedFileAccess | None, ...]
+class FileGrantOwnerResult:
+    end_user_id: str
