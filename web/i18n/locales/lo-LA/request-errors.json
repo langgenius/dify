@@ -123,7 +123,7 @@
   "code.password_mismatch": "ລະຫັດຜ່ານບໍ່ກົງກັນ.",
   "code.pending_invitation_not_found": "ບໍ່ມີຄຳເຊີນທີ່ລໍຖ້າຢູ່ສຳລັບອີເມວນີ້ໃນພື້ນທີ່ເຮັດວຽກ.",
   "code.pipeline_not_found": "ບໍ່ພົບໄພພ໌ລາຍ.",
-  "code.provider_configuration_updated": "ການຕັ້ງຄ່າຊ່ອງທາງຖືກອັບເດດແລ້ວ. ກະລຸນາໂຫຼດໜ້າຄືນໃໝ່ ແລ້ວລອງອີກຄັ້ງ.",
+  "code.provider_configuration_updated": "ອັບເດດການຕັ້ງຄ່າຊ່ອງທາງແຈ້ງເຕືອນແລ້ວ. ໂຫຼດໜ້າໃໝ່ ແລ້ວລອງອີກຄັ້ງ.",
   "code.provider_not_support_speech_to_text": "ຜູ້ໃຫ້ບໍລິການໂມເດວບໍ່ຮອງຮັບການປ່ຽນສຽງເປັນຂໍ້ຄວາມ.",
   "code.provider_not_support_text_to_speech": "ຜູ້ໃຫ້ບໍລິການໂມເດວບໍ່ຮອງຮັບການປ່ຽນຂໍ້ຄວາມເປັນສຽງ.",
   "code.provider_quota_exceeded": "ໂຄຕາຂອງຜູ້ໃຫ້ບໍລິການໂມເດວທີ່ໂຮສໄວ້ຖືກໃຊ້ໝົດແລ້ວ. ກະລຸນາເພີ່ມຂໍ້ມູນຮັບຮອງຂອງທ່ານເອງໃນ ການຕັ້ງຄ່າ > ຜູ້ໃຫ້ບໍລິການໂມເດວ.",

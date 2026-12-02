@@ -1,6 +1,6 @@
-# Workspace channels
+# Notification Channels
 
-The Account Settings Channels tab configures Email and IM delivery and inspects directory synchronization. It requires the workspace permission `channel.manage`, `NEXT_PUBLIC_ENABLE_HITL_IM` enabled, and `/features.im_centrally_managed` set to false. The release flag defaults to true. Disabling it preserves saved channels and credentials and restores the existing V1 entry points.
+The Account Settings Notification Channels tab configures Email and IM delivery and inspects directory synchronization. It requires the workspace permission `channel.manage`, `NEXT_PUBLIC_ENABLE_HITL_IM` enabled, and `/features.im_centrally_managed` set to false. The release flag defaults to true. Disabling it preserves saved channels and credentials and restores the existing V1 entry points.
 
 ## Data ownership
 

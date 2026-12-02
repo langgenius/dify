@@ -34,7 +34,7 @@
   "billing.manage": "Change subscription plans",
   "billing.subscription.manage": "Manage billing and subscriptions in the billing portal",
   "billing.view": "Access Billing settings",
-  "channel.manage": "Manage channels",
+  "channel.manage": "Manage notification channels",
   "contact.manage": "Manage contacts",
   "contact.view": "View contacts",
   "credential.create": "Add credentials",

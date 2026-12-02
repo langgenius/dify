@@ -123,7 +123,7 @@
   "code.password_mismatch": "كلمتا المرور غير متطابقتين.",
   "code.pending_invitation_not_found": "لا توجد دعوة معلقة لهذا البريد الإلكتروني في مساحة العمل.",
   "code.pipeline_not_found": "لم يتم العثور على خط الأنابيب.",
-  "code.provider_configuration_updated": "تم تحديث إعدادات القناة. حدّث الصفحة وحاول مرة أخرى.",
+  "code.provider_configuration_updated": "تم تحديث إعدادات قناة الإشعارات. حدّث الصفحة وحاول مجددًا.",
   "code.provider_not_support_speech_to_text": "مزود النموذج لا يدعم تحويل الكلام إلى نص.",
   "code.provider_not_support_text_to_speech": "مزود النموذج لا يدعم تحويل النص إلى كلام.",
   "code.provider_quota_exceeded": "نفدت حصة مزود النموذج المستضاف. أضف بيانات الاعتماد الخاصة بك في الإعدادات > مزود النموذج.",

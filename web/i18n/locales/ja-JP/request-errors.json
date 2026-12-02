@@ -123,7 +123,7 @@
   "code.password_mismatch": "パスワードが一致しません。",
   "code.pending_invitation_not_found": "このワークスペースには、このメールアドレス宛ての保留中の招待がありません。",
   "code.pipeline_not_found": "パイプラインが見つかりません。",
-  "code.provider_configuration_updated": "チャネルの設定が更新されました。ページを更新して再試行してください。",
+  "code.provider_configuration_updated": "通知チャネルの設定が更新されました。ページを更新してから再試行してください。",
   "code.provider_not_support_speech_to_text": "このモデルプロバイダーは音声からテキストへの変換をサポートしていません。",
   "code.provider_not_support_text_to_speech": "このモデルプロバイダーはテキストから音声への変換をサポートしていません。",
   "code.provider_quota_exceeded": "ホスト型モデルプロバイダーのクォータを使い切りました。設定 > モデルプロバイダー でご自身の認証情報を追加してください。",

@@ -123,7 +123,7 @@
   "code.password_mismatch": "两次输入的密码不一致。",
   "code.pending_invitation_not_found": "该工作空间中没有此邮箱的待处理邀请。",
   "code.pipeline_not_found": "未找到该流水线。",
-  "code.provider_configuration_updated": "渠道配置已更新。请刷新页面后重试。",
+  "code.provider_configuration_updated": "通知渠道配置已更新。请刷新页面后重试。",
   "code.provider_not_support_speech_to_text": "该模型供应商不支持语音转文字。",
   "code.provider_not_support_text_to_speech": "该模型供应商不支持文字转语音。",
   "code.provider_quota_exceeded": "托管模型供应商的额度已用完。请在 设置 > 模型供应商 中添加你自己的凭据。",

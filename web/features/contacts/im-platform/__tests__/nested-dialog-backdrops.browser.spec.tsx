@@ -153,7 +153,7 @@ it.each(['IM configuration', 'Email configuration', 'replacement', 'deletion', '
           .getByRole('button', { name: 'Delete Feishu' })
           .click()
         role = 'alertdialog'
-        title = /^Delete Feishu channel\?$/
+        title = /^Delete Feishu notification channel\?$/
       } else {
         await page.getByRole('button', { name: 'View details' }).click()
         title = /^Sync details$/
