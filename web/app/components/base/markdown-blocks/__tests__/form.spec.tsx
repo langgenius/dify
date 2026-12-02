@@ -92,11 +92,11 @@ describe('MarkdownForm', () => {
 
       render(<MarkdownForm node={node} />)
 
-      expect(screen.getByText('Name'))!.toBeInTheDocument()
-      expect(screen.getByPlaceholderText('Enter name'))!.toBeInTheDocument()
-      expect(screen.getByPlaceholderText('Enter bio'))!.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Submit' }))!.toBeInTheDocument()
-      expect(screen.getByText(UNSUPPORTED_TAG_ARTICLE_RE))!.toBeInTheDocument()
+      expect(screen.getByText('Name')).toBeInTheDocument()
+      expect(screen.getByPlaceholderText('Enter name')).toBeInTheDocument()
+      expect(screen.getByPlaceholderText('Enter bio')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Submit' })).toBeInTheDocument()
+      expect(screen.getByText(UNSUPPORTED_TAG_ARTICLE_RE)).toBeInTheDocument()
     })
   })
 
@@ -754,7 +754,7 @@ describe('MarkdownForm', () => {
 
       render(<MarkdownForm node={node} />)
 
-      expect(screen.getByPlaceholderText('Email'))!.toHaveAttribute('type', 'email')
+      expect(screen.getByPlaceholderText('Email')).toHaveAttribute('type', 'email')
     })
 
     it('should submit an edited decimal without changing the string output contract', async () => {
@@ -804,7 +804,7 @@ describe('MarkdownForm', () => {
       render(<MarkdownForm node={node} />)
 
       expect(screen.queryByRole('slider')).not.toBeInTheDocument()
-      expect(screen.getByText(UNSUPPORTED_TAG_RE))!.toBeInTheDocument()
+      expect(screen.getByText(UNSUPPORTED_TAG_RE)).toBeInTheDocument()
     })
   })
 })

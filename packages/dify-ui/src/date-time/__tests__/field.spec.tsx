@@ -1016,43 +1016,49 @@ it.each(['PickerLabel', 'FieldLabel'] as const)(
   },
 )
 
-it.each([false, true])(
-  'restores only current Field validity after removing a picker constraint (reset: %s)',
-  async (reset) => {
-    const submitted = vi.fn((event: React.SubmitEvent) => event.preventDefault())
-    function Example({ minDate }: { minDate: string }) {
-      return (
-        <form onSubmit={submitted}>
-          <button type="button">Next field</button>
-          <Field name="departure" validationMode="onBlur" validate={() => 'Date unavailable.'}>
-            <DatePicker defaultValue="2025-01-15" minDate={minDate}>
-              <DatePickerLabel>Departure</DatePickerLabel>
-              <DatePickerTrigger />
-            </DatePicker>
-            <FieldError />
-          </Field>
-          <button type="reset">Reset booking</button>
-          <button type="submit">Submit booking</button>
-        </form>
-      )
-    }
-    const screen = await render(<Example minDate="2025-01-01" />)
-    await screen.getByText('Departure', { exact: true }).click()
-    await screen.getByRole('button', { name: 'Next field' }).click()
-    await expect.element(screen.getByText('Date unavailable.', { exact: true })).toBeVisible()
-    await screen.rerender(<Example minDate="2025-01-16" />)
-    if (reset) {
-      await screen.getByRole('button', { name: 'Reset booking' }).click()
-      await expect
-        .element(screen.getByText('Date unavailable.', { exact: true }))
-        .not.toBeInTheDocument()
-    }
-    await screen.rerender(<Example minDate="2025-01-01" />)
-    await screen.getByRole('button', { name: 'Submit booking' }).click()
-    if (reset) expect(submitted).toHaveBeenCalledOnce()
-    else expect(submitted).not.toHaveBeenCalled()
-  },
-)
+async function setupConstraintClearedForm() {
+  const submitted = vi.fn((event: React.SubmitEvent) => event.preventDefault())
+  function Example({ minDate }: { minDate: string }) {
+    return (
+      <form onSubmit={submitted}>
+        <button type="button">Next field</button>
+        <Field name="departure" validationMode="onBlur" validate={() => 'Date unavailable.'}>
+          <DatePicker defaultValue="2025-01-15" minDate={minDate}>
+            <DatePickerLabel>Departure</DatePickerLabel>
+            <DatePickerTrigger />
+          </DatePicker>
+          <FieldError />
+        </Field>
+        <button type="reset">Reset booking</button>
+        <button type="submit">Submit booking</button>
+      </form>
+    )
+  }
+  const screen = await render(<Example minDate="2025-01-01" />)
+  await screen.getByText('Departure', { exact: true }).click()
+  await screen.getByRole('button', { name: 'Next field' }).click()
+  await expect.element(screen.getByText('Date unavailable.', { exact: true })).toBeVisible()
+  await screen.rerender(<Example minDate="2025-01-16" />)
+  return { Example, screen, submitted }
+}
+
+it('keeps Field validity blocked after removing a picker constraint without resetting the form', async () => {
+  const { Example, screen, submitted } = await setupConstraintClearedForm()
+  await screen.rerender(<Example minDate="2025-01-01" />)
+  await screen.getByRole('button', { name: 'Submit booking' }).click()
+  expect(submitted).not.toHaveBeenCalled()
+})
+
+it('restores only current Field validity after removing a picker constraint and resetting the form', async () => {
+  const { Example, screen, submitted } = await setupConstraintClearedForm()
+  await screen.getByRole('button', { name: 'Reset booking' }).click()
+  await expect
+    .element(screen.getByText('Date unavailable.', { exact: true }))
+    .not.toBeInTheDocument()
+  await screen.rerender(<Example minDate="2025-01-01" />)
+  await screen.getByRole('button', { name: 'Submit booking' }).click()
+  expect(submitted).toHaveBeenCalledOnce()
+})
 
 it.each(['enabled', 'disabled', 'readOnly'] as const)(
   'does not restore obsolete picker validity after Field replaces it (%s)',

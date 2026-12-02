@@ -29,6 +29,24 @@ async function renderMarketplaceOwner(ui: React.ReactElement, canInstall = true)
 }
 
 beforeEach(async () => {
+  onTestFinished(
+    installFakeApi({
+      console: {
+        workspaces: {
+          current: {
+            plugin: {
+              permission: {
+                fetch: {
+                  get: () => ({ install_permission: 'everyone', debug_permission: 'everyone' }),
+                },
+              },
+              list: { installations: { ids: { post: () => ({ plugins: [] }) } } },
+            },
+          },
+        },
+      },
+    }),
+  )
   await page.viewport(1280, 800)
 })
 
@@ -116,26 +134,5 @@ it('navigates to the collection search with its filters', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'plugin.marketplace.viewMore' }))
   expect(navigation.router.push).toHaveBeenCalledWith(
     '/marketplace?category=tool&q=featured+tools&sort_by=install_count&sort_order=DESC',
-  )
-})
-
-beforeEach(() => {
-  onTestFinished(
-    installFakeApi({
-      console: {
-        workspaces: {
-          current: {
-            plugin: {
-              permission: {
-                fetch: {
-                  get: () => ({ install_permission: 'everyone', debug_permission: 'everyone' }),
-                },
-              },
-              list: { installations: { ids: { post: () => ({ plugins: [] }) } } },
-            },
-          },
-        },
-      },
-    }),
   )
 })
