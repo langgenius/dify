@@ -51,6 +51,7 @@ from repositories.agent import agent_observability_repository as observability_r
 from repositories.agent.agent_observability_repository import (
     AgentLogQueryParams,
     AgentObservabilityQueries,
+    AgentSourceFilter,
     AgentStatisticsQueryParams,
     SQLAlchemyAgentObservabilityRepository,
 )
@@ -1776,3 +1777,37 @@ class TestWorkflowToolAgentStatisticsCases:
         assert payload["summary"]["total_messages"] == 0
         assert payload["summary"]["total_tokens"] == 0
         assert payload["charts"]["daily_messages"] == []
+
+    @staticmethod
+    def test_serialize_workflow_execution_log_accepts_legacy_end_user_role() -> None:
+        item = AgentObservabilityQueries._serialize_workflow_execution_log(
+            node_execution_id="exec-1",
+            title="Agent node",
+            status=WorkflowNodeExecutionStatus.SUCCEEDED,
+            created_by_role="end-user",
+            created_by="end-user-1",
+            created_at=datetime(2026, 7, 23, 7, 0, 19),
+            finished_at=datetime(2026, 7, 23, 7, 0, 20),
+            source={"id": "workflow:app-1"},
+        )
+
+        assert item["end_user_id"] == "end-user-1"
+        assert item["account_id"] is None
+
+    @staticmethod
+    def test_log_filters_bind_naive_utc_timestamps() -> None:
+        start = datetime(2026, 7, 23, 8, 0, tzinfo=UTC)
+        end = datetime(2026, 7, 24, 8, 0, tzinfo=UTC)
+        params = AgentLogQueryParams(start=start, end=end)
+
+        message_stmt = AgentObservabilityQueries._apply_message_filters(
+            select(Message), params=params, source_filter=AgentSourceFilter(kind="all")
+        )
+        node_stmt = AgentObservabilityQueries._apply_workflow_node_filters(
+            select(WorkflowNodeExecutionModel), params=params, workflow_app=App
+        )
+
+        for stmt in (message_stmt, node_stmt):
+            bound_datetimes = [value for value in stmt.compile().params.values() if isinstance(value, datetime)]
+            assert bound_datetimes == [datetime(2026, 7, 23, 8, 0), datetime(2026, 7, 24, 8, 0)]
+            assert all(dt.tzinfo is None for dt in bound_datetimes)

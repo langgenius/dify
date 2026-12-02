@@ -601,3 +601,48 @@ def test_get_paginated_does_not_attach_workflow_run_from_another_scope(
         ).total
         == 0
     )
+
+
+def test_iter_log_export_rows_falls_back_to_internal_end_user_id_when_session_id_is_empty(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    created_at = datetime(2026, 1, 1, 10, 0)
+    end_user = EndUser(
+        id="end-user-empty-session",
+        tenant_id="tenant-1",
+        app_id="app-1",
+        type=EndUserType.BROWSER,
+        session_id="",
+    )
+    log_empty = _log(
+        "empty",
+        created_by=end_user.id,
+        created_by_role=CreatorUserRole.END_USER,
+        created_at=created_at,
+    )
+    run_empty = _run(log_empty.workflow_run_id)
+    run_empty.created_at = created_at
+    log_missing = _log(
+        "missing",
+        created_by="end-user-deleted",
+        created_by_role=CreatorUserRole.END_USER,
+        created_at=created_at + timedelta(seconds=1),
+    )
+    run_missing = _run(log_missing.workflow_run_id)
+    run_missing.created_at = created_at + timedelta(seconds=1)
+    sqlite_session.add_all([end_user, run_empty, log_empty, run_missing, log_missing])
+    sqlite_session.commit()
+
+    repository = WorkflowAppLogQueryRepository(session_factory=sqlite_session_factory)
+    rows = list(
+        repository.iter_log_export_rows(
+            scope=WorkflowLogScope(tenant_id="tenant-1", app_id="app-1"),
+            filters=WorkflowLogExportFilters(),
+        )
+    )
+
+    assert [(row.run_id, row.end_user_id) for row in rows] == [
+        ("run-empty", "end-user-empty-session"),
+        ("run-missing", "end-user-deleted"),
+    ]

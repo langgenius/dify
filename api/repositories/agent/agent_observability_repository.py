@@ -24,7 +24,7 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.workflow.node_execution_process_data import WORKFLOW_AGENT_BINDING_ID_KEY
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowNodeExecutionStatus
-from libs.datetime_utils import parse_time_range
+from libs.datetime_utils import ensure_naive_utc, parse_time_range
 from libs.helper import convert_datetime_to_date, escape_like_pattern, to_timestamp
 from machinery.context import RequestContext
 from models.account import Account
@@ -61,6 +61,7 @@ from services.entities.message_entities import MessageAgentThoughtRecord
 
 _LOG_EXPORT_BATCH_SIZE = 100
 _WORKFLOW_END_USER_ROLES = (CreatorUserRole.END_USER, "end-user")
+_WORKFLOW_END_USER_ROLE_VALUES = frozenset({CreatorUserRole.END_USER.value, "end-user"})
 
 
 @dataclass(frozen=True)
@@ -330,7 +331,10 @@ class AgentObservabilityQueries:
         statement = (
             select(
                 Message,
-                func.coalesce(EndUser.session_id, sa.cast(Conversation.from_end_user_id, sa.String)),
+                func.coalesce(
+                    func.nullif(EndUser.session_id, ""),
+                    sa.cast(Conversation.from_end_user_id, sa.String),
+                ),
                 Conversation.from_account_id,
                 MessageFeedback.rating,
                 MessageFeedback.content,
@@ -393,7 +397,12 @@ class AgentObservabilityQueries:
                 node.inputs,
                 node.outputs,
                 node.status,
-                sa.case((end_user_role, func.coalesce(EndUser.session_id, sa.cast(node.created_by, sa.String)))),
+                sa.case(
+                    (
+                        end_user_role,
+                        func.coalesce(func.nullif(EndUser.session_id, ""), sa.cast(node.created_by, sa.String)),
+                    )
+                ),
                 sa.case((node.created_by_role == CreatorUserRole.ACCOUNT, node.created_by)),
             )
             .outerjoin(EndUser, and_(end_user_role, EndUser.id == node.created_by, EndUser.tenant_id == app.tenant_id))
@@ -902,9 +911,9 @@ class AgentObservabilityQueries:
     ):
         stmt = cls._apply_source_filter(stmt, source_filter.invoke_from)
         if params.start:
-            stmt = stmt.where(Message.created_at >= params.start)
+            stmt = stmt.where(Message.created_at >= ensure_naive_utc(params.start))
         if params.end:
-            stmt = stmt.where(Message.created_at < params.end)
+            stmt = stmt.where(Message.created_at < ensure_naive_utc(params.end))
         if include_keyword and params.keyword:
             escaped_keyword = escape_like_pattern(params.keyword)
             pattern = f"%{escaped_keyword}%"
@@ -921,9 +930,9 @@ class AgentObservabilityQueries:
     @classmethod
     def _apply_workflow_node_filters(cls, stmt, *, params: AgentLogQueryParams, workflow_app):
         if params.start:
-            stmt = stmt.where(WorkflowNodeExecutionModel.created_at >= params.start)
+            stmt = stmt.where(WorkflowNodeExecutionModel.created_at >= ensure_naive_utc(params.start))
         if params.end:
-            stmt = stmt.where(WorkflowNodeExecutionModel.created_at < params.end)
+            stmt = stmt.where(WorkflowNodeExecutionModel.created_at < ensure_naive_utc(params.end))
         if params.keyword:
             escaped_keyword = escape_like_pattern(params.keyword)
             pattern = f"%{escaped_keyword}%"
@@ -1059,7 +1068,7 @@ class AgentObservabilityQueries:
             "id": node_execution_id,
             "conversation_id": node_execution_id,
             "title": title,
-            "end_user_id": created_by if created_by_role_value == CreatorUserRole.END_USER.value else None,
+            "end_user_id": created_by if created_by_role_value in _WORKFLOW_END_USER_ROLE_VALUES else None,
             "account_id": created_by if created_by_role_value == CreatorUserRole.ACCOUNT.value else None,
             "message_count": 1,
             "user_rate": None,

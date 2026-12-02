@@ -2,7 +2,7 @@
 
 import csv
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import partial
 from io import StringIO
 from typing import override
@@ -11,7 +11,7 @@ import pytest
 from psycopg2 import InterfaceError as PostgresInterfaceError
 from psycopg2 import OperationalError as PostgresOperationalError
 from psycopg2 import errors as postgres_errors
-from sqlalchemy import Connection, Engine, event
+from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
@@ -27,7 +27,7 @@ from models.enums import (
     InvokeFrom,
     WorkflowRunTriggeredFrom,
 )
-from models.model import AppMode, EndUser, MessageFeedback
+from models.model import AppMode, Conversation, EndUser, MessageFeedback
 from models.workflow import WorkflowRun, WorkflowType
 from repositories import conversation_repository, log_export_queries
 from repositories.conversation_repository import ConversationRepository
@@ -604,3 +604,59 @@ def test_chatflow_csv_propagates_unretryable_or_exhausted_page_errors(
     assert len(errors) == expected_attempts
     assert len(retry_delays) == expected_attempts - 1
     assert failure.value is errors[-1]
+
+
+def test_conversation_export_filters_bind_naive_utc_and_fallback_empty_session_id(
+    sqlite_session: Session,
+    export: ConversationLogCsvWriter,
+) -> None:
+    created_at = datetime(2026, 2, 1, 9, 0)
+    app = make_app(app_id="app-fallback", tenant_id="tenant-1", mode=AppMode.CHAT)
+    end_user = EndUser(
+        id="end-user-empty", tenant_id="tenant-1", app_id=app.id, type=EndUserType.SERVICE_API, session_id=""
+    )
+    conversation = make_conversation(
+        conversation_id="conv-empty",
+        app_id=app.id,
+        mode=AppMode.CHAT,
+        from_source=ConversationFromSource.API,
+        from_end_user_id=end_user.id,
+        invoke_from=InvokeFrom.WEB_APP,
+    )
+    conversation.created_at = created_at
+    conversation.updated_at = created_at
+    message = make_message(
+        message_id="msg-empty",
+        app_id=app.id,
+        conversation_id=conversation.id,
+        query="hello",
+        answer="world",
+        from_source=ConversationFromSource.API,
+        from_end_user_id=end_user.id,
+    )
+    message.created_at = created_at
+    sqlite_session.add_all([app, end_user, conversation, message])
+    sqlite_session.commit()
+
+    aware_filters = ConsoleConversationLogFilters(
+        keyword=None,
+        start=datetime(2026, 2, 1, 0, 0, tzinfo=UTC),
+        end=datetime(2026, 2, 1, 23, 59, 59, 999_999, tzinfo=UTC),
+        annotation_status="all",
+        sort_by="-created_at",
+    )
+    stmt, _ = ConversationRepository._filter_console_conversations(
+        select(Conversation.id), app_id=app.id, mode=AppMode.CHAT, filters=aware_filters
+    )
+    bound_datetimes = [value for value in stmt.compile().params.values() if isinstance(value, datetime)]
+    assert all(dt.tzinfo is None for dt in bound_datetimes)
+
+    output = StringIO(newline="")
+    count = export.write_scoped_csv(
+        scope=ConsoleConversationScope(app_id=app.id, tenant_id="tenant-1", app_mode=AppMode.CHAT, timezone="UTC"),
+        filters=aware_filters,
+        output=output,
+    )
+    assert count == 1
+    rows = list(csv.DictReader(StringIO(output.getvalue().removeprefix("\ufeff"))))
+    assert rows[0]["end_user_id"] == "end-user-empty"

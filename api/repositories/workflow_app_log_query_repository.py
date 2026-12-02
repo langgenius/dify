@@ -5,6 +5,7 @@ from datetime import datetime
 from enum import Enum
 from typing import override
 
+import sqlalchemy as sa
 from sqlalchemy import CTE, Select, and_, case, func, literal, or_, select, tuple_
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session, aliased, sessionmaker
@@ -107,7 +108,12 @@ class WorkflowAppLogQueryRepository(WorkflowAppLogQuery):
                     WorkflowRun.status,
                     WorkflowRun.triggered_from,
                     log.created_from,
-                    EndUser.session_id,
+                    case(
+                        (
+                            log.created_by_role == CreatorUserRole.END_USER,
+                            func.coalesce(func.nullif(EndUser.session_id, ""), sa.cast(log.created_by, sa.String)),
+                        )
+                    ),
                     case((log.created_by_role == CreatorUserRole.ACCOUNT, log.created_by)),
                     Account.name,
                 )

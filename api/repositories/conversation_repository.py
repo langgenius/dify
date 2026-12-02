@@ -7,13 +7,14 @@ from datetime import datetime
 from functools import partial
 from typing import cast
 
+import sqlalchemy as sa
 from pydantic import JsonValue
 from sqlalchemy import DateTime, Select, and_, case, exists, func, literal, null, or_, select, tuple_, update
 from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
 
 from configs import dify_config
 from graphon.enums import WorkflowExecutionStatus
-from libs.datetime_utils import naive_utc_now
+from libs.datetime_utils import ensure_naive_utc, naive_utc_now
 from libs.helper import escape_like_pattern
 from libs.pagination import paginate_query
 from machinery.context import RequestContext
@@ -315,9 +316,9 @@ class ConversationRepository:
             else Conversation.updated_at
         )
         if filters.start is not None:
-            statement = statement.where(column >= filters.start)
+            statement = statement.where(column >= ensure_naive_utc(filters.start))
         if filters.end is not None:
-            statement = statement.where(column <= filters.end)
+            statement = statement.where(column <= ensure_naive_utc(filters.end))
         if filters.annotation_status == "annotated":
             statement = statement.join(
                 MessageAnnotation, MessageAnnotation.conversation_id == Conversation.id
@@ -514,7 +515,10 @@ class ConversationRepository:
                 Message.conversation_id,
                 Message.id,
                 Message.created_at,
-                EndUser.session_id,
+                func.coalesce(
+                    func.nullif(EndUser.session_id, ""),
+                    sa.cast(Conversation.from_end_user_id, sa.String),
+                ),
                 Conversation.from_account_id,
                 Account.name,
                 Message.query,
