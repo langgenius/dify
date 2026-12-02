@@ -44,7 +44,11 @@ export type ThoughtItem = {
   observation: string
   position: number
   files?: string[]
-  message_files?: FileEntity[]
+  // The `agent_thought` SSE event only ever carries raw message-file id strings
+  // (see AgentThoughtStreamResponse.message_files on the backend); resolved
+  // FileEntity objects are attached client-side once the matching `message_file`
+  // event has been processed (see mergeStreamingThought in hooks.ts).
+  message_files?: (FileEntity | string)[]
 }
 
 type AgentResponsePart =

@@ -91,12 +91,36 @@ type UseChatOptions = {
   timezone?: string
 }
 
+// The Function Calling agent runner streams a thought's files in two separate SSE
+// events: a `message_file` event per file (resolved into a FileEntity by onFile and
+// appended to the thought), followed by an `agent_thought` update for the same
+// thought whose own `message_files` field only carries the raw file id strings
+// (see AgentThoughtStreamResponse.message_files server-side). Prefer the already
+// resolved attachments over the id-only update, and drop any id we don't have a
+// resolved attachment for yet instead of leaking a raw string into rendering.
+function mergeThoughtMessageFiles(
+  currentFiles: ThoughtItem['message_files'],
+  nextFiles: ThoughtItem['message_files'],
+): ThoughtItem['message_files'] {
+  if (!nextFiles?.length) return currentFiles
+
+  const resolvedById = new Map<string, FileEntity>()
+  currentFiles?.forEach((file) => {
+    if (file && typeof file === 'object') resolvedById.set(file.id, file)
+  })
+
+  return nextFiles
+    .map((file) => (typeof file === 'string' ? resolvedById.get(file) : file))
+    .filter((file): file is FileEntity => !!file)
+}
+
 function mergeStreamingThought(currentThought: ThoughtItem, nextThought: ThoughtItem): ThoughtItem {
   return {
     ...nextThought,
-    message_files: nextThought.message_files?.length
-      ? nextThought.message_files
-      : currentThought.message_files,
+    message_files: mergeThoughtMessageFiles(
+      currentThought.message_files,
+      nextThought.message_files,
+    ),
   }
 }
 

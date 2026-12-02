@@ -1060,6 +1060,61 @@ describe('useChat', () => {
       ])
     })
 
+    it('keeps a resolved agent-thought attachment when the trailing thought update only carries its raw file id', () => {
+      // Regression test for https://github.com/langgenius/dify/issues/47653.
+      // The Function Calling agent runner streams, in order: an `agent_thought`
+      // event for a fresh thought (no files yet), a `message_file` event per
+      // produced file (resolved into a FileEntity by onFile and appended to that
+      // thought), then a second `agent_thought` update for the same thought whose
+      // own `message_files` field is only the raw file id strings
+      // (AgentThoughtStreamResponse.message_files is `list[str]` server-side).
+      // Before the fix, mergeStreamingThought blindly preferred the id-only
+      // update and clobbered the already-resolved FileEntity with a raw string,
+      // which crashed `'transferMethod' in file` during rendering.
+      let callbacks: HookCallbacks
+
+      vi.mocked(ssePost).mockImplementation(async (url, params, options) => {
+        callbacks = options as HookCallbacks
+      })
+
+      const { result } = renderHookWithConsoleQuery(() => useChat())
+
+      act(() => {
+        result.current.handleSend(streams.sender('test-url'), { query: 'image tool test' }, {})
+      })
+
+      act(() => {
+        callbacks.onWorkflowStarted({ workflow_run_id: 'wr-2', task_id: 't-2', message_id: 'm-5' })
+        // First agent_thought event for this thought: no files yet.
+        callbacks.onThought({ id: 'th-image', message_id: 'm-5', thought: '', message_files: [] })
+        // message_file event: resolved into a FileEntity and appended to the thought.
+        callbacks.onFile({
+          id: 'generated-image-id',
+          type: 'image',
+          belongs_to: 'assistant',
+          url: 'generated.png',
+        })
+        // Second agent_thought event for the same thought: carries only the raw
+        // file id string, as the backend actually sends it.
+        callbacks.onThought({
+          id: 'th-image',
+          message_id: 'm-5',
+          tool: 'image_tool',
+          observation: 'done',
+          message_files: ['generated-image-id'],
+        })
+      })
+
+      const lastResponse = result.current.chatList[1]
+      const mergedThought = lastResponse!.agent_thoughts![0]!
+      expect(mergedThought.message_files).toEqual([
+        expect.objectContaining({ id: 'generated-image-id', url: 'generated.png' }),
+      ])
+      // None of the resolved entries should be a bare id string, or rendering
+      // would hit `'transferMethod' in file` on a string and throw.
+      mergedThought.message_files!.forEach((file) => expect(typeof file).toBe('object'))
+    })
+
     it('should retain the streamed answer and original settlement and report a failed history refresh', async () => {
       const historyError = new Response(null, { status: 503 })
       const onGetConversationMessages = vi.fn().mockRejectedValue(historyError)
