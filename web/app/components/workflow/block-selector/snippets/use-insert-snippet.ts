@@ -368,7 +368,7 @@ const createBoundaryEdges = ({
             _connectedNodeIsSelected: true,
           },
           zIndex,
-        } as Edge
+        }
       }),
     )
   }
@@ -396,7 +396,7 @@ const createBoundaryEdges = ({
             _connectedNodeIsSelected: true,
           },
           zIndex,
-        } as Edge
+        }
       }),
     )
   }

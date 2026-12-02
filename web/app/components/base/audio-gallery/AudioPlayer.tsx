@@ -45,6 +45,7 @@ const AudioPlayer: React.FC<AudioPlayerProps> = ({ src, srcs }) => {
     const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)()
     const samples = 70
     try {
+      // oxlint-disable-next-line no-restricted-globals -- Fetch arbitrary http/https/blob/data audio media bytes for Web Audio API waveform decoding.
       const response = await fetch(audioSrc, { mode: 'cors' })
       if (!response || !response.ok) {
         if (isCurrent()) setIsAudioAvailable(false)

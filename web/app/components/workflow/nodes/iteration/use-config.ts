@@ -91,7 +91,7 @@ const useConfig = (id: string, payload: IterationNodeType) => {
 
   const handleOutputVarChange = useCallback(
     (output: ValueSelector | string, _varKindType: VarKindType, varInfo?: Var) => {
-      if (isEqual(inputs.output_selector, output as ValueSelector)) return
+      if (isEqual(inputs.output_selector, output)) return
 
       const newInputs = produce(inputs, (draft) => {
         draft.output_selector = (output as ValueSelector) || []
