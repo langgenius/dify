@@ -38,7 +38,7 @@ dependencies = [
     # Keep the orjson import available for LangSmith and vector stores.
     # Revisit before Trail of Bits support ends on 2027-05-31.
     "meteorjson[orjson]>=3.13.0,<4",
-    "mlflow-skinny>=3.0.0",
+    "mlflow-skinny>=3.18.0,<4.0.0",
     "numpy~=2.5.3",
     "openpyxl~=3.1.5",
     "opik~=1.10.37",
