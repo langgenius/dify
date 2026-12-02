@@ -46,6 +46,7 @@ from graphon.engine_events import (
     NodeRunSucceededEvent,
 )
 from graphon.entities.base_node_data import BaseNodeData
+from graphon.entities.workflow_start_reason import WorkflowStartReason
 from graphon.enums import NodeType, WorkflowNodeExecutionStatus
 from graphon.errors import WorkflowNodeRunFailedError
 from graphon.file import File, FileTransferMethod, FileType
@@ -294,12 +295,17 @@ class TestResponseStreamFilterIssue46034Cases:
         return graph, runtime_state
 
     @staticmethod
-    def _run_scripted_events(graph: Graph, runtime_state: RuntimeState) -> list[NodeRunStreamChunkEvent]:
+    def _run_scripted_events(
+        graph: Graph, runtime_state: RuntimeState, *, pool_value: str
+    ) -> list[NodeRunStreamChunkEvent]:
         start_edge_id = graph.get_outgoing_edges("start")[0].id
         tool_edge_id = graph.get_outgoing_edges("tool")[0].id
         now = naive_utc_now()
         events: list[EngineEvent] = [
             GraphRunStartedEvent(),
+            # The frame-based filter flushes only after the root frame
+            # baseline establishes its observed variable pool.
+            FrameStartedEvent(frame_id=ROOT_FRAME_ID, reason=WorkflowStartReason.INITIAL, variables=[]),
             GraphEdgeTakenEvent(
                 frame_id=ROOT_FRAME_ID,
                 edge_id=start_edge_id,
@@ -313,6 +319,12 @@ class TestResponseStreamFilterIssue46034Cases:
                 selector=["tool", "answer1"],
                 chunk="",
                 is_final=True,
+            ),
+            # The tool output reaches the filter's observed pool as a
+            # full-value commit, mirroring the real engine.
+            FrameVariablesUpdatedEvent(
+                frame_id=ROOT_FRAME_ID,
+                variables=[StringVariable(name="answer1", selector=("tool", "answer1"), value=pool_value)],
             ),
             NodeRunSucceededEvent(
                 id="tool-exec-1",
@@ -335,7 +347,9 @@ class TestResponseStreamFilterIssue46034Cases:
 
     def test_non_streamed_tool_variable_falls_back_to_variable_pool(self) -> None:
         graph, runtime_state = self._build_graph_and_state(pool_value="The child workflow says hello")
-        stream_chunk_events = self._run_scripted_events(graph, runtime_state)
+        stream_chunk_events = self._run_scripted_events(
+            graph, runtime_state, pool_value="The child workflow says hello"
+        )
 
         assert stream_chunk_events
         actual_answer = "".join(event.chunk for event in stream_chunk_events)
@@ -344,7 +358,7 @@ class TestResponseStreamFilterIssue46034Cases:
 
     def test_genuinely_empty_tool_variable_streams_nothing_extra(self) -> None:
         graph, runtime_state = self._build_graph_and_state(pool_value="")
-        stream_chunk_events = self._run_scripted_events(graph, runtime_state)
+        stream_chunk_events = self._run_scripted_events(graph, runtime_state, pool_value="")
 
         assert "".join(event.chunk for event in stream_chunk_events) == ""
         assert len(stream_chunk_events) == 1
