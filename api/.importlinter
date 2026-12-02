@@ -106,8 +106,6 @@ ignore_imports =
     core.app.apps.message_based_app_generator -> services.errors.app_model_config
     core.app.apps.message_based_app_generator -> services.errors.conversation
     core.app.apps.message_based_app_generator -> services.errors.message
-    core.app.apps.pipeline.pipeline_generator -> services
-    core.app.apps.pipeline.pipeline_generator -> services.data_source.provider_service
     core.app.apps.pipeline.pipeline_generator -> services.workflow_draft_variable_service
     core.app.apps.workflow.app_generator -> controllers.console.app.workflow
     core.app.apps.workflow.app_generator -> services.snippet_generate_service
@@ -2151,5 +2149,37 @@ forbidden_modules =
     repositories
     sqlalchemy
     tasks
+    werkzeug
+allow_indirect_imports = True
+
+
+[importlinter:contract:rag-workflow-controller]
+name = RAG workflow HTTP handlers reach storage through the composition root
+type = forbidden
+source_modules =
+    controllers.console.datasets.rag_pipeline.rag_pipeline_workflow
+    controllers.console.datasets.rag_pipeline.workflow_admission
+forbidden_modules =
+    models
+    repositories
+    sqlalchemy
+    extensions.ext_database
+allow_indirect_imports = True
+
+[importlinter:contract:rag-workflow-use-cases]
+name = RAG workflow, catalog and conversion use cases depend on detached contracts
+type = forbidden
+source_modules =
+    services.rag_pipeline.workflows
+    services.rag_pipeline.runs
+    services.rag_pipeline.rag_pipeline_manage_service
+    services.rag_pipeline.rag_pipeline_transform_service
+forbidden_modules =
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
     werkzeug
 allow_indirect_imports = True

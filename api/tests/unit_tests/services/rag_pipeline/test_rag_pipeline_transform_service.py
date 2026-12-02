@@ -1,76 +1,30 @@
-import logging
-from datetime import UTC, datetime
-from types import SimpleNamespace
+"""Exercise conversion templates, plugin provisioning and the atomic dataset binding."""
+
+import json
+from dataclasses import dataclass
 
 import pytest
-from pytest_mock import MockerFixture
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
 
-from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipeline
-from models.enums import DataSourceType, DocumentCreatedFrom
-from models.model import UploadFile
-from services.entities.knowledge_entities.rag_pipeline_entities import KnowledgeConfiguration
+from core.app.apps.base_app_generator import BaseAppGenerator
+from core.app.apps.pipeline.pipeline_config_manager import PipelineConfigManager
+from core.plugin.impl.plugin import PluginInstaller
+from core.plugin.plugin_service import PluginService
+from machinery.context import RequestContext
+from models.dataset import Dataset, DatasetProcessRule, Document, DocumentPipelineExecutionLog, Pipeline
+from models.enums import DataSourceType, DocumentCreatedFrom, ProcessRuleMode
+from models.workflow import Workflow
+from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.rag_pipeline_repository import DatasetPipelineConversionRepository
+from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
-from services.rag_pipeline.rag_pipeline_transform_service import RagPipelineTransformService
-from tests.helpers.unit.config_override import apply_config_overrides
-from tests.helpers.unit.model_factories import make_upload_file
-
-
-def _dataset(**overrides: object) -> Dataset:
-    values = {
-        "id": "dataset-1",
-        "tenant_id": "tenant-1",
-        "name": "Dataset",
-        "description": "desc",
-        "created_by": "user-1",
-        "provider": "vendor",
-    }
-    values.update(overrides)
-    return Dataset(**values)
-
-
-def _document(**overrides: object) -> Document:
-    values = {
-        "id": "document-1",
-        "tenant_id": "tenant-1",
-        "dataset_id": "dataset-1",
-        "position": 1,
-        "data_source_type": DataSourceType.UPLOAD_FILE,
-        "data_source_info": None,
-        "batch": "batch-1",
-        "name": "Document",
-        "created_from": DocumentCreatedFrom.WEB,
-        "created_by": "user-1",
-    }
-    values.update(overrides)
-    return Document(**values)
-
-
-def _pipeline(
-    *, pipeline_id: str = "p-new", tenant_id: str = "t1", workflow_id: str = "workflow-published"
-) -> Pipeline:
-    pipeline = Pipeline(
-        tenant_id=tenant_id,
-        name="Pipeline",
-        description="",
-        created_by="user-1",
-        updated_by="user-1",
-    )
-    pipeline.id = pipeline_id
-    pipeline.workflow_id = workflow_id
-    return pipeline
-
-
-def _upload_file(*, file_id: str = "file-1", tenant_id: str = "tenant-1") -> UploadFile:
-    return make_upload_file(
-        file_id=file_id,
-        tenant_id=tenant_id,
-        key="files/f.txt",
-        name="f.txt",
-        created_by="user-1",
-        created_at=datetime.now(UTC).replace(tzinfo=None),
-    )
+from services.knowledge.dataset_access import DatasetAccessService
+from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError
+from services.knowledge.entities.resource_scope import DatasetRef
+from services.plugin.plugin_migration import PluginMigration
+from services.rag_pipeline.adapters.marketplace import provision_pipeline_plugins
+from services.rag_pipeline.rag_pipeline_transform_service import RagPipelineTransformService, load_transform_template
+from tests.helpers.unit.model_factories import make_dataset, make_document, make_upload_file
 
 
 @pytest.mark.parametrize(
@@ -88,500 +42,161 @@ def _upload_file(*, file_id: str = "file-1", tenant_id: str = "tenant-1") -> Upl
     ],
 )
 def test_get_transform_yaml_returns_workflow(doc_form: str, datasource_type: str, indexing_technique: str | None):
-    service = RagPipelineTransformService()
 
-    result = service._get_transform_yaml(doc_form, datasource_type, indexing_technique)
+    result = load_transform_template(doc_form, datasource_type, indexing_technique)
 
     assert isinstance(result, dict)
     assert "workflow" in result
 
 
 def test_get_transform_yaml_raises_for_unsupported_doc_form() -> None:
-    service = RagPipelineTransformService()
 
     with pytest.raises(ValueError, match="Unsupported doc form"):
-        service._get_transform_yaml("unknown", "upload_file", "high_quality")
+        load_transform_template("unknown", "upload_file", "high_quality")
 
 
 @pytest.mark.parametrize("doc_form", ["text_model", "hierarchical_model"])
 def test_get_transform_yaml_raises_for_unsupported_datasource_type(doc_form: str) -> None:
-    service = RagPipelineTransformService()
 
     with pytest.raises(ValueError, match="Unsupported datasource type"):
-        service._get_transform_yaml(doc_form, "unsupported", "high_quality")
+        load_transform_template(doc_form, "unsupported", "high_quality")
 
 
-def test_deal_file_extensions_filters_and_normalizes_extensions() -> None:
-    service = RagPipelineTransformService()
-    node = {"data": {"fileExtensions": ["pdf", "TXT", "exe"]}}
+@pytest.mark.parametrize("enabled", [False, True])
+def test_marketplace_provisioning_skips_installed_plugins(
+    monkeypatch: pytest.MonkeyPatch, config_overrides, enabled: bool
+):
+    config_overrides(MARKETPLACE_ENABLED=enabled)
+    installer = PluginInstaller()
 
-    result = service._deal_file_extensions(node)
+    @dataclass
+    class Installed:
+        plugin_id: str
 
-    assert result["data"]["fileExtensions"] == ["pdf", "txt"]
-
-
-def test_deal_file_extensions_returns_original_when_empty() -> None:
-    service = RagPipelineTransformService()
-    node = {"data": {"fileExtensions": []}}
-
-    result = service._deal_file_extensions(node)
-
-    assert result is node
-
-
-def test_deal_dependencies_installs_missing_marketplace_plugins(mocker: MockerFixture) -> None:
-    service = RagPipelineTransformService()
-
-    installer_cls = mocker.patch("services.rag_pipeline.rag_pipeline_transform_service.PluginInstaller")
-    installer_cls.return_value.list_plugins.return_value = [SimpleNamespace(plugin_id="installed-plugin")]
-
-    migration_cls = mocker.patch("services.rag_pipeline.rag_pipeline_transform_service.PluginMigration")
-    migration_cls.return_value._fetch_latest_package_identifier.return_value = "missing-plugin:1.0.0"
-
-    install_mock = mocker.patch(
-        "services.rag_pipeline.rag_pipeline_transform_service.PluginService.install_from_marketplace_pkg"
+    monkeypatch.setattr(installer, "list_plugins", lambda _: [Installed("installed")])
+    monkeypatch.setattr(PluginMigration, "_fetch_latest_package_identifier", lambda plugin_id: f"{plugin_id}:latest")
+    installs = []
+    monkeypatch.setattr(
+        PluginService, "install_from_marketplace_pkg", lambda tenant, packages: installs.append((tenant, packages))
     )
-
-    pipeline_yaml = {
-        "dependencies": [
-            {"type": "marketplace", "value": {"plugin_unique_identifier": "installed-plugin:0.1.0"}},
-            {"type": "marketplace", "value": {"plugin_unique_identifier": "missing-plugin:0.1.0"}},
-        ]
-    }
-
-    service._deal_dependencies(pipeline_yaml, "tenant-1")
-
-    install_mock.assert_called_once_with("tenant-1", ["missing-plugin:1.0.0"])
-
-
-@pytest.mark.parametrize("sqlite_session", [(Dataset, Pipeline)], indirect=True)
-def test_transform_to_empty_pipeline_updates_dataset_and_commits(sqlite_session: Session) -> None:
-    service = RagPipelineTransformService()
-
-    dataset = _dataset()
-    sqlite_session.add(dataset)
-    sqlite_session.commit()
-
-    result = service._transform_to_empty_pipeline(dataset, account_id="user-1", session=sqlite_session)
-
-    pipeline = sqlite_session.get(Pipeline, result["pipeline_id"])
-    assert pipeline is not None
-    assert pipeline.name == "Dataset"
-    assert result == {"pipeline_id": pipeline.id, "dataset_id": "dataset-1", "status": "success"}
-    assert dataset.pipeline_id == pipeline.id
-    assert dataset.runtime_mode == "rag_pipeline"
-    assert dataset.updated_by == "user-1"
-
-
-# --- transform_dataset ---
-
-
-def test_transform_dataset_returns_early_when_pipeline_exists(sqlite_session: Session) -> None:
-    service = RagPipelineTransformService()
-    dataset = _dataset(id="d1", pipeline_id="p1", runtime_mode="rag_pipeline")
-    pipeline = Pipeline(tenant_id="tenant-1", name="Pipeline", description="")
-    pipeline.id = "p1"
-    sqlite_session.add_all([dataset, pipeline])
-
-    result = service.transform_dataset(dataset, "user-1", sqlite_session)
-
-    assert result == {"pipeline_id": "p1", "dataset_id": "d1", "status": "success"}
-
-
-@pytest.mark.parametrize("pipeline_tenant_id", [None, "tenant-2"])
-def test_transform_dataset_rejects_missing_or_foreign_pipeline_before_side_effects(
-    mocker: MockerFixture,
-    sqlite_session: Session,
-    pipeline_tenant_id: str | None,
-) -> None:
-    service = RagPipelineTransformService()
-    dataset = _dataset(id="d1", pipeline_id="p1", runtime_mode="rag_pipeline")
-    sqlite_session.add(dataset)
-    if pipeline_tenant_id is not None:
-        pipeline = Pipeline(tenant_id=pipeline_tenant_id, name="Pipeline", description="")
-        pipeline.id = "p1"
-        sqlite_session.add(pipeline)
-    install_plugins = mocker.patch(
-        "services.rag_pipeline.rag_pipeline_transform_service.PluginService.install_from_marketplace_pkg"
+    provision_pipeline_plugins(
+        {
+            "dependencies": [
+                {"type": "marketplace", "value": {"plugin_unique_identifier": f"{name}:1"}}
+                for name in ("installed", "missing")
+            ]
+        },
+        "tenant",
+        installer=installer,
     )
-    create_pipeline = mocker.patch.object(service, "_create_pipeline")
-    transform_empty = mocker.patch.object(service, "_transform_to_empty_pipeline")
-
-    with pytest.raises(RagPipelineResourceNotFoundError, match="Pipeline not found"):
-        service.transform_dataset(dataset, "user-1", sqlite_session)
-
-    install_plugins.assert_not_called()
-    create_pipeline.assert_not_called()
-    transform_empty.assert_not_called()
+    assert installs == ([("tenant", ["missing:latest"])] if enabled else [])
 
 
-@pytest.mark.parametrize("sqlite_session", [(Dataset,)], indirect=True)
-def test_transform_dataset_raises_for_external_dataset(sqlite_session: Session) -> None:
-    service = RagPipelineTransformService()
-    dataset = _dataset(id="d1", provider="external")
-    sqlite_session.add(dataset)
-    sqlite_session.commit()
-
-    with pytest.raises(ValueError, match="External dataset is not supported"):
-        service.transform_dataset(dataset, "user-1", sqlite_session)
-
-
-@pytest.mark.parametrize("sqlite_session", [(Dataset,)], indirect=True)
-def test_transform_dataset_calls_empty_pipeline_when_no_datasource(
-    mocker: MockerFixture, sqlite_session: Session
-) -> None:
-    service = RagPipelineTransformService()
-    dataset = _dataset(id="d1", data_source_type=None, indexing_technique=None)
-    sqlite_session.add(dataset)
-    sqlite_session.commit()
-
-    empty_result = {"pipeline_id": "p-empty", "dataset_id": "d1", "status": "success"}
-    mocker.patch.object(service, "_transform_to_empty_pipeline", return_value=empty_result)
-
-    result = service.transform_dataset(dataset, "user-1", sqlite_session)
-
-    assert result == empty_result
-
-
-@pytest.mark.parametrize("sqlite_session", [(Dataset, Document)], indirect=True)
-def test_transform_dataset_calls_empty_pipeline_when_no_doc_form(
-    mocker: MockerFixture, sqlite_session: Session
-) -> None:
-    service = RagPipelineTransformService()
-    dataset = _dataset(id="d1", data_source_type="upload_file", indexing_technique="high_quality", chunk_structure=None)
-    sqlite_session.add(dataset)
-    sqlite_session.commit()
-
-    empty_result = {"pipeline_id": "p-empty", "dataset_id": "d1", "status": "success"}
-    mocker.patch.object(service, "_transform_to_empty_pipeline", return_value=empty_result)
-
-    result = service.transform_dataset(dataset, "user-1", sqlite_session)
-
-    assert result == empty_result
-
-
-# --- _deal_knowledge_index ---
-
-
-def test_deal_knowledge_index_high_quality_sets_embedding(mocker: MockerFixture) -> None:
-    service = RagPipelineTransformService()
-    dataset = _dataset(
-        embedding_model="text-embedding-ada-002",
-        embedding_model_provider="openai",
-        retrieval_model=None,
-        summary_index_setting=None,
+@pytest.fixture
+def conversion(sqlite_session_factory):
+    store = DatasetPipelineConversionRepository(sqlite_session_factory)
+    datasets = SQLAlchemyDatasetRepository(
+        session_factory=sqlite_session_factory, revoke_keys_after_commit=lambda *_: None
     )
-    node = {
-        "data": {
-            "type": "knowledge-index",
-            "indexing_technique": "high_quality",
-            "embedding_model": "",
-            "embedding_model_provider": "",
-            "retrieval_model": {
-                "search_method": "semantic_search",
-                "reranking_enable": False,
-                "reranking_mode": None,
-                "reranking_model": None,
-                "weights": None,
-                "top_k": 3,
-                "score_threshold_enabled": False,
-                "score_threshold": None,
-            },
-            "chunk_structure": "text_model",
-            "keyword_number": None,
-            "summary_index_setting": None,
-        }
-    }
-
-    # Create KnowledgeConfiguration from node data
-    knowledge_configuration = KnowledgeConfiguration.model_validate(node.get("data", {}))
-    retrieval_model = knowledge_configuration.retrieval_model
-
-    result = service._deal_knowledge_index(
-        knowledge_configuration,
-        dataset,
-        "high_quality",
-        retrieval_model,
-        node,
+    access = DatasetAccessService(
+        datasets=datasets, workspace_roles=WorkspaceRepository(sqlite_session_factory), legacy_permissions_enabled=False
     )
-
-    assert result["data"]["embedding_model"] == "text-embedding-ada-002"
-    assert result["data"]["embedding_model_provider"] == "openai"
+    return RagPipelineTransformService(store, access, lambda *_: None, lambda _: "stored page content")
 
 
-# --- _deal_document_data ---
-
-
-@pytest.mark.parametrize("sqlite_session", [(Document, DocumentPipelineExecutionLog)], indirect=True)
-def test_deal_document_data_notion(sqlite_session: Session) -> None:
-    service = RagPipelineTransformService()
-    dataset = _dataset(id="d1", pipeline_id="p1")
-    doc = _document(
-        id="doc1",
-        dataset_id="d1",
-        data_source_type="notion_import",
-        data_source_info=(
-            '{"notion_workspace_id":"ws1","notion_page_id":"page1","notion_page_icon":"icon1",'
-            '"type":"page","last_edited_time":12345}'
-        ),
-        name="Notion Doc",
-    )
-    sqlite_session.add(doc)
-    sqlite_session.commit()
-
-    service._deal_document_data(dataset, sqlite_session)
-    sqlite_session.flush()
-
-    assert doc.data_source_type == "online_document"
-    assert "page1" in doc.data_source_info
-    log = sqlite_session.scalar(select(DocumentPipelineExecutionLog))
-    assert log is not None
-    assert log.document_id == doc.id
-
-
-@pytest.mark.parametrize(("provider", "node_id"), [("firecrawl", "1752565402678"), ("jinareader", "1752491761974")])
-@pytest.mark.parametrize("sqlite_session", [(Document, DocumentPipelineExecutionLog)], indirect=True)
-def test_deal_document_data_website(sqlite_session: Session, provider: str, node_id: str) -> None:
-    service = RagPipelineTransformService()
-    dataset = _dataset(id="d1", pipeline_id="p1")
-    doc = _document(
-        id="doc1",
-        dataset_id="d1",
-        data_source_type="website_crawl",
-        data_source_info=f'{{"url":"https://example.com","provider":"{provider}"}}',
-        name="Web Doc",
-    )
-    sqlite_session.add(doc)
-    sqlite_session.commit()
-
-    service._deal_document_data(dataset, sqlite_session)
-    sqlite_session.flush()
-
-    assert doc.data_source_type == "website_crawl"
-    assert "example.com" in doc.data_source_info
-    log = sqlite_session.scalar(select(DocumentPipelineExecutionLog))
-    assert log is not None
-    assert log.datasource_node_id == node_id
-
-
-# --- transform_dataset complex flow ---
-
-
-@pytest.mark.parametrize("sqlite_session", [(Dataset,)], indirect=True)
-def test_transform_dataset_full_flow(mocker: MockerFixture, sqlite_session: Session) -> None:
-    service = RagPipelineTransformService()
-    dataset = _dataset(
-        id="d1",
-        tenant_id="t1",
-        name="D",
-        description="d",
-        pipeline_id=None,
-        runtime_mode=None,
-        provider="vendor",
-        data_source_type="upload_file",
-        indexing_technique="high_quality",
-        chunk_structure="text_model",
-        retrieval_model={"search_method": "semantic_search", "top_k": 3},
-        embedding_model="m1",
-        embedding_model_provider="p1",
-        summary_index_setting=None,
-    )
-
-    sqlite_session.add(dataset)
-    sqlite_session.commit()
-
-    mocker.patch.object(service, "_deal_dependencies")
-    deal_document_data = mocker.patch.object(service, "_deal_document_data")
-
-    pipeline = _pipeline()
-    create_pipeline = mocker.patch.object(service, "_create_pipeline", return_value=pipeline)
-
-    result = service.transform_dataset(dataset, "user-1", sqlite_session)
-
-    assert result["pipeline_id"] == "p-new"
-    assert dataset.runtime_mode == "rag_pipeline"
-    assert dataset.chunk_structure == "text_model"
-    assert create_pipeline.call_args.kwargs == {
-        "tenant_id": "t1",
-        "account_id": "user-1",
-        "session": sqlite_session,
-    }
-    deal_document_data.assert_called_once_with(dataset, sqlite_session)
-
-
-@pytest.mark.parametrize("sqlite_session", [(Dataset,)], indirect=True)
-def test_transform_dataset_raises_for_unsupported_doc_form_after_pipeline_create(
-    mocker: MockerFixture, sqlite_session: Session
-) -> None:
-    service = RagPipelineTransformService()
-    dataset = _dataset(
-        id="d1",
-        tenant_id="t1",
-        name="D",
-        description="d",
-        pipeline_id=None,
-        runtime_mode=None,
-        provider="vendor",
-        data_source_type="upload_file",
-        indexing_technique="high_quality",
-        chunk_structure="unsupported",
-        retrieval_model=None,
-    )
-    sqlite_session.add(dataset)
-    sqlite_session.commit()
-    mocker.patch.object(service, "_get_transform_yaml", return_value={"workflow": {"graph": {"nodes": []}}})
-    mocker.patch.object(service, "_deal_dependencies")
-    mocker.patch.object(service, "_create_pipeline", return_value=_pipeline())
-
-    with pytest.raises(ValueError, match="Unsupported doc form"):
-        service.transform_dataset(dataset, "user-1", sqlite_session)
-
-
-@pytest.mark.parametrize("sqlite_session", [(Dataset,)], indirect=True)
-def test_transform_dataset_raises_when_transform_yaml_missing_workflow(
-    mocker: MockerFixture, sqlite_session: Session
-) -> None:
-    service = RagPipelineTransformService()
-    dataset = _dataset(
-        id="d1",
-        tenant_id="t1",
-        name="D",
-        description="d",
-        pipeline_id=None,
-        runtime_mode=None,
-        provider="vendor",
-        data_source_type="upload_file",
-        indexing_technique="high_quality",
-        chunk_structure="text_model",
-        retrieval_model=None,
-    )
-    sqlite_session.add(dataset)
-    sqlite_session.commit()
-    mocker.patch.object(service, "_get_transform_yaml", return_value={})
-    mocker.patch.object(service, "_deal_dependencies")
-
-    with pytest.raises(ValueError, match="Missing workflow data for rag pipeline"):
-        service.transform_dataset(dataset, "user-1", sqlite_session)
-
-
-@pytest.mark.parametrize("sqlite_session", [()], indirect=True)
-def test_create_pipeline_raises_when_workflow_data_missing(sqlite_session: Session) -> None:
-    service = RagPipelineTransformService()
-
-    with pytest.raises(ValueError, match="Missing workflow data for rag pipeline"):
-        service._create_pipeline(
-            {"rag_pipeline": {"name": "N"}},
-            tenant_id="tenant-1",
-            account_id="user-1",
-            session=sqlite_session,
+@pytest.mark.parametrize("foreign_file", [False, True])
+def test_conversion_is_atomic_and_retryable(conversion, sqlite_session_factory, foreign_file):
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            make_dataset(
+                provider="vendor",
+                data_source_type=DataSourceType.UPLOAD_FILE,
+                chunk_structure="text_model",
+                indexing_technique="economy",
+            )
         )
+        session.add(make_upload_file(file_id="file-1", tenant_id="elsewhere" if foreign_file else "tenant-1"))
+        doc = Document(
+            id="doc",
+            tenant_id="tenant-1",
+            dataset_id="dataset-1",
+            position=1,
+            data_source_type=DataSourceType.UPLOAD_FILE,
+            data_source_info=json.dumps({"upload_file_id": "file-1"}),
+            batch="batch",
+            name="doc",
+            created_from=DocumentCreatedFrom.WEB,
+            created_by="user",
+        )
+        session.add(doc)
+    context = RequestContext("request", None, "user", "tenant-1")
+    if foreign_file:
+        with pytest.raises(RagPipelineResourceNotFoundError):
+            conversion.transform_dataset(context, "dataset-1")
+        with sqlite_session_factory() as session:
+            assert session.get_one(Dataset, "dataset-1").pipeline_id is None
+            assert session.scalar(select(func.count()).select_from(Pipeline)) == 0
+            assert session.get_one(Document, "doc").data_source_type == DataSourceType.UPLOAD_FILE
+    else:
+        first = conversion.transform_dataset(context, "dataset-1")
+        assert conversion.transform_dataset(context, "dataset-1") == first
+        with sqlite_session_factory() as session:
+            assert session.scalar(select(func.count()).select_from(Workflow)) == 2
+            log = session.scalars(select(DocumentPipelineExecutionLog)).one()
+            assert json.loads(log.datasource_info)["real_file_id"] == "file-1"
+            assert log.pipeline_id == first["pipeline_id"]
 
 
-@pytest.mark.parametrize("sqlite_session", [(Document, DocumentPipelineExecutionLog, UploadFile)], indirect=True)
-def test_deal_document_data_upload_file_with_existing_file(sqlite_session: Session) -> None:
-    service = RagPipelineTransformService()
-    dataset = _dataset(id="d1", pipeline_id="p1")
-    document = _document(
-        id="doc-1",
-        dataset_id="d1",
-        data_source_type="upload_file",
-        data_source_info='{"upload_file_id":"file-1"}',
-        name="Doc",
-    )
-    sqlite_session.add_all([document, _upload_file()])
-    sqlite_session.commit()
-
-    service._deal_document_data(dataset, sqlite_session)
-    sqlite_session.flush()
-
-    assert document.data_source_type == "local_file"
-    assert "real_file_id" in document.data_source_info
-    log = sqlite_session.scalar(select(DocumentPipelineExecutionLog))
-    assert log is not None
-    assert log.document_id == document.id
+def test_conversion_rechecks_prepared_settings(sqlite_session_factory):
+    ref = DatasetRef("tenant-1", "dataset-1")
+    with sqlite_session_factory.begin() as session:
+        session.add(make_dataset(provider="vendor"))
+    store = DatasetPipelineConversionRepository(sqlite_session_factory)
+    source = store.source(ref)
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Dataset, ref.dataset_id).indexing_technique = "economy"
+    with pytest.raises(DatasetConcurrentUpdateError):
+        store.bind(ref, "actor", source, None, None, {})
 
 
-@pytest.mark.parametrize(
-    ("document_tenant_id", "upload_file_tenant_id"),
-    [("tenant-2", "tenant-1"), ("tenant-1", "tenant-2")],
-)
-@pytest.mark.parametrize("sqlite_session", [(Document, DocumentPipelineExecutionLog, UploadFile)], indirect=True)
-def test_deal_document_data_scopes_documents_and_upload_files_to_dataset_tenant(
-    sqlite_session: Session,
-    document_tenant_id: str,
-    upload_file_tenant_id: str,
-) -> None:
-    service = RagPipelineTransformService()
-    dataset = _dataset(id="d1", tenant_id="tenant-1", pipeline_id="p1")
-    document = _document(
-        id="doc-1",
-        tenant_id=document_tenant_id,
-        dataset_id="d1",
-        data_source_type="upload_file",
-        data_source_info='{"upload_file_id":"file-1"}',
-    )
-    sqlite_session.add_all([document, _upload_file(tenant_id=upload_file_tenant_id)])
-    sqlite_session.commit()
-
-    service._deal_document_data(dataset, sqlite_session)
-    sqlite_session.flush()
-
-    assert document.data_source_type == DataSourceType.UPLOAD_FILE
-    assert sqlite_session.scalar(select(DocumentPipelineExecutionLog)) is None
-
-
-def _make_service():
-    return RagPipelineTransformService.__new__(RagPipelineTransformService)
-
-
-def test_deal_dependencies_skips_marketplace_when_disabled(
-    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    apply_config_overrides(monkeypatch, MARKETPLACE_ENABLED=False)
-    installer = mocker.patch("services.rag_pipeline.rag_pipeline_transform_service.PluginInstaller").return_value
-    installer.list_plugins.return_value = []
-    mocker.patch("services.rag_pipeline.rag_pipeline_transform_service.PluginMigration")
-    install_call = mocker.patch(
-        "services.rag_pipeline.rag_pipeline_transform_service.PluginService.install_from_marketplace_pkg"
-    )
-
-    pipeline_yaml = {
-        "dependencies": [
-            {
-                "type": "marketplace",
-                "value": {"plugin_unique_identifier": "langgenius/openai:1.0.0@abc"},
-            }
-        ]
-    }
-
-    service = _make_service()
-    with caplog.at_level(logging.WARNING):
-        service._deal_dependencies(pipeline_yaml, "tenant-1")
-
-    install_call.assert_not_called()
-    assert any("Marketplace disabled" in rec.message for rec in caplog.records)
-
-
-def test_deal_dependencies_installs_when_enabled(mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch) -> None:
-    apply_config_overrides(monkeypatch, MARKETPLACE_ENABLED=True)
-    installer = mocker.patch("services.rag_pipeline.rag_pipeline_transform_service.PluginInstaller").return_value
-    installer.list_plugins.return_value = []
-    migration = mocker.patch("services.rag_pipeline.rag_pipeline_transform_service.PluginMigration").return_value
-    migration._fetch_latest_package_identifier.return_value = "langgenius/openai:1.0.0@abc"
-    install_call = mocker.patch(
-        "services.rag_pipeline.rag_pipeline_transform_service.PluginService.install_from_marketplace_pkg"
-    )
-
-    pipeline_yaml = {
-        "dependencies": [
-            {
-                "type": "marketplace",
-                "value": {"plugin_unique_identifier": "langgenius/openai:1.0.0@abc"},
-            }
-        ]
-    }
-
-    service = _make_service()
-    service._deal_dependencies(pipeline_yaml, "tenant-1")
-
-    install_call.assert_called_once_with("tenant-1", ["langgenius/openai:1.0.0@abc"])
+def test_watercrawl_conversion_binds_replayable_source_and_plugin_graph(conversion, sqlite_session_factory):
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            make_dataset(
+                provider="vendor",
+                data_source_type="website_crawl",
+                chunk_structure="text_model",
+                indexing_technique="economy",
+            )
+        )
+        rule = DatasetProcessRule(
+            dataset_id="dataset-1",
+            mode=ProcessRuleMode.CUSTOM,
+            created_by="user",
+            rules=json.dumps({"segmentation": {"separator": "---", "max_tokens": 343, "chunk_overlap": 10}}),
+        )
+        document = make_document(
+            document_id="page",
+            data_source_type=DataSourceType.WEBSITE_CRAWL,
+            data_source_info=json.dumps({"url": "https://example.com/page", "provider": "watercrawl", "job_id": "job"}),
+        )
+        document.dataset_process_rule_id = rule.id
+        session.add_all([rule, document])
+    result = conversion.transform_dataset(RequestContext("request", None, "user", "tenant-1"), "dataset-1")
+    with sqlite_session_factory() as session:
+        pipeline = session.get_one(Pipeline, result["pipeline_id"])
+        workflow = session.get_one(Workflow, pipeline.workflow_id)
+        log = session.scalars(select(DocumentPipelineExecutionLog)).one()
+        node = next(n for n in workflow.graph_dict["nodes"] if n["id"] == log.datasource_node_id)
+        assert node["data"]["plugin_id"] == "watercrawl/watercrawl_datasource"
+        assert any(edge["source"] == node["id"] for edge in workflow.graph_dict["edges"])
+        assert json.loads(log.datasource_info)["content"] == "stored page content"
+        assert json.loads(log.datasource_info)["source_url"] == "https://example.com/page"
+        config = PipelineConfigManager.get_pipeline_config(
+            pipeline=pipeline, workflow=workflow, start_node_id=node["id"]
+        )
+        prepared = BaseAppGenerator()._prepare_user_inputs(
+            user_inputs=log.input_data, variables=config.rag_pipeline_variables, tenant_id=pipeline.tenant_id
+        )
+        assert prepared["delimiter"] == "---"
+        assert prepared["max_chunk_length"] == 343

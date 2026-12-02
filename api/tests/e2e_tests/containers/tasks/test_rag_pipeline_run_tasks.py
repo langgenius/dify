@@ -18,10 +18,8 @@ from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, Te
 from models.dataset import Pipeline
 from models.workflow import Workflow
 from models.workflow import WorkflowType as ModelWorkflowType
-from tasks.rag_pipeline.priority_rag_pipeline_run_task import (
-    priority_rag_pipeline_run_task,
-    run_single_rag_pipeline_task,
-)
+from tasks.rag_pipeline.execution import run_single_rag_pipeline_task
+from tasks.rag_pipeline.priority_rag_pipeline_run_task import priority_rag_pipeline_run_task
 from tasks.rag_pipeline.rag_pipeline_run_task import rag_pipeline_run_task
 
 
@@ -83,6 +81,7 @@ class TestRagPipelineRunTasks:
         with (
             patch.object(file_service, "get_file_content") as get_file_content,
             patch.object(file_service, "delete_file") as delete_file,
+            patch("tasks.rag_pipeline.execution.application_services", return_value=services),
             patch(
                 "tasks.rag_pipeline.rag_pipeline_run_task.application_services",
                 return_value=services,
@@ -137,12 +136,13 @@ class TestRagPipelineRunTasks:
         db_session_with_containers.commit()
 
         # Create workflow
+        pipeline_id = str(uuid.uuid4())
         workflow = Workflow(
             id=str(uuid.uuid4()),
             tenant_id=tenant.id,
-            app_id=str(uuid.uuid4()),
-            type=ModelWorkflowType("workflow"),
-            version="draft",
+            app_id=pipeline_id,
+            type=ModelWorkflowType.RAG_PIPELINE,
+            version="published",
             graph="{}",
             _features="{}",
             marked_name=fake.company(),
@@ -159,11 +159,12 @@ class TestRagPipelineRunTasks:
         pipeline = Pipeline(
             tenant_id=tenant.id,
             workflow_id=workflow.id,
+            is_published=True,
             name=fake.company(),
             description=fake.text(max_nb_chars=100),
             created_by=account.id,
         )
-        pipeline.id = str(uuid.uuid4())
+        pipeline.id = pipeline_id
         db_session_with_containers.add(pipeline)
         db_session_with_containers.commit()
 
@@ -195,7 +196,7 @@ class TestRagPipelineRunTasks:
         for i in range(count):
             # Create application generate entity
             app_config = {
-                "app_id": str(uuid.uuid4()),
+                "app_id": pipeline.id,
                 "app_name": fake.company(),
                 "mode": "workflow",
                 "workflow_id": workflow.id,
@@ -213,7 +214,7 @@ class TestRagPipelineRunTasks:
                 "invoke_from": InvokeFrom.PUBLISHED_PIPELINE.value,
                 "workflow_execution_id": str(uuid.uuid4()),
                 "pipeline_config": {
-                    "app_id": str(uuid.uuid4()),
+                    "app_id": pipeline.id,
                     "app_name": fake.company(),
                     "mode": "workflow",
                     "workflow_id": workflow.id,
@@ -780,7 +781,7 @@ class TestRagPipelineRunTasks:
 
         # Act: Execute the single task
         with flask_app_with_containers.app_context():
-            run_single_rag_pipeline_task(entity_data, flask_app_with_containers)
+            run_single_rag_pipeline_task(entity_data, flask_app_with_containers, entity_data["tenant_id"])
 
         # Assert: Verify expected outcomes
         # Verify PipelineGenerator._generate was called
@@ -835,8 +836,10 @@ class TestRagPipelineRunTasks:
 
         # Act & Assert: Execute the single task with non-existent entities (should raise ValueError)
         with flask_app_with_containers.app_context():
-            with pytest.raises(ValueError, match="Account .* not found"):
-                run_single_rag_pipeline_task(invalid_entity_data, flask_app_with_containers)
+            with pytest.raises(ValueError, match="validation error"):
+                run_single_rag_pipeline_task(
+                    invalid_entity_data, flask_app_with_containers, invalid_entity_data["tenant_id"]
+                )
 
         # Assert: Pipeline generator should not be called
         mock_pipeline_generator.assert_not_called()
@@ -852,36 +855,15 @@ class TestRagPipelineRunTasks:
         - Exception logging
         - Function raises ValueError for missing entities
         """
-        # Arrange: Create test data with non-existent IDs
-
-        entity_data = {
-            "pipeline_id": str(uuid.uuid4()),
-            "application_generate_entity": {
-                "app_config": {
-                    "app_id": str(uuid.uuid4()),
-                    "app_name": "Test App",
-                    "mode": "workflow",
-                    "workflow_id": str(uuid.uuid4()),
-                },
-                "inputs": {"query": "Test query"},
-                "query": "Test query",
-                "response_mode": "blocking",
-                "user": str(uuid.uuid4()),
-                "files": [],
-                "conversation_id": str(uuid.uuid4()),
-            },
-            "user_id": str(uuid.uuid4()),
-            "tenant_id": str(uuid.uuid4()),
-            "workflow_id": str(uuid.uuid4()),
-            "streaming": False,
-            "workflow_execution_id": str(uuid.uuid4()),
-            "workflow_thread_pool_id": str(uuid.uuid4()),
-        }
+        account, tenant, pipeline, workflow = self._create_test_pipeline_and_workflow(db_session_with_containers)
+        [job] = self._create_rag_pipeline_invoke_entities(account, tenant, pipeline, workflow, count=1)
+        entity_data = job.model_dump()
+        entity_data["user_id"] = entity_data["application_generate_entity"]["user_id"] = str(uuid.uuid4())
 
         # Act & Assert: Execute the single task with non-existent entities (should raise ValueError)
         with flask_app_with_containers.app_context():
             with pytest.raises(ValueError, match="Account .* not found"):
-                run_single_rag_pipeline_task(entity_data, flask_app_with_containers)
+                run_single_rag_pipeline_task(entity_data, flask_app_with_containers, entity_data["tenant_id"])
 
         # Assert: Pipeline generator should not be called
         mock_pipeline_generator.assert_not_called()

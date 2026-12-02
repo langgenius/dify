@@ -35,7 +35,7 @@ def apply_credential_visibility_filter_for_actor(
     model_user_id_column: InstrumentedAttribute,
     model_visibility_column: InstrumentedAttribute,
     credential_type: str,
-    actor_id: str,
+    actor_id: str | None,
 ):
     """Apply the canonical tenant- and actor-scoped credential visibility policy.
 

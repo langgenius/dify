@@ -477,3 +477,27 @@ def test_run_normal_path_builds_graph(
     input_variable = graph_engine.runtime_state.variable_pool.get(["start", "input1"])
     assert input_variable is not None
     assert input_variable.value == "v1"
+
+
+@pytest.mark.parametrize("interactive", [True, False])
+def test_published_worker_uses_server_recorded_credential_identity(
+    interactive, sqlite_session, sqlite_engine, monkeypatch
+):
+    queued = _build_app_generate_entity()
+    queued.user_from = UserFrom.ACCOUNT
+    queued.invoke_from = InvokeFrom.PUBLISHED_PIPELINE
+    queued.use_account_credentials = interactive
+    # The worker reconstructs the envelope from storage before it constructs the datasource node.
+    entity = RagPipelineGenerateEntity.model_validate_json(queued.model_dump_json())
+    _, _, workflow = _persist_scope(sqlite_session, workflow=_start_workflow(), documents=(_document(),))
+    runner = _build_runner(entity, sqlite_engine, workflow)
+    observed = []
+    initialize = runner._init_rag_pipeline_graph
+
+    def record(**kwargs):
+        observed.append(kwargs["user_from"])
+        return initialize(**kwargs)
+
+    monkeypatch.setattr(runner, "_init_rag_pipeline_graph", record)
+    runner.prepare()
+    assert observed == [UserFrom.ACCOUNT if interactive else UserFrom.END_USER]

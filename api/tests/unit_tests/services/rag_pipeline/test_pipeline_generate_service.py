@@ -1,4 +1,3 @@
-from collections.abc import Callable
 from unittest.mock import MagicMock
 
 import pytest
@@ -10,8 +9,9 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from models.dataset import Dataset, Document, Pipeline
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
-from models.model import Account, App, AppMode, EndUser
+from models.model import Account, EndUser
 from models.workflow import Workflow, WorkflowType
+from repositories.knowledge.document_repository import prepare_pipeline_document
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.rag_pipeline.pipeline_generate_service import PipelineGenerateService
 
@@ -31,17 +31,6 @@ def _make_account(*, account_id: str = "user-1") -> Account:
     account = Account(name="Pipeline User", email=f"{account_id}@example.com")
     account.id = account_id
     return account
-
-
-def _make_app(*, max_active_requests: int) -> App:
-    return App(
-        tenant_id="tenant-1",
-        name="Pipeline App",
-        mode=AppMode.RAG_PIPELINE,
-        enable_site=False,
-        enable_api=False,
-        max_active_requests=max_active_requests,
-    )
 
 
 def _make_workflow(*, workflow_id: str = "wf-1") -> Workflow:
@@ -85,30 +74,6 @@ def _make_document(
     )
 
 
-def test_get_max_active_requests_uses_smallest_non_zero_limit(
-    config_overrides: Callable[..., None],
-) -> None:
-    config_overrides(APP_DEFAULT_ACTIVE_REQUESTS=5, APP_MAX_ACTIVE_REQUESTS=3)
-
-    app_model = _make_app(max_active_requests=10)
-
-    result = PipelineGenerateService._get_max_active_requests(app_model)
-
-    assert result == 3
-
-
-def test_get_max_active_requests_returns_zero_when_all_unlimited(
-    config_overrides: Callable[..., None],
-) -> None:
-    config_overrides(APP_DEFAULT_ACTIVE_REQUESTS=0, APP_MAX_ACTIVE_REQUESTS=0)
-
-    app_model = _make_app(max_active_requests=0)
-
-    result = PipelineGenerateService._get_max_active_requests(app_model)
-
-    assert result == 0
-
-
 @pytest.mark.parametrize(
     ("invoke_from", "persist_workflow", "expected_error"),
     [
@@ -124,6 +89,7 @@ def test_get_workflow(invoke_from, persist_workflow, expected_error, sqlite_sess
     if persist_workflow:
         if invoke_from != InvokeFrom.DEBUGGER:
             workflow.version = "published"
+            pipeline.is_published = True
             pipeline.workflow_id = workflow.id
         sqlite_session.add_all([pipeline, workflow])
         sqlite_session.flush()
@@ -147,7 +113,7 @@ def test_generate_updates_document_status_and_returns_event_stream(
     args = {"original_document_id": "doc-1", "query": "hello"}
 
     mocker.patch.object(PipelineGenerateService, "_get_workflow", return_value=_make_workflow())
-    update_status_mock = mocker.patch.object(PipelineGenerateService, "update_document_status")
+    update_status_mock = mocker.patch("services.rag_pipeline.pipeline_generate_service.prepare_pipeline_document")
 
     generator_cls = mocker.patch("services.rag_pipeline.pipeline_generate_service.PipelineGenerator")
     generator_instance = pipeline_generator
@@ -181,7 +147,7 @@ def test_generate_rejects_pipeline_dataset_from_another_tenant(
     sqlite_session.add_all([dataset, pipeline])
     sqlite_session.commit()
     mocker.patch.object(PipelineGenerateService, "_get_workflow", return_value=_make_workflow())
-    update_status_mock = mocker.patch.object(PipelineGenerateService, "update_document_status")
+    update_status_mock = mocker.patch("services.rag_pipeline.pipeline_generate_service.prepare_pipeline_document")
 
     with pytest.raises(ValueError, match="Pipeline dataset is required"):
         PipelineGenerateService.generate(
@@ -232,7 +198,7 @@ def test_update_document_status_updates_existing_document(sqlite_session: Sessio
     dataset_ref = DatasetRef(tenant_id=dataset.tenant_id, dataset_id=dataset.id)
     document_ref = dataset_ref.document("doc-1")
 
-    PipelineGenerateService.update_document_status(document_ref, session=sqlite_session)
+    prepare_pipeline_document(document_ref, session=sqlite_session)
 
     assert document.indexing_status == IndexingStatus.WAITING
 
@@ -257,7 +223,7 @@ def test_update_document_status_rejects_document_outside_owner(
     sqlite_session.commit()
 
     with pytest.raises(ValueError, match="Pipeline document not found"):
-        PipelineGenerateService.update_document_status(document_ref, session=sqlite_session)
+        prepare_pipeline_document(document_ref, session=sqlite_session)
 
     sqlite_session.refresh(outside_document)
     assert outside_document.indexing_status == IndexingStatus.COMPLETED

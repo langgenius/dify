@@ -1,5 +1,6 @@
 from collections.abc import Generator
 from datetime import datetime
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -263,7 +264,9 @@ class DatasourceNodeRunApi(DatasetApiResource):
                     datasource_type=datasource_node_run_api_entity.datasource_type,
                     is_published=datasource_node_run_api_entity.is_published,
                     credential_id=datasource_node_run_api_entity.credential_id,
-                    datasource_providers=application_services().data_sources.providers,
+                    resolve_credentials=partial(
+                        application_services().data_sources.credentials.resolve_pipeline_node, actor_id=None
+                    ),
                 )
             )
         )

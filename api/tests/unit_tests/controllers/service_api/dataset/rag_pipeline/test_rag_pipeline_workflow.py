@@ -52,12 +52,14 @@ from controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow import (
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from enums.creator import CreatorUserRole
+from extensions.application_services.data_sources import build_data_source_credentials
 from extensions.storage.storage_type import StorageType
 from machinery.context import RequestContext
 from models.account import Account
 from models.dataset import Dataset, Pipeline
 from repositories.credentials.query_repository import CredentialQueryRepository
-from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
+from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
+from services.data_source.provider_service import DatasourceProviderService
 from services.entities.upload_file import FileUploadActor, UploadFileRecord
 from services.errors.file import FileTooLargeError as FileTooLargeServiceError
 from services.errors.file import UnsupportedFileTypeError
@@ -66,7 +68,6 @@ from services.rag_pipeline.entity.pipeline_service_api_entities import (
     PipelineRunApiEntity,
 )
 from services.rag_pipeline.rag_pipeline import RagPipelineService
-from tests.helpers.unit.credential_refresh import build_datasource_provider_service
 
 
 def _persist_dataset(session: Session, *, tenant_id: str, dataset_id: str) -> Dataset:
@@ -147,18 +148,24 @@ class _FileApplicationServices:
     files: _UploadFiles
 
 
+@dataclass(frozen=True)
+class _DatasourceServices:
+    providers: DatasourceProviderService
+    credentials: ActorAwareDatasourceCredentialGateway
+
+
 @pytest.fixture(autouse=True)
 def _bind_database(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch):
     session_proxy = scoped_session(sqlite_session_factory)
     monkeypatch.setattr(workflow_module.db, "session", session_proxy)
     query = CredentialQueryRepository(session_factory=sqlite_session_factory)
-    providers = build_datasource_provider_service(
-        credentials=SQLAlchemyDatasourceCredentialRepository(session_factory=sqlite_session_factory)
-    )
+    gateways = build_data_source_credentials(database_client=sqlite_session_factory)
     monkeypatch.setattr(
         workflow_module,
         "application_services",
-        lambda: SimpleNamespace(credential_queries=query, data_sources=SimpleNamespace(providers=providers)),
+        lambda: SimpleNamespace(
+            credential_queries=query, data_sources=_DatasourceServices(gateways.providers, gateways.actor)
+        ),
     )
     yield
     session_proxy.remove()

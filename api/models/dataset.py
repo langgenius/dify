@@ -398,6 +398,8 @@ class Document(TypeBase):
         DateTime, nullable=False, server_default=func.current_timestamp(), init=False
     )
 
+    pipeline_execution_log_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
+
     # start processing
     processing_started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
 

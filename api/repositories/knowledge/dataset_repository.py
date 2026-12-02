@@ -297,41 +297,6 @@ def _cleanup_record(session: Session, dataset: Dataset) -> DatasetCleanupRecord:
     )
 
 
-class SQLAlchemyRagPipelineDatasetUpdates:
-    """Persist the two dataset operations consumed by RAG pipeline publication."""
-
-    def __init__(
-        self,
-        *,
-        session_factory: sessionmaker[Session],
-        index_update_after_commit: DatasetIndexUpdateAfterCommit,
-    ) -> None:
-        self._session_factory = session_factory
-        self._index_update_after_commit = index_update_after_commit
-
-    def get_update_snapshot(self, dataset_ref: DatasetRef) -> DatasetUpdateSnapshot | None:
-        with self._session_factory() as session:
-            dataset = _get_dataset(session, dataset_ref)
-            if dataset is None:
-                return None
-            return _dataset_update_snapshot(dataset)
-
-    def stage_rag_pipeline_dataset_settings(
-        self,
-        session: Session,
-        *,
-        change: PreparedRagPipelineDatasetUpdate,
-    ) -> bool:
-        return _stage_rag_pipeline_dataset_settings(
-            session,
-            dataset_ref=DatasetRef(change.tenant_id, change.dataset_id),
-            actor_id=change.actor_id,
-            expected=change.expected,
-            prepared=change.prepared,
-            index_update_after_commit=self._index_update_after_commit,
-        )
-
-
 class SQLAlchemyDatasetRepository:
     """Own SQL access to tenant-scoped dataset state."""
 
@@ -347,6 +312,21 @@ class SQLAlchemyDatasetRepository:
         self._revoke_keys_after_commit = revoke_keys_after_commit
         self._rag_pipeline_projection_writer = rag_pipeline_projection_writer
         self._index_update_after_commit = index_update_after_commit or _dispatch_dataset_index_update_after_commit
+
+    def stage_rag_pipeline_dataset_settings(
+        self,
+        session: Session,
+        *,
+        change: PreparedRagPipelineDatasetUpdate,
+    ) -> bool:
+        return _stage_rag_pipeline_dataset_settings(
+            session,
+            dataset_ref=DatasetRef(change.tenant_id, change.dataset_id),
+            actor_id=change.actor_id,
+            expected=change.expected,
+            prepared=change.prepared,
+            index_update_after_commit=self._index_update_after_commit,
+        )
 
     def get_maintainer_id(self, workspace_id: str, resource_id: str) -> str | None:
         with self._session_factory() as session:
@@ -427,7 +407,11 @@ class SQLAlchemyDatasetRepository:
 
     def get_dataset_id_by_pipeline(self, workspace_id: str, pipeline_id: str) -> str | None:
         with self._session_factory() as session:
-            return session.scalar(pipeline_dataset_query(workspace_id, pipeline_id).with_only_columns(Dataset.id))
+            return session.scalar(
+                pipeline_dataset_query(workspace_id, pipeline_id)
+                .join(Pipeline, (Pipeline.id == Dataset.pipeline_id) & (Pipeline.tenant_id == Dataset.tenant_id))
+                .with_only_columns(Dataset.id)
+            )
 
     def list_workspace_dataset_ids(self, tenant_id: str) -> list[str]:
         with self._session_factory() as session:

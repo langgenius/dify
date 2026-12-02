@@ -43,7 +43,7 @@ from models import Account
 from models.dataset import Dataset, DatasetCollectionBinding, Pipeline
 from models.enums import CollectionBindingType, DatasetRuntimeMode
 from models.workflow import Workflow, WorkflowType
-from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset
+from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset, lock_pipeline_for_write
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
@@ -588,6 +588,7 @@ class RagPipelineDslService:
                 ]
 
         if pipeline:
+            pipeline = lock_pipeline_for_write(self._session, pipeline.tenant_id, pipeline.id)
             # Update existing pipeline
             pipeline.name = pipeline_data.get("name", pipeline.name)
             pipeline.description = pipeline_data.get("description", pipeline.description)

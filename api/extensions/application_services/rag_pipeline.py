@@ -1,24 +1,116 @@
-"""Composition root for the RAG pipeline application service."""
+"""Compose RAG console use cases and adapters for the shared pipeline runtime."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.db.session_factory import get_session_maker
-from repositories.knowledge.dataset_repository import SQLAlchemyRagPipelineDatasetUpdates
-from services.knowledge.datasets.task_gateway import dispatch_dataset_index_update_after_commit
+from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
+from core.plugin.impl.datasource import PluginDatasourceManager
+from core.plugin.impl.plugin import PluginInstaller
+from extensions.ext_redis import RedisClientWrapper
+from models import Account
+from models.workflow import WorkflowNodeExecutionTriggeredFrom
+from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
+from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
+from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.pipeline_query_repository import recommended_plugin_ids
+from repositories.knowledge.pipeline_run_queries import PipelineRunQueries
+from repositories.knowledge.pipeline_workflow_versions import PipelineWorkflowVersionRepository
+from repositories.knowledge.rag_pipeline_repository import DatasetPipelineConversionRepository
+from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.agent.retirement_service import WorkflowAgentRetirementService
+from services.app_task_service import AppTaskControlService
+from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
+from services.file_service import FileService
+from services.knowledge.dataset_access import DatasetAccess
+from services.knowledge.datasets.application import DatasetModelConfigurationGateway
+from services.knowledge.indexing.contracts import StoredSource
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+from services.rag_pipeline.adapters.execution import PipelineExecutionGateway
+from services.rag_pipeline.adapters.marketplace import fetch_plugin_manifests, provision_pipeline_plugins
+from services.rag_pipeline.adapters.node_engine import PipelineNodeEngine
 from services.rag_pipeline.rag_pipeline import RagPipelineService
+from services.rag_pipeline.rag_pipeline_manage_service import RagPipelineManageService
+from services.rag_pipeline.rag_pipeline_transform_service import RagPipelineTransformService
+from services.rag_pipeline.runs import PipelineRuns
+from services.rag_pipeline.workflows import PipelineWorkflows
+from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 
 
-def build_rag_pipeline_service(
-    *,
+def build_rag_pipeline_service(*, session: Session) -> RagPipelineService:
+    return RagPipelineService(session)
+
+
+def build_pipeline_node_engine(
+    sessions: sessionmaker[Session],
+    files: FileService,
+    nodes: DifyAPIWorkflowNodeExecutionRepository,
+    retrieval: KnowledgeRetriever,
     session: Session,
-    database_client: sessionmaker[Session] | None = None,
-) -> RagPipelineService:
-    session_factory = database_client or get_session_maker()
-    return RagPipelineService(
-        session,
-        session_maker=session_factory,
-        datasets=SQLAlchemyRagPipelineDatasetUpdates(
-            session_factory=session_factory,
-            index_update_after_commit=dispatch_dataset_index_update_after_commit,
+) -> PipelineNodeEngine:
+    def writer(tenant_id: str, account: Account, app_id: str):
+        return WorkflowRepositoryFactory.create_workflow_node_execution_repository(
+            sessions, tenant_id, account, app_id, WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP, files=files
+        )
+
+    return PipelineNodeEngine(session, sessions=sessions, files=files, nodes=nodes, writer=writer, retrieval=retrieval)
+
+
+@dataclass(frozen=True, slots=True)
+class ConsolePipelineServices:
+    workflows: PipelineWorkflows
+    runs: PipelineRuns
+    catalog: RagPipelineManageService
+    transform: RagPipelineTransformService
+
+
+def build_console_pipeline_services(
+    sessions: sessionmaker[Session],
+    datasets: SQLAlchemyDatasetRepository,
+    access: DatasetAccess,
+    models: DatasetModelConfigurationGateway,
+    generator: PipelineGenerator,
+    resolver: ActorAwareDatasourceCredentialGateway,
+    redis: RedisClientWrapper,
+    files: FileService,
+    retrieval: KnowledgeRetriever,
+    read_page: Callable[[StoredSource], str],
+) -> ConsolePipelineServices:
+    """Construct the console slice once, sharing workflow storage and dataset policies."""
+    credentials = SQLAlchemyDatasourceCredentialRepository(session_factory=sessions)
+    nodes = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(sessions)
+    engine = PipelineExecutionGateway(
+        sessions,
+        generator,
+        partial(build_pipeline_node_engine, sessions, files, nodes, retrieval),
+        resolver,
+        AppTaskControlService(redis_client=redis),
+    )
+    return ConsolePipelineServices(
+        workflows=PipelineWorkflows(
+            PipelineWorkflowVersionRepository(sessions, datasets),
+            datasets,
+            access,
+            models,
+            WorkflowAgentRetirementService.retire_unowned,
+        ),
+        runs=PipelineRuns(
+            engine,
+            PipelineRunQueries(sessions, WorkflowRepositoryFactory.create_api_workflow_run_repository(sessions), nodes),
+        ),
+        catalog=RagPipelineManageService(
+            PluginDatasourceManager().fetch_datasource_providers,
+            credentials,
+            partial(recommended_plugin_ids, sessions=sessions),
+            BuiltinToolManageService.list_builtin_tools,
+            fetch_plugin_manifests,
+        ),
+        transform=RagPipelineTransformService(
+            DatasetPipelineConversionRepository(sessions),
+            access,
+            partial(provision_pipeline_plugins, installer=PluginInstaller()),
+            read_page,
         ),
     )

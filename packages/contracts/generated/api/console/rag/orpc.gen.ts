@@ -365,6 +365,7 @@ export const post6 = oc
   })
   .input(z.object({ params: zPostRagPipelinesTransformDatasetsByDatasetIdPath }))
   .output(zPostRagPipelinesTransformDatasetsByDatasetIdResponse)
+  .errors({ dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError } })
 
 export const byDatasetId = {
   post: post6,

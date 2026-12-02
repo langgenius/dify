@@ -1,19 +1,16 @@
 from collections.abc import Mapping
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from configs import dify_config
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from models.dataset import Pipeline
-from models.enums import IndexingStatus
-from models.model import Account, App, EndUser
+from models.model import Account, EndUser
 from models.workflow import Workflow
-from repositories.knowledge.document_query_repository import get_documents_by_ids
-from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset
-from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
+from repositories.knowledge.document_repository import prepare_pipeline_document
+from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset, get_pipeline_workflow
+from services.knowledge.entities.resource_scope import DatasetRef
 
 
 class PipelineGenerateService:
@@ -28,6 +25,8 @@ class PipelineGenerateService:
         *,
         session: Session,
         generator: PipelineGenerator,
+        published: bool | None = None,
+        credential_actor_id: str | None = None,
     ):
         """
         Pipeline Content Generate
@@ -38,39 +37,30 @@ class PipelineGenerateService:
         :param streaming: streaming
         :return:
         """
-        try:
-            workflow = cls._get_workflow(pipeline, invoke_from, session)
-            if original_document_id := args.get("original_document_id"):
-                dataset = get_pipeline_dataset(pipeline, session)
-                if dataset is None or dataset.tenant_id != pipeline.tenant_id:
-                    raise ValueError("Pipeline dataset is required")
-                dataset_ref = DatasetRef(tenant_id=dataset.tenant_id, dataset_id=dataset.id)
-                document_ref = dataset_ref.document(original_document_id)
-                cls.update_document_status(document_ref, session=session)
-            return PipelineGenerator.convert_to_event_stream(
-                generator.generate(
-                    session=session,
-                    pipeline=pipeline,
-                    workflow=workflow,
-                    user=user,
-                    args=args,
-                    invoke_from=invoke_from,
-                    streaming=streaming,
-                    call_depth=0,
-                    workflow_thread_pool_id=None,
-                ),
-            )
-
-        except Exception:
-            raise
-
-    @staticmethod
-    def _get_max_active_requests(app_model: App) -> int:
-        app_limit = app_model.max_active_requests or dify_config.APP_DEFAULT_ACTIVE_REQUESTS
-        config_limit = dify_config.APP_MAX_ACTIVE_REQUESTS
-        # Filter out infinite (0) values and return the minimum, or 0 if both are infinite
-        limits = [limit for limit in [app_limit, config_limit] if limit > 0]
-        return min(limits) if limits else 0
+        workflow = cls._get_workflow(pipeline, invoke_from, session, published=published)
+        if invoke_from == InvokeFrom.DEBUGGER and "original_document_id" in args:
+            args = {k: v for k, v in args.items() if k != "original_document_id"}
+        if original_document_id := args.get("original_document_id"):
+            dataset = get_pipeline_dataset(pipeline, session)
+            if dataset is None or dataset.tenant_id != pipeline.tenant_id:
+                raise ValueError("Pipeline dataset is required")
+            dataset_ref = DatasetRef(tenant_id=dataset.tenant_id, dataset_id=dataset.id)
+            document_ref = dataset_ref.document(original_document_id)
+            prepare_pipeline_document(document_ref, session=session)
+        return PipelineGenerator.convert_to_event_stream(
+            generator.generate(
+                session=session,
+                pipeline=pipeline,
+                workflow=workflow,
+                user=user,
+                args=args,
+                invoke_from=invoke_from,
+                streaming=streaming,
+                call_depth=0,
+                workflow_thread_pool_id=None,
+                credential_actor_id=credential_actor_id,
+            ),
+        )
 
     @classmethod
     def generate_single_iteration(
@@ -123,59 +113,18 @@ class PipelineGenerateService:
         )
 
     @classmethod
-    def _get_workflow(cls, pipeline: Pipeline, invoke_from: InvokeFrom, session: Session) -> Workflow:
+    def _get_workflow(
+        cls, pipeline: Pipeline, invoke_from: InvokeFrom, session: Session, *, published: bool | None = None
+    ) -> Workflow:
         """
         Get workflow
         :param pipeline: pipeline
         :param invoke_from: invoke from
         :return:
         """
-        if invoke_from == InvokeFrom.DEBUGGER:
-            workflow = session.scalar(
-                select(Workflow)
-                .where(
-                    Workflow.tenant_id == pipeline.tenant_id,
-                    Workflow.app_id == pipeline.id,
-                    Workflow.version == "draft",
-                )
-                .limit(1)
-            )
-
-            if not workflow:
-                raise ValueError("Workflow not initialized")
-        else:
-            workflow = None
-            if pipeline.workflow_id:
-                workflow = session.scalar(
-                    select(Workflow)
-                    .where(
-                        Workflow.tenant_id == pipeline.tenant_id,
-                        Workflow.app_id == pipeline.id,
-                        Workflow.id == pipeline.workflow_id,
-                    )
-                    .limit(1)
-                )
-
-            if not workflow:
-                raise ValueError("Workflow not published")
-
+        if published is None:
+            published = invoke_from != InvokeFrom.DEBUGGER
+        workflow = get_pipeline_workflow(pipeline, session, published=published)
+        if workflow is None:
+            raise ValueError("Workflow not published" if published else "Workflow not initialized")
         return workflow
-
-    @classmethod
-    def update_document_status(cls, document_ref: DocumentRef, *, session: Session) -> None:
-        """Set a document in the owner-bound dataset to waiting."""
-        document = next(
-            iter(
-                get_documents_by_ids(
-                    session,
-                    tenant_id=document_ref.dataset.tenant_id,
-                    dataset_id=document_ref.dataset.dataset_id,
-                    document_ids=(document_ref.document_id,),
-                )
-            ),
-            None,
-        )
-        if document is None:
-            raise ValueError("Pipeline document not found")
-        document.indexing_status = IndexingStatus.WAITING
-        session.add(document)

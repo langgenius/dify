@@ -20,6 +20,7 @@ from repositories.knowledge.dataset_read_repository import (
     get_dataset_doc_form,
 )
 from repositories.knowledge.document_query_repository import get_document_dataset
+from repositories.knowledge.document_repository import mark_document_indexing_error
 from repositories.knowledge.segment_query_repository import get_segment_attachment_files, get_segment_child_chunks
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.locks import (
@@ -31,7 +32,6 @@ from services.knowledge.indexing.locks import (
 from tasks.indexing_task_retry import (
     clear_document_indexing_cache,
     is_terminal_failure,
-    mark_document_indexing_error,
     resolve_documents_after_terminal_failure,
 )
 

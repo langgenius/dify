@@ -28,10 +28,11 @@ from graphon.graph import Graph
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variable_loader import VariableLoader
 from graphon.variables.variables import RAGPipelineVariable, RAGPipelineVariableInput
-from models.dataset import Dataset, Pipeline
+from models.dataset import Dataset, DocumentPipelineExecutionLog, Pipeline
 from models.model import EndUser
 from models.workflow import Workflow
 from services.file_service import UploadFileCreator
+from services.knowledge.entities.resource_scope import DocumentRef
 
 if TYPE_CHECKING:
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -43,6 +44,10 @@ class PipelineDocumentStore(Protocol):
     """Knowledge state required by a pipeline run, with explicit session ownership."""
 
     def get_pipeline_dataset(self, pipeline: Pipeline, *, session: Session) -> Dataset | None: ...
+
+    def record_pipeline_execution(
+        self, session: Session, ref: DocumentRef, log: DocumentPipelineExecutionLog
+    ) -> None: ...
 
     def next_document_position(
         self,
@@ -117,7 +122,11 @@ class PipelineRunner(WorkflowBasedAppRunner):
         if self.application_generate_entity.single_iteration_run or self.application_generate_entity.single_loop_run:
             invoke_from = InvokeFrom.DEBUGGER
 
-        user_from = self._resolve_user_from(invoke_from)
+        user_from = (
+            self.application_generate_entity.user_from
+            if self.application_generate_entity.use_account_credentials
+            else UserFrom.END_USER
+        )
 
         user_id = None
         with create_session() as session:

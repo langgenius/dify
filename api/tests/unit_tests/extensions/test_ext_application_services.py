@@ -1105,7 +1105,7 @@ def test_build_application_services_groups_dataset_services_and_reuses_repositor
     assert isinstance(actor_credentials, ActorAwareDatasourceCredentialGateway)
     assert actor_credentials is notion_resolver._actor_credentials
     assert services.data_sources.providers._credentials is actor_credentials._credentials
-    assert services.knowledge.pipeline_generator._datasource_providers is services.data_sources.providers
+    assert services.knowledge.pipeline_generator._credentials is actor_credentials
     assert notion_resolver._stored_credentials is not notion_resolver._actor_credentials
     assert services.workspaces.member_queries._members is dataset_access._workspace_roles
 

@@ -36,9 +36,7 @@ from celery.utils.time import get_exponential_backoff_interval
 from sqlalchemy import select
 
 from core.db.session_factory import session_factory
-from libs.datetime_utils import naive_utc_now
 from models.dataset import Document
-from models.enums import IndexingStatus
 from repositories.knowledge.document_repository import _lock_document
 from services.knowledge.entities.resource_scope import DatasetRef
 
@@ -126,14 +124,6 @@ def clear_segment_indexing_cache(redis: IndexingCacheClient, segment_ids: Sequen
             redis.delete(f"segment_{segment_id}_indexing")
         except Exception:
             logger.warning("Failed to clear indexing cache for segment %s", segment_id, exc_info=True)
-
-
-def mark_document_indexing_error(document: Document, error: str) -> None:
-    """Move a locked document to the user-retryable ``error`` state."""
-
-    document.indexing_status = IndexingStatus.ERROR
-    document.error = error
-    document.stopped_at = naive_utc_now()
 
 
 def resolve_documents_after_terminal_failure(

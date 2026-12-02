@@ -79,35 +79,24 @@ class SQLAlchemyDatasourceCredentialRepository:
         self,
         *,
         workspace_id: str,
-        actor_id: str,
+        actor_id: str | None,
         credential_id: str,
         provider: str,
         plugin_id: str,
     ) -> DatasourceCredentialRecord | None:
-        query = select(DatasourceProvider).where(
-            DatasourceProvider.tenant_id == workspace_id,
-            DatasourceProvider.id == credential_id,
-            DatasourceProvider.provider == provider,
-            DatasourceProvider.plugin_id == plugin_id,
-        )
-        query = apply_credential_visibility_filter_for_actor(
-            query,
-            tenant_id=workspace_id,
-            model_id_column=DatasourceProvider.id,
-            model_user_id_column=DatasourceProvider.user_id,
-            model_visibility_column=DatasourceProvider.visibility,
-            credential_type=CredentialType.DATASOURCE_PROVIDER,
+        return self.get_visible_preferred(
+            workspace_id=workspace_id,
             actor_id=actor_id,
+            credential_id=credential_id,
+            provider=provider,
+            plugin_id=plugin_id,
         )
-        with self._session_factory() as session:
-            provider_record = session.scalar(query.limit(1))
-            return _datasource_credential_record(provider_record) if provider_record is not None else None
 
     def get_visible_preferred(
         self,
         *,
         workspace_id: str,
-        actor_id: str,
+        actor_id: str | None,
         provider: str,
         plugin_id: str,
         credential_id: str | None,

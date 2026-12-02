@@ -588,7 +588,16 @@ class Workflow(TypeBase):
 
         :return: hash
         """
-        entity = {"graph": self.graph_dict}
+        entity: dict[str, Any] = {"graph": self.graph_dict}
+        if self.type == WorkflowType.RAG_PIPELINE:
+            # An editor saves graph and variables together. Reject stale variable-only edits as well.
+            for name, raw in (
+                ("environment", self._environment_variables),
+                ("conversation", self._conversation_variables),
+                ("rag", self._rag_pipeline_variables),
+            ):
+                if values := json.loads(raw or "{}"):
+                    entity[name] = list(values.items()) if isinstance(values, dict) else values
 
         return helper.generate_text_hash(json.dumps(entity, sort_keys=True))
 

@@ -1,6 +1,7 @@
 """Composition root for dataset-controller application services."""
 
 from dataclasses import dataclass
+from functools import partial
 from uuid import uuid4
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from constants import HIDDEN_VALUE
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
+from extensions.application_services.rag_pipeline import ConsolePipelineServices, build_console_pipeline_services
 from extensions.ext_redis import RedisClientWrapper
 from libs.helper import generate_text_hash
 from repositories.app.console_repository import ConsoleAppRepository
@@ -117,6 +119,7 @@ class KnowledgeServices:
     indexing_estimates: IndexingEstimateApplicationService
     segments: DatasetSegmentApplicationService
     pipeline_generator: PipelineGenerator
+    pipeline: ConsolePipelineServices
     upgrades: KnowledgeUpgradeApplicationService
 
 
@@ -212,7 +215,7 @@ def build_knowledge_services(
         execution_driver=WorkflowRunAgg.run,
         files=files,
         documents=documents,
-        datasource_providers=providers,
+        credentials=actor_credentials,
         knowledge_retrieval=retrieval,
         summary_index_service=PipelineSummaryIndexDispatcher(),
         file_admission=reject_dataset_upload_file,
@@ -295,6 +298,18 @@ def build_knowledge_services(
             presenter=DocumentResponsePresentationAdapter(),
         ),
         pipeline_generator=pipeline_generator,
+        pipeline=build_console_pipeline_services(
+            database_client,
+            datasets,
+            dataset_access,
+            model_configuration,
+            pipeline_generator,
+            actor_credentials,
+            redis,
+            files,
+            retrieval,
+            partial(website_sources.read_page, website_service=website_jobs),
+        ),
         upgrades=KnowledgeUpgradeApplicationService(
             session_factory=database_client,
             dataset_access=dataset_access,

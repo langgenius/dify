@@ -220,6 +220,81 @@ def _lock_document(session: Session, ref: DocumentRef) -> Document | None:
     )
 
 
+def mark_document_indexing_error(document: Document, error: str) -> None:
+    """Move a locked document to the user-retryable ``error`` state."""
+
+    document.indexing_status = IndexingStatus.ERROR
+    document.error = error
+    document.stopped_at = naive_utc_now()
+
+
+def latest_document_execution_log(session: Session, document: Document) -> DocumentPipelineExecutionLog | None:
+    if document.pipeline_execution_log_id:
+        return session.scalar(
+            select(DocumentPipelineExecutionLog).where(
+                DocumentPipelineExecutionLog.id == document.pipeline_execution_log_id,
+                DocumentPipelineExecutionLog.document_id == document.id,
+            )
+        )
+    # Historical documents have no explicit current attempt.
+    return session.scalar(
+        select(DocumentPipelineExecutionLog)
+        .where(DocumentPipelineExecutionLog.document_id == document.id)
+        .order_by(DocumentPipelineExecutionLog.created_at.desc(), DocumentPipelineExecutionLog.id.desc())
+        .limit(1)
+    )
+
+
+def prepare_pipeline_document(ref: DocumentRef, *, session: Session) -> None:
+    document = _lock_document(session, ref)
+    if document is None:
+        raise ValueError("Pipeline document not found")
+    document.indexing_status = IndexingStatus.WAITING
+    document.stopped_at = None
+    document.error = None
+
+
+def is_current_pipeline_attempt(session: Session, ref: DocumentRef, execution_log_id: str | None) -> bool:
+    document = _get_document(session, ref)
+    return document is not None and document.pipeline_execution_log_id == execution_log_id
+
+
+def fail_pending_pipeline_document(
+    sessions: sessionmaker[Session],
+    ref: DocumentRef,
+    pipeline_id: str,
+    execution_log_id: str | None,
+    batch: str,
+    actor_id: str,
+) -> None:
+    """Make a rejected enqueue attempt retryable only while its log still owns the waiting document."""
+    with sessions.begin() as session:
+        document = _lock_document(session, ref)
+        if (
+            document is None
+            or document.indexing_status != IndexingStatus.WAITING
+            or document.pipeline_execution_log_id != execution_log_id
+        ):
+            return
+        latest = latest_document_execution_log(session, document)
+        if latest is None or latest.pipeline_id != pipeline_id or latest.created_by != actor_id:
+            return
+        if execution_log_id is None:
+            # Older envelopes can prove ownership only for their original, never-reprocessed batch.
+            if document.batch != batch or session.scalar(
+                select(
+                    exists().where(
+                        DocumentPipelineExecutionLog.document_id == ref.document_id,
+                        DocumentPipelineExecutionLog.id != latest.id,
+                    )
+                )
+            ):
+                return
+        mark_document_indexing_error(
+            document, "Pipeline run could not start. Check the workflow and permissions before retrying."
+        )
+
+
 def _lock_documents(session: Session, ref: DatasetRef, document_ids: Sequence[str]) -> list[Document]:
     if lock_dataset_for_child_write(session, ref) is None:
         return []
@@ -1481,6 +1556,19 @@ class SQLAlchemyDocumentRepository:
         """Read within the pipeline caller's transaction, including uncommitted changes."""
         return get_pipeline_dataset(pipeline, session=session)
 
+    def record_pipeline_execution(self, session: Session, ref: DocumentRef, log: DocumentPipelineExecutionLog) -> None:
+        """Commit the replay inputs and their ownership token together before dispatch."""
+        document = session.get(Document, log.document_id)
+        if (
+            document is None
+            or document.id != ref.document_id
+            or document.dataset_id != ref.dataset.dataset_id
+            or document.tenant_id != ref.dataset.tenant_id
+        ):
+            raise DocumentPersistenceNotFoundError("Pipeline document not found")
+        document.pipeline_execution_log_id = log.id
+        session.add(log)
+
     def next_document_position(self, session: Session, *, workspace_id: str, dataset_id: str) -> int:
         return get_documents_position(session, tenant_id=workspace_id, dataset_id=dataset_id)
 
@@ -1626,14 +1714,10 @@ class SQLAlchemyDocumentRepository:
 
     def get_execution_log(self, ref: DocumentRef) -> dict[str, Any]:
         with self._session_factory() as session:
-            if _get_document(session, ref) is None:
+            document = _get_document(session, ref)
+            if document is None:
                 raise DocumentPersistenceNotFoundError("Document not found.")
-            log = session.scalar(
-                select(DocumentPipelineExecutionLog)
-                .where(DocumentPipelineExecutionLog.document_id == ref.document_id)
-                .order_by(DocumentPipelineExecutionLog.created_at.desc())
-                .limit(1)
-            )
+            log = latest_document_execution_log(session, document)
             if log is None:
                 return {}
             return {

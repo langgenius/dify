@@ -73,11 +73,7 @@ def datasource_application_dependencies(monkeypatch: pytest.MonkeyPatch) -> None
             )
         )
 
-    for name in (
-        "controllers.console.datasets.rag_pipeline.rag_pipeline_workflow",
-        "controllers.console.datasets.rag_pipeline.datasource_content_preview",
-        "controllers.console.datasets.website",
-    ):
+    for name in ("controllers.console.datasets.website",):
         module = sys.modules.get(name)
         if module is not None:
             monkeypatch.setattr(module, "application_services", application_services)
@@ -102,7 +98,6 @@ class PipelineApplicationStub:
 
 @pytest.fixture
 def pipeline_application(monkeypatch: pytest.MonkeyPatch) -> PipelineGenerator:
-    from controllers.console.datasets.rag_pipeline import rag_pipeline_workflow as console_workflow
     from controllers.service_api.dataset.rag_pipeline import rag_pipeline_workflow as service_api_workflow
 
     generator = create_autospec(PipelineGenerator, instance=True, spec_set=True)
@@ -113,7 +108,6 @@ def pipeline_application(monkeypatch: pytest.MonkeyPatch) -> PipelineGenerator:
             providers=create_autospec(DatasourceProviderService, instance=True, spec_set=True)
         ),
     )
-    monkeypatch.setattr(console_workflow, "application_services", lambda: registry)
     monkeypatch.setattr(service_api_workflow, "application_services", lambda: registry)
     return generator
 

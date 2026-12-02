@@ -22,13 +22,13 @@ from models.enums import DataSourceType, EndUserType
 from models.model import AppMode, EndUser
 from models.workflow import Workflow, WorkflowType
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
-from services.data_source.credential_gateway import DatasourceProviderCredentialStore
+from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.file_service import FileService
 from services.knowledge.documents.contracts import DocumentCreationEnvironment, DocumentCreationLimits
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+from services.rag_pipeline.drive import get_files_in_folder
 from services.workflow_run_agg import WorkflowRunAgg
-from tests.helpers.unit.credential_refresh import build_datasource_provider_service
 
 TENANT_ID = "00000000-0000-0000-0000-000000000001"
 PIPELINE_ID = "00000000-0000-0000-0000-000000000002"
@@ -67,9 +67,7 @@ def generator(mocker: MockerFixture, sqlite_engine: Engine):
     gen = module.PipelineGenerator(
         execution_driver=WorkflowRunAgg.run,
         documents=SQLAlchemyDocumentRepository(session_factory=sessionmaker(bind=sqlite_engine)),
-        datasource_providers=build_datasource_provider_service(
-            credentials=create_autospec(DatasourceProviderCredentialStore, instance=True)
-        ),
+        credentials=create_autospec(ActorAwareDatasourceCredentialGateway, instance=True, spec_set=True),
         knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
         summary_index_service=create_autospec(SummaryIndexServiceProtocol, instance=True, spec_set=True),
         files=create_autospec(FileService, instance=True, spec_set=True),
@@ -318,6 +316,7 @@ def test_generate_published_pipeline_creates_documents_and_delay(
         select(DocumentPipelineExecutionLog).where(DocumentPipelineExecutionLog.pipeline_id == PIPELINE_ID)
     ).all()
     assert {log.document_id for log in persisted_logs} == {document.id for document in persisted_documents}
+    assert {d.pipeline_execution_log_id for d in persisted_documents} == {log.id for log in persisted_logs}
     task_proxy.delay.assert_called_once()
     load_environment.assert_called_once_with(TENANT_ID)
 
@@ -593,7 +592,8 @@ def test_generate_raises_when_workflow_not_found(generator, mocker: MockerFixtur
         )
 
 
-def test_generate_success_returns_converted(generator, mocker: MockerFixture, sqlite_session: Session):
+@pytest.mark.parametrize("version", [Workflow.VERSION_DRAFT, "published"])
+def test_generate_success_returns_converted(generator, mocker: MockerFixture, sqlite_session: Session, version):
     flask_app = MagicMock()
     mocker.patch.object(module, "preserve_flask_contexts", _dummy_preserve)
 
@@ -602,7 +602,7 @@ def test_generate_success_returns_converted(generator, mocker: MockerFixture, sq
         tenant_id="00000000-0000-0000-0000-000000000002",
         app_id="00000000-0000-0000-0000-000000000003",
         type=WorkflowType.RAG_PIPELINE,
-        version=Workflow.VERSION_DRAFT,
+        version=version,
         graph="{}",
         _features="{}",
         created_by="00000000-0000-0000-0000-000000000004",
@@ -618,7 +618,7 @@ def test_generate_success_returns_converted(generator, mocker: MockerFixture, sq
     worker_thread.is_alive.return_value = False
     mocker.patch.object(module.threading, "Thread", return_value=worker_thread)
 
-    mocker.patch.object(generator, "_get_draft_var_saver_factory", return_value=MagicMock())
+    saver = mocker.patch.object(generator, "_get_draft_var_saver_factory", return_value=MagicMock())
     mocker.patch.object(generator, "_handle_response", return_value="response")
     mocker.patch.object(module.WorkflowAppGenerateResponseConverter, "convert", return_value="converted")
 
@@ -641,6 +641,7 @@ def test_generate_success_returns_converted(generator, mocker: MockerFixture, sq
         streaming=True,
     )
 
+    assert saver.call_args.kwargs["write_draft_variables"] == (version == Workflow.VERSION_DRAFT)
     assert result == "converted"
     worker_thread.join.assert_called_once_with(timeout=300)
 
@@ -940,11 +941,12 @@ def test_format_datasource_info_list_online_drive_folder(generator, mocker: Mock
         "core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime",
         return_value=runtime,
     )
-    mocker.patch.object(module.DatasourceProviderService, "get_datasource_credentials", return_value={"k": "v"})
+    generator._credentials.select_id.side_effect = lambda **kwargs: kwargs["credential_id"]
+    generator._credentials.resolve.return_value = {"k": "v"}
 
     mocker.patch.object(
-        generator,
-        "_get_files_in_folder",
+        module,
+        "get_files_in_folder",
         side_effect=lambda *args, **kwargs: args[4].append({"id": "f"}),
     )
 
@@ -990,7 +992,8 @@ def test_format_datasource_info_list_online_drive_file_preserves_credential_id(g
         "core.datasource.datasource_manager.DatasourceManager.get_datasource_runtime",
         return_value=Runtime(),
     )
-    mocker.patch.object(module.DatasourceProviderService, "get_datasource_credentials", return_value={"k": "v"})
+    generator._credentials.select_id.side_effect = lambda **kwargs: kwargs["credential_id"]
+    generator._credentials.resolve.return_value = {"k": "v"}
 
     result = generator._format_datasource_info_list(
         DatasourceProviderType.ONLINE_DRIVE,
@@ -1005,7 +1008,7 @@ def test_format_datasource_info_list_online_drive_file_preserves_credential_id(g
     )
 
     assert result[0]["credential_id"] == "cred-1"
-    assert result[1]["credential_id"] is None
+    assert result[1]["credential_id"] == "cred"
 
 
 def test_get_files_in_folder_propagates_credential_id(generator):
@@ -1034,7 +1037,7 @@ def test_get_files_in_folder_propagates_credential_id(generator):
 
     all_files = []
 
-    generator._get_files_in_folder(
+    get_files_in_folder(
         datasource_runtime=Runtime(),
         prefix="root",
         bucket="b",
@@ -1082,12 +1085,12 @@ def test_get_files_in_folder_recurses_and_collects(generator):
                         )
                     ]
                 )
-            return iter([Result([FilesPage([File("f2", "file2", "file")], False, None)])])
+            return iter([Result([FilesPage([File("f3", "file3", "file")], False, None)])])
 
     runtime = Runtime()
     all_files = []
 
-    generator._get_files_in_folder(
+    get_files_in_folder(
         datasource_runtime=runtime,
         prefix="root",
         bucket="b",
@@ -1096,7 +1099,8 @@ def test_get_files_in_folder_recurses_and_collects(generator):
         datasource_info={},
     )
 
-    assert {f["id"] for f in all_files} == {"f1", "f2"}
+    assert [f["id"] for f in all_files] == ["f1", "f2", "f3"]
+    assert runtime.calls == [None, None, {"page": 2}]
 
 
 def test_get_files_in_folder_handles_empty_folder(generator):
@@ -1123,7 +1127,7 @@ def test_get_files_in_folder_handles_empty_folder(generator):
     runtime = Runtime()
     all_files: list = []
 
-    generator._get_files_in_folder(
+    get_files_in_folder(
         datasource_runtime=runtime,
         prefix="empty-folder",
         bucket="b",
@@ -1163,7 +1167,7 @@ def test_get_files_in_folder_handles_empty_folder_with_false_truncation(generato
     runtime = Runtime()
     all_files: list = []
 
-    generator._get_files_in_folder(
+    get_files_in_folder(
         datasource_runtime=runtime,
         prefix="buggy-folder",
         bucket="b",
@@ -1211,7 +1215,7 @@ def test_get_files_in_folder_handles_self_referencing_folder(generator):
     runtime = Runtime()
     all_files: list = []
 
-    generator._get_files_in_folder(
+    get_files_in_folder(
         datasource_runtime=runtime,
         prefix="self-ref",
         bucket="b",

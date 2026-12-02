@@ -283,6 +283,7 @@ def _gateway(
     refresh = refresher or RecordingCredentialRefresher()
     return (
         ActorAwareDatasourceCredentialGateway(
+            requires_credentials=lambda *_: True,
             credentials=store,
             codec=ReversibleCredentialCodec(),
             refresher=refresh,
@@ -526,7 +527,7 @@ def test_actor_stored_and_provider_callers_share_one_refresh() -> None:
         ThreadCredentialRefreshLock(),
     )
     actor = ActorAwareDatasourceCredentialGateway(
-        credentials=catalog, codec=codec, refresher=refresher, refresh_lock=lock
+        requires_credentials=lambda *_: True, credentials=catalog, codec=codec, refresher=refresher, refresh_lock=lock
     )
     stored = TrustedStoredDatasourceCredentialGateway(
         credentials=catalog, codec=codec, refresher=refresher, refresh_lock=lock
@@ -588,7 +589,12 @@ def test_refresh_lease_failure_never_writes_or_returns_expired_data(failure: str
 
     store, refresher = ScriptedCredentialStore([_record(expires_at=1)]), LosingRefresher()
     gateway = ActorAwareDatasourceCredentialGateway(
-        credentials=store, codec=ReversibleCredentialCodec(), refresher=refresher, refresh_lock=lock, now=lambda: 100
+        requires_credentials=lambda *_: True,
+        credentials=store,
+        codec=ReversibleCredentialCodec(),
+        refresher=refresher,
+        refresh_lock=lock,
+        now=lambda: 100,
     )
     with pytest.raises(CredentialRefreshUnavailableError):
         _resolve(gateway)

@@ -149,6 +149,11 @@ export type RagPipelineTransformResponse = {
   status: string
 }
 
+export type DatasetConcurrentUpdateError = ErrorResponse & {
+  code: 'dataset_concurrent_update'
+  status: 409
+}
+
 export type WorkflowRunPaginationResponse = {
   data: Array<WorkflowRunForListResponse>
   has_more: boolean
@@ -367,11 +372,6 @@ export type RagPipelinePublishedWorkflowResponse = WorkflowResponse | null
 export type RagPipelineWorkflowPublishResponse = {
   created_at: number
   result: string
-}
-
-export type DatasetConcurrentUpdateError = ErrorResponse & {
-  code: 'dataset_concurrent_update'
-  status: 409
 }
 
 export type DatasourceContentPreviewPayload = {
@@ -1282,6 +1282,7 @@ export type PostRagPipelinesTransformDatasetsByDatasetIdData = {
 
 export type PostRagPipelinesTransformDatasetsByDatasetIdErrors = {
   404: ErrorResponse
+  409: DatasetConcurrentUpdateError | ErrorResponse
   default: ErrorResponse
 }
 

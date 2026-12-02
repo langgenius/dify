@@ -35,6 +35,7 @@ from core.workflow.nodes.agent_v2 import DifyAgentNode
 from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceStore
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.system_variables import SystemVariableKey, get_system_text
+from domain.workflow.reference import WorkflowRef
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
@@ -89,7 +90,6 @@ from services.errors.workflow_service import (
 )
 from services.file_adapters import build_file_service
 from services.workflow import draft_creation_lock
-from services.workflow_ref_service import WorkflowRef
 from services.workflow_service import (
     WorkflowService,
     _merge_environment_variable_patch,

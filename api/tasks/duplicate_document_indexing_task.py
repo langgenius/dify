@@ -18,6 +18,7 @@ from extensions.ext_redis import redis_client
 from libs.datetime_utils import naive_utc_now
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import IndexingStatus
+from repositories.knowledge.document_repository import mark_document_indexing_error
 from services.feature_service import FeatureService
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.adapters.execution import build_document_indexing_service
@@ -31,7 +32,6 @@ from services.knowledge.indexing.locks import (
 )
 from tasks.indexing_task_retry import (
     is_final_attempt,
-    mark_document_indexing_error,
     resolve_documents_after_terminal_failure,
 )
 

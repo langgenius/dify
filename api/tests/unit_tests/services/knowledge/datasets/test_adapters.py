@@ -48,7 +48,6 @@ from models.resource_access_token import ResourceAccessToken, ResourceAccessToke
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.knowledge.dataset_repository import (
     SQLAlchemyDatasetRepository,
-    SQLAlchemyRagPipelineDatasetUpdates,
 )
 from services.dataset_knowledge_fs_upgrade_service import KnowledgeFSUpgradeModelPreferences
 from services.enterprise import rbac_service
@@ -198,11 +197,12 @@ def _ignore_index_update(
 def rag_pipeline_updates(
     sqlite_session_factory: sessionmaker[Session],
     operations: SQLAlchemyDatasetOperations,
-) -> SQLAlchemyRagPipelineDatasetUpdates:
+) -> SQLAlchemyDatasetRepository:
     del operations
-    return SQLAlchemyRagPipelineDatasetUpdates(
+    return SQLAlchemyDatasetRepository(
         session_factory=sqlite_session_factory,
         index_update_after_commit=_ignore_index_update,
+        revoke_keys_after_commit=lambda _session, _tokens: None,
     )
 
 
@@ -1156,7 +1156,7 @@ def test_update_model_provider_calls_run_after_snapshot_session_is_released(
 
 
 def test_prepare_and_stage_rag_pipeline_settings_in_caller_transaction(
-    rag_pipeline_updates: SQLAlchemyRagPipelineDatasetUpdates,
+    rag_pipeline_updates: SQLAlchemyDatasetRepository,
     model_configuration: RecordingModelConfiguration,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -1195,7 +1195,7 @@ def test_prepare_and_stage_rag_pipeline_settings_in_caller_transaction(
 
 
 def test_stage_rag_pipeline_settings_rejects_a_changed_snapshot(
-    rag_pipeline_updates: SQLAlchemyRagPipelineDatasetUpdates,
+    rag_pipeline_updates: SQLAlchemyDatasetRepository,
     model_configuration: RecordingModelConfiguration,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -1255,7 +1255,7 @@ def test_stage_rag_pipeline_settings_rejects_a_changed_snapshot(
     ],
 )
 def test_published_rag_pipeline_settings_reject_incompatible_changes(
-    rag_pipeline_updates: SQLAlchemyRagPipelineDatasetUpdates,
+    rag_pipeline_updates: SQLAlchemyDatasetRepository,
     model_configuration: RecordingModelConfiguration,
     sqlite_session_factory: sessionmaker[Session],
     dataset_values: dict[str, object],

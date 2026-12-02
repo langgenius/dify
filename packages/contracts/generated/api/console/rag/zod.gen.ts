@@ -97,6 +97,18 @@ export const zRagPipelineTransformResponse = z.object({
 })
 
 /**
+ * DatasetConcurrentUpdateError
+ *
+ * The dataset changed while it was being updated. Please retry the request.
+ */
+export const zDatasetConcurrentUpdateError = zErrorResponse.and(
+  z.object({
+    code: z.literal('dataset_concurrent_update'),
+    status: z.literal(409),
+  }),
+)
+
+/**
  * SimpleResultResponse
  */
 export const zSimpleResultResponse = z.object({
@@ -228,18 +240,6 @@ export const zRagPipelineWorkflowPublishResponse = z.object({
   created_at: z.int(),
   result: z.string(),
 })
-
-/**
- * DatasetConcurrentUpdateError
- *
- * The dataset changed while it was being updated. Please retry the request.
- */
-export const zDatasetConcurrentUpdateError = zErrorResponse.and(
-  z.object({
-    code: z.literal('dataset_concurrent_update'),
-    status: z.literal(409),
-  }),
-)
 
 /**
  * DatasourceContentPreviewPayload
@@ -1903,7 +1903,7 @@ export const zPostRagPipelinesByPipelineIdWorkflowsPublishedRunResponse =
 
 export const zDeleteRagPipelinesByPipelineIdWorkflowsByWorkflowIdPath = z.object({
   pipeline_id: z.uuid(),
-  workflow_id: z.string(),
+  workflow_id: z.uuid(),
 })
 
 /**
@@ -1915,7 +1915,7 @@ export const zPatchRagPipelinesByPipelineIdWorkflowsByWorkflowIdBody = zWorkflow
 
 export const zPatchRagPipelinesByPipelineIdWorkflowsByWorkflowIdPath = z.object({
   pipeline_id: z.uuid(),
-  workflow_id: z.string(),
+  workflow_id: z.uuid(),
 })
 
 /**
@@ -1925,7 +1925,7 @@ export const zPatchRagPipelinesByPipelineIdWorkflowsByWorkflowIdResponse = zWork
 
 export const zPostRagPipelinesByPipelineIdWorkflowsByWorkflowIdRestorePath = z.object({
   pipeline_id: z.uuid(),
-  workflow_id: z.string(),
+  workflow_id: z.uuid(),
 })
 
 /**

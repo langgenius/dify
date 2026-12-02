@@ -33,7 +33,6 @@ from core.app.entities.task_entities import (
 )
 from core.datasource.entities.datasource_entities import (
     DatasourceProviderType,
-    OnlineDriveBrowseFilesRequest,
 )
 from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasourcePlugin
 from core.entities.knowledge_entities import PipelineDataset, PipelineDocument
@@ -50,10 +49,12 @@ from models.dataset import Document, DocumentPipelineExecutionLog, Pipeline, bui
 from models.enums import DataSourceType, DocumentCreatedFrom, WorkflowRunTriggeredFrom
 from models.model import AppMode
 from repositories.workflow.factory import WorkflowRepositoryFactory
-from services.data_source.provider_service import DatasourceProviderService
+from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
 from services.file_service import FileService
 from services.knowledge.documents.creation import check_document_creation_limits
 from services.knowledge.documents.creation_adapters import load_document_creation_environment
+from services.knowledge.entities.resource_scope import DatasetRef
+from services.rag_pipeline.drive import get_files_in_folder
 from services.rag_pipeline.rag_pipeline_task_proxy import RagPipelineTaskProxy
 from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_draft_variable_service import DraftVarLoader, WorkflowDraftVariableService
@@ -88,7 +89,7 @@ class PipelineGenerator(BaseAppGenerator):
         *,
         execution_driver: "WorkflowRunDriver",
         documents: PipelineDocumentStore,
-        datasource_providers: DatasourceProviderService,
+        credentials: ActorAwareDatasourceCredentialGateway,
         knowledge_retrieval: "KnowledgeRetriever",
         summary_index_service: SummaryIndexServiceProtocol,
         files: FileService,
@@ -96,7 +97,7 @@ class PipelineGenerator(BaseAppGenerator):
     ) -> None:
         self._execution_driver = execution_driver
         self._documents = documents
-        self._datasource_providers = datasource_providers
+        self._credentials = credentials
         self._knowledge_retrieval = knowledge_retrieval
         self._summary_index_service = summary_index_service
         self._files = files
@@ -116,6 +117,7 @@ class PipelineGenerator(BaseAppGenerator):
         call_depth: int,
         workflow_thread_pool_id: str | None,
         is_retry: bool = False,
+        credential_actor_id: str | None = None,
     ) -> Generator[Mapping | str]: ...
 
     @overload
@@ -132,6 +134,7 @@ class PipelineGenerator(BaseAppGenerator):
         call_depth: int,
         workflow_thread_pool_id: str | None,
         is_retry: bool = False,
+        credential_actor_id: str | None = None,
     ) -> Mapping[str, Any]: ...
 
     @overload
@@ -148,6 +151,7 @@ class PipelineGenerator(BaseAppGenerator):
         call_depth: int,
         workflow_thread_pool_id: str | None,
         is_retry: bool = False,
+        credential_actor_id: str | None = None,
     ) -> Mapping[str, Any] | Generator[Mapping | str]: ...
 
     def generate(
@@ -163,6 +167,7 @@ class PipelineGenerator(BaseAppGenerator):
         call_depth: int = 0,
         workflow_thread_pool_id: str | None = None,
         is_retry: bool = False,
+        credential_actor_id: str | None = None,
     ) -> Mapping[str, Any] | Generator[Mapping | str] | None:
         """Run a pipeline with a dataset and datasource arguments for its workflow.
 
@@ -179,7 +184,13 @@ class PipelineGenerator(BaseAppGenerator):
         start_node_id: str = args["start_node_id"]
         datasource_type = DatasourceProviderType(args["datasource_type"])
         datasource_info_list: list[Mapping[str, Any]] = self._format_datasource_info_list(
-            datasource_type, args["datasource_info_list"], pipeline, workflow, start_node_id, user
+            datasource_type,
+            args["datasource_info_list"],
+            pipeline,
+            workflow,
+            start_node_id,
+            user,
+            credential_actor_id=credential_actor_id,
         )
         batch = time.strftime("%Y%m%d%H%M%S") + str(secrets.randbelow(900000) + 100000)
         # convert to app config
@@ -230,6 +241,7 @@ class PipelineGenerator(BaseAppGenerator):
         rag_pipeline_invoke_entities = []
         for i, datasource_info in enumerate(datasource_info_list):
             workflow_run_id = str(uuid.uuid4())
+            execution_log_id = None
             document_id = args.get("original_document_id") or None
             if invoke_from == InvokeFrom.PUBLISHED_PIPELINE and not is_retry:
                 document_id = document_id or documents[i].id
@@ -242,8 +254,14 @@ class PipelineGenerator(BaseAppGenerator):
                     pipeline_id=pipeline.id,
                     created_by=user.id,
                 )
-                session.add(document_pipeline_execution_log)
+                self._documents.record_pipeline_execution(
+                    session,
+                    DatasetRef(pipeline.tenant_id, dataset.id).document(document_id),
+                    document_pipeline_execution_log,
+                )
+                execution_log_id = document_pipeline_execution_log.id
             application_generate_entity = RagPipelineGenerateEntity(
+                use_account_credentials=isinstance(user, Account) and credential_actor_id == user.id,
                 user_from=UserFrom.ACCOUNT if isinstance(user, Account) else UserFrom.END_USER,
                 task_id=str(uuid.uuid4()),
                 app_config=pipeline_config,
@@ -308,6 +326,7 @@ class PipelineGenerator(BaseAppGenerator):
             else:
                 rag_pipeline_invoke_entities.append(
                     RagPipelineInvokeEntity(
+                        execution_log_id=execution_log_id,
                         pipeline_id=pipeline.id,
                         user_id=user.id,
                         tenant_id=pipeline.tenant_id,
@@ -417,6 +436,7 @@ class PipelineGenerator(BaseAppGenerator):
                 invoke_from,
                 user,
                 tenant_id=pipeline.tenant_id,
+                write_draft_variables=workflow.version == Workflow.VERSION_DRAFT,
             )
             try:
                 response = self._handle_response(
@@ -496,6 +516,7 @@ class PipelineGenerator(BaseAppGenerator):
             invoke_from=InvokeFrom.DEBUGGER,
             call_depth=0,
             workflow_execution_id=str(uuid.uuid4()),
+            use_account_credentials=isinstance(user, Account),
             single_iteration_run=RagPipelineGenerateEntity.SingleIterationRunEntity(
                 node_id=node_id, inputs=args["inputs"]
             ),
@@ -599,6 +620,7 @@ class PipelineGenerator(BaseAppGenerator):
             stream=streaming,
             invoke_from=InvokeFrom.DEBUGGER,
             extras={"auto_generate_conversation_name": False},
+            use_account_credentials=isinstance(user, Account),
             single_loop_run=RagPipelineGenerateEntity.SingleLoopRunEntity(node_id=node_id, inputs=args["inputs"]),
             workflow_execution_id=str(uuid.uuid4()),
         )
@@ -879,144 +901,55 @@ class PipelineGenerator(BaseAppGenerator):
         workflow: Workflow,
         start_node_id: str,
         user: Account | EndUser,
+        *,
+        credential_actor_id: str | None = None,
     ) -> list[Mapping[str, Any]]:
         """
         Format datasource info list.
         """
-        if datasource_type == DatasourceProviderType.ONLINE_DRIVE:
-            all_files: list[Mapping[str, Any]] = []
-            datasource_node_data = None
-            datasource_nodes = workflow.graph_dict.get("nodes", [])
-            for datasource_node in datasource_nodes:
-                if datasource_node.get("id") == start_node_id:
-                    datasource_node_data = datasource_node.get("data", {})
-                    break
-            if not datasource_node_data:
-                raise ValueError("Datasource node data not found")
-
-            from core.datasource.datasource_manager import DatasourceManager
-
-            datasource_runtime = DatasourceManager.get_datasource_runtime(
-                provider_id=f"{datasource_node_data.get('plugin_id')}/{datasource_node_data.get('provider_name')}",
-                datasource_name=datasource_node_data.get("datasource_name"),
-                tenant_id=pipeline.tenant_id,
-                datasource_type=DatasourceProviderType(datasource_type),
-            )
-            credentials = self._datasource_providers.get_datasource_credentials(
-                tenant_id=pipeline.tenant_id,
-                provider=datasource_node_data.get("provider_name"),
-                plugin_id=datasource_node_data.get("plugin_id"),
-                credential_id=datasource_node_data.get("credential_id"),
-            )
-            if credentials:
-                datasource_runtime.runtime.credentials = credentials
-            datasource_runtime = cast(OnlineDriveDatasourcePlugin, datasource_runtime)
-
-            for datasource_info in datasource_info_list:
-                if datasource_info.get("id") and datasource_info.get("type") == "folder":
-                    # get all files in the folder
-                    self._get_files_in_folder(
-                        datasource_runtime,
-                        datasource_info.get("id", ""),
-                        datasource_info.get("bucket", None),
-                        user.id,
-                        all_files,
-                        datasource_info,
-                        None,
-                    )
-                else:
-                    all_files.append(
-                        {
-                            "id": datasource_info.get("id", ""),
-                            "name": datasource_info.get("name", "untitled"),
-                            "bucket": datasource_info.get("bucket", None),
-                            "credential_id": datasource_info.get("credential_id"),
-                        }
-                    )
-            return all_files
-        else:
+        if datasource_type not in (DatasourceProviderType.ONLINE_DOCUMENT, DatasourceProviderType.ONLINE_DRIVE):
             return datasource_info_list
-
-    def _get_files_in_folder(
-        self,
-        datasource_runtime: OnlineDriveDatasourcePlugin,
-        prefix: str,
-        bucket: str | None,
-        user_id: str,
-        all_files: list,
-        datasource_info: Mapping[str, Any],
-        next_page_parameters: dict[str, Any] | None = None,
-        _visited_folder_ids: set[str] | None = None,
-    ):
-        """
-        Get files in a folder.
-
-        Recursively lists all files inside the given folder prefix.
-        ``_visited_folder_ids`` tracks folders already expanded so that a
-        self-referencing folder (where the API returns the folder as its own
-        child) cannot cause infinite recursion.
-        """
-        if _visited_folder_ids is None:
-            _visited_folder_ids = set()
-
-        # Guard: skip folders we have already expanded to prevent infinite
-        # recursion from self-referencing folder entries in the API response.
-        if prefix in _visited_folder_ids:
-            return
-        _visited_folder_ids.add(prefix)
-
-        result_generator = datasource_runtime.online_drive_browse_files(
-            user_id=user_id,
-            request=OnlineDriveBrowseFilesRequest(
-                bucket=bucket,
-                prefix=prefix,
-                max_keys=20,
-                next_page_parameters=next_page_parameters,
-            ),
-            provider_type=datasource_runtime.datasource_provider_type(),
-        )
-        is_truncated = False
-        has_files = False
-        for result in result_generator:
-            for files in result.result:
-                for file in files.files:
-                    has_files = True
-                    if file.type == "folder":
-                        if file.id in _visited_folder_ids:
-                            continue
-                        self._get_files_in_folder(
-                            datasource_runtime,
-                            file.id,
-                            bucket,
-                            user_id,
-                            all_files,
-                            datasource_info,
-                            None,
-                            _visited_folder_ids,
-                        )
-                    else:
-                        all_files.append(
-                            {
-                                "id": file.id,
-                                "name": file.name,
-                                "bucket": bucket,
-                                "credential_id": datasource_info.get("credential_id"),
-                            }
-                        )
-                is_truncated = files.is_truncated
-                next_page_parameters = files.next_page_parameters
-
-        # Guard: only follow pagination when the API actually returned files.
-        # An empty folder that incorrectly reports ``is_truncated=True`` would
-        # otherwise recurse forever on the same empty page.
-        if is_truncated and has_files:
-            self._get_files_in_folder(
-                datasource_runtime,
-                prefix,
-                bucket,
-                user_id,
-                all_files,
-                datasource_info,
-                next_page_parameters,
-                _visited_folder_ids,
+        node = next((n["data"] for n in workflow.graph_dict.get("nodes", []) if n.get("id") == start_node_id), None)
+        if not node or node.get("provider_type", datasource_type) != datasource_type:
+            raise ValueError("Datasource node data not found")
+        provider, plugin_id = node["provider_name"], node["plugin_id"]
+        results: list[Mapping[str, Any]] = []
+        for item in datasource_info_list:
+            selected = self._credentials.select_id(
+                workspace_id=pipeline.tenant_id,
+                actor_id=credential_actor_id,
+                provider=provider,
+                plugin_id=plugin_id,
+                credential_id=item.get("credential_id") or node.get("credential_id"),
             )
+            item = {**item, "credential_id": selected}
+            if datasource_type == DatasourceProviderType.ONLINE_DRIVE and item.get("type") == "folder":
+                from core.datasource.datasource_manager import DatasourceManager
+
+                runtime = cast(
+                    OnlineDriveDatasourcePlugin,
+                    DatasourceManager.get_datasource_runtime(
+                        provider_id=f"{plugin_id}/{provider}",
+                        datasource_name=node["datasource_name"],
+                        tenant_id=pipeline.tenant_id,
+                        datasource_type=datasource_type,
+                    ),
+                )
+                runtime.runtime.credentials = (
+                    self._credentials.resolve(
+                        workspace_id=pipeline.tenant_id,
+                        actor_id=credential_actor_id,
+                        credential_id=selected,
+                        provider=provider,
+                        plugin_id=plugin_id,
+                    )
+                    if selected
+                    else {}
+                )
+                folder_id = item.get("id")
+                if not isinstance(folder_id, str) or not folder_id:
+                    raise ValueError("Missing drive folder ID")
+                get_files_in_folder(runtime, folder_id, item.get("bucket"), user.id, results, item)
+            else:
+                results.append(item)
+        return results
