@@ -83,7 +83,10 @@ process has its own pool, so concurrency alone does not limit fleet RPM or TPM. 
 must still fit the client's 256 KiB cap. For a 500k-token input taking 30 s across 11 serial requests,
 start in staging with concurrency 3, 128 items / 512 KiB per batch and a 15000 ms check
 budget. Four waves of equally slow batches would take about 11 s; this is not a p95 estimate.
-Measure cold-cache check latency, unchecked batches and HTTP 429s before tuning the budget.
+Each enabled check logs `elapsed_s` (caller wait in seconds, including verdict-cache I/O) and
+`batch_count` (moderation POST attempts, including HTTP failures). Cache hits, denied RPM slots
+and cancelled queued batches do not count. Parallel batches share one timing record; each
+streaming buffer gets its own. Measure cold-cache latency, skips and HTTP 429s before tuning the budget.
 At concurrency 1 a 15 s budget will not finish the same 30 s workload.
 
 Redis stores only HMAC-SHA256 digests scoped to the tenant, credential,

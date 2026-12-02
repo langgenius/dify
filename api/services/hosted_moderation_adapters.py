@@ -145,7 +145,7 @@ class OpenAIHostedModerationClient:
                         )
                     gevent.sleep(delay)
 
-                send = partial(self._send, str(endpoint), texts, time_left)
+                send = partial(self._send, str(endpoint), texts, time_left, deadline.record_batch_start)
                 verdicts = (
                     send()
                     if cooperative or in_batch_worker
@@ -160,8 +160,14 @@ class OpenAIHostedModerationClient:
         finally:
             waiting = False
 
-    def _send(self, endpoint: str, texts: Sequence[str], time_left: Callable[[], float]) -> tuple[bool, ...]:
-        """Start one HTTPS POST only while time remains; bound I/O by the remaining time and close its body."""
+    def _send(
+        self,
+        endpoint: str,
+        texts: Sequence[str],
+        time_left: Callable[[], float],
+        record_batch_start: Callable[[], None],
+    ) -> tuple[bool, ...]:
+        """Count and attempt one HTTPS POST while time remains; close its body even on failure."""
 
         def check_write(event: str, _info: Mapping[str, object]) -> None:
             # A blocking pool checkout, DNS lookup or TLS handshake can finish after the caller has left.
@@ -169,11 +175,13 @@ class OpenAIHostedModerationClient:
                 time_left()
 
         try:
+            timeout = httpx.Timeout(time_left())
+            record_batch_start()
             response = self._http_client.post(
                 endpoint,
                 headers=self._headers,
                 json={"model": _MODEL, "input": list(texts)},
-                timeout=httpx.Timeout(time_left()),
+                timeout=timeout,
                 extensions={"trace": check_write},
                 follow_redirects=False,
                 ssl_verify=True,

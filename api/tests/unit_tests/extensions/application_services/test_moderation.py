@@ -435,6 +435,7 @@ def test_platform_switch_applies_to_manager_cache_and_preserves_explicit_policy(
 
 
 def test_platform_moderation_applies_the_configured_segment_and_batch_limits(
+    caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
     hosted_moderation_quota: MagicMock,
@@ -452,6 +453,7 @@ def test_platform_moderation_applies_the_configured_segment_and_batch_limits(
     batches: list[list[str]] = []
     pair = Barrier(2, timeout=5)
     workers: set[Thread] = set()
+    caplog.set_level("INFO", logger="services.hosted_moderation_service")
 
     def moderate(request: httpx.Request) -> httpx.Response:
         texts: list[str] = json.loads(request.content)["input"]
@@ -477,6 +479,7 @@ def test_platform_moderation_applies_the_configured_segment_and_batch_limits(
             )
             guard.check_inputs(messages)
             assert sorted(batches) == sorted(expected)
+    assert sum("batch_count=4 elapsed_s=" in message for message in caplog.messages) == 2
     assert len(workers) == 2
     admissions = hosted_moderation_quota.call_args_list
     assert len(admissions) == 2 * len(expected)
@@ -544,7 +547,13 @@ def test_platform_guard_uses_openai_and_preserves_quota_and_failure_contracts(
     ]
     batches: list[list[str]] = []
 
+    now = 0.0
+    monkeypatch.setattr("services.hosted_moderation_service.monotonic", lambda: now)
+    caplog.set_level("INFO", logger="services.hosted_moderation_service")
+
     def moderate(request: httpx.Request) -> httpx.Response:
+        nonlocal now
+        now += 0.125
         assert request.headers["Authorization"] == "Bearer server-key"
         assert request.headers["OpenAI-Organization"] == "server-org"
         assert str(request.url) == "https://moderation.example/internal/v1/moderations"
@@ -585,6 +594,10 @@ def test_platform_guard_uses_openai_and_preserves_quota_and_failure_contracts(
         assert reservation.state == ModelQuotaReservationState.COMMITTED
         assert len(reservation.commits) == 1
     assert batches == expected_batches
+    summaries = [message for message in caplog.messages if "source=openai_batch" in message]
+    assert len(summaries) == 1 + int(generated)
+    expected_stats = "batch_count=0 elapsed_s=0.000" if no_post else "batch_count=1 elapsed_s=0.125"
+    assert all(message.endswith(expected_stats) for message in summaries)
     if scenario == "rpm_pool_unavailable":
         hosted_moderation_quota.assert_not_called()
         assert "Hosted moderation admission unavailable." in caplog.text

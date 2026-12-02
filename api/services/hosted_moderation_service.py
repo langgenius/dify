@@ -6,6 +6,7 @@ from concurrent.futures import FIRST_COMPLETED, Executor, Future, wait
 from contextvars import copy_context
 from dataclasses import dataclass
 from itertools import islice
+from threading import Lock
 from time import monotonic
 from typing import Protocol, Self
 
@@ -32,11 +33,26 @@ class HostedModerationCheckTimeoutError(HostedModerationUnavailableError):
         super().__init__("Hosted moderation check timed out.")
 
 
-@dataclass(frozen=True, slots=True)
 class HostedModerationDeadline:
-    """Absolute monotonic cutoff shared by every live batch of one check, never by separate stream buffers."""
+    """Share one monotonic cutoff and count outbound batch attempts within it, independently for each check."""
 
-    expires_at: float
+    def __init__(self, expires_at: float) -> None:
+        """Bind the absolute cutoff before any batch has started its POST."""
+        self._expires_at = expires_at
+        self._batch_count = 0
+        self._lock = Lock()
+
+    @property
+    def batch_count(self) -> int:
+        """Return the number of POST attempts, including any still in flight."""
+        with self._lock:
+            return self._batch_count
+
+    def record_batch_start(self) -> None:
+        """Count an admitted batch just before transport dispatch, or refuse an expired attempt."""
+        with self._lock:
+            self.require_remaining()
+            self._batch_count += 1
 
     @classmethod
     def after_ms(cls, timeout_ms: int) -> Self:
@@ -47,7 +63,7 @@ class HostedModerationDeadline:
 
     def remaining(self) -> float:
         """Return nonnegative seconds suitable for a bounded wait, even after expiry."""
-        return max(0.0, self.expires_at - monotonic())
+        return max(0.0, self._expires_at - monotonic())
 
     def require_remaining(self) -> float:
         """Return positive seconds left or fail before starting work or accepting a late result."""
@@ -229,44 +245,59 @@ class BatchedHostedModerationService:
         if not phase_config["enabled"]:
             return
 
-        texts = tuple(dict.fromkeys(text for text in segments if text))
-        if not texts:
-            return
-        cache = self._cache
-        cached = cache.lookup(context.tenant_id, texts) if cache is not None else {}
-        preset = phase_config.get("preset_response")
-        message = preset if isinstance(preset, str) else ""
-        if any(cached.get(text) is True for text in texts):
-            self._reject(context, phase, message)
-        if cache_only:
-            return
-        if self._client is None:
-            raise HostedModerationUnavailableError("Hosted moderation credentials are not configured.")
+        started_at = monotonic()
+        deadline: HostedModerationDeadline | None = None
+        event = "check interrupted"
+        level = logging.INFO
+        try:
+            texts = tuple(dict.fromkeys(text for text in segments if text))
+            if not texts:
+                event = "check empty"
+                return
+            cache = self._cache
+            cached = cache.lookup(context.tenant_id, texts) if cache is not None else {}
+            preset = phase_config.get("preset_response")
+            message = preset if isinstance(preset, str) else ""
+            if any(cached.get(text) is True for text in texts):
+                raise ModerationRejectedError(phase, message)
+            if cache_only:
+                event = "cache-only check completed"
+                return
+            if self._client is None:
+                raise HostedModerationUnavailableError("Hosted moderation credentials are not configured.")
 
-        deadline = HostedModerationDeadline.after_ms(self._check_timeout_ms)
-        misses = (text for text in texts if cached.get(text) is not False)
-        batches = _batches(misses, max_items=self._batch_max_items, max_text_bytes=self._batch_max_text_bytes)
+            deadline = HostedModerationDeadline.after_ms(self._check_timeout_ms)
+            misses = (text for text in texts if cached.get(text) is not False)
+            batches = _batches(misses, max_items=self._batch_max_items, max_text_bytes=self._batch_max_text_bytes)
 
-        def accept(verdicts: dict[str, bool]) -> None:
-            """Cache only verified results in this tenant's scope and enforce any confirmed rejection."""
-            if cache is not None:
-                cache.store(context.tenant_id, verdicts)
-            if any(verdicts.values()):
-                self._reject(context, phase, message)
+            def accept(verdicts: dict[str, bool]) -> None:
+                """Cache only verified results in this tenant's scope and enforce any confirmed rejection."""
+                if cache is not None:
+                    cache.store(context.tenant_id, verdicts)
+                if any(verdicts.values()):
+                    raise ModerationRejectedError(phase, message)
 
-        if self._batch_pool is None:
-            for batch in batches:
-                accept(_classify_batch(self._client, batch, deadline))
-        else:
-            self._batch_pool.check(self._client, batches, accept, deadline)
-
-    @staticmethod
-    def _reject(context: AppRequestContext, phase: ModerationPhase, message: str) -> None:
-        """Log only scope and phase, and raise the same rejection for live and cached flags."""
-        logger.warning(
-            "Platform moderation rejected content. tenant_id=%s app_id=%s phase=%s source=openai_batch",
-            context.tenant_id,
-            context.app_id,
-            phase,
-        )
-        raise ModerationRejectedError(phase, message)
+            if self._batch_pool is None:
+                for batch in batches:
+                    accept(_classify_batch(self._client, batch, deadline))
+            else:
+                self._batch_pool.check(self._client, batches, accept, deadline)
+            event = "check completed"
+        except ModerationRejectedError:
+            level, event = logging.WARNING, "rejected content"
+            raise
+        except HostedModerationUnavailableError:
+            event = "check unavailable"
+            raise
+        finally:
+            logger.log(
+                level,
+                "Platform moderation %s. tenant_id=%s app_id=%s phase=%s source=openai_batch "
+                "batch_count=%d elapsed_s=%.3f",
+                event,
+                context.tenant_id,
+                context.app_id,
+                phase,
+                deadline.batch_count if deadline is not None else 0,
+                monotonic() - started_at,
+            )

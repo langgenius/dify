@@ -185,6 +185,7 @@ def test_redis_stores_only_scoped_digests_and_booleans_with_ttl(config_overrides
 
 
 def test_a_rebuilt_service_reuses_redis_verdicts_and_only_sends_new_segments(
+    caplog: pytest.LogCaptureFixture,
     openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
     rpm_quota: tuple[Callable[[], int], MagicMock],
 ) -> None:
@@ -212,7 +213,9 @@ def test_a_rebuilt_service_reuses_redis_verdicts_and_only_sends_new_segments(
     )
     service().check_segments(context, rule=rule, segments=["system", "prior"], phase="input")
     service().check_segments(context, rule=rule, segments=["system", "prior", "new"], phase="input")
-    service().check_segments(context, rule=rule, segments=["prior", "new"], phase="input")
+    with caplog.at_level("INFO", logger="services.hosted_moderation_service"):
+        service().check_segments(context, rule=rule, segments=["prior", "new"], phase="input")
+    assert "batch_count=0 elapsed_s=" in caplog.messages[-1]
     assert [json.loads(request.content)["input"] for request in requests] == [["system", "prior"], ["new"]]
     assert commands.call_count == 2
     assert len(redis.entries) == 3
