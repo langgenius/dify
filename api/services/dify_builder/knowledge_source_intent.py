@@ -212,6 +212,13 @@ def record_source_intent(context: DifyBuilderContext, value: object) -> None:
         }
 
 
+def can_refresh_legacy_selection(context: DifyBuilderContext) -> bool:
+    """An old discovery-only form can resume with a fresh, actor-scoped space search."""
+    from services.knowledge_fs.feature_service import get_knowledge_fs_features
+
+    return bool(context.resource_selection.get("knowledge_decision_pending")) and get_knowledge_fs_features().enabled
+
+
 def established_source_required(context: DifyBuilderContext) -> bool:
     """Keep required intent for its logical task, including ordinary Resume.
 

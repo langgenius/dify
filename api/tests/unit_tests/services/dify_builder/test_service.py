@@ -1046,7 +1046,14 @@ def test_initial_plan_approval_does_not_require_a_staged_repair(
     assert view.decision.default_option_id == "approve_plan"
 
 
-def test_every_backend_waiting_action_has_a_ui_path() -> None:
+def test_every_backend_waiting_action_has_a_ui_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    from services.knowledge_fs import feature_service
+
+    monkeypatch.setattr(
+        feature_service,
+        "get_knowledge_fs_features",
+        lambda: feature_service.KnowledgeFSFeatures(enabled=True, upload_enabled=True, agent_enabled=False),
+    )
     # No exemptions needed: BUILD_INITIAL_PLAN is a working/pass-through
     # state now (state.py), not a waiting one, so it has no entry in
     # _BACKEND_ACTIONS_FOR at all -- see test_initial_plan_state_offers_no_actions.
@@ -1057,6 +1064,9 @@ def test_every_backend_waiting_action_has_a_ui_path() -> None:
                 *service_module._ACTIONS_FOR.get(state, []),
                 *service_module._actions_for(state),
                 *service_module._actions_for(state, DifyBuilderContext(resource_selection={"refresh_required": True})),
+                *service_module._actions_for(
+                    state, DifyBuilderContext(resource_selection={"knowledge_decision_pending": {"card_key": "old"}})
+                ),
             ]
         }
         assert backend_kinds <= surfaced_kinds, f"{state}: hidden backend actions {backend_kinds - surfaced_kinds}"

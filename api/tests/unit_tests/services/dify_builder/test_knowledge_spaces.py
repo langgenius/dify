@@ -71,5 +71,45 @@ def test_native_graph_uses_only_confirmed_spaces_and_preserves_query_and_result(
     knowledge_spaces.validate_space_changes(graph, graph, tenant_id="tenant", account_id="member", confirmed_ids=[])
 
 
+def test_space_without_models_is_offered_as_needing_setup(monkeypatch):
+    summary = Mock(
+        name="summary",
+        model_profile={"embeddingProfile": None, "retrievalProfile": None},
+        document_count=1,
+        description="Refund policy",
+    )
+    summary.name = "Refund policy"
+    monkeypatch.setattr(
+        knowledge_spaces, "list_spaces", Mock(return_value=[Mock(control_space_id=SPACE, technical_summary=summary)])
+    )
+    (ref,) = build._space_refs("tenant", "member")
+    assert (ref.id, ref.label, ref.readiness) == (SELECTED, "Refund policy", "waiting_setup")
+
+
 def test_no_substitution_for_required_retrieval():
     assert knowledge_spaces.bind_generated_retrieval({"nodes": [{"id": "llm", "data": {"type": "llm"}}]}, [SPACE])
+
+
+def test_existing_waiting_card_can_rediscover_without_waiving_its_goal(monkeypatch):
+    from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
+    from core.dify_builder.state import PcState
+    from services.dify_builder.application.handlers_build import handle_goal_analysis
+    from services.dify_builder.service import _actions_for
+    from services.knowledge_fs import feature_service
+
+    monkeypatch.setattr(feature_service, "get_knowledge_fs_features", Mock(return_value=Mock(enabled=True)))
+    context = DifyBuilderContext(
+        goal_text="Use the refund policy",
+        resource_selection={"knowledge_decision_pending": {"options": ["retain", "waive"]}},
+    )
+    assert [action.id for action in _actions_for(PcState.BUILD_GOAL_ANALYSIS, context)] == ["rediscover_resources"]
+    turn = Turn(actor=Actor(account_id="member", tenant_id="tenant"), action=Action(kind="rediscover_resources"))
+    result = handle_goal_analysis(
+        Mock(),
+        turn,
+        Session(app_id="app", entry_mode=EntryMode.BUILD, current_state=PcState.BUILD_GOAL_ANALYSIS),
+        context,
+    )
+    assert result.next == PcState.BUILD_INITIAL_PLAN
+    assert context.resource_selection == {}
+    assert context.goal_text == "Use the refund policy"
