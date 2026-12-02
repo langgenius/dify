@@ -328,8 +328,8 @@ export function WorkflowToolDrawer({
     <>
       <WorkflowToolDrawerFrame
         onHide={onHide}
-        title={t(($) => $['common.workflowAsTool'], { ns: 'navigation' })!}
-        closeLabel={t(($) => $['operation.close'], { ns: 'common' })!}
+        title={t(($) => $['common.workflowAsTool'], { ns: 'navigation' })}
+        closeLabel={t(($) => $['operation.close'], { ns: 'common' })}
       >
         <form
           className="flex h-full flex-col"
@@ -368,7 +368,7 @@ export function WorkflowToolDrawer({
                   </IconPickerTrigger>
                   <Input
                     className="h-10 min-w-0 flex-1"
-                    placeholder={t(($) => $['createTool.toolNamePlaceHolder'], { ns: 'tools' })!}
+                    placeholder={t(($) => $['createTool.toolNamePlaceHolder'], { ns: 'tools' })}
                     value={label}
                     onValueChange={(value) => setLabel(value)}
                   />
@@ -394,7 +394,7 @@ export function WorkflowToolDrawer({
               </div>
               <Input
                 className="h-10"
-                placeholder={t(($) => $['createTool.nameForToolCallPlaceHolder'], { ns: 'tools' })!}
+                placeholder={t(($) => $['createTool.nameForToolCallPlaceHolder'], { ns: 'tools' })}
                 value={name}
                 onValueChange={(value) => setName(value)}
               />
@@ -491,7 +491,7 @@ export function WorkflowToolDrawer({
                               {
                                 ns: 'tools',
                               },
-                            )!}
+                            )}
                             value={item.description}
                             onChange={(e) =>
                               handleParameterChange('description', e.target.value, index)

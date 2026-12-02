@@ -80,7 +80,7 @@ const renderComponent = (
 }
 
 const openOperationsPopover = async (user: ReturnType<typeof userEvent.setup>) => {
-  const trigger = screen.getByRole('button', { name: 'common.operation.more' }) as HTMLButtonElement
+  const trigger = screen.getByRole<HTMLButtonElement>('button', { name: 'common.operation.more' })
   await user.click(trigger)
 }
 

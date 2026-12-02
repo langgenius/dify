@@ -121,7 +121,7 @@ const normalizeEnabledConfig = (value: unknown): { enabled: boolean } | null => 
   return {
     ...value,
     enabled: getBoolean(value.enabled),
-  } as { enabled: boolean }
+  }
 }
 
 const normalizeTextToSpeech = (value: unknown): ModelConfig['text_to_speech'] => {
@@ -139,7 +139,7 @@ const normalizeTextToSpeech = (value: unknown): ModelConfig['text_to_speech'] =>
     voice: getOptionalString(value.voice),
     language: getOptionalString(value.language),
     ...(autoPlay ? { autoPlay } : {}),
-  } as ModelConfig['text_to_speech']
+  }
 }
 
 const normalizeAnnotationReply = (value: unknown): ModelConfig['annotation_reply'] => {
@@ -155,7 +155,7 @@ const normalizeAnnotationReply = (value: unknown): ModelConfig['annotation_reply
       embedding_provider_name: getString(embeddingModel.embedding_provider_name),
       embedding_model_name: getString(embeddingModel.embedding_model_name),
     },
-  } as ModelConfig['annotation_reply']
+  }
 }
 
 const normalizeModeration = (value: unknown): ModelConfig['sensitive_word_avoidance'] => {
@@ -166,7 +166,7 @@ const normalizeModeration = (value: unknown): ModelConfig['sensitive_word_avoida
     enabled: getBoolean(value.enabled),
     type: getOptionalString(value.type),
     config: isRecord(value.config) ? value.config : undefined,
-  } as ModelConfig['sensitive_word_avoidance']
+  }
 }
 
 const normalizeSuggestedQuestionsAfterAnswer = (
@@ -178,7 +178,7 @@ const normalizeSuggestedQuestionsAfterAnswer = (
     ...value,
     enabled: getBoolean(value.enabled),
     prompt: getOptionalString(value.prompt),
-  } as ModelConfig['suggested_questions_after_answer']
+  }
 }
 
 const normalizeFileUploadSection = (value: unknown, includeDetail = false) => {
@@ -208,7 +208,7 @@ const normalizeFileUpload = (value: unknown): ModelConfig['file_upload'] => {
     allowed_file_extensions: getStringArray(value.allowed_file_extensions),
     allowed_file_upload_methods: getTransferMethods(value.allowed_file_upload_methods),
     number_limits: getNumber(value.number_limits, 0),
-  } as ModelConfig['file_upload']
+  }
 }
 
 const normalizeExternalDataTools = (
@@ -326,7 +326,7 @@ const normalizeAgentTool = (
     ),
     notAuthor: toolInCollectionList?.is_team_authorization === false,
     credential_id: getOptionalString(tool.credential_id),
-  } as AgentToolItem
+  }
 }
 
 const BasicAppPreview: FC<Props> = ({ appId, appDetail }) => {

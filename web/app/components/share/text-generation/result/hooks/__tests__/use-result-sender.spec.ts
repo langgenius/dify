@@ -138,16 +138,16 @@ describe('result sending', () => {
 
     const callbacks = mocks.completion.mock.calls[0]![1] as CompletionHandlers
     act(() => {
-      callbacks.onData!('Hello', false, { messageId: 'message-1', taskId: 'task-1' })
-      callbacks.onData!(' world', false, { messageId: 'message-1', taskId: 'task-1' })
+      callbacks.onData('Hello', false, { messageId: 'message-1', taskId: 'task-1' })
+      callbacks.onData(' world', false, { messageId: 'message-1', taskId: 'task-1' })
     })
     expect(result.current.state.completionRes).toBe('Hello world')
     expect(result.current.state.currentTaskId).toBe('task-1')
     act(() => {
-      callbacks.onMessageReplace!({ answer: 'Replaced' })
+      callbacks.onMessageReplace({ answer: 'Replaced' })
     })
     act(() => {
-      callbacks.onCompleted!()
+      callbacks.onCompleted()
     })
     expect(result.current.state.completionRes).toBe('Replaced')
     expect(result.current.state.messageId).toBe('message-1')
@@ -203,7 +203,7 @@ describe('result sending', () => {
       expect(onCompleted).toHaveBeenCalledExactlyOnceWith('', 7, false)
       const callbacks = mocks.completion.mock.calls[0]![1] as CompletionHandlers
       act(() => {
-        callbacks[callback]!()
+        callbacks[callback]()
       })
       expect(notify).toHaveBeenCalledWith({
         type: 'warning',
@@ -229,11 +229,11 @@ describe('result sending', () => {
       })
       const callbacks = mocks.completion.mock.calls[0]![1] as CompletionHandlers
       act(() => {
-        callbacks.onData!('Partial answer', false, { messageId: 'message-1', taskId: '   ' })
+        callbacks.onData('Partial answer', false, { messageId: 'message-1', taskId: '   ' })
       })
       expect(result.current.state.currentTaskId).toBeNull()
       act(() => {
-        callbacks[callback]!()
+        callbacks[callback]()
       })
       await act(async () => {
         timeout()

@@ -65,7 +65,7 @@ const schema = {
   required: true,
   placeholder: { en_US: 'Enter API key' },
 }
-const mockProvider = modelProviderDetailsQueryOptions().select!({
+const mockProvider = modelProviderDetailsQueryOptions().select({
   data: [
     createProviderResponseFixture({
       provider: 'test-provider',
