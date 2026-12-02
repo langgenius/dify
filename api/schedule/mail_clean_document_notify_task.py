@@ -3,9 +3,9 @@ import time
 from collections import defaultdict
 
 import click
+from celery import shared_task
 from sqlalchemy import select
 
-import app
 from configs import dify_config
 from core.db.session_factory import session_factory
 from enums import CloudPlan
@@ -18,7 +18,7 @@ from services.feature_service import FeatureService
 logger = logging.getLogger(__name__)
 
 
-@app.celery.task(queue="dataset")
+@shared_task(queue="dataset")
 def mail_clean_document_notify_task():
     """Notify workspace owners of newly disabled documents in their preferred language.
 
