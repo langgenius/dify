@@ -862,9 +862,11 @@ class TestAgentAppType:
         assert sqlite_session.get(Agent, backing_agent.id).name == "Old"  # type: ignore[union-attr]
 
     def test_delete_agent_app_archives_backing_agent(self, sqlite_session: Session) -> None:
+        """Archive the backing Agent and retire its Workflow Binding before publishing cleanup."""
         app, backing_agent = _persist_agent_app(sqlite_session)
         workflow_app = _persist_app(sqlite_session, tenant_id=app.tenant_id, name="Workflow")
         workflow_app.mode = AppMode.WORKFLOW
+        snapshot_id = str(uuid4())
         referencing_workflow = Workflow.new(
             tenant_id=app.tenant_id,
             app_id=workflow_app.id,
@@ -885,7 +887,7 @@ class TestAgentAppType:
             node_id="agent-node",
             binding_type=WorkflowAgentBindingType.ROSTER_AGENT,
             agent_id=backing_agent.id,
-            current_snapshot_id="snapshot-1",
+            current_snapshot_id=snapshot_id,
             node_job_config={},
         )
         workflow_agents = [
@@ -914,8 +916,35 @@ class TestAgentAppType:
             agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
             backend_binding_ref="binding-ref",
         )
+        workflow_workspace = AgentWorkspace(
+            tenant_id=workflow_app.tenant_id,
+            app_id=workflow_app.id,
+            owner_type=AgentWorkspaceOwnerType.WORKFLOW_RUN,
+            owner_id=str(uuid4()),
+            owner_scope_key=f"{workflow_binding.node_id}:{workflow_binding.id}",
+            backend_workspace_ref="workflow-workspace-ref",
+        )
+        backing_agent_binding = AgentWorkspaceBinding(
+            tenant_id=workflow_app.tenant_id,
+            app_id=workflow_app.id,
+            workspace_id=workflow_workspace.id,
+            agent_id=backing_agent.id,
+            base_home_snapshot_id=home.id,
+            agent_config_version_id=snapshot_id,
+            agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
+            backend_binding_ref="workflow-binding-ref",
+        )
         sqlite_session.add_all(
-            [referencing_workflow, workflow_binding, *workflow_agents, home, workspace, workspace_binding]
+            [
+                referencing_workflow,
+                workflow_binding,
+                *workflow_agents,
+                home,
+                workspace,
+                workspace_binding,
+                workflow_workspace,
+                backing_agent_binding,
+            ]
         )
         sqlite_session.commit()
         account_id = str(uuid4())
@@ -924,6 +953,7 @@ class TestAgentAppType:
         def record_retirement(_session: Session) -> None:
             assert workspace.status is AgentWorkingResourceStatus.RETIRED
             assert workspace_binding.status is AgentWorkingResourceStatus.RETIRED
+            assert backing_agent_binding.status is AgentWorkingResourceStatus.RETIRED
             events.append("retire-app-workspaces")
 
         event.listen(sqlite_session, "before_commit", record_retirement, once=True)
@@ -964,6 +994,7 @@ class TestAgentAppType:
         persisted_agent = sqlite_session.get(Agent, backing_agent.id)
         assert persisted_agent is not None
         assert sqlite_session.get(App, app.id) is None
+        assert sqlite_session.get(App, workflow_app.id) is not None
         assert persisted_agent.status == AgentStatus.ARCHIVED
         assert persisted_agent.archived_by == account_id
         assert persisted_agent.archived_at is not None
@@ -983,11 +1014,12 @@ class TestAgentAppType:
         )
         assert workspace.status is AgentWorkingResourceStatus.RETIRED
         assert workspace_binding.status is AgentWorkingResourceStatus.RETIRED
+        assert backing_agent_binding.status is AgentWorkingResourceStatus.RETIRED
         assert home.status is AgentWorkingResourceStatus.RETIRED
         mock_enqueue_collection.assert_called_once_with(
             tenant_id=app.tenant_id,
             workspace_ids=[workspace.id],
-            binding_ids=[],
+            binding_ids=[backing_agent_binding.id],
             home_snapshot_ids=[home.id],
             purge_agent_ids=[backing_agent.id],
         )

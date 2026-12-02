@@ -170,8 +170,31 @@ def test_create_binding_without_home_snapshot_uses_backend_default(sqlite_sessio
     assert request.home_snapshot_ref is None
 
 
-def test_create_binding_rejects_missing_explicit_home_snapshot_before_backend_call(sqlite_session: Session) -> None:
-    """Reject a missing explicit Home before requesting any backend allocation."""
+@pytest.mark.parametrize(
+    "snapshot",
+    [
+        pytest.param(None, id="missing"),
+        pytest.param(("other-tenant", "agent-1", AgentWorkingResourceStatus.ACTIVE), id="foreign-tenant"),
+        pytest.param(("tenant-1", "other-agent", AgentWorkingResourceStatus.ACTIVE), id="foreign-agent"),
+        pytest.param(("tenant-1", "agent-1", AgentWorkingResourceStatus.RETIRED), id="retired"),
+    ],
+)
+def test_create_binding_rejects_unavailable_explicit_home_snapshot(
+    sqlite_session: Session, snapshot: tuple[str, str, AgentWorkingResourceStatus] | None
+) -> None:
+    """Require an active Home owned by the tenant and Agent before allocation or ledger writes."""
+    if snapshot is not None:
+        tenant_id, agent_id, status = snapshot
+        sqlite_session.add(
+            AgentHomeSnapshot(
+                id="home-1",
+                tenant_id=tenant_id,
+                agent_id=agent_id,
+                snapshot_ref="home-ref",
+                status=status,
+            )
+        )
+        sqlite_session.commit()
     allocate = _AllocationRecorder()
 
     with pytest.raises(AgentWorkspaceNotFoundError, match="base Home Snapshot is unavailable"):
@@ -180,12 +203,14 @@ def test_create_binding_rejects_missing_explicit_home_snapshot_before_backend_ca
             allocate=allocate,
             scope=_scope(),
             agent_id="agent-1",
-            base_home_snapshot_id="missing-home",
+            base_home_snapshot_id="home-1",
             agent_config_version_id="config-1",
             agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
         )
 
     assert allocate.requests == []
+    assert sqlite_session.scalar(select(AgentWorkspace.id)) is None
+    assert sqlite_session.scalar(select(AgentWorkspaceBinding.id)) is None
 
 
 def test_create_second_binding_reuses_existing_workspace(sqlite_session: Session) -> None:
