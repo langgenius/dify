@@ -85,8 +85,8 @@ const EditMetadataBatchModal: FC<Props> = ({
         const index = draft.findIndex((i) => i.id === id)
         if (index !== -1) {
           draft[index] = { ...list[index]! }
-          draft[index]!.isUpdated = false
-          delete draft[index]!.updateType
+          draft[index].isUpdated = false
+          delete draft[index].updateType
         }
       })
       setTempleList(newTempleList)

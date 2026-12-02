@@ -42,7 +42,7 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
       const manifest: Plugin = {
         plugin_id: plugin.plugin_id,
         type: info.category as Plugin['type'],
-        category: info.category as Plugin['category'],
+        category: info.category,
         name: name!,
         org: org!,
         version: info.latest_version,

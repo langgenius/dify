@@ -219,7 +219,7 @@ async function sendChat(user: ReturnType<typeof userEvent.setup>, query = 'Test 
 const run = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole('button', { name: 'appDebug.inputs.run' }))
 async function deliver(index = 0, answer = 'Generated answer') {
-  const handlers = api.stream.mock.calls[index]![2]!
+  const handlers = api.stream.mock.calls[index]![2]
   await act(async () => {
     handlers.onData?.(answer, true, {
       messageId: `answer-${index}`,
@@ -449,7 +449,7 @@ it('validates a required completion input and sends the corrected value', async 
       model: { provider: 'openai', name: 'gpt-4' },
     },
   })
-  const handlers = api.stream.mock.lastCall![2]!
+  const handlers = api.stream.mock.lastCall![2]
   await act(async () => {
     handlers.onData?.('First ', true, { messageId: 'answer-0' })
     handlers.onData?.('draft', false, { messageId: 'answer-0' })

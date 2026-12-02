@@ -106,7 +106,7 @@ function toPanelFeatures(appFeatures?: AgentSoulAppFeaturesConfig): Features {
     moderation:
       (appFeatures?.sensitive_word_avoidance as Features['moderation'] | undefined) ??
       defaultFeatureState.moderation,
-    file: (appFeatures?.file_upload as Features['file'] | undefined) ?? defaultFeatureState.file,
+    file: appFeatures?.file_upload ?? defaultFeatureState.file,
     annotationReply:
       (appFeatures?.annotation_reply as Features['annotationReply'] | undefined) ??
       defaultFeatureState.annotationReply,
@@ -125,7 +125,7 @@ function toAppFeatures(
       : [],
     suggested_questions_after_answer:
       features.suggested as AgentSoulAppFeaturesConfig['suggested_questions_after_answer'],
-    text_to_speech: features.text2speech as AgentSoulAppFeaturesConfig['text_to_speech'],
+    text_to_speech: features.text2speech,
     speech_to_text: features.speech2text,
     retriever_resource: features.citation,
     show_thoughts: features.showThoughts,

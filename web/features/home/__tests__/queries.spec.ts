@@ -23,7 +23,7 @@ describe('home route queries', () => {
 
   it('prefetches explore apps and recent apps without banners when banner is disabled', () => {
     const queryClient = new QueryClient()
-    const querySpy = vi.spyOn(queryClient, 'query').mockResolvedValue(undefined as never)
+    const querySpy = vi.spyOn(queryClient, 'query').mockResolvedValue(undefined)
 
     prefetchHomeRouteQueries(queryClient, {
       locale: 'en-US',
@@ -39,7 +39,7 @@ describe('home route queries', () => {
 
   it('prefetches explore banners alongside templates and recent apps when banner is enabled', () => {
     const queryClient = new QueryClient()
-    const querySpy = vi.spyOn(queryClient, 'query').mockResolvedValue(undefined as never)
+    const querySpy = vi.spyOn(queryClient, 'query').mockResolvedValue(undefined)
 
     prefetchHomeRouteQueries(queryClient, {
       locale: 'zh-Hans',

@@ -88,7 +88,7 @@ describe('dataset document status optimistic policies', () => {
       limit: 10,
       has_more: false,
     } as never)
-    client.setQueryData(detailKey, doc1 as never)
+    client.setQueryData(detailKey, doc1)
 
     const cancelQueries = vi.spyOn(client, 'cancelQueries')
     const staleRead = createDeferred<unknown>()
@@ -199,7 +199,7 @@ describe('dataset document status optimistic policies', () => {
         limit: 10,
         has_more: false,
       } as never)
-      client.setQueryData(detailKey, doc1 as never)
+      client.setQueryData(detailKey, doc1)
 
       const options =
         consoleQuery.datasets.byDatasetId.documents.status.byAction.batch.patch.mutationOptions()
@@ -448,7 +448,7 @@ describe('dataset document status optimistic policies', () => {
       limit: 10,
       has_more: false,
     } as never)
-    client.setQueryData(detailKey, initialDoc as never)
+    client.setQueryData(detailKey, initialDoc)
 
     const options =
       consoleQuery.datasets.byDatasetId.documents.status.byAction.batch.patch.mutationOptions()

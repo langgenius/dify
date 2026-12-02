@@ -92,9 +92,7 @@ export const PreviewPanel: FC<PreviewPanelProps> = ({
             )}
             <div className="flex min-w-0 flex-wrap items-center gap-1">
               <PreviewDocumentPicker
-                files={
-                  pickerFiles as Array<Required<{ id: string; name: string; extension: string }>>
-                }
+                files={pickerFiles}
                 onChange={onPickerChange}
                 value={isSetting ? pickerFiles[0] : pickerValue}
               />

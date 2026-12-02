@@ -148,7 +148,7 @@ beforeEach(() => {
       rootMargin = ''
       thresholds = []
       takeRecords = () => []
-    } as unknown as typeof IntersectionObserver,
+    },
   )
   listSnippets.mockReset().mockResolvedValue(page())
   mockBindTags.mockReset().mockResolvedValue({ result: 'success' })

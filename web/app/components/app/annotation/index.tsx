@@ -305,7 +305,7 @@ function Annotation({ appDetail }: AnnotationProps) {
               const annotationId = await fetchAnnotationConfig()
               if (score !== annotationConfig?.score_threshold)
                 await consoleClient.apps.byAppId.annotationSettings.byAnnotationSettingId.post({
-                  params: { app_id: appDetail.id, annotation_setting_id: annotationId! },
+                  params: { app_id: appDetail.id, annotation_setting_id: annotationId },
                   body: { score_threshold: score },
                 })
 

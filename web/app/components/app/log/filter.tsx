@@ -73,7 +73,7 @@ const Filter: FC<IFilterProps> = ({
         onSelect={(item) => {
           setQueryParams({
             ...queryParams,
-            annotation_status: item.value as QueryParam['annotation_status'],
+            annotation_status: item.value,
           })
         }}
         onClear={() => setQueryParams({ ...queryParams, annotation_status: 'all' })}
@@ -95,7 +95,7 @@ const Filter: FC<IFilterProps> = ({
       <SearchInput
         className="w-50"
         value={queryParams.keyword ?? ''}
-        placeholder={t(($) => $['operation.search'], { ns: 'common' })!}
+        placeholder={t(($) => $['operation.search'], { ns: 'common' })}
         onValueChange={(value) => {
           setQueryParams({ ...queryParams, keyword: value })
         }}
