@@ -289,6 +289,7 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
         aria-label={title.trim() || t(($) => $['common.preview'], { ns: 'workflow' })}
         className="image-preview-container fixed inset-0 flex h-dvh w-screen items-center justify-center overflow-hidden bg-black/80 p-8"
       >
+        {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Pointer drag-pan canvas intentionally stays out of Tab order while toolbar IconButtons expose keyboard zoom and view controls. */}
         <div
           data-testid="image-preview-container"
           tabIndex={-1}

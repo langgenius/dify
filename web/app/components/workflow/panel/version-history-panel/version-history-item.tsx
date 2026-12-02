@@ -79,12 +79,6 @@ function VersionHistoryItem({
         'group relative flex gap-x-1 rounded-lg p-2',
         isSelected ? 'bg-state-accent-active' : 'hover:bg-state-base-hover',
       )}
-      onContextMenu={(e) => {
-        if (hideActionMenu) return
-
-        e.preventDefault()
-        setOpen(true)
-      }}
     >
       <button
         type="button"
@@ -95,6 +89,12 @@ function VersionHistoryItem({
           isSelected && 'cursor-default',
         )}
         onClick={handleClickItem}
+        onContextMenu={(e) => {
+          if (hideActionMenu) return
+
+          e.preventDefault()
+          setOpen(true)
+        }}
       />
       {!isLast && (
         <div
