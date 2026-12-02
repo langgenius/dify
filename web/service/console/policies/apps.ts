@@ -953,8 +953,10 @@ function appMatchesStarredQuery(queryKey: QueryKey, app: AppPartial): boolean {
   if (keyword && !app.name.toLowerCase().includes(keyword)) return false
   if (query.creator_ids?.length && app.created_by && !query.creator_ids.includes(app.created_by))
     return false
-  if (query.tag_ids?.length && !app.tags?.some((tag) => query.tag_ids!.includes(tag.id)))
-    return false
+  if (query.tag_ids?.length) {
+    const appTagIds = new Set(app.tags?.map((tag) => tag.id))
+    if (!query.tag_ids.every((tagId) => appTagIds.has(tagId))) return false
+  }
   return true
 }
 

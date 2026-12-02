@@ -1356,4 +1356,44 @@ describe('app star optimistic policies', () => {
       appsObserver.destroy()
     }
   })
+
+  it('requires all selected tag IDs before inserting a starred app into a tag-filtered starred cache', async () => {
+    const { client, consoleQuery, mutate } = await setup()
+    const tagA = { id: 'tag-a', name: 'Tag A', type: 'app' }
+    const tagB = { id: 'tag-b', name: 'Tag B', type: 'app' }
+    const appOnlyA = { id: 'app-only-a', name: 'Only A', is_starred: false, tags: [tagA] }
+    const appBothAB = {
+      id: 'app-both-ab',
+      name: 'Both AB',
+      is_starred: false,
+      tags: [tagA, tagB],
+    }
+    const appsKeyA = consoleQuery.apps.get.queryKey({ input: { query: { tag_ids: ['tag-a'] } } })
+    const starredKeyAB = consoleQuery.apps.starred.get.queryKey({
+      input: { query: { tag_ids: ['tag-a', 'tag-b'] } },
+    })
+
+    client.setQueryData(appsKeyA, createPage([appOnlyA, appBothAB]) as never)
+    client.setQueryData(starredKeyAB, createPage([]) as never)
+
+    const starOptions = consoleQuery.apps.byAppId.star.post.mutationOptions()
+
+    await mutate(starOptions, { params: { app_id: 'app-only-a' } })
+    expect(client.getQueryData(appsKeyA)).toMatchObject({
+      data: [
+        { id: 'app-only-a', is_starred: true },
+        { id: 'app-both-ab', is_starred: false },
+      ],
+    })
+    expect(client.getQueryData(starredKeyAB)).toMatchObject({
+      data: [],
+      total: 0,
+    })
+
+    await mutate(starOptions, { params: { app_id: 'app-both-ab' } })
+    expect(client.getQueryData(starredKeyAB)).toMatchObject({
+      data: [{ id: 'app-both-ab', is_starred: true }],
+      total: 1,
+    })
+  })
 })

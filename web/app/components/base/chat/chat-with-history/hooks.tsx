@@ -324,6 +324,7 @@ async function cancelConversationListFetches(
   queryClient: QueryClient,
   pinnedKey: ConversationListQueryKey,
   unpinnedKey: ConversationListQueryKey,
+  ledger: SidebarOptimisticLedger,
   options?: { cancelUncached?: boolean },
 ) {
   // Preserve uncached initial loads unless a membership move will seed the target cache.
@@ -333,6 +334,8 @@ async function cancelConversationListFetches(
       includeUncached: options?.cancelUncached,
     })
   ) {
+    // Restart any cancelled read once active sidebar mutations finish.
+    ledger.needsRefresh = true
     await Promise.all([
       queryClient.cancelQueries({ queryKey: pinnedKey, exact: true, predicate }),
       queryClient.cancelQueries({ queryKey: unpinnedKey, exact: true, predicate }),
@@ -849,10 +852,8 @@ export const useChatWithHistory = (
     ledger.activeMutations.set(mutationId, { id: mutationId, conversationId, kind: 'membership' })
     const pinnedKey = pinnedConversationListQueryOptions.queryKey
     const unpinnedKey = conversationListQueryOptions.queryKey
-    if (hasFetchingConversationList(queryClient, pinnedKey, unpinnedKey, { includeUncached: true }))
-      ledger.needsRefresh = true
     try {
-      await cancelConversationListFetches(queryClient, pinnedKey, unpinnedKey, {
+      await cancelConversationListFetches(queryClient, pinnedKey, unpinnedKey, ledger, {
         cancelUncached: true,
       })
     } catch (error) {
@@ -925,7 +926,12 @@ export const useChatWithHistory = (
       preIndex !== -1 &&
       (outcome === 'error' || preEntry.membershipActions.length > 1)
     )
-      await cancelConversationListFetches(queryClient, snapshot.pinnedKey, snapshot.unpinnedKey)
+      await cancelConversationListFetches(
+        queryClient,
+        snapshot.pinnedKey,
+        snapshot.unpinnedKey,
+        ledger,
+      )
 
     const entry = ledger.conversations.get(conversationId)
     const actionIndex =
@@ -1038,6 +1044,7 @@ export const useChatWithHistory = (
         queryClient,
         pinnedConversationListQueryOptions.queryKey,
         conversationListQueryOptions.queryKey,
+        ledger,
       )
       removeConversationFromList(
         queryClient,
@@ -1091,11 +1098,9 @@ export const useChatWithHistory = (
       const ledger = getSidebarLedger(queryClient, scopeKey)
       const mutationId = ++nextSidebarMutationId
       ledger.activeMutations.set(mutationId, { id: mutationId, conversationId, kind: 'rename' })
-      // Restart any cancelled cached read (e.g. pin reconciliation) after sidebar mutations settle.
-      if (hasFetchingConversationList(queryClient, pinnedKey, unpinnedKey))
-        ledger.needsRefresh = true
       try {
-        await cancelConversationListFetches(queryClient, pinnedKey, unpinnedKey)
+        // Restart any cancelled cached read (e.g. pin reconciliation) after sidebar mutations settle.
+        await cancelConversationListFetches(queryClient, pinnedKey, unpinnedKey, ledger)
       } catch (error) {
         ledger.activeMutations.delete(mutationId)
         flushSidebarRefreshIfReady(ledger)
@@ -1128,6 +1133,7 @@ export const useChatWithHistory = (
       const scopeKey = context?.scopeKey ?? sidebarScopeKey
       const pinnedKey = context?.pinnedKey ?? pinnedConversationListQueryOptions.queryKey
       const unpinnedKey = context?.unpinnedKey ?? conversationListQueryOptions.queryKey
+      const ledger = getSidebarLedger(queryClient, scopeKey)
       if (
         !context ||
         isLatestOptimisticSequence(
@@ -1137,7 +1143,7 @@ export const useChatWithHistory = (
         )
       ) {
         // Cancel intervening list reads and reapply the persisted name across both lists.
-        await cancelConversationListFetches(queryClient, pinnedKey, unpinnedKey)
+        await cancelConversationListFetches(queryClient, pinnedKey, unpinnedKey, ledger)
         applyConversationNameToLists(
           queryClient,
           pinnedKey,
@@ -1148,12 +1154,11 @@ export const useChatWithHistory = (
       }
       variables.onSuccess()
       if (context) {
-        const ledger = getSidebarLedger(queryClient, scopeKey)
         if (ledger.pendingRenames.get(variables.conversationId)?.mutationId === context.mutationId)
           ledger.pendingRenames.delete(variables.conversationId)
         ledger.activeMutations.delete(context.mutationId)
-        flushSidebarRefreshIfReady(ledger)
       }
+      flushSidebarRefreshIfReady(ledger)
     },
     onError: async (error, { conversationId }, context) => {
       const scopeKey = context?.scopeKey ?? sidebarScopeKey
@@ -1174,7 +1179,7 @@ export const useChatWithHistory = (
             ? currentPending.rollbackName
             : context.previousName
         if (rollbackBeforeAwait !== undefined || currentPending?.sequence === context.sequence) {
-          await cancelConversationListFetches(queryClient, pinnedKey, unpinnedKey)
+          await cancelConversationListFetches(queryClient, pinnedKey, unpinnedKey, ledger)
           const rebasedPending = ledger.pendingRenames.get(conversationId)
           const rollbackName =
             rebasedPending?.sequence === context.sequence

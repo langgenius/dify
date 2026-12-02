@@ -2728,9 +2728,17 @@ describe('useChatWithHistory', () => {
       })
 
       mockFetchConversations.mockClear()
-      mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) =>
-        pinned ? createConversationData({ data: [] }) : staleRefetch.promise,
-      )
+      let returnedStaleRefetch = false
+      mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) => {
+        if (pinned) return createConversationData({ data: [] })
+        if (!returnedStaleRefetch) {
+          returnedStaleRefetch = true
+          return staleRefetch.promise
+        }
+        return createConversationData({
+          data: [createConversationItem({ id: 'conv-b', name: 'Conv B New' })],
+        })
+      })
       act(() => {
         void queryClient.invalidateQueries({ queryKey: shareQueryKeys.conversations })
       })
@@ -2752,9 +2760,11 @@ describe('useChatWithHistory', () => {
         await new Promise((resolve) => setTimeout(resolve, 0))
       })
 
-      expect(result.current.conversationList).toEqual([
-        expect.objectContaining({ id: 'conv-b', name: 'Conv B New' }),
-      ])
+      await waitFor(() => {
+        expect(result.current.conversationList).toEqual([
+          expect.objectContaining({ id: 'conv-b', name: 'Conv B New' }),
+        ])
+      })
     })
 
     it('reconciles sidebar to server pinned state when overlapping unpin settles before delayed pin', async () => {
@@ -3779,5 +3789,94 @@ describe('useChatWithHistory', () => {
       expect(result.current.currentConversationItem).toEqual(newConvGenerated)
       expect(mockFetchConversations).not.toHaveBeenCalled()
     })
+
+    it.each(['success', 'error'] as const)(
+      'restarts a list refresh started after rename onMutate when rename settles (%s)',
+      async (outcome) => {
+        const pendingRename = createDeferred<void>()
+        const interruptedRefresh = createDeferred<AppConversationData>()
+        const pendingGeneratedName = createDeferred<ConversationItem>()
+        const existingConv = createConversationItem({
+          id: 'conversation-1',
+          name: 'Original Name',
+        })
+        const newConv = createConversationItem({
+          id: 'conversation-new',
+          name: 'New Conversation',
+        })
+        let serverName = 'Original Name'
+        let serverHasNewConv = false
+        let unpinnedCallCount = 0
+
+        mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) => {
+          if (pinned) return createConversationData({ data: [] })
+          unpinnedCallCount += 1
+          if (unpinnedCallCount === 2) return interruptedRefresh.promise
+          return createConversationData({
+            data: serverHasNewConv
+              ? [newConv, { ...existingConv, name: serverName }]
+              : [{ ...existingConv, name: serverName }],
+          })
+        })
+        mockFetchChatList.mockResolvedValue({ data: [] })
+        mockRenameConversation.mockReturnValueOnce(pendingRename.promise)
+        mockGenerationConversationName.mockReturnValueOnce(pendingGeneratedName.promise)
+
+        const { result, unmount } = await renderWithClient(() => useChatWithHistory())
+        await waitFor(() => {
+          expect(result.current.conversationList).toEqual([existingConv])
+        })
+        expect(unpinnedCallCount).toBe(1)
+
+        const onSuccess = vi.fn()
+        act(() => {
+          void result.current.handleRenameConversation('conversation-1', 'Updated Name', {
+            onSuccess,
+          })
+        })
+        await waitFor(() => {
+          expect(result.current.conversationList[0]!.name).toBe('Updated Name')
+        })
+
+        // Completing a new conversation while rename is pending starts a list refresh.
+        act(() => {
+          serverHasNewConv = true
+          result.current.handleNewConversationCompleted('conversation-new')
+        })
+        await waitFor(() => {
+          expect(unpinnedCallCount).toBe(2)
+        })
+
+        // Settling rename cancels that in-flight refresh and restarts it once mutations finish.
+        await act(async () => {
+          if (outcome === 'success') {
+            serverName = 'Updated Name'
+            pendingRename.resolve()
+          } else {
+            pendingRename.reject(new Error('Rename failed'))
+          }
+        })
+
+        // A stale response on the cancelled request must not overwrite the restarted refresh.
+        await act(async () => {
+          interruptedRefresh.resolve(createConversationData({ data: [existingConv] }))
+          await new Promise((resolve) => setTimeout(resolve, 0))
+        })
+
+        await waitFor(() => {
+          expect(unpinnedCallCount).toBe(3)
+          expect(result.current.conversationList).toEqual([
+            newConv,
+            { ...existingConv, name: outcome === 'success' ? 'Updated Name' : 'Original Name' },
+          ])
+        })
+        expect(result.current.conversationRenaming).toBe(false)
+        if (outcome === 'success') expect(onSuccess).toHaveBeenCalledOnce()
+        else expect(onSuccess).not.toHaveBeenCalled()
+
+        unmount()
+        pendingGeneratedName.resolve(newConv)
+      },
+    )
   })
 })
