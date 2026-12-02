@@ -2650,7 +2650,7 @@ export default interface Resources {
     'imPlatform.bindingDialog.freshCredentials': 'Saved secrets cannot be retrieved. Re-enter all required credentials to test or save this configuration.'
     'imPlatform.bindingDialog.openSetupGuide': 'Open setup guide'
     'imPlatform.bindingDialog.replaceTenantTitle': 'Replace tenant credentials for {{identity}}?'
-    'imPlatform.bindingDialog.replacementRequired': 'These credentials belong to a different IM tenant and cannot be saved directly. To switch tenants, replace the current IM notification channel. This clears all automatic and manual IM bindings. Sync contacts again after replacement.'
+    'imPlatform.bindingDialog.replacementRequired': 'These credentials belong to a different IM tenant and cannot be saved directly. Switching tenants requires replacing the current IM notification channel, which clears all automatic and manual IM bindings. Sync contacts again after replacement.'
     'imPlatform.bindingDialog.required': 'This field is required.'
     'imPlatform.bindingDialog.saveAndContinue': 'Save and continue'
     'imPlatform.bindingDialog.saveFailed': "Configuration couldn't be saved. Check the fields and try again."
@@ -2660,13 +2660,13 @@ export default interface Resources {
     'imPlatform.bindingDialog.testFailed': 'The connection test failed. Check the configuration and try again.'
     'imPlatform.bindingDialog.undoClearCredential': 'Undo clear'
     'imPlatform.chooseProvider': 'Choose a notification channel to connect'
-    'imPlatform.configurationUpdated': 'The notification channel configuration has changed. Close this dialog and refresh before trying again.'
+    'imPlatform.configurationUpdated': 'This notification channel configuration has changed. Close this dialog and refresh before trying again.'
     'imPlatform.connectMore': 'Connect more notification channels'
     'imPlatform.delete.confirm': 'Delete'
-    'imPlatform.delete.description': 'Deleting this notification channel removes its configuration and stops any approval notifications or directory sync that use it.'
-    'imPlatform.delete.failed': "The notification channel couldn't be deleted. Its configuration is unchanged. Try again."
+    'imPlatform.delete.description': 'Deleting this notification channel removes its configuration. Any approval delivery or directory sync that uses it will stop.'
+    'imPlatform.delete.failed': "The notification channel couldn't be deleted. Nothing has changed; try again."
     'imPlatform.delete.title': 'Delete {{provider}} notification channel?'
-    'imPlatform.description': "Connect your organization's notification channels so approval requests reach people where they work."
+    'imPlatform.description': 'Connect your company notification channels so approval requests reach people where they work.'
     'imPlatform.details.column.contact': 'Contacts'
     'imPlatform.details.column.platform': 'IM platform'
     'imPlatform.details.description': 'View the read-only results for the latest sync run.'
@@ -2717,7 +2717,7 @@ export default interface Resources {
     'imPlatform.provider.slackDescription': 'Sync people and their Slack identities.'
     'imPlatform.provider.weComDescription': 'Connect a WeCom application.'
     'imPlatform.replacement.confirm': 'Replace'
-    'imPlatform.replacement.description': "Replacing the active IM notification channel invalidates its IM bindings and workspace overrides. Sync the new provider's directory after replacement."
+    'imPlatform.replacement.description': 'Replacing the active provider invalidates its IM bindings and workspace overrides. Sync the new provider directory again after replacement.'
     'imPlatform.replacement.title': 'Replace {{current}} with {{next}}?'
     'imPlatform.status.configured': 'Configured'
     'imPlatform.status.connected': 'Connected'
@@ -6252,9 +6252,6 @@ export default interface Resources {
     'generic.server': 'The server ran into a problem. Try again later.'
     'generic.timeout': 'The request timed out. Try again.'
     'generic.unknown': 'Something went wrong. Try again.'
-    'messageTemplateTest.channelBindingMissing': 'Your account has no linked identity for the selected IM notification channel.'
-    'messageTemplateTest.channelCredentialsUnavailable': 'Credentials for the selected IM notification channel are unavailable.'
-    'messageTemplateTest.channelNotConfigured': 'The selected IM notification channel is not configured in this workspace.'
     'planLimit.annotation': 'The annotation quota of your plan has been reached. Upgrade your plan to add more.'
     'planLimit.apps': "Your plan's app limit has been reached. Upgrade your plan to create more apps."
     'planLimit.documents': "Your plan's document limit has been reached. Upgrade your plan to upload more documents."
@@ -7321,7 +7318,7 @@ export default interface Resources {
     'nodes.humanInputV2.debug.channel.we_com': 'WeCom'
     'nodes.humanInputV2.debug.configure': 'Configure Debug Mode'
     'nodes.humanInputV2.debug.keepOneChannel': 'Keep at least one notification channel on'
-    'nodes.humanInputV2.debug.sendVia': 'Debug notification channels'
+    'nodes.humanInputV2.debug.sendVia': 'Send debug notifications via'
     'nodes.humanInputV2.debug.title': 'Debug Mode'
     'nodes.humanInputV2.debug.toggle': 'Enable Debug Mode'
     'nodes.humanInputV2.debug.unsupported': 'Unsupported imported notification channels: {{channels}}. Remove or update them before running this workflow.'
@@ -7395,9 +7392,9 @@ export default interface Resources {
     'nodes.humanInputV2.template.subject': 'Subject'
     'nodes.humanInputV2.template.subjectPlaceholder': 'Enter message subject'
     'nodes.humanInputV2.template.test': 'Test message'
-    'nodes.humanInputV2.template.testChannel': 'Notification channel for testing'
+    'nodes.humanInputV2.template.testChannel': 'Test notification channel'
     'nodes.humanInputV2.template.testCompleted': 'Test request completed. Check the selected notification channel for the message.'
-    'nodes.humanInputV2.template.testDescription': 'Save the current template and send a test notification through the selected notification channel.'
+    'nodes.humanInputV2.template.testDescription': 'Save the current template and send a test message through the selected notification channel.'
     'nodes.humanInputV2.template.testFailed': 'Test failed. Check the notification channel configuration and try again.'
     'nodes.humanInputV2.template.testInputsRequired': 'Fill in all test variable values.'
     'nodes.humanInputV2.template.testSaveFailed': 'Could not save the workflow draft. The test was not sent.'
