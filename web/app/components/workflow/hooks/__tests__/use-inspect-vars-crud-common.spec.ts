@@ -288,4 +288,35 @@ describe('useInspectVarsCrudCommon', () => {
     expect(store.getState().nodesWithInspectVars[0]?.vars).toEqual([neighbor])
     expect(mockFetchNodeInspectVars).not.toHaveBeenCalled()
   })
+
+  it('preserves the edited draft value and edited flag when reset rejects', async () => {
+    const { result, store } = renderWorkflowCanvasHook(
+      () => ({ ...useInspectVarsCrudCommon(), flow: useStoreApi() }),
+      { nodes },
+    )
+    const editedSecret = createInspectVar({
+      id: 'var-secret',
+      name: 'credential',
+      type: 'node',
+      value_type: 'secret' as VarInInspect['value_type'],
+      value: 'temporary-debug-value',
+      edited: true,
+    })
+    act(() =>
+      result.current.appendNodeInspectVars(
+        'node-1',
+        [editedSecret],
+        [createNode({ id: 'node-1', data: { type: BlockEnum.Code } })],
+      ),
+    )
+    mockResetInspectorVar.mockRejectedValueOnce(
+      new Error('This Secret variable cannot be restored to its last run value.'),
+    )
+
+    await act(async () => {
+      await result.current.resetToLastRunVar('node-1', 'var-secret')
+    })
+
+    expect(store.getState().nodesWithInspectVars[0]?.vars).toEqual([editedSecret])
+  })
 })

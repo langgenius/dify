@@ -27,6 +27,7 @@ from services.retention.workflow_run.archive_log_service import (
     WorkflowRunArchiveInvalidMonthError,
     WorkflowRunArchiveNotFoundError,
 )
+from services.workflow_draft_variable_service import VariableResetError
 
 bp = Blueprint("console", __name__, url_prefix="/console/api")
 register_app_access_error_metadata(bp, surface="console")
@@ -96,6 +97,19 @@ def _handle_workflow_run_archive_download_not_ready_error(
     return {"code": "conflict", "message": str(error), "status": status.value}, status.value
 
 
+@api.errorhandler(VariableResetError)  # pyrefly: ignore[not-callable] - Flask-RESTX errorhandler overload
+def _handle_variable_reset_error(
+    error: VariableResetError,
+) -> tuple[dict[str, str | int], int]:
+    got_request_exception.send(current_app, exception=error)
+    status = HTTPStatus.BAD_REQUEST
+    return {
+        "code": InvalidArgumentError.error_code,
+        "message": str(error),
+        "status": status.value,
+    }, status.value
+
+
 # Flask-RESTX dispatches in registration order; the shared Exception handler
 # must not shadow these Console-specific error mappings.
 for error_type in (
@@ -104,6 +118,7 @@ for error_type in (
     WorkflowRunArchiveNotFoundError,
     WorkflowRunArchiveDownloadTaskNotFoundError,
     WorkflowRunArchiveDownloadNotReadyError,
+    VariableResetError,
 ):
     cast(OrderedDict[type[Exception], object], api.error_handlers).move_to_end(error_type, last=False)
 # What those handlers emit, so the document resolves a declared error to its status and code and the
@@ -117,6 +132,11 @@ api.document_error_handler(WorkflowRunArchiveInvalidMonthError, status=HTTPStatu
 api.document_error_handler(WorkflowRunArchiveNotFoundError, status=HTTPStatus.NOT_FOUND, code="not_found")
 api.document_error_handler(WorkflowRunArchiveDownloadTaskNotFoundError, status=HTTPStatus.NOT_FOUND, code="not_found")
 api.document_error_handler(WorkflowRunArchiveDownloadNotReadyError, status=HTTPStatus.CONFLICT, code="conflict")
+api.document_error_handler(
+    VariableResetError,
+    status=HTTPStatus.BAD_REQUEST,
+    code=InvalidArgumentError.error_code,
+)
 
 
 console_ns = Namespace("console", description="Console management API operations", path="/")

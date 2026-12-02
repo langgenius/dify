@@ -468,6 +468,11 @@ class WorkflowDraftVariableService:
         # If a variable does not allow updating, it makes no sense to reset it.
         if not variable.editable:
             return variable
+        if variable.value_type == SegmentType.SECRET:
+            raise VariableResetError(
+                "This Secret variable cannot be restored to its last run value. "
+                "Rerun the node that produced it to generate a new value."
+            )
         # No execution record for this variable, delete the variable instead.
         if variable.node_execution_id is None:
             self.delete_variable(variable)

@@ -462,6 +462,7 @@ class VariableResetApi(Resource):
         console_ns.models[WorkflowDraftVariableResponse.__name__],
     )
     @console_ns.response(204, "Variable reset (no content)")
+    @console_ns.response(400, "Variable cannot be reset")
     @console_ns.response(404, "Variable not found")
     @_api_prerequisite
     @with_session

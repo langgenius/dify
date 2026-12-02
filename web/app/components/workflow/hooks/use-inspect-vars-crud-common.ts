@@ -328,7 +328,13 @@ export const useInspectVarsCrudCommon = () => {
     async (nodeId: string, varId: string) => {
       const { resetToLastRunVar } = workflowStore.getState()
       const isSysVar = nodeId === 'sys'
-      const data = await doResetInspectorVar(varId)
+      let data: Awaited<ReturnType<typeof doResetInspectorVar>>
+      try {
+        data = await doResetInspectorVar(varId)
+      } catch {
+        // The Console transport reports the failure; preserve the current draft value and edited state.
+        return
+      }
 
       if (isSysVar) invalidateSysVarValues()
       else if (data && typeof data === 'object' && 'value' in data)

@@ -217,3 +217,34 @@ def test_system_variable_collection_get_lists_system_variables(app: Flask, sqlit
 
     assert [item["id"] for item in result["items"]] == ["sys-1"]
     assert result["items"][0]["value"] == "value-query"
+
+
+def test_console_api_maps_variable_reset_error_to_bad_request() -> None:
+    from flask_restx import Resource
+
+    from controllers.console import api as console_api
+    from controllers.console import bp as console_bp
+    from services.workflow_draft_variable_service import VariableResetError
+
+    test_app = Flask("test_variable_reset_error_mapping")
+    test_app.config["TESTING"] = True
+    test_app.register_blueprint(console_bp)
+
+    message = (
+        "This Secret variable cannot be restored to its last run value. "
+        "Rerun the node that produced it to generate a new value."
+    )
+
+    class _RejectResetResource(Resource):
+        def put(self):
+            raise VariableResetError(message)
+
+    console_api.add_resource(_RejectResetResource, "/test-secret-reset-error")
+    response = test_app.test_client().put("/console/api/test-secret-reset-error")
+
+    assert response.status_code == 400
+    assert response.get_json() == {
+        "code": "invalid_param",
+        "message": message,
+        "status": 400,
+    }

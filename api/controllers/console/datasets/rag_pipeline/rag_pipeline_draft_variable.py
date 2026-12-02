@@ -328,6 +328,7 @@ class RagPipelineVariableResetApi(Resource):
         console_ns.models[WorkflowDraftVariableResponse.__name__],
     )
     @console_ns.response(204, "Variable reset (no content)")
+    @console_ns.response(400, "Variable cannot be reset")
     @_api_prerequisite
     @with_session
     def put(self, session: Session, current_user: Account, pipeline: Pipeline, variable_id: UUID):

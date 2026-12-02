@@ -29,7 +29,7 @@ from graphon.file import File, FileTransferMethod, FileType
 from graphon.nodes import BuiltinNodeTypes as _workflow_draft_variable_service_sqlite_BuiltinNodeTypes
 from graphon.variables.segments import ArrayFileSegment, FileSegment, StringSegment
 from graphon.variables.types import SegmentType
-from graphon.variables.variables import StringVariable
+from graphon.variables.variables import SecretVariable, StringVariable
 from libs import datetime_utils
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
@@ -1100,6 +1100,86 @@ class TestWorkflowDraftVariableServiceCases:
                 service.reset_variable(workflow, variable)
             assert "cannot reset system variable" in str(exc_info.value)
             assert f"variable_id={variable.id}" in str(exc_info.value)
+
+        def test_reset_secret_node_variable_rejected_and_preserves_state(self, sqlite_session: Session) -> None:
+            """Resetting a Secret node output must fail cleanly instead of restoring masked logs."""
+            service = WorkflowDraftVariableService(sqlite_session)
+            test_app_id = self._get_test_app_id()
+            workflow = self._create_test_workflow(test_app_id)
+
+            variable = WorkflowDraftVariable.new_node_variable(
+                app_id=test_app_id,
+                node_id="loop-1",
+                name="credential",
+                value=SecretVariable(name="credential", value="temporary-debug-value"),
+                node_execution_id="exec-secret",
+            )
+            edited_at = naive_utc_now()
+            variable.last_edited_at = edited_at
+            sqlite_session.add(variable)
+            sqlite_session.commit()
+
+            execution = WorkflowNodeExecutionModel(outputs=json.dumps({"credential": "exampl************56"}))
+            service._api_node_execution_repo = Mock()
+            service._api_node_execution_repo.get_execution_by_id.return_value = execution
+
+            with (
+                patch.object(workflow, "get_node_config_by_id", return_value={"type": "loop"}, autospec=True),
+                patch.object(
+                    workflow,
+                    "get_node_type_from_node_config",
+                    return_value=_workflow_draft_variable_service_BuiltinNodeTypes.LOOP,
+                    autospec=True,
+                ),
+                pytest.raises(VariableResetError) as exc_info,
+            ):
+                service.reset_variable(workflow, variable)
+
+            assert str(exc_info.value) == (
+                "This Secret variable cannot be restored to its last run value. "
+                "Rerun the node that produced it to generate a new value."
+            )
+            service._api_node_execution_repo.get_execution_by_id.assert_not_called()
+            assert variable.get_value(session=sqlite_session).value == "temporary-debug-value"
+            assert variable.value_type == SegmentType.SECRET
+            assert variable.node_execution_id == "exec-secret"
+            assert variable.last_edited_at == edited_at
+
+        def test_reset_string_node_variable_with_asterisks_still_restores(self, sqlite_session: Session) -> None:
+            """String outputs containing asterisks must still reset normally."""
+            service = WorkflowDraftVariableService(sqlite_session)
+            test_app_id = self._get_test_app_id()
+            workflow = self._create_test_workflow(test_app_id)
+
+            variable = WorkflowDraftVariable.new_node_variable(
+                app_id=test_app_id,
+                node_id="llm-1",
+                name="note",
+                value=StringSegment(value="edited"),
+                node_execution_id="exec-str",
+            )
+            variable.last_edited_at = naive_utc_now()
+            sqlite_session.add(variable)
+            sqlite_session.commit()
+
+            execution = WorkflowNodeExecutionModel(outputs=json.dumps({"note": "masked***looking***string"}))
+            service._api_node_execution_repo = Mock()
+            service._api_node_execution_repo.get_execution_by_id.return_value = execution
+
+            with (
+                patch.object(workflow, "get_node_config_by_id", return_value={"type": "llm"}, autospec=True),
+                patch.object(
+                    workflow,
+                    "get_node_type_from_node_config",
+                    return_value=_workflow_draft_variable_service_BuiltinNodeTypes.LLM,
+                    autospec=True,
+                ),
+            ):
+                result = service.reset_variable(workflow, variable)
+
+            assert result == variable
+            assert variable.get_value(session=sqlite_session).value == "masked***looking***string"
+            assert variable.last_edited_at is None
 
         def test_reset_editable_system_variable_succeeds(self, sqlite_session: Session) -> None:
             """Test that resetting an editable system variable succeeds"""
