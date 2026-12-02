@@ -3409,5 +3409,223 @@ describe('useChatWithHistory', () => {
       })
       expect(mockFetchConversations).not.toHaveBeenCalled()
     })
+
+    it.each(['success', 'error'] as const)(
+      'restarts cancelled pin reconciliation list reload after rename settles (%s)',
+      async (outcome) => {
+        const initialPinnedList = createDeferred<AppConversationData>()
+        const cancelledPinnedReload = createDeferred<AppConversationData>()
+        const pendingPin = createDeferred<void>()
+        const pendingRename = createDeferred<void>()
+        const unpinnedConv = createConversationItem({
+          id: 'conversation-1',
+          name: 'Original Name',
+        })
+        const pinnedConv = createConversationItem({ id: 'pinned-1', name: 'Pinned Name' })
+        let serverPinned = false
+        let serverName = 'Original Name'
+        let pinnedCallCount = 0
+
+        mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) => {
+          if (!pinned) {
+            return createConversationData({
+              data: serverPinned ? [] : [{ ...unpinnedConv, name: serverName }],
+            })
+          }
+          pinnedCallCount += 1
+          if (pinnedCallCount === 1) return initialPinnedList.promise
+          if (pinnedCallCount === 2) return cancelledPinnedReload.promise
+          return createConversationData({
+            data: [pinnedConv, { ...unpinnedConv, name: serverName }],
+          })
+        })
+        mockFetchChatList.mockResolvedValue({ data: [] })
+        mockPinConversation.mockReturnValueOnce(pendingPin.promise)
+        mockRenameConversation.mockReturnValueOnce(pendingRename.promise)
+
+        useWebAppStore.setState(initialAppState)
+        const queryClient = createQueryClient()
+        const { result } = renderHook(() => useChatWithHistory(), {
+          wrapper: createWrapper(queryClient),
+        })
+
+        await waitFor(() => {
+          expect(result.current.conversationList).toEqual([unpinnedConv])
+        })
+        expect(pinnedCallCount).toBe(1)
+
+        // Pinning seeds the still-loading pinned list.
+        act(() => {
+          void result.current.handlePinConversation('conversation-1')
+        })
+        await waitFor(() => {
+          expect(result.current.pinnedConversationList).toEqual([unpinnedConv])
+          expect(result.current.conversationList).toEqual([])
+        })
+
+        // Pin settlement starts the reconciliation reload to recover remaining pinned items.
+        await act(async () => {
+          serverPinned = true
+          pendingPin.resolve()
+        })
+        await waitFor(() => {
+          expect(pinnedCallCount).toBe(2)
+        })
+
+        // Renaming before the reload finishes cancels that in-flight read.
+        const onSuccess = vi.fn()
+        act(() => {
+          void result.current.handleRenameConversation('conversation-1', 'Updated Name', {
+            onSuccess,
+          })
+        })
+        await waitFor(() => {
+          expect(result.current.pinnedConversationList[0]!.name).toBe('Updated Name')
+        })
+
+        // Settling the cancelled read after cancellation must not overwrite or stop the restart.
+        await act(async () => {
+          cancelledPinnedReload.resolve(createConversationData({ data: [] }))
+          await new Promise((resolve) => setTimeout(resolve, 0))
+        })
+
+        await act(async () => {
+          if (outcome === 'success') {
+            serverName = 'Updated Name'
+            pendingRename.resolve()
+          } else {
+            pendingRename.reject(new Error('Rename failed'))
+          }
+        })
+
+        await waitFor(() => {
+          expect(pinnedCallCount).toBe(3)
+          expect(result.current.pinnedConversationList).toEqual([
+            pinnedConv,
+            { ...unpinnedConv, name: outcome === 'success' ? 'Updated Name' : 'Original Name' },
+          ])
+        })
+        expect(result.current.conversationList).toEqual([])
+        if (outcome === 'success') expect(onSuccess).toHaveBeenCalledOnce()
+        else expect(onSuccess).not.toHaveBeenCalled()
+      },
+    )
+
+    it('preserves edited currentConversationInputs across optimistic rename, rollback, and pin updates', async () => {
+      const pendingRename = createDeferred<void>()
+      const pendingPin = createDeferred<void>()
+      let serverPinned = false
+      let serverName = 'Original Name'
+      mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) => {
+        const item = createConversationItem({
+          id: 'conversation-1',
+          name: serverName,
+          inputs: { topic: 'server-item-input' },
+        })
+        const otherItem = createConversationItem({
+          id: 'conversation-2',
+          name: 'Other Conversation',
+          inputs: { topic: 'other-item-input' },
+        })
+        if (pinned) return createConversationData({ data: serverPinned ? [item] : [] })
+        return createConversationData({ data: serverPinned ? [otherItem] : [item, otherItem] })
+      })
+      mockFetchChatList.mockImplementation(async (conversationId) => ({
+        data: [
+          {
+            id: `msg-${conversationId}`,
+            query: 'Q',
+            answer: 'A',
+            message_files: [],
+            feedback: null,
+            retriever_resources: [],
+            agent_thoughts: null,
+            parent_message_id: null,
+            inputs: {
+              topic: conversationId === 'conversation-1' ? 'saved-topic' : 'other-topic',
+            },
+            status: 'normal',
+            extra_contents: [],
+          },
+        ],
+      }))
+      mockRenameConversation
+        .mockReturnValueOnce(pendingRename.promise)
+        .mockResolvedValueOnce(undefined)
+      mockPinConversation.mockReturnValueOnce(pendingPin.promise)
+
+      const { result } = await renderWithClient(() => useChatWithHistory())
+      await waitFor(() => {
+        expect(result.current.currentConversationId).toBe('conversation-1')
+        expect(result.current.currentConversationInputs).toEqual({ topic: 'saved-topic' })
+      })
+
+      act(() => {
+        result.current.setCurrentConversationInputs({ topic: 'edited-before-rename' })
+      })
+      expect(result.current.currentConversationInputs).toEqual({ topic: 'edited-before-rename' })
+
+      // Optimistic rename must preserve local edits.
+      act(() => {
+        void result.current.handleRenameConversation('conversation-1', 'Optimistic Name', {
+          onSuccess: vi.fn(),
+        })
+      })
+      await waitFor(() => {
+        expect(result.current.conversationList[0]!.name).toBe('Optimistic Name')
+      })
+      expect(result.current.currentConversationInputs).toEqual({ topic: 'edited-before-rename' })
+
+      // Edits made while rename is pending must survive rollback on rename failure.
+      act(() => {
+        result.current.setCurrentConversationInputs({ topic: 'edited-while-pending' })
+      })
+      await act(async () => {
+        pendingRename.reject(new Error('Rename failed'))
+      })
+      await waitFor(() => {
+        expect(result.current.conversationList[0]!.name).toBe('Original Name')
+      })
+      expect(result.current.currentConversationInputs).toEqual({ topic: 'edited-while-pending' })
+
+      // Successful rename and pin (including server list reload) must preserve local edits.
+      await act(async () => {
+        serverName = 'Persisted Name'
+        await result.current.handleRenameConversation('conversation-1', 'Persisted Name', {
+          onSuccess: vi.fn(),
+        })
+      })
+      expect(result.current.currentConversationInputs).toEqual({ topic: 'edited-while-pending' })
+
+      act(() => {
+        void result.current.handlePinConversation('conversation-1')
+      })
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList.map(({ id }) => id)).toEqual([
+          'conversation-1',
+        ])
+      })
+      expect(result.current.currentConversationInputs).toEqual({ topic: 'edited-while-pending' })
+
+      await act(async () => {
+        serverPinned = true
+        pendingPin.resolve()
+      })
+      await waitFor(() => {
+        expect(result.current.pinnedConversationList[0]).toMatchObject({
+          id: 'conversation-1',
+          name: 'Persisted Name',
+        })
+      })
+      expect(result.current.currentConversationInputs).toEqual({ topic: 'edited-while-pending' })
+
+      // Switching to a different conversation still resyncs inputs from its latest message.
+      act(() => {
+        result.current.handleChangeConversation('conversation-2')
+      })
+      await waitFor(() => {
+        expect(result.current.currentConversationInputs).toEqual({ topic: 'other-topic' })
+      })
+    })
   })
 })

@@ -296,6 +296,21 @@ function markConversationDeletedInLedger(ledger: SidebarOptimisticLedger, conver
   entry.deleted = true
 }
 
+const cachedListPredicate = (query: { state: { data: unknown } }) => query.state.data !== undefined
+
+function hasFetchingConversationList(
+  queryClient: QueryClient,
+  pinnedKey: ConversationListQueryKey,
+  unpinnedKey: ConversationListQueryKey,
+  options?: { includeUncached?: boolean },
+): boolean {
+  const predicate = options?.includeUncached ? undefined : cachedListPredicate
+  return Boolean(
+    queryClient.isFetching({ queryKey: pinnedKey, exact: true, predicate }) ||
+    queryClient.isFetching({ queryKey: unpinnedKey, exact: true, predicate }),
+  )
+}
+
 async function cancelConversationListFetches(
   queryClient: QueryClient,
   pinnedKey: ConversationListQueryKey,
@@ -303,12 +318,11 @@ async function cancelConversationListFetches(
   options?: { cancelUncached?: boolean },
 ) {
   // Preserve uncached initial loads unless a membership move will seed the target cache.
-  const predicate = options?.cancelUncached
-    ? undefined
-    : (query: { state: { data: unknown } }) => query.state.data !== undefined
+  const predicate = options?.cancelUncached ? undefined : cachedListPredicate
   if (
-    queryClient.isFetching({ queryKey: pinnedKey, exact: true, predicate }) ||
-    queryClient.isFetching({ queryKey: unpinnedKey, exact: true, predicate })
+    hasFetchingConversationList(queryClient, pinnedKey, unpinnedKey, {
+      includeUncached: options?.cancelUncached,
+    })
   ) {
     await Promise.all([
       queryClient.cancelQueries({ queryKey: pinnedKey, exact: true, predicate }),
@@ -688,11 +702,12 @@ export const useChatWithHistory = (
   const [currentConversationInputs, setCurrentConversationInputs] = useState<Record<string, any>>(
     currentConversationLatestInputs || {},
   )
+  const currentConversationItemId = currentConversationItem?.id
   useEffect(() => {
-    if (currentConversationItem)
+    if (currentConversationItemId !== undefined)
       // oxlint-disable-next-line eslint-react/set-state-in-effect -- Selected conversation changes intentionally resync the editable input snapshot.
       setCurrentConversationInputs(currentConversationLatestInputs || {})
-  }, [currentConversationItem, currentConversationLatestInputs])
+  }, [currentConversationItemId, currentConversationLatestInputs])
   const checkInputsRequired = useCallback(
     (silent?: boolean) => {
       if (allInputsHidden) return true
@@ -825,11 +840,8 @@ export const useChatWithHistory = (
     ledger.activeMutations.set(mutationId, { id: mutationId, conversationId, kind: 'membership' })
     const pinnedKey = pinnedConversationListQueryOptions.queryKey
     const unpinnedKey = conversationListQueryOptions.queryKey
-    const hasFetchingUncachedList = [pinnedKey, unpinnedKey].some((queryKey) => {
-      const state = queryClient.getQueryState(queryKey)
-      return state?.data === undefined && state?.fetchStatus === 'fetching'
-    })
-    if (hasFetchingUncachedList) ledger.needsRefresh = true
+    if (hasFetchingConversationList(queryClient, pinnedKey, unpinnedKey, { includeUncached: true }))
+      ledger.needsRefresh = true
     try {
       await cancelConversationListFetches(queryClient, pinnedKey, unpinnedKey, {
         cancelUncached: true,
@@ -1070,6 +1082,9 @@ export const useChatWithHistory = (
       const ledger = getSidebarLedger(queryClient, scopeKey)
       const mutationId = ++nextSidebarMutationId
       ledger.activeMutations.set(mutationId, { id: mutationId, conversationId, kind: 'rename' })
+      // Restart any cancelled cached read (e.g. pin reconciliation) after sidebar mutations settle.
+      if (hasFetchingConversationList(queryClient, pinnedKey, unpinnedKey))
+        ledger.needsRefresh = true
       try {
         await cancelConversationListFetches(queryClient, pinnedKey, unpinnedKey)
       } catch (error) {
