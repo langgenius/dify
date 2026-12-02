@@ -1,7 +1,7 @@
 import type { Datasource } from '@/app/components/rag-pipeline/components/panel/test-run/types'
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import type { Node } from '@/app/components/workflow/types'
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useEffectEvent } from 'react'
 import { useDatasourceOptions } from '../hooks'
 import OptionCard from './option-card'
 
@@ -31,9 +31,14 @@ const DataSourceOptions = ({
     [onSelect, options],
   )
 
+  const firstOptionValue = options[0]?.value
+  const selectFirstOption = useEffectEvent((value: string) => {
+    handelSelect(value)
+  })
+
   useEffect(() => {
-    if (options.length > 0 && !datasourceNodeId) handelSelect(options[0]!.value)
-  }, [])
+    if (firstOptionValue && !datasourceNodeId) selectFirstOption(firstOptionValue)
+  }, [firstOptionValue, datasourceNodeId])
 
   return (
     <div className="grid w-full grid-cols-4 gap-1">

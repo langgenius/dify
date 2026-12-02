@@ -19,7 +19,7 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useDebounce, useGetState } from 'ahooks'
 import { produce } from 'immer'
 import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   IconPicker,
@@ -62,7 +62,7 @@ const EditCustomCollectionModal: FC<Props> = ({
   const isAdd = !payload
   const isEdit = !!payload
 
-  const [editFirst, setEditFirst] = useState(!isAdd)
+  const isInitialEditRef = useRef(isEdit)
   const [paramsSchemas, setParamsSchemas] = useState<CustomParamSchema[]>(payload?.tools || [])
   const [labels, setLabels] = useState<string[]>(payload?.labels || [])
   const [customCollection, setCustomCollection, getCustomCollection] =
@@ -94,7 +94,7 @@ const EditCustomCollectionModal: FC<Props> = ({
       setParamsSchemas(payload.tools || [])
       setLabels(payload.labels || [])
     }
-  }, [isEdit, payload])
+  }, [isEdit, payload, setCustomCollection])
 
   const emoji = customCollection.icon
   const setEmoji = (emoji: Emoji) => {
@@ -114,8 +114,8 @@ const EditCustomCollectionModal: FC<Props> = ({
 
   useEffect(() => {
     if (!debouncedSchema) return
-    if (isEdit && editFirst) {
-      setEditFirst(false)
+    if (isInitialEditRef.current) {
+      isInitialEditRef.current = false
       return
     }
     ;(async () => {
@@ -137,7 +137,7 @@ const EditCustomCollectionModal: FC<Props> = ({
         setParamsSchemas([])
       }
     })()
-  }, [debouncedSchema])
+  }, [debouncedSchema, getCustomCollection, setCustomCollection])
 
   const [credentialsModalShow, setCredentialsModalShow] = useState(false)
   const credential = customCollection.credentials
@@ -290,7 +290,7 @@ const EditCustomCollectionModal: FC<Props> = ({
                             className="h-10 grow"
                             placeholder={t(($) => $['createTool.toolNamePlaceHolder'], {
                               ns: 'tools',
-                            })!}
+                            })}
                             value={customCollection.provider}
                             onChange={(e) => {
                               const newCollection = produce(customCollection, (draft) => {
@@ -336,7 +336,7 @@ const EditCustomCollectionModal: FC<Props> = ({
                           onValueChange={(value) => setSchema(value)}
                           placeholder={t(($) => $['createTool.schemaPlaceHolder'], {
                             ns: 'tools',
-                          })!}
+                          })}
                         />
                       </div>
 

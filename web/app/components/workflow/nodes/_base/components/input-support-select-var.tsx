@@ -8,7 +8,7 @@ import { useBoolean } from 'ahooks'
 import { noop } from 'es-toolkit/function'
 import { useAtomValue } from 'jotai'
 import * as React from 'react'
-import { useEffect } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
@@ -49,8 +49,12 @@ const Editor: FC<Props> = ({
 
   const [isFocus, { setTrue: setFocus, setFalse: setBlur }] = useBoolean(false)
 
+  const notifyFocusChange = useEffectEvent((focused: boolean) => {
+    onFocusChange?.(focused)
+  })
+
   useEffect(() => {
-    onFocusChange?.(isFocus)
+    notifyFocusChange(isFocus)
   }, [isFocus])
 
   const resourceKind = useAtomValue(editorResourceKindAtom)

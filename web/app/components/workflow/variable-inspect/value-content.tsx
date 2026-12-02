@@ -64,7 +64,7 @@ const ValueContent = ({ currentVar, handleValueChange, isTruncated }: Props) => 
       setJson(currentVar.value != null ? JSON.stringify(currentVar.value, null, 2) : '')
 
     if (showFileEditor) setFileValue(formatInspectFileValue(currentVar))
-  }, [currentVar.id, currentVar.value])
+  }, [currentVar, showFileEditor, showJSONEditor, showTextEditor])
 
   const handleTextChange = (value: string) => {
     if (isTruncated) return

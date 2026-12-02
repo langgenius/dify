@@ -7,7 +7,7 @@ import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useEffect, useImperativeHandle, useMemo } from 'react'
+import { memo, useCallback, useEffect, useEffectEvent, useImperativeHandle, useMemo } from 'react'
 import { useNodes } from 'reactflow'
 import Chat from '@/app/components/base/chat/chat'
 import { getLastAnswer, isValidGeneratedAnswer } from '@/app/components/base/chat/utils'
@@ -234,13 +234,15 @@ const ChatWrapper = ({
     }
   }, [handleRestartChat])
 
+  const syncInitialInputs = useEffectEvent(() => {
+    setInputs({
+      ...initialInputs,
+      ...inputs,
+    })
+  })
+
   useEffect(() => {
-    if (Object.keys(initialInputs).length > 0) {
-      setInputs({
-        ...initialInputs,
-        ...inputs,
-      })
-    }
+    if (Object.keys(initialInputs).length > 0) syncInitialInputs()
   }, [initialInputs])
 
   useEffect(() => {

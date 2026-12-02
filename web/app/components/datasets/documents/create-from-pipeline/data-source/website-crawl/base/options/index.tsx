@@ -59,7 +59,7 @@ const Options = ({ variables, step, runDisabled, onSubmit }: OptionsProps) => {
     // When the step change
     if (step !== CrawlStep.init) foldHide()
     else foldShow()
-  }, [step])
+  }, [step, foldHide, foldShow])
 
   const isRunning = step === CrawlStep.running
 

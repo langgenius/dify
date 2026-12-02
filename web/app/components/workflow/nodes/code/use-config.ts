@@ -3,7 +3,7 @@ import type { CodeNodeType, OutputVar } from './types'
 import { useQueries } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import {
   editorAppIdAtom,
   editorPipelineIdAtom,
@@ -70,7 +70,7 @@ const useConfig = (id: string, payload: CodeNodeType) => {
   const syncOutputKeyOrders = useCallback((outputs: OutputVar) => {
     setOutputKeyOrders(Object.keys(outputs))
   }, [])
-  useEffect(() => {
+  const initCodeConfig = useEffectEvent(() => {
     if (inputs.code) {
       if (inputs.outputs && Object.keys(inputs.outputs).length > 0)
         syncOutputKeyOrders(inputs.outputs)
@@ -86,6 +86,10 @@ const useConfig = (id: string, payload: CodeNodeType) => {
       })
       syncOutputKeyOrders(defaultConfig.outputs)
     }
+  })
+
+  useEffect(() => {
+    initCodeConfig()
   }, [defaultConfig])
 
   const handleCodeChange = useCallback(

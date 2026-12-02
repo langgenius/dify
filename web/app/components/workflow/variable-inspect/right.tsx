@@ -87,13 +87,14 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
   const blockType = node?.data?.type
   const isCodeBlock = blockType === BlockEnum.Code
   const canShowPromptGenerator = [BlockEnum.LLM, BlockEnum.Code].includes(blockType)
+  const llmPromptText = node?.data?.prompt_template?.text || node?.data?.prompt_template?.[0].text
+  const codeText = node?.data?.code
   const currentPrompt = useMemo(() => {
     if (!canShowPromptGenerator) return ''
-    if (blockType === BlockEnum.LLM)
-      return node?.data?.prompt_template?.text || node?.data?.prompt_template?.[0].text
+    if (blockType === BlockEnum.LLM) return llmPromptText
 
-    if (blockType === BlockEnum.Code) return node?.data?.code
-  }, [canShowPromptGenerator])
+    if (blockType === BlockEnum.Code) return codeText
+  }, [canShowPromptGenerator, blockType, llmPromptText, codeText])
 
   const [
     isShowPromptGenerator,
@@ -125,10 +126,10 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
         type: PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER,
         instanceId: `${nodeId}-chat-workflow-llm-prompt-editor`,
         payload: res.modified,
-      } as any)
+      })
       handleHidePromptGenerator()
     },
-    [setInputs, blockType, nodeId, node?.data, handleHidePromptGenerator],
+    [setInputs, blockType, nodeId, node?.data, eventEmitter, handleHidePromptGenerator],
   )
 
   const displaySchemaType = currentNodeVar?.var.schemaType
@@ -157,7 +158,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
                 ] as VarInInspectType[]
               ).includes(currentNodeVar.nodeType as VarInInspectType) && (
                 <VariableIconWithColor
-                  variableCategory={currentNodeVar.nodeType as VarInInspectType}
+                  variableCategory={currentNodeVar.nodeType}
                   className="size-4"
                 />
               )}

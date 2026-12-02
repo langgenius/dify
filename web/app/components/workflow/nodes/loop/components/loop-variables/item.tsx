@@ -15,6 +15,18 @@ import FormItem from './form-item'
 import InputModeSelect from './input-mode-selec'
 import VariableTypeSelect from './variable-type-select'
 
+const getDefaultValue = (varType: VarType, valueType: ValueType) => {
+  if (valueType === ValueType.variable) return undefined
+  switch (varType) {
+    case VarType.boolean:
+      return false
+    case VarType.arrayBoolean:
+      return [false]
+    default:
+      return undefined
+  }
+}
+
 type ItemProps = {
   item: LoopVariable
 } & LoopVariablesComponentShape
@@ -22,39 +34,30 @@ const Item = ({ nodeId, item, handleRemoveLoopVariable, handleUpdateLoopVariable
   const { t } = useTranslation(['appDebug', 'common', 'workflow', 'workflowLogic'])
   const variableNameLabel = t(($) => $['nodes.loop.variableName'], { ns: 'workflowLogic' })
 
-  const checkVariableName = (value: string) => {
-    const { isValid, errorMessageKey } = checkKeys([value], false)
-    if (!isValid) {
-      toast.error(
-        t(($) => $[`varKeyError.${errorMessageKey}`], {
-          ns: 'appDebug',
-          key: t(($) => $['env.modal.name'], { ns: 'workflow' }),
-        }),
-      )
-      return false
-    }
-    return true
-  }
+  const checkVariableName = useCallback(
+    (value: string) => {
+      const { isValid, errorMessageKey } = checkKeys([value], false)
+      if (!isValid) {
+        toast.error(
+          t(($) => $[`varKeyError.${errorMessageKey}`], {
+            ns: 'appDebug',
+            key: t(($) => $['env.modal.name'], { ns: 'workflow' }),
+          }),
+        )
+        return false
+      }
+      return true
+    },
+    [t],
+  )
   const handleUpdateItemLabel = useCallback(
     (e: ChangeEvent<HTMLInputElement>) => {
       replaceSpaceWithUnderscoreInVarNameInput(e.target)
       if (!!e.target.value && !checkVariableName(e.target.value)) return
       handleUpdateLoopVariable(item.id, { label: e.target.value })
     },
-    [item.id, handleUpdateLoopVariable],
+    [item.id, handleUpdateLoopVariable, checkVariableName],
   )
-
-  const getDefaultValue = useCallback((varType: VarType, valueType: ValueType) => {
-    if (valueType === ValueType.variable) return undefined
-    switch (varType) {
-      case VarType.boolean:
-        return false
-      case VarType.arrayBoolean:
-        return [false]
-      default:
-        return undefined
-    }
-  }, [])
 
   const handleUpdateItemVarType = useCallback(
     (value: VarType) => {
@@ -63,7 +66,7 @@ const Item = ({ nodeId, item, handleRemoveLoopVariable, handleUpdateLoopVariable
         value: getDefaultValue(value, item.value_type),
       })
     },
-    [item.id, handleUpdateLoopVariable],
+    [item.id, item.value_type, handleUpdateLoopVariable],
   )
 
   const handleUpdateItemValueType = useCallback(
@@ -73,7 +76,7 @@ const Item = ({ nodeId, item, handleRemoveLoopVariable, handleUpdateLoopVariable
         value: getDefaultValue(item.var_type, value),
       })
     },
-    [item.id, handleUpdateLoopVariable],
+    [item.id, item.var_type, handleUpdateLoopVariable],
   )
 
   const handleUpdateItemValue = useCallback(

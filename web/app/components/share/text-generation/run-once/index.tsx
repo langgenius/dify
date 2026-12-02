@@ -19,7 +19,7 @@ import {
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { RiLoader2Line, RiPlayLargeLine } from '@remixicon/react'
 import * as React from 'react'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uploader'
 import TextGenerationImageUploader from '@/app/components/base/image-uploader/text-generation-image-uploader'
@@ -96,6 +96,10 @@ const RunOnce: FC<IRunOnceProps> = ({
     [isRunning, runControl],
   )
 
+  const handleInputsInit = useEffectEvent((newInputs: Record<string, InputValueTypes>) => {
+    onInputsChange(newInputs)
+  })
+
   useEffect(() => {
     if (isInitialized) return
     const newInputs: Record<string, any> = {}
@@ -114,9 +118,9 @@ const RunOnce: FC<IRunOnceProps> = ({
         newInputs[item.key] = Array.isArray(item.default) ? item.default : []
       else newInputs[item.key] = undefined
     })
-    onInputsChange(newInputs)
+    handleInputsInit(newInputs)
     setIsInitialized(true)
-  }, [promptConfig.prompt_variables, onInputsChange])
+  }, [isInitialized, promptConfig.prompt_variables])
 
   return (
     <div className="">

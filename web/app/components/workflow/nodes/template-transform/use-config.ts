@@ -1,7 +1,7 @@
 import type { Var, Variable } from '../../types'
 import type { TemplateTransformNodeType } from './types'
 import { produce } from 'immer'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef } from 'react'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
 import { useNodesReadOnly } from '../../hooks/use-workflow'
@@ -64,7 +64,7 @@ const useConfig = (id: string, payload: TemplateTransformNodeType) => {
     [setInputs],
   )
 
-  useEffect(() => {
+  const initTemplateConfig = useEffectEvent(() => {
     if (inputs.template) return
 
     const isReady = defaultConfig && Object.keys(defaultConfig).length > 0
@@ -74,6 +74,10 @@ const useConfig = (id: string, payload: TemplateTransformNodeType) => {
         ...defaultConfig,
       })
     }
+  })
+
+  useEffect(() => {
+    initTemplateConfig()
   }, [defaultConfig])
 
   const handleCodeChange = useCallback(

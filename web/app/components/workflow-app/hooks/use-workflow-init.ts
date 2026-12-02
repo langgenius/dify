@@ -3,7 +3,7 @@ import type { FetchWorkflowDraftResponse } from '@/types/workflow'
 import { isDefinedError, ORPCError } from '@orpc/client'
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
 import { BlockEnum } from '@/app/components/workflow/types'
@@ -202,9 +202,13 @@ export const useWorkflowInit = () => {
     setSyncWorkflowDraftHash,
   ])
 
+  const initWorkflowData = useEffectEvent(() => {
+    void handleGetInitialWorkflowData()
+  })
+
   useEffect(() => {
-    handleGetInitialWorkflowData()
-  }, [])
+    initWorkflowData()
+  }, [appDetail.id])
 
   const handleFetchPreloadData = useCallback(async () => {
     const [nodesDefaultConfigsResult, publishedWorkflowResult] = await Promise.allSettled([

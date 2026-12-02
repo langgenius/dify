@@ -113,7 +113,7 @@ function ImagePreviewerContent({ images, initialIndex = 0, onClose }: ImagePrevi
         imageCache.delete(key)
       })
     }
-  }, [])
+  }, [fetchImage, images])
 
   const currentImage = useMemo(() => {
     return images[currentIndex]

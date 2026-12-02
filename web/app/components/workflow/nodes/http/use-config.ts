@@ -1,7 +1,7 @@
 import type { Var } from '../../types'
 import type { Authorization, Body, HttpNodeType, Method, Timeout } from './types'
 import { produce } from 'immer'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
 import { useNodesReadOnly } from '../../hooks/use-workflow'
 import { useStore } from '../../store'
@@ -38,18 +38,21 @@ const useConfig = (id: string, payload: HttpNodeType) => {
 
   const [isDataReady, setIsDataReady] = useState(false)
 
-  useEffect(() => {
+  const syncDefaultConfig = useEffectEvent(() => {
     const isReady = defaultConfig && Object.keys(defaultConfig).length > 0
-    if (isReady) {
-      const newInputs = {
-        ...defaultConfig,
-        ...inputs,
-      }
-      newInputs.body = normalizeBody(newInputs.body)
-
-      setInputs(newInputs)
-      setIsDataReady(true)
+    if (!isReady) return false
+    const newInputs = {
+      ...defaultConfig,
+      ...inputs,
     }
+    newInputs.body = normalizeBody(newInputs.body)
+
+    setInputs(newInputs)
+    return true
+  })
+
+  useEffect(() => {
+    if (syncDefaultConfig()) setIsDataReady(true)
   }, [defaultConfig])
 
   const handleMethodChange = useCallback(

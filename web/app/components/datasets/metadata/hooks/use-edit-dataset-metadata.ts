@@ -24,7 +24,7 @@ const useEditDatasetMetadata = ({
       showEditModal()
       localStorage.removeItem(isShowManageMetadataLocalStorageKey)
     }
-  }, [])
+  }, [showEditModal])
   const datasetMetaDataQueryOptions = consoleQuery.datasets.byDatasetId.metadata.get.queryOptions({
     input: { params: { dataset_id: datasetId } },
   })

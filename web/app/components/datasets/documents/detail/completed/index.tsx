@@ -81,22 +81,21 @@ const Completed: FC<ICompletedProps> = ({
     [segmentListDataHook.segments],
   )
   const currentPageSegmentIdSet = useMemo(() => new Set(segmentIds), [segmentIds])
+  const { selectedSegmentIds, onSelectedSegmentIdsChange } = selectionState
   const currentPageSelectedSegmentIds = useMemo(() => {
-    return selectionState.selectedSegmentIds.filter((segmentId) =>
-      currentPageSegmentIdSet.has(segmentId),
-    )
-  }, [currentPageSegmentIdSet, selectionState.selectedSegmentIds])
+    return selectedSegmentIds.filter((segmentId) => currentPageSegmentIdSet.has(segmentId))
+  }, [currentPageSegmentIdSet, selectedSegmentIds])
   const handleCurrentPageSelectedSegmentIdsChange = useCallback(
     (nextCurrentPageSelectedSegmentIds: string[]) => {
-      selectionState.onSelectedSegmentIdsChange(
+      onSelectedSegmentIdsChange(
         mergeCurrentPageSelectedSegmentIds({
-          selectedSegmentIds: selectionState.selectedSegmentIds,
+          selectedSegmentIds,
           currentPageSegmentIds: segmentIds,
           nextCurrentPageSelectedSegmentIds,
         }),
       )
     },
-    [segmentIds, selectionState.selectedSegmentIds, selectionState.onSelectedSegmentIdsChange],
+    [segmentIds, selectedSegmentIds, onSelectedSegmentIdsChange],
   )
 
   // Child segment data

@@ -86,7 +86,7 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
     if (authorization_url) {
       openOAuthPopup(authorization_url, handleAuthUpdate)
     }
-  }, [getPluginOAuthUrl, handleAuthUpdate])
+  }, [getPluginOAuthUrl, handleAuthUpdate, pluginPayload.provider])
   const handleAction = useCallback(
     (
       action: string,

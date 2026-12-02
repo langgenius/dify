@@ -4,7 +4,7 @@ import type { DataSourceNodeCompletedResponse, DataSourceNodeErrorResponse } fro
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useQueryState } from 'nuqs'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   settingsQueryParamName,
@@ -37,7 +37,7 @@ const OnlineDrive = ({
   onCredentialChange,
 }: OnlineDriveProps) => {
   const docLink = useDocLink()
-  const [isInitialMount, setIsInitialMount] = useState(true)
+  const isInitialMountRef = useRef(true)
   const pipelineId = useDatasetDetailContextWithSelector((s) => s.dataset?.pipeline_id)
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const {
@@ -119,15 +119,19 @@ const OnlineDrive = ({
     )
   }, [dataSourceStore, pipelineId, nodeId, isInPipeline, breadcrumbs])
 
+  const loadOnlineDriveFiles = useEffectEvent(() => {
+    if (isInitialMountRef.current) {
+      isInitialMountRef.current = false
+      // Only fetch files on initial mount if fileList is empty
+      if (onlineDriveFileList.length === 0) void getOnlineDriveFiles()
+      return
+    }
+    void getOnlineDriveFiles()
+  })
+
   useEffect(() => {
     if (!currentCredentialId) return
-    if (isInitialMount) {
-      // Only fetch files on initial mount if fileList is empty
-      if (onlineDriveFileList.length === 0) getOnlineDriveFiles()
-      setIsInitialMount(false)
-    } else {
-      getOnlineDriveFiles()
-    }
+    loadOnlineDriveFiles()
   }, [nextPageParameters, prefix, bucket, currentCredentialId])
 
   const filteredOnlineDriveFileList = useMemo(() => {

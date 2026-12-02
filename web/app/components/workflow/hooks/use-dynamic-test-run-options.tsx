@@ -8,17 +8,12 @@ import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import BlockIcon from '../block-icon'
 import { TriggerType } from '../header/test-run-menu'
-import { useStore } from '../store'
 import { BlockEnum } from '../types'
 import { getWorkflowEntryNode } from '../utils/workflow-entry'
 
 export const useDynamicTestRunOptions = (): TestRunOptions => {
   const { t } = useTranslation(['workflow'])
   const nodes = useNodes()
-  const buildInTools = useStore((s) => s.buildInTools)
-  const customTools = useStore((s) => s.customTools)
-  const workflowTools = useStore((s) => s.workflowTools)
-  const mcpTools = useStore((s) => s.mcpTools)
   const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions())
 
   return useMemo(() => {
@@ -124,5 +119,5 @@ export const useDynamicTestRunOptions = (): TestRunOptions => {
       triggers: allTriggers,
       runAll,
     }
-  }, [nodes, buildInTools, customTools, workflowTools, mcpTools, triggerPlugins, t])
+  }, [nodes, triggerPlugins, t])
 }

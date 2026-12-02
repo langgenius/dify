@@ -185,7 +185,8 @@ const ChatWrapper = () => {
     setIsResponding(respondingState)
   }, [respondingState, setIsResponding])
 
-  // Resume paused workflows when chat history is loaded
+  // Resume once when history arrives, including histories loaded after the initial render.
+  const resumedWorkflowRef = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (!appPrevChatTree || appPrevChatTree.length === 0) return
 
@@ -211,6 +212,13 @@ const ChatWrapper = () => {
 
     // Only resume the last paused workflow
     if (lastPausedNode) {
+      const key = JSON.stringify([
+        currentConversationId,
+        lastPausedNode.id,
+        lastPausedNode.workflow_run_id,
+      ])
+      if (resumedWorkflowRef.current === key) return
+      resumedWorkflowRef.current = key
       handleSwitchSibling(lastPausedNode.id, {
         onGetSuggestedQuestions: (responseItemId) =>
           fetchSuggestedQuestions(responseItemId, appSourceType, appId),
@@ -218,7 +226,14 @@ const ChatWrapper = () => {
         isPublicAPI: appSourceType === AppSourceType.webApp,
       })
     }
-  }, [])
+  }, [
+    appPrevChatTree,
+    currentConversationId,
+    handleSwitchSibling,
+    appSourceType,
+    appId,
+    handleNewConversationCompleted,
+  ])
 
   const [hasSent, setHasSent] = useState(false)
   const [prevConversationId, setPrevConversationId] = useState(currentConversationId)
@@ -459,10 +474,7 @@ const ChatWrapper = () => {
       </div>
     )
   }, [
-    appData?.site.icon,
-    appData?.site.icon_background,
-    appData?.site.icon_type,
-    appData?.site.icon_url,
+    appData?.site,
     chatList,
     collapsed,
     currentConversationId,

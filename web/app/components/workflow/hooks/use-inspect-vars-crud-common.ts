@@ -180,6 +180,7 @@ export const useInspectVarsCrudCommon = () => {
     },
     [
       workflowStore,
+      store,
       resource,
       invalidateSysVarValues,
       invalidateConversationVarValues,
