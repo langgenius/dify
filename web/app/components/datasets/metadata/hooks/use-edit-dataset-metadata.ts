@@ -5,7 +5,7 @@ import { useBoolean } from 'ahooks'
 import { useCallback, useEffect } from 'react'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
-import { isShowManageMetadataLocalStorageKey } from '../types'
+import { useSetShowManageMetadata, useShowManageMetadataValue } from '../storage'
 import useCheckMetadataName from './use-check-metadata-name'
 
 const useEditDatasetMetadata = ({
@@ -18,13 +18,14 @@ const useEditDatasetMetadata = ({
   onUpdateDocList: () => void
 }) => {
   const [isShowEditModal, { setTrue: showEditModal, setFalse: hideEditModal }] = useBoolean(false)
+  const isShowManageMetadata = useShowManageMetadataValue()
+  const setIsShowManageMetadata = useSetShowManageMetadata()
   useEffect(() => {
-    const isShowManageMetadata = localStorage.getItem(isShowManageMetadataLocalStorageKey)
     if (isShowManageMetadata) {
       showEditModal()
-      localStorage.removeItem(isShowManageMetadataLocalStorageKey)
+      setIsShowManageMetadata(null)
     }
-  }, [])
+  }, [isShowManageMetadata, setIsShowManageMetadata, showEditModal])
   const datasetMetaDataQueryOptions = consoleQuery.datasets.byDatasetId.metadata.get.queryOptions({
     input: { params: { dataset_id: datasetId } },
   })

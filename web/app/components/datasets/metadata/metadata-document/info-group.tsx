@@ -11,7 +11,8 @@ import useTimestamp from '@/hooks/use-timestamp'
 import { useRouter } from '@/next/navigation'
 import InputCombined from '../edit-metadata-batch/input-combined'
 import { DatasetMetadataPicker } from '../metadata-dataset/dataset-metadata-picker'
-import { DataType, isShowManageMetadataLocalStorageKey } from '../types'
+import { useSetShowManageMetadata } from '../storage'
+import { DataType } from '../types'
 import Field from './field'
 
 type Props = Readonly<{
@@ -52,9 +53,10 @@ const InfoGroup: FC<Props> = ({
   const router = useRouter()
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const { formatTime: formatTimestamp } = useTimestamp()
+  const setIsShowManageMetadata = useSetShowManageMetadata()
 
   const handleMangeMetadata = () => {
-    localStorage.setItem(isShowManageMetadataLocalStorageKey, 'true')
+    setIsShowManageMetadata(true)
     router.push(`/datasets/${dataSetId}/documents`)
   }
 

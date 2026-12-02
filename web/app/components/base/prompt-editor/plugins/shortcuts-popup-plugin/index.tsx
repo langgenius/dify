@@ -1,6 +1,7 @@
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { LexicalCommand } from 'lexical'
 import type { CSSProperties } from 'react'
+// oxlint-disable-next-line no-restricted-imports -- Lexical selection-range virtual anchor requires Floating UI size() middleware and nested Base UI portal dismissal interop.
 import { autoUpdate, flip, offset, shift, size, useFloating } from '@floating-ui/react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
@@ -201,10 +202,10 @@ export default function ShortcutsPopupPlugin({
       if (rect && !(rect.top === 0 && rect.left === 0 && rect.width === 0 && rect.height === 0)) {
         const virtualEl = {
           getBoundingClientRect() {
-            return rect!
+            return rect
           },
         }
-        refs.setReference(virtualEl as Element)
+        refs.setReference(virtualEl)
       }
     }
 
