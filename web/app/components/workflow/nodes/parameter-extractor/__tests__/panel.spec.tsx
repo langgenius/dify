@@ -2,6 +2,7 @@ import type { ParameterExtractorNodeType } from '../types'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useNodes } from 'reactflow'
+import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { BlockEnum } from '@/app/components/workflow/types'
@@ -9,6 +10,7 @@ import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
+  createDefaultModelFixture,
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
@@ -102,4 +104,85 @@ it('adds a parameter to the node and exposes it as an output after closing the d
   const outputs = within(document.getElementById(outputTrigger.getAttribute('aria-controls')!)!)
   expect(outputs.getByText('budget')).toBeInTheDocument()
   expect(outputs.getByText('Budget amount')).toBeInTheDocument()
+})
+
+it('preserves the cached default model when vision sync runs after initial selection', async () => {
+  const data: ParameterExtractorNodeType = {
+    title: 'Parameter Extractor',
+    desc: '',
+    type: BlockEnum.ParameterExtractor,
+    model: { provider: '', name: '', mode: 'chat', completion_params: {} },
+    query: [],
+    reasoning_mode: ReasoningModeType.prompt,
+    parameters: [],
+    instruction: '',
+    vision: { enabled: false },
+  }
+  const { queryClient } = createConsoleQueryWrapper()
+  seedModelProviderQueries(queryClient, [
+    createModelCatalogFixture({
+      provider: 'openai',
+      models: [
+        createCatalogModelFixture({
+          model: 'gpt-4o',
+          features: [ModelFeatureEnum.vision],
+          model_properties: { mode: 'chat' },
+        }),
+      ],
+    }),
+  ])
+  queryClient.setQueryData(
+    consoleQuery.workspaces.current.defaultModel.get.queryKey({
+      input: { query: { model_type: 'llm' } },
+    }),
+    { data: createDefaultModelFixture({ model: 'gpt-4o' }) },
+  )
+  queryClient.setQueryDefaults(
+    consoleQuery.workspaces.current.modelProviders.byProvider.models.parameterRules.get.key(),
+    { initialData: { data: [] } },
+  )
+  queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
+  seedToolProviders(queryClient, {
+    builtInTools: [],
+    customTools: [],
+    workflowTools: [],
+    mcpTools: [],
+  })
+
+  let latestModel = data.model
+  function NodePanel() {
+    const node = useNodes<ParameterExtractorNodeType>().find((node) => node.id === 'extractor')
+    if (!node) return null
+    latestModel = node.data.model
+    return (
+      <Panel
+        id={node.id}
+        data={node.data}
+        panelProps={{
+          getInputVars: () => [],
+          toVarInputs: () => [],
+          runInputData: {},
+          runInputDataRef: { current: {} },
+          setRunInputData: () => {},
+          runResult: null,
+        }}
+      />
+    )
+  }
+
+  const render = createNuqsTestRenderer((ui) =>
+    renderWorkflowFlowComponent(<EventEmitterContextProvider>{ui}</EventEmitterContextProvider>, {
+      queryClient,
+      nodes: [createNode({ id: 'extractor', data })],
+    }),
+  )
+  render(<NodePanel />)
+
+  await waitFor(() => {
+    expect(latestModel).toMatchObject({
+      provider: 'openai',
+      name: 'gpt-4o',
+      mode: 'chat',
+    })
+  })
 })
