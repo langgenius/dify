@@ -19,7 +19,7 @@ artifacts:
       Preserve the full existing requirement block for MODIFIED, including its unchanged scenarios. Include a Purpose for a new capability and Reason and Migration for removed requirements.
       Keep a Markdown Scenario with a bold WHEN or GIVEN and a bold THEN for each added or modified requirement, as required by the current OpenSpec validator. It must cover a distinct case, not paraphrase an executable example.
       Write each executable scenario only once, in a fenced gherkin block under an Executable Scenario heading. Include a complete Feature. Extract the block as-is rather than maintaining a second hand-written .feature or a Markdown copy of its steps.
-      Dify extracts fenced Gherkin from canonical Agent V2 specs. The runner does not automatically extract other capabilities or unmerged deltas.
+      Dify extracts fenced Gherkin from all canonical specs under openspec/specs/<capability>/spec.md. The runner does not automatically extract unmerged deltas.
     requires:
       - proposal
   - id: design

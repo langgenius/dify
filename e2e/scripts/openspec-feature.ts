@@ -13,13 +13,13 @@ export function extractGherkinFeatures(markdown: string, source: string): string
   })
 }
 
-export function generateAgentV2Features(): string[] {
+export function generateOpenSpecFeatures(): string[] {
   const specsDir = fileURLToPath(new URL('../../openspec/specs/', import.meta.url))
   const outputDir = fileURLToPath(
     new URL('../cucumber-report/generated/openspec/', import.meta.url),
   )
   const capabilities = readdirSync(specsDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && entry.name.startsWith('agent-v2-'))
+    .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort()
   const features = capabilities.flatMap((capability) => {
@@ -29,7 +29,7 @@ export function generateAgentV2Features(): string[] {
       gherkin,
     }))
   })
-  if (!features.length) throw new Error('No executable Agent V2 OpenSpec features found.')
+  if (!features.length) throw new Error('No executable OpenSpec features found.')
 
   mkdirSync(outputDir, { recursive: true })
   return features.map(({ path, gherkin }) => {

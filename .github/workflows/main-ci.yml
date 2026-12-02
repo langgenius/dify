@@ -124,7 +124,7 @@ jobs:
             e2e:
               - 'api/**'
               - 'e2e/**'
-              - 'openspec/specs/agent-v2-*/spec.md'
+              - 'openspec/specs/*/spec.md'
               - 'web/**'
               - 'packages/**'
               - 'package.json'
