@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.db.session_factory import session_factory
 from core.model_context import use_credit_usage_metadata
-from core.rag.index_processor.index_processor import IndexProcessor
 from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from core.workflow.system_variables import SystemVariableKey, get_system_segment, get_system_text
@@ -15,7 +14,6 @@ from graphon.enums import NodeExecutionType, WorkflowNodeExecutionStatus
 from graphon.node_events import NodeRunResult
 from graphon.nodes.base.node import Node
 from graphon.nodes.base.template import Template
-from services.file_service import UploadFileCreator
 from services.knowledge.indexing.locks import PIPELINE_INDEX_LEASE, KnowledgeIndexingLease
 
 from .entities import KnowledgeIndexNodeData
@@ -47,11 +45,10 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
         *,
         init_params: "InitParams",
         runtime_state: "RuntimeState",
-        files: UploadFileCreator | None = None,
-        index_processor: IndexProcessorProtocol | None = None,
+        index_processor: IndexProcessorProtocol,
         summary_index_service: SummaryIndexServiceProtocol | None = None,
     ) -> None:
-        """Use the supplied processor or build one with the run's file creator.
+        """Use the supplied processor for this workflow run.
 
         An explicit summary service takes precedence over the run context. An invalid
         context service raises TypeError during construction. Preview needs no summary service.
@@ -63,9 +60,7 @@ class KnowledgeIndexNode(Node[KnowledgeIndexNodeData]):
             runtime_state=runtime_state,
         )
         self._lease = cast(KnowledgeIndexingLease | None, init_params.run_context.get(PIPELINE_INDEX_LEASE))
-        self.index_processor: IndexProcessorProtocol = (
-            index_processor if index_processor is not None else IndexProcessor(files=files, lease=self._lease)
-        )
+        self.index_processor = index_processor
         summary_service = (
             summary_index_service
             if summary_index_service is not None

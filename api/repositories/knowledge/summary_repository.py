@@ -54,7 +54,7 @@ class SQLAlchemySummaryRepository:
     @staticmethod
     def _record(session: Session, command: SummaryVectorInput, *, lock: bool = True) -> DocumentSegmentSummary | None:
         ref = command.ref
-        segment = session.scalar(
+        owner = (
             select(DocumentSegment)
             .join(Document, Document.id == DocumentSegment.document_id)
             .join(Dataset, Dataset.id == Document.dataset_id)
@@ -68,6 +68,7 @@ class SQLAlchemySummaryRepository:
                 DocumentSegment.tenant_id == ref.document.dataset.tenant_id,
             )
         )
+        segment = session.scalar(owner.with_for_update(of=DocumentSegment, read=True) if lock else owner)
         if segment is None:
             return None
         statement = select(DocumentSegmentSummary).where(

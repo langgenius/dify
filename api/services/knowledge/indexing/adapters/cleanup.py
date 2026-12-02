@@ -1,7 +1,7 @@
 """Delete document indexes between bounded database transactions."""
 
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -13,7 +13,13 @@ from core.rag.index_processor.constant.index_type import IndexStructureType, Ind
 from extensions.ext_redis import redis_client
 from models.dataset import ChildChunk, Dataset, DocumentSegment, DocumentSegmentSummary
 from repositories.knowledge.dataset_read_repository import get_dataset_keyword_table
+from repositories.knowledge.document_repository import require_indexing_document
 from repositories.knowledge.keyword_table_repository import persist_keyword_table
+from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
+from repositories.knowledge.upload_file_repository import CleanupOwner, acknowledge_document_cleanup_ids
+from services.dataset_knowledge_fs_upgrade_file_lease import delete_unreferenced_uploads_in_session
+from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError
+from services.knowledge.entities.resource_scope import DocumentRef
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.locks import KnowledgeIndexingLease, document_index_lock_name
 
@@ -131,6 +137,41 @@ def clean_document_indexes(
     )
 
 
+@contextmanager
+def replace_pipeline_document_indexes(
+    ref: DocumentRef, new_session: Callable[[], Session], lease: KnowledgeIndexingLease | None
+) -> Generator[None]:
+    locks = nullcontext({ref.document_id: lease}) if lease else hold_document_cleanup_locks([ref.document_id])
+    with locks as leases:
+        with new_session() as session:
+            doc_form = require_indexing_document(session, ref).doc_form
+        clean_document_indexes(
+            dataset_id=ref.dataset.dataset_id,
+            document_ids=[ref.document_id],
+            doc_form=doc_form,
+            new_session=new_session,
+            owned_leases=leases,
+        )
+        with new_session() as session, session.begin():
+            document = require_indexing_document(session, ref, lock=True)
+            if document.pipeline_upload_cleanup_ids is None:
+                # Converted documents may still have their original WEB/API creator and no execution marker.
+                document.pipeline_upload_cleanup_ids = {}
+            pending_files = SQLAlchemySegmentRepository.replace_indexing_rows(session, document, indexes_cleared=True)
+            leases[ref.document_id].assert_owned()
+        yield
+        if pending_files:
+            with new_session() as session, session.begin():
+                document = require_indexing_document(session, ref, lock=True)
+                leases[ref.document_id].assert_owned()
+                acknowledge_document_cleanup_ids(document, pending_files, owner=CleanupOwner.REPLACEMENT)
+                session.flush()
+                delete_unreferenced_uploads_in_session(
+                    session, tenant_id=ref.dataset.tenant_id, file_ids=pending_files, scan_full_chat_history=True
+                )
+                leases[ref.document_id].assert_owned()
+
+
 def _clean_document_indexes(
     *,
     dataset_id: str,
@@ -166,7 +207,7 @@ def _clean_document_indexes(
                 ChildChunk.document_id.in_(document_ids),
             )
         ).all()
-        summary_ids = [summary.id for summary in summaries]
+        summary_nodes = {summary.id: summary.summary_index_node_id for summary in summaries}
         child_ids = [child.id for child in children]
         summary_node_ids = [summary.summary_index_node_id for summary in summaries if summary.summary_index_node_id]
         body_node_ids = (
@@ -188,7 +229,7 @@ def _clean_document_indexes(
         )
         session.expunge(dataset)
 
-    if not node_ids and not summary_ids and not child_ids:
+    if not node_ids and not summary_nodes and not child_ids:
         return None
 
     for lease in leases:
@@ -204,12 +245,23 @@ def _clean_document_indexes(
     for lease in leases:
         lease.assert_owned()
     with new_session() as session, session.begin():
-        if summary_ids:
+        if summary_nodes:
+            # A summary publisher can replace a vector while the external delete is in flight.
+            current = session.execute(
+                select(DocumentSegmentSummary.id, DocumentSegmentSummary.summary_index_node_id)
+                .where(
+                    DocumentSegmentSummary.dataset_id == dataset_id,
+                    DocumentSegmentSummary.document_id.in_(document_ids),
+                )
+                .with_for_update()
+            )
+            if any(row_id not in summary_nodes or summary_nodes[row_id] != node_id for row_id, node_id in current):
+                raise DatasetConcurrentUpdateError("Summary index changed during document cleanup. Retry the document.")
             session.execute(
                 delete(DocumentSegmentSummary).where(
                     DocumentSegmentSummary.dataset_id == dataset_id,
                     DocumentSegmentSummary.document_id.in_(document_ids),
-                    DocumentSegmentSummary.id.in_(summary_ids),
+                    DocumentSegmentSummary.id.in_(summary_nodes),
                 )
             )
     return tenant_id

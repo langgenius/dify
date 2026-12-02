@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
-import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime
-from json import JSONDecodeError
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from extensions.ext_storage import storage
 from libs.datetime_utils import naive_utc_now
-from models.dataset import Document
 from models.knowledge_fs import KnowledgeFSUpgradeFileLease, KnowledgeFSUpgradeFileLeaseStatus
 from models.model import UploadFile
+from services.file_adapters import delete_upload_blob, reclaim_uploads_in_session
 
 
 def active_upgrade_file_ids(
@@ -68,6 +66,39 @@ def reserve_upgrade_file_cleanup(
     return {lease.old_upload_file_id for lease in leases}
 
 
+def delete_unreferenced_uploads_in_session(
+    session: Session,
+    *,
+    tenant_id: str,
+    file_ids: Sequence[str],
+    delete_blob: Callable[[str], None] = delete_upload_blob,
+    scan_full_chat_history: bool = False,
+) -> None:
+    reserved = reserve_upgrade_file_cleanup(session, file_ids)
+    reclaim_uploads_in_session(
+        session,
+        tenant_id=tenant_id,
+        file_ids=[file_id for file_id in file_ids if file_id not in reserved],
+        delete_blob=delete_blob,
+        scan_full_chat_history=scan_full_chat_history,
+    )
+
+
+def _reclaim_released_upload(session: Session, upload_file_id: str) -> bool:
+    upload = session.get(UploadFile, upload_file_id)
+    if upload is None:
+        return False
+    return bool(
+        reclaim_uploads_in_session(
+            session,
+            tenant_id=upload.tenant_id,
+            file_ids=[upload_file_id],
+            delete_blob=storage.delete,
+            scan_full_chat_history=True,
+        )
+    )
+
+
 def release_upgrade_file_lease(
     session: Session,
     *,
@@ -94,14 +125,9 @@ def release_upgrade_file_lease(
     still_protected = any(
         lease.status == KnowledgeFSUpgradeFileLeaseStatus.ACTIVE and lease.expires_at > released_at for lease in leases
     )
-    if not cleanup_requested or still_protected or _legacy_document_references_file(session, upload_file_id):
+    if not cleanup_requested or still_protected:
         return False
-    upload_file = session.get(UploadFile, upload_file_id)
-    if upload_file is None:
-        return False
-    storage.delete(upload_file.key)
-    session.delete(upload_file)
-    return True
+    return _reclaim_released_upload(session, upload_file_id)
 
 
 def cleanup_deferred_upgrade_files(
@@ -151,43 +177,16 @@ def cleanup_deferred_upgrade_files(
                 for lease in leases
             ):
                 continue
-            if _legacy_document_references_file(session, upload_file_id):
-                for lease in leases:
-                    lease.cleanup_requested_at = None
-                continue
-            upload_file = session.get(UploadFile, upload_file_id)
-            if upload_file is None:
-                for lease in leases:
-                    lease.cleanup_requested_at = None
-                continue
-            storage.delete(upload_file.key)
-            session.delete(upload_file)
-            cleaned += 1
+            cleaned += int(_reclaim_released_upload(session, upload_file_id))
+            for lease in leases:
+                lease.cleanup_requested_at = None
     return cleaned
-
-
-def _legacy_document_references_file(session: Session, upload_file_id: str) -> bool:
-    candidates = session.scalars(
-        sa.select(Document.data_source_info).where(
-            Document.data_source_type == "upload_file",
-            Document.data_source_info.contains(upload_file_id),
-        )
-    )
-    for candidate in candidates:
-        if not candidate:
-            continue
-        try:
-            payload = json.loads(candidate)
-        except (JSONDecodeError, TypeError):
-            continue
-        if isinstance(payload, dict) and str(payload.get("upload_file_id") or "") == upload_file_id:
-            return True
-    return False
 
 
 __all__ = [
     "active_upgrade_file_ids",
     "cleanup_deferred_upgrade_files",
+    "delete_unreferenced_uploads_in_session",
     "release_upgrade_file_lease",
     "reserve_upgrade_file_cleanup",
 ]

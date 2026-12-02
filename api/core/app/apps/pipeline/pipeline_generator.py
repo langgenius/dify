@@ -53,6 +53,7 @@ from services.file_service import FileService
 from services.knowledge.documents.creation import check_document_creation_limits
 from services.knowledge.documents.creation_adapters import load_document_creation_environment
 from services.knowledge.entities.resource_scope import DatasetRef
+from services.knowledge.indexing.contracts import PENDING_UPLOAD_CLEANUP_IDS_KEY
 from services.knowledge.indexing.locks import current_pipeline_lease
 from services.rag_pipeline.drive import get_files_in_folder
 from services.rag_pipeline.rag_pipeline_task_proxy import dispatch_pipeline_jobs
@@ -324,7 +325,7 @@ class PipelineGenerator(BaseAppGenerator):
                     application_generate_entity=application_generate_entity.model_dump(),
                 )
                 rag_pipeline_invoke_entities.append(job)
-                if execution_log_id and dify_config.ENABLE_PIPELINE_DELIVERY_RECOVERY:
+                if execution_log_id:
                     self._documents.stage_delivery(session, execution_log_id, job.model_dump(mode="json"))
 
         if publishing:
@@ -885,7 +886,9 @@ class PipelineGenerator(BaseAppGenerator):
             dataset_id=dataset_id,
             position=position,
             data_source_type=document_data_source_type,
-            data_source_info=json.dumps(datasource_info),
+            data_source_info=json.dumps(
+                {key: value for key, value in datasource_info.items() if key != PENDING_UPLOAD_CLEANUP_IDS_KEY}
+            ),
             batch=batch,
             name=name,
             created_from=created_from,

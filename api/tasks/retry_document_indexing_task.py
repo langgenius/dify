@@ -11,18 +11,18 @@ from sqlalchemy import or_, select
 
 from configs import dify_config
 from core.db.session_factory import session_factory
-from core.rag.index_processor.index_processor import IndexProcessorFactory
 from enums import DeploymentEdition
 from extensions.application_services.rag_pipeline import build_rag_pipeline_service
 from extensions.ext_application_services import application_services
 from extensions.ext_redis import redis_client
 from libs.datetime_utils import naive_utc_now
 from models import Account, Tenant
-from models.dataset import Dataset, Document, DocumentSegment
+from models.dataset import Dataset, Document
 from models.enums import IndexingStatus
 from repositories.knowledge.document_repository import mark_document_indexing_error
 from services.feature_service import FeatureService
 from services.knowledge.entities.resource_scope import DatasetRef
+from services.knowledge.indexing.adapters.cleanup import clean_document_indexes
 from services.knowledge.indexing.adapters.execution import build_document_indexing_service
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.locks import (
@@ -112,15 +112,17 @@ def _run_retry_document_indexing(
             if not dataset:
                 logger.info(click.style(f"Dataset not found: {dataset_id}", fg="red"))
                 return
-            user = session.scalar(select(Account).where(Account.id == user_id).limit(1))
-            if not user:
-                raise ValueError("Retry account no longer exists")
-            tenant = session.scalar(select(Tenant).where(Tenant.id == dataset.tenant_id).limit(1))
-            if not tenant:
-                raise ValueError("Tenant not found")
-            user.set_current_tenant_with_session(tenant, session=session)
-            if dataset.runtime_mode == "rag_pipeline" and user.current_tenant_id != tenant.id:
-                raise ValueError("Retry account no longer belongs to the workspace")
+            user = session.get(Account, user_id)
+            tenant = session.get(Tenant, dataset.tenant_id)
+            actor_error = None
+            if user is None:
+                actor_error = "Retry account no longer exists"
+            elif tenant is None:
+                actor_error = "Tenant not found"
+            else:
+                user.set_current_tenant_with_session(tenant, session=session)
+                if dataset.runtime_mode == "rag_pipeline" and user.current_tenant_id != tenant.id:
+                    actor_error = "Retry account no longer belongs to the workspace"
 
             for document_id in document_ids:
                 lease = leases[document_id]
@@ -143,12 +145,18 @@ def _run_retry_document_indexing(
                         document_id,
                     )
                     continue
-                if dataset.runtime_mode == "rag_pipeline" and document.indexing_status != IndexingStatus.WAITING:
+                if actor_error or (
+                    dataset.runtime_mode == "rag_pipeline" and document.indexing_status != IndexingStatus.WAITING
+                ):
                     # A lost worker may already have called external nodes. Only an explicit retry may replay them.
-                    mark_document_indexing_error(document, "Pipeline retry was interrupted. Retry the document.")
+                    mark_document_indexing_error(
+                        document, actor_error or "Pipeline retry was interrupted. Retry the document."
+                    )
                     lease.assert_owned()
                     session.commit()
                     continue
+                assert user is not None
+                assert tenant is not None
                 # Validate and advance this generation atomically before any
                 # external cleanup or model/provider work begins.
                 document.indexing_status = IndexingStatus.PARSING
@@ -181,31 +189,11 @@ def _run_retry_document_indexing(
 
                 logger.info(click.style(f"Start retry document: {document_id}", fg="green"))
                 try:
-                    # clean old data
-                    index_processor = IndexProcessorFactory(document.doc_form).init_index_processor()
-
-                    segments = session.scalars(
-                        select(DocumentSegment).where(DocumentSegment.document_id == document_id)
-                    ).all()
-                    if segments:
-                        index_node_ids = [segment.index_node_id for segment in segments if segment.index_node_id]
-                        # delete from vector index
-                        lease.assert_owned()
-                        index_processor.clean(
-                            dataset,
-                            index_node_ids,
-                            with_keywords=True,
-                            delete_child_chunks=True,
-                            session=session,
-                        )
-                        lease.assert_owned()
-
                     document_ref = DatasetRef(document.tenant_id, document.dataset_id).document(document.id)
-                    session.commit()
-
+                    doc_form = document.doc_form
                     runtime_mode = dataset.runtime_mode
+                    session.commit()
                     lease.assert_owned()
-
                     if runtime_mode == "rag_pipeline":
                         with bind_pipeline_lease(lease), session_factory.create_session() as rag_session:
                             rag_pipeline_service = build_rag_pipeline_service(session=rag_session)
@@ -216,6 +204,13 @@ def _run_retry_document_indexing(
                                 generator=application_services().knowledge.pipeline_generator,
                             )
                     else:
+                        clean_document_indexes(
+                            dataset_id=dataset_id,
+                            document_ids=[document_id],
+                            doc_form=doc_form,
+                            new_session=session_factory.create_session,
+                            owned_leases={document_id: lease},
+                        )
                         indexing_service = build_document_indexing_service(
                             session_factory=session_factory.get_session_maker(), enforce_vector_space_admission=True
                         )
@@ -239,6 +234,8 @@ def _run_retry_document_indexing(
                     logger.info(click.style(str(ex), fg="yellow"))
                     logger.exception("retry_document_indexing_task failed, document_id: %s", document_id)
                 lease.assert_owned()
+            if actor_error:
+                raise ValueError(actor_error)
             end_at = time.perf_counter()
             logger.info(click.style(f"Retry dataset: {dataset_id} latency: {end_at - start_at}", fg="green"))
         except Exception:

@@ -61,6 +61,7 @@ from core.workflow.template_rendering import CodeExecutorJinja2TemplateRenderer
 from core.workflow.workflow_tool_node import DifyWorkflowToolNode
 from domain.workflow.agent_node import is_dify_agent_node_data
 from extensions.application_services.data_sources import build_data_source_credentials
+from extensions.application_services.datasets import build_pipeline_index_processor
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType, NodeType
@@ -82,6 +83,7 @@ from graphon.variables.segments import ArrayObjectSegment, ObjectSegment
 from models.model import Conversation
 from services.file_service import UploadFileCreator
 from services.human_input_v2.composition import WorkflowHumanInputRuntime
+from services.knowledge.indexing.locks import PIPELINE_INDEX_LEASE, KnowledgeIndexingLease
 from services.knowledge_fs.knowledge_retrieval_v2.automatic_metadata_filter import (
     KnowledgeFSAutomaticMetadataFilterExtractor,
 )
@@ -574,7 +576,10 @@ class DifyNodeFactory(NodeFactory):
                 "retrieval": self._knowledge_retrieval,
             },
             KNOWLEDGE_INDEX_NODE_TYPE: lambda: {
-                "files": self._knowledge_index_files,
+                "index_processor": build_pipeline_index_processor(
+                    files=self._knowledge_index_files,
+                    lease=cast(KnowledgeIndexingLease | None, self.init_params.run_context.get(PIPELINE_INDEX_LEASE)),
+                ),
             },
             BuiltinNodeTypes.QUESTION_CLASSIFIER: lambda: self._build_llm_compatible_node_init_kwargs(
                 node_class=node_class,

@@ -1,4 +1,3 @@
-import json
 import logging
 import time
 
@@ -12,9 +11,14 @@ from core.rag.index_processor.index_processor import IndexProcessorFactory
 from extensions.ext_redis import redis_client
 from models.dataset import Dataset, Document, SegmentAttachmentBinding
 from repositories.file.upload_file_repository import UploadFileRepository
+from repositories.knowledge.upload_file_repository import (
+    CleanupOwner,
+    acknowledge_document_cleanup_ids,
+    document_cleanup_ids,
+    store_document_cleanup_ids,
+)
 from services.file_adapters import build_upload_file_reclaimer, delete_upload_blob
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
-from services.knowledge.indexing.contracts import PENDING_UPLOAD_CLEANUP_IDS_KEY, pending_upload_cleanup_ids
 from services.knowledge.indexing.locks import (
     KnowledgeIndexingLease,
     KnowledgeIndexingLockBusyError,
@@ -63,11 +67,9 @@ def _stage_attachment_cleanup(
         .with_for_update()
     ).all()
     attachment_ids = tuple(dict.fromkeys(binding.attachment_id for binding in bindings))
-    cleanup_ids = tuple(dict.fromkeys((*pending_upload_cleanup_ids(document.data_source_info_dict), *attachment_ids)))
+    cleanup_ids = tuple(dict.fromkeys((*document_cleanup_ids(document, owner=CleanupOwner.SEGMENTS), *attachment_ids)))
     if cleanup_ids:
-        source_info = dict(document.data_source_info_dict)
-        source_info[PENDING_UPLOAD_CLEANUP_IDS_KEY] = list(cleanup_ids)
-        document.data_source_info = json.dumps(source_info, ensure_ascii=False)
+        store_document_cleanup_ids(document, cleanup_ids, owner=CleanupOwner.SEGMENTS)
 
     binding_ids = [binding.id for binding in bindings]
     for offset in range(0, len(binding_ids), 1000):
@@ -105,13 +107,7 @@ def _acknowledge_attachment_cleanup(
     )
     if document is None:
         return
-    source_info = dict(document.data_source_info_dict)
-    remaining = [file_id for file_id in pending_upload_cleanup_ids(source_info) if file_id not in processed]
-    if remaining:
-        source_info[PENDING_UPLOAD_CLEANUP_IDS_KEY] = remaining
-    else:
-        source_info.pop(PENDING_UPLOAD_CLEANUP_IDS_KEY, None)
-    document.data_source_info = json.dumps(source_info, ensure_ascii=False)
+    acknowledge_document_cleanup_ids(document, processed_file_ids, owner=CleanupOwner.SEGMENTS)
 
 
 @shared_task(

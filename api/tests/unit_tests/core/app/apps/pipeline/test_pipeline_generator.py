@@ -739,7 +739,7 @@ def test_build_document_sets_metadata_for_builtin_fields(generator, monkeypatch)
         dataset_id="ds",
         built_in_field_enabled=True,
         datasource_type=DatasourceProviderType.LOCAL_FILE,
-        datasource_info={"name": "file"},
+        datasource_info={"name": "file", "_pending_upload_cleanup_ids": ["external"]},
         created_from="rag-pipeline",
         position=1,
         account=_build_user(),
@@ -747,6 +747,7 @@ def test_build_document_sets_metadata_for_builtin_fields(generator, monkeypatch)
         document_form="text",
     )
 
+    assert document.data_source_info_dict == {"name": "file"}
     assert document.name == "file"
     assert document.doc_metadata == {
         BuiltInField.document_name: "file",

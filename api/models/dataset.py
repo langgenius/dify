@@ -399,6 +399,9 @@ class Document(TypeBase):
     )
 
     pipeline_execution_log_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
+    pipeline_upload_cleanup_ids: Mapped[dict[str, list[str]] | None] = mapped_column(
+        sa.JSON(none_as_null=True), default=None
+    )
 
     # start processing
     processing_started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)

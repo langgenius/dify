@@ -13,6 +13,9 @@ from core.workflow.file_reference import build_file_reference
 from models.dataset import ChildChunk, Dataset, DatasetKeywordTable, Document, DocumentSegment, DocumentSegmentSummary
 from models.enums import DataSourceType, DocumentCreatedFrom
 from models.model import UploadFile
+from services.dataset_knowledge_fs_upgrade_file_lease import delete_unreferenced_uploads_in_session
+from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError
+from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.adapters import cleanup
 from services.knowledge.summaries import adapters as summaries
 from tasks.batch_clean_document_task import batch_clean_document_task
@@ -132,6 +135,110 @@ def test_tasks_delete_summary_and_body_indexes_without_an_open_transaction(
     assert sqlite_session.get(DocumentSegment, ids[2]) is None
 
 
+@pytest.mark.parametrize("created_from", [DocumentCreatedFrom.RAG_PIPELINE, DocumentCreatedFrom.WEB])
+def test_interrupted_pipeline_replacement_keeps_upload_until_new_references_commit(
+    graph: tuple[Dataset, Document, DocumentSegment, DocumentSegmentSummary, ChildChunk],
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    created_from: DocumentCreatedFrom,
+) -> None:
+    dataset, document, segment, _, _ = graph
+    document.created_from = created_from
+    upload = make_upload_file(tenant_id=dataset.tenant_id, key="reused-file")
+    file_id = upload.id
+    content = f"![image](/files/{file_id}/image-preview)"
+    segment.content = content
+    sqlite_session.add(upload)
+    sqlite_session.commit()
+    ref = DatasetRef(dataset.tenant_id, dataset.id).document(document.id)
+    deleted: list[str] = []
+    monkeypatch.setattr(cleanup, "delete_index_entries", lambda *_, **_kwargs: None)
+    monkeypatch.setattr("services.file_adapters.storage.delete", deleted.append)
+
+    with (
+        pytest.raises(RuntimeError, match="index interrupted"),
+        cleanup.replace_pipeline_document_indexes(ref, sqlite_session_factory, None),
+    ):
+        raise RuntimeError("index interrupted")
+
+    with sqlite_session_factory() as session:
+        assert session.get_one(Document, document.id).pipeline_upload_cleanup_ids == {"replacement": [file_id]}
+        assert session.get(UploadFile, file_id) is not None
+    # A separately queued file cleanup must respect the reference held by the failed replacement.
+    with sqlite_session_factory.begin() as session:
+        delete_unreferenced_uploads_in_session(session, tenant_id=dataset.tenant_id, file_ids=[file_id])
+    with sqlite_session_factory() as session:
+        assert session.get(UploadFile, file_id) is not None
+    with cleanup.replace_pipeline_document_indexes(ref, sqlite_session_factory, None):
+        with sqlite_session_factory.begin() as session:
+            session.add(
+                DocumentSegment(
+                    tenant_id=dataset.tenant_id,
+                    dataset_id=dataset.id,
+                    document_id=document.id,
+                    position=1,
+                    content=content,
+                    word_count=1,
+                    tokens=1,
+                    created_by=document.created_by,
+                )
+            )
+    with sqlite_session_factory() as session:
+        assert not session.get_one(Document, document.id).pipeline_upload_cleanup_ids
+        assert session.get(UploadFile, file_id) is not None
+    assert deleted == []
+
+
+@pytest.mark.parametrize("new_record", [False, True])
+def test_replacement_preserves_concurrently_published_summary_for_retry(
+    graph: tuple[Dataset, Document, DocumentSegment, DocumentSegmentSummary, ChildChunk],
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    new_record: bool,
+) -> None:
+    dataset, document, _, summary, _ = graph
+    summary_id = summary.id
+    removed: list[str] = []
+
+    def publish_during_delete(_dataset: Dataset, *, vector_node_ids: list[str], **_kwargs: object) -> None:
+        removed.extend(vector_node_ids)
+        nonlocal summary_id
+        with sqlite_session_factory.begin() as session:
+            if new_record:
+                published = DocumentSegmentSummary(
+                    dataset_id=dataset.id,
+                    document_id=document.id,
+                    chunk_id=summary.chunk_id,
+                    summary_content="New summary",
+                    summary_index_node_id="new-summary-node",
+                )
+                session.add(published)
+                summary_id = published.id
+            else:
+                session.get_one(DocumentSegmentSummary, summary_id).summary_index_node_id = "new-summary-node"
+
+    monkeypatch.setattr(cleanup, "delete_index_entries", publish_during_delete)
+    kwargs = {
+        "dataset_id": dataset.id,
+        "document_ids": [document.id],
+        "doc_form": document.doc_form,
+        "new_session": sqlite_session_factory,
+    }
+    with pytest.raises(DatasetConcurrentUpdateError):
+        cleanup.clean_document_indexes(**kwargs)
+    assert "summary-node" in removed
+    with sqlite_session_factory() as session:
+        assert session.get_one(DocumentSegmentSummary, summary_id).summary_index_node_id == "new-summary-node"
+    monkeypatch.setattr(
+        cleanup, "delete_index_entries", lambda _dataset, *, vector_node_ids, **_: removed.extend(vector_node_ids)
+    )
+    cleanup.clean_document_indexes(**kwargs)
+    assert "new-summary-node" in removed
+    with sqlite_session_factory() as session:
+        assert session.get(DocumentSegmentSummary, summary_id) is None
+
+
 def test_cleanup_infers_tenant_after_dataset_and_document_are_deleted(
     graph: tuple[Dataset, Document, DocumentSegment, DocumentSegmentSummary, ChildChunk],
     sqlite_session: Session,
@@ -149,7 +256,7 @@ def test_cleanup_infers_tenant_after_dataset_and_document_are_deleted(
     sqlite_session.commit()
 
     deleted_keys: list[str] = []
-    monkeypatch.setattr("tasks.clean_document_task.storage.delete", deleted_keys.append)
+    monkeypatch.setattr("services.file_adapters.storage.delete", deleted_keys.append)
 
     clean_document_task(ids[1], ids[0], "text_model", ids[5])
 
@@ -212,7 +319,7 @@ def test_cleanup_reclaims_child_only_files_after_vector_cleanup(
         upload.id,
     )
     deleted: list[str] = []
-    monkeypatch.setattr("tasks.clean_document_task.storage.delete", deleted.append)
+    monkeypatch.setattr("services.file_adapters.storage.delete", deleted.append)
     monkeypatch.setattr("tasks.clean_document_task.schedule_billing_vector_space_refresh", lambda _tenant_id: None)
     monkeypatch.setattr(dataset_task, "schedule_billing_vector_space_refresh", lambda _tenant_id: None)
     monkeypatch.setattr(dataset_task, "cleanup_dataset_crawl_cache", lambda *_args: None)
@@ -307,7 +414,7 @@ def test_parent_child_cleanup_refreshes_billing_before_relational_commit_failure
         if "refresh" in events and not session.in_nested_transaction():
             raise RuntimeError("database unavailable")
 
-    monkeypatch.setattr(task_module.storage, "delete", lambda _key: events.append("delete"))
+    monkeypatch.setattr("services.file_adapters.storage.delete", lambda _key: events.append("delete"))
     monkeypatch.setattr(
         task_module, "schedule_billing_vector_space_refresh", lambda _tenant_id: events.append("refresh")
     )

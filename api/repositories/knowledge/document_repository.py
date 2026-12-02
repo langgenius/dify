@@ -65,6 +65,7 @@ from repositories.knowledge.metadata_repository import (
 )
 from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset
 from repositories.knowledge.summary_repository import get_documents_summary_index_status
+from repositories.knowledge.upload_file_repository import document_cleanup_file_ids, document_cleanup_ids
 from services.file_reference_parser import trusted_upload_file_ids
 from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError
 from services.knowledge.document_sync import SyncDocumentRecord
@@ -103,10 +104,10 @@ from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.hit_testing.entities import RetrievalDocumentRecord
 from services.knowledge.indexing.contracts import (
+    PENDING_UPLOAD_CLEANUP_IDS_KEY,
     EstimateDocumentRecord,
     IndexingDocument,
     StoredSource,
-    pending_upload_cleanup_ids,
 )
 from services.knowledge.indexing.errors import (
     DocumentIsDeletedPausedError,
@@ -198,16 +199,6 @@ def _get_document(session: Session, document_ref: DocumentRef) -> Document | Non
     )
 
 
-def _document_cleanup_file_ids(document: Document) -> tuple[str, ...]:
-    source_info = document.data_source_info_dict
-    file_ids = list(pending_upload_cleanup_ids(source_info))
-    if str(document.data_source_type) == "upload_file":
-        file_id = source_info.get("upload_file_id")
-        if isinstance(file_id, str) and file_id:
-            file_ids.append(file_id)
-    return tuple(dict.fromkeys(file_ids))
-
-
 def _lock_document(session: Session, ref: DocumentRef) -> Document | None:
     if lock_dataset_for_child_write(session, ref.dataset) is None:
         return None
@@ -230,6 +221,12 @@ def mark_document_indexing_error(document: Document, error: str) -> None:
     document.indexing_status = IndexingStatus.ERROR
     document.error = error
     document.stopped_at = naive_utc_now()
+
+
+def reject_pipeline_delivery(session: Session, document: Document, error: str) -> None:
+    """Given a locked current document, fail it and retire its delivery in the caller's transaction."""
+    mark_document_indexing_error(document, error)
+    session.execute(sa.delete(PipelineDelivery).where(PipelineDelivery.id == document.pipeline_execution_log_id))
 
 
 def latest_document_execution_log(session: Session, document: Document) -> DocumentPipelineExecutionLog | None:
@@ -269,7 +266,8 @@ def adopt_pipeline_delivery(
     log = latest_document_execution_log(session, doc)
     if log is None or log.pipeline_id != pipeline_id or log.created_by != actor_id:
         return None
-    if doc.indexing_status != IndexingStatus.WAITING:
+    running = doc.indexing_status in _PIPELINE_ACTIVE and doc.processing_started_at is None
+    if doc.indexing_status != IndexingStatus.WAITING and not running:
         if not (
             replacement
             and doc.indexing_status == IndexingStatus.COMPLETED
@@ -309,8 +307,13 @@ def adopt_pipeline_delivery(
             )
         )
     if not matches:
-        mark_document_indexing_error(doc, "The queued pipeline version is ambiguous. Retry the document.")
+        if not running:
+            mark_document_indexing_error(doc, "The queued pipeline version is ambiguous. Retry the document.")
         return None
+    if running:
+        # Adopt the delivery for liveness checks without replaying any already-started node.
+        doc.pipeline_execution_log_id = log.id
+        return log.id
     if replacement:
         try:
             SQLAlchemyDocumentRepository.lock_new_upload_file_references(
@@ -331,17 +334,25 @@ def _set_pipeline_document_source(doc: Document, log: DocumentPipelineExecutionL
     if doc.doc_metadata and BuiltInField.source in doc.doc_metadata:
         doc.doc_metadata = {**doc.doc_metadata, BuiltInField.source: MetadataDataSource[log.datasource_type]}
     doc.data_source_type = DataSourceType(log.datasource_type)
-    doc.data_source_info = log.datasource_info
+    # Preserve owned candidates when a general document first becomes a pipeline document.
+    if doc.pipeline_upload_cleanup_ids is None and (previous := document_cleanup_ids(doc)):
+        doc.pipeline_upload_cleanup_ids = {"segments": list(previous)}
+    source = dict(_mapping(log.datasource_info) or {})
+    source.pop(PENDING_UPLOAD_CLEANUP_IDS_KEY, None)
+    doc.data_source_info = json.dumps(source, ensure_ascii=False)
 
 
 def pending_pipeline_document(
-    session: Session, ref: DocumentRef, log_id: str, pipeline_id: str, actor_id: str
+    session: Session, ref: DocumentRef, log_id: str, pipeline_id: str, actor_id: str, *, include_running: bool = False
 ) -> Document | None:
     doc = _lock_document(session, ref)
     if (
         doc is not None
         and doc.pipeline_execution_log_id == log_id
-        and doc.indexing_status == IndexingStatus.WAITING
+        and (
+            doc.indexing_status == IndexingStatus.WAITING
+            or (include_running and doc.indexing_status in _PIPELINE_ACTIVE)
+        )
         and doc.processing_started_at is None
     ):
         log = latest_document_execution_log(session, doc)
@@ -428,7 +439,7 @@ def prepare_document_batch_cleanup(
     deleted_document_ids = [document.id for document in documents]
     if not deleted_document_ids:
         return None
-    file_ids = [file_id for document in documents for file_id in _document_cleanup_file_ids(document)]
+    file_ids = [file_id for document in documents for file_id in document_cleanup_file_ids(document)]
     cleanup_doc_form = doc_form or (str(documents[0].doc_form) if documents else None)
     for document in documents:
         session.delete(document)
@@ -1113,8 +1124,8 @@ class SQLAlchemyDocumentRepository:
             document = _lock_document(session, ref)
             if document is None:
                 return None
-            file_ids = _document_cleanup_file_ids(document)
-            if pending_upload_cleanup_ids(document.data_source_info_dict) or len(file_ids) > 1:
+            file_ids = document_cleanup_file_ids(document)
+            if document_cleanup_ids(document) or len(file_ids) > 1:
                 cleanup = prepare_document_batch_cleanup(
                     ref.dataset,
                     (document,),
@@ -1644,6 +1655,12 @@ class SQLAlchemyDocumentRepository:
     def stage_delivery(session: Session, log_id: str, payload: dict) -> None:
         session.add(PipelineDelivery(id=log_id, payload=payload, due_at=naive_utc_now() + _DELIVERY_INTERVAL))
 
+    @classmethod
+    def ensure_delivery(cls, session: Session, log_id: str, payload: dict) -> None:
+        """The document owner lock serializes recovery enrollment with other workers."""
+        if session.get(PipelineDelivery, log_id) is None:
+            cls.stage_delivery(session, log_id, payload)
+
     def fail_unclaimed_pipeline_deliveries(self, ref: DatasetRef, attempts: Mapping[str, str]) -> None:
         with self._session_factory.begin() as session:
             for doc in _lock_documents(session, ref, tuple(attempts)):
@@ -1652,8 +1669,7 @@ class SQLAlchemyDocumentRepository:
                     and doc.indexing_status == IndexingStatus.WAITING
                     and doc.processing_started_at is None
                 ):
-                    mark_document_indexing_error(doc, "Pipeline task could not be queued. Retry the document.")
-                    session.execute(sa.delete(PipelineDelivery).where(PipelineDelivery.id == attempts[doc.id]))
+                    reject_pipeline_delivery(session, doc, "Pipeline task could not be queued. Retry the document.")
 
     def finish_pipeline_execution(
         self, ref: DocumentRef, log_id: str | None, retry_at: datetime.datetime | None

@@ -97,6 +97,22 @@ def get_referenced_upload_file_ids(
         if not remaining:
             continue
 
+        # Interrupted pipeline replacements still own their files until new references commit.
+        replacement_candidates = session.scalars(
+            select(Document.pipeline_upload_cleanup_ids)
+            .where(
+                Document.tenant_id == tenant_id,
+                Document.pipeline_upload_cleanup_ids.is_not(None),
+                payload_reference_predicate((Document.pipeline_upload_cleanup_ids,), remaining),
+            )
+            .with_for_update(read=True, nowait=True)
+        )
+        waiting = {file_id for groups in replacement_candidates if groups for file_id in groups.get("replacement", ())}
+        referenced.update(candidate.id for candidate in remaining if candidate.id in waiting)
+        remaining = tuple(candidate for candidate in remaining if candidate.id not in referenced)
+        if not remaining:
+            continue
+
         source_rows = session.scalars(
             select(Document.data_source_info)
             .where(
