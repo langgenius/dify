@@ -442,14 +442,14 @@ class AgentObservabilityQueries:
                 .correlate(EndUser)
                 .exists(),
             ),
-            account_visible=or_(
-                webapp_logs.where(Conversation.from_account_id == Account.id).correlate(Account).exists(),
-                workflow_logs.where(
+            visible_account_ids=sa.union(
+                webapp_logs.with_only_columns(Conversation.from_account_id).where(
+                    Conversation.from_account_id.is_not(None)
+                ),
+                workflow_logs.with_only_columns(WorkflowNodeExecutionModel.created_by).where(
                     WorkflowNodeExecutionModel.created_by_role == CreatorUserRole.ACCOUNT,
-                    WorkflowNodeExecutionModel.created_by == Account.id,
-                )
-                .correlate(Account)
-                .exists(),
+                    WorkflowNodeExecutionModel.created_by.is_not(None),
+                ),
             ),
         )
 

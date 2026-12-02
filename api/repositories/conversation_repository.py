@@ -255,10 +255,12 @@ class ConversationRepository:
                     Conversation.from_source == ConversationFromSource.API,
                     Conversation.from_end_user_id == EndUser.id,
                 ).exists(),
-                account_visible=visible_logs.where(
+                visible_account_ids=visible_logs.with_only_columns(Conversation.from_account_id)
+                .where(
                     Conversation.from_source == ConversationFromSource.CONSOLE,
-                    Conversation.from_account_id == Account.id,
-                ).exists(),
+                    Conversation.from_account_id.is_not(None),
+                )
+                .distinct(),
             )
 
     @staticmethod

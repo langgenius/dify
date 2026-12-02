@@ -226,10 +226,12 @@ class WorkflowAppLogQueryRepository(WorkflowAppLogQuery):
                     WorkflowAppLog.created_by_role == CreatorUserRole.END_USER,
                     WorkflowAppLog.created_by == EndUser.id,
                 ).exists(),
-                account_visible=visible_logs.where(
+                visible_account_ids=visible_logs.with_only_columns(WorkflowAppLog.created_by)
+                .where(
                     WorkflowAppLog.created_by_role == CreatorUserRole.ACCOUNT,
-                    WorkflowAppLog.created_by == Account.id,
-                ).exists(),
+                    WorkflowAppLog.created_by.is_not(None),
+                )
+                .distinct(),
                 fallback_to_end_user_id=True,
             )
 
