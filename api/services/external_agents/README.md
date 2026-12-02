@@ -326,12 +326,13 @@ This consolidation does not itself deploy to, stamp or alter an existing dev dat
 
 ## Graphon dependency
 
-Graphon owns the identity-only `ExternalWaitReason` used by paused Workflow executions. Dify owns external task
-submission, persistence, deadlines and resume policy. The API pins a 0.8-compatible commit in
-[langgenius/graphon](https://github.com/langgenius/graphon) that provides the wait reason and Boolean defaults.
-Local installs, CI and API images use the same commit from `api/uv.lock`.
+Graphon owns `ExternalWait`, the pause reason used by BYOA. Dify uses `dify.external_agent` as the wait type and
+its invocation ID as the wait ID. Both the live pause response and reconnect snapshot expose `node_execution_id`
+and preserve the previous `execution_id` field for existing clients.
 
-Replace the compatibility pin with a Graphon release that includes the [upstream wait reason](https://github.com/langgenius/graphon/pull/446)
-when Dify adopts Graphon 0.9 through [#45356](https://github.com/langgenius/dify/pull/45356). Verify pause and resume
-after streamed Loop and Iteration replies as part of that upgrade. The [nested reply checkpoint work](https://github.com/langgenius/graphon/issues/356)
-is tracked upstream.
+The draft upgrade pins the same upstream [Graphon #446](https://github.com/langgenius/graphon/pull/446) source
+archive in the API and standalone Agent lockfiles. Before release, replace the draft source overrides with a
+published Graphon version that also supports [nested reply checkpoint restoration](https://github.com/langgenius/graphon/pull/412).
+Verify the paired runtime and response-stream checkpoints against that release. Existing 0.8 BYOA checkpoints are
+normalized when read. Drain or stop 0.8 workers before the new version begins writing pause checkpoints. Use the
+same Graphon release across the API and workers.

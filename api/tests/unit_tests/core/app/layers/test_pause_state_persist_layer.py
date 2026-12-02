@@ -1,6 +1,7 @@
 """Persisted resume-envelope compatibility remains independent of engine layers."""
 
 import json
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -17,7 +18,10 @@ from core.app.layers.pause_state_persist_layer import (
     _AdvancedChatAppGenerateEntityWrapper,
     _WorkflowGenerateEntityWrapper,
 )
+from graphon.entities.pause_reason import ExternalWait
+from graphon.runtime import RuntimeState, VariablePool
 from models.model import AppMode
+from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 
 
 def _build_workflow_generate_entity_for_roundtrip() -> WorkflowResumptionContext:
@@ -174,3 +178,78 @@ def test_new_execution_requires_explicit_identity() -> None:
 
     with pytest.raises(ValidationError, match="user_from"):
         WorkflowAppGenerateEntity.model_validate(payload)
+
+
+def _legacy_external_wait_snapshot() -> str:
+    """Read a RuntimeState snapshot written by the Graphon 0.8 pin 7ca07f52."""
+    return (Path(__file__).parent / "fixtures" / "graphon_08_external_wait_runtime.json").read_text()
+
+
+def test_resume_legacy_external_waits_preserves_invocation_and_frame_identities() -> None:
+    context = _build_workflow_generate_entity_for_roundtrip()
+    context.serialized_graph_runtime_state = _legacy_external_wait_snapshot()
+    original = context.dumps()
+
+    restored_context = WorkflowResumptionContext.loads(original)
+    restored = RuntimeState.from_snapshot(restored_context.serialized_graph_runtime_state)
+
+    assert restored.graph_execution.paused
+    first, second, approval = restored.graph_execution.pause_reasons
+    assert isinstance(first, ExternalWait)
+    assert isinstance(second, ExternalWait)
+    assert [
+        (reason.wait_type, reason.wait_id, reason.node_id, reason.node_title, reason.node_execution_id, reason.frame_id)
+        for reason in (first, second)
+    ] == [
+        (EXTERNAL_AGENT_WAIT_TYPE, "invocation-0", "agent", "External agent", "execution-0", "iteration:0"),
+        (EXTERNAL_AGENT_WAIT_TYPE, "invocation-1", "agent", "External agent", "execution-1", "iteration:1"),
+    ]
+    assert approval.model_dump(mode="json") == {
+        "TYPE": "hitl_required",
+        "session_id": "approval-session",
+        "node_id": "approval",
+        "node_title": "Approval",
+    }
+    assert {key: execution.execution_id for key, execution in restored.graph_execution.node_executions.items()} == {
+        ("iteration:0", "agent"): "execution-0",
+        ("iteration:1", "agent"): "execution-1",
+    }
+    assert context.dumps() == original
+
+
+def test_resumption_preserves_current_external_wait_snapshot_bytes() -> None:
+    runtime = RuntimeState(variable_pool=VariablePool(), start_at=0, workflow_id="workflow-current")
+    other_wait = ExternalWait(
+        wait_type="example.wait",
+        wait_id="wait-example",
+        node_id="node",
+        node_title="Node",
+        node_execution_id="execution-current",
+        frame_id="root",
+    )
+    runtime.graph_execution.pause(other_wait)
+    context = _build_workflow_generate_entity_for_roundtrip()
+    context.serialized_graph_runtime_state = runtime.dumps()
+
+    restored_context = WorkflowResumptionContext.loads(context.dumps())
+
+    assert restored_context.serialized_graph_runtime_state == context.serialized_graph_runtime_state
+    assert RuntimeState.from_snapshot(
+        restored_context.serialized_graph_runtime_state
+    ).graph_execution.pause_reasons == [other_wait]
+
+
+@pytest.mark.parametrize("changes", [{"wait_type": "example.interrupted"}, {"execution_id": ""}])
+def test_resumption_does_not_reclassify_incomplete_external_wait(changes: dict[str, str]) -> None:
+    runtime = json.loads(_legacy_external_wait_snapshot())
+    graph = json.loads(runtime["graph_execution"])
+    graph["pause_reasons"] = [{**graph["pause_reasons"][0], **changes}]
+    runtime["graph_execution"] = json.dumps(graph)
+    context = _build_workflow_generate_entity_for_roundtrip()
+    context.serialized_graph_runtime_state = json.dumps(runtime)
+
+    restored_context = WorkflowResumptionContext.loads(context.dumps())
+
+    assert restored_context.serialized_graph_runtime_state == context.serialized_graph_runtime_state
+    with pytest.raises(ValidationError):
+        RuntimeState.from_snapshot(restored_context.serialized_graph_runtime_state)

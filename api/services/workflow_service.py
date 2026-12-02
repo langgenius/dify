@@ -73,7 +73,7 @@ from graphon.engine_events import (
 )
 from graphon.entities import WorkflowNodeExecution
 from graphon.entities.graph_config import NodeConfigDict
-from graphon.entities.pause_reason import ExternalWaitReason
+from graphon.entities.pause_reason import ExternalWait
 from graphon.enums import (
     ErrorStrategy,
     NodeType,
@@ -126,6 +126,7 @@ from services.errors.evaluation import (
     EvaluationEntitlementUnavailableError,
     EvaluationPlanRequiredError,
 )
+from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 from services.external_agents.workflow_runtime import is_external_node
 from services.feature_service import FeatureService
 from services.file_adapters import build_file_service
@@ -2246,10 +2247,11 @@ class WorkflowService:
         ],
     ) -> tuple[Node, NodeRunResult | None, bool, str | None]:
         """
-        Execute node safely and handle errors according to error strategy.
+        Execute a single node and apply its configured error strategy.
 
-        Returns:
-            Tuple of (node, node_run_result, run_succeeded, error)
+        Precondition: invoke_node_fn returns the node and its execution events.
+        Postcondition: a BYOA wait projects its invocation and frame into a paused
+        result. Other waits do not count as single-step results.
         """
         try:
             node, node_events = invoke_node_fn()
@@ -2258,12 +2260,15 @@ class WorkflowService:
                     event
                     for event in node_events
                     if isinstance(event, (NodeRunSucceededEvent, NodeRunFailedEvent))
-                    or isinstance(event, NodeRunPauseRequestedEvent)
-                    and isinstance(event.reason, ExternalWaitReason)
+                    or (
+                        isinstance(event, NodeRunPauseRequestedEvent)
+                        and isinstance(event.reason, ExternalWait)
+                        and event.reason.wait_type == EXTERNAL_AGENT_WAIT_TYPE
+                    )
                 ),
                 None,
             )
-            if isinstance(outcome, NodeRunPauseRequestedEvent) and isinstance(outcome.reason, ExternalWaitReason):
+            if isinstance(outcome, NodeRunPauseRequestedEvent) and isinstance(outcome.reason, ExternalWait):
                 node_run_result = NodeRunResult(
                     status=WorkflowNodeExecutionStatus.PAUSED,
                     outputs={},

@@ -57,7 +57,7 @@ dependencies = [
     "botbuilder-schema>=4.17.0,<5.0.0",
     "botframework-connector>=4.17.0,<5.0.0",
     "fastopenapi[flask]==0.7.0",
-    "graphon==0.8.0",
+    "graphon==0.9.0",
     "httpx-sse==0.4.3",
     "json-repair==0.60.1",
     "lark-oapi==1.7.2",
@@ -79,8 +79,8 @@ exclude = ["providers/vdb/__pycache__", "providers/trace/__pycache__"]
 [tool.uv.sources]
 dify-agent = { path = "../dify-agent", editable = true }
 flask-restx = { git = "https://github.com/asukaminato0721/flask-restx", rev = "e44a2861b854" }
-# Use the upstream 0.8 compatibility commit until Dify adopts a release with external waits.
-graphon = { git = "https://github.com/langgenius/graphon", rev = "7ca07f52b603ea0bfd2170bb52d240f8829a40bf" }
+# Draft only: use the upstream ExternalWait implementation until a release contains it.
+graphon = { url = "https://github.com/langgenius/graphon/archive/58e5c313c8518b25d7db353c0a3262eebfb00186.tar.gz" }
 dify-vdb-alibabacloud-mysql = { workspace = true }
 dify-vdb-analyticdb = { workspace = true }
 dify-vdb-baidu = { workspace = true }
