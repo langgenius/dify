@@ -40,6 +40,7 @@ import { addFileInfos, sortAgentSorts } from '../../../tools/utils'
 import { enrichSubmittedHumanInputFormData } from '../chat/answer/human-input-content/submitted-utils'
 import {
   buildChatItemTree,
+  getHistoryAnswerError,
   getProcessedSystemVariablesFromUrlParams,
   getRawInputsFromUrlParams,
   getRawUserVariablesFromUrlParams,
@@ -47,7 +48,7 @@ import {
   writeGeneratedConversation,
 } from '../utils'
 
-function getFormattedChatList(messages: any[]) {
+function getFormattedChatList(messages: any[], { isNewAgent }: { isNewAgent: boolean }) {
   const newChatList: ChatItem[] = []
   messages.forEach((item) => {
     const questionFiles =
@@ -131,11 +132,15 @@ function getFormattedChatList(messages: any[]) {
       humanInputFilledFormDataList,
       workflow_run_id: workflowRunId,
       more,
+      ...getHistoryAnswerError(item, { withReason: !isNewAgent }),
     })
   })
   return newChatList
 }
-export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
+export const useChatWithHistory = (
+  installedAppInfo?: InstalledAppResponse,
+  { isNewAgent = false }: { isNewAgent?: boolean } = {},
+) => {
   const isInstalledApp = useMemo(() => !!installedAppInfo, [installedAppInfo])
   const appSourceType = isInstalledApp ? AppSourceType.installedApp : AppSourceType.webApp
   const appInfo = useWebAppStore((s) => s.appInfo)
@@ -269,9 +274,9 @@ export const useChatWithHistory = (installedAppInfo?: InstalledAppResponse) => {
   const appPrevChatTree = useMemo(
     () =>
       currentConversationId && appChatListData?.data.length
-        ? buildChatItemTree(getFormattedChatList(appChatListData.data))
+        ? buildChatItemTree(getFormattedChatList(appChatListData.data, { isNewAgent }))
         : [],
-    [appChatListData, currentConversationId],
+    [appChatListData, currentConversationId, isNewAgent],
   )
   const [showNewConversationItemInList, setShowNewConversationItemInList] = useState(false)
   const pinnedConversationList = useMemo(() => {
