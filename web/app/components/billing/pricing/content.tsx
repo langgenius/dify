@@ -16,6 +16,7 @@ import NoiseTop from './assets/noise-top'
 import SelfHosted from './assets/self-hosted'
 import { PricingFooter } from './footer'
 import Header from './header'
+import { PlanUpdateNotice } from './plan-update-notice'
 import { CloudPlanItem } from './plans/cloud-plan-item'
 import { SelfHostedPlanItem } from './plans/self-hosted-plan-item'
 
@@ -58,13 +59,15 @@ export function PricingContent() {
     <Tabs
       value={activeCategory}
       onValueChange={setActiveCategory}
-      className="relative grid min-h-full grid-rows-[1fr_auto_auto_1fr] overflow-clip"
+      className="relative grid min-h-full grid-rows-[1fr_auto_auto_auto_1fr] overflow-clip"
     >
       <div className="absolute inset-x-0 -top-12 -z-10">
         <NoiseTop />
       </div>
 
       <Header />
+
+      <PlanUpdateNotice />
 
       <div className="flex w-full justify-center border-t border-divider-accent px-3 xl:px-10">
         <div className="flex max-w-[1680px] min-w-0 grow flex-col items-start justify-between gap-3 border-x border-divider-accent p-1 xl:flex-row xl:items-center xl:gap-0">

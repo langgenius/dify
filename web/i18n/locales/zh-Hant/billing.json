@@ -93,6 +93,8 @@
   "plansCommon.month": "月",
   "plansCommon.mostPopular": "最受歡迎",
   "plansCommon.originalAnnualPrice": "原年付價格：",
+  "plansCommon.planUpdateNotice.cta": "See what’s changing",
+  "plansCommon.planUpdateNotice.message": "We’re updating Dify Cloud plan features and limits starting December 14.",
   "plansCommon.priceTip": "每個工作區/",
   "plansCommon.priority.priority": "優先",
   "plansCommon.priority.standard": "標準",

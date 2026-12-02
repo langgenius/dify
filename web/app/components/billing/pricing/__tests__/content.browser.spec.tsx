@@ -51,3 +51,17 @@ it('switches between the restored Cloud and Self-Hosted catalogs', async () => {
   await expect.element(annualBilling).toBeChecked()
   await expect.element(screen.getByText(/\$590/)).toBeVisible()
 })
+
+it('shows the December 14 plan update notice above the billing interval toggle', async () => {
+  const screen = await setup()
+  const noticeLink = screen.getByRole('link', { name: billing['plansCommon.planUpdateNotice.cta'] })
+  await expect
+    .element(screen.getByText(billing['plansCommon.planUpdateNotice.message']))
+    .toBeVisible()
+  await expect.element(noticeLink).toBeVisible()
+  await expect
+    .element(noticeLink)
+    .toHaveAttribute('href', 'https://dify.ai/blog/dify-cloud-plan-updates-december-2026')
+  await expect.element(noticeLink).toHaveAttribute('target', '_blank')
+  await expect.element(noticeLink).toHaveAttribute('rel', 'noopener noreferrer')
+})

@@ -171,10 +171,14 @@ describe('Pricing Modal Flow', () => {
     })
   })
 
-  it('tabs directly into the category controls and then the plan panel', async () => {
+  it('tabs through the update notice link into the category controls and then the plan panel', async () => {
     const user = userEvent.setup()
     await render(<Pricing />)
     screen.getByRole('button', { name: 'common.operation.close' }).focus()
+    await user.tab()
+    expect(
+      screen.getByRole('link', { name: 'billing.plansCommon.planUpdateNotice.cta' }),
+    ).toHaveFocus()
     await user.tab()
     expect(screen.getByRole('tab', { name: 'billing.plansCommon.cloud' })).toHaveFocus()
     await user.tab()

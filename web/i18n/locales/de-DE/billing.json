@@ -93,6 +93,8 @@
   "plansCommon.month": "Monat",
   "plansCommon.mostPopular": "Am beliebtesten",
   "plansCommon.originalAnnualPrice": "Ursprünglicher Jahrespreis: ",
+  "plansCommon.planUpdateNotice.cta": "Änderungen ansehen",
+  "plansCommon.planUpdateNotice.message": "Ab dem 14. Dezember ändern sich die Funktionen und Nutzungslimits der Tarife von Dify Cloud.",
   "plansCommon.priceTip": "pro Arbeitsbereich/",
   "plansCommon.priority.priority": "Priorität",
   "plansCommon.priority.standard": "Standard",
