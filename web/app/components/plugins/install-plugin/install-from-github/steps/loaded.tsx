@@ -7,9 +7,8 @@ import * as React from 'react'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
-import { consoleQuery } from '@/service/console'
+import { consoleClient, consoleQuery } from '@/service/console'
 import { getRequestErrorMessage } from '@/service/http-error'
-import { updateFromGitHub } from '@/service/plugins'
 import { usePluginTaskList } from '@/service/use-plugins'
 import Card from '../../../card'
 import { TaskStatus } from '../../../types'
@@ -74,36 +73,22 @@ const Loaded: React.FC<LoadedProps> = ({
 
     try {
       const { owner, repo } = parseGitHubUrl(repoUrl)
-      let taskId
-      let isInstalled
-      if (updatePayload) {
-        const response = await updateFromGitHub(
-          `${owner}/${repo}`,
-          selectedVersion,
-          selectedPackage,
-          updatePayload.originalPackageInfo.id,
-          uniqueIdentifier,
-        )
-        const { all_installed, task_id } = response
-        handleInstallTaskStart(response)
-
-        taskId = task_id
-        isInstalled = all_installed
-      } else {
-        if (hasInstalled) {
-          const response = await updateFromGitHub(
-            `${owner}/${repo}`,
-            selectedVersion,
-            selectedPackage,
-            installedInfoPayload.uniqueIdentifier,
-            uniqueIdentifier,
-          )
-          const { all_installed, task_id } = response
-          handleInstallTaskStart(response)
-          taskId = task_id
-          isInstalled = all_installed
-        } else {
-          const response = await installPackageFromGitHub({
+      const originalIdentifier = updatePayload
+        ? updatePayload.originalPackageInfo.id
+        : hasInstalled
+          ? installedInfoPayload.uniqueIdentifier
+          : undefined
+      const response = originalIdentifier
+        ? await consoleClient.workspaces.current.plugin.upgrade.github.post({
+            body: {
+              repo: `${owner}/${repo}`,
+              version: selectedVersion,
+              package: selectedPackage,
+              original_plugin_unique_identifier: originalIdentifier,
+              new_plugin_unique_identifier: uniqueIdentifier,
+            },
+          })
+        : await installPackageFromGitHub({
             body: {
               repo: `${owner}/${repo}`,
               version: selectedVersion,
@@ -111,13 +96,8 @@ const Loaded: React.FC<LoadedProps> = ({
               plugin_unique_identifier: uniqueIdentifier,
             },
           })
-          const { all_installed, task_id } = response
-          handleInstallTaskStart(response)
-
-          taskId = task_id
-          isInstalled = all_installed
-        }
-      }
+      handleInstallTaskStart(response)
+      const { all_installed: isInstalled, task_id: taskId } = response
       if (isInstalled) {
         await onInstalled()
         return

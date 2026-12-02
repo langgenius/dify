@@ -14,6 +14,7 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
 import { changeLanguage } from '@/i18n/client'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { AppSourceType, updateFeedback } from '@/service/share'
 import {
   shareChatListQueryOptions,
@@ -27,6 +28,7 @@ import { TransferMethod } from '@/types/app'
 import { getProcessedFilesFromResponse } from '../../file-uploader/utils'
 import {
   buildChatItemTree,
+  getHistoryAnswerError,
   getProcessedInputsFromUrlParams,
   getProcessedSystemVariablesFromUrlParams,
   getProcessedUserVariablesFromUrlParams,
@@ -65,6 +67,7 @@ function getFormattedChatList(messages: any[]) {
         answerFiles.map((item: any) => ({ ...item, related_id: item.id })),
       ),
       parentMessageId: `question-${item.id}`,
+      ...getHistoryAnswerError(item),
     })
   })
   return newChatList
@@ -135,18 +138,18 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
       conversationId,
     })
   const [newConversationId, setNewConversationId] = useState('')
+  const [conversationSession, setConversationSession] = useState(0)
   const chatShouldReloadKey = useMemo(() => {
     if (currentConversationId === newConversationId) return ''
     return currentConversationId
   }, [currentConversationId, newConversationId])
-  const { data: appPinnedConversationData } = useQuery(
-    shareConversationsQueryOptions({
-      appSourceType,
-      appId,
-      pinned: true,
-      limit: 100,
-    }),
-  )
+  const pinnedConversationListQueryOptions = shareConversationsQueryOptions({
+    appSourceType,
+    appId,
+    pinned: true,
+    limit: 100,
+  })
+  const { data: appPinnedConversationData } = useQuery(pinnedConversationListQueryOptions)
   const conversationListQueryOptions = shareConversationsQueryOptions({
     appSourceType,
     appId,
@@ -165,7 +168,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
   )
   const queryClient = useQueryClient()
   const invalidateShareConversations = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: shareQueryKeys.conversations })
+    void invalidateQueryKeys(queryClient, [shareQueryKeys.conversations])
   }, [queryClient])
   const [clearChatList, setClearChatList] = useState(false)
   const [isResponding, setIsResponding] = useState(false)
@@ -404,6 +407,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
       setClearChatList(true)
       return
     }
+    setConversationSession((session) => session + 1)
     currentChatInstanceRef.current.handleStop()
     const conversationInputs: Record<string, InputValueTypes> = {}
     inputsForms.forEach((item) => {
@@ -447,6 +451,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
             queryClient,
             conversationListQueryOptions.queryKey,
             conversation,
+            pinnedConversationListQueryOptions.queryKey,
           )
         })
         .catch(noop)
@@ -459,6 +464,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
       appSourceType,
       appId,
       conversationListQueryOptions.queryKey,
+      pinnedConversationListQueryOptions.queryKey,
     ],
   )
   const handleFeedback: OnFeedback = useCallback(
@@ -510,6 +516,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
     handleNewConversationCompleted,
     newConversationId,
     chatShouldReloadKey,
+    conversationSession,
     handleFeedback,
     currentChatInstanceRef,
     clearChatList,

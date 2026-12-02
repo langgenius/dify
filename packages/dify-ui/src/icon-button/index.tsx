@@ -1,7 +1,7 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Button as BaseButton } from '@base-ui/react/button'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
@@ -127,9 +127,27 @@ type AccessibleName =
       'aria-labelledby': string
     }
 
+type IconButtonVariantProps = NonNullableVariantProps<typeof iconButtonVariants>
+type AccentIconButtonVariant = 'secondary-accent' | 'ghost-accent'
+type DestructiveCapableIconButtonVariant = Exclude<
+  NonNullable<IconButtonVariantProps['variant']>,
+  AccentIconButtonVariant
+>
+
+type IconButtonAppearanceProps =
+  | {
+      variant?: DestructiveCapableIconButtonVariant | undefined
+      tone?: NonNullable<IconButtonVariantProps['tone']> | undefined
+    }
+  | {
+      variant: AccentIconButtonVariant
+      tone?: 'default' | undefined
+    }
+
 type IconButtonProps = Omit<BaseButton.Props, 'aria-label' | 'aria-labelledby' | 'children'> &
   AccessibleName &
-  VariantProps<typeof iconButtonVariants> & {
+  Omit<IconButtonVariantProps, 'variant' | 'tone'> &
+  IconButtonAppearanceProps & {
     children: React.ReactElement
   }
 

@@ -43,6 +43,7 @@ dayjs.extend(timezone)
 type IConversationList = {
   logs?: ConversationWithSummaryPagination | ConversationPagination
   appDetail: AppDetailWithSite
+  isPlaceholderData?: boolean
   onRefresh: () => void
 }
 
@@ -113,7 +114,12 @@ const statusTdRender = (statusCount: StatusCount | null | undefined) => {
 /**
  * Conversation list component including basic information
  */
-const ConversationList: FC<IConversationList> = ({ logs, appDetail, onRefresh }) => {
+const ConversationList: FC<IConversationList> = ({
+  logs,
+  appDetail,
+  isPlaceholderData,
+  onRefresh,
+}) => {
   const { t } = useTranslation(['appLog'])
   const { formatTime } = useTimestamp()
   const [conversationIdInUrl, setConversationIdInUrl] = useQueryState(
@@ -198,39 +204,45 @@ const ConversationList: FC<IConversationList> = ({ logs, appDetail, onRefresh })
           <thead className="system-xs-medium-uppercase text-text-tertiary">
             <tr>
               <td className="w-5 rounded-s-lg bg-background-section-burn ps-2 pe-1 whitespace-nowrap"></td>
-              <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                 {isChatMode
                   ? t(($) => $['table.header.summary'], { ns: 'appLog' })
                   : t(($) => $['table.header.input'], { ns: 'appLog' })}
               </th>
-              <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                 {t(($) => $['table.header.endUser'], { ns: 'appLog' })}
               </th>
               {isChatflow && (
-                <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+                <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                   {t(($) => $['table.header.status'], { ns: 'appLog' })}
                 </th>
               )}
-              <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                 {isChatMode
                   ? t(($) => $['table.header.messageCount'], { ns: 'appLog' })
                   : t(($) => $['table.header.output'], { ns: 'appLog' })}
               </th>
-              <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                 {t(($) => $['table.header.userRate'], { ns: 'appLog' })}
               </th>
-              <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                 {t(($) => $['table.header.adminRate'], { ns: 'appLog' })}
               </th>
-              <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+              <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                 {t(($) => $['table.header.updatedTime'], { ns: 'appLog' })}
               </th>
-              <th className="rounded-e-lg bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+              <th className="rounded-e-lg bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
                 {t(($) => $['table.header.time'], { ns: 'appLog' })}
               </th>
             </tr>
           </thead>
-          <tbody className="system-sm-regular text-text-secondary">
+          <tbody
+            aria-busy={isPlaceholderData || undefined}
+            className={cn(
+              'system-sm-regular text-text-secondary',
+              isPlaceholderData && 'opacity-60 transition-opacity',
+            )}
+          >
             <Suspense fallback={<LogListSkeleton columns={isChatflow ? 9 : 8} />}>
               {!logs ? (
                 <LogListSkeleton columns={isChatflow ? 9 : 8} />
@@ -241,6 +253,9 @@ const ConversationList: FC<IConversationList> = ({ logs, appDetail, onRefresh })
                   </td>
                 </tr>
               ) : (
+                // Omit hover/focus intent prefetching on log rows: both detail GET endpoints call
+                // mark_console_read (clearing unread markers on unopened logs), while chatMessages
+                // uses gcTime: 0 and suspends alongside detail in ChatConversationContent.
                 logs.data.map((log) => {
                   const { endUser, isLeftEmpty, isRightEmpty, leftValue, rightValue } =
                     getConversationRowValues({
@@ -350,7 +365,7 @@ const ConversationList: FC<IConversationList> = ({ logs, appDetail, onRefresh })
                       <td className="w-40 p-3 pe-2">
                         <DialogTrigger
                           data-log-detail-trigger
-                          className="w-full cursor-pointer rounded-sm text-start"
+                          className="w-full rounded-sm text-start"
                           onClick={(event) => {
                             event.stopPropagation()
                             handleRowClick(log)

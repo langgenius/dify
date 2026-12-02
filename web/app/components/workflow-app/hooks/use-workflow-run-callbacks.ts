@@ -1,12 +1,29 @@
 import type { AudioPlayer } from '@/app/components/base/audio-btn/audio'
 import type { StreamCallbacks } from '@/service/event-stream'
 import { AudioPlayerManager } from '@/app/components/base/audio-btn/audio.player.manager'
+import {
+  hasExternalWaitReason,
+  hasHumanInputWaitReason,
+} from '@/app/components/workflow/nodes/agent-v2/execution'
 import { streamEvents } from '@/service/event-stream'
 import { workflowRunEventsRequest } from '@/service/workflow-events'
 
 type ContainerSize = {
   clientWidth: number
   clientHeight: number
+}
+
+function isExternalRunWaiting(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || !('result' in value)) return false
+  const result = value.result
+  return Boolean(
+    result &&
+    typeof result === 'object' &&
+    'external_wait' in result &&
+    result.external_wait &&
+    'status' in result &&
+    result.status === 'paused',
+  )
 }
 
 type WorkflowRunEventHandlers = {
@@ -38,7 +55,7 @@ type WorkflowRunEventHandlers = {
   handleWorkflowTextChunk: NonNullable<StreamCallbacks['onTextChunk']>
   handleWorkflowTextReplace: NonNullable<StreamCallbacks['onTextReplace']>
   handleWorkflowReasoning: NonNullable<StreamCallbacks['onReasoning']>
-  handleWorkflowPaused: () => void
+  handleWorkflowPaused: NonNullable<StreamCallbacks['onWorkflowPaused']>
 }
 
 type UserCallbackHandlers = {
@@ -76,6 +93,7 @@ type CallbackContext = {
   handlers: WorkflowRunEventHandlers
   callbacks: UserCallbackHandlers
   restCallback: StreamCallbacks
+  registerResume?: (resume: (runId: string) => void) => void
 }
 
 type BaseCallbacksContext = CallbackContext & {
@@ -103,6 +121,7 @@ export const createBaseWorkflowRunCallbacks = ({
   callbacks,
   restCallback,
   getOrCreatePlayer,
+  registerResume,
 }: BaseCallbacksContext): StreamCallbacks => {
   const {
     handleWorkflowStarted,
@@ -147,6 +166,11 @@ export const createBaseWorkflowRunCallbacks = ({
     onCompleted,
   } = callbacks
   let hasStartedResumeStream = false
+  const resume = (runId: string, callbacks: StreamCallbacks) => {
+    if (hasStartedResumeStream) return
+    hasStartedResumeStream = true
+    streamEvents(workflowRunEventsRequest(runId), callbacks)
+  }
 
   const wrappedOnError: StreamCallbacks['onError'] = (params, code) => {
     clearAbortController()
@@ -163,6 +187,7 @@ export const createBaseWorkflowRunCallbacks = ({
   const wrappedOnCompleted: StreamCallbacks['onCompleted'] = async (hasError, errorMessage) => {
     clearAbortController()
     clearListeningState()
+    if (!hasError && isExternalRunWaiting(getWorkflowRunningData())) return
     if (onCompleted) onCompleted(hasError, errorMessage)
   }
 
@@ -257,13 +282,14 @@ export const createBaseWorkflowRunCallbacks = ({
       if (audioPlayer) audioPlayer.playAudioWithAudio(audio, false)
     },
     onWorkflowPaused: (params) => {
-      handleWorkflowPaused()
+      handleWorkflowPaused(params)
       invalidateRunHistory()
       if (onWorkflowPaused) onWorkflowPaused(params)
-      if (!hasStartedResumeStream) {
-        hasStartedResumeStream = true
-        streamEvents(workflowRunEventsRequest(params.workflow_run_id), baseSseOptions)
-      }
+      if (
+        !hasExternalWaitReason(params.data.reasons) ||
+        hasHumanInputWaitReason(params.data.reasons)
+      )
+        resume(params.workflow_run_id, baseSseOptions)
     },
     onHumanInputRequired: (params) => {
       handleWorkflowNodeHumanInputRequired(params)
@@ -281,6 +307,7 @@ export const createBaseWorkflowRunCallbacks = ({
     onCompleted: wrappedOnCompleted,
   }
 
+  registerResume?.((runId) => resume(runId, baseSseOptions))
   return baseSseOptions
 }
 
@@ -301,6 +328,7 @@ export const createFinalWorkflowRunCallbacks = ({
   baseSseOptions,
   player,
   setAbortController,
+  registerResume,
 }: FinalCallbacksContext): StreamCallbacks => {
   const {
     handleWorkflowFinished,
@@ -342,6 +370,11 @@ export const createFinalWorkflowRunCallbacks = ({
     onHumanInputFormTimeout,
   } = callbacks
   let hasStartedResumeStream = false
+  const resume = (runId: string, callbacks: StreamCallbacks) => {
+    if (hasStartedResumeStream) return
+    hasStartedResumeStream = true
+    streamEvents(workflowRunEventsRequest(runId), callbacks)
+  }
 
   const finalCallbacks: StreamCallbacks = {
     ...baseSseOptions,
@@ -436,13 +469,14 @@ export const createFinalWorkflowRunCallbacks = ({
       player?.playAudioWithAudio(audio, false)
     },
     onWorkflowPaused: (params) => {
-      handleWorkflowPaused()
+      handleWorkflowPaused(params)
       invalidateRunHistory()
       if (onWorkflowPaused) onWorkflowPaused(params)
-      if (!hasStartedResumeStream) {
-        hasStartedResumeStream = true
-        streamEvents(workflowRunEventsRequest(params.workflow_run_id), finalCallbacks)
-      }
+      if (
+        !hasExternalWaitReason(params.data.reasons) ||
+        hasHumanInputWaitReason(params.data.reasons)
+      )
+        resume(params.workflow_run_id, finalCallbacks)
     },
     onHumanInputRequired: (params) => {
       handleWorkflowNodeHumanInputRequired(params)
@@ -459,5 +493,6 @@ export const createFinalWorkflowRunCallbacks = ({
     ...restCallback,
   }
 
+  registerResume?.((runId) => resume(runId, finalCallbacks))
   return finalCallbacks
 }

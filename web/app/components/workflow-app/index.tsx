@@ -23,8 +23,7 @@ import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useParams, useSearchParams } from '@/next/navigation'
-import { consoleQuery } from '@/service/console'
-import { fetchRunDetail } from '@/service/log'
+import { consoleClient, consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
 import WorkflowAppMain from './components/workflow-main'
 import { useWorkflowInit } from './hooks/use-workflow-init'
@@ -95,7 +94,8 @@ const WorkflowAppWithAdditionalContext = () => {
 
   useEffect(() => {
     if (!replayRunId || !appACLCapabilities.canTestAndRun) return
-    fetchRunDetail({ kind: 'app', appId }, replayRunId)
+    consoleClient.apps.byAppId.workflowRuns.byRunId
+      .get({ params: { app_id: appId, run_id: replayRunId } })
       .then((res) => {
         const { setInputs, setShowInputsPanel, setShowDebugAndPreviewPanel } =
           workflowStore.getState()
@@ -151,7 +151,7 @@ const WorkflowAppWrapper = () => {
   const collaboration = useQuery({
     ...consoleQuery.features.get.queryOptions(),
     retry: false,
-    select: (features) => features.workflow_collaboration_enabled,
+    select: (features) => features.workflow_collaboration_enabled ?? false,
   })
   const { data: mode } = useSuspenseQuery(
     consoleQuery.apps.byAppId.get.queryOptions({

@@ -5,7 +5,7 @@ import { consoleQuery } from '@/service/console'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { createTestWorkflowStore } from '../../__tests__/workflow-test-env'
-import { WorkflowContext } from '../../context'
+import { WorkflowContext } from '../../store/workflow'
 import { BlockSelectorPanels } from '../tabs'
 import { TabType } from '../types'
 

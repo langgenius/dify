@@ -1,15 +1,11 @@
 'use client'
 
-import type {
-  AppDetailWithSite,
-  GetAppsByAppIdChatConversationsData,
-} from '@dify/contracts/api/console/apps/types.gen'
+import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { FC } from 'react'
+import type { QueryParam } from './list-query'
 import { Pagination } from '@langgenius/dify-ui/pagination'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useDebounceFn } from 'ahooks'
-import dayjs from 'dayjs'
-import { omit } from 'es-toolkit/object'
 import { parseAsInteger, useQueryState } from 'nuqs'
 import * as React from 'react'
 import { useEffect, useState } from 'react'
@@ -17,36 +13,17 @@ import { useTranslation } from 'react-i18next'
 import { APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import PageTitle from '../log-annotation/page-title'
-import {
-  resolveLogTimePeriod,
-  resolveLogTimePeriodOption,
-  useCloudSandboxPlanStatus,
-} from './cloud-sandbox-retention'
-import Filter, { TIME_PERIOD_MAPPING } from './filter'
+import { resolveLogTimePeriod, useCloudSandboxPlanStatus } from './cloud-sandbox-retention'
+import Filter from './filter'
 import List from './list'
+import { buildAppLogQuery, defaultLogQueryParams, logsStateCache } from './list-query'
 import { RetentionUpgradeNotice } from './retention-upgrade-notice'
 
 type ILogsProps = {
   appDetail: AppDetailWithSite
 }
-
-type ConversationsQuery = NonNullable<GetAppsByAppIdChatConversationsData['query']>
-
-export type QueryParam = {
-  period: string
-  annotation_status?: ConversationsQuery['annotation_status']
-  keyword?: string
-  sort_by?: ConversationsQuery['sort_by']
-}
-
-const defaultQueryParams: QueryParam = {
-  period: '2',
-  annotation_status: 'all',
-  sort_by: '-created_at',
-}
-
-const logsStateCache = new Map<string, { queryParams: QueryParam; limit: number }>()
 
 const Logs: FC<ILogsProps> = ({ appDetail }) => {
   const { t, ready } = useTranslation(['appLog', 'common'], { useSuspense: false })
@@ -56,7 +33,7 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
   const cloudSandboxPlanState = useCloudSandboxPlanStatus()
   const cachedState = logsStateCache.get(appDetail.id)
   const [queryParams, setQueryParams] = useState<QueryParam>(
-    cachedState?.queryParams ?? defaultQueryParams,
+    cachedState?.queryParams ?? defaultLogQueryParams,
   )
   const [appliedQueryParams, setAppliedQueryParams] = useState(queryParams)
   const [limit, setLimit] = useState(cachedState?.limit ?? APP_PAGE_LIMIT)
@@ -76,45 +53,48 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
     ...queryParams,
     period: resolveLogTimePeriod(queryParams.period, cloudSandboxPlanState),
   }
-  const requestQueryParams = {
-    ...appliedQueryParams,
-    period: resolveLogTimePeriod(appliedQueryParams.period, cloudSandboxPlanState),
-  }
-  const requestTimePeriod = resolveLogTimePeriodOption(
-    requestQueryParams.period,
-    TIME_PERIOD_MAPPING[requestQueryParams.period]!,
-    cloudSandboxPlanState,
-  )
 
   // Get the app type first
   const isChatMode = appDetail.mode !== 'completion'
 
-  const query = {
+  const query = buildAppLogQuery({
+    isChatMode,
+    requestQueryParams: appliedQueryParams,
     page,
     limit,
-    ...(requestQueryParams.period !== '9'
-      ? {
-          start: dayjs()
-            .subtract(requestTimePeriod.value, 'day')
-            .startOf('day')
-            .format('YYYY-MM-DD HH:mm'),
-          end: dayjs().endOf('day').format('YYYY-MM-DD HH:mm'),
-        }
-      : {}),
-    ...(isChatMode ? { sort_by: requestQueryParams.sort_by } : {}),
-    ...omit(requestQueryParams, ['period']),
-  }
+    planState: cloudSandboxPlanState,
+  })
 
   // When the details are obtained, proceed to the next request
-  const { data: chatConversations, refetch: mutateChatList } = useQuery(
+  const {
+    data: chatConversations,
+    isPlaceholderData: isChatPlaceholderData,
+    refetch: mutateChatList,
+  } = useQuery(
     consoleQuery.apps.byAppId.chatConversations.get.queryOptions({
       input: isChatMode ? { params: { app_id: appDetail.id }, query } : skipToken,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.apps.byAppId.chatConversations.get.key({
+          input: { params: { app_id: appDetail.id } },
+          type: 'query',
+        }),
+      ),
     }),
   )
 
-  const { data: completionConversations, refetch: mutateCompletionList } = useQuery(
+  const {
+    data: completionConversations,
+    isPlaceholderData: isCompletionPlaceholderData,
+    refetch: mutateCompletionList,
+  } = useQuery(
     consoleQuery.apps.byAppId.completionConversations.get.queryOptions({
       input: !isChatMode ? { params: { app_id: appDetail.id }, query } : skipToken,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.apps.byAppId.completionConversations.get.key({
+          input: { params: { app_id: appDetail.id } },
+          type: 'query',
+        }),
+      ),
     }),
   )
 
@@ -147,6 +127,7 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
         <List
           logs={isChatMode ? chatConversations : completionConversations}
           appDetail={appDetail}
+          isPlaceholderData={isChatMode ? isChatPlaceholderData : isCompletionPlaceholderData}
           onRefresh={isChatMode ? mutateChatList : mutateCompletionList}
         />
         {/* Show Pagination only if the total is more than the limit */}

@@ -1,6 +1,7 @@
 import type { ChecklistItem } from '../../hooks/use-checklist'
 import type { BlockEnum } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { PopoverClose } from '@langgenius/dify-ui/popover'
 import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '../../block-icon'
@@ -67,20 +68,19 @@ export const ChecklistNodeGroup = memo(
             )
             const className = cn(
               'group/item flex w-full items-center gap-2 rounded-lg px-1 text-start',
-              goToEnabled && 'cursor-pointer hover:bg-state-base-hover',
+              goToEnabled && 'hover:bg-state-base-hover',
             )
 
             if (goToEnabled) {
               return (
-                <button
+                <PopoverClose
                   key={sub.key}
-                  type="button"
                   className={cn(className, 'border-none bg-transparent')}
                   title={sub.message}
                   onClick={() => onItemClick(item)}
                 >
                   {content}
-                </button>
+                </PopoverClose>
               )
             }
 

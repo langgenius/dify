@@ -50,6 +50,7 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { getPluginLanguage } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   fetchBuiltInToolList,
   fetchCustomCollection,
@@ -149,9 +150,9 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
       return
     }
     // Schema edits change the actions the settings drawer reads from this query.
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.workspaces.current.toolProvider.api.tools.get.key(),
-    })
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.workspaces.current.toolProvider.api.tools.get.key(),
+    ])
     onRefreshData()
     await getCustomProvider()
     // Use fresh data from form submission to avoid race condition with collection.labels
@@ -200,12 +201,10 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
       reportRequestError(error)
       return
     }
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.workspaces.current.tools.workflow.get.queryKey(),
-    })
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.workspaces.current.toolProvider.workflow.tools.get.key(),
-    })
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.workspaces.current.tools.workflow.get.queryKey(),
+      consoleQuery.workspaces.current.toolProvider.workflow.tools.get.key(),
+    ])
     onRefreshData()
     getWorkflowToolProvider()
     setWorkflowToolDrawerOpen(false)

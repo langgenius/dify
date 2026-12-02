@@ -64,6 +64,7 @@ from core.evaluation.runners.base_evaluation_runner import BaseEvaluationRunner
 from core.evaluation.runners.llm_evaluation_runner import LLMEvaluationRunner
 from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
 from core.model_context import use_credit_usage_metadata
+from extensions.ext_application_services import application_services
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from graphon.node_events import NodeRunResult
@@ -78,8 +79,9 @@ from models.evaluation import (
     EvaluationTargetType,
 )
 from models.model import UploadFile
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from services.agent.evaluation_target_service import AgentEvaluationTargetService
-from services.agent.workspace_service import AgentWorkspaceService
+from services.agent.workspace_binding_store import CreatedWorkspaceBinding
 from services.errors.app import QuotaExceededError
 from services.errors.evaluation import (
     EvaluationRunCancelledError,
@@ -172,7 +174,10 @@ def _evaluate_with_customized_workflow(
                 node_run_result_mapping,
             )
 
-            generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+            generator = WorkflowAppGenerator(
+                execution_driver=WorkflowRunAgg.run,
+                knowledge_retrieval=application_services().knowledge.retrieval,
+            )
             response = EvaluationService.run_app_for_evaluation(
                 app=app,
                 cancellation_check=cancellation_check,
@@ -754,7 +759,7 @@ def _execute_agent_target(
     run_item_id = run_item.id
     checkpoint_binding_id = run_item.agent_workspace_binding_id
     backend_run_id = run_item.agent_backend_run_id
-    binding: AgentWorkspaceBinding | None = None
+    binding: AgentWorkspaceBinding | CreatedWorkspaceBinding | None = None
     if checkpoint_binding_id:
         binding = session.scalar(
             select(AgentWorkspaceBinding).where(
@@ -960,8 +965,7 @@ def _persist_agent_target_checkpoint(
     run_item.target_result_json = agent_item.model_dump_json() if agent_item is not None else None
     run_item.error = safe_evaluation_error_text(target_error)
     retired_binding_id = (
-        AgentWorkspaceService.retire_binding(
-            session=session,
+        AgentWorkspaceRepository(session=session).retire_binding(
             tenant_id=tenant_id,
             binding_id=binding_id,
         )
@@ -983,8 +987,7 @@ def _enqueue_retired_agent_binding(tenant_id: str, binding_id: str) -> None:
 def _retire_agent_binding(tenant_id: str, binding_id: str) -> None:
     try:
         with session_factory.create_session() as cleanup_session:
-            retired_binding_id = AgentWorkspaceService.retire_binding(
-                session=cleanup_session,
+            retired_binding_id = AgentWorkspaceRepository(session=cleanup_session).retire_binding(
                 tenant_id=tenant_id,
                 binding_id=binding_id,
             )
