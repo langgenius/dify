@@ -549,7 +549,7 @@ describe('dropping files that cannot be imported', () => {
 
   beforeEach(async () => {
     // Load the lazy import dialog up front so its absence is not just a pending chunk.
-    await import('@/app/components/app/create-from-dsl-modal')
+    await import('@/features/app-creation/dsl-dialog')
     render(<AppToaster timeout={0} />)
   })
   afterEach(() => toast.dismiss())

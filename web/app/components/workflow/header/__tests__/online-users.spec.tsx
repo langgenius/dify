@@ -1,16 +1,15 @@
 import type { CursorPosition } from '../../collaboration/types/collaboration'
-import { act, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderEditor as render } from '@/app/components/workflow/editor-resource/__tests__/render'
 import OnlineUsers from '../online-users'
 
-let onCursorUpdate: ((cursors: Record<string, CursorPosition>) => void) | undefined
+let cursors: Record<string, CursorPosition>
 const setCenter = vi.fn()
-const unsubscribe = vi.fn()
 
 vi.mock('@tanstack/react-query', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-query')>()),
-  useSuspenseQuery: () => ({ data: 'self' }),
+  useSuspenseQuery: () => ({ data: { id: 'self', name: 'Me' } }),
 }))
 
 vi.mock('reactflow', () => ({
@@ -24,6 +23,7 @@ vi.mock('../../hooks-store', () => ({
 
 vi.mock('../../collaboration/hooks/use-collaboration', () => ({
   useCollaboration: () => ({
+    cursors,
     isEnabled: true,
     onlineUsers: [
       { user_id: 'self', username: 'Me', avatar: '', sid: 'self-session' },
@@ -33,33 +33,23 @@ vi.mock('../../collaboration/hooks/use-collaboration', () => ({
 }))
 
 vi.mock('../../collaboration/core/collaboration-manager', () => ({
-  collaborationManager: {
-    onCursorUpdate: (callback: (cursors: Record<string, CursorPosition>) => void) => {
-      onCursorUpdate = callback
-      return unsubscribe
-    },
-  },
+  collaborationManager: {},
 }))
 
 describe('OnlineUsers', () => {
   beforeEach(() => {
-    onCursorUpdate = undefined
+    cursors = { remote: { x: 10, y: 20, userId: 'remote', timestamp: 1 } }
     setCenter.mockClear()
-    unsubscribe.mockClear()
   })
 
   it('jumps to the latest remote cursor when an avatar is clicked', async () => {
     const user = userEvent.setup()
-    const { unmount } = render(<OnlineUsers />)
+    const { rerender } = render(<OnlineUsers />)
 
-    act(() => {
-      onCursorUpdate?.({ remote: { x: 10, y: 20, userId: 'remote', timestamp: 1 } })
-      onCursorUpdate?.({ remote: { x: 40, y: 50, userId: 'remote', timestamp: 2 } })
-    })
+    cursors = { remote: { x: 40, y: 50, userId: 'remote', timestamp: 2 } }
+    rerender(<OnlineUsers />)
     await user.click(screen.getByRole('button', { name: 'Remote editor' }))
 
     expect(setCenter).toHaveBeenCalledWith(40, 50, { zoom: 1, duration: 800 })
-    unmount()
-    expect(unsubscribe).toHaveBeenCalledOnce()
   })
 })

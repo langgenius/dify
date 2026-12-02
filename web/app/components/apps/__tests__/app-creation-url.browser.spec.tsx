@@ -211,6 +211,18 @@ it('uses the Builder blank form on a direct link when Builder is enabled', async
   await expect.element(blank).toBeVisible()
 })
 
+it('closes the linked Builder blank form and clears its creation parameters', async () => {
+  const { screen, goBack } = await setup('/apps?category=chat&create=blank&mode=workflow', {
+    features: { dify_builder_enabled: true },
+  })
+  const blank = screen.getByRole('dialog', { name: 'Create from Blank' })
+  await blank.getByRole('button', { name: 'Cancel' }).click()
+  await expect.element(blank).not.toBeInTheDocument()
+  await expect.poll(currentUrl).toBe('/apps?category=chat')
+  expect(api.create).not.toHaveBeenCalled()
+  await goBack('/previous-page')
+})
+
 it('opens the Builder starter from the app list and switches to the original menu if the flag becomes unavailable', async () => {
   const { screen, queryClient } = await setup('/apps?category=workflow', {
     features: { dify_builder_enabled: true },

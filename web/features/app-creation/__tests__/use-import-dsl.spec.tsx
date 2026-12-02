@@ -10,7 +10,7 @@ import { httpErrorFromResponse } from '@/service/http-error'
 import { renderHookWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture } from '@/test/fixtures/app'
-import { useImportDSL } from './use-import-dsl'
+import { useImportDSL } from '../use-import-dsl'
 
 const mockPush = vi.hoisted(() => vi.fn())
 const mockImportDSL = vi.hoisted(() => vi.fn<typeof consoleClient.apps.imports.post>())

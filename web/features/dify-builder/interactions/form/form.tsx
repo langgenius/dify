@@ -386,12 +386,7 @@ export const InteractionForm = memo(
                   placeholder={renderText(field.placeholder) || undefined}
                   aria-invalid={validationError ? true : undefined}
                   aria-describedby={validationError ? fieldErrorId : undefined}
-                  onValueChange={(nextValue) =>
-                    updateValues(
-                      field.key,
-                      field.type === 'number' && nextValue !== '' ? Number(nextValue) : nextValue,
-                    )
-                  }
+                  onValueChange={(nextValue) => updateValues(field.key, nextValue)}
                 />
               )}
               {validationError && (
