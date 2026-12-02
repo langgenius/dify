@@ -298,15 +298,41 @@ function updateConversationList(
     void invalidateQueryKeys(queryClient, [queryKey], { exact: true, refetchType: 'none' })
 }
 
-/** Writes a generated conversation into the conversation list cache. */
+/**
+ * Writes a generated conversation into the conversation list cache, updating an
+ * already-pinned conversation in place instead of reinserting it into the unpinned list.
+ */
 function writeGeneratedConversation(
   queryClient: QueryClient,
   queryKey: ConversationListQueryKey,
   conversation: ConversationItem,
+  pinnedQueryKey?: ConversationListQueryKey,
 ) {
-  updateConversationList(queryClient, queryKey, (data) =>
-    withGeneratedConversation(data, conversation),
+  const inPinned = Boolean(
+    pinnedQueryKey &&
+    queryClient.getQueryData(pinnedQueryKey)?.data.some((item) => item.id === conversation.id),
   )
+  const inUnpinned = Boolean(
+    queryClient.getQueryData(queryKey)?.data.some((item) => item.id === conversation.id),
+  )
+  if (inPinned && pinnedQueryKey) {
+    updateConversationList(
+      queryClient,
+      pinnedQueryKey,
+      (data) =>
+        data && {
+          ...data,
+          data: data.data.map((item) =>
+            item.id === conversation.id ? { ...item, ...conversation } : item,
+          ),
+        },
+    )
+  }
+  if (!inPinned || inUnpinned) {
+    updateConversationList(queryClient, queryKey, (data) =>
+      withGeneratedConversation(data, conversation),
+    )
+  }
 }
 
 /**
