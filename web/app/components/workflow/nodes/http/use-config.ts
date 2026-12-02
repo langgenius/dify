@@ -1,7 +1,7 @@
 import type { Var } from '../../types'
 import type { Authorization, Body, HttpNodeType, Method, Timeout } from './types'
 import { produce } from 'immer'
-import { useCallback, useEffect, useEffectEvent, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo } from 'react'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
 import { useNodesReadOnly } from '../../hooks/use-workflow'
 import { useStore } from '../../store/workflow'
@@ -29,30 +29,36 @@ const useConfig = (id: string, payload: HttpNodeType) => {
 
   const defaultConfig = useStore((s) => s.nodesDefaultConfigs?.[payload.type])
 
-  const { inputs, setInputs } = useNodeCrud<HttpNodeType>(id, payload)
+  const { inputs: rawInputs, setInputs } = useNodeCrud<HttpNodeType>(id, payload)
+
+  const hasDefaultConfig = Boolean(defaultConfig && Object.keys(defaultConfig).length > 0)
+
+  const inputs = useMemo<HttpNodeType>(() => {
+    const merged: HttpNodeType = hasDefaultConfig
+      ? {
+          ...defaultConfig,
+          ...rawInputs,
+        }
+      : rawInputs
+    if (!merged.body) return merged
+    const normalizedBody = normalizeBody(merged.body)
+    return normalizedBody === merged.body ? merged : { ...merged, body: normalizedBody }
+  }, [defaultConfig, hasDefaultConfig, rawInputs])
 
   const { handleVarListChange, handleAddVariable } = useVarList<HttpNodeType>({
     inputs,
     setInputs,
   })
 
-  const [isDataReady, setIsDataReady] = useState(false)
+  const isDataReady = Boolean(hasDefaultConfig && Array.isArray(inputs.body?.data))
 
   const syncDefaultConfig = useEffectEvent(() => {
-    const isReady = defaultConfig && Object.keys(defaultConfig).length > 0
-    if (!isReady) return false
-    const newInputs = {
-      ...defaultConfig,
-      ...inputs,
-    }
-    newInputs.body = normalizeBody(newInputs.body)
-
-    setInputs(newInputs)
-    return true
+    if (!hasDefaultConfig || readOnly) return
+    setInputs(inputs)
   })
 
   useEffect(() => {
-    if (syncDefaultConfig()) setIsDataReady(true)
+    syncDefaultConfig()
   }, [defaultConfig])
 
   const handleMethodChange = useCallback(

@@ -19,6 +19,19 @@ import { CodeLanguage } from './types'
 
 const CODE_LANGUAGES = [CodeLanguage.javascript, CodeLanguage.python3] as const
 
+const getInitialOutputKeyOrders = (inputs: CodeNodeType, defaultConfig?: CodeNodeType) => {
+  if (inputs.code) {
+    return inputs.outputs && Object.keys(inputs.outputs).length > 0
+      ? Object.keys(inputs.outputs)
+      : []
+  }
+
+  const isReady = defaultConfig && Object.keys(defaultConfig).length > 0
+  if (isReady && defaultConfig.outputs) return Object.keys(defaultConfig.outputs)
+
+  return []
+}
+
 const useConfig = (id: string, payload: CodeNodeType) => {
   const { nodesReadOnly: readOnly } = useNodesReadOnly()
 
@@ -66,17 +79,21 @@ const useConfig = (id: string, payload: CodeNodeType) => {
     setInputs,
   })
 
-  const [outputKeyOrders, setOutputKeyOrders] = useState<string[]>([])
+  const [outputKeyOrders, setOutputKeyOrders] = useState<string[]>(() =>
+    getInitialOutputKeyOrders(inputs, defaultConfig),
+  )
   const syncOutputKeyOrders = useCallback((outputs: OutputVar) => {
     setOutputKeyOrders(Object.keys(outputs))
   }, [])
-  const initCodeConfig = useEffectEvent(() => {
-    if (inputs.code) {
-      if (inputs.outputs && Object.keys(inputs.outputs).length > 0)
-        syncOutputKeyOrders(inputs.outputs)
+  const [prevDefaultConfig, setPrevDefaultConfig] = useState(defaultConfig)
+  if (prevDefaultConfig !== defaultConfig) {
+    setPrevDefaultConfig(defaultConfig)
+    const nextOrders = getInitialOutputKeyOrders(inputs, defaultConfig)
+    if (nextOrders.length > 0) setOutputKeyOrders(nextOrders)
+  }
 
-      return
-    }
+  const initCodeConfig = useEffectEvent(() => {
+    if (inputs.code) return
 
     const isReady = defaultConfig && Object.keys(defaultConfig).length > 0
     if (isReady) {
@@ -84,7 +101,6 @@ const useConfig = (id: string, payload: CodeNodeType) => {
         ...inputs,
         ...defaultConfig,
       })
-      syncOutputKeyOrders(defaultConfig.outputs)
     }
   })
 

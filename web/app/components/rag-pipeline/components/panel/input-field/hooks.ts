@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useStore as useReactflow } from 'reactflow'
 import { useShallow } from 'zustand/react/shallow'
 import { useStore } from '@/app/components/workflow/store/workflow'
 
 export const useFloatingRight = (targetElementWidth: number) => {
-  const [floatingRight, setFloatingRight] = useState(false)
   const nodePanelWidth = useStore((state) => state.nodePanelWidth)
   const workflowCanvasWidth = useStore((state) => state.workflowCanvasWidth)
   const otherPanelWidth = useStore((state) => state.otherPanelWidth)
@@ -18,18 +17,17 @@ export const useFloatingRight = (targetElementWidth: number) => {
     }),
   )
 
-  useEffect(() => {
-    if (typeof workflowCanvasWidth === 'number') {
-      const inputFieldPanelWidth = 400
-      const marginRight = 4
-      const leftWidth =
-        workflowCanvasWidth -
-        (selectedNodeId ? nodePanelWidth : 0) -
-        otherPanelWidth -
-        inputFieldPanelWidth -
-        marginRight
-      setFloatingRight(leftWidth < targetElementWidth + marginRight)
-    }
+  const floatingRight = useMemo(() => {
+    if (typeof workflowCanvasWidth !== 'number') return false
+    const inputFieldPanelWidth = 400
+    const marginRight = 4
+    const leftWidth =
+      workflowCanvasWidth -
+      (selectedNodeId ? nodePanelWidth : 0) -
+      otherPanelWidth -
+      inputFieldPanelWidth -
+      marginRight
+    return leftWidth < targetElementWidth + marginRight
   }, [workflowCanvasWidth, nodePanelWidth, otherPanelWidth, selectedNodeId, targetElementWidth])
 
   const floatingRightWidth = useMemo(() => {

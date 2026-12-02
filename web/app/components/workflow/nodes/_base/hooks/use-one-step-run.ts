@@ -783,25 +783,19 @@ const useOneStepRun = <T>({
     }
     return res
   }
-  const [canShowSingleRun, setCanShowSingleRun] = useState(false)
-  const isShowSingleRun = data._isSingleRun && canShowSingleRun
+  const singleRunValidation =
+    data._isSingleRun && checkValid
+      ? checkValid(data, t, moreDataForCheckValid)
+      : { isValid: true, errorMessage: '' }
+  const isShowSingleRun = Boolean(data._isSingleRun && singleRunValidation.isValid)
   const [iterationRunResult, setIterationRunResult] = useState<NodeTracing[]>([])
   const [loopRunResult, setLoopRunResult] = useState<NodeTracing[]>([])
 
-  const hasCheckValid = Boolean(checkValid)
-  const validateSingleRun = useEffectEvent(() => checkValidWrap())
+  const notifyInvalidSingleRun = useEffectEvent(() => checkValidWrap())
 
   useEffect(() => {
-    if (!hasCheckValid) {
-      setCanShowSingleRun(true)
-      return
-    }
-
-    if (data._isSingleRun) {
-      const { isValid } = validateSingleRun()
-      setCanShowSingleRun(isValid)
-    }
-  }, [data._isSingleRun, hasCheckValid])
+    if (data._isSingleRun && !singleRunValidation.isValid) notifyInvalidSingleRun()
+  }, [data._isSingleRun, singleRunValidation.isValid])
 
   useEffect(() => {
     setShowSingleRunPanel(!!isShowSingleRun)

@@ -134,15 +134,15 @@ function EditCustomCollectionModalContent({
     )
 
   const originalProvider = isEdit ? payload.provider : ''
-
-  // Sync customCollection state when payload changes
-  useEffect(() => {
+  const [prevPayload, setPrevPayload] = useState(payload)
+  if (prevPayload !== payload) {
+    setPrevPayload(payload)
     if (isEdit) {
       setCustomCollection(payload)
       setParamsSchemas(payload.tools || [])
       setLabels(payload.labels || [])
     }
-  }, [isEdit, payload, setCustomCollection])
+  }
 
   const emoji = customCollection.icon
   const setEmoji = (emoji: Emoji) => {

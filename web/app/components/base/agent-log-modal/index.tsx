@@ -32,7 +32,7 @@ const AgentLogModal: FC<AgentLogModalProps> = ({
 }) => {
   const { t } = useTranslation(['appLog', 'common'])
   const ref = useRef(null)
-  const [mounted, setMounted] = useState(false)
+  const mountedRef = useRef(false)
   const hasLog = Boolean(currentLogItem?.conversationId)
   const isDialogOpen = Boolean(floating) && (open ?? hasLog)
   const [retainedLogItem, setRetainedLogItem] = useState<IChatItem | undefined>(() =>
@@ -50,11 +50,14 @@ const AgentLogModal: FC<AgentLogModalProps> = ({
   }
 
   useClickAway(() => {
-    if (mounted && !floating) onCancel()
+    if (mountedRef.current && !floating) onCancel()
   }, ref)
 
   useEffect(() => {
-    setMounted(true)
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
   }, [])
 
   if (floating) {

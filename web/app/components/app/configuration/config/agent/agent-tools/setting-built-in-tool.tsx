@@ -21,7 +21,7 @@ import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/d
 import { RiArrowLeftLine, RiCloseLine } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
 import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -179,10 +179,13 @@ function SettingBuiltInToolContent({
   const showSettingTab = hasSetting && (!readonly || showReadOnlySettingDetails)
   const showSettingAsDetails = readonly && showReadOnlySettingDetails
   const [tempSetting, setTempSetting] = useState(setting)
-  const [currType, setCurrType] = useState('info')
-  useEffect(() => {
-    setCurrType(!readonly && hasSetting ? 'setting' : 'info')
-  }, [hasSetting, readonly])
+  const defaultType = !readonly && hasSetting ? 'setting' : 'info'
+  const [currType, setCurrType] = useState(defaultType)
+  const [prevDefaultType, setPrevDefaultType] = useState(defaultType)
+  if (prevDefaultType !== defaultType) {
+    setPrevDefaultType(defaultType)
+    setCurrType(defaultType)
+  }
 
   const effectiveSetting = addDefaultValue(
     tempSetting,

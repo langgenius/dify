@@ -8,7 +8,7 @@ import {
 } from '@langgenius/dify-ui/popover'
 import { RiExternalLinkLine } from '@remixicon/react'
 import { escape } from 'es-toolkit/string'
-import { memo, useCallback, useEffect, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore } from '../../store'
 import { useLink } from './hooks'
@@ -25,6 +25,11 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
   const dismissLinkEditor = useStore((s) => s.dismissLinkEditor)
   const setLinkOperatorShow = useStore((s) => s.setLinkOperatorShow)
   const [url, setUrl] = useState(selectedLinkUrl)
+  const [prevSelectedLinkUrl, setPrevSelectedLinkUrl] = useState(selectedLinkUrl)
+  if (prevSelectedLinkUrl !== selectedLinkUrl) {
+    setPrevSelectedLinkUrl(selectedLinkUrl)
+    setUrl(selectedLinkUrl)
+  }
   const focusUrlInput = useCallback((node: HTMLInputElement | null) => {
     node?.focus()
   }, [])
@@ -36,10 +41,6 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
 
     dismissLinkEditor()
   }, [handleUnlink, linkOperatorShow, selectedLinkUrl, dismissLinkEditor])
-
-  useEffect(() => {
-    setUrl(selectedLinkUrl)
-  }, [selectedLinkUrl])
 
   return (
     <Popover

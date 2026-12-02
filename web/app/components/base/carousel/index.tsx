@@ -7,6 +7,34 @@ import useEmblaCarousel from 'embla-carousel-react'
 import * as React from 'react'
 import { CarouselContext, useCarousel } from './context'
 
+const getSelectedIndex = (api: NonNullable<CarouselApi>) => api.selectedScrollSnap()
+const getCanScrollPrev = (api: NonNullable<CarouselApi>) => api.canScrollPrev()
+const getCanScrollNext = (api: NonNullable<CarouselApi>) => api.canScrollNext()
+
+function useEmblaValue<T>(
+  api: CarouselApi,
+  getValue: (api: NonNullable<CarouselApi>) => T,
+  fallback: T,
+): T {
+  const subscribe = React.useCallback(
+    (onStoreChange: () => void) => {
+      if (!api) return () => {}
+      api.on('reInit', onStoreChange)
+      api.on('select', onStoreChange)
+      return () => {
+        api.off('reInit', onStoreChange)
+        api.off('select', onStoreChange)
+      }
+    },
+    [api],
+  )
+  const getSnapshot = React.useCallback(
+    () => (api ? getValue(api) : fallback),
+    [api, fallback, getValue],
+  )
+  return React.useSyncExternalStore(subscribe, getSnapshot, () => fallback)
+}
+
 function Carousel({
   ref,
   orientation = 'horizontal',
@@ -22,9 +50,9 @@ function Carousel({
     { direction, ...opts, axis: orientation === 'horizontal' ? 'x' : 'y' },
     plugins,
   )
-  const [canScrollPrev, setCanScrollPrev] = React.useState(false)
-  const [canScrollNext, setCanScrollNext] = React.useState(false)
-  const [selectedIndex, setSelectedIndex] = React.useState(0)
+  const selectedIndex = useEmblaValue(api, getSelectedIndex, 0)
+  const canScrollPrev = useEmblaValue(api, getCanScrollPrev, false)
+  const canScrollNext = useEmblaValue(api, getCanScrollNext, false)
 
   const scrollPrev = React.useCallback(() => {
     api?.scrollPrev()
@@ -32,27 +60,6 @@ function Carousel({
 
   const scrollNext = React.useCallback(() => {
     api?.scrollNext()
-  }, [api])
-
-  React.useEffect(() => {
-    if (!api) return
-
-    const onSelect = (api: CarouselApi) => {
-      if (!api) return
-
-      setSelectedIndex(api.selectedScrollSnap())
-      setCanScrollPrev(api.canScrollPrev())
-      setCanScrollNext(api.canScrollNext())
-    }
-
-    onSelect(api)
-    api.on('reInit', onSelect)
-    api.on('select', onSelect)
-
-    return () => {
-      api.off('reInit', onSelect)
-      api.off('select', onSelect)
-    }
   }, [api])
 
   React.useImperativeHandle(ref, () => ({

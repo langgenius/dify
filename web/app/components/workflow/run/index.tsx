@@ -44,12 +44,13 @@ const RunPanel: FC<RunProps> = ({
   runOwner,
   runId,
 }) => {
-  const [currentTab, setCurrentTab] = useState<RunTab>(activeTab)
   const isListening = useStore((s) => s.isListening)
-
-  useEffect(() => {
+  const [currentTab, setCurrentTab] = useState<RunTab>(() => (isListening ? 'DETAIL' : activeTab))
+  const [prevIsListening, setPrevIsListening] = useState(isListening)
+  if (prevIsListening !== isListening) {
+    setPrevIsListening(isListening)
     if (isListening) setCurrentTab('DETAIL')
-  }, [isListening])
+  }
 
   return (
     <RunSession
