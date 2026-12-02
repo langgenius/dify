@@ -585,3 +585,47 @@ it('optimistically updates all selected rows during batch disable and rolls back
     errorToast.mockRestore()
   }
 })
+
+it('restores committed enabled state when batch disable and overlapping row enable both fail', async () => {
+  const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
+  try {
+    const pendingBatch = createDeferred<{ result: 'success' }>()
+    const pendingRow = createDeferred<{ result: 'success' }>()
+    api.status.mockReturnValueOnce(pendingBatch.promise).mockReturnValueOnce(pendingRow.promise)
+
+    const { user } = await setup()
+    const guideRow = screen.getByText('Guide').closest('tr')!
+    expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+
+    await user.click(screen.getByRole('checkbox', { name: 'Guide' }))
+    await user.click(screen.getByRole('button', { name: 'dataset.batchAction.disable' }))
+
+    await waitFor(() => {
+      expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'false')
+      expect(
+        within(guideRow).getByText('datasetDocuments.list.status.disabled'),
+      ).toBeInTheDocument()
+    })
+
+    await user.click(within(guideRow).getByRole('switch'))
+    await waitFor(() => {
+      expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+      expect(
+        within(guideRow).getByText('datasetDocuments.list.status.available'),
+      ).toBeInTheDocument()
+    })
+
+    await act(async () => {
+      pendingBatch.reject(new Error('Batch failed'))
+    })
+    await act(async () => {
+      pendingRow.reject(new Error('Row failed'))
+    })
+
+    await waitFor(() => expect(errorToast).toHaveBeenCalledWith('Row failed'))
+    expect(within(guideRow).getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+    expect(within(guideRow).getByText('datasetDocuments.list.status.available')).toBeInTheDocument()
+  } finally {
+    errorToast.mockRestore()
+  }
+})

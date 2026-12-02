@@ -522,8 +522,10 @@ export const useChatWithHistory = (
   const handleUpdateConversationList = useCallback(() => {
     invalidateShareConversations()
   }, [invalidateShareConversations])
-  const conversationScopeKey = (conversationId: string) =>
-    `chat-conversation:${appSourceType}:${appId ?? ''}:${conversationId}`
+  const conversationMembershipScopeKey = (conversationId: string) =>
+    `chat-conversation-membership:${appSourceType}:${appId ?? ''}:${conversationId}`
+  const conversationRenameScopeKey = (conversationId: string) =>
+    `chat-conversation-rename:${appSourceType}:${appId ?? ''}:${conversationId}`
   const cancelConversationListFetches = async () => {
     const pinnedKey = pinnedConversationListQueryOptions.queryKey
     const unpinnedKey = conversationListQueryOptions.queryKey
@@ -537,9 +539,28 @@ export const useChatWithHistory = (
       ])
     }
   }
+  const applyConversationName = (conversationId: string, name: string) => {
+    for (const queryKey of [
+      pinnedConversationListQueryOptions.queryKey,
+      conversationListQueryOptions.queryKey,
+    ]) {
+      updateConversationList(
+        queryClient,
+        queryKey,
+        (data) =>
+          data && {
+            ...data,
+            data: data.data.map((item) => (item.id === conversationId ? { ...item, name } : item)),
+          },
+      )
+    }
+  }
   const moveConversationOptimistically = async (conversationId: string, pin: boolean) => {
     await cancelConversationListFetches()
-    const sequence = beginOptimisticSequence(queryClient, conversationScopeKey(conversationId))
+    const sequence = beginOptimisticSequence(
+      queryClient,
+      conversationMembershipScopeKey(conversationId),
+    )
     const pinnedKey = pinnedConversationListQueryOptions.queryKey
     const unpinnedKey = conversationListQueryOptions.queryKey
     const sourceKey = pin ? unpinnedKey : pinnedKey
@@ -577,13 +598,18 @@ export const useChatWithHistory = (
       !snapshot?.item ||
       !isLatestOptimisticSequence(
         queryClient,
-        conversationScopeKey(conversationId),
+        conversationMembershipScopeKey(conversationId),
         snapshot.sequence,
       )
     )
       return
     await cancelConversationListFetches()
     const { item, sourceIndex, sourceKey, targetKey } = snapshot
+    // Preserve any concurrent rename that succeeded or remains pending on this conversation.
+    const currentItem =
+      queryClient.getQueryData(targetKey)?.data.find((entry) => entry.id === conversationId) ??
+      queryClient.getQueryData(sourceKey)?.data.find((entry) => entry.id === conversationId)
+    const restoredItem = currentItem ? { ...item, name: currentItem.name } : item
     updateConversationList(
       queryClient,
       targetKey,
@@ -594,10 +620,17 @@ export const useChatWithHistory = (
         },
     )
     updateConversationList(queryClient, sourceKey, (data) => {
-      if (!data) return { data: [item], has_more: false, limit: 100 }
-      if (data.data.some((entry) => entry.id === conversationId)) return data
+      if (!data) return { data: [restoredItem], has_more: false, limit: 100 }
+      if (data.data.some((entry) => entry.id === conversationId)) {
+        return {
+          ...data,
+          data: data.data.map((entry) =>
+            entry.id === conversationId ? { ...entry, name: restoredItem.name } : entry,
+          ),
+        }
+      }
       const next = data.data.slice()
-      next.splice(Math.min(Math.max(sourceIndex, 0), next.length), 0, item)
+      next.splice(Math.min(Math.max(sourceIndex, 0), next.length), 0, restoredItem)
       return { ...data, data: next }
     })
   }
@@ -618,7 +651,7 @@ export const useChatWithHistory = (
         !context ||
         isLatestOptimisticSequence(
           queryClient,
-          conversationScopeKey(conversationId),
+          conversationMembershipScopeKey(conversationId),
           context.sequence,
         )
       )
@@ -640,7 +673,7 @@ export const useChatWithHistory = (
         !context ||
         isLatestOptimisticSequence(
           queryClient,
-          conversationScopeKey(conversationId),
+          conversationMembershipScopeKey(conversationId),
           context.sequence,
         )
       )
@@ -698,60 +731,50 @@ export const useChatWithHistory = (
     }) => renameConversation(appSourceType, appId, conversationId, newName),
     onMutate: async ({ conversationId, newName }) => {
       await cancelConversationListFetches()
-      const sequence = beginOptimisticSequence(queryClient, conversationScopeKey(conversationId))
-      const listKeys = [
+      const sequence = beginOptimisticSequence(
+        queryClient,
+        conversationRenameScopeKey(conversationId),
+      )
+      const previousName = [
         pinnedConversationListQueryOptions.queryKey,
         conversationListQueryOptions.queryKey,
-      ] as const
-      const previousNames = listKeys.map((queryKey) => ({
-        queryKey,
-        previousName: queryClient
-          .getQueryData(queryKey)
-          ?.data.find((item) => item.id === conversationId)?.name,
-      }))
-      // The renamed conversation can be in either list, so patch both optimistically.
-      for (const queryKey of listKeys) {
-        updateConversationList(
-          queryClient,
-          queryKey,
-          (data) =>
-            data && {
-              ...data,
-              data: data.data.map((item) =>
-                item.id === conversationId ? { ...item, name: newName } : item,
-              ),
-            },
+      ]
+        .map(
+          (queryKey) =>
+            queryClient.getQueryData(queryKey)?.data.find((item) => item.id === conversationId)
+              ?.name,
         )
-      }
-      return { sequence, previousNames }
+        .find((name): name is string => name !== undefined)
+      // The renamed conversation can be in either list, so patch both optimistically.
+      applyConversationName(conversationId, newName)
+      return { sequence, previousName }
     },
-    onSuccess: (_data, variables) => {
+    onSuccess: async (_data, variables, context) => {
+      if (
+        !context ||
+        isLatestOptimisticSequence(
+          queryClient,
+          conversationRenameScopeKey(variables.conversationId),
+          context.sequence,
+        )
+      ) {
+        // Cancel intervening list reads and reapply the persisted name across both lists.
+        await cancelConversationListFetches()
+        applyConversationName(variables.conversationId, variables.newName)
+      }
       variables.onSuccess()
     },
     onError: async (error, { conversationId }, context) => {
       if (
-        context &&
+        context?.previousName !== undefined &&
         isLatestOptimisticSequence(
           queryClient,
-          conversationScopeKey(conversationId),
+          conversationRenameScopeKey(conversationId),
           context.sequence,
         )
       ) {
         await cancelConversationListFetches()
-        for (const { queryKey, previousName } of context.previousNames) {
-          if (previousName === undefined) continue
-          updateConversationList(
-            queryClient,
-            queryKey,
-            (data) =>
-              data && {
-                ...data,
-                data: data.data.map((item) =>
-                  item.id === conversationId ? { ...item, name: previousName } : item,
-                ),
-              },
-          )
-        }
+        applyConversationName(conversationId, context.previousName)
       }
       reportRequestError(error)
     },

@@ -824,4 +824,63 @@ describe('app star optimistic policies', () => {
       consoleQuery.apps.starred.get.key(),
     ])
   })
+
+  it('does not cancel newly created filtered catalog queries during star rollback', async () => {
+    const { client, consoleQuery, fail, mutate } = await setup()
+    const app = { id: 'app-1', name: 'Chat App', is_starred: false }
+    const unfilteredAppsKey = consoleQuery.apps.get.infiniteKey({
+      input: (pageParam) => ({ query: { page: Number(pageParam) } }),
+      initialPageParam: 1,
+    })
+    const unfilteredStarredKey = consoleQuery.apps.starred.get.queryKey({ input: {} })
+    client.setQueryData(unfilteredAppsKey, {
+      pages: [createPage([app])],
+      pageParams: [1],
+    } as never)
+    client.setQueryData(unfilteredStarredKey, createPage([]) as never)
+
+    const starOptions = consoleQuery.apps.byAppId.star.post.mutationOptions()
+    const variables = { params: { app_id: 'app-1' } }
+    const snapshot = await mutate(starOptions, variables)
+
+    // User changes search/filter after star started, creating new catalog queries.
+    const filteredAppsKey = consoleQuery.apps.get.infiniteKey({
+      input: (pageParam) => ({ query: { page: Number(pageParam), name: 'workflow' } }),
+      initialPageParam: 1,
+    })
+    const filteredStarredKey = consoleQuery.apps.starred.get.queryKey({
+      input: { query: { name: 'workflow' } },
+    })
+    const filteredAppsDeferred = createDeferred<unknown>()
+    const filteredStarredDeferred = createDeferred<unknown>()
+    const filteredAppsRead = client.infiniteQuery({
+      queryKey: filteredAppsKey,
+      queryFn: () => filteredAppsDeferred.promise,
+      getNextPageParam: () => undefined,
+      initialPageParam: 1,
+    })
+    const filteredStarredRead = client.query({
+      queryKey: filteredStarredKey,
+      queryFn: () => filteredStarredDeferred.promise,
+    })
+
+    const cancelQueries = vi.spyOn(client, 'cancelQueries')
+    await fail(starOptions, new Error('Star failed'), variables, snapshot)
+
+    expect(cancelQueries).not.toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: consoleQuery.apps.get.key({ type: 'infinite' }) }),
+    )
+    expect(cancelQueries).not.toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: consoleQuery.apps.starred.get.key({ type: 'query' }) }),
+    )
+    expect(client.getQueryData(unfilteredStarredKey)).toMatchObject({ data: [], total: 0 })
+
+    const filteredAppsPage = createPage([{ id: 'app-2', name: 'Workflow App', is_starred: false }])
+    const filteredStarredPage = createPage([])
+    filteredAppsDeferred.resolve(filteredAppsPage)
+    filteredStarredDeferred.resolve(filteredStarredPage)
+
+    await expect(filteredAppsRead).resolves.toMatchObject({ pages: [filteredAppsPage] })
+    await expect(filteredStarredRead).resolves.toEqual(filteredStarredPage)
+  })
 })

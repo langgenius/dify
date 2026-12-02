@@ -301,3 +301,77 @@ it('optimistically updates both sidebar and header on rename before settlement a
     .element(currentConversation().getByRole('button', { name: 'Second conversation' }))
     .toBeVisible()
 })
+
+it('reconciles a successful rename in both sidebar and header after a concurrent pin refetches stale names', async () => {
+  const pendingPin = createDeferred<unknown>()
+  const pendingRename = createDeferred<unknown>()
+  pinRoute().mockReturnValueOnce(pendingPin.promise)
+  renameRoute().mockReturnValueOnce(pendingRename.promise)
+  await renderSidebar({ currentConversationId: '2' }, noBranding, true)
+
+  // Pin A while it stays pending, then rename the active conversation B.
+  await operate('First conversation', 'pin')
+  await expect.element(page.getByRole('menu')).not.toBeInTheDocument()
+  await expect.poll(pinRoute).toHaveBeenCalledOnce()
+
+  await operate('Second conversation', 'rename')
+  const input = page.getByRole('textbox', { name: 'common.chat.conversationName' })
+  await input.fill('Renamed second')
+  await userEvent.keyboard('{Enter}')
+  await expect.poll(renameRoute).toHaveBeenCalledOnce()
+
+  // A succeeds first and refetches both lists while B's rename has not persisted on the server yet.
+  conversationsRoute().mockImplementation(
+    conversationLists([...pinnedConversations, conversations[0]!], [conversations[1]!]),
+  )
+  pendingPin.resolve({ result: 'success' })
+  await expect.poll(() => conversationsRoute().mock.calls.length).toBeGreaterThanOrEqual(2)
+
+  // Now B succeeds: modal closes and both sidebar and header must show B's new name.
+  pendingRename.resolve({ result: 'success' })
+  await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+  await expect
+    .element(conversationHistory().getByRole('button', { name: 'Renamed second' }))
+    .toBeVisible()
+  await expect
+    .element(currentConversation().getByRole('button', { name: 'Renamed second' }))
+    .toBeVisible()
+  await expect
+    .poll(() => conversationHistory().element().textContent)
+    .toMatch(/pinnedTitle.*Pinned conversation.*First conversation.*unpinnedTitle.*Renamed second/)
+})
+
+it('rolls back failed pin to unpinned while preserving a concurrent successful rename', async () => {
+  const pendingPin = createDeferred<unknown>()
+  pinRoute().mockReturnValueOnce(pendingPin.promise)
+  await renderSidebar({ currentConversationId: '1' }, noBranding, true)
+
+  await operate('First conversation', 'pin')
+  await expect.element(page.getByRole('menu')).not.toBeInTheDocument()
+  await expect
+    .poll(() => conversationHistory().element().textContent)
+    .toMatch(/pinnedTitle.*Pinned conversation.*First conversation.*unpinnedTitle.*Second/)
+  await expect.poll(pinRoute).toHaveBeenCalledOnce()
+
+  await operate('First conversation', 'rename')
+  const input = page.getByRole('textbox', { name: 'common.chat.conversationName' })
+  await input.fill('Renamed first')
+  await userEvent.keyboard('{Enter}')
+  await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+  await expect.poll(renameRoute).toHaveBeenCalledOnce()
+  await expect
+    .element(conversationHistory().getByRole('button', { name: 'Renamed first' }))
+    .toBeVisible()
+
+  pendingPin.reject(apiError({ status: 500, message: 'Pin failed' }))
+
+  await expect
+    .poll(() => conversationHistory().element().textContent)
+    .toMatch(/pinnedTitle.*Pinned conversation.*unpinnedTitle.*Renamed first.*Second conversation/)
+  const headerTrigger = currentConversation().getByRole('button', { name: 'Renamed first' })
+  await expect.element(headerTrigger).toBeVisible()
+  await headerTrigger.click()
+  await expect
+    .element(page.getByRole('menuitem', { name: 'explore.sidebar.action.pin' }))
+    .toBeVisible()
+})

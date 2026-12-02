@@ -826,3 +826,53 @@ it('optimistically removes an unstarred app from starred list and still reports 
     errorToast.mockRestore()
   }
 })
+
+it('completes a new filtered catalog load cleanly when a pending star mutation fails', async () => {
+  const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
+  try {
+    const chatApp = app({ id: 'app-1', name: 'Chat app', mode: 'chat', is_starred: false })
+    const workflowApp = app({
+      id: 'app-2',
+      name: 'Workflow app',
+      mode: 'workflow',
+      is_starred: false,
+    })
+    api.apps.mockResolvedValueOnce(page([chatApp]))
+    api.starred.mockResolvedValueOnce(page([]))
+    const pendingStar = createDeferred<{ result: 'success' }>()
+    api.star.mockReturnValueOnce(pendingStar.promise)
+
+    const { user } = await setup()
+    const starButton = screen.getByRole('button', { name: 'app.studio.starApp: Chat app' })
+    await user.click(starButton)
+    await waitFor(() => expect(api.star).toHaveBeenCalledOnce())
+
+    const pendingFilteredApps = createDeferred<Awaited<ReturnType<typeof api.apps>>>()
+    const pendingFilteredStarred = createDeferred<Awaited<ReturnType<typeof api.starred>>>()
+    api.apps.mockReturnValueOnce(pendingFilteredApps.promise)
+    api.starred.mockReturnValueOnce(pendingFilteredStarred.promise)
+
+    await user.click(screen.getByRole('combobox', { name: 'app.studio.filters.types' }))
+    await user.click(await screen.findByRole('option', { name: 'app.types.workflow' }))
+    await waitFor(() =>
+      expect(api.apps).toHaveBeenLastCalledWith({
+        query: expect.objectContaining({ mode: 'workflow' }),
+      }),
+    )
+
+    await act(async () => {
+      pendingStar.reject(new Error('Star failed'))
+    })
+    await waitFor(() => expect(errorToast).toHaveBeenCalledWith('Star failed'))
+
+    await act(async () => {
+      pendingFilteredApps.resolve(page([workflowApp]))
+      pendingFilteredStarred.resolve(page([]))
+    })
+
+    expect(await screen.findByRole('link', { name: 'Workflow app' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Chat app' })).not.toBeInTheDocument()
+  } finally {
+    errorToast.mockRestore()
+  }
+})

@@ -961,15 +961,17 @@ async function applyAppStarOptimistically(
   nextStarred: boolean,
 ): Promise<AppStarSnapshot> {
   const { appsQueriesScope, appsInfiniteScope, starredScope } = starQueryScopes(query)
+  const isFetchingPopulatedQuery = (candidate: { state: { data: unknown } }) =>
+    candidate.state.data !== undefined
   if (
-    client.isFetching(appsQueriesScope) ||
-    client.isFetching(appsInfiniteScope) ||
-    client.isFetching(starredScope)
+    client.isFetching({ ...appsQueriesScope, predicate: isFetchingPopulatedQuery }) ||
+    client.isFetching({ ...appsInfiniteScope, predicate: isFetchingPopulatedQuery }) ||
+    client.isFetching({ ...starredScope, predicate: isFetchingPopulatedQuery })
   ) {
     await Promise.all([
-      client.cancelQueries(appsQueriesScope),
-      client.cancelQueries(appsInfiniteScope),
-      client.cancelQueries(starredScope),
+      client.cancelQueries({ ...appsQueriesScope, predicate: isFetchingPopulatedQuery }),
+      client.cancelQueries({ ...appsInfiniteScope, predicate: isFetchingPopulatedQuery }),
+      client.cancelQueries({ ...starredScope, predicate: isFetchingPopulatedQuery }),
     ])
   }
 
@@ -1047,24 +1049,25 @@ async function applyAppStarOptimistically(
 }
 
 async function restoreAppStarSnapshot(
-  query: ConsoleQuery,
   client: QueryClient,
   appId: string,
   snapshot: AppStarSnapshot,
 ) {
   if (!isLatestOptimisticSequence(client, `app-star:${appId}`, snapshot.sequence)) return
 
-  const { appsQueriesScope, appsInfiniteScope, starredScope } = starQueryScopes(query)
-  if (
-    client.isFetching(appsQueriesScope) ||
-    client.isFetching(appsInfiniteScope) ||
-    client.isFetching(starredScope)
-  ) {
-    await Promise.all([
-      client.cancelQueries(appsQueriesScope),
-      client.cancelQueries(appsInfiniteScope),
-      client.cancelQueries(starredScope),
-    ])
+  // Cancel only the queries captured in the snapshot so newer filter/search loads continue uninterrupted.
+  const restoreKeys = [
+    ...snapshot.appsQueries.map(({ queryKey }) => queryKey),
+    ...snapshot.appsInfiniteQueries.map(({ queryKey }) => queryKey),
+    ...snapshot.starredQueries.map(({ queryKey }) => queryKey),
+  ]
+  const fetchingKeys = restoreKeys.filter((queryKey) =>
+    client.isFetching({ queryKey, exact: true }),
+  )
+  if (fetchingKeys.length > 0) {
+    await Promise.all(
+      fetchingKeys.map((queryKey) => client.cancelQueries({ queryKey, exact: true })),
+    )
   }
 
   for (const { queryKey, previousIsStarred } of snapshot.appsQueries) {
@@ -1130,7 +1133,7 @@ function starMutationPolicy(consoleQuery: ConsoleQuery, starred: boolean): AppSt
         applyAppStarOptimistically(consoleQuery, context.client, params.app_id, starred),
       onError: (_error, { params }, onMutateResult, context) => {
         if (!(onMutateResult instanceof AppStarSnapshot)) return
-        return restoreAppStarSnapshot(consoleQuery, context.client, params.app_id, onMutateResult)
+        return restoreAppStarSnapshot(context.client, params.app_id, onMutateResult)
       },
       onSuccess: (_data, { params }, onMutateResult, context) => {
         if (

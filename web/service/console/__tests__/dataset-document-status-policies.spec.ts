@@ -28,11 +28,18 @@ const setup = async () => {
     variables: unknown,
     snapshot: unknown,
   ) => (options.onError as MutationCallback)(error, variables, snapshot, context)
+  const success = (
+    options: { onSuccess?: unknown },
+    data: unknown,
+    variables: unknown,
+    snapshot: unknown,
+  ) => (options.onSuccess as MutationCallback)(data, variables, snapshot, context)
   return {
     client,
     consoleQuery,
     fail,
     mutate,
+    success,
   }
 }
 
@@ -154,15 +161,135 @@ describe('dataset document status optimistic policies', () => {
     const batchSnapshot = await mutate(options, batchVars)
     await mutate(options, singleVars)
 
-    // When the earlier batch disable fails, doc-2 rolls back to available while doc-1 retains
-    // the newer single archive state.
+    // When the earlier batch disable fails, doc-2 rolls back to available while doc-1 drops the
+    // failed disable (enabled stays true) and retains the newer pending archive state.
     await fail(options, new Error('Batch failed'), batchVars, batchSnapshot)
 
     expect(client.getQueryData(listKey)).toMatchObject({
       data: [
-        { id: 'doc-1', enabled: false, archived: true, display_status: 'archived' },
+        { id: 'doc-1', enabled: true, archived: true, display_status: 'archived' },
         { id: 'doc-2', enabled: true, archived: false, display_status: 'available' },
       ],
+    })
+  })
+
+  it.each(['batch-first', 'row-first'] as const)(
+    'restores committed enabled baseline when batch-disable and overlapping row-enable both fail (%s)',
+    async (failureOrder) => {
+      const { client, consoleQuery, fail, mutate } = await setup()
+      const listKey = consoleQuery.datasets.byDatasetId.documents.get.queryKey({
+        input: { params: { dataset_id: datasetId }, query: { page: 1, limit: 10 } },
+      })
+      const detailKey = consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.queryKey({
+        input: {
+          params: { dataset_id: datasetId, document_id: 'doc-1' },
+          query: { metadata: 'without' },
+        },
+      })
+      const doc1 = createDoc('doc-1', { enabled: true, display_status: 'available' })
+      const doc2 = createDoc('doc-2', { enabled: true, display_status: 'available' })
+      client.setQueryData(listKey, {
+        data: [doc1, doc2],
+        total: 2,
+        page: 1,
+        limit: 10,
+        has_more: false,
+      } as never)
+      client.setQueryData(detailKey, doc1 as never)
+
+      const options =
+        consoleQuery.datasets.byDatasetId.documents.status.byAction.batch.patch.mutationOptions()
+      const batchDisableVars = {
+        params: { dataset_id: datasetId, action: 'disable' as const },
+        query: { document_id: ['doc-1', 'doc-2'] },
+      }
+      const rowEnableVars = {
+        params: { dataset_id: datasetId, action: 'enable' as const },
+        query: { document_id: ['doc-1'] },
+      }
+
+      const batchSnapshot = await mutate(options, batchDisableVars)
+      const rowSnapshot = await mutate(options, rowEnableVars)
+
+      expect(client.getQueryData(listKey)).toMatchObject({
+        data: [
+          { id: 'doc-1', enabled: true, display_status: 'available' },
+          { id: 'doc-2', enabled: false, display_status: 'disabled' },
+        ],
+      })
+
+      if (failureOrder === 'batch-first') {
+        await fail(options, new Error('Batch disable failed'), batchDisableVars, batchSnapshot)
+        // Row enable is still pending, so doc-1 stays enabled while doc-2 restores.
+        expect(client.getQueryData(listKey)).toMatchObject({
+          data: [
+            { id: 'doc-1', enabled: true, display_status: 'available' },
+            { id: 'doc-2', enabled: true, display_status: 'available' },
+          ],
+        })
+        await fail(options, new Error('Row enable failed'), rowEnableVars, rowSnapshot)
+      } else {
+        await fail(options, new Error('Row enable failed'), rowEnableVars, rowSnapshot)
+        // Batch disable is still pending, so doc-1 reflects the pending disable until batch settles.
+        expect(client.getQueryData(listKey)).toMatchObject({
+          data: [
+            { id: 'doc-1', enabled: false, display_status: 'disabled' },
+            { id: 'doc-2', enabled: false, display_status: 'disabled' },
+          ],
+        })
+        await fail(options, new Error('Batch disable failed'), batchDisableVars, batchSnapshot)
+      }
+
+      expect(client.getQueryData(listKey)).toMatchObject({
+        data: [
+          { id: 'doc-1', enabled: true, archived: false, display_status: 'available' },
+          { id: 'doc-2', enabled: true, archived: false, display_status: 'available' },
+        ],
+      })
+      expect(client.getQueryData(detailKey)).toMatchObject({
+        id: 'doc-1',
+        enabled: true,
+        archived: false,
+        display_status: 'available',
+      })
+    },
+  )
+
+  it('restores to disabled when batch-disable succeeds and overlapping row-enable fails', async () => {
+    const { client, consoleQuery, fail, mutate, success } = await setup()
+    const listKey = consoleQuery.datasets.byDatasetId.documents.get.queryKey({
+      input: { params: { dataset_id: datasetId }, query: { page: 1, limit: 10 } },
+    })
+    client.setQueryData(listKey, {
+      data: [createDoc('doc-1', { enabled: true, display_status: 'available' })],
+      total: 1,
+      page: 1,
+      limit: 10,
+      has_more: false,
+    } as never)
+
+    const options =
+      consoleQuery.datasets.byDatasetId.documents.status.byAction.batch.patch.mutationOptions()
+    const batchDisableVars = {
+      params: { dataset_id: datasetId, action: 'disable' as const },
+      query: { document_id: ['doc-1'] },
+    }
+    const rowEnableVars = {
+      params: { dataset_id: datasetId, action: 'enable' as const },
+      query: { document_id: ['doc-1'] },
+    }
+
+    const batchSnapshot = await mutate(options, batchDisableVars)
+    const rowSnapshot = await mutate(options, rowEnableVars)
+
+    await success(options, { result: 'success' }, batchDisableVars, batchSnapshot)
+    expect(client.getQueryData(listKey)).toMatchObject({
+      data: [{ id: 'doc-1', enabled: true, display_status: 'available' }],
+    })
+
+    await fail(options, new Error('Row enable failed'), rowEnableVars, rowSnapshot)
+    expect(client.getQueryData(listKey)).toMatchObject({
+      data: [{ id: 'doc-1', enabled: false, display_status: 'disabled' }],
     })
   })
 })

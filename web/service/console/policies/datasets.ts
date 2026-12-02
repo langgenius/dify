@@ -6,8 +6,8 @@ import type {
 import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/react-query'
 import type { DocumentStatusFields } from '../document-status'
 import type { ConsolePolicies, ConsoleQuery } from './types'
+import { hashKey } from '@tanstack/react-query'
 import { getHttpErrorStatus } from '@/service/http-error'
-import { beginOptimisticSequence, isLatestOptimisticSequence } from '@/service/optimistic-sequence'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { resolveNextDocumentStatus } from '../document-status'
 import { addCreatedKeyToLists } from './shared'
@@ -273,14 +273,13 @@ export function datasetPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['da
                       query?.document_id ?? [],
                       params.action,
                     ),
-                  onError: async (_error, { params }, onMutateResult, context) => {
-                    if (!(onMutateResult instanceof DocumentStatusSnapshot)) return
-                    await restoreDocumentStatusSnapshot(
-                      consoleQuery,
-                      context.client,
-                      params.dataset_id,
-                      onMutateResult,
-                    )
+                  onError: async (_error, _variables, onMutateResult, context) => {
+                    if (!(onMutateResult instanceof DocumentStatusMutationToken)) return
+                    await settleDocumentStatusMutation(context.client, onMutateResult, 'error')
+                  },
+                  onSuccess: async (_data, _variables, onMutateResult, context) => {
+                    if (!(onMutateResult instanceof DocumentStatusMutationToken)) return
+                    await settleDocumentStatusMutation(context.client, onMutateResult, 'success')
                   },
                 },
               },
@@ -439,34 +438,51 @@ export function datasetPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['da
   }
 }
 
-class DocumentStatusSnapshot {
-  readonly sequences: Map<string, number>
-  readonly listSnapshots: Array<{
-    queryKey: QueryKey
-    previousByDocumentId: Map<string, DocumentStatusFields>
-  }>
-  readonly detailSnapshots: Array<{
-    queryKey: QueryKey
-    documentId: string
-    previous: DocumentStatusFields
-  }>
+class DocumentStatusMutationToken {
+  readonly mutationId: number
+  readonly datasetId: string
+  readonly documentIds: string[]
 
-  constructor(
-    sequences: Map<string, number>,
-    listSnapshots: Array<{
-      queryKey: QueryKey
-      previousByDocumentId: Map<string, DocumentStatusFields>
-    }>,
-    detailSnapshots: Array<{
-      queryKey: QueryKey
-      documentId: string
-      previous: DocumentStatusFields
-    }>,
-  ) {
-    this.sequences = sequences
-    this.listSnapshots = listSnapshots
-    this.detailSnapshots = detailSnapshots
+  constructor(mutationId: number, datasetId: string, documentIds: string[]) {
+    this.mutationId = mutationId
+    this.datasetId = datasetId
+    this.documentIds = documentIds
   }
+}
+
+type PendingDocumentStatusAction = {
+  id: number
+  action: string
+  status: 'pending' | 'succeeded'
+}
+
+type DocumentStatusBaselineEntry = {
+  queryKey: QueryKey
+  kind: 'list' | 'detail'
+  fields: DocumentStatusFields
+}
+
+type DocumentStatusBaselineMap = Map<string, DocumentStatusBaselineEntry>
+
+type DocumentStatusLedgerEntry = {
+  baselinesByQueryHash: DocumentStatusBaselineMap
+  actions: PendingDocumentStatusAction[]
+}
+
+const documentStatusLedgers = new WeakMap<QueryClient, Map<string, DocumentStatusLedgerEntry>>()
+let nextDocumentStatusMutationId = 0
+
+function getDocumentStatusLedger(client: QueryClient): Map<string, DocumentStatusLedgerEntry> {
+  let ledger = documentStatusLedgers.get(client)
+  if (!ledger) {
+    ledger = new Map()
+    documentStatusLedgers.set(client, ledger)
+  }
+  return ledger
+}
+
+function ledgerDocKey(datasetId: string, documentId: string): string {
+  return `${datasetId}:${documentId}`
 }
 
 function documentStatusScopes(query: ConsoleQuery, datasetId: string) {
@@ -493,121 +509,277 @@ function pickDocumentStatusFields(doc: DocumentStatusFields): DocumentStatusFiel
   }
 }
 
+function foldActionIntoBaselines(baselines: DocumentStatusBaselineMap, action: string) {
+  for (const entry of baselines.values()) {
+    entry.fields = {
+      ...entry.fields,
+      ...resolveNextDocumentStatus(entry.fields, action),
+    }
+  }
+}
+
+function computeProjectedDocumentStatus(
+  baseline: DocumentStatusFields,
+  actions: readonly PendingDocumentStatusAction[],
+): Pick<DocumentStatusFields, 'enabled' | 'archived' | 'display_status'> {
+  let current: DocumentStatusFields = { ...baseline }
+  for (const entry of actions) {
+    current = {
+      ...current,
+      ...resolveNextDocumentStatus(current, entry.action),
+    }
+  }
+  return {
+    enabled: current.enabled,
+    archived: current.archived,
+    display_status: current.display_status,
+  }
+}
+
+async function cancelFetchingQueryKeys(client: QueryClient, queryKeys: Iterable<QueryKey>) {
+  const seenHashes = new Set<string>()
+  const fetchingKeys: QueryKey[] = []
+  for (const queryKey of queryKeys) {
+    const queryHash = hashKey(queryKey)
+    if (seenHashes.has(queryHash)) continue
+    seenHashes.add(queryHash)
+    if (client.isFetching({ queryKey, exact: true })) fetchingKeys.push(queryKey)
+  }
+  if (fetchingKeys.length > 0) {
+    await Promise.all(
+      fetchingKeys.map((queryKey) => client.cancelQueries({ queryKey, exact: true })),
+    )
+  }
+}
+
+function collectQueryKeysFromBaselines(baselinesList: Iterable<DocumentStatusBaselineMap>): {
+  listKeys: QueryKey[]
+  detailKeys: QueryKey[]
+} {
+  const seenHashes = new Set<string>()
+  const listKeys: QueryKey[] = []
+  const detailKeys: QueryKey[] = []
+  for (const baselines of baselinesList) {
+    for (const [queryHash, entry] of baselines) {
+      if (seenHashes.has(queryHash)) continue
+      seenHashes.add(queryHash)
+      if (entry.kind === 'list') listKeys.push(entry.queryKey)
+      else detailKeys.push(entry.queryKey)
+    }
+  }
+  return { listKeys, detailKeys }
+}
+
+// Callers cancel running reads for these keys before syncing.
+function syncDocumentStatusCaches(
+  client: QueryClient,
+  datasetId: string,
+  documentIds: Set<string>,
+  resolvedBaselines: Map<string, DocumentStatusBaselineMap>,
+  listQueryKeys: QueryKey[],
+  detailQueryKeys: QueryKey[],
+) {
+  // Callers cancel running reads for these keys before syncing.
+  const ledger = documentStatusLedgers.get(client)
+  const getDocConfig = (docId: string) => {
+    const live = ledger?.get(ledgerDocKey(datasetId, docId))
+    if (live) return { baselines: live.baselinesByQueryHash, actions: live.actions }
+    const resolved = resolvedBaselines.get(docId)
+    if (resolved) return { baselines: resolved, actions: [] as PendingDocumentStatusAction[] }
+    return undefined
+  }
+
+  for (const queryKey of listQueryKeys) {
+    const queryHash = hashKey(queryKey)
+    client.setQueriesData<DocumentWithSegmentsListResponse>(
+      { queryKey, exact: true },
+      (current) => {
+        if (!current) return current
+        let changed = false
+        const data = current.data.map((doc) => {
+          if (!documentIds.has(doc.id)) return doc
+          const config = getDocConfig(doc.id)
+          const baseline = config?.baselines.get(queryHash)?.fields
+          if (!baseline) return doc
+          changed = true
+          return {
+            ...doc,
+            ...computeProjectedDocumentStatus(baseline, config.actions),
+          }
+        })
+        return changed ? { ...current, data } : current
+      },
+    )
+  }
+
+  for (const queryKey of detailQueryKeys) {
+    const queryHash = hashKey(queryKey)
+    client.setQueriesData<DocumentDetailResponse>({ queryKey, exact: true }, (current) => {
+      if (!current || !documentIds.has(current.id)) return current
+      const config = getDocConfig(current.id)
+      const baseline = config?.baselines.get(queryHash)?.fields
+      if (!baseline) return current
+      return {
+        ...current,
+        ...computeProjectedDocumentStatus(baseline, config.actions),
+      }
+    })
+  }
+}
+
 async function applyDocumentStatusOptimistically(
   query: ConsoleQuery,
   client: QueryClient,
   datasetId: string,
   documentIds: string[],
   action: string,
-): Promise<DocumentStatusSnapshot | undefined> {
+): Promise<DocumentStatusMutationToken | undefined> {
   if (documentIds.length === 0) return undefined
 
   const { listsScope, detailsScope } = documentStatusScopes(query, datasetId)
-  if (client.isFetching(listsScope) || client.isFetching(detailsScope)) {
-    await Promise.all([client.cancelQueries(listsScope), client.cancelQueries(detailsScope)])
-  }
-
   const targetIds = new Set(documentIds)
-  const sequences = new Map<string, number>()
-  for (const id of targetIds)
-    sequences.set(id, beginOptimisticSequence(client, `doc-status:${datasetId}:${id}`))
 
-  const listSnapshots: DocumentStatusSnapshot['listSnapshots'] = []
+  const targetListKeys: QueryKey[] = []
   for (const [queryKey, list] of client.getQueriesData<DocumentWithSegmentsListResponse>(
     listsScope,
   )) {
-    if (!list) continue
-    const previousByDocumentId = new Map<string, DocumentStatusFields>()
-    for (const doc of list.data) {
-      if (targetIds.has(doc.id)) previousByDocumentId.set(doc.id, pickDocumentStatusFields(doc))
-    }
-    if (previousByDocumentId.size === 0) continue
-    listSnapshots.push({ queryKey, previousByDocumentId })
-    client.setQueriesData<DocumentWithSegmentsListResponse>(
-      { queryKey, exact: true },
-      (current) =>
-        current && {
-          ...current,
-          data: current.data.map((doc) =>
-            targetIds.has(doc.id) ? { ...doc, ...resolveNextDocumentStatus(doc, action) } : doc,
-          ),
-        },
-    )
+    if (list?.data.some((doc) => targetIds.has(doc.id))) targetListKeys.push(queryKey)
   }
-
-  const detailSnapshots: DocumentStatusSnapshot['detailSnapshots'] = []
+  const targetDetailKeys: QueryKey[] = []
   for (const [queryKey, detail] of client.getQueriesData<DocumentDetailResponse>(detailsScope)) {
-    if (!detail || !targetIds.has(detail.id)) continue
-    detailSnapshots.push({
-      queryKey,
-      documentId: detail.id,
-      previous: pickDocumentStatusFields(detail),
-    })
-    client.setQueriesData<DocumentDetailResponse>({ queryKey, exact: true }, (current) =>
-      current && current.id === detail.id
-        ? { ...current, ...resolveNextDocumentStatus(current, action) }
-        : current,
-    )
+    if (detail && targetIds.has(detail.id)) targetDetailKeys.push(queryKey)
   }
 
-  return new DocumentStatusSnapshot(sequences, listSnapshots, detailSnapshots)
+  await cancelFetchingQueryKeys(client, [...targetListKeys, ...targetDetailKeys])
+
+  const mutationId = ++nextDocumentStatusMutationId
+  const ledger = getDocumentStatusLedger(client)
+
+  for (const id of targetIds) {
+    const key = ledgerDocKey(datasetId, id)
+    let entry = ledger.get(key)
+    if (!entry) {
+      entry = { baselinesByQueryHash: new Map(), actions: [] }
+      ledger.set(key, entry)
+    }
+    entry.actions.push({ id: mutationId, action, status: 'pending' })
+  }
+
+  for (const queryKey of targetListKeys) {
+    const queryHash = hashKey(queryKey)
+    const list = client.getQueriesData<DocumentWithSegmentsListResponse>({
+      queryKey,
+      exact: true,
+    })[0]?.[1]
+    if (!list) continue
+    for (const doc of list.data) {
+      if (!targetIds.has(doc.id)) continue
+      const entry = ledger.get(ledgerDocKey(datasetId, doc.id))
+      if (entry && !entry.baselinesByQueryHash.has(queryHash)) {
+        entry.baselinesByQueryHash.set(queryHash, {
+          queryKey,
+          kind: 'list',
+          fields: pickDocumentStatusFields(doc),
+        })
+      }
+    }
+  }
+
+  for (const queryKey of targetDetailKeys) {
+    const queryHash = hashKey(queryKey)
+    const detail = client.getQueriesData<DocumentDetailResponse>({
+      queryKey,
+      exact: true,
+    })[0]?.[1]
+    if (!detail || !targetIds.has(detail.id)) continue
+    const entry = ledger.get(ledgerDocKey(datasetId, detail.id))
+    if (entry && !entry.baselinesByQueryHash.has(queryHash)) {
+      entry.baselinesByQueryHash.set(queryHash, {
+        queryKey,
+        kind: 'detail',
+        fields: pickDocumentStatusFields(detail),
+      })
+    }
+  }
+
+  syncDocumentStatusCaches(
+    client,
+    datasetId,
+    targetIds,
+    new Map(),
+    targetListKeys,
+    targetDetailKeys,
+  )
+
+  return new DocumentStatusMutationToken(mutationId, datasetId, Array.from(targetIds))
 }
 
-async function restoreDocumentStatusSnapshot(
-  query: ConsoleQuery,
+async function settleDocumentStatusMutation(
   client: QueryClient,
-  datasetId: string,
-  snapshot: DocumentStatusSnapshot,
+  token: DocumentStatusMutationToken,
+  outcome: 'success' | 'error',
 ) {
-  const activeIds = new Set<string>()
-  for (const [id, sequence] of snapshot.sequences) {
-    if (isLatestOptimisticSequence(client, `doc-status:${datasetId}:${id}`, sequence))
-      activeIds.add(id)
-  }
-  if (activeIds.size === 0) return
+  const ledger = documentStatusLedgers.get(client)
+  if (!ledger) return
 
-  const { listsScope, detailsScope } = documentStatusScopes(query, datasetId)
-  if (client.isFetching(listsScope) || client.isFetching(detailsScope)) {
-    await Promise.all([client.cancelQueries(listsScope), client.cancelQueries(detailsScope)])
-  }
+  const syncIds = new Set<string>()
+  const baselineMapsToCancel: DocumentStatusBaselineMap[] = []
 
-  for (const { queryKey, previousByDocumentId } of snapshot.listSnapshots) {
-    const restoreIds = new Map<string, DocumentStatusFields>()
-    for (const [id, fields] of previousByDocumentId) {
-      if (activeIds.has(id)) restoreIds.set(id, fields)
+  for (const docId of token.documentIds) {
+    const key = ledgerDocKey(token.datasetId, docId)
+    const entry = ledger.get(key)
+    if (!entry) continue
+    const index = entry.actions.findIndex((item) => item.id === token.mutationId)
+    if (index === -1) continue
+
+    if (outcome === 'success' && entry.actions.length === 1) {
+      // Single settled success already matches the cached optimistic value.
+      ledger.delete(key)
+      continue
     }
-    if (restoreIds.size === 0) continue
-    client.setQueriesData<DocumentWithSegmentsListResponse>(
-      { queryKey, exact: true },
-      (current) =>
-        current && {
-          ...current,
-          data: current.data.map((doc) => {
-            const previous = restoreIds.get(doc.id)
-            return previous
-              ? {
-                  ...doc,
-                  enabled: previous.enabled,
-                  archived: previous.archived,
-                  display_status: previous.display_status,
-                }
-              : doc
-          }),
-        },
-    )
+
+    syncIds.add(docId)
+    baselineMapsToCancel.push(entry.baselinesByQueryHash)
   }
 
-  for (const { queryKey, documentId, previous } of snapshot.detailSnapshots) {
-    if (!activeIds.has(documentId)) continue
-    client.setQueriesData<DocumentDetailResponse>({ queryKey, exact: true }, (current) =>
-      current && current.id === documentId
-        ? {
-            ...current,
-            enabled: previous.enabled,
-            archived: previous.archived,
-            display_status: previous.display_status,
-          }
-        : current,
-    )
+  if (syncIds.size === 0) return
+
+  const { listKeys: keysToCancelList, detailKeys: keysToCancelDetail } =
+    collectQueryKeysFromBaselines(baselineMapsToCancel)
+  await cancelFetchingQueryKeys(client, [...keysToCancelList, ...keysToCancelDetail])
+
+  const resolvedBaselines = new Map<string, DocumentStatusBaselineMap>()
+  const allBaselineMaps: DocumentStatusBaselineMap[] = []
+
+  for (const docId of syncIds) {
+    const key = ledgerDocKey(token.datasetId, docId)
+    const entry = ledger.get(key)
+    if (!entry) continue
+    const index = entry.actions.findIndex((item) => item.id === token.mutationId)
+    if (index === -1) continue
+
+    if (outcome === 'error') entry.actions.splice(index, 1)
+    else entry.actions[index]!.status = 'succeeded'
+
+    while (entry.actions[0]?.status === 'succeeded') {
+      const done = entry.actions.shift()!
+      foldActionIntoBaselines(entry.baselinesByQueryHash, done.action)
+    }
+
+    allBaselineMaps.push(entry.baselinesByQueryHash)
+    if (entry.actions.length === 0) {
+      resolvedBaselines.set(docId, entry.baselinesByQueryHash)
+      ledger.delete(key)
+    }
   }
+
+  const { listKeys, detailKeys } = collectQueryKeysFromBaselines(allBaselineMaps)
+  syncDocumentStatusCaches(
+    client,
+    token.datasetId,
+    syncIds,
+    resolvedBaselines,
+    listKeys,
+    detailKeys,
+  )
 }
