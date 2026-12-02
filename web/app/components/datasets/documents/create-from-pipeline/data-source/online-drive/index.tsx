@@ -37,7 +37,12 @@ const OnlineDrive = ({
   onCredentialChange,
 }: OnlineDriveProps) => {
   const docLink = useDocLink()
-  const isInitialMountRef = useRef(true)
+  const lastHandledRequestRef = useRef<{
+    nextPageParameters: Record<string, unknown>
+    prefix: string[]
+    bucket: string
+    currentCredentialId: string
+  } | null>(null)
   const pipelineId = useDatasetDetailContextWithSelector((s) => s.dataset?.pipeline_id)
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const {
@@ -120,12 +125,25 @@ const OnlineDrive = ({
   }, [dataSourceStore, pipelineId, nodeId, isInPipeline, breadcrumbs])
 
   const loadOnlineDriveFiles = useEffectEvent(() => {
-    if (isInitialMountRef.current) {
-      isInitialMountRef.current = false
-      // Only fetch files on initial mount if fileList is empty
-      if (onlineDriveFileList.length === 0) void getOnlineDriveFiles()
+    const prev = lastHandledRequestRef.current
+    if (
+      prev &&
+      prev.nextPageParameters === nextPageParameters &&
+      prev.prefix === prefix &&
+      prev.bucket === bucket &&
+      prev.currentCredentialId === currentCredentialId
+    )
       return
+
+    const isInitialLoad = prev === null
+    lastHandledRequestRef.current = {
+      nextPageParameters,
+      prefix,
+      bucket,
+      currentCredentialId,
     }
+    // Only fetch files on initial mount if fileList is empty
+    if (isInitialLoad && onlineDriveFileList.length > 0) return
     void getOnlineDriveFiles()
   })
 
