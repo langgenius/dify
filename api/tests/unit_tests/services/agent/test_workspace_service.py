@@ -1,13 +1,12 @@
-from contextlib import nullcontext
 from datetime import datetime
-from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
+from dify_agent.protocol import CreateExecutionBindingRequest, CreateExecutionBindingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.agent.workspace import AgentWorkspaceNotFoundError, WorkspaceOwnerScope
+from clients.agent_backend.factory import create_workspace_client
+from core.agent.workspace import AgentWorkspaceError, AgentWorkspaceNotFoundError, WorkspaceOwnerScope
 from models.agent import (
     AgentConfigVersionKind,
     AgentHomeSnapshot,
@@ -17,7 +16,6 @@ from models.agent import (
     AgentWorkspaceOwnerType,
 )
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
-from services.agent import workspace_service
 from services.agent.workspace_service import AgentWorkspaceService
 from tests.helpers.unit.config_override import apply_config_overrides
 
@@ -31,13 +29,18 @@ def _scope() -> WorkspaceOwnerScope:
     )
 
 
-def _backend_client() -> MagicMock:
-    client = MagicMock()
-    client.create_execution_binding_sync.return_value = SimpleNamespace(
-        binding_ref="binding-ref",
-        workspace_ref="workspace-ref",
-    )
-    return client
+class _AllocationRecorder:
+    """Record requests and return backend references without network I/O."""
+
+    def __init__(self) -> None:
+        self.requests: list[CreateExecutionBindingRequest] = []
+
+    def __call__(self, request: CreateExecutionBindingRequest) -> CreateExecutionBindingResponse:
+        self.requests.append(request)
+        return CreateExecutionBindingResponse(
+            binding_ref="binding-ref",
+            workspace_ref=request.existing_workspace_ref or "workspace-ref",
+        )
 
 
 def _workspace(
@@ -103,13 +106,12 @@ def test_workspace_client_honors_the_configured_snapshot_timeout(monkeypatch: py
         AGENT_BACKEND_HOME_SNAPSHOT_TIMEOUT_SECONDS=123.5,
     )
 
-    with workspace_service.create_workspace_client() as client:
+    with create_workspace_client() as client:
         assert client._timeout == 123.5
 
 
-def test_create_binding_success_persists_new_workspace_and_binding(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_create_binding_success_persists_new_workspace_and_binding(sqlite_session: Session) -> None:
+    """Stage a Workspace and Binding using the approved Home reference and generated identifiers."""
     sqlite_session.add(
         AgentHomeSnapshot(
             id="home-1",
@@ -120,11 +122,11 @@ def test_create_binding_success_persists_new_workspace_and_binding(
         )
     )
     sqlite_session.commit()
-    client = _backend_client()
-    monkeypatch.setattr(workspace_service, "create_workspace_client", lambda: nullcontext(client))
+    allocate = _AllocationRecorder()
 
     binding = AgentWorkspaceService.create_binding(
-        session=sqlite_session,
+        store=AgentWorkspaceRepository(session=sqlite_session),
+        allocate=allocate,
         scope=_scope(),
         agent_id="agent-1",
         base_home_snapshot_id="home-1",
@@ -138,21 +140,21 @@ def test_create_binding_success_persists_new_workspace_and_binding(
     assert workspace is not None
     assert stored_binding is not None
     assert binding.workspace_id == workspace.id
-    assert stored_binding.backend_binding_ref == "binding-ref"
-    request = client.create_execution_binding_sync.call_args.args[0]
+    assert binding.backend_binding_ref == stored_binding.backend_binding_ref == "binding-ref"
+    (request,) = allocate.requests
+    assert request.binding_id == binding.id
     assert request.existing_workspace_ref is None
     assert request.workspace_id == workspace.id
     assert request.home_snapshot_ref == "home-ref"
 
 
-def test_create_binding_without_home_snapshot_uses_backend_default(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    client = _backend_client()
-    monkeypatch.setattr(workspace_service, "create_workspace_client", lambda: nullcontext(client))
+def test_create_binding_without_home_snapshot_uses_backend_default(sqlite_session: Session) -> None:
+    """An unspecified Home leaves both the ledger link and allocation reference unset."""
+    allocate = _AllocationRecorder()
 
     binding = AgentWorkspaceService.create_binding(
-        session=sqlite_session,
+        store=AgentWorkspaceRepository(session=sqlite_session),
+        allocate=allocate,
         scope=_scope(),
         agent_id="agent-1",
         base_home_snapshot_id=None,
@@ -164,19 +166,18 @@ def test_create_binding_without_home_snapshot_uses_backend_default(
     stored_binding = sqlite_session.get(AgentWorkspaceBinding, binding.id)
     assert stored_binding is not None
     assert stored_binding.base_home_snapshot_id is None
-    request = client.create_execution_binding_sync.call_args.args[0]
+    (request,) = allocate.requests
     assert request.home_snapshot_ref is None
 
 
-def test_create_binding_rejects_missing_explicit_home_snapshot_before_backend_call(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    client = _backend_client()
-    monkeypatch.setattr(workspace_service, "create_workspace_client", lambda: nullcontext(client))
+def test_create_binding_rejects_missing_explicit_home_snapshot_before_backend_call(sqlite_session: Session) -> None:
+    """Reject a missing explicit Home before requesting any backend allocation."""
+    allocate = _AllocationRecorder()
 
     with pytest.raises(AgentWorkspaceNotFoundError, match="base Home Snapshot is unavailable"):
         AgentWorkspaceService.create_binding(
-            session=sqlite_session,
+            store=AgentWorkspaceRepository(session=sqlite_session),
+            allocate=allocate,
             scope=_scope(),
             agent_id="agent-1",
             base_home_snapshot_id="missing-home",
@@ -184,12 +185,11 @@ def test_create_binding_rejects_missing_explicit_home_snapshot_before_backend_ca
             agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
         )
 
-    client.create_execution_binding_sync.assert_not_called()
+    assert allocate.requests == []
 
 
-def test_create_second_binding_reuses_existing_workspace(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_create_second_binding_reuses_existing_workspace(sqlite_session: Session) -> None:
+    """Keep the existing owned Workspace when staging a second participant."""
     workspace = _workspace()
     first_binding = _binding()
     home = AgentHomeSnapshot(
@@ -201,11 +201,11 @@ def test_create_second_binding_reuses_existing_workspace(
     )
     sqlite_session.add_all([workspace, first_binding, home])
     sqlite_session.commit()
-    client = _backend_client()
-    monkeypatch.setattr(workspace_service, "create_workspace_client", lambda: nullcontext(client))
+    allocate = _AllocationRecorder()
 
     binding = AgentWorkspaceService.create_binding(
-        session=sqlite_session,
+        store=AgentWorkspaceRepository(session=sqlite_session),
+        allocate=allocate,
         scope=_scope(),
         agent_id="agent-1",
         base_home_snapshot_id="home-1",
@@ -220,9 +220,34 @@ def test_create_second_binding_reuses_existing_workspace(
         first_binding.id,
         binding.id,
     }
-    request = client.create_execution_binding_sync.call_args.args[0]
+    (request,) = allocate.requests
     assert request.existing_workspace_ref == "workspace-ref"
     assert request.workspace_id == workspace.id
+
+
+def test_create_binding_rejects_changed_backend_workspace_ref(sqlite_session: Session) -> None:
+    """An allocation for another workspace must leave the owner ledger untouched."""
+    workspace = _workspace()
+    sqlite_session.add(workspace)
+    sqlite_session.commit()
+
+    def allocate(request: CreateExecutionBindingRequest) -> CreateExecutionBindingResponse:
+        assert request.existing_workspace_ref == workspace.backend_workspace_ref
+        return CreateExecutionBindingResponse(binding_ref="binding-ref", workspace_ref="different-workspace")
+
+    with pytest.raises(AgentWorkspaceError, match="backend changed the existing Workspace ref"):
+        AgentWorkspaceService.create_binding(
+            store=AgentWorkspaceRepository(session=sqlite_session),
+            allocate=allocate,
+            scope=_scope(),
+            agent_id="agent-1",
+            base_home_snapshot_id=None,
+            agent_config_version_id="config-1",
+            agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
+        )
+
+    assert sqlite_session.scalars(select(AgentWorkspace)).all() == [workspace]
+    assert sqlite_session.scalars(select(AgentWorkspaceBinding)).all() == []
 
 
 def test_get_active_binding_resolves_exact_participant(sqlite_session: Session) -> None:
@@ -425,10 +450,10 @@ def test_binding_creation_ignores_unavailable_metering_configuration(
         AGENT_SANDBOX_METERING_PROJECT_ID="",
         AGENT_SANDBOX_METERING_START_AT="invalid",
     )
-    client = _backend_client()
-    monkeypatch.setattr(workspace_service, "create_workspace_client", lambda: nullcontext(client))
+    allocate = _AllocationRecorder()
     binding = AgentWorkspaceService.create_binding(
-        session=sqlite_session,
+        store=AgentWorkspaceRepository(session=sqlite_session),
+        allocate=allocate,
         scope=_scope(),
         agent_id="agent-1",
         base_home_snapshot_id=None,
@@ -437,7 +462,7 @@ def test_binding_creation_ignores_unavailable_metering_configuration(
     )
     sqlite_session.commit()
     assert binding.backend_binding_ref == "binding-ref"
-    client.create_execution_binding_sync.assert_called_once()
+    assert len(allocate.requests) == 1
 
 
 def test_binding_lookups_ignore_bad_metering_configuration_and_remain_tenant_scoped(

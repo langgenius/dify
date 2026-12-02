@@ -1,11 +1,12 @@
 import pytest
+from dify_agent.protocol import CreateExecutionBindingRequest, CreateExecutionBindingResponse
 from sqlalchemy.orm import Session
 
-from core.agent.workspace import WorkspaceOwnerScope
 from models.agent import (
     Agent,
     AgentConfigSnapshot,
     AgentConfigVersionKind,
+    AgentHomeSnapshot,
     AgentScope,
     AgentSource,
     AgentWorkspace,
@@ -14,8 +15,8 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.model import AppMode
+from services.agent import evaluation_target_service
 from services.agent.evaluation_target_service import AgentEvaluationTargetService, ResolvedAgentEvaluationTarget
-from services.agent.workspace_service import AgentWorkspaceService
 from tests.helpers.unit.model_factories import make_app
 
 
@@ -98,7 +99,7 @@ def test_resolve_pinned_snapshot_does_not_follow_a_later_publication(sqlite_sess
 def test_ensure_row_binding_reuses_only_a_matching_active_generation(
     sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, binding_state: str
 ) -> None:
-    """Reuse the owned persisted participant and request creation when it cannot be reused."""
+    """Reuse a matching participant or stage an owned evaluation Binding after allocation."""
     target = ResolvedAgentEvaluationTarget(
         agent_id="agent-1",
         agent_name="Research Agent",
@@ -129,27 +130,20 @@ def test_ensure_row_binding_reuses_only_a_matching_active_generation(
             backend_workspace_ref="workspace-ref-1",
         )
         sqlite_session.add_all([workspace, existing])
-        sqlite_session.flush()
-
-    created = AgentWorkspaceBinding(
-        id="binding-2",
-        tenant_id="tenant-1",
-        app_id="app-1",
-        workspace_id="workspace-2",
-        agent_id="agent-1",
-        agent_config_version_id="snapshot-1",
-        agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
-        backend_binding_ref="backend-2",
+    sqlite_session.add(
+        AgentHomeSnapshot(id="home-1", tenant_id="tenant-1", agent_id=target.agent_id, snapshot_ref="home-ref-1")
     )
-    created_scopes: list[WorkspaceOwnerScope] = []
+    sqlite_session.flush()
+    requests: list[CreateExecutionBindingRequest] = []
 
-    def create_binding(**kwargs: object) -> AgentWorkspaceBinding:
-        scope = kwargs["scope"]
-        assert isinstance(scope, WorkspaceOwnerScope)
-        created_scopes.append(scope)
-        return created
+    def allocate(request: CreateExecutionBindingRequest) -> CreateExecutionBindingResponse:
+        requests.append(request)
+        return CreateExecutionBindingResponse(
+            binding_ref="backend-2",
+            workspace_ref=request.existing_workspace_ref or "workspace-ref-2",
+        )
 
-    monkeypatch.setattr(AgentWorkspaceService, "create_binding", create_binding)
+    monkeypatch.setattr(evaluation_target_service, "allocate_execution_binding", allocate)
 
     result = AgentEvaluationTargetService.ensure_row_binding(
         session=sqlite_session,
@@ -159,9 +153,24 @@ def test_ensure_row_binding_reuses_only_a_matching_active_generation(
         binding_id=None if binding_state == "new" else "binding-1",
     )
 
-    assert result is (existing if binding_state == "matching" else created)
-    assert len(created_scopes) == (0 if binding_state == "matching" else 1)
-    if created_scopes:
-        scope = created_scopes[0]
-        assert scope.owner_type == AgentWorkspaceOwnerType.EVALUATION_RUN_ITEM
-        assert scope.owner_id == "row-1"
+    if binding_state == "matching":
+        assert result is existing
+        assert requests == []
+    else:
+        (request,) = requests
+        assert request.binding_id == result.id
+        assert result.id != existing.id
+        assert result.backend_binding_ref == "backend-2"
+        assert request.home_snapshot_ref == "home-ref-1"
+        assert request.existing_workspace_ref == (None if binding_state == "missing" else "workspace-ref-1")
+
+        sqlite_session.flush()
+        created_binding = sqlite_session.get_one(AgentWorkspaceBinding, result.id)
+        created_workspace = sqlite_session.get_one(AgentWorkspace, result.workspace_id)
+        assert (created_workspace.tenant_id, created_workspace.app_id) == ("tenant-1", target.app_id)
+        assert (created_workspace.owner_type, created_workspace.owner_id) == (
+            AgentWorkspaceOwnerType.EVALUATION_RUN_ITEM,
+            "row-1",
+        )
+        assert (created_binding.workspace_id, created_binding.agent_id) == (created_workspace.id, target.agent_id)
+        assert created_binding.agent_config_version_id == target.config_snapshot_id

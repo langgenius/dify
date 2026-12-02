@@ -14,6 +14,7 @@ from core.agent.workspace import (
     WorkspaceOwnerScope,
 )
 from libs.datetime_utils import naive_utc_now
+from libs.uuid_utils import uuidv7
 from models.agent import (
     Agent,
     AgentConfigDraft,
@@ -36,6 +37,7 @@ from services.agent.resource_collection_store import (
     RetiredBindingReference,
     RetiredWorkspaceReferences,
 )
+from services.agent.workspace_binding_store import CreatedWorkspaceBinding, WorkspaceBindingTarget
 
 
 def validate_binding_generation(
@@ -111,16 +113,83 @@ class AgentWorkspaceRepository:
         with session_factory.begin() as session:
             yield cls(session=session)
 
-    def resolve_active_workspace(self, *, scope: WorkspaceOwnerScope) -> AgentWorkspace | None:
-        """Return the active Workspace matching the full owner scope, if one exists."""
-        return self._session.scalar(
-            select(AgentWorkspace).where(
+    def prepare_binding_target(
+        self, *, scope: WorkspaceOwnerScope, agent_id: str, base_home_snapshot_id: str | None
+    ) -> WorkspaceBindingTarget:
+        """Read allocation references from the owner transaction without changing ledger rows.
+
+        A supplied Home Snapshot must be active and belong to the tenant Agent.
+        Reuse an active Workspace in the full owner scope or assign a new ID.
+        """
+        home_snapshot_ref = None
+        if base_home_snapshot_id is not None:
+            home_snapshot_ref = self._session.scalar(
+                select(AgentHomeSnapshot.snapshot_ref).where(
+                    AgentHomeSnapshot.id == base_home_snapshot_id,
+                    AgentHomeSnapshot.tenant_id == scope.tenant_id,
+                    AgentHomeSnapshot.agent_id == agent_id,
+                    AgentHomeSnapshot.status == AgentWorkingResourceStatus.ACTIVE,
+                )
+            )
+            if home_snapshot_ref is None:
+                raise AgentWorkspaceNotFoundError("base Home Snapshot is unavailable")
+
+        workspace = self._session.execute(
+            select(AgentWorkspace.id, AgentWorkspace.backend_workspace_ref).where(
                 AgentWorkspace.tenant_id == scope.tenant_id,
                 AgentWorkspace.app_id == scope.app_id,
                 AgentWorkspace.owner_type == scope.owner_type,
                 AgentWorkspace.owner_id == scope.owner_id,
                 AgentWorkspace.owner_scope_key == scope.owner_scope_key,
                 AgentWorkspace.status == AgentWorkingResourceStatus.ACTIVE,
+            )
+        ).first()
+        if workspace is None:
+            return WorkspaceBindingTarget(str(uuidv7()), None, home_snapshot_ref)
+        return WorkspaceBindingTarget(workspace.id, workspace.backend_workspace_ref, home_snapshot_ref)
+
+    def stage_binding(
+        self,
+        *,
+        scope: WorkspaceOwnerScope,
+        agent_id: str,
+        base_home_snapshot_id: str | None,
+        agent_config_version_id: str,
+        agent_config_version_kind: AgentConfigVersionKind,
+        binding: CreatedWorkspaceBinding,
+        new_workspace_ref: str | None,
+    ) -> None:
+        """Stage allocated rows for the prepared owner without committing.
+
+        The allocation must correspond to the prepared target. A new Workspace
+        ref is required only when the target represents a new Workspace.
+        """
+        if new_workspace_ref is not None:
+            self._session.add(
+                AgentWorkspace(
+                    id=binding.workspace_id,
+                    tenant_id=scope.tenant_id,
+                    app_id=scope.app_id,
+                    owner_type=scope.owner_type,
+                    owner_id=scope.owner_id,
+                    owner_scope_key=scope.owner_scope_key,
+                    backend_workspace_ref=new_workspace_ref,
+                    status=AgentWorkingResourceStatus.ACTIVE,
+                    active_guard=1,
+                )
+            )
+        self._session.add(
+            AgentWorkspaceBinding(
+                id=binding.id,
+                tenant_id=scope.tenant_id,
+                app_id=scope.app_id,
+                workspace_id=binding.workspace_id,
+                agent_id=agent_id,
+                base_home_snapshot_id=base_home_snapshot_id,
+                agent_config_version_id=agent_config_version_id,
+                agent_config_version_kind=agent_config_version_kind,
+                backend_binding_ref=binding.backend_binding_ref,
+                status=AgentWorkingResourceStatus.ACTIVE,
             )
         )
 

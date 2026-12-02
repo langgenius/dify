@@ -11,6 +11,7 @@ from dify_agent.protocol.snapshot import SessionSnapshot
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from clients.agent_backend.factory import allocate_execution_binding
 from core.agent.workspace import AgentWorkspaceNotFoundError, WorkspaceOwnerScope
 from core.db.session_factory import session_factory
 from core.workflow.node_execution_process_data import (
@@ -28,6 +29,7 @@ from models.agent import (
 )
 from models.workflow import WorkflowNodeExecutionModel
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
+from services.agent.workspace_binding_store import CreatedWorkspaceBinding
 from services.agent.workspace_service import AgentWorkspaceService
 
 _CALLER_VISIBILITY_ATTEMPTS = 60
@@ -386,7 +388,7 @@ class WorkflowAgentWorkspaceStore:
         session: Session,
         scope: WorkflowAgentSessionScope,
         home_snapshot_id: str | None,
-    ) -> AgentWorkspaceBinding:
+    ) -> AgentWorkspaceBinding | CreatedWorkspaceBinding:
         """Resolve the current Chatflow participant or allocate its initial state.
 
         Pre: scope contains the run-frozen policy. Post: sequential executions
@@ -415,7 +417,8 @@ class WorkflowAgentWorkspaceStore:
                 return existing_binding
 
         return AgentWorkspaceService.create_binding(
-            session=session,
+            store=AgentWorkspaceRepository(session=session),
+            allocate=allocate_execution_binding,
             scope=scope.workspace_owner,
             agent_id=scope.agent_id,
             base_home_snapshot_id=home_snapshot_id,
@@ -427,7 +430,7 @@ class WorkflowAgentWorkspaceStore:
     def _stored(
         session: Session,
         scope: WorkflowAgentSessionScope,
-        binding: AgentWorkspaceBinding,
+        binding: AgentWorkspaceBinding | CreatedWorkspaceBinding,
     ) -> StoredWorkflowAgentSession:
         snapshot = SessionSnapshot.model_validate_json(binding.session_snapshot) if binding.session_snapshot else None
         return StoredWorkflowAgentSession(

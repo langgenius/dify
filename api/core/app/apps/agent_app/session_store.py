@@ -8,6 +8,7 @@ from dify_agent.protocol.snapshot import SessionSnapshot
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from clients.agent_backend.factory import allocate_execution_binding
 from core.agent.workspace import AgentWorkspaceNotFoundError, WorkspaceOwnerScope
 from core.db.session_factory import session_factory
 from models.agent import (
@@ -19,6 +20,7 @@ from models.agent import (
 )
 from models.model import App, Conversation
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
+from services.agent.workspace_binding_store import CreatedWorkspaceBinding
 from services.agent.workspace_service import AgentWorkspaceService
 
 
@@ -64,7 +66,8 @@ class AgentAppWorkspaceStore:
             binding_id = caller.agent_workspace_binding_id
             if binding_id is None:
                 binding = AgentWorkspaceService.create_binding(
-                    session=session,
+                    store=AgentWorkspaceRepository(session=session),
+                    allocate=allocate_execution_binding,
                     scope=scope.workspace_owner,
                     agent_id=scope.agent_id,
                     base_home_snapshot_id=scope.home_snapshot_id,
@@ -149,7 +152,9 @@ class AgentAppWorkspaceStore:
             )
 
     @staticmethod
-    def _stored(scope: AgentAppSessionScope, binding: AgentWorkspaceBinding) -> StoredAgentAppSession:
+    def _stored(
+        scope: AgentAppSessionScope, binding: AgentWorkspaceBinding | CreatedWorkspaceBinding
+    ) -> StoredAgentAppSession:
         snapshot = SessionSnapshot.model_validate_json(binding.session_snapshot) if binding.session_snapshot else None
         return StoredAgentAppSession(
             scope=scope,

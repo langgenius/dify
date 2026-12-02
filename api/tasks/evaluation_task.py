@@ -81,6 +81,7 @@ from models.evaluation import (
 from models.model import UploadFile
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from services.agent.evaluation_target_service import AgentEvaluationTargetService
+from services.agent.workspace_binding_store import CreatedWorkspaceBinding
 from services.errors.app import QuotaExceededError
 from services.errors.evaluation import (
     EvaluationRunCancelledError,
@@ -758,7 +759,7 @@ def _execute_agent_target(
     run_item_id = run_item.id
     checkpoint_binding_id = run_item.agent_workspace_binding_id
     backend_run_id = run_item.agent_backend_run_id
-    binding: AgentWorkspaceBinding | None = None
+    binding: AgentWorkspaceBinding | CreatedWorkspaceBinding | None = None
     if checkpoint_binding_id:
         binding = session.scalar(
             select(AgentWorkspaceBinding).where(
