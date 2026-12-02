@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import types
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from inspect import unwrap
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -737,8 +737,8 @@ class TestMCPProtocolVersionNegotiationApi:
 class TestMCPForwardedIdentity:
     @staticmethod
     @pytest.fixture
-    def enterprise_edition(monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(module.dify_config, "DEPLOYMENT_EDITION", module.DeploymentEdition.ENTERPRISE)
+    def enterprise_edition(config_overrides: Callable[..., None]) -> None:
+        config_overrides(DEPLOYMENT_EDITION=module.DeploymentEdition.ENTERPRISE)
 
     @staticmethod
     def _post(flask_app: Flask, payload: dict[str, object], headers: dict[str, str] | None = None) -> Response:
@@ -814,6 +814,21 @@ class TestMCPForwardedIdentity:
         generate.assert_not_called()
         assert db.session.scalars(select(EndUser)).all() == []
 
+    @pytest.mark.parametrize("token", ["", " \t"])
+    def test_blank_forwarded_identity_does_not_use_shared_end_user(self, app: Flask, token: str) -> None:
+        self._post(app, _initialize_payload())  # Create the shared EndUser an absent header can use.
+        with (
+            patch.object(module.EnterpriseService, "verify_mcp_identity_token", return_value="alice@example.com"),
+            patch("core.mcp.server.streamable_http.AppGenerateService.generate", return_value={"answer": "ok"}),
+        ):
+            response = self._post(app, _tools_call_payload(), headers={module.FORWARDED_IDENTITY_HEADER: token})
+            without_header = self._post(app, _tools_call_payload())
+
+        body = response.get_json()
+        assert body["id"] == 1
+        assert body["error"]["code"] == module.mcp_types.INVALID_REQUEST
+        assert without_header.get_json()["result"]["content"][0]["text"] == "ok"
+
     def test_forwarded_identity_is_only_verified_for_tool_calls(self, app: Flask) -> None:
         headers = {module.FORWARDED_IDENTITY_HEADER: "id.token.jwt"}
         with patch.object(module.EnterpriseService, "verify_mcp_identity_token") as verify:
@@ -824,8 +839,10 @@ class TestMCPForwardedIdentity:
         assert "result" in listed.get_json()
         verify.assert_not_called()
 
-    def test_community_edition_ignores_forwarded_identity(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(module.dify_config, "DEPLOYMENT_EDITION", module.DeploymentEdition.COMMUNITY)
+    def test_community_edition_ignores_forwarded_identity(
+        self, app: Flask, config_overrides: Callable[..., None]
+    ) -> None:
+        config_overrides(DEPLOYMENT_EDITION=module.DeploymentEdition.COMMUNITY)
         run_as: list[str] = []
 
         def generate(*, user: EndUser, **_: object) -> dict[str, str]:

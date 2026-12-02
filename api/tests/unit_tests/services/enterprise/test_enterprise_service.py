@@ -598,4 +598,3 @@ class TestVerifyMCPIdentityToken:
             req.send_request.return_value = response
             with pytest.raises(MCPTokenError, match="invalid response shape"):
                 EnterpriseService.verify_mcp_identity_token("id.token.jwt", "app-uuid")
-

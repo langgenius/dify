@@ -281,11 +281,13 @@ class MCPAppApi(Resource):
         """Handle MCP request and return response"""
         forwarded_identity_token = request.headers.get(FORWARDED_IDENTITY_HEADER)
         if (
-            forwarded_identity_token
+            forwarded_identity_token is not None
             and dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
             and isinstance(mcp_request.root, mcp_types.CallToolRequest)
         ):
             try:
+                if not forwarded_identity_token.strip():
+                    raise MCPTokenError("forwarded identity token is empty")
                 email = EnterpriseService.verify_mcp_identity_token(forwarded_identity_token, app.id)
             except MCPTokenError as e:
                 return mcp_types.JSONRPCError(
