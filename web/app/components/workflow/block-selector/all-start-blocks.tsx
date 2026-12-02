@@ -1,6 +1,5 @@
 'use client'
-import type { RefObject } from 'react'
-import type { BlockEnum, OnSelectBlock } from '../types'
+import type { BlockEnum } from '../types'
 import type { ListRef } from './marketplace-plugin/list'
 import type { TriggerDefaultValue, TriggerWithProvider } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -203,7 +202,7 @@ function AllStartBlocks({
             >
               <StartBlocks
                 searchText={trimmedSearchText}
-                onSelect={onSelect as OnSelectBlock}
+                onSelect={onSelect}
                 availableBlocksTypes={entryNodeTypes}
                 hideUserInput={!allowUserInputSelection && !hasTriggerNode}
                 showMostCommonBadge
@@ -243,7 +242,7 @@ function AllStartBlocks({
                 <PluginList
                   marketplace={marketplace}
                   ref={pluginRef}
-                  wrapElemRef={wrapElemRef as RefObject<HTMLElement>}
+                  wrapElemRef={wrapElemRef}
                   list={notInstalledPlugins}
                   searchText={trimmedSearchText}
                   category={PluginCategoryEnum.trigger}

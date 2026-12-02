@@ -151,7 +151,7 @@ const Panel: FC = () => {
   const { eventEmitter } = useEventEmitterContextContext()
 
   const handleStopListening = useCallback(() => {
-    eventEmitter?.emit({ type: EVENT_WORKFLOW_STOP } as any)
+    eventEmitter?.emit({ type: EVENT_WORKFLOW_STOP })
   }, [eventEmitter])
 
   useEffect(() => {

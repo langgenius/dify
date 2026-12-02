@@ -363,7 +363,7 @@ const FormItem: FC<Props> = ({
                 value={item}
                 title={<span>JSON</span>}
                 headerRight={
-                  (value as any).length > 1 ? (
+                  value.length > 1 ? (
                     <button
                       type="button"
                       aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
@@ -395,7 +395,7 @@ const FormItem: FC<Props> = ({
                 }
                 onChange={handleArrayItemChange(index)}
                 headerRight={
-                  (value as any).length > 1 ? (
+                  value.length > 1 ? (
                     <button
                       type="button"
                       aria-label={t(($) => $['operation.delete'], { ns: 'common' })}

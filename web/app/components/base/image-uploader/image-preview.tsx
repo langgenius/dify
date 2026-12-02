@@ -31,6 +31,7 @@ const isBase64 = (str: string): boolean => {
 }
 
 const fetchImageAsPng = async (url: string): Promise<Blob> => {
+  // oxlint-disable-next-line no-restricted-globals -- Read arbitrary preview image URL or data URI bytes into a Blob for PNG clipboard conversion.
   const response = await fetch(url)
   if (!response.ok) throw new Error('Unable to load image')
   const blob = await response.blob()
@@ -85,6 +86,7 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
 
   const downloadImage = async () => {
     try {
+      // oxlint-disable-next-line no-restricted-globals -- Read arbitrary preview image URL or data URI bytes into a Blob for browser download.
       const response = await fetch(isBase64(url) ? `data:image/png;base64,${url}` : url)
       if (!response.ok) throw new Error('Unable to load image')
       const data = await response.blob()

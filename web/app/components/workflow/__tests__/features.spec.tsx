@@ -136,7 +136,7 @@ it('adds an unknown opening variable to the start node after confirmation', asyn
   await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
   await user.click(await screen.findByRole('button', { name: 'common.operation.add' }))
   expect(
-    JSON.parse(screen.getByLabelText('Start variables', { selector: 'output' }).textContent!),
+    JSON.parse(screen.getByLabelText('Start variables', { selector: 'output' }).textContent),
   ).toEqual([
     ...initialVariables,
     {

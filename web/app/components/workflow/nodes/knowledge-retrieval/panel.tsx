@@ -56,7 +56,7 @@ const Panel: FC<NodePanelProps<KnowledgeRetrievalNodeType>> = ({ id, data }) => 
           return !!dataset.doc_metadata
         })
         .map((dataset) => {
-          return dataset.doc_metadata!
+          return dataset.doc_metadata
         }),
       'name',
     )

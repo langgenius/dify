@@ -67,7 +67,7 @@ const nodeDefault: NodeDefault<LoopNodeType> = {
           const isSet = condition.sub_variable_condition.conditions.every((c) => {
             if (!c.comparison_operator) return false
 
-            if (isEmptyRelatedOperator(c.comparison_operator!)) return true
+            if (isEmptyRelatedOperator(c.comparison_operator)) return true
 
             return !!c.value
           })

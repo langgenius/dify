@@ -152,9 +152,7 @@ const RecallSettings: FC<Props> = ({
                 disabled={readonly}
                 onValueChange={(value) => {
                   if (!value) return
-                  onModeChange(
-                    value === 'space-default' ? undefined : (value as KnowledgeRetrievalV2Mode),
-                  )
+                  onModeChange(value === 'space-default' ? undefined : value)
                 }}
               >
                 <SelectLabel className="mb-1 block py-0 system-sm-semibold">

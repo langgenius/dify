@@ -44,7 +44,7 @@ const ConversationVariableModal = ({ open = true, conversationID, onHide }: Prop
 function ConversationVariableModalContent({ conversationID, onHide }: Omit<Props, 'open'>) {
   const { t } = useTranslation(['appLog', 'common', 'workflow'])
   const { formatTime } = useTimestamp()
-  const varList = useStore((s) => s.conversationVariables) as ConversationVariable[]
+  const varList = useStore((s) => s.conversationVariables)
   const appID = useAtomValue(editorAppIdAtom)
   const [currentVar, setCurrentVar] = React.useState<ConversationVariable | undefined>(
     () => varList[0],
