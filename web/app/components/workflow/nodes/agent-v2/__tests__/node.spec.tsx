@@ -31,7 +31,7 @@ vi.mock('../../_base/components/setting-item', () => ({
     children?: ReactNode
   }) => (
     <div>
-      {`${label}:${status || 'normal'}:${tooltip || ''}`}
+      {label}:{status || 'normal'}:{tooltip || ''}
       {children}
     </div>
   ),

@@ -32,7 +32,7 @@ import { toCommentCollaborator } from './participants'
 type MentionInputProps = {
   value: string
   onChange: (value: string) => void
-  onSubmit: (content: string, mentionedUserIds: string[]) => void
+  onSubmit: (content: string, mentionedUserIds: string[]) => Promise<void> | void
   onCancel?: () => void
   placeholder?: string
   disabled?: boolean

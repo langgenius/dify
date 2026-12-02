@@ -237,12 +237,10 @@ const StreamdownWrapper = (props: StreamdownWrapperProps) => {
   const components: Components = useMemo(
     () => ({
       code: CodeBlock,
-      img: (imgProps) =>
-        pluginInfo ? (
-          <PluginImg src={String(imgProps.src ?? '')} pluginInfo={pluginInfo} />
-        ) : (
-          <Img src={String(imgProps.src ?? '')} />
-        ),
+      img: (imgProps) => {
+        const src = typeof imgProps.src === 'string' ? imgProps.src : ''
+        return pluginInfo ? <PluginImg src={src} pluginInfo={pluginInfo} /> : <Img src={src} />
+      },
       video: VideoBlock,
       audio: AudioBlock,
       a: Link,

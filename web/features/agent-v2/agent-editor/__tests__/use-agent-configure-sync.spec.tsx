@@ -269,6 +269,7 @@ function renderUseAgentConfigureSync({
           enabled: props.enabled,
           publishEnabled: publishEnabled ?? props.enabled,
         })
+        // oxlint-disable-next-line typescript/only-throw-error -- React Suspense requires throwing a thenable/Promise to suspend rendering.
         if (props.suspend) throw pendingRender
 
         return sync

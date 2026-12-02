@@ -281,7 +281,7 @@ export const useChat = (
   const startWorkflowEventsSubscriptionRef = useRef<
     ((workflowRunId: string, options: StreamCallbacks) => void) | null
   >(null)
-  const params = useParams()
+  const params = useParams<{ appId?: string; token?: string }>()
   const pathname = usePathname()
 
   const [chatTree, setChatTree] = useState<ChatItemInTree[]>(prevChatTree || [])
@@ -829,7 +829,7 @@ export const useChat = (
                 convertedFile,
               ]
             } else {
-              const currentFiles = (responseItem.message_files as FileEntity[] | undefined) ?? []
+              const currentFiles = responseItem.message_files ?? []
               responseItem.message_files = [...currentFiles, convertedFile]
             }
           })
@@ -942,7 +942,7 @@ export const useChat = (
                 (item.execution_metadata?.parallel_id ===
                   iterationFinishedData.execution_metadata?.parallel_id ||
                   item.parallel_id === iterationFinishedData.execution_metadata?.parallel_id),
-            )!
+            )
             if (iterationIndex > -1) {
               tracing[iterationIndex] = {
                 ...tracing[iterationIndex],
@@ -1027,7 +1027,7 @@ export const useChat = (
                 (item.execution_metadata?.parallel_id ===
                   loopFinishedData.execution_metadata?.parallel_id ||
                   item.parallel_id === loopFinishedData.execution_metadata?.parallel_id),
-            )!
+            )
             if (loopIndex > -1) {
               tracing[loopIndex] = {
                 ...tracing[loopIndex],
@@ -1520,7 +1520,7 @@ export const useChat = (
           }
           // For non-agent mode, add files directly to responseItem.message_files
           else {
-            const currentFiles = (responseItem.message_files as FileEntity[] | undefined) ?? []
+            const currentFiles = responseItem.message_files ?? []
             responseItem.message_files = [...currentFiles, convertedFile]
           }
 
@@ -1678,7 +1678,7 @@ export const useChat = (
           })
         },
         onIterationStart: ({ data: iterationStartedData }) => {
-          responseItem.workflowProcess!.tracing!.push({
+          responseItem.workflowProcess!.tracing.push({
             ...iterationStartedData,
             status: WorkflowRunningStatus.Running,
           })
@@ -1690,14 +1690,14 @@ export const useChat = (
           })
         },
         onIterationFinish: ({ data: iterationFinishedData }) => {
-          const tracing = responseItem.workflowProcess!.tracing!
+          const tracing = responseItem.workflowProcess!.tracing
           const iterationIndex = tracing.findIndex(
             (item) =>
               item.node_id === iterationFinishedData.node_id &&
               (item.execution_metadata?.parallel_id ===
                 iterationFinishedData.execution_metadata?.parallel_id ||
                 item.parallel_id === iterationFinishedData.execution_metadata?.parallel_id),
-          )!
+          )
           tracing[iterationIndex] = {
             ...tracing[iterationIndex],
             ...iterationFinishedData,
@@ -1745,7 +1745,7 @@ export const useChat = (
 
           if (data.loop_id) return
 
-          const currentIndex = responseItem.workflowProcess!.tracing!.findIndex((item) => {
+          const currentIndex = responseItem.workflowProcess!.tracing.findIndex((item) => {
             if (!item.execution_metadata?.parallel_id) return item.id === nodeFinishedData.id
 
             return (
@@ -1776,7 +1776,7 @@ export const useChat = (
           if (audioPlayer) audioPlayer.playAudioWithAudio(audio, false)
         },
         onLoopStart: ({ data: loopStartedData }) => {
-          responseItem.workflowProcess!.tracing!.push({
+          responseItem.workflowProcess!.tracing.push({
             ...loopStartedData,
             status: WorkflowRunningStatus.Running,
           })
@@ -1788,14 +1788,14 @@ export const useChat = (
           })
         },
         onLoopFinish: ({ data: loopFinishedData }) => {
-          const tracing = responseItem.workflowProcess!.tracing!
+          const tracing = responseItem.workflowProcess!.tracing
           const loopIndex = tracing.findIndex(
             (item) =>
               item.node_id === loopFinishedData.node_id &&
               (item.execution_metadata?.parallel_id ===
                 loopFinishedData.execution_metadata?.parallel_id ||
                 item.parallel_id === loopFinishedData.execution_metadata?.parallel_id),
-          )!
+          )
           tracing[loopIndex] = {
             ...tracing[loopIndex],
             ...loopFinishedData,
@@ -1822,7 +1822,7 @@ export const useChat = (
             options: otherOptions,
           }
           updatePendingHumanInputForm(responseItem, humanInputRequiredData)
-          const currentTracingIndex = responseItem.workflowProcess!.tracing!.findIndex(
+          const currentTracingIndex = responseItem.workflowProcess!.tracing.findIndex(
             (item) => item.node_id === humanInputRequiredData.node_id,
           )
           if (currentTracingIndex > -1) {

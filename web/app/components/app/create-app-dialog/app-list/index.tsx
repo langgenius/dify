@@ -67,7 +67,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
   }
 
   const [currentType, setCurrentType] = useState<AppType[]>([])
-  const [currCategory, setCurrCategory] = useState<AppCategories | string>(allCategoriesEn)
+  const [currCategory, setCurrCategory] = useState<string>(allCategoriesEn)
 
   const { data, isLoading } = useQuery(
     consoleQuery.explore.apps.get.queryOptions({

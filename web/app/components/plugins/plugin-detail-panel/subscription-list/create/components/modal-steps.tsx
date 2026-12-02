@@ -128,7 +128,7 @@ const SubscriptionForm = ({ subscriptionFormRef, endpoint }: SubscriptionFormPro
   )
 }
 
-const normalizeFormType = (type: FormTypeEnum | string): FormTypeEnum => {
+const normalizeFormType = (type: string): FormTypeEnum => {
   if (Object.values(FormTypeEnum).includes(type as FormTypeEnum)) return type as FormTypeEnum
 
   const TYPE_MAP: Record<string, FormTypeEnum> = {

@@ -23,7 +23,7 @@ const mockUseChat = vi.hoisted(() => vi.fn())
 let emitWorkflowEvent: ((event: { type: string }) => void) | undefined
 const EmitterProbe = () => {
   const { eventEmitter } = useEventEmitterContextContext()
-  emitWorkflowEvent = (event) => eventEmitter?.emit(event as never)
+  emitWorkflowEvent = (event) => eventEmitter?.emit(event)
   return null
 }
 
@@ -189,7 +189,7 @@ function TestGraph() {
 }
 
 const readTestGraph = () =>
-  JSON.parse(screen.getByLabelText('Test graph').textContent!) as ReturnType<typeof createNode>[]
+  JSON.parse(screen.getByLabelText('Test graph').textContent) as ReturnType<typeof createNode>[]
 
 const preflightPath = [
   'apps',
@@ -459,7 +459,10 @@ describe('ChatWrapper', () => {
     )
 
     const sendCallbacks = handleSend.mock.calls[0]?.[1] as {
-      onGetSuggestedQuestions: (messageId: string, onCancel: (cancel: () => void) => void) => void
+      onGetSuggestedQuestions: (
+        messageId: string,
+        onCancel: (cancel: () => void) => void,
+      ) => Promise<unknown> | void
     }
     await sendCallbacks.onGetSuggestedQuestions('message-1', () => {})
     expect(mockRequest).toHaveBeenCalledWith(
@@ -486,7 +489,9 @@ describe('ChatWrapper', () => {
       }),
     )
 
-    const stopResponding = mockUseChat.mock.calls[0]?.[3] as (taskId: string) => void
+    const stopResponding = mockUseChat.mock.calls[0]?.[3] as (
+      taskId: string,
+    ) => Promise<unknown> | void
     await stopResponding('task-1')
     expect(mockRequest).toHaveBeenCalledWith(
       ['apps', 'byAppId', 'chatMessages', 'byTaskId', 'stop', 'post'],

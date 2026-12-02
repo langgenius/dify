@@ -58,10 +58,10 @@ const InstallFromLocalPackage: React.FC<InstallFromLocalPackageProps> = ({
   const { getIconUrl } = useGetIcon()
 
   const handlePackageUploaded = useCallback(
-    async (result: { uniqueIdentifier: string; manifest: PluginDeclaration }) => {
+    (result: { uniqueIdentifier: string; manifest: PluginDeclaration }) => {
       const { manifest, uniqueIdentifier } = result
-      const icon = await getIconUrl(manifest!.icon)
-      const iconDark = manifest.icon_dark ? await getIconUrl(manifest.icon_dark) : undefined
+      const icon = getIconUrl(manifest.icon)
+      const iconDark = manifest.icon_dark ? getIconUrl(manifest.icon_dark) : undefined
       setUniqueIdentifier(uniqueIdentifier)
       setManifest({
         ...manifest,
