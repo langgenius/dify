@@ -82,9 +82,17 @@ type ActiveSidebarMutation = {
   kind: 'membership' | 'rename' | 'delete'
 }
 
+type PendingConversationRename = {
+  mutationId: number
+  sequence: number
+  optimisticName: string
+  rollbackName: string | undefined
+}
+
 type SidebarOptimisticLedger = {
   conversations: Map<string, ConversationLedgerEntry>
   activeMutations: Map<number, ActiveSidebarMutation>
+  pendingRenames: Map<string, PendingConversationRename>
   pinnedBaselineOrder?: string[]
   unpinnedBaselineOrder?: string[]
   needsRefresh: boolean
@@ -104,6 +112,7 @@ function getSidebarLedger(client: QueryClient, scopeKey: string): SidebarOptimis
     ledger = {
       conversations: new Map(),
       activeMutations: new Map(),
+      pendingRenames: new Map(),
       needsRefresh: false,
     }
     scopeMap.set(scopeKey, ledger)
@@ -1096,13 +1105,21 @@ export const useChatWithHistory = (
         queryClient,
         conversationRenameScopeKey(scopeKey, conversationId),
       )
-      const previousName = [pinnedKey, unpinnedKey]
+      const existingPendingRename = ledger.pendingRenames.get(conversationId)
+      const cachedName = [pinnedKey, unpinnedKey]
         .map(
           (queryKey) =>
             queryClient.getQueryData(queryKey)?.data.find((item) => item.id === conversationId)
               ?.name,
         )
         .find((name): name is string => name !== undefined)
+      const previousName = existingPendingRename ? existingPendingRename.rollbackName : cachedName
+      ledger.pendingRenames.set(conversationId, {
+        mutationId,
+        sequence,
+        optimisticName: newName,
+        rollbackName: previousName,
+      })
       // The renamed conversation can be in either list, so patch both optimistically.
       applyConversationNameToLists(queryClient, pinnedKey, unpinnedKey, conversationId, newName)
       return { mutationId, scopeKey, pinnedKey, unpinnedKey, sequence, previousName }
@@ -1132,6 +1149,8 @@ export const useChatWithHistory = (
       variables.onSuccess()
       if (context) {
         const ledger = getSidebarLedger(queryClient, scopeKey)
+        if (ledger.pendingRenames.get(variables.conversationId)?.mutationId === context.mutationId)
+          ledger.pendingRenames.delete(variables.conversationId)
         ledger.activeMutations.delete(context.mutationId)
         flushSidebarRefreshIfReady(ledger)
       }
@@ -1140,25 +1159,41 @@ export const useChatWithHistory = (
       const scopeKey = context?.scopeKey ?? sidebarScopeKey
       const pinnedKey = context?.pinnedKey ?? pinnedConversationListQueryOptions.queryKey
       const unpinnedKey = context?.unpinnedKey ?? conversationListQueryOptions.queryKey
+      const ledger = getSidebarLedger(queryClient, scopeKey)
       if (
-        context?.previousName !== undefined &&
+        context &&
         isLatestOptimisticSequence(
           queryClient,
           conversationRenameScopeKey(scopeKey, conversationId),
           context.sequence,
         )
       ) {
-        await cancelConversationListFetches(queryClient, pinnedKey, unpinnedKey)
-        applyConversationNameToLists(
-          queryClient,
-          pinnedKey,
-          unpinnedKey,
-          conversationId,
-          context.previousName,
-        )
+        const currentPending = ledger.pendingRenames.get(conversationId)
+        const rollbackBeforeAwait =
+          currentPending?.sequence === context.sequence
+            ? currentPending.rollbackName
+            : context.previousName
+        if (rollbackBeforeAwait !== undefined || currentPending?.sequence === context.sequence) {
+          await cancelConversationListFetches(queryClient, pinnedKey, unpinnedKey)
+          const rebasedPending = ledger.pendingRenames.get(conversationId)
+          const rollbackName =
+            rebasedPending?.sequence === context.sequence
+              ? rebasedPending.rollbackName
+              : context.previousName
+          if (rollbackName !== undefined) {
+            applyConversationNameToLists(
+              queryClient,
+              pinnedKey,
+              unpinnedKey,
+              conversationId,
+              rollbackName,
+            )
+          }
+        }
       }
       if (context) {
-        const ledger = getSidebarLedger(queryClient, scopeKey)
+        if (ledger.pendingRenames.get(conversationId)?.mutationId === context.mutationId)
+          ledger.pendingRenames.delete(conversationId)
         ledger.activeMutations.delete(context.mutationId)
         flushSidebarRefreshIfReady(ledger)
       }
@@ -1210,16 +1245,16 @@ export const useChatWithHistory = (
         })
         .then((conversation) => {
           if (pendingNameConversationIdRef.current !== newConversationId) return
-          if (
-            getSidebarLedger(queryClient, sidebarScopeKey).conversations.get(newConversationId)
-              ?.deleted
-          )
-            return
+          const ledger = getSidebarLedger(queryClient, sidebarScopeKey)
+          if (ledger.conversations.get(newConversationId)?.deleted) return
           pendingNameConversationIdRef.current = ''
+          // Rebase any in-flight rename rollback baseline while preserving its optimistic title.
+          const pendingRename = ledger.pendingRenames.get(newConversationId)
+          if (pendingRename) pendingRename.rollbackName = conversation.name
           writeGeneratedConversation(
             queryClient,
             conversationListQueryOptions.queryKey,
-            conversation,
+            pendingRename ? { ...conversation, name: pendingRename.optimisticName } : conversation,
             pinnedConversationListQueryOptions.queryKey,
           )
         })

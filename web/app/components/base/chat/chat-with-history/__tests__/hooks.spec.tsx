@@ -3698,5 +3698,86 @@ describe('useChatWithHistory', () => {
       expect(result.current.conversationList).toEqual([newConvGenerated, existingConv])
       expect(mockFetchConversations).not.toHaveBeenCalled()
     })
+
+    it('rebases an in-flight manual rename rollback baseline when a generated title arrives and restores it on failure', async () => {
+      const pendingName = createDeferred<ConversationItem>()
+      const pendingRename = createDeferred<void>()
+      const existingConv = createConversationItem({ id: 'conversation-1', name: 'Existing' })
+      const newConvPlaceholder = createConversationItem({
+        id: 'conversation-new',
+        name: 'New conversation',
+      })
+      const newConvGenerated = createConversationItem({
+        id: 'conversation-new',
+        name: 'Generated Title',
+        inputs: { topic: 'generated' },
+        introduction: 'Generated intro',
+      })
+
+      mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) =>
+        createConversationData({ data: pinned ? [] : [existingConv] }),
+      )
+      mockFetchChatList.mockResolvedValue({ data: [] })
+      mockGenerationConversationName.mockReturnValueOnce(pendingName.promise)
+      mockRenameConversation.mockReturnValueOnce(pendingRename.promise)
+
+      const { result, queryClient } = await renderWithClient(() => useChatWithHistory())
+      await waitFor(() => {
+        expect(result.current.conversationList).toEqual([existingConv])
+      })
+
+      mockFetchConversations.mockImplementation(async (_source, _appId, _lastId, pinned) =>
+        createConversationData({ data: pinned ? [] : [newConvPlaceholder, existingConv] }),
+      )
+      act(() => {
+        result.current.handleNewConversationCompleted('conversation-new')
+      })
+      await waitFor(() => {
+        expect(result.current.conversationList).toEqual([newConvPlaceholder, existingConv])
+      })
+      await waitFor(() =>
+        expect(queryClient.isFetching({ queryKey: shareQueryKeys.conversations })).toBe(0),
+      )
+
+      const onSuccess = vi.fn()
+      act(() => {
+        void result.current.handleRenameConversation('conversation-new', 'Manual Title', {
+          onSuccess,
+        })
+      })
+      await waitFor(() => {
+        expect(result.current.conversationList[0]!.name).toBe('Manual Title')
+        expect(result.current.currentConversationItem?.name).toBe('Manual Title')
+      })
+
+      mockFetchConversations.mockClear()
+
+      // Generated title arrives while manual rename is pending: keep optimistic title in-flight.
+      await act(async () => {
+        pendingName.resolve(newConvGenerated)
+      })
+      await waitFor(() => {
+        expect(result.current.conversationList).toEqual([
+          { ...newConvGenerated, name: 'Manual Title' },
+          existingConv,
+        ])
+      })
+      expect(result.current.currentConversationItem).toEqual({
+        ...newConvGenerated,
+        name: 'Manual Title',
+      })
+      expect(mockFetchConversations).not.toHaveBeenCalled()
+
+      // Manual rename fails: rollback must restore the generated title instead of the placeholder.
+      await act(async () => {
+        pendingRename.reject(new Error('Rename failed'))
+      })
+      expect(await screen.findByText('requestErrors.generic.unknown')).toBeInTheDocument()
+      expect(onSuccess).not.toHaveBeenCalled()
+      expect(result.current.conversationRenaming).toBe(false)
+      expect(result.current.conversationList).toEqual([newConvGenerated, existingConv])
+      expect(result.current.currentConversationItem).toEqual(newConvGenerated)
+      expect(mockFetchConversations).not.toHaveBeenCalled()
+    })
   })
 })

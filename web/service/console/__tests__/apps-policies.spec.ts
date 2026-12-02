@@ -673,7 +673,7 @@ describe('policy writes and reads started before them', () => {
 })
 
 describe('app star optimistic policies', () => {
-  const createPage = (items: Array<{ id: string; name: string; is_starred: boolean }>) => ({
+  const createPage = <T extends { id: string; name: string; is_starred: boolean }>(items: T[]) => ({
     data: items,
     page: 1,
     limit: 30,
@@ -1230,6 +1230,130 @@ describe('app star optimistic policies', () => {
     } finally {
       unsubscribe()
       observer.destroy()
+    }
+  })
+
+  it('preserves collaborator-updated app metadata when unstar fails and rolls back', async () => {
+    const { client, consoleQuery, fail, mutate } = await setup()
+    const originalApp = {
+      id: 'app-1',
+      name: 'Original App',
+      description: 'Original desc',
+      is_starred: true,
+    }
+    const secondApp = {
+      id: 'app-2',
+      name: 'Second App',
+      description: 'Second desc',
+      is_starred: true,
+    }
+    const appsKey = consoleQuery.apps.get.queryKey({ input: {} })
+    const infiniteKey = consoleQuery.apps.get.infiniteKey({
+      input: () => ({}),
+      initialPageParam: 1,
+    })
+    const starredKey = consoleQuery.apps.starred.get.queryKey({ input: {} })
+
+    client.setQueryData(appsKey, createPage([originalApp, secondApp]) as never)
+    client.setQueryData(infiniteKey, {
+      pages: [createPage([originalApp, secondApp])],
+      pageParams: [1],
+    } as never)
+    client.setQueryData(starredKey, createPage([originalApp, secondApp]) as never)
+
+    const unstarOptions = consoleQuery.apps.byAppId.star.delete.mutationOptions()
+    const variables = { params: { app_id: 'app-1' } }
+
+    // Case 1: starred-list refetch completes with collaborator metadata while unstar is pending.
+    const firstSnapshot = await mutate(unstarOptions, variables)
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [{ id: 'app-2', is_starred: true }],
+      total: 1,
+    })
+
+    const collaboratorV1 = {
+      id: 'app-1',
+      name: 'Collaborator V1',
+      description: 'Updated by collaborator',
+      is_starred: true,
+    }
+    const fetchStarred = vi.fn().mockResolvedValue(createPage([collaboratorV1, secondApp]))
+    const starredObserver = new QueryObserver(client, {
+      queryKey: starredKey,
+      queryFn: fetchStarred,
+      staleTime: 0,
+    })
+    const unsubscribeStarred = starredObserver.subscribe(() => undefined)
+    try {
+      await vi.waitFor(() => expect(fetchStarred).toHaveBeenCalledTimes(1))
+      await vi.waitFor(() =>
+        expect(client.getQueryData(starredKey)).toMatchObject({
+          data: [collaboratorV1, secondApp],
+          total: 2,
+        }),
+      )
+
+      await fail(unstarOptions, new Error('Network error'), variables, firstSnapshot)
+
+      expect(client.getQueryData(starredKey)).toMatchObject({
+        data: [collaboratorV1, secondApp],
+        total: 2,
+      })
+      expect(client.getQueryData(appsKey)).toMatchObject({
+        data: [originalApp, secondApp],
+      })
+      expect(client.getQueryData(infiniteKey)).toMatchObject({
+        pages: [createPage([originalApp, secondApp])],
+      })
+    } finally {
+      unsubscribeStarred()
+      starredObserver.destroy()
+    }
+
+    // Case 2: All Apps refetch completes while Starred did not refetch -> restore Starred from latest cached item.
+    const secondSnapshot = await mutate(unstarOptions, variables)
+    expect(client.getQueryData(starredKey)).toMatchObject({
+      data: [{ id: 'app-2', is_starred: true }],
+      total: 1,
+    })
+
+    const collaboratorV2 = {
+      id: 'app-1',
+      name: 'Collaborator V2',
+      description: 'Updated in All Apps',
+      is_starred: true,
+    }
+    const fetchApps = vi.fn().mockResolvedValue(createPage([collaboratorV2, secondApp]))
+    const appsObserver = new QueryObserver(client, {
+      queryKey: appsKey,
+      queryFn: fetchApps,
+      staleTime: 0,
+    })
+    const unsubscribeApps = appsObserver.subscribe(() => undefined)
+    try {
+      await vi.waitFor(() => expect(fetchApps).toHaveBeenCalledTimes(1))
+      await vi.waitFor(() =>
+        expect(client.getQueryData(appsKey)).toMatchObject({
+          data: [collaboratorV2, secondApp],
+        }),
+      )
+
+      await fail(unstarOptions, new Error('Network error'), variables, secondSnapshot)
+
+      expect(client.getQueryData(starredKey)).toMatchObject({
+        data: [collaboratorV2, secondApp],
+        total: 2,
+      })
+      expect(client.getQueryData(appsKey)).toMatchObject({
+        data: [collaboratorV2, secondApp],
+      })
+      // Infinite All Apps query keeps its existing item fields and patches only is_starred.
+      expect(client.getQueryData(infiniteKey)).toMatchObject({
+        pages: [createPage([originalApp, secondApp])],
+      })
+    } finally {
+      unsubscribeApps()
+      appsObserver.destroy()
     }
   })
 })
