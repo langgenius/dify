@@ -200,8 +200,8 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
         <PlanUpgradeModal
           show
           onClose={() => setIsRestorePlanUpgradeModalOpen(false)}
-          title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })!}
-          description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })!}
+          title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })}
+          description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })}
         />
       )}
     </>

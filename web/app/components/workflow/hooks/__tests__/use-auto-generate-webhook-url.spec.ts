@@ -31,12 +31,12 @@ describe('useAutoGenerateWebhookUrl', () => {
     createNode({
       id: 'webhook-1',
       data: { type: BlockEnum.TriggerWebhook, webhook_url: '' },
-    }) as WebhookFlowNode,
+    }),
     createNode({
       id: 'code-1',
       position: { x: 300, y: 0 },
       data: { type: BlockEnum.Code },
-    }) as WebhookFlowNode,
+    }),
   ]
 
   const renderAutoGenerateWebhookUrlHook = () =>
@@ -75,9 +75,7 @@ describe('useAutoGenerateWebhookUrl', () => {
     )
 
     await waitFor(() => {
-      const webhookNode = result.current.nodes.find((node) => node.id === 'webhook-1') as
-        | WebhookFlowNode
-        | undefined
+      const webhookNode = result.current.nodes.find((node) => node.id === 'webhook-1')
       expect(webhookNode?.data.webhook_url).toBe('https://example.com/webhook')
       expect(webhookNode?.data.webhook_debug_url).toBe('https://example.com/webhook-debug')
     })
@@ -132,9 +130,7 @@ describe('useAutoGenerateWebhookUrl', () => {
 
     expect(mockRequest).not.toHaveBeenCalled()
 
-    const codeNode = result.current.nodes.find((node) => node.id === 'code-1') as
-      | WebhookFlowNode
-      | undefined
+    const codeNode = result.current.nodes.find((node) => node.id === 'code-1')
     expect(codeNode?.data.webhook_url).toBeUndefined()
   })
 
@@ -188,9 +184,7 @@ describe('useAutoGenerateWebhookUrl', () => {
       'Failed to auto-generate webhook URL:',
       expect.any(Error),
     )
-    const webhookNode = result.current.nodes.find((node) => node.id === 'webhook-1') as
-      | WebhookFlowNode
-      | undefined
+    const webhookNode = result.current.nodes.find((node) => node.id === 'webhook-1')
     expect(webhookNode?.data.webhook_url).toBe('')
     mockRequest.mockResolvedValue({
       webhook_url: 'https://example.com/retry',

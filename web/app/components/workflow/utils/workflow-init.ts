@@ -395,14 +395,14 @@ export const initialEdges = (originEdges: Edge[], originNodes: Node[]) => {
       if (!edge.data?.sourceType && edge.source && nodesMap[edge.source]) {
         edge.data = {
           ...edge.data,
-          sourceType: nodesMap[edge.source]!.data.type!,
+          sourceType: nodesMap[edge.source]!.data.type,
         } as any
       }
 
       if (!edge.data?.targetType && edge.target && nodesMap[edge.target]) {
         edge.data = {
           ...edge.data,
-          targetType: nodesMap[edge.target]!.data.type!,
+          targetType: nodesMap[edge.target]!.data.type,
         } as any
       }
 

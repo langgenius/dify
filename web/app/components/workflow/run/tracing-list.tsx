@@ -123,7 +123,7 @@ const TracingList: FC<TracingListProps> = ({
           {node?.parallelDetail?.branchTitle}
         </div>
         <NodePanel
-          nodeInfo={node!}
+          nodeInfo={node}
           allExecutions={list}
           externalTraceRun={externalTraceRun}
           onShowIterationDetail={

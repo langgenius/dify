@@ -190,10 +190,7 @@ export const useNodesInteractions = () => {
   const { handleNodeIterationChildDrag, handleNodeIterationChildrenCopy } =
     useNodeIterationInteractions()
   const { handleNodeLoopChildDrag, handleNodeLoopChildrenCopy } = useNodeLoopInteractions()
-  const dragNodeStartPosition = useRef({ x: 0, y: 0 } as {
-    x: number
-    y: number
-  })
+  const dragNodeStartPosition = useRef({ x: 0, y: 0 })
   const { nodesMap: nodesMetaDataMap } = useNodesMetaData()
 
   const { saveStateToHistory, undo, redo } = useWorkflowHistory()
@@ -1107,7 +1104,7 @@ export const useNodesInteractions = () => {
           )
         }
 
-        const afterNodesInSameBranch = getAfterNodesInSameBranch(nextNodeId!)
+        const afterNodesInSameBranch = getAfterNodesInSameBranch(nextNodeId)
         const afterNodesInSameBranchIds = afterNodesInSameBranch.map((node) => node.id)
         const newNodes = produce(nodes, (draft) => {
           draft.forEach((node) => {
@@ -1269,7 +1266,7 @@ export const useNodesInteractions = () => {
             [...nodes, newNode],
           )
 
-        const afterNodesInSameBranch = getAfterNodesInSameBranch(nextNodeId!)
+        const afterNodesInSameBranch = getAfterNodesInSameBranch(nextNodeId)
         const afterNodesInSameBranchIds = afterNodesInSameBranch.map((node) => node.id)
         const newNodes = produce(nodes, (draft) => {
           draft.forEach((node) => {
@@ -2413,7 +2410,7 @@ export const useNodesInteractions = () => {
       }
     })
 
-    const outgoers = getOutgoers(selectedNode as Node, nodes as Node[], edges)
+    const outgoers = getOutgoers(selectedNode, nodes as Node[], edges)
     for (let currIdx = 0; currIdx < outgoers.length; currIdx++) {
       const node = outgoers[currIdx]
       const outgoersForNode = getOutgoers(node!, nodes as Node[], edges)
