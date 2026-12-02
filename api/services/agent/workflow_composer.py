@@ -1,25 +1,66 @@
-"""Validate configuration and assemble candidates for Workflow and Snippet Composer."""
+"""Validate, save, and assemble candidates for Workflow and Snippet Composer."""
+
+from typing import Protocol
 
 from machinery.context import RequestContext
 from models.agent_config_entities import DeclaredOutputConfig, effective_declared_outputs
-from services.agent.app_composer import ComposerWorkspaceTools, composer_validation_findings
+from models.agent_soul_state import backfill_cli_tool_ids
+from services.agent.app_composer import (
+    ComposerKnowledgeAuthorization,
+    ComposerWorkspaceTools,
+    composer_validation_findings,
+)
 from services.agent.composer_candidates import previous_node_output_candidates, soul_candidates
 from services.agent.composer_validator import ComposerConfigValidator
-from services.agent.workflow_composer_store import WorkflowComposerStore, WorkflowComposerTarget
-from services.entities.agent_entities import ComposerCandidatesResponse, ComposerSavePayload, ComposerVariant
+from services.agent.workflow_composer_store import (
+    WorkflowComposerStore,
+    WorkflowComposerTarget,
+    render_workflow_composer_state,
+)
+from services.entities.agent_entities import (
+    ComposerCandidatesResponse,
+    ComposerSavePayload,
+    ComposerSaveStrategy,
+    ComposerVariant,
+)
 
 
 class WorkflowComposerDatasetsMissingError(Exception):
     """The configuration references datasets outside the admitted workspace."""
 
 
-class WorkflowComposer:
-    """Operate on detached Composer metadata and discover tools outside database sessions."""
+class LegacyWorkflowComposerSave(Protocol):
+    def __call__(
+        self, context: RequestContext, target: WorkflowComposerTarget, *, node_id: str, payload: ComposerSavePayload
+    ) -> dict[str, object]:
+        """Persist a save strategy that still requires the legacy Composer transaction."""
+        ...
 
-    def __init__(self, *, store: WorkflowComposerStore, workspace_tools: ComposerWorkspaceTools) -> None:
-        """Accept a workspace-scoped store and a tool discovery capability."""
+
+class WorkflowComposer:
+    """Operate on detached Composer state with tenant-scoped saves and reads."""
+
+    def __init__(
+        self,
+        *,
+        store: WorkflowComposerStore,
+        workspace_tools: ComposerWorkspaceTools,
+        authorize_knowledge: ComposerKnowledgeAuthorization,
+        legacy_save: LegacyWorkflowComposerSave,
+    ) -> None:
+        """Use the store for transactions and invoke discovery and authorization outside them."""
         self._store = store
         self._workspace_tools = workspace_tools
+        self._authorize_knowledge = authorize_knowledge
+        self._legacy_save = legacy_save
+
+    def save(
+        self, context: RequestContext, target: WorkflowComposerTarget, *, node_id: str, payload: ComposerSavePayload
+    ) -> dict[str, object]:
+        """Persist the node using the transaction path for its requested save strategy."""
+        if payload.save_strategy == ComposerSaveStrategy.NODE_JOB_ONLY:
+            return self._save_node_job(context, target, node_id=node_id, payload=payload)
+        return self._legacy_save(context, target, node_id=node_id, payload=payload)
 
     def validate(
         self, context: RequestContext, target: WorkflowComposerTarget, *, payload: ComposerSavePayload
@@ -77,3 +118,36 @@ class WorkflowComposer:
             allowed_soul_candidates=soul_lists,
             truncated=outputs_truncated or soul_truncated,
         )
+
+    def _save_node_job(
+        self,
+        context: RequestContext,
+        target: WorkflowComposerTarget,
+        *,
+        node_id: str,
+        payload: ComposerSavePayload,
+    ) -> dict[str, object]:
+        """Persist an authorized node-job edit and return its committed Composer state."""
+        tenant_id = context.active_workspace_id
+        self._store.require_target(tenant_id=tenant_id, target=target)
+        if payload.variant != ComposerVariant.WORKFLOW:
+            raise ValueError("Workflow composer endpoint only accepts workflow variant")
+
+        backfill_cli_tool_ids(payload.agent_soul)
+        ComposerConfigValidator.validate_draft_save_payload(payload)
+        if payload.agent_soul is not None:
+            self._authorize_knowledge(
+                tenant_id=tenant_id,
+                account_id=context.account_id,
+                soul=payload.agent_soul,
+            )
+
+        validation = composer_validation_findings(payload)
+        state = self._store.save_node_job(
+            tenant_id=tenant_id,
+            target=target,
+            node_id=node_id,
+            account_id=context.account_id,
+            payload=payload,
+        )
+        return {**render_workflow_composer_state(state), "validation": validation}

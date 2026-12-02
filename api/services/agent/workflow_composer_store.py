@@ -7,7 +7,7 @@ from typing import NamedTuple, Protocol, TypedDict
 
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from services.agent.app_composer_store import AgentComposerDatasetLabel, AgentComposerIdentity, AgentComposerSnapshot
-from services.entities.agent_entities import ComposerSaveStrategy, ComposerVariant
+from services.entities.agent_entities import ComposerSavePayload, ComposerSaveStrategy, ComposerVariant
 
 
 class WorkflowComposerTargetKind(StrEnum):
@@ -32,6 +32,10 @@ class WorkflowComposerSnippetMissingError(Exception):
 
 class WorkflowComposerCopyRejectedError(Exception):
     """The draft binding or roster source is ineligible for an inline copy."""
+
+
+class WorkflowComposerBindingChangedError(Exception):
+    """The admitted binding no longer points to the inline Agent being edited."""
 
 
 class WorkflowComposerSourceSnapshotChangedError(Exception):
@@ -141,6 +145,18 @@ class WorkflowComposerStore(Protocol):
         self, *, tenant_id: str, target: WorkflowComposerTarget, node_id: str, account_id: str
     ) -> WorkflowComposerCandidateSource:
         """Return detached metadata for an owned target, or empty data when its draft is absent."""
+        ...
+
+    def save_node_job(
+        self,
+        *,
+        tenant_id: str,
+        target: WorkflowComposerTarget,
+        node_id: str,
+        account_id: str,
+        payload: ComposerSavePayload,
+    ) -> WorkflowComposerState:
+        """Recheck ownership and atomically persist the authorized job and graph."""
         ...
 
 

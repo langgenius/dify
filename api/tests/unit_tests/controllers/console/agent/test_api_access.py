@@ -952,6 +952,68 @@ def test_node_composer_resolves_only_the_current_workspace(
     assert composer_backends.tool_tenants == []
 
 
+def test_node_composer_preserves_legacy_version_saves(
+    harness: Harness, node_composer_target: NodeComposerTarget
+) -> None:
+    """Save a new snapshot through the legacy strategy reached by the shared Composer."""
+    initial = harness.client.put(
+        node_composer_target.path,
+        headers=harness.headers,
+        json={"variant": "workflow", "save_strategy": "node_job_only"},
+    )
+    assert initial.status_code == HTTPStatus.OK, initial.get_json()
+    initial_binding = initial.get_json()["binding"]
+    updated = harness.client.put(
+        node_composer_target.path,
+        headers=harness.headers,
+        json={
+            "variant": "workflow",
+            "save_strategy": "save_to_current_version",
+            "soul_lock": {"locked": False},
+            "agent_soul": {"prompt": {"system_prompt": "Updated prompt"}},
+        },
+    )
+    assert updated.status_code == HTTPStatus.OK, updated.get_json()
+    updated_binding = updated.get_json()["binding"]
+    assert updated_binding["id"] == initial_binding["id"]
+    assert updated_binding["current_snapshot_id"] != initial_binding["current_snapshot_id"]
+    with harness.sessions() as session:
+        snapshot = session.get_one(AgentConfigSnapshot, updated_binding["current_snapshot_id"])
+        assert snapshot.config_snapshot_dict["prompt"]["system_prompt"] == "Updated prompt"
+
+
+def test_node_composer_rolls_back_when_build_conversation_cannot_be_saved(
+    harness: Harness, node_composer_target: NodeComposerTarget
+) -> None:
+    """An error inserting the editor conversation rolls back the job, Soul, and graph writes."""
+    target = node_composer_target
+    graph = json.dumps({"nodes": [{"id": "node-1", "data": {}}], "edges": []})
+    with harness.sessions.begin() as session:
+        session.get_one(Workflow, target.workflow_id).graph = graph
+        session.connection().exec_driver_sql(
+            "CREATE TRIGGER reject_build_conversation BEFORE INSERT ON agent_debug_conversations "
+            "BEGIN SELECT RAISE(ABORT, 'cannot save Build conversation'); END"
+        )
+
+    response = harness.client.put(
+        target.path,
+        headers=harness.headers,
+        json={
+            "variant": "workflow",
+            "save_strategy": "node_job_only",
+            "node_job": {"continue_agent_session": True},
+        },
+    )
+    assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    with harness.sessions() as session:
+        assert session.get_one(Workflow, target.workflow_id).graph == graph
+        assert session.scalar(select(WorkflowAgentNodeBinding.id)) is None
+        assert session.scalar(select(Agent.id)) is None
+        assert session.scalar(select(AgentConfigSnapshot.id)) is None
+        assert session.scalar(select(AgentConfigRevision.id)) is None
+        assert session.scalar(select(AgentDebugConversation.id)) is None
+
+
 def test_node_composer_checks_edit_and_roster_create_permissions(
     harness: Harness, node_composer_target: NodeComposerTarget, composer_backends: ComposerBackends
 ) -> None:

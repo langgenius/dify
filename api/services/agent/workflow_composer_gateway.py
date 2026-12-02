@@ -12,12 +12,12 @@ from services.entities.agent_entities import ComposerSavePayload
 class WorkflowComposerGateway:
     """Own sessions around the remaining legacy save operation.
 
-    TODO: Replace the legacy command paths once binding and snapshot writes,
-    KnowledgeFS authorization and retirement have explicit owners.
+    TODO: Move version saves and roster creation once publication binding
+    authorization and App creation can run with one explicit write transaction.
     """
 
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
-        """Use the application's session factory for scoped reads and write transactions."""
+        """Use the application's session factory for the remaining legacy strategies."""
         self._sessions = session_factory
 
     def save(

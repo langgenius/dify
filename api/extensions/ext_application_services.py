@@ -6,6 +6,7 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from typing import cast
 from uuid import uuid4
 
@@ -140,6 +141,7 @@ from services.agent.agent_tracing_config_service import AgentTracingConfigServic
 from services.agent.app_composer import redact_published_agent_composer
 from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.invite_options import AgentInviteOptionsService
+from services.agent.knowledge_spaces import authorize_composer_knowledge
 from services.agent.observability_contracts import AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.roster_package_exporter import RosterAgentPackageExporter
@@ -384,8 +386,7 @@ class ApplicationServices:
     snippet_generation: SnippetGenerateService
     app_generation: AppGenerateService
     workflow_composer_store: WorkflowComposerStore
-    workflow_composer_queries: WorkflowComposer
-    workflow_composer: WorkflowComposerGateway
+    workflow_composer: WorkflowComposer
     agent_versions: AgentVersionService
     agent_invite_options: AgentInviteOptionsService
     agent_observability: AgentObservability
@@ -881,10 +882,12 @@ def build_application_services(
         ),
         app_generation=app_generation,
         workflow_composer_store=workflow_composer_store,
-        workflow_composer_queries=WorkflowComposer(
-            store=workflow_composer_store, workspace_tools=list_workspace_dify_tools
+        workflow_composer=WorkflowComposer(
+            store=workflow_composer_store,
+            workspace_tools=list_workspace_dify_tools,
+            authorize_knowledge=partial(authorize_composer_knowledge, session_factory=database_client),
+            legacy_save=WorkflowComposerGateway(session_factory=database_client).save,
         ),
-        workflow_composer=WorkflowComposerGateway(session_factory=database_client),
         workflow_test_credentials=WorkflowTestCredentialService(
             drafts=AppDefinitionQueryRepository(session_factory=database_client),
             access=BuilderTestAccessGateway(

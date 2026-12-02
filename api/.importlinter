@@ -2247,7 +2247,7 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:workflow-composer-store-boundary]
-name = Workflow Composer query contracts use detached, framework-neutral values
+name = Workflow Composer store contracts use detached, framework-neutral values
 type = forbidden
 source_modules =
     services.agent.workflow_composer_store
@@ -2263,7 +2263,7 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:workflow-composer-service-boundary]
-name = Workflow Composer validation and candidate assembly use injected capabilities
+name = Workflow Composer reads and saves use injected capabilities
 type = forbidden
 source_modules =
     services.agent.workflow_composer
