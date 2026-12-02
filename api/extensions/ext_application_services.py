@@ -31,6 +31,7 @@ from extensions.application_services.agent import (
     build_agent_app_services,
     build_agent_invite_options_service,
     build_agent_observability,
+    build_agent_resource_collection_service,
     build_agent_version_service,
 )
 from extensions.application_services.app import AppServices, build_app_api_key_service, build_app_services
@@ -139,6 +140,7 @@ from services.agent.agent_tracing_config_service import AgentTracingConfigServic
 from services.agent.app_composer import redact_published_agent_composer
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.observability_contracts import AgentObservability
+from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.roster_package_exporter import RosterAgentPackageExporter
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer_gateway import WorkflowComposerGateway
@@ -371,6 +373,7 @@ class ApplicationServices:
     annotation_reply: AnnotationReplyService
     rbac: RBACServices
     agent_apps: AgentAppServices
+    agent_resource_collection: AgentResourceCollectionService
     agent_tools: AgentToolInnerService
     plugin_apps: PluginAppInvocationService
     plugin_nodes: PluginNodeInvocationService
@@ -900,6 +903,7 @@ def build_application_services(
             app_generation=app_generation,
             config_files=file_grant_repository,
         ),
+        agent_resource_collection=build_agent_resource_collection_service(database_client=database_client),
         agent_versions=build_agent_version_service(database_client=database_client),
         agent_invite_options=build_agent_invite_options_service(
             database_client=database_client, rbac_members=rbac.members

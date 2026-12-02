@@ -34,7 +34,11 @@ import {
   createExternalAgentDetail,
 } from '@/test/console/external-agents'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import {
+  createConsoleQueryWrapper,
+  seedFeatures,
+  seedSystemFeatures,
+} from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
@@ -1149,6 +1153,34 @@ describe('useChecklist', () => {
 })
 
 describe('useChecklistBeforePublish', () => {
+  it.each([
+    { edition: 'CLOUD', depthLimit: 2, canPublish: false },
+    { edition: 'CLOUD', depthLimit: 3, canPublish: true },
+    { edition: 'CLOUD', depthLimit: null, canPublish: false },
+    { edition: 'COMMUNITY', depthLimit: null, canPublish: true },
+  ] as const)(
+    'checks a three-node branch on $edition against workspace depth $depthLimit',
+    async ({ edition, depthLimit, canPublish }) => {
+      const queryClient = createChecklistQueryClient()
+      seedSystemFeatures(queryClient, { deployment_edition: edition })
+      seedFeatures(queryClient, { workflow_max_tree_depth: depthLimit })
+      const { nodes, edges } = buildConnectedGraph()
+      const { wrapper } = createChecklistWrapper(
+        { nodes: initialNodes(nodes, edges), edges },
+        { queryClient },
+      )
+      const { result } = renderHook(() => useChecklistBeforePublish(), { wrapper })
+
+      await act(async () =>
+        expect(await result.current.handleCheckBeforePublish()).toBe(canPublish),
+      )
+      if (depthLimit !== null && !canPublish)
+        expect(
+          screen.getByText(`workflow.common.maxTreeDepth:{"depth":${depthLimit}}`),
+        ).toBeVisible()
+    },
+  )
+
   it('blocks publishing with the trigger conflict on the App user authorization source', async () => {
     const { nodes, edges, options } = buildReusableToolGraph()
     const { wrapper } = createChecklistWrapper(

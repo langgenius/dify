@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { zGetFeaturesResponse } from './generated/api/console/features/zod.gen.ts'
 
-const workflowAgentFeatures = { workflow_agent_text_variable_character_limit: 4000 }
+const workflowFeatures = {
+  workflow_agent_text_variable_character_limit: 4000,
+  workflow_max_tree_depth: null,
+}
 
 describe('Console EndUser auth configuration contract', () => {
   it.each([false, true])('preserves Console configuration availability: %s', (enabled) => {
     expect(
-      zGetFeaturesResponse.parse({ ...workflowAgentFeatures, end_user_auth_enabled: enabled }),
+      zGetFeaturesResponse.parse({ ...workflowFeatures, end_user_auth_enabled: enabled }),
     ).toMatchObject({
-      ...workflowAgentFeatures,
+      ...workflowFeatures,
       end_user_auth_enabled: enabled,
     })
   })
@@ -16,7 +19,7 @@ describe('Console EndUser auth configuration contract', () => {
   it('does not infer Console availability from WebApp policies or a missing flag', () => {
     expect(
       zGetFeaturesResponse.safeParse({
-        ...workflowAgentFeatures,
+        ...workflowFeatures,
         account_login_enabled: true,
         allow_anonymous_end_user_auth: true,
       }).success,
@@ -25,8 +28,7 @@ describe('Console EndUser auth configuration contract', () => {
 
   it.each([null, 'true', 'false', 0, 1])('rejects a non-boolean Console flag: %j', (value) => {
     expect(
-      zGetFeaturesResponse.safeParse({ ...workflowAgentFeatures, end_user_auth_enabled: value })
-        .success,
+      zGetFeaturesResponse.safeParse({ ...workflowFeatures, end_user_auth_enabled: value }).success,
     ).toBe(false)
   })
 })

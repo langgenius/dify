@@ -8,5 +8,6 @@ export const createFeaturesFixture = (
   zGetFeaturesResponse.parse({
     end_user_auth_enabled: false,
     workflow_agent_text_variable_character_limit: 4000,
+    workflow_max_tree_depth: null,
     ...overrides,
   })

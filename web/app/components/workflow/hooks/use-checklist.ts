@@ -47,6 +47,7 @@ import {
 import { toExternalAgentOverview } from '@/features/agent-v2/external-agent/model'
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { getExternalAgentNodeIssues } from '@/features/agent-v2/external-agent/workflow-preview/validation'
+import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { fetchDatasets } from '@/service/datasets'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
@@ -821,6 +822,7 @@ export const useChecklistBeforePublish = () => {
   const language = useGetLanguage()
   const queryClient = useQueryClient()
   const workspaceId = useAtomValue(currentWorkspaceIdAtom)
+  const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const store = useStoreApi()
   const { setNodes } = useCollaborativeWorkflow()
   const { nodesMap: nodesExtraData } = useNodesMetaData()
@@ -916,8 +918,20 @@ export const useChecklistBeforePublish = () => {
     const endUserAuthTriggerConflictNodeIds = getEndUserAuthTriggerConflictNodeIds(filteredNodes)
     const { validNodes, maxDepth } = getValidTreeNodes(filteredNodes, edges)
 
-    if (maxDepth > MAX_TREE_DEPTH) {
-      toast.error(t(($) => $['common.maxTreeDepth'], { ns: 'workflow', depth: MAX_TREE_DEPTH }))
+    let depthLimit = MAX_TREE_DEPTH
+    if (resourceKind === 'app' && deploymentEdition === 'CLOUD') {
+      try {
+        const features = await queryClient.query(consoleQuery.features.get.queryOptions())
+        if (features.workflow_max_tree_depth == null)
+          throw new Error('Missing Cloud workflow depth limit')
+        depthLimit = features.workflow_max_tree_depth
+      } catch (error) {
+        reportRequestError(error)
+        return false
+      }
+    }
+    if (maxDepth > depthLimit) {
+      toast.error(t(($) => $['common.maxTreeDepth'], { ns: 'workflow', depth: depthLimit }))
       return false
     }
 
@@ -1246,6 +1260,7 @@ export const useChecklistBeforePublish = () => {
     modelProviders,
     resourceKind,
     workspaceId,
+    deploymentEdition,
   ])
 
   return {
