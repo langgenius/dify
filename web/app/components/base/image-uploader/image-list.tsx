@@ -156,9 +156,12 @@ const ImageList: FC<ImageListProps> = ({
           </li>
         ))}
       </ul>
-      {imagePreviewUrl && (
-        <ImagePreview url={imagePreviewUrl} onCancel={() => setImagePreviewUrl('')} title="" />
-      )}
+      <ImagePreview
+        open={Boolean(imagePreviewUrl)}
+        url={imagePreviewUrl}
+        onCancel={() => setImagePreviewUrl('')}
+        title=""
+      />
     </>
   )
 }

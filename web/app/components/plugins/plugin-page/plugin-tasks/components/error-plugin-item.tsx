@@ -130,12 +130,13 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
         action={renderAction()}
         onClear={onClear}
       />
-      {showInstallModal && installPayload && canInstallPlugin && (
+      {installPayload && canInstallPlugin && (
         <PluginInstallPermissionProvider
           canInstallPlugin={canInstallPlugin}
           currentDifyVersion={currentDifyVersion}
         >
           <InstallFromMarketplace
+            open={showInstallModal}
             uniqueIdentifier={installPayload.uniqueIdentifier}
             manifest={installPayload.manifest}
             onClose={() => setShowInstallModal(false)}

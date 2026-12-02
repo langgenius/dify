@@ -354,12 +354,13 @@ function FeaturedTriggerUninstalledItem({
           />
         </div>
       </div>
-      {isInstallModalOpen && canInstallPlugin && (
+      {canInstallPlugin && (
         <PluginInstallPermissionProvider
           canInstallPlugin={canInstallPlugin}
           currentDifyVersion={currentDifyVersion}
         >
           <InstallFromMarketplace
+            open={isInstallModalOpen}
             uniqueIdentifier={plugin.latest_package_identifier}
             manifest={plugin}
             onSuccess={async () => {

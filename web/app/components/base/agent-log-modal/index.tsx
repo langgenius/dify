@@ -10,11 +10,12 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { RiCloseLine } from '@remixicon/react'
 import { useClickAway } from 'ahooks'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AgentLogDetail from './detail'
 
 type AgentLogModalProps = Readonly<{
+  open?: boolean
   appId: string
   currentLogItem?: IChatItem
   width: number
@@ -22,6 +23,7 @@ type AgentLogModalProps = Readonly<{
   onCancel: () => void
 }>
 const AgentLogModal: FC<AgentLogModalProps> = ({
+  open,
   appId,
   currentLogItem,
   width,
@@ -31,6 +33,21 @@ const AgentLogModal: FC<AgentLogModalProps> = ({
   const { t } = useTranslation(['appLog', 'common'])
   const ref = useRef(null)
   const mountedRef = useRef(false)
+  const hasLog = Boolean(currentLogItem?.conversationId)
+  const isDialogOpen = Boolean(floating) && (open ?? hasLog)
+  const [retainedLogItem, setRetainedLogItem] = useState<IChatItem | undefined>(() =>
+    isDialogOpen && hasLog ? currentLogItem : undefined,
+  )
+
+  if (
+    isDialogOpen &&
+    hasLog &&
+    currentLogItem &&
+    (currentLogItem.id !== retainedLogItem?.id ||
+      currentLogItem.conversationId !== retainedLogItem?.conversationId)
+  ) {
+    setRetainedLogItem(currentLogItem)
+  }
 
   useClickAway(() => {
     if (mountedRef.current && !floating) onCancel()
@@ -43,25 +60,16 @@ const AgentLogModal: FC<AgentLogModalProps> = ({
     }
   }, [])
 
-  if (!currentLogItem || !currentLogItem.conversationId) return null
-
-  const detailContent = (
-    <>
-      <AgentLogDetail
-        appId={appId}
-        conversationID={currentLogItem.conversationId}
-        messageID={currentLogItem.id}
-        log={currentLogItem}
-      />
-    </>
-  )
-
   if (floating) {
+    const activeLogItem = retainedLogItem?.conversationId ? retainedLogItem : undefined
     return (
       <Dialog
-        open
-        onOpenChange={(open) => {
-          if (!open) onCancel()
+        open={isDialogOpen && Boolean(activeLogItem)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) onCancel()
+        }}
+        onOpenChangeComplete={(nextOpen) => {
+          if (!nextOpen) setRetainedLogItem(undefined)
         }}
       >
         <DialogPortal>
@@ -78,12 +86,32 @@ const AgentLogModal: FC<AgentLogModalProps> = ({
             >
               <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
             </button>
-            {detailContent}
+            {activeLogItem?.conversationId && (
+              <AgentLogDetail
+                appId={appId}
+                conversationID={activeLogItem.conversationId}
+                messageID={activeLogItem.id}
+                log={activeLogItem}
+              />
+            )}
           </DialogPopup>
         </DialogPortal>
       </Dialog>
     )
   }
+
+  if (!currentLogItem || !currentLogItem.conversationId) return null
+
+  const detailContent = (
+    <>
+      <AgentLogDetail
+        appId={appId}
+        conversationID={currentLogItem.conversationId}
+        messageID={currentLogItem.id}
+        log={currentLogItem}
+      />
+    </>
+  )
 
   return (
     <div

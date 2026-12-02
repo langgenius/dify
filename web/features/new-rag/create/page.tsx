@@ -480,6 +480,7 @@ function CreateKnowledgeSession() {
 
   return (
     <Dialog
+      // oxlint-disable-next-line dify/no-always-open-overlay -- Route-owned dialog stays open while mounted on the creation route and dismisses by navigating away.
       open
       disablePointerDismissal
       onOpenChange={(open) => {

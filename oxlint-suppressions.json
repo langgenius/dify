@@ -200,17 +200,11 @@
     }
   },
   "web/app/account/(commonLayout)/delete-account/components/feed-back.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
   },
   "web/app/account/(commonLayout)/delete-account/index.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -222,11 +216,6 @@
   },
   "web/app/components/access-rules-editor/batch-action.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/account/change-email-dialog.tsx": {
-    "dify/no-always-open-overlay": {
       "count": 1
     }
   },
@@ -387,9 +376,6 @@
     }
   },
   "web/app/components/app/configuration/config/agent/agent-tools/setting-built-in-tool.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 4
     }
@@ -518,11 +504,6 @@
       "count": 2
     },
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/create-from-dsl-modal/dsl-confirm-modal.tsx": {
-    "dify/no-always-open-overlay": {
       "count": 1
     }
   },
@@ -662,9 +643,6 @@
     }
   },
   "web/app/components/apps/import-from-marketplace-template-modal.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -679,11 +657,6 @@
   },
   "web/app/components/auth-shell/header.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/agent-log-modal/index.tsx": {
-    "dify/no-always-open-overlay": {
       "count": 1
     }
   },
@@ -1013,9 +986,6 @@
     }
   },
   "web/app/components/base/image-uploader/image-preview.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     },
@@ -1068,11 +1038,6 @@
       "count": 4
     }
   },
-  "web/app/components/base/message-log-modal/index.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    }
-  },
   "web/app/components/base/notion-page-selector/base.tsx": {
     "typescript/no-floating-promises": {
       "count": 3
@@ -1080,11 +1045,6 @@
   },
   "web/app/components/base/param-item/index.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/hitl-input-block/component-ui.tsx": {
-    "dify/no-always-open-overlay": {
       "count": 1
     }
   },
@@ -1179,9 +1139,6 @@
     }
   },
   "web/app/components/datasets/common/image-previewer/index.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 2
     }
@@ -1197,11 +1154,6 @@
   "web/app/components/datasets/create-from-pipeline/__tests__/footer.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 5
-    }
-  },
-  "web/app/components/datasets/create-from-pipeline/create-options/create-from-dsl-modal/dsl-confirm-modal.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
     }
   },
   "web/app/components/datasets/create-from-pipeline/create-options/create-from-dsl-modal/hooks/__tests__/use-dsl-import.spec.tsx": {
@@ -1596,23 +1548,12 @@
       "count": 2
     }
   },
-  "web/app/components/datasets/metadata/edit-metadata-batch/modal.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/metadata/hooks/use-metadata-document.ts": {
     "typescript/no-explicit-any": {
       "count": 1
     }
   },
   "web/app/components/datasets/metadata/metadata-dataset/dataset-metadata-drawer.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 2
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 2
     }
@@ -1688,9 +1629,6 @@
     }
   },
   "web/app/components/explore/try-app/index.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -1799,11 +1737,6 @@
   },
   "web/app/components/header/account-setting/members-page/transfer-ownership-content/index.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/menu-dialog.tsx": {
-    "dify/no-always-open-overlay": {
       "count": 1
     }
   },
@@ -1936,9 +1869,6 @@
     }
   },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-list.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -1973,11 +1903,6 @@
   },
   "web/app/components/header/account-setting/permissions-page/index.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/permissions-page/role-list/copy-members-confirm-dialog.tsx": {
-    "dify/no-always-open-overlay": {
       "count": 1
     }
   },
@@ -2087,11 +2012,6 @@
       "count": 3
     }
   },
-  "web/app/components/plugins/install-plugin/install-bundle/index.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/install-plugin/install-bundle/steps/install.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -2125,11 +2045,6 @@
       "count": 3
     }
   },
-  "web/app/components/plugins/install-plugin/install-from-local-package/index.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/install-plugin/install-from-local-package/steps/install.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -2146,9 +2061,6 @@
     }
   },
   "web/app/components/plugins/install-plugin/install-from-marketplace/index.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -2327,11 +2239,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/plugin-detail-panel/endpoint-modal.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/plugin-detail-panel/model-list.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -2349,11 +2256,6 @@
   },
   "web/app/components/plugins/plugin-detail-panel/model-selector/tts-params-panel.tsx": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/strategy-detail.tsx": {
-    "dify/no-always-open-overlay": {
       "count": 1
     }
   },
@@ -2383,25 +2285,16 @@
     }
   },
   "web/app/components/plugins/plugin-detail-panel/subscription-list/edit/apikey-edit-modal.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
   },
   "web/app/components/plugins/plugin-detail-panel/subscription-list/edit/manual-edit-modal.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
   },
   "web/app/components/plugins/plugin-detail-panel/subscription-list/edit/oauth-edit-modal.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -2430,9 +2323,6 @@
     }
   },
   "web/app/components/plugins/plugin-detail-panel/trigger/event-detail-drawer.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 5
     }
@@ -2587,9 +2477,6 @@
     }
   },
   "web/app/components/rag-pipeline/components/publish-as-knowledge-pipeline-modal.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -2795,9 +2682,6 @@
     }
   },
   "web/app/components/snippets/import-snippet-dsl-dialog.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -2807,24 +2691,11 @@
       "count": 6
     }
   },
-  "web/app/components/tools/edit-custom-collection-modal/config-credentials.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    }
-  },
   "web/app/components/tools/edit-custom-collection-modal/index.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 2
     },
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/tools/edit-custom-collection-modal/test-api.tsx": {
-    "dify/no-always-open-overlay": {
       "count": 1
     }
   },
@@ -2897,11 +2768,6 @@
   "web/app/components/tools/workflow-tool/hooks/use-configure-button.ts": {
     "typescript/no-floating-promises": {
       "count": 4
-    }
-  },
-  "web/app/components/tools/workflow-tool/index.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
     }
   },
   "web/app/components/workflow-app/__tests__/index.spec.tsx": {
@@ -3924,9 +3790,6 @@
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/conversation-variable-modal.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -4132,9 +3995,6 @@
     }
   },
   "web/app/education/expire-notice/modal.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -4445,9 +4305,6 @@
     }
   },
   "web/features/new-rag/create/page.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
