@@ -120,7 +120,10 @@ function ObservedField({ children, ...props }: React.ComponentProps<typeof Field
   )
 }
 function stateOf(screen: Awaited<ReturnType<typeof render>>) {
-  return JSON.parse(screen.getByTestId('field-state').element().textContent!)
+  return JSON.parse(screen.getByTestId('field-state').element().textContent ?? '') as Record<
+    string,
+    unknown
+  >
 }
 
 it.each(families)(
@@ -184,7 +187,7 @@ it.each(families)(
 it.each(families)(
   '$name validates committed changes, leaves drafts untouched, and resets the field',
   async (family) => {
-    const changed = vi.fn()
+    const changed = vi.fn<NonNullable<ExampleProps['onValueChange']>>()
     const validate = vi.fn(() => null)
     const screen = await render(
       <Form aria-label="Booking" validationMode="onChange">
@@ -204,14 +207,14 @@ it.each(families)(
       })
       .element()
     await family.choose(screen)
-    expect(changed).toHaveBeenCalledExactlyOnceWith(
-      expect.anything(),
+    expect(changed).toHaveBeenCalledOnce()
+    expect(changed.mock.calls[0]?.[1]).toEqual(
       expect.objectContaining({
         reason: 'item-press',
-        event: expect.any(Event),
         trigger: commitButton,
       }),
     )
+    expect(changed.mock.calls[0]?.[1].event).toBeInstanceOf(Event)
     expect(stateOf(screen)).toMatchObject({ dirty: true, filled: true })
     expect(validate).toHaveBeenCalled()
     expect(
@@ -222,8 +225,9 @@ it.each(families)(
     await screen.getByRole('button', { name: 'Reset booking' }).click()
     expect(changed).toHaveBeenLastCalledWith(
       family.initial,
-      expect.objectContaining({ reason: 'reset', event: expect.any(Event) }),
+      expect.objectContaining({ reason: 'reset' }),
     )
+    expect(changed.mock.calls.at(-1)?.[1].event).toBeInstanceOf(Event)
     expect(
       new FormData(screen.getByRole('form', { name: 'Booking' }).element() as HTMLFormElement).get(
         'departure',
@@ -599,7 +603,7 @@ it('preserves the current value and dirty state when reset is canceled by the pi
 })
 
 it('revalidates a required field after a committed selection', async () => {
-  const submitted = vi.fn()
+  const submitted = vi.fn<(values: { departure?: string }) => void>()
   const screen = await render(
     <Form onFormSubmit={submitted}>
       <Field name="departure">
@@ -624,10 +628,10 @@ it('revalidates a required field after a committed selection', async () => {
     .element(screen.getByText('Departure is required.', { exact: true }))
     .not.toBeInTheDocument()
   await screen.getByRole('button', { name: 'Submit booking' }).click()
-  expect(submitted).toHaveBeenCalledExactlyOnceWith(
-    { departure: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) },
-    expect.anything(),
-  )
+  expect(submitted).toHaveBeenCalledOnce()
+  const [submittedValues] = submitted.mock.calls[0]!
+  expect(Object.keys(submittedValues)).toEqual(['departure'])
+  expect(submittedValues.departure).toMatch(/^\d{4}-\d{2}-\d{2}$/)
 })
 
 it('compares DateTimePicker dirty state by instant instead of Date object identity', async () => {
@@ -746,7 +750,7 @@ it('clears Field custom validity on reset and validates the restored value on th
 })
 
 it('integrates native invalid events with Field without marking an unchanged value dirty', async () => {
-  const submitted = vi.fn((event: React.FormEvent) => event.preventDefault())
+  const submitted = vi.fn((event: React.SubmitEvent) => event.preventDefault())
   const screen = await render(
     <form onSubmit={submitted}>
       <ObservedField name="departure">
@@ -790,6 +794,7 @@ it('ignores a pending validation result after reset', async () => {
   await expect.element(screen.getByRole('button', { name: 'Departure Jan 15, 2025' })).toBeVisible()
   await React.act(async () => {
     finishValidation!('Stale validation error.')
+    await Promise.resolve()
   })
   await expect
     .element(screen.getByText('Stale validation error.', { exact: true }))
@@ -894,7 +899,7 @@ it('keeps Clear inside the field focus boundary while dismissing an open popup',
 })
 
 it('preserves Field native custom validity when only picker validation copy changes', async () => {
-  const submitted = vi.fn((event: React.FormEvent) => event.preventDefault())
+  const submitted = vi.fn((event: React.SubmitEvent) => event.preventDefault())
   function Example({ message }: { message: string }) {
     return (
       <form onSubmit={submitted}>
@@ -1012,7 +1017,7 @@ it.each(['PickerLabel', 'FieldLabel'] as const)(
 )
 
 async function setupConstraintClearedForm() {
-  const submitted = vi.fn((event: React.FormEvent) => event.preventDefault())
+  const submitted = vi.fn((event: React.SubmitEvent) => event.preventDefault())
   function Example({ minDate }: { minDate: string }) {
     return (
       <form onSubmit={submitted}>
