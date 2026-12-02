@@ -210,7 +210,8 @@ def test_sqlite_upgrade_downgrade_reupgrade_preserves_native_rows_and_indexes(tm
 def test_revision_is_one_nonempty_child_of_the_existing_main_head() -> None:
     """Unreleased development merge nodes do not enter the public revision graph."""
     scripts = ScriptDirectory(str(API / "migrations"))
-    assert scripts.get_heads() == [REVISION]
+    assert scripts.get_heads() == ["a9f07c7f10cf"]
+    assert scripts.get_revision("a9f07c7f10cf").down_revision == REVISION
     current = scripts.get_revision(REVISION)
     assert current is not None
     assert current.down_revision == UPSTREAM_HEAD
