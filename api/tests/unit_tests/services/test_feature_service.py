@@ -11,13 +11,13 @@ from services.account_education_service import EDUCATION_EDITIONS
 from services.billing_client import billing
 from services.entities.feature_entities import FeatureModel, LimitationModel
 from services.errors.billing import BillingUpstreamInvalidResponseError, BillingUpstreamUnavailableError
-from services.feature_service import FeatureService, ProviderCatalogBilling
+from services.feature_service import FeatureService, ProviderCatalogBilling, WorkflowPublishEntitlement
 from services.system_feature_service import SystemFeatureService
 from tests.helpers import billing_builders as builders
 
 
 @pytest.mark.parametrize("edition", [DeploymentEdition.COMMUNITY, DeploymentEdition.ENTERPRISE])
-def test_local_workflow_depth_never_calls_billing(
+def test_local_workflow_publish_entitlement_never_calls_billing(
     config_overrides: Callable[..., None], edition: DeploymentEdition
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=edition)
@@ -25,11 +25,11 @@ def test_local_workflow_depth_never_calls_billing(
         "services.feature_service.BillingService.get_info",
         side_effect=AssertionError("unexpected billing lookup"),
     ):
-        assert FeatureService.get_workflow_max_tree_depth("tenant-1") is None
+        assert FeatureService.get_workflow_publish_entitlement("tenant-1") is None
 
 
 @pytest.mark.parametrize(("plan", "depth"), [("sandbox", 30), ("professional", 100), ("team", 150)])
-def test_cloud_workflow_depth_reads_subscription_info(
+def test_cloud_workflow_publish_entitlement_reads_subscription_info(
     config_overrides: Callable[..., None], plan: str, depth: int
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
@@ -37,11 +37,14 @@ def test_cloud_workflow_depth_reads_subscription_info(
         "services.feature_service.BillingService.get_info",
         return_value=builders.subscription_info(plan, workflow_max_tree_depth=depth),
     ) as get_info:
-        assert FeatureService.get_workflow_max_tree_depth("tenant-1") == depth
+        assert FeatureService.get_workflow_publish_entitlement("tenant-1") == WorkflowPublishEntitlement(
+            plan=CloudPlan(plan),
+            workflow_max_tree_depth=depth,
+        )
     get_info.assert_called_once_with("tenant-1", exclude_vector_space=True)
 
 
-def test_cloud_workflow_depth_requires_a_positive_limit(config_overrides: Callable[..., None]) -> None:
+def test_cloud_workflow_publish_entitlement_requires_a_positive_limit(config_overrides: Callable[..., None]) -> None:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
     with (
         patch(
@@ -50,7 +53,7 @@ def test_cloud_workflow_depth_requires_a_positive_limit(config_overrides: Callab
         ),
         pytest.raises(BillingUpstreamInvalidResponseError),
     ):
-        FeatureService.get_workflow_max_tree_depth("tenant-1")
+        FeatureService.get_workflow_publish_entitlement("tenant-1")
 
 
 def test_get_features_rejects_non_positive_cloud_workflow_depth(config_overrides: Callable[..., None]) -> None:

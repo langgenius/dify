@@ -59,6 +59,14 @@ class ProviderCatalogBilling:
         return CreditPoolService.get_pool_if_available(tenant_id=self.tenant_id, pool_type=self.pool_type)
 
 
+@dataclass(frozen=True)
+class WorkflowPublishEntitlement:
+    """Cloud subscription limits needed to publish one workflow without duplicate Billing reads."""
+
+    plan: CloudPlan
+    workflow_max_tree_depth: int
+
+
 class FeatureService:
     @staticmethod
     def _validate_workflow_max_tree_depth(limit: int) -> int:
@@ -67,15 +75,19 @@ class FeatureService:
         return limit
 
     @classmethod
-    def get_workflow_max_tree_depth(cls, tenant_id: str) -> int | None:
-        """For an admitted workspace, return its positive Cloud depth limit or propagate a billing failure.
+    def get_workflow_publish_entitlement(cls, tenant_id: str) -> WorkflowPublishEntitlement | None:
+        """For an admitted workspace, return its Cloud publish limits or ``None`` outside Cloud.
 
-        Other editions do not consult Billing; their editor keeps its deployment-level limit.
+        On Cloud this makes one subscription read and requires a positive branch depth limit;
+        other editions never consult Billing. Billing failures propagate so callers fail closed.
         """
         if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
             return None
         billing_info = BillingService.get_info(tenant_id, exclude_vector_space=True)
-        return cls._validate_workflow_max_tree_depth(billing_info.workflow_max_tree_depth)
+        return WorkflowPublishEntitlement(
+            plan=CloudPlan(billing_info.subscription.plan),
+            workflow_max_tree_depth=cls._validate_workflow_max_tree_depth(billing_info.workflow_max_tree_depth),
+        )
 
     @staticmethod
     def is_im_centrally_managed() -> bool:

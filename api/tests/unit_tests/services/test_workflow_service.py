@@ -88,6 +88,7 @@ from services.errors.workflow_service import (
     WorkflowDraftInitializationBusyError,
     WorkflowInUseError,
 )
+from services.feature_service import WorkflowPublishEntitlement
 from services.file_adapters import build_file_service
 from services.workflow import draft_creation_lock
 from services.workflow_ref_service import WorkflowRef
@@ -194,7 +195,6 @@ def test_cloud_publication_uses_the_apps_tenant_depth(
             "subscription_get_subscription_info",
             return_value=builders.subscription_info(workflow_max_tree_depth=limit),
         ) as read_subscription,
-        patch.object(workflow_service_module.FeatureService, "get_workspace_plan", return_value=CloudPlan.SANDBOX),
         workflow_service_module.app_published_workflow_was_updated.muted(),
     ):
         if allowed:
@@ -1906,8 +1906,10 @@ class TestWorkflowServiceCases:
             sqlite_session.commit()
 
             with (
-                patch("services.workflow_service.FeatureService.get_workspace_plan", return_value=CloudPlan.SANDBOX),
-                patch("services.workflow_service.FeatureService.get_workflow_max_tree_depth", return_value=30),
+                patch(
+                    "services.workflow_service.FeatureService.get_workflow_publish_entitlement",
+                    return_value=WorkflowPublishEntitlement(plan=CloudPlan.SANDBOX, workflow_max_tree_depth=30),
+                ),
                 patch("services.workflow_service.app_published_workflow_was_updated"),
             ):
                 if exceeds_limit:
