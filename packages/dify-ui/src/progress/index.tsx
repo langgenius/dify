@@ -164,5 +164,92 @@ function ProgressCircle({
   )
 }
 
-export { ProgressCircle }
-export type { ProgressCircleProps }
+const Progress = BaseProgress.Root
+type ProgressProps = BaseProgress.Root.Props
+
+const progressTrackClassName =
+  'relative block h-2 w-full overflow-hidden rounded-full bg-divider-deep'
+
+type ProgressTrackProps = BaseProgress.Track.Props
+
+function ProgressTrack({ className, ...props }: ProgressTrackProps) {
+  return (
+    <BaseProgress.Track
+      className={(state) => cn(progressTrackClassName, resolveClassName(className, state))}
+      {...props}
+    />
+  )
+}
+
+const progressIndicatorVariants = cva(
+  'block h-full rounded-full transition-[width] data-indeterminate:w-full motion-safe:data-indeterminate:animate-pulse motion-reduce:transition-none',
+  {
+    variants: {
+      tone: {
+        brand:
+          'bg-components-button-primary-bg data-indeterminate:bg-components-button-primary-bg/30',
+        neutral:
+          'bg-components-progress-bar-progress-solid data-indeterminate:bg-components-progress-bar-progress-solid/30',
+        warning:
+          'bg-components-progress-warning-progress data-indeterminate:bg-components-progress-warning-progress/30',
+        error:
+          'bg-components-progress-error-progress data-indeterminate:bg-components-progress-error-progress/30',
+      },
+    },
+    defaultVariants: {
+      tone: 'brand',
+    },
+  },
+)
+
+type ProgressTone = NonNullable<VariantProps<typeof progressIndicatorVariants>['tone']>
+
+type ProgressIndicatorProps = BaseProgress.Indicator.Props & {
+  tone?: ProgressTone
+}
+
+function ProgressIndicator({ className, tone, ...props }: ProgressIndicatorProps) {
+  return (
+    <BaseProgress.Indicator
+      className={(state) =>
+        cn(progressIndicatorVariants({ tone }), resolveClassName(className, state))
+      }
+      {...props}
+    />
+  )
+}
+
+const progressLabelClassName = 'system-sm-medium text-text-primary'
+type ProgressLabelProps = BaseProgress.Label.Props
+
+function ProgressLabel({ className, ...props }: ProgressLabelProps) {
+  return (
+    <BaseProgress.Label
+      className={(state) => cn(progressLabelClassName, resolveClassName(className, state))}
+      {...props}
+    />
+  )
+}
+
+const progressValueClassName = 'system-sm-medium text-text-secondary tabular-nums'
+type ProgressValueProps = BaseProgress.Value.Props
+
+function ProgressValue({ className, ...props }: ProgressValueProps) {
+  return (
+    <BaseProgress.Value
+      className={(state) => cn(progressValueClassName, resolveClassName(className, state))}
+      {...props}
+    />
+  )
+}
+
+export { Progress, ProgressCircle, ProgressIndicator, ProgressLabel, ProgressTrack, ProgressValue }
+export type {
+  ProgressCircleProps,
+  ProgressIndicatorProps,
+  ProgressLabelProps,
+  ProgressProps,
+  ProgressTone,
+  ProgressTrackProps,
+  ProgressValueProps,
+}

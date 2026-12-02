@@ -1,7 +1,28 @@
-import type { ProgressCircleProps } from '@langgenius/dify-ui/progress'
+import type { ProgressCircleProps, ProgressProps } from '@langgenius/dify-ui/progress'
 import type * as React from 'react'
-import { ProgressCircle } from '@langgenius/dify-ui/progress'
+import {
+  Progress,
+  ProgressCircle,
+  ProgressIndicator,
+  ProgressLabel,
+  ProgressTrack,
+  ProgressValue,
+} from '@langgenius/dify-ui/progress'
 import { expectTypeOf } from 'vite-plus/test'
+
+export function progressTypeContracts() {
+  expectTypeOf<ProgressProps['value']>().toEqualTypeOf<number | null>()
+
+  return (
+    <Progress value={60} getAriaValueText={(_formatted, value) => `${value ?? 0}%`}>
+      <ProgressLabel>Export</ProgressLabel>
+      <ProgressValue />
+      <ProgressTrack>
+        <ProgressIndicator tone="brand" />
+      </ProgressTrack>
+    </Progress>
+  )
+}
 
 export function progressCircleTypeContracts(divRef: React.Ref<HTMLDivElement>) {
   expectTypeOf<ProgressCircleProps['value']>().toEqualTypeOf<number | null>()
