@@ -5,15 +5,15 @@ import { basePath } from '@/utils/var'
 
 export type LogExportKind = 'conversation' | 'workflow' | 'agent'
 export type LogExportStatus = 'pending' | 'processing' | 'ready' | 'failed' | 'canceled'
-export type LogExportStage = 'preparing' | 'writing' | 'uploading'
+type LogExportStage = 'preparing' | 'writing' | 'uploading'
 export type LogExportEmailState = 'off' | 'waiting' | 'queued'
 
-export type LogExportTaskProgress = {
+type LogExportTaskProgress = {
   stage: LogExportStage
   rows_written: number
 }
 
-export type LogExportCreatedTask = {
+type LogExportCreatedTask = {
   task_id: string
   status: 'pending'
   estimated_rows?: number | null

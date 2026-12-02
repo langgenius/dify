@@ -49,7 +49,7 @@ def test_log_filter_id_lists_enforce_max_length(model_cls: type[BaseModel], fiel
     """Reject oversized identity ID lists before they hit SQL IN clauses or Redis task payloads."""
     valid_ids = [str(uuid4()) for _ in range(MAX_LOG_FILTER_IDS)]
     validated = model_cls.model_validate({field_name: valid_ids})
-    assert len(getattr(validated, field_name)) == MAX_LOG_FILTER_IDS
+    assert len(validated.model_dump()[field_name]) == MAX_LOG_FILTER_IDS
 
     with pytest.raises(ValidationError):
         model_cls.model_validate({field_name: [*valid_ids, str(uuid4())]})

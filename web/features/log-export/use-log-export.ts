@@ -19,7 +19,7 @@ import { isLogExportActive } from './types'
 
 const READY_EMAIL_WAIT_TIMEOUT_MS = 10_000
 
-export type LogExportPhase = 'checking' | 'exporting' | 'retry-status' | 'selecting'
+type LogExportPhase = 'checking' | 'exporting' | 'retry-status' | 'selecting'
 
 export type LogExportCancellation = {
   pending: boolean
@@ -27,7 +27,7 @@ export type LogExportCancellation = {
   onCancel: () => void
 }
 
-export type LogExportEmailNotification = {
+type LogExportEmailNotification = {
   state: LogExportEmailState
   pending: boolean
   updateFailed: boolean

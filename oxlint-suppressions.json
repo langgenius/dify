@@ -453,11 +453,6 @@
       "count": 2
     }
   },
-  "web/app/components/app/workflow-log/__tests__/filter.browser.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 7
-    }
-  },
   "web/app/components/apps/__tests__/app-card.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 7
