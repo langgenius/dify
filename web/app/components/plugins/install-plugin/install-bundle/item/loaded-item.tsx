@@ -4,12 +4,11 @@ import type { FC } from 'react'
 import type { Plugin, VersionProps } from '../../../types'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import * as React from 'react'
-import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
-import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
 import Card from '../../../card'
 import useGetIcon from '../../base/use-get-icon'
 import Version from '../../base/version'
 import usePluginInstallLimit from '../../hooks/use-install-plugin-limit'
+import { getMarketplaceReleaseIcons } from '../../utils'
 
 type Props = Readonly<{
   value: NonNullable<CheckboxProps['value']>
@@ -25,9 +24,9 @@ const LoadedItem: FC<Props> = ({
   versionInfo: particleVersionInfo,
 }) => {
   const { getIconUrl } = useGetIcon()
-  const icon = isFromMarketPlace
-    ? getMarketplacePluginIconUrl(`${payload.org}/${payload.name}`)
-    : getIconUrl(payload.icon)
+  const icons = isFromMarketPlace
+    ? getMarketplaceReleaseIcons(payload)
+    : { icon: getIconUrl(payload.icon), icon_dark: payload.icon_dark }
   const versionInfo = {
     ...particleVersionInfo,
     toInstallVersion: payload.version,
@@ -43,13 +42,7 @@ const LoadedItem: FC<Props> = ({
       />
       <Card
         className="grow"
-        payload={{
-          ...payload,
-          icon,
-          icon_dark: isFromMarketPlace
-            ? getDarkIconUrl(icon, payload.icon_dark)
-            : payload.icon_dark,
-        }}
+        payload={{ ...payload, ...icons }}
         titleLeft={payload.version ? <Version {...versionInfo} /> : null}
         limitedInstall={!canInstall}
       />

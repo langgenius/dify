@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react'
 import type { PluginStatus } from '@/app/components/plugins/types'
 import type { PluginLanguage } from '@/i18n/metadata'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSyncExternalStore } from 'react'
 import CardIcon from '@/app/components/plugins/card/base/card-icon'
 import { consoleQuery } from '@/service/console'
 import { startedTaskIconOptions } from '@/service/console/plugin-task-cache'
-import { installedPluginsByIdsQueryOptions } from '@/service/plugin-list-queries'
 
 type PluginItemProps = {
   plugin: PluginStatus
@@ -28,28 +28,34 @@ function PluginItem({
   action,
   onClear,
 }: PluginItemProps) {
-  // Task responses omit declarations. Observe metadata loaded by the install preview without
-  // initiating a package download just to render an icon.
-  const { data: preview } = useQuery(
-    consoleQuery.workspaces.current.plugin.marketplace.pkg.get.queryOptions({
-      input: { query: { plugin_unique_identifier: plugin.plugin_unique_identifier } },
-      enabled: false,
-    }),
-  )
-  const { data: installed } = useQuery({
-    ...installedPluginsByIdsQueryOptions({ pluginIds: [plugin.plugin_id], enabled: false }),
-    select: (response) =>
-      response.plugins.find(
+  const client = useQueryClient()
+  const api = consoleQuery.workspaces.current.plugin
+  const previewKey = api.marketplace.pkg.get.queryKey({
+    input: { query: { plugin_unique_identifier: plugin.plugin_unique_identifier } },
+  })
+  const installedKey = api.list.installations.ids.post.queryKey({
+    input: { body: { plugin_ids: [plugin.plugin_id] } },
+  })
+  // A cache subscription receives late manifests without keeping the install dialog's requests alive.
+  const readManifest = () =>
+    client.getQueryData(previewKey)?.manifest ??
+    client
+      .getQueryData(installedKey)
+      ?.plugins.find(
         (entry) =>
           entry.plugin_id === plugin.plugin_id &&
           entry.plugin_unique_identifier === plugin.plugin_unique_identifier,
-      )?.declaration,
-  })
+      )?.declaration
+  const manifest = useSyncExternalStore(
+    client.getQueryCache().subscribe,
+    readManifest,
+    readManifest,
+  )
   const { data: started } = useQuery(
     startedTaskIconOptions(plugin.taskId, plugin.plugin_unique_identifier),
   )
-  const declaration = started ?? preview?.manifest ?? installed ?? plugin.catalogIcon
-  const primaryIcon = plugin.icon || declaration?.icon
+  const declaration = manifest ?? plugin.catalogIcon ?? started
+  const primaryIcon = declaration?.icon || plugin.icon
   const pluginName = plugin.labels[language] || plugin.plugin_unique_identifier
 
   return (

@@ -12,7 +12,7 @@ import {
 } from '@/features/marketplace/api'
 import { useRouter } from '@/next/navigation'
 import { formatNumberAbbreviated } from '@/utils/format'
-import PluginIdentityIcon from '../plugin-identity-icon'
+import DependencyIcons from '../dependency-icons'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
 import TemplateDetailDialog from './template-detail-dialog'
 import { useOptionalTemplateDetailRoute } from './use-optional-template-detail-route'
@@ -23,8 +23,6 @@ type TemplateCardProps = {
   partnerText: string
 }
 
-const MAX_VISIBLE_PLUGIN_DEPENDENCIES = 7
-
 export default function TemplateCard({ template, className, partnerText }: TemplateCardProps) {
   const router = useRouter()
   const navigation = useMarketplaceDetailNavigation()
@@ -33,11 +31,7 @@ export default function TemplateCard({ template, className, partnerText }: Templ
   const [isDetailOpen, { setTrue: showDetail, setFalse: hideDetail }] = useBoolean(false)
   const publisher =
     template.publisher_handle || template.publisher_unique_handle || template.creator_email || ''
-  const visiblePlugins = template.deps_plugins?.slice(0, MAX_VISIBLE_PLUGIN_DEPENDENCIES) ?? []
-  const remainingPluginCount = Math.max(
-    0,
-    (template.deps_plugins?.length ?? 0) - MAX_VISIBLE_PLUGIN_DEPENDENCIES,
-  )
+  const dependencies = template.deps_plugins ?? []
   const imageUrl = template.icon_file_key ? getMarketplaceTemplateIconUrl(template.id) : undefined
   const openDetail = () => {
     if (templateDetailRoute) templateDetailRoute.open(template)
@@ -97,7 +91,11 @@ export default function TemplateCard({ template, className, partnerText }: Templ
               )}
             </div>
             <div className="flex items-center gap-2 system-xs-regular text-text-tertiary">
-              {publisher && <span className="truncate">{publisher}</span>}
+              {publisher && (
+                <span className="truncate" title={publisher}>
+                  {publisher}
+                </span>
+              )}
               {publisher && <span>·</span>}
               <span>{formatNumberAbbreviated(template.usage_count)}</span>
             </div>
@@ -108,19 +106,10 @@ export default function TemplateCard({ template, className, partnerText }: Templ
             {template.overview}
           </p>
         </div>
-        <div className="mt-auto flex min-h-7 items-center gap-1 px-4 py-1">
-          {visiblePlugins.map((pluginId) => (
-            <PluginIdentityIcon
-              key={pluginId}
-              size={24}
-              src={getMarketplacePluginIconUrl(pluginId)}
-              label={pluginId}
-            />
-          ))}
-          {remainingPluginCount > 0 && (
-            <span className="system-xs-regular text-text-tertiary">+{remainingPluginCount}</span>
-          )}
-        </div>
+        <DependencyIcons
+          icons={dependencies.map((id) => ({ id, src: getMarketplacePluginIconUrl(id) }))}
+          total={dependencies.length}
+        />
       </article>
       {!externalHref && !templateDetailRoute && (
         <TemplateDetailDialog

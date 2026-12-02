@@ -88,13 +88,51 @@ describe('agent/tool-icon', () => {
   })
 
   it('resolves an uninstalled legacy provider name to its marketplace package', async () => {
-    render(<ToolIcon id="tool-5" providerName="jina" />)
+    render(<ToolIcon id="tool-5" providerName="jina" providerType="builtin" />)
 
     const identity = await screen.findByRole('img', { name: 'jina' })
     expect(identity.querySelector('img')).toHaveAttribute(
       'src',
       `${MARKETPLACE_API_PREFIX}/plugins/langgenius/jina_tool/icon`,
     )
+  })
+
+  it('shows the known light icon while an unrelated collection is still loading', async () => {
+    mockMcpTools = undefined
+    mockBuiltInTools = [
+      createToolProviderFixture({
+        id: 'acme/report',
+        name: 'report',
+        icon: '/day.svg',
+        icon_dark: '/night.svg',
+      }),
+    ]
+    render(
+      <ToolIcon
+        id="report"
+        providerType="builtin"
+        providerId="acme/report"
+        providerName="report"
+      />,
+    )
+    const identity = await screen.findByRole('img', { name: 'report' })
+    expect(identity.querySelector('img')).toHaveAttribute('src', '/day.svg')
+  })
+
+  it('keeps a removed private provider with a public name off the marketplace', async () => {
+    mockBuiltInTools = [
+      createToolProviderFixture({
+        id: 'langgenius/jina_tool/jina',
+        name: 'jina',
+        icon: '/official.svg',
+      }),
+    ]
+    render(
+      <ToolIcon id="private" providerType="mcp" providerId="private-server" providerName="jina" />,
+    )
+    const identity = await screen.findByRole('img', { name: 'jina' })
+    expect(identity.querySelector('img')).toBeNull()
+    expect(screen.getByText(/toolNotInstallTooltip/)).toBeInTheDocument()
   })
 
   it('does not show a broken image or authorization warning while tool data is loading', () => {

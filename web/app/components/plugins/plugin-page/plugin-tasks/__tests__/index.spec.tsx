@@ -1,5 +1,6 @@
 import type { PluginStatus, PluginTask } from '@/app/components/plugins/types'
 import { zGetWorkspacesCurrentPluginMarketplacePkgResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
+import { QueryObserver } from '@tanstack/react-query'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -92,6 +93,40 @@ beforeEach(() => {
 })
 
 describe('plugin installation tasks', () => {
+  it('lets the last install dialog cancel both requests while its failed task stays open', async () => {
+    const user = userEvent.setup()
+    const failed = plugin('retry', TaskStatus.failed)
+    tasks = [task([failed])]
+    const { queryClient } = render()
+    await user.click(await screen.findByRole('button', { name: /plugin.task.installedError/ }))
+    const api = consoleQuery.workspaces.current.plugin
+    const keys = [
+      api.marketplace.pkg.get.queryKey({
+        input: { query: { plugin_unique_identifier: failed.plugin_unique_identifier } },
+      }),
+      api.list.installations.ids.post.queryKey({
+        input: { body: { plugin_ids: [failed.plugin_id] } },
+      }),
+    ]
+    for (const queryKey of keys) {
+      const pending = createDeferred<never>()
+      const started = createDeferred<AbortSignal>()
+      const observer = new QueryObserver(queryClient, {
+        queryKey,
+        queryFn: ({ signal }) => {
+          started.resolve(signal)
+          return pending.promise
+        },
+      })
+      const close = observer.subscribe(() => {})
+      const signal = await started.promise
+      close()
+      expect(signal.aborted).toBe(true)
+      pending.reject(new Error('closed'))
+    }
+    expect(screen.getByTestId('plugin-task-list')).toBeVisible()
+  })
+
   it('uses cached declarations for matching tasks and leaves other versions unclassified without fetching metadata', async () => {
     const user = userEvent.setup()
     const preview = { ...plugin('preview', TaskStatus.running), icon: 'broken.svg' }

@@ -6,9 +6,8 @@ import { useTranslation } from '#i18n'
 import AppIcon from '@/app/components/base/app-icon'
 import CornerMark from '@/app/components/plugins/card/base/corner-mark'
 import Link from '@/next/link'
+import DependencyIcons from '../dependency-icons'
 import PluginIdentityIcon from '../plugin-identity-icon'
-
-const MAX_VISIBLE_DEPENDENCIES = 7
 
 type CreationCardProps = {
   creation: CreatorCreation
@@ -20,8 +19,6 @@ const cardClassName =
 
 function CreationCardContent({ creation }: { creation: CreatorCreation }) {
   const { t } = useTranslation(['plugin'])
-  const visibleDependencies = creation.dependencyIcons.slice(0, MAX_VISIBLE_DEPENDENCIES)
-  const remainingDependencies = Math.max(0, creation.dependencyCount - visibleDependencies.length)
 
   return (
     <>
@@ -68,22 +65,7 @@ function CreationCardContent({ creation }: { creation: CreatorCreation }) {
         {creation.description}
       </p>
 
-      <div className="mt-auto flex min-h-7 items-center gap-1 overflow-hidden px-4 py-1">
-        {visibleDependencies.map((icon) => (
-          <PluginIdentityIcon
-            key={icon.id}
-            size={24}
-            src={icon.src}
-            category={icon.category}
-            label={icon.id}
-          />
-        ))}
-        {remainingDependencies > 0 && (
-          <span className="shrink-0 system-xs-regular text-text-tertiary">
-            +{remainingDependencies}
-          </span>
-        )}
-      </div>
+      <DependencyIcons icons={creation.dependencyIcons} total={creation.dependencyCount} />
     </>
   )
 }

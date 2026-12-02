@@ -140,9 +140,10 @@ it('waits for marketplace metadata before rendering imported plugin icons', asyn
   expect(icon).toBeVisible()
 })
 
-it('keeps the exact versioned artwork for a bundle pinned below the latest release', async () => {
+it('keeps a pinned bundle task classified without borrowing artwork from the latest release', async () => {
   const user = userEvent.setup()
   const selected = plugins[0]!
+  const identifier = `${selected.latest_package_identifier}@old`
   const newerIdentifier = 'test/finished:2.0.0@new'
   marketplace.mockResolvedValue({
     data: {
@@ -153,7 +154,7 @@ it('keeps the exact versioned artwork for a bundle pinned below the latest relea
             latest_package_identifier: newerIdentifier,
             icon_dark: '_assets/night.svg',
           },
-          version: { unique_identifier: selected.latest_package_identifier },
+          version: { unique_identifier: identifier },
         },
       ],
     },
@@ -163,29 +164,38 @@ it('keeps the exact versioned artwork for a bundle pinned below the latest relea
     task: {
       plugins: [
         {
-          plugin_unique_identifier: selected.latest_package_identifier,
+          plugin_unique_identifier: identifier,
           status: TaskStatus.success,
         },
       ],
     },
   })
-  const { queryClient } = renderInstall([dependencies[0]!])
+  const { onInstalled, queryClient } = renderInstall([dependencies[0]!])
   const button = await screen.findByRole('button', { name: 'plugin.installModal.install' })
   await waitFor(() => expect(button).toBeEnabled())
+  expect(screen.queryByAltText('')).not.toBeInTheDocument()
   await user.click(button)
+  expect(installRequest).toHaveBeenCalledWith({ body: { plugin_unique_identifiers: [identifier] } })
   await waitFor(() =>
     expect(
-      queryClient.getQueryData(
-        startedTaskIconOptions('pinned-task', selected.latest_package_identifier).queryKey,
-      ),
+      queryClient.getQueryData(startedTaskIconOptions('pinned-task', identifier).queryKey),
     ).toMatchObject({
       category: 'tool',
-      icon_dark: `${MARKETPLACE_API_PREFIX}/plugins/test/finished/_assets/night.svg`,
+      icon: '',
+      icon_dark: undefined,
     }),
   )
   expect(
     queryClient.getQueryData(startedTaskIconOptions('pinned-task', newerIdentifier).queryKey),
   ).toBeUndefined()
+  await waitFor(() =>
+    expect(onInstalled).toHaveBeenCalledWith(
+      expect.anything(),
+      [{ success: true, isFromMarketPlace: true }],
+      expect.anything(),
+    ),
+  )
+  expect(screen.queryByAltText('')).not.toBeInTheDocument()
 })
 
 it('aggregates finished, failed and running installs and polls only the unfinished task', async () => {

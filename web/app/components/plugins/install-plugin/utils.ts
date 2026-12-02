@@ -7,6 +7,18 @@ import { isEmpty } from 'es-toolkit/compat'
 import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
 import { getDarkIconUrl } from '../marketplace/plugin-identity-icon/asset-url'
 
+export const getMarketplaceReleaseIcons = (
+  plugin: Plugin,
+  identifier = plugin.plugin_unique_identifier,
+) => {
+  // The public URL always serves the latest release, including for historical bundle imports.
+  if (identifier && identifier !== plugin.latest_package_identifier)
+    return { icon: '', icon_dark: undefined }
+  const id = plugin.from === 'marketplace' ? plugin.plugin_id : `${plugin.org}/${plugin.name}`
+  const icon = getMarketplacePluginIconUrl(id)
+  return { icon, icon_dark: getDarkIconUrl(icon, plugin.icon_dark) }
+}
+
 export const pluginManifestToCardPluginProps = (pluginManifest: PluginDeclaration): Plugin => {
   return {
     plugin_id: pluginManifest.plugin_unique_identifier,

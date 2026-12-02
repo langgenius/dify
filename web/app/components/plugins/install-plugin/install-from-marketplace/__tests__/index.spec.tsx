@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
 import * as themeHooks from '@/features/theme/hooks'
 import { consoleQuery } from '@/service/console'
+import { startedTaskIconOptions } from '@/service/console/plugin-task-cache'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createPluginDeclarationFixture, createPluginEntity } from '@/test/fixtures/plugin'
@@ -41,6 +42,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
       'workspaces.current.plugin.marketplace.pkg.get': declaration,
       'workspaces.current.plugin.install.marketplace.post': install,
+      'workspaces.current.plugin.install.pkg.post': install,
       'workspaces.current.plugin.upgrade.marketplace.post': upgrade,
       'workspaces.current.plugin.permission.fetch.get': async () => ({
         install_permission: PermissionType.everyone,
@@ -384,7 +386,7 @@ it.each([
   else expect(screen.queryByText(/plugin.difyVersionNotCompatible/)).not.toBeInTheDocument()
 })
 
-it('previews a bundled package with artwork from the marketplace in dark mode', async ({
+it('keeps a bundled package’s marketplace artwork through preview, task and result in dark mode', async ({
   onTestFinished,
 }) => {
   const theme = vi.spyOn(themeHooks, 'useResolvedTheme').mockReturnValue('dark')
@@ -395,18 +397,24 @@ it('previews a bundled package with artwork from the marketplace in dark mode', 
     icon: 'icon.svg',
     icon_dark: '_assets/dark.svg',
   })
-  renderInstaller({
-    isBundle: true,
-    dependencies: [
-      { type: 'package', value: { manifest, unique_identifier: 'test-org/packaged:1.0.0' } },
-    ],
+  const identifier = 'test-org/packaged:1.0.0'
+  const darkIcon = `${MARKETPLACE_API_PREFIX}/plugins/test-org/packaged/_assets/dark.svg`
+  install.mockResolvedValueOnce({ all_installed: false, task_id: 'bundle-task' })
+  pollTask.mockResolvedValueOnce({
+    task: { plugins: [{ plugin_unique_identifier: identifier, status: TaskStatus.success }] },
   })
-  await waitFor(() =>
-    expect(screen.getByAltText('')).toHaveAttribute(
-      'src',
-      `${MARKETPLACE_API_PREFIX}/plugins/test-org/packaged/_assets/dark.svg`,
-    ),
-  )
+  const { queryClient } = renderInstaller({
+    isBundle: true,
+    dependencies: [{ type: 'package', value: { manifest, unique_identifier: identifier } }],
+  })
+  await waitFor(() => expect(screen.getByAltText('')).toHaveAttribute('src', darkIcon))
+  await waitFor(() => expect(installButton()).toBeEnabled())
+  await userEvent.setup().click(installButton())
+  await successDialog()
+  expect(screen.getByAltText('')).toHaveAttribute('src', darkIcon)
+  expect(
+    queryClient.getQueryData(startedTaskIconOptions('bundle-task', identifier).queryKey),
+  ).toMatchObject({ icon_dark: darkIcon })
 })
 
 it('installs marketplace bundle dependencies through the real bundle flow', async () => {

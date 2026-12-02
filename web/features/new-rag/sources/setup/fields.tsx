@@ -168,21 +168,31 @@ export function SourceProviderIcon({
 }) {
   const { getIconUrl } = useGetIcon()
 
+  const fallback = (
+    <span
+      aria-hidden
+      className={cn(
+        fallbackIcon,
+        'size-4 shrink-0 forced-colors:text-[CanvasText] forced-colors:forced-color-adjust-none',
+        className,
+      )}
+    />
+  )
   if (typeof icon === 'string' && icon) {
     const src = /^[a-z][a-z\d+.-]*:/i.test(icon) || icon.startsWith('/') ? icon : getIconUrl(icon)
     return framed ? (
-      <PluginIdentityIcon size={16} className={className} category="datasource" src={src} />
+      <PluginIdentityIcon size={16} className={className} fallback={fallback} src={src} />
     ) : (
       <PluginIdentityArtwork
         size={16}
         className={cn('size-4 shrink-0', className)}
-        category="datasource"
+        fallback={fallback}
         src={src}
       />
     )
   }
 
-  return <span aria-hidden className={cn(fallbackIcon, 'size-4 shrink-0', className)} />
+  return fallback
 }
 
 export function SourceProviderSelector({

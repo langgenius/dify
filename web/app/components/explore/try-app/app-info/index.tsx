@@ -151,7 +151,7 @@ const AppInfo: FC<Props> = ({
           </h2>
           <ul className="space-y-0.5">
             {requirements.map((item) => (
-              <li className="flex items-center space-x-2 py-1" key={item.name}>
+              <li className="flex items-center space-x-2 py-1" key={item.key}>
                 <PluginIdentityIcon size={20} src={item.iconUrl} category={item.category} />
                 <div className="w-0 grow truncate system-md-regular text-text-secondary">
                   {item.name}

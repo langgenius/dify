@@ -32,12 +32,12 @@ export default function Icon({
       {tile}
       {installed && (
         <span className={cn(badge, 'bg-state-success-solid')}>
-          <span className="i-ri-check-line size-3 text-text-primary-on-surface" />
+          <span className="i-ri-check-line size-3 text-text-primary-on-surface forced-colors:bg-[CanvasText] forced-colors:forced-color-adjust-none" />
         </span>
       )}
       {installFailed && (
         <span className={cn(badge, 'bg-state-destructive-solid')}>
-          <span className="i-ri-close-line size-3 text-text-primary-on-surface" />
+          <span className="i-ri-close-line size-3 text-text-primary-on-surface forced-colors:bg-[CanvasText] forced-colors:forced-color-adjust-none" />
         </span>
       )}
     </span>

@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { renderToString } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import PluginIdentityIcon from '../../../marketplace/plugin-identity-icon'
+import PluginIdentityIcon, {
+  PluginIdentityArtwork,
+} from '../../../marketplace/plugin-identity-icon'
 import { getDarkIconUrl } from '../../../marketplace/plugin-identity-icon/asset-url'
 import Icon from '../card-icon'
 
@@ -32,6 +34,20 @@ describe('Plugin card icon', () => {
   it('preserves a user-selected link emoji on non-MCP tools', () => {
     render(<Icon src={{ content: '🔗', background: '#123456' }} category="tool" />)
     expect(screen.getByText('🔗')).toHaveStyle({ background: '#123456' })
+  })
+
+  it('preserves partially configured emoji without changing the accessible name of its button', () => {
+    const button = (src: { content?: string; background?: string }) => (
+      <button>
+        <PluginIdentityArtwork size={20} category="mcp" src={src} />
+        Run report
+      </button>
+    )
+    const { rerender } = render(button({ background: '#abcdef' }))
+    expect(screen.getByText('🤖')).toHaveStyle({ background: '#abcdef' })
+    rerender(button({ content: '🚀' }))
+    expect(screen.getByText('🚀')).toHaveStyle({ background: '#FFEAD5' })
+    expect(screen.getByRole('button', { name: 'Run report' })).toBeVisible()
   })
 
   it('shows an available sole asset in either theme and falls back for null icons', () => {

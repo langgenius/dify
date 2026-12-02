@@ -1,6 +1,6 @@
 'use client'
 
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useIsClient } from 'foxact/use-is-client'
 import { useCallback, useState } from 'react'
@@ -32,6 +32,7 @@ type PluginIdentityIconProps = {
   className?: string
   darkSrc?: Source
   emojiSize?: CSSProperties['fontSize']
+  fallback?: ReactNode
   label?: string
   size: keyof typeof tileSizes
   src?: Source
@@ -79,12 +80,14 @@ function Artwork({
   size,
   className,
   hydrating,
+  fallback,
 }: {
   preferredSource?: Source
   fallbackSource?: Source
   emojiSize?: CSSProperties['fontSize']
   category?: string
   hydrating: boolean
+  fallback?: ReactNode
   className?: string
   size: keyof typeof tileSizes
 }) {
@@ -92,7 +95,7 @@ function Artwork({
   const source = [preferredSource, fallbackSource].find((candidate) =>
     typeof candidate === 'string'
       ? candidate && !failedUrls.includes(candidate)
-      : candidate?.content,
+      : candidate?.content || candidate?.background,
   )
   const markFailed = useCallback((url: string) => {
     setFailedUrls((previous) => (previous.includes(url) ? previous : [...previous, url]))
@@ -114,35 +117,38 @@ function Artwork({
         alt=""
         width={size}
         height={size}
-        loading="lazy"
+        draggable={false}
+        loading={category === 'mcp' ? 'eager' : 'lazy'}
         decoding="async"
-        className={cn('size-full object-contain', className)}
+        className={cn('pointer-events-none size-full object-contain', className)}
         onError={() => markFailed(source)}
       />
     )
   }
-  if (source && typeof source === 'object' && source.content) {
-    const mcpBackground = source.background || '#FFEAD5'
+  if (source && typeof source === 'object') {
+    const background = source.background || '#FFEAD5'
     const isMcp = category === 'mcp' && shouldUseMcpIcon(source)
     return (
       <span
+        aria-hidden
         className={cn('flex size-full items-center justify-center leading-none', className)}
         style={{
-          background: isMcp ? mcpBackground : source.background || undefined,
+          background,
           fontSize: emojiSize ?? (isMcp ? Math.min(32, size * 0.8) : size * 0.6),
         }}
       >
         {isMcp ? (
           <span
-            className="i-custom-vender-other-mcp size-[1em]"
-            style={{ color: getMcpGlyphColor(mcpBackground, hydrating) }}
+            className="i-custom-vender-other-mcp size-[1em] forced-colors:bg-[CanvasText] forced-colors:forced-color-adjust-none"
+            style={{ color: getMcpGlyphColor(background, hydrating) }}
           />
         ) : (
-          resolveEmoji(source.content)
+          resolveEmoji(source.content || '🤖')
         )}
       </span>
     )
   }
+  if (fallback) return fallback
   let fallbackCategory = category
   if (category === 'mcp') fallbackCategory = 'tool'
   if (category === 'endpoint') fallbackCategory = 'extension'
@@ -153,7 +159,12 @@ function Artwork({
       data-category={fallbackCategory}
     />
   ) : (
-    <span className={cn('i-ri-puzzle-2-line size-2/3 text-text-tertiary', className)} />
+    <span
+      className={cn(
+        'i-ri-puzzle-2-line size-2/3 text-text-tertiary forced-colors:bg-[CanvasText] forced-colors:forced-color-adjust-none',
+        className,
+      )}
+    />
   )
 }
 
@@ -165,6 +176,7 @@ export function PluginIdentityArtwork({
   className,
   darkSrc,
   emojiSize,
+  fallback,
   size,
   src,
 }: ArtworkProps) {
@@ -178,6 +190,7 @@ export function PluginIdentityArtwork({
       key={typeof source === 'string' ? source : 'emoji'}
       preferredSource={source}
       fallbackSource={preferDark ? src : undefined}
+      fallback={fallback}
       hydrating={!hydrated}
       className={className}
       category={category}
@@ -192,6 +205,7 @@ export default function PluginIdentityIcon({
   className,
   darkSrc,
   emojiSize,
+  fallback,
   label,
   size,
   src,
@@ -214,6 +228,7 @@ export default function PluginIdentityIcon({
         category={category}
         darkSrc={darkSrc}
         emojiSize={emojiSize}
+        fallback={fallback}
         size={size}
         src={src}
       />

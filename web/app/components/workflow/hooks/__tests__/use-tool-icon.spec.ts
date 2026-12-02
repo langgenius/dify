@@ -126,6 +126,19 @@ describe('useToolIcon', () => {
     expect(result.current).toBe('/custom.svg')
   })
 
+  it('keeps the saved API icon when only a different type matches the provider name', () => {
+    const data = {
+      ...baseNodeData,
+      type: BlockEnum.Tool,
+      provider_type: CollectionType.custom,
+      provider_id: 'private-report',
+      provider_name: 'mcp-tool',
+      provider_icon: '/saved.svg',
+    }
+    const { result } = renderWorkflowHook(() => useToolIconSources(data))
+    expect(result.current).toMatchObject({ toolIcon: '/saved.svg', toolProviderType: 'api' })
+  })
+
   it('should use dark trigger and provider icons when available', () => {
     mockTheme = 'dark'
 

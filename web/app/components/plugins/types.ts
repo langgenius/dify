@@ -216,6 +216,8 @@ export type PluginDetail = {
 }
 
 export type Plugin = {
+  /** Selected release when the Marketplace lookup requested a specific package. */
+  plugin_unique_identifier?: string
   type:
     | 'plugin'
     | 'bundle'
