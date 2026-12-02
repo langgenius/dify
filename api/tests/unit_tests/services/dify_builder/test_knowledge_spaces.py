@@ -2,6 +2,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from core.dify_builder.models import Graph
 from services.dify_builder import knowledge_spaces
 from services.dify_builder.agent import build, resources
 from services.dify_builder.knowledge_spaces import KnowledgeSelectionError
@@ -14,7 +15,7 @@ SPACE = "019f0000-0000-7000-8000-000000000001"
 SELECTED = knowledge_spaces.SPACE_PREFIX + SPACE
 
 
-def test_manual_selection_reaches_approval_without_being_recommended(monkeypatch):
+def test_manual_selection_reaches_approval_without_being_recommended(monkeypatch: pytest.MonkeyPatch) -> None:
     allowed = resources.ResourceRef(id=SELECTED, label="Refund policy")
     monkeypatch.setattr(build, "_space_refs", Mock(return_value=[allowed]))
     monkeypatch.setattr(build, "_inventory_for_selection", Mock(return_value=resources.TenantResources([], [], [])))
@@ -33,8 +34,10 @@ def test_manual_selection_reaches_approval_without_being_recommended(monkeypatch
     assert context.resource_selection["resource_ids"] == [SELECTED]
 
 
-def test_native_graph_uses_only_confirmed_spaces_and_preserves_query_and_result(monkeypatch):
-    graph = {
+def test_native_graph_uses_only_confirmed_spaces_and_preserves_query_and_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    graph: Graph = {
         "nodes": [
             {
                 "id": "kb",
@@ -71,7 +74,7 @@ def test_native_graph_uses_only_confirmed_spaces_and_preserves_query_and_result(
     knowledge_spaces.validate_space_changes(graph, graph, tenant_id="tenant", account_id="member", confirmed_ids=[])
 
 
-def test_space_without_models_is_offered_as_needing_setup(monkeypatch):
+def test_space_without_models_is_offered_as_needing_setup(monkeypatch: pytest.MonkeyPatch) -> None:
     summary = Mock(
         name="summary",
         model_profile={"embeddingProfile": None, "retrievalProfile": None},
@@ -86,11 +89,11 @@ def test_space_without_models_is_offered_as_needing_setup(monkeypatch):
     assert (ref.id, ref.label, ref.readiness) == (SELECTED, "Refund policy", "waiting_setup")
 
 
-def test_no_substitution_for_required_retrieval():
+def test_no_substitution_for_required_retrieval() -> None:
     assert knowledge_spaces.bind_generated_retrieval({"nodes": [{"id": "llm", "data": {"type": "llm"}}]}, [SPACE])
 
 
-def test_existing_waiting_card_can_rediscover_without_waiving_its_goal(monkeypatch):
+def test_existing_waiting_card_can_rediscover_without_waiving_its_goal(monkeypatch: pytest.MonkeyPatch) -> None:
     from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
     from core.dify_builder.state import PcState
     from services.dify_builder.application.handlers_build import handle_goal_analysis

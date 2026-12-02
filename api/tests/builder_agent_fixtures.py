@@ -7,6 +7,7 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from core.dify_builder.models import Actor
+from enums import WorkflowKind
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.agent import (
     Agent,
@@ -18,8 +19,8 @@ from models.agent import (
     AgentStatus,
 )
 from models.agent_config_entities import AgentSoulConfig
-from models.model import App
-from models.workflow import Workflow
+from models.model import App, AppMode
+from models.workflow import Workflow, WorkflowType
 
 
 @dataclass
@@ -98,7 +99,7 @@ def make_case(session: Session) -> AgentCase:
     app = App(
         tenant_id=tenant.id,
         name="Builder test",
-        mode="workflow",
+        mode=AppMode.WORKFLOW,
         enable_site=False,
         enable_api=False,
         created_by=account.id,
@@ -109,8 +110,8 @@ def make_case(session: Session) -> AgentCase:
     workflow = Workflow(
         tenant_id=tenant.id,
         app_id=app.id,
-        type="workflow",
-        kind="standard",
+        type=WorkflowType.WORKFLOW,
+        kind=WorkflowKind.STANDARD,
         version="draft",
         graph=json.dumps(
             {

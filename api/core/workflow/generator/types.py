@@ -146,6 +146,9 @@ class GraphNodeDict(TypedDict):
     type: str  # ReactFlow custom-node key, e.g. "custom"
     position: GraphNodePositionDict
     data: dict
+    parentId: NotRequired[str]
+    extent: NotRequired[Literal["parent"] | list[list[float]]]
+    zIndex: NotRequired[int]
     width: NotRequired[int]
     height: NotRequired[int]
     positionAbsolute: NotRequired[GraphNodePositionDict]
@@ -164,6 +167,7 @@ class GraphEdgeDict(TypedDict):
     type: str  # always "custom" for Dify's custom-edge renderer
     sourceHandle: NotRequired[str]
     targetHandle: NotRequired[str]
+    zIndex: NotRequired[int]
     data: NotRequired[dict]
 
 

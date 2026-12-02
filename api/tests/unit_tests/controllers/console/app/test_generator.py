@@ -21,6 +21,7 @@ from controllers.console.app.generator import (
     WorkflowInstructionSuggestionsPayload,
 )
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from core.workflow.generator.types import WorkflowGraphMode
 from graphon.model_runtime.errors.invoke import InvokeError
 from models.model import App, AppMode
 from models.workflow import Workflow
@@ -706,7 +707,7 @@ def test_improve_instruction_expands_a_short_prompt(monkeypatch: pytest.MonkeyPa
     _improvement_model(monkeypatch, _EXPANDED_INSTRUCTION)
 
     result = llm_gen_module.LLMGenerator.improve_workflow_instruction(
-        tenant_id="t1", instruction=_SHORT_INSTRUCTION, mode="workflow"
+        tenant_id="t1", instruction=_SHORT_INSTRUCTION, mode=WorkflowGraphMode.WORKFLOW
     )
 
     assert result == _EXPANDED_INSTRUCTION
@@ -719,7 +720,7 @@ def test_improve_instruction_strips_fences_and_quotes(monkeypatch: pytest.Monkey
     _improvement_model(monkeypatch, f'```text\n"{_EXPANDED_INSTRUCTION}"\n```')
 
     result = llm_gen_module.LLMGenerator.improve_workflow_instruction(
-        tenant_id="t1", instruction=_SHORT_INSTRUCTION, mode="workflow"
+        tenant_id="t1", instruction=_SHORT_INSTRUCTION, mode=WorkflowGraphMode.WORKFLOW
     )
 
     assert result == _EXPANDED_INSTRUCTION
@@ -742,7 +743,7 @@ def test_improve_instruction_reports_no_change_when_it_did_not_improve(
     _improvement_model(monkeypatch, reply)
 
     result = llm_gen_module.LLMGenerator.improve_workflow_instruction(
-        tenant_id="t1", instruction=_SHORT_INSTRUCTION, mode="workflow"
+        tenant_id="t1", instruction=_SHORT_INSTRUCTION, mode=WorkflowGraphMode.WORKFLOW
     )
 
     assert result == ""
@@ -760,7 +761,7 @@ def test_improve_instruction_no_default_model_returns_empty(monkeypatch: pytest.
     monkeypatch.setattr(manager, "get_default_model_instance", unavailable)
 
     result = llm_gen_module.LLMGenerator.improve_workflow_instruction(
-        tenant_id="t1", instruction=_SHORT_INSTRUCTION, mode="workflow"
+        tenant_id="t1", instruction=_SHORT_INSTRUCTION, mode=WorkflowGraphMode.WORKFLOW
     )
 
     assert result == ""
@@ -778,7 +779,7 @@ def test_improve_instruction_llm_error_returns_empty(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(instance, "invoke_llm", failed)
 
     result = llm_gen_module.LLMGenerator.improve_workflow_instruction(
-        tenant_id="t1", instruction=_SHORT_INSTRUCTION, mode="workflow"
+        tenant_id="t1", instruction=_SHORT_INSTRUCTION, mode=WorkflowGraphMode.WORKFLOW
     )
 
     assert result == ""

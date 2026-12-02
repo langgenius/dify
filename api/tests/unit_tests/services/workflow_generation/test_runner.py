@@ -21,7 +21,7 @@ import pytest
 from jinja2 import Template
 
 from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
-from core.workflow.generator.types import GraphDict
+from core.workflow.generator.types import GraphDict, WorkflowGenerateResultDict
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.errors.invoke import InvokeError
 from graphon.nodes.llm.entities import LLMNodeData
@@ -147,6 +147,7 @@ def _tool_entry(provider: str, tool: str, *, label: str = "", description: str =
         tool_name=tool,
         tool_label=label,
         description=description,
+        needs_credentials=False,
     )
 
 
@@ -1470,7 +1471,7 @@ class TestPlanDeclaredNodeOutputs:
                 prompts[match.group(1)] = user_prompt
         return prompts
 
-    def _generate(self, planner: str) -> tuple[dict[str, Any], dict[str, str]]:
+    def _generate(self, planner: str) -> tuple[WorkflowGenerateResultDict, dict[str, str]]:
         model_instance = _GraphFixtureModel(planner, self._graph())
         result = WorkflowGenerator.generate_workflow_graph(
             model_instance=model_instance,
@@ -4347,7 +4348,7 @@ class TestWorkflowGeneratorStructuredErrors:
         # `{#httpNode.response#}`. The sole-output repair can't help (4 outputs), so
         # without a targeted alias the ref stays unresolved and the whole build fails
         # with an empty graph. Repair `response` -> `body` (the response body).
-        nodes = [
+        nodes: list[dict[str, Any]] = [
             {
                 "id": "node2",
                 "data": {"type": "http-request", "title": "HTTP", "method": "get", "url": "https://example.com"},
@@ -4371,7 +4372,7 @@ class TestWorkflowGeneratorStructuredErrors:
         # never enabled) gets a reference to the invented structured-output
         # family -- repair every name in that family to the node's real
         # (default) output, `text`.
-        nodes = [
+        nodes: list[dict[str, Any]] = [
             {
                 "id": "node2",
                 "data": {
@@ -4400,7 +4401,7 @@ class TestWorkflowGeneratorStructuredErrors:
     def test_keeps_structured_output_reference_unresolved_on_a_real_structured_output_llm(self):
         # The same reference on an LLM node that really has structured
         # output enabled (and a schema) must NOT be guessed away.
-        nodes = [
+        nodes: list[dict[str, Any]] = [
             {
                 "id": "node2",
                 "data": {
@@ -4846,7 +4847,7 @@ class TestWorkflowGeneratorFileVariables:
     def test_promotes_mistyped_var_consumed_by_document_extractor(self):
         # A direct unit test of the backstop: a document-extractor reading a
         # paragraph-typed start var forces it to a file type.
-        nodes = [
+        nodes: list[dict[str, Any]] = [
             {
                 "id": "s",
                 "data": {
@@ -5480,12 +5481,17 @@ class TestWorkflowGeneratorStream:
             "provider": "openai",
             "model_name": "gpt-4o",
             "model_mode": "chat",
-            "mode": "advanced-chat",
             "instruction": "Greet me",
         }
-        stream_events = list(WorkflowGenerator.generate_workflow_graph_stream(model_instance=stream_instance, **kwargs))
+        stream_events = list(
+            WorkflowGenerator.generate_workflow_graph_stream(
+                model_instance=stream_instance, mode="advanced-chat", **kwargs
+            )
+        )
         stream_result = next(payload for name, payload in stream_events if name == "result")
-        blocking_result = WorkflowGenerator.generate_workflow_graph(model_instance=blocking_instance, **kwargs)
+        blocking_result = WorkflowGenerator.generate_workflow_graph(
+            model_instance=blocking_instance, mode="advanced-chat", **kwargs
+        )
 
         assert stream_result == blocking_result
 
@@ -5601,30 +5607,19 @@ def test_collect_unknown_tools():
 
 
 def test_collect_unresolved_refs():
-    # Missing node ref
-    nodes = [{"id": "n1", "data": {"type": "llm", "prompt_template": [{"text": "{#unknown.var#}"}]}}]
-    # To trigger the parsing we need to mock _collect_refs_in_data behavior or let it parse naturally
-    # If the ref parsing finds "unknown", "var", it will check by_id
-
-    # Actually _collect_refs_in_data modifies the set
+    nodes = [{"id": "n1", "data": {"type": "llm", "prompt_template": [{"text": "{{#unknown.var#}}"}]}}]
 
     errors = WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow")
-    # Actually wait, _collect_refs_in_data needs the actual variable payload format, not just prompt_template string
-    # Let's mock _collect_refs_in_data
-
-    class MockGenerator(WorkflowGenerator):
-        @classmethod
-        def _collect_refs_in_data(cls, data, refs):
-            refs.add(("unknown", "var"))
-
-    errors = MockGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow")
-    assert len(errors) >= 1
-    assert errors[0]["code"] == "UNKNOWN_NODE_REFERENCE"
+    assert [error["code"] for error in errors] == ["UNKNOWN_NODE_REFERENCE"]
 
 
 def test_collect_edge_cycle_errors():
     # Self-loop
-    graph = {"nodes": [{"id": "n1"}], "edges": [{"source": "n1", "target": "n1"}]}
+    graph: GraphDict = {
+        "nodes": [{"id": "n1", "type": "custom", "position": {"x": 0, "y": 0}, "data": {"type": "start"}}],
+        "edges": [{"id": "self", "type": "custom", "source": "n1", "target": "n1"}],
+        "viewport": {"x": 0, "y": 0, "zoom": 1},
+    }
     errors = WorkflowGenerator._collect_edge_cycle_errors(graph=graph, known_ids={"n1"})
     assert len(errors) >= 1
     assert "itself" in errors[0]["detail"]
@@ -5677,12 +5672,14 @@ def test_document_extractor_start_vars():
     assert res == {"doc": False}
 
 
-def test_missing_terminal_mode_auto():
-    # Empty graph, should get MISSING_TERMINAL
-    graph = {"nodes": [{"id": "n1", "data": {"type": "start"}}], "edges": []}
-
-    # Missing terminal check happens inside _validate_structure
-    WorkflowGenerator._validate_structure(graph=graph, mode="workflow", installed_tools=set())
+def test_workflow_without_end_reports_missing_terminal():
+    graph: GraphDict = {
+        "nodes": [{"id": "n1", "type": "custom", "position": {"x": 0, "y": 0}, "data": {"type": "start"}}],
+        "edges": [],
+        "viewport": {"x": 0, "y": 0, "zoom": 1},
+    }
+    errors = WorkflowGenerator._validate_structure(graph=graph, mode="workflow", installed_tools=set())
+    assert "MISSING_TERMINAL" in {error["code"] for error in errors}
 
 
 def _tool_node(node_id="node2", output_schema=None):
@@ -5736,7 +5733,7 @@ class TestKnownCodeToolOutputContract:
     """Printed JSON must not become invented named tool outputs (ENG-1117)."""
 
     @staticmethod
-    def _producer(**overrides):
+    def _producer(**overrides) -> dict[str, Any]:
         data = {
             "type": "tool",
             "title": "Code Interpreter",
@@ -6063,7 +6060,7 @@ class TestLlmNodeDeclaresTheEngineOutputs:
         assert WorkflowGenerator._declares_variable(real, "answer") is False
 
     def test_an_invented_name_on_a_drifted_node_is_repaired_end_to_end(self):
-        nodes = [
+        nodes: list[dict[str, Any]] = [
             _llm_node("node2", schema_properties=self._SCHEMA),
             {
                 "id": "node3",
@@ -6129,7 +6126,7 @@ class TestLlmNodeDeclaresTheEngineOutputs:
         this tag used to be collapsed to ``["n2", "a"]`` against the code
         node's sole output, silently editing data. It is now left exactly as
         written and reported, which is loud and recoverable."""
-        nodes = [
+        nodes: list[dict[str, Any]] = [
             {"id": "n2", "data": {"type": "code", "title": "Code", "outputs": {"a": {"type": "string"}}}},
             {
                 "id": "n3",
@@ -6191,7 +6188,7 @@ class TestLlmNodeDeclaresTheEngineOutputs:
         The START-NODE shape specifically. A start node is never an ``llm``, so
         gating the 3-element harvest on the target's type made this selector
         vanish from validation entirely."""
-        nodes = [
+        nodes: list[dict[str, Any]] = [
             {"id": "node1", "data": {"type": "start", "title": "Start", "variables": []}},
             {
                 "id": "node2",
@@ -6212,7 +6209,7 @@ class TestLlmNodeDeclaresTheEngineOutputs:
     def test_the_placeholder_form_of_that_start_reference_is_reported_too(self):
         """Both taught reference forms travel one path, so the placeholder
         equivalent of the selector above must land on the same verdict."""
-        nodes = [
+        nodes: list[dict[str, Any]] = [
             {"id": "node1", "data": {"type": "start", "title": "Start", "variables": []}},
             {
                 "id": "node2",
@@ -6362,7 +6359,7 @@ class TestAnIterationPublishesItemAndIndex:
         # Regression guard for dropping the container types from
         # ``_sole_declared_variable``: every OTHER single-output type keeps the
         # rewrite it has always had.
-        nodes = [
+        nodes: list[dict[str, Any]] = [
             {"id": "node1", "data": {"type": "template-transform", "title": "T", "template": "hi"}},
             {
                 "id": "node2",
@@ -6489,7 +6486,7 @@ class TestDottedReferencesResolveByTheirRoot:
         not a generation failure. Reporting it aborted the whole generation,
         and cmd+K ``/create`` / ``/refine`` never retry: the user got an error
         envelope where they used to get a workflow."""
-        nodes = [
+        nodes: list[dict[str, Any]] = [
             self._start(docs="file-list"),
             {
                 "id": "node2",
@@ -6513,7 +6510,7 @@ class TestDottedReferencesResolveByTheirRoot:
         assert WorkflowGenerator._declares_variable(node, "topic.url") is False
 
     def test_a_file_attribute_reference_survives_reconciliation_untouched(self):
-        nodes = [
+        nodes: list[dict[str, Any]] = [
             self._start(doc="file"),
             {
                 "id": "node2",
@@ -6533,7 +6530,7 @@ class TestDottedReferencesResolveByTheirRoot:
         assert WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow") == []
 
     def test_a_dotted_reference_to_a_scalar_start_variable_is_repaired_to_its_root(self):
-        nodes = [
+        nodes: list[dict[str, Any]] = [
             self._start(topic="text-input"),
             {
                 "id": "node2",
@@ -6551,7 +6548,7 @@ class TestDottedReferencesResolveByTheirRoot:
         # `json_object` and `file` are the two start types the pool CAN
         # traverse, so their dotted references are already valid and the repair
         # must leave them exactly as written.
-        nodes = [
+        nodes: list[dict[str, Any]] = [
             self._start(payload="json_object"),
             {
                 "id": "node2",
@@ -6569,7 +6566,7 @@ class TestDottedReferencesResolveByTheirRoot:
         """The repair is keyed on the root being a DECLARED input. A root that
         names nothing is a genuinely invented reference — there is no value to
         fall back to — so the loud failure stays."""
-        nodes = [
+        nodes: list[dict[str, Any]] = [
             self._start(topic="text-input"),
             {
                 "id": "node2",
@@ -6599,7 +6596,7 @@ class TestDottedReferencesResolveByTheirRoot:
         name is NEVER added to the start node. The run-time grammar has no dot
         inside a segment, so a variable literally named ``docs.url`` is a form
         field that can never resolve (the pre-plan behaviour this replaces)."""
-        nodes = [
+        nodes: list[dict[str, Any]] = [
             self._start(**declared),
             {
                 "id": "node2",
@@ -6615,7 +6612,7 @@ class TestDottedReferencesResolveByTheirRoot:
         """The 3-element harvest is type-blind, so a code node whose declared
         output IS an object called ``structured_output`` used to have its
         perfectly valid selector rewritten to the object itself."""
-        nodes = [
+        nodes: list[dict[str, Any]] = [
             {
                 "id": "node2",
                 "data": {"type": "code", "outputs": {"structured_output": {"type": "object", "children": None}}},
@@ -6637,7 +6634,7 @@ class TestDottedReferencesResolveByTheirRoot:
         assert WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow") == []
 
     def test_a_padded_three_element_structured_selector_is_repaired(self):
-        nodes = [
+        nodes: list[dict[str, Any]] = [
             _llm_node("node2", schema_properties={"answer": {"type": "string"}}),
             {
                 "id": "node3",
