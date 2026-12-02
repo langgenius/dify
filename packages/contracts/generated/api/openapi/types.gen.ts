@@ -288,7 +288,7 @@ export type AppListQuery = {
   mode?: SupportedAppType | null
   name?: string | null
   page?: number
-  workspace_id: string
+  workspace_id?: string | null
 }
 
 export type AppListResponse = {
@@ -930,6 +930,27 @@ export type InvalidInputError = ErrorBody & {
   status: 400
 }
 
+export type JobState = {
+  answer?: string | null
+  conversation_id?: string | null
+  error?: string | null
+  hints?: Array<Hint>
+  id: string
+  message_id?: string | null
+  note?: string | null
+  outputs?: {
+    [key: string]: unknown
+  } | null
+  run_id?: string | null
+  status: JobStatus
+}
+
+export type JobStatus = 'failed' | 'paused' | 'running' | 'stopped' | 'succeeded'
+
+export type JobWaitQuery = {
+  wait_seconds?: number
+}
+
 export type JsonValue = unknown
 
 export type KnowledgeBaseListQuery = {
@@ -1492,6 +1513,8 @@ export type OpenApiErrorCode =
   | 'form_not_found'
   | 'internal_server_error'
   | 'invalid_param'
+  | 'job_not_found'
+  | 'job_not_supported'
   | 'knowledge_fs_access_denied'
   | 'knowledge_fs_conflict'
   | 'knowledge_fs_invalid_request'
@@ -1515,6 +1538,7 @@ export type OpenApiErrorCode =
   | 'plugin_install_forbidden'
   | 'plugin_not_installed'
   | 'plugin_service_unavailable'
+  | 'private_app_access_denied'
   | 'provider_not_found'
   | 'provider_not_initialize'
   | 'provider_quota_exceeded'
@@ -2564,12 +2588,12 @@ export type DeleteAccountSessionsBySessionIdResponse =
 export type GetAppsData = {
   body?: never
   path?: never
-  query: {
+  query?: {
     limit?: number
     mode?: 'advanced-chat' | 'agent-chat' | 'chat' | 'completion' | 'workflow'
     name?: string
     page?: number
-    workspace_id: string
+    workspace_id?: string
   }
   url: '/apps'
 }
@@ -3352,6 +3376,57 @@ export type PostAppsByAppIdHumanInputFormsByFormTokenSubmitResponses = {
 
 export type PostAppsByAppIdHumanInputFormsByFormTokenSubmitResponse =
   PostAppsByAppIdHumanInputFormsByFormTokenSubmitResponses[keyof PostAppsByAppIdHumanInputFormsByFormTokenSubmitResponses]
+
+export type PostAppsByAppIdJobsByJobIdStopData = {
+  body?: never
+  path: {
+    app_id: string
+    job_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/jobs/{job_id}:stop'
+}
+
+export type PostAppsByAppIdJobsByJobIdStopErrors = {
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdJobsByJobIdStopError =
+  PostAppsByAppIdJobsByJobIdStopErrors[keyof PostAppsByAppIdJobsByJobIdStopErrors]
+
+export type PostAppsByAppIdJobsByJobIdStopResponses = {
+  200: JobState
+}
+
+export type PostAppsByAppIdJobsByJobIdStopResponse =
+  PostAppsByAppIdJobsByJobIdStopResponses[keyof PostAppsByAppIdJobsByJobIdStopResponses]
+
+export type GetAppsByAppIdJobsByJobIdWaitData = {
+  body?: never
+  path: {
+    app_id: string
+    job_id: string
+  }
+  query?: {
+    wait_seconds?: number
+  }
+  url: '/apps/{app_id}/jobs/{job_id}:wait'
+}
+
+export type GetAppsByAppIdJobsByJobIdWaitErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdJobsByJobIdWaitError =
+  GetAppsByAppIdJobsByJobIdWaitErrors[keyof GetAppsByAppIdJobsByJobIdWaitErrors]
+
+export type GetAppsByAppIdJobsByJobIdWaitResponses = {
+  200: JobState
+}
+
+export type GetAppsByAppIdJobsByJobIdWaitResponse =
+  GetAppsByAppIdJobsByJobIdWaitResponses[keyof GetAppsByAppIdJobsByJobIdWaitResponses]
 
 export type GetAppsByAppIdReleaseCheckData = {
   body?: never
@@ -4144,6 +4219,27 @@ export type PostAppsByAppIdPublishResponses = {
 
 export type PostAppsByAppIdPublishResponse =
   PostAppsByAppIdPublishResponses[keyof PostAppsByAppIdPublishResponses]
+
+export type PostMcpData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/mcp'
+}
+
+export type PostMcpErrors = {
+  default: ErrorBody
+}
+
+export type PostMcpError = PostMcpErrors[keyof PostMcpErrors]
+
+export type PostMcpResponses = {
+  200: {
+    [key: string]: unknown
+  }
+}
+
+export type PostMcpResponse = PostMcpResponses[keyof PostMcpResponses]
 
 export type GetNodeTypesData = {
   body?: never

@@ -211,7 +211,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                       >
                         <SelectTrigger
                           aria-labelledby={`${baseId}-${key}-label`}
-                          className="w-full bg-gray-50"
+                          className="w-full"
                         >
                           <SelectValue
                             placeholder={t(($) => $['placeholder.select'], { ns: 'common' })}

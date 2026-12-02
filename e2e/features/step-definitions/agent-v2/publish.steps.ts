@@ -36,6 +36,10 @@ Given('an Agent v2 has original and updated published prompts', async function (
     createAgentSoulConfigWithModel(updatedAgentSoulConfig, stableModel),
   )
   await publishAgentWithPublishableDraft(client, agent.id, 'E2E updated prompt')
+  const composer = await client.agent.byAgentId.composer.get({ params: { agent_id: agent.id } })
+  const snapshotId = composer.active_config_snapshot?.id
+  if (!snapshotId) throw new Error('The updated Agent v2 publication has no active snapshot.')
+  this.agentBuilder.configure.publishedSnapshotIdBeforeRestore = snapshotId
 })
 
 Given(
@@ -181,5 +185,19 @@ Then(
     await expect(promptEditor).toBeEditable()
     await expect(page.getByRole('status', { name: /^Unpublished changes\./ })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Publish update' })).toBeEnabled()
+  },
+)
+
+Then(
+  'the newer Agent v2 published snapshot should remain active',
+  async function (this: DifyWorld) {
+    const expected = this.agentBuilder.configure.publishedSnapshotIdBeforeRestore
+    if (!expected) throw new Error('Publish both Agent v2 versions before checking restoration.')
+
+    const composer = await this.getConsoleClient().agent.byAgentId.composer.get({
+      params: { agent_id: getCurrentAgentId(this) },
+    })
+    expect(composer.active_config_snapshot?.id).toBe(expected)
+    expect(composer.agent_soul.prompt?.system_prompt).toBe(normalAgentPrompt)
   },
 )

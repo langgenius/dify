@@ -7,7 +7,7 @@ import type {
   PluginInstallTaskStartResponse,
   PluginListResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/react-query'
+import type { InfiniteData } from '@tanstack/react-query'
 import type { AutoUpdateConfig } from '@/app/components/plugins/reference-setting-modal/auto-update-setting/types'
 import type {
   Dependency,
@@ -32,95 +32,29 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { cloneDeep } from 'es-toolkit/object'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useRef } from 'react'
-import { FormTypeEnum } from '@/app/components/base/form/types'
-import useRefreshPluginList from '@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list'
 import { PluginCategoryEnum, PluginSource, TaskStatus } from '@/app/components/plugins/types'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { consoleClient, consoleQuery } from '@/service/console'
+import { consoleQuery } from '@/service/console'
 import { pluginTaskListInput, upsertStartedPluginTask } from '@/service/console/plugin-task-cache'
 import { pluginTaskListQueryOptions } from '@/service/plugin-install-queries'
-import { uninstallPlugin } from '@/service/plugins'
+import {
+  getBoolean,
+  getRecord,
+  getRecordArray,
+  getString,
+  getStringArray,
+  isRecord,
+  normalizeI18nObject,
+  normalizeParameterOptions,
+  normalizeTriggerCredentialSchema,
+  normalizeTriggerEvent,
+  normalizeTriggerParameterSchema,
+} from '@/service/plugin-normalizers'
+import { invalidateInstalledPluginList, refreshPluginList } from '@/service/plugin-refresh'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { hasPermission } from '@/utils/permission'
 
-const getString = (value: unknown) => {
-  return typeof value === 'string' ? value : ''
-}
-
-const getBoolean = (value: unknown) => {
-  return value === true
-}
-
-const getNumber = (value: unknown) => {
-  return typeof value === 'number' ? value : undefined
-}
-
-const isRecord = (value: unknown): value is Record<string, unknown> => {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
-}
-
-const getRecord = (value: unknown, key: string) => {
-  if (!isRecord(value)) return undefined
-
-  const child = value[key]
-  return isRecord(child) ? child : undefined
-}
-
-const getRecordArray = (value: unknown, key: string) => {
-  if (!isRecord(value)) return []
-
-  const child = value[key]
-  return Array.isArray(child) ? child.filter(isRecord) : []
-}
-
-const getStringArray = (value: unknown) => {
-  return Array.isArray(value) ? value.filter((item) => typeof item === 'string') : []
-}
-
-const getI18nValue = (value: object | null | undefined, key: string) => {
-  return value ? getString(Object.entries(value).find(([itemKey]) => itemKey === key)?.[1]) : ''
-}
-
-const normalizeI18nObject = (
-  value: object | null | undefined,
-  fallback = '',
-): PluginDeclaration['label'] => {
-  const en = getI18nValue(value, 'en_US') || getI18nValue(value, 'en-US') || fallback
-  const zhHans = getI18nValue(value, 'zh_Hans') || getI18nValue(value, 'zh-Hans') || en
-  const ja = getI18nValue(value, 'ja_JP') || getI18nValue(value, 'ja-JP') || en
-  const ptBr = getI18nValue(value, 'pt_BR') || getI18nValue(value, 'pt-BR') || en
-
-  return {
-    'en-US': en,
-    'zh-Hans': zhHans,
-    'zh-Hant': en,
-    'pt-BR': ptBr,
-    'es-ES': en,
-    'fr-FR': en,
-    'de-DE': en,
-    'ja-JP': ja,
-    'ko-KR': en,
-    'ru-RU': en,
-    'it-IT': en,
-    'th-TH': en,
-    'uk-UA': en,
-    'vi-VN': en,
-    'ro-RO': en,
-    'pl-PL': en,
-    'hi-IN': en,
-    'tr-TR': en,
-    'fa-IR': en,
-    'sl-SI': en,
-    'id-ID': en,
-    'nl-NL': en,
-    'ar-TN': en,
-    'lo-LA': en,
-    'az-AZ': en,
-    en_US: en,
-    zh_Hans: zhHans,
-    ja_JP: ja,
-    pt_BR: ptBr,
-  }
-}
+const TRIGGER_OPTION_CONFIG = { fallbackLabelToValue: true } as const
 
 const normalizePluginCategory = (
   category: PluginInstallationItemResponse['declaration']['category'],
@@ -164,26 +98,20 @@ const normalizePluginMeta = (meta: Record<string, unknown>): MetaData => {
   }
 }
 
-const normalizeToolCredentialOption = (
-  option: Record<string, unknown>,
-): NonNullable<
-  NonNullable<PluginDeclaration['tool']>['credentials_schema'][number]['options']
->[number] => ({
-  label: normalizeI18nObject(getRecord(option, 'label'), getString(option.value)),
-  value: getString(option.value),
-})
-
 const normalizeToolCredential = (
   credential: Record<string, unknown>,
 ): NonNullable<PluginDeclaration['tool']>['credentials_schema'][number] => ({
   name: getString(credential.name),
-  label: normalizeI18nObject(getRecord(credential, 'label'), getString(credential.name)),
-  help: credential.help === null ? null : normalizeI18nObject(getRecord(credential, 'help')),
-  placeholder: normalizeI18nObject(getRecord(credential, 'placeholder')),
+  label: normalizeI18nObject(credential.label, getString(credential.name)),
+  help: credential.help === null ? null : normalizeI18nObject(credential.help),
+  placeholder: normalizeI18nObject(credential.placeholder),
   type: getString(credential.type),
   required: getBoolean(credential.required),
   default: getString(credential.default),
-  options: getRecordArray(credential, 'options').map(normalizeToolCredentialOption),
+  options: normalizeParameterOptions(credential.options, {
+    fallbackLabelToValue: true,
+    includeIcon: false,
+  }),
 })
 
 const normalizePluginToolDeclaration = (value: unknown): PluginDeclaration['tool'] => {
@@ -198,137 +126,12 @@ const normalizePluginToolDeclaration = (value: unknown): PluginDeclaration['tool
     identity: {
       author: getString(identity.author),
       name,
-      description: normalizeI18nObject(getRecord(identity, 'description')),
+      description: normalizeI18nObject(identity.description),
       icon: getString(identity.icon),
-      label: normalizeI18nObject(getRecord(identity, 'label'), name),
+      label: normalizeI18nObject(identity.label, name),
       tags: getStringArray(identity.tags),
     },
     credentials_schema: getRecordArray(value, 'credentials_schema').map(normalizeToolCredential),
-  }
-}
-
-const normalizeParameterDefault = (value: unknown) => {
-  if (Array.isArray(value)) return value.filter((item) => typeof item === 'string')
-  if (typeof value === 'string') return value
-  if (value === undefined || value === null) return undefined
-  return String(value)
-}
-
-const normalizeFormType = (type: unknown): FormTypeEnum => {
-  switch (type) {
-    case FormTypeEnum.appSelector:
-      return FormTypeEnum.appSelector
-    case FormTypeEnum.boolean:
-      return FormTypeEnum.boolean
-    case FormTypeEnum.checkbox:
-      return FormTypeEnum.checkbox
-    case FormTypeEnum.dynamicSelect:
-      return FormTypeEnum.dynamicSelect
-    case FormTypeEnum.file:
-      return FormTypeEnum.file
-    case FormTypeEnum.files:
-      return FormTypeEnum.files
-    case FormTypeEnum.modelSelector:
-      return FormTypeEnum.modelSelector
-    case FormTypeEnum.multiToolSelector:
-      return FormTypeEnum.multiToolSelector
-    case FormTypeEnum.radio:
-      return FormTypeEnum.radio
-    case FormTypeEnum.secretInput:
-      return FormTypeEnum.secretInput
-    case FormTypeEnum.select:
-      return FormTypeEnum.select
-    case FormTypeEnum.textNumber:
-    case 'number':
-      return FormTypeEnum.textNumber
-    case FormTypeEnum.textInput:
-    case 'string':
-    case 'array':
-    case 'object':
-      return FormTypeEnum.textInput
-  }
-  return FormTypeEnum.textInput
-}
-
-const normalizeParameterOption = (
-  option: Record<string, unknown>,
-): NonNullable<PluginDeclaration['trigger']['subscription_schema'][number]['options']>[number] => ({
-  value: getString(option.value),
-  label: normalizeI18nObject(getRecord(option, 'label'), getString(option.value)),
-  icon: getString(option.icon) || undefined,
-})
-
-const normalizeParameterSchema = (
-  parameter: Record<string, unknown>,
-): PluginDeclaration['trigger']['subscription_schema'][number] => ({
-  name: getString(parameter.name),
-  label: normalizeI18nObject(getRecord(parameter, 'label'), getString(parameter.name)),
-  type: normalizeFormType(parameter.type),
-  auto_generate: parameter.auto_generate ?? undefined,
-  template: parameter.template ?? undefined,
-  scope: parameter.scope ?? undefined,
-  required: getBoolean(parameter.required),
-  multiple: getBoolean(parameter.multiple),
-  default: normalizeParameterDefault(parameter.default),
-  min: parameter.min ?? undefined,
-  max: parameter.max ?? undefined,
-  precision: parameter.precision ?? undefined,
-  options: getRecordArray(parameter, 'options').map(normalizeParameterOption),
-  description: normalizeI18nObject(getRecord(parameter, 'description')),
-})
-
-const normalizeCredentialSchema = (
-  schema: Record<string, unknown>,
-): PluginDeclaration['trigger']['subscription_constructor']['credentials_schema'][number] => ({
-  name: getString(schema.name),
-  label: normalizeI18nObject(getRecord(schema, 'label'), getString(schema.name)),
-  description: normalizeI18nObject(getRecord(schema, 'description')),
-  type: normalizeFormType(schema.type),
-  scope: schema.scope ?? undefined,
-  required: getBoolean(schema.required),
-  default: schema.default ?? undefined,
-  options: getRecordArray(schema, 'options').map(normalizeParameterOption),
-  help: normalizeI18nObject(getRecord(schema, 'help')),
-  url: getString(schema.url),
-  placeholder: normalizeI18nObject(getRecord(schema, 'placeholder')),
-})
-
-const normalizeTriggerEventParameter = (
-  parameter: Record<string, unknown>,
-): PluginDeclaration['trigger']['events'][number]['parameters'][number] => ({
-  name: getString(parameter.name),
-  label: normalizeI18nObject(getRecord(parameter, 'label'), getString(parameter.name)),
-  type: getString(parameter.type),
-  auto_generate: parameter.auto_generate ?? undefined,
-  template: parameter.template ?? undefined,
-  scope: parameter.scope ?? undefined,
-  required: getBoolean(parameter.required),
-  multiple: getBoolean(parameter.multiple),
-  default: parameter.default ?? '',
-  min: getNumber(parameter.min),
-  max: getNumber(parameter.max),
-  precision: getNumber(parameter.precision),
-  options: getRecordArray(parameter, 'options').map(normalizeParameterOption),
-  description: normalizeI18nObject(getRecord(parameter, 'description')),
-})
-
-const normalizeTriggerEvent = (
-  event: Record<string, unknown>,
-): PluginDeclaration['trigger']['events'][number] => {
-  const identity = getRecord(event, 'identity')
-  const name = getString(event.name)
-
-  return {
-    name,
-    identity: {
-      author: getString(identity?.author),
-      name: getString(identity?.name) || name,
-      label: normalizeI18nObject(getRecord(identity, 'label'), name),
-      provider: getString(identity?.provider) || undefined,
-    },
-    description: normalizeI18nObject(getRecord(event, 'description'), name),
-    parameters: getRecordArray(event, 'parameters').map(normalizeTriggerEventParameter),
-    output_schema: getRecord(event, 'output_schema') ?? {},
   }
 }
 
@@ -364,30 +167,36 @@ const normalizePluginTriggerDeclaration = (
   const oauthSchema = getRecord(subscriptionConstructor, 'oauth_schema')
 
   return {
-    events: getRecordArray(value, 'events').map(normalizeTriggerEvent),
+    events: getRecordArray(value, 'events').map((event) =>
+      normalizeTriggerEvent(event, TRIGGER_OPTION_CONFIG),
+    ),
     identity: {
       author: getString(identity?.author),
       name: getString(identity?.name) || fallbackName,
-      label: normalizeI18nObject(getRecord(identity, 'label'), fallbackName),
-      description: normalizeI18nObject(getRecord(identity, 'description')),
+      label: normalizeI18nObject(identity?.label, fallbackName),
+      description: normalizeI18nObject(identity?.description),
       icon: getString(identity?.icon),
       tags: getStringArray(identity?.tags),
     },
     subscription_constructor: {
       credentials_schema: getRecordArray(subscriptionConstructor, 'credentials_schema').map(
-        normalizeCredentialSchema,
+        (schema) => normalizeTriggerCredentialSchema(schema, TRIGGER_OPTION_CONFIG),
       ),
       oauth_schema: {
-        client_schema: getRecordArray(oauthSchema, 'client_schema').map(normalizeCredentialSchema),
-        credentials_schema: getRecordArray(oauthSchema, 'credentials_schema').map(
-          normalizeCredentialSchema,
+        client_schema: getRecordArray(oauthSchema, 'client_schema').map((schema) =>
+          normalizeTriggerCredentialSchema(schema, TRIGGER_OPTION_CONFIG),
+        ),
+        credentials_schema: getRecordArray(oauthSchema, 'credentials_schema').map((schema) =>
+          normalizeTriggerCredentialSchema(schema, TRIGGER_OPTION_CONFIG),
         ),
       },
-      parameters: getRecordArray(subscriptionConstructor, 'parameters').map(
-        normalizeParameterSchema,
+      parameters: getRecordArray(subscriptionConstructor, 'parameters').map((parameter) =>
+        normalizeTriggerParameterSchema(parameter, TRIGGER_OPTION_CONFIG),
       ),
     },
-    subscription_schema: getRecordArray(value, 'subscription_schema').map(normalizeParameterSchema),
+    subscription_schema: getRecordArray(value, 'subscription_schema').map((parameter) =>
+      normalizeTriggerParameterSchema(parameter, TRIGGER_OPTION_CONFIG),
+    ),
   }
 }
 
@@ -612,57 +421,7 @@ export const useRemoveFilteredInstalledPluginPageOnUnmount = (
 export const useInvalidateInstalledPluginList = () => {
   const queryClient = useQueryClient()
   return useCallback(
-    (category?: PluginCategoryEnum) => {
-      // Plugin installs and updates can change a provider's actions and their parameter schemas.
-      const invalidateAllBuiltInTools = () =>
-        Promise.all([
-          queryClient.invalidateQueries({
-            queryKey: consoleQuery.workspaces.current.tools.builtin.get.queryKey(),
-          }),
-          queryClient.invalidateQueries({
-            queryKey:
-              consoleQuery.workspaces.current.toolProvider.builtin.byProvider.tools.get.key(),
-          }),
-        ])
-      if (category) {
-        const invalidateCategoryPluginList = queryClient.invalidateQueries({
-          queryKey: consoleQuery.workspaces.current.plugin.byCategory.list.get.key({
-            type: 'infinite',
-            input: { params: { category } },
-          }),
-        })
-        const invalidateCategoryInstalledIds = queryClient.invalidateQueries({
-          queryKey: consoleQuery.workspaces.current.plugin.installedIds.get.key({
-            type: 'query',
-            input: { query: { category } },
-          }),
-        })
-
-        if (category === PluginCategoryEnum.tool)
-          return Promise.all([
-            invalidateCategoryPluginList,
-            invalidateCategoryInstalledIds,
-            invalidateAllBuiltInTools(),
-          ]).then(() => undefined)
-
-        return Promise.all([invalidateCategoryPluginList, invalidateCategoryInstalledIds]).then(
-          () => undefined,
-        )
-      }
-
-      return Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.workspaces.current.plugin.list.get.key(),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.workspaces.current.plugin.byCategory.list.get.key(),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.workspaces.current.plugin.installedIds.get.key(),
-        }),
-        invalidateAllBuiltInTools(),
-      ]).then(() => undefined)
-    },
+    (category?: PluginCategoryEnum) => invalidateInstalledPluginList(queryClient, category),
     [queryClient],
   )
 }
@@ -672,6 +431,9 @@ export const useInstallOrUpdate = ({
 }: {
   onSuccess?: (res: InstallStatusResponse[]) => void
 }) => {
+  const { mutateAsync: uploadFromGitHub } = useMutation(
+    consoleQuery.workspaces.current.plugin.upload.github.post.mutationOptions(),
+  )
   const { mutateAsync: installFromGitHub } = useMutation(
     consoleQuery.workspaces.current.plugin.install.github.post.mutationOptions(),
   )
@@ -680,6 +442,9 @@ export const useInstallOrUpdate = ({
   )
   const { mutateAsync: installFromPackage } = useMutation(
     consoleQuery.workspaces.current.plugin.install.pkg.post.mutationOptions(),
+  )
+  const { mutateAsync: uninstallExistingPlugin } = useMutation(
+    consoleQuery.workspaces.current.plugin.uninstall.post.mutationOptions(),
   )
   const { mutateAsync: upgradeFromMarketplace } = useMutation(
     consoleQuery.workspaces.current.plugin.upgrade.marketplace.post.mutationOptions(),
@@ -708,14 +473,13 @@ export const useInstallOrUpdate = ({
               // From local bundle don't have data.value.github_plugin_unique_identifier
               uniqueIdentifier = data.value.github_plugin_unique_identifier!
               if (!uniqueIdentifier) {
-                const { unique_identifier } =
-                  await consoleClient.workspaces.current.plugin.upload.github.post({
-                    body: {
-                      repo: data.value.repo!,
-                      version: data.value.release! || data.value.version!,
-                      package: data.value.packages! || data.value.package!,
-                    },
-                  })
+                const { unique_identifier } = await uploadFromGitHub({
+                  body: {
+                    repo: data.value.repo!,
+                    version: data.value.release! || data.value.version!,
+                    package: data.value.packages! || data.value.package!,
+                  },
+                })
                 uniqueIdentifier = data.value.github_plugin_unique_identifier! || unique_identifier
                 // has the same version, but not installed
                 if (uniqueIdentifier === installedPayload?.uniqueIdentifier) {
@@ -787,7 +551,12 @@ export const useInstallOrUpdate = ({
             }
             if (isInstalled) {
               if (item.type === 'package') {
-                await uninstallPlugin(installedPayload.installedId, { preserveCredentials: true })
+                await uninstallExistingPlugin({
+                  body: {
+                    plugin_installation_id: installedPayload.installedId,
+                    preserve_credentials: true,
+                  },
+                })
                 const response = await installFromPackage({
                   body: {
                     plugin_unique_identifiers: [uniqueIdentifier],
@@ -831,13 +600,6 @@ export const useInstallOrUpdate = ({
   })
 }
 
-const pluginPermissionSettingsQueryKey = () =>
-  consoleQuery.workspaces.current.plugin.permission.fetch.get.queryKey()
-const pluginAutoUpgradeSettingsQueryKey = (category: PluginCategoryEnum) =>
-  consoleQuery.workspaces.current.plugin.autoUpgrade.fetch.get.queryKey({
-    input: { query: { category } },
-  })
-
 const areStringArraysEqual = (left: string[], right: string[]) => {
   return left.length === right.length && left.every((value, index) => value === right[index])
 }
@@ -862,53 +624,22 @@ const areAutoUpgradeSettingsEqual = (
   )
 }
 
-// legacy plugin permission
-// export const hasPluginPermission = (permission: PermissionType | undefined, isAdmin: boolean) => {
-//   if (!permission)
-//     return false
-
-//   if (permission === PermissionType.noOne)
-//     return false
-
-//   if (permission === PermissionType.everyone)
-//     return true
-
-//   return isAdmin
-// }
-
-// Settings saves are not optimistic: the setting keeps its saved value while a save is
-// pending, shows the accepted value once the server confirms it, and is read again afterwards
-// (the invalidation fallback waits until no plugin write is pending).
-async function writeSavedSetting(queryClient: QueryClient, queryKey: QueryKey, value: unknown) {
-  if (queryClient.isFetching({ queryKey })) await queryClient.cancelQueries({ queryKey })
-  queryClient.setQueryData(queryKey, value)
-}
-
-const permissionChangeKey = () =>
-  consoleQuery.workspaces.current.plugin.permission.change.post.mutationKey()
-// Categories are separate settings, so each has its own pending count.
-const autoUpgradeChangeKey = (category: PluginCategoryEnum) => [
-  ...consoleQuery.workspaces.current.plugin.autoUpgrade.change.post.mutationKey(),
-  category,
-]
-
 export const useMutationPluginPermissionSettings = ({
   onSuccess,
 }: {
   onSuccess?: () => void
 } = {}) => {
-  const queryClient = useQueryClient()
+  const mutation = useMutation(
+    consoleQuery.workspaces.current.plugin.permission.change.post.mutationOptions(
+      onSuccess ? { onSuccess: () => onSuccess() } : undefined,
+    ),
+  )
 
-  return useMutation({
-    mutationKey: permissionChangeKey(),
-    mutationFn: (payload: Permissions) => {
-      return consoleClient.workspaces.current.plugin.permission.change.post({ body: payload })
-    },
-    onSuccess: async (_data, payload) => {
-      await writeSavedSetting(queryClient, pluginPermissionSettingsQueryKey(), payload)
-      onSuccess?.()
-    },
-  })
+  return {
+    ...mutation,
+    mutate: (payload: Permissions) => mutation.mutate({ body: payload }),
+    mutateAsync: (payload: Permissions) => mutation.mutateAsync({ body: payload }),
+  }
 }
 
 export const useMutationPluginAutoUpgradeSettings = ({
@@ -918,28 +649,19 @@ export const useMutationPluginAutoUpgradeSettings = ({
   category: PluginCategoryEnum
   onSuccess?: () => void
 }) => {
-  const queryClient = useQueryClient()
+  const mutation = useMutation(
+    consoleQuery.workspaces.current.plugin.autoUpgrade.change.post.mutationOptions(
+      onSuccess ? { onSuccess: () => onSuccess() } : undefined,
+    ),
+  )
 
-  return useMutation({
-    mutationKey: autoUpgradeChangeKey(category),
-    mutationFn: (payload: AutoUpdateConfig) => {
-      return consoleClient.workspaces.current.plugin.autoUpgrade.change.post({
-        body: {
-          category,
-          auto_upgrade: payload,
-        },
-      })
-    },
-    // The category this save started for; the caller may have moved to another one since.
-    onMutate: () => ({ category }),
-    onSuccess: async (_data, payload, { category: savedCategory }) => {
-      await writeSavedSetting(queryClient, pluginAutoUpgradeSettingsQueryKey(savedCategory), {
-        category: savedCategory,
-        auto_upgrade: payload,
-      })
-      onSuccess?.()
-    },
-  })
+  return {
+    ...mutation,
+    mutate: (payload: AutoUpdateConfig) =>
+      mutation.mutate({ body: { category, auto_upgrade: payload } }),
+    mutateAsync: (payload: AutoUpdateConfig) =>
+      mutation.mutateAsync({ body: { category, auto_upgrade: payload } }),
+  }
 }
 
 export const useMutationReferenceSettings = ({
@@ -951,15 +673,21 @@ export const useMutationReferenceSettings = ({
   currentReferenceSetting?: ReferenceSetting
   onSuccess?: () => void
 }) => {
-  const permission = useMutationPluginPermissionSettings()
-  const autoUpgrade = useMutationPluginAutoUpgradeSettings({ category })
+  const permission = useMutation(
+    consoleQuery.workspaces.current.plugin.permission.change.post.mutationOptions(),
+  )
+  const autoUpgrade = useMutation(
+    consoleQuery.workspaces.current.plugin.autoUpgrade.change.post.mutationOptions(),
+  )
 
   const mutate = (payload: ReferenceSetting) => {
     const saves: Array<Promise<unknown>> = []
     if (!arePermissionsEqual(payload.permission, currentReferenceSetting?.permission))
-      saves.push(permission.mutateAsync(payload.permission))
+      saves.push(permission.mutateAsync({ body: payload.permission }))
     if (!areAutoUpgradeSettingsEqual(payload.auto_upgrade, currentReferenceSetting?.auto_upgrade))
-      saves.push(autoUpgrade.mutateAsync(payload.auto_upgrade))
+      saves.push(
+        autoUpgrade.mutateAsync({ body: { category, auto_upgrade: payload.auto_upgrade } }),
+      )
     // Failures are reported by the mutation cache.
     Promise.all(saves).then(
       () => onSuccess?.(),
@@ -975,7 +703,6 @@ export const usePluginTaskList = (category?: PluginCategoryEnum | string) => {
   const queryClient = useQueryClient()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canManagement = hasPermission(workspacePermissionKeys, 'plugin.install')
-  const { refreshPluginList } = useRefreshPluginList()
   const query = useQuery(pluginTaskListQueryOptions({ enabled: canManagement }))
   const { data, isFetched, isRefetching } = query
 
@@ -996,18 +723,19 @@ export const usePluginTaskList = (category?: PluginCategoryEnum | string) => {
     const taskAllFailed = lastData?.tasks.every((task) => task.status === TaskStatus.failed)
     if (taskDone && lastData?.tasks.length && !taskAllFailed)
       refreshPluginList(
+        queryClient,
         category ? { category: category as PluginCategoryEnum } : undefined,
         !category,
       )
-  }, [category, data, isRefetching, refreshPluginList])
+  }, [category, data, isRefetching, queryClient])
 
   const invalidatePluginTasks = useCallback(
     () =>
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.plugin.tasks.get.queryKey({
+      invalidateQueryKeys(queryClient, [
+        consoleQuery.workspaces.current.plugin.tasks.get.queryKey({
           input: pluginTaskListInput,
         }),
-      }),
+      ]).then(() => undefined),
     [queryClient],
   )
 

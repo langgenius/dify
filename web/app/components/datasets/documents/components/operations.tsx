@@ -5,7 +5,6 @@ import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/pop
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
-import { useDebounceFn } from 'ahooks'
 import { noop } from 'es-toolkit/function'
 import * as React from 'react'
 import { useCallback } from 'react'
@@ -19,6 +18,7 @@ import { consoleQuery } from '@/service/console'
 import { asyncRunSafe } from '@/utils'
 import { downloadUrl } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
+import { useDocumentStatusMutation } from '../hooks/use-document-status-mutation'
 
 type OperationsProps = {
   onRename: () => void
@@ -63,16 +63,17 @@ const Operations = ({
   })
   const isNonCloudEdition = deploymentEdition === 'COMMUNITY' || deploymentEdition === 'ENTERPRISE'
   const { id, name, data_source_type, data_source_info, display_status } = detail
-  const enabled = detail.enabled ?? false
-  const archived = detail.archived ?? false
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const router = useRouter()
   const documents = consoleQuery.datasets.byDatasetId.documents
-  const { mutateAsync: changeDocumentStatus } = useMutation(
-    documents.status.byAction.batch.patch.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
+  const { optimisticStatus, isLocalStatusMutationPending, mutateDocumentStatus } =
+    useDocumentStatusMutation({
+      datasetId,
+      documentId: id,
+      currentStatus: { enabled: detail.enabled, archived: detail.archived, display_status },
+    })
+  const enabled = optimisticStatus?.enabled ?? detail.enabled ?? false
+  const archived = optimisticStatus?.archived ?? detail.archived ?? false
   const { mutateAsync: downloadDocument, isPending: isDownloading } = useMutation(
     documents.byDocumentId.download.get.mutationOptions({
       meta: { errorToast: false },
@@ -131,6 +132,12 @@ const Operations = ({
   const onOperate = useCallback(
     async (operationName: Exclude<OperationName, 'delete'>) => {
       if (!canEdit) return
+      const isStatusMutation =
+        operationName === 'archive' ||
+        operationName === 'un_archive' ||
+        operationName === 'enable' ||
+        operationName === 'disable'
+      if (isStatusMutation && isLocalStatusMutationPending()) return
 
       const documentParams = { dataset_id: datasetId, document_id: id }
       const runOperation = (): Promise<unknown> => {
@@ -139,10 +146,7 @@ const Operations = ({
           case 'un_archive':
           case 'enable':
           case 'disable':
-            return changeDocumentStatus({
-              params: { dataset_id: datasetId, action: operationName },
-              query: { document_id: [id] },
-            })
+            return mutateDocumentStatus(operationName)
           case 'sync':
             return data_source_type === 'notion_import'
               ? syncNotionDocument({ params: documentParams })
@@ -172,11 +176,12 @@ const Operations = ({
     },
     [
       canEdit,
-      changeDocumentStatus,
       data_source_type,
       datasetId,
       generateSummary,
       id,
+      isLocalStatusMutationPending,
+      mutateDocumentStatus,
       onUpdate,
       pauseDocument,
       resumeDocument,
@@ -185,14 +190,14 @@ const Operations = ({
       t,
     ],
   )
-  const { run: handleSwitch } = useDebounceFn(
-    (operationName: Exclude<OperationName, 'delete'>) => {
-      if (!canEdit) return
+  const handleSwitch = useCallback(
+    (operationName: 'enable' | 'disable') => {
+      if (!canEdit || isLocalStatusMutationPending() || archived) return
       if (operationName === DocumentActionType.enable && enabled) return
       if (operationName === DocumentActionType.disable && !enabled) return
-      onOperate(operationName)
+      void onOperate(operationName)
     },
-    { wait: 500 },
+    [archived, canEdit, enabled, isLocalStatusMutationPending, onOperate],
   )
   const stopPropagation = useCallback((e: React.SyntheticEvent) => {
     e.stopPropagation()

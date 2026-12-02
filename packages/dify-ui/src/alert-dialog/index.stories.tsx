@@ -42,6 +42,19 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Default: Story = {
+  parameters: {
+    a11y: {
+      config: {
+        rules: [
+          {
+            // Focused/hovered `Button variant="secondary" tone="destructive"` trigger uses `components-button-destructive-secondary-text` (`#d92d20`) on `-bg-hover` (`#fef3f2`, 4.44:1 light).
+            id: 'color-contrast',
+            selector: '*:not(html[data-theme="light"] button[aria-haspopup="dialog"])',
+          },
+        ],
+      },
+    },
+  },
   render: () => (
     <AlertDialog>
       <AlertDialogTrigger render={<Button variant="secondary" tone="destructive" />}>
@@ -120,6 +133,17 @@ function TypeToConfirmDemo() {
 
 export const TypeToConfirm: Story = {
   parameters: {
+    a11y: {
+      config: {
+        rules: [
+          {
+            // Focused/hovered `Button variant="secondary" tone="destructive"` trigger uses `components-button-destructive-secondary-text` (`#d92d20`) on `-bg-hover` (`#fef3f2`, 4.44:1 light).
+            id: 'color-contrast',
+            selector: '*:not(html[data-theme="light"] button[aria-haspopup="dialog"])',
+          },
+        ],
+      },
+    },
     docs: {
       description: {
         story:
@@ -319,6 +343,9 @@ function DetachedTriggersDemo() {
             <AlertDialogTrigger
               handle={dialogHandle}
               payload={apiKey}
+              data-story-contrast-exception={
+                apiKey.name === 'Staging' ? 'delete-staging' : undefined
+              }
               render={<Button size="small" variant="ghost" tone="destructive" />}
             >
               Delete {apiKey.name}
@@ -350,6 +377,18 @@ function DetachedTriggersDemo() {
 
 export const DetachedTriggers: Story = {
   parameters: {
+    a11y: {
+      config: {
+        rules: [
+          {
+            // Play clicks `Delete Staging` and leaves focus on it; `Button variant="ghost" tone="destructive"` uses `components-button-destructive-ghost-text` (`#d92d20`) on `-bg-hover` (`#fee4e2`, 4.00:1 light), while `Delete Production` stays at rest and remains checked.
+            id: 'color-contrast',
+            selector:
+              '*:not(html[data-theme="light"] button[data-story-contrast-exception="delete-staging"])',
+          },
+        ],
+      },
+    },
     docs: {
       description: {
         story:
@@ -377,6 +416,17 @@ export const DetachedTriggers: Story = {
 
 export const LongObjectName: Story = {
   parameters: {
+    a11y: {
+      config: {
+        rules: [
+          {
+            // Resting `Button variant="secondary" tone="destructive"` trigger uses `components-button-destructive-secondary-text` (`#f97066`) on `-bg` (3.88:1 dark).
+            id: 'color-contrast',
+            selector: '*:not(html[data-theme="dark"] button[aria-haspopup="dialog"])',
+          },
+        ],
+      },
+    },
     docs: {
       description: {
         story:

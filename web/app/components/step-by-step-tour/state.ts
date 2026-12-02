@@ -18,6 +18,7 @@ import { selectAtom } from 'jotai/utils'
 import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 const stepByStepTourStateQueryKey = () =>
   consoleQuery.onboarding.stepByStepTour.state.get.queryKey()
@@ -267,12 +268,9 @@ const settleStepByStepTourStateCommand = async (
   const hasPendingCommands = get(pendingStepByStepTourStateCommandsAtom).length > 0
 
   if (reconciliationRevision > 0 && !hasPendingCommands) {
-    await queryClient
-      .invalidateQueries({
-        exact: true,
-        queryKey: stepByStepTourStateQueryKey(),
-      })
-      .catch(() => undefined)
+    await invalidateQueryKeys(queryClient, [stepByStepTourStateQueryKey()], {
+      exact: true,
+    }).catch(() => undefined)
 
     const reconciliationIsCurrent =
       get(stepByStepTourStateReconciliationRevisionAtom) === reconciliationRevision

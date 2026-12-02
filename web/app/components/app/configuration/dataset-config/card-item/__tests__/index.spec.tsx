@@ -147,13 +147,13 @@ describe('dataset-config/card-item', () => {
       hidden: true,
     })
 
-    expect(screen.getByText(dataset.name))!.toBeInTheDocument()
+    expect(screen.getByText(dataset.name)).toBeInTheDocument()
     expect(
       screen.getByText(
         'dataset.indexingTechnique.high_quality · dataset.indexingMethod.semantic_search',
       ),
-    )!.toBeInTheDocument()
-    expect(screen.getByText('dataset.externalTag'))!.toBeInTheDocument()
+    ).toBeInTheDocument()
+    expect(screen.getByText('dataset.externalTag')).toBeInTheDocument()
     expect(editButton).toBeInTheDocument()
     expect(removeButton).toBeInTheDocument()
   })

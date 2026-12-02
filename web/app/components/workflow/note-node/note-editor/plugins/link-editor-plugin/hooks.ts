@@ -18,21 +18,12 @@ export const useOpenLink = () => {
   const [editor] = useLexicalComposerContext()
   const noteEditorStore = useNoteEditorStore()
   useEffect(() => {
-    const pendingUpdates = new Set<ReturnType<typeof setTimeout>>()
-    const schedule = (update: () => void) => {
-      const timer = setTimeout(() => {
-        pendingUpdates.delete(timer)
-        update()
-      })
-      pendingUpdates.add(timer)
-    }
-    return mergeRegister(
-      () => {
-        pendingUpdates.forEach(clearTimeout)
-        pendingUpdates.clear()
-      },
+    let updateTimer: ReturnType<typeof setTimeout> | undefined
+    let clickTimer: ReturnType<typeof setTimeout> | undefined
+    const unregister = mergeRegister(
       editor.registerUpdateListener(() => {
-        schedule(() => {
+        clearTimeout(updateTimer)
+        updateTimer = setTimeout(() => {
           const {
             selectedLinkUrl,
             selectedIsLink,
@@ -56,7 +47,8 @@ export const useOpenLink = () => {
       editor.registerCommand(
         CLICK_COMMAND,
         (payload) => {
-          schedule(() => {
+          clearTimeout(clickTimer)
+          clickTimer = setTimeout(() => {
             const {
               selectedLinkUrl,
               selectedIsLink,
@@ -99,6 +91,11 @@ export const useOpenLink = () => {
         COMMAND_PRIORITY_LOW,
       ),
     )
+    return () => {
+      unregister()
+      clearTimeout(updateTimer)
+      clearTimeout(clickTimer)
+    }
   }, [editor, noteEditorStore])
 }
 export const useLink = () => {

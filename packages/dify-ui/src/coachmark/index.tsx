@@ -325,7 +325,7 @@ function Coachmark<Payload = undefined>(props: CoachmarkProps<Payload>) {
   const stepKey = shown ? step.key : undefined
 
   const handleShow = React.useEffectEvent(() => {
-    if (step) (onStepShown as ((payload: Payload) => void) | undefined)?.(step.payload as Payload)
+    if (step) onStepShown?.(step.payload as Payload)
   })
   React.useEffect(() => {
     if (stepKey !== undefined) handleShow()

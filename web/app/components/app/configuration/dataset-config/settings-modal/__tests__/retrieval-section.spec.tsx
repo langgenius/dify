@@ -125,7 +125,7 @@ describe('RetrievalChangeTip', () => {
 
     await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
 
-    expect(screen.getByText('Test message'))!.toBeInTheDocument()
+    expect(screen.getByText('Test message')).toBeInTheDocument()
     expect(onDismiss).toHaveBeenCalledTimes(1)
   })
 
@@ -178,9 +178,9 @@ describe('RetrievalSection', () => {
     const [topKIncrement] = screen.getAllByRole('button', { name: /increment/i })
     await user.click(topKIncrement!)
 
-    expect(screen.getByText('External API'))!.toBeInTheDocument()
-    expect(screen.getByText('https://api.external.com'))!.toBeInTheDocument()
-    expect(screen.getByText('ext-id-999'))!.toBeInTheDocument()
+    expect(screen.getByText('External API')).toBeInTheDocument()
+    expect(screen.getByText('https://api.external.com')).toBeInTheDocument()
+    expect(screen.getByText('ext-id-999')).toBeInTheDocument()
     expect(handleExternalChange).toHaveBeenCalledWith(expect.objectContaining({ top_k: 4 }))
   })
 
@@ -202,11 +202,11 @@ describe('RetrievalSection', () => {
       />,
     )
 
-    expect(screen.getByText('dataset.retrieval.semantic_search.title'))!.toBeInTheDocument()
+    expect(screen.getByText('dataset.retrieval.semantic_search.title')).toBeInTheDocument()
     const learnMoreLink = screen.getByRole('link', {
       name: 'datasetSettings.form.retrievalSetting.learnMore',
     })
-    expect(learnMoreLink)!.toHaveAttribute(
+    expect(learnMoreLink).toHaveAttribute(
       'href',
       'https://docs.example/use-dify/knowledge/create-knowledge/setting-indexing-methods',
     )
@@ -236,7 +236,7 @@ describe('RetrievalSection', () => {
     const [topKIncrement] = screen.getAllByRole('button', { name: /increment/i })
     await user.click(topKIncrement!)
 
-    expect(screen.getByText('dataset.retrieval.keyword_search.title'))!.toBeInTheDocument()
+    expect(screen.getByText('dataset.retrieval.keyword_search.title')).toBeInTheDocument()
     expect(handleRetrievalChange).toHaveBeenCalledWith(
       expect.objectContaining({
         top_k: 3,

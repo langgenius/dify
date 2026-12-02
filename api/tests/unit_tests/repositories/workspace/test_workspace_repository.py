@@ -1,4 +1,4 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from functools import partial
 from hashlib import sha256
@@ -19,6 +19,7 @@ from models.knowledge_fs import (
     KnowledgeFSLifecycleOutbox,
 )
 from repositories.workspace.workspace_repository import WorkspaceRepository
+from services.enterprise.base import EnterpriseRequest
 from services.errors.base import NoPermissionError, PersistenceCommitOutcomeUnknownError
 from services.errors.workspace import (
     WorkspaceAlreadyHasOwnerError,
@@ -36,6 +37,7 @@ from services.workspace.contracts import (
     WorkspaceMemberRole,
     WorkspaceMemberRoleSubject,
 )
+from services.workspace.gateways import DeploymentWorkspaceMemberRoleResolver
 from services.workspace.member_service import WorkspaceMemberQueryService
 from services.workspace.service import (
     WorkspaceFeatureGateway,
@@ -44,6 +46,7 @@ from services.workspace.service import (
     WorkspaceService,
 )
 from tests.helpers.unit.model_factories import make_upload_file
+from tests.helpers.unit.rbac_fakes import RBACTransport
 from tests.helpers.unit.services.knowledge_fs_fakes import claims_summary, revoke_payload
 
 
@@ -327,6 +330,45 @@ class TestWorkspaceMembersCases:
         assert "tenant_account_joins.role =" in queries[0].partition("WHERE")[2]
 
     @staticmethod
+    def test_member_pages_scope_search_and_resolve_only_page_roles(
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        with sqlite_session_factory.begin() as session:
+            session.add_all([make_tenant("workspace"), make_tenant("other")])
+            for member_id, tenant_id in [("a", "workspace"), ("b", "workspace"), ("c", "other")]:
+                account = make_account(member_id, status=AccountStatus.ACTIVE, created_at=datetime(2026, 1, 1))
+                if member_id == "a":
+                    account.status = AccountStatus.PENDING
+                account.name = "Same_100%"
+                session.add_all(
+                    [
+                        account,
+                        TenantAccountJoin(tenant_id=tenant_id, account_id=member_id, role=TenantAccountRole.NORMAL),
+                    ]
+                )
+
+        repo = WorkspaceRepository(sqlite_session_factory)
+        config_overrides(RBAC_ENABLED=True)
+        transport = RBACTransport()
+        monkeypatch.setattr(EnterpriseRequest, "send_inner_rbac_request", transport.send)
+        service = WorkspaceMemberQueryService(members=repo, roles=DeploymentWorkspaceMemberRoleResolver())
+        members, total, pending_total = service.list_current_page(
+            RequestContext("request", None, "actor", "workspace"), page=2, limit=1, keyword="sAME_100%", language="zh"
+        )
+        assert (total, pending_total) == (2, 1)
+        assert [member.id for member in members] == ["b"]
+        request = transport.only_request
+        assert (request.tenant_id, request.account_id) == ("workspace", "actor")
+        assert request.json == {"member_ids": ["b"]}
+        assert request.params == {"language": "zh"}
+        assert repo.member_page("workspace", page=1, limit=1, keyword="B@EXAMPLE").members[0].id == "b"
+        assert repo.member_page("workspace", page=1, limit=1, keyword="Same%100").total == 0
+        beyond = repo.member_page("workspace", page=3, limit=1, keyword="")
+        assert (beyond.members, beyond.total) == ((), 2)
+
+    @staticmethod
     def test_member_queries_observe_committed_roles_and_release_session_before_role_resolution(
         sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine
     ) -> None:
@@ -407,6 +449,59 @@ class TestWorkspaceMembersCases:
 
 
 class TestWorkspaceRepositoryCases:
+    @staticmethod
+    def _memberships(sqlite_session_factory: sessionmaker[Session], status: AccountStatus) -> WorkspaceRepository:
+        """Workspaces w-old, w-tie-a, w-tie-b (same creation time), an archived one and another account's one."""
+        now = datetime(2026, 1, 1)
+        with sqlite_session_factory.begin() as session:
+            session.add_all(
+                [
+                    make_account("member", status=status, created_at=now),
+                    make_account("other", status=AccountStatus.ACTIVE, created_at=now),
+                ]
+            )
+            for tenant_id, created, tenant_status in (
+                ("w-tie-b", now, TenantStatus.NORMAL),
+                ("w-old", now - timedelta(days=1), TenantStatus.NORMAL),
+                ("w-tie-a", now, TenantStatus.NORMAL),
+                ("w-archived", now - timedelta(days=2), TenantStatus.ARCHIVE),
+                ("w-other", now - timedelta(days=3), TenantStatus.NORMAL),
+            ):
+                tenant = make_tenant(tenant_id)
+                tenant.created_at, tenant.status = created, tenant_status
+                session.add(tenant)
+            session.add_all(
+                [
+                    TenantAccountJoin(tenant_id=tenant_id, account_id="member", role=role)
+                    for tenant_id, role in (
+                        ("w-tie-b", TenantAccountRole.NORMAL),
+                        ("w-old", TenantAccountRole.EDITOR),
+                        ("w-tie-a", TenantAccountRole.OWNER),
+                        ("w-archived", TenantAccountRole.OWNER),
+                    )
+                ]
+                + [TenantAccountJoin(tenant_id="w-other", account_id="other", role=TenantAccountRole.OWNER)]
+            )
+        return WorkspaceRepository(sqlite_session_factory)
+
+    @staticmethod
+    def test_member_workspace_ids_are_the_admitted_workspaces_oldest_first(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        repository = TestWorkspaceRepositoryCases._memberships(sqlite_session_factory, AccountStatus.ACTIVE)
+
+        assert repository.member_workspace_ids("member") == ["w-old", "w-tie-a", "w-tie-b"]
+        assert repository.member_workspace_ids("nobody") == []
+
+    @staticmethod
+    @pytest.mark.parametrize("status", [AccountStatus.BANNED, AccountStatus.CLOSED, AccountStatus.PENDING])
+    def test_member_workspace_ids_are_empty_for_an_account_the_membership_check_refuses(
+        sqlite_session_factory: sessionmaker[Session], status: AccountStatus
+    ) -> None:
+        repository = TestWorkspaceRepositoryCases._memberships(sqlite_session_factory, status)
+
+        assert repository.member_workspace_ids("member") == []
+
     @staticmethod
     @pytest.fixture
     def seeded(sqlite_session_factory: sessionmaker[Session]) -> WorkspaceRepository:

@@ -18,13 +18,38 @@ from core.workflow.system_variables import build_system_variables
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.runtime import RuntimeState, VariablePool
-from graphon.variables import ArrayObjectSegment, StringSegment
+from graphon.variables import ArrayObjectSegment, SecretVariable, StringSegment
 from services.errors.knowledge_retrieval import RateLimitExceededError
 from services.knowledge.entities.metadata import Condition, MetadataFilteringCondition
 from services.knowledge.entities.retrieval import KnowledgeRetrievalResult, Source, SourceMetadata
 from services.knowledge.entities.retrieval_settings import RerankingModelConfig
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import RecordingKnowledgeRetriever
 from tests.workflow_test_utils import build_test_graph_init_params
+
+
+def test_query_accepts_secret_environment_variable(mock_rag_retrieval: RecordingKnowledgeRetriever) -> None:
+    pool = VariablePool()
+    pool.add(["env", "query"], SecretVariable(name="query", value="What is Python?"))
+    node = KnowledgeRetrievalNode(
+        node_id="retrieval",
+        data=KnowledgeRetrievalNodeData(
+            title="Knowledge Retrieval",
+            type="knowledge-retrieval",
+            dataset_ids=[],
+            query_variable_selector=["env", "query"],
+            retrieval_mode="multiple",
+            multiple_retrieval_config=MultipleRetrievalConfig(top_k=5, reranking_enable=False),
+        ),
+        init_params=build_test_graph_init_params(),
+        runtime_state=RuntimeState(workflow_id="workflow", variable_pool=pool, start_at=time.perf_counter()),
+        retrieval=mock_rag_retrieval,
+    )
+
+    result = node._run()
+
+    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+    assert result.inputs["query"] == "What is Python?"
+    assert result.outputs["result"] == ArrayObjectSegment(value=[])
 
 
 def _source() -> Source:

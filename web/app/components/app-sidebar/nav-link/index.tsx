@@ -5,6 +5,11 @@ import * as React from 'react'
 import Link from '@/next/link'
 import { useSelectedLayoutSegment } from '@/next/navigation'
 
+type LinkNavigationEventProps = Pick<
+  React.ComponentProps<typeof Link>,
+  'onPointerEnter' | 'onPointerLeave' | 'onFocus' | 'onBlur'
+>
+
 export type NavLinkProps = {
   name: string
   href?: string
@@ -19,7 +24,7 @@ export type NavLinkProps = {
   pathname?: string
   active?: boolean
   onClick?: () => void
-}
+} & LinkNavigationEventProps
 
 const NavLink = ({
   name,
@@ -31,6 +36,10 @@ const NavLink = ({
   pathname,
   active,
   onClick,
+  onPointerEnter,
+  onPointerLeave,
+  onFocus,
+  onBlur,
 }: NavLinkProps) => {
   const segment = useSelectedLayoutSegment()
   const formatSegment = (value?: string | null) => {
@@ -128,7 +137,16 @@ const NavLink = ({
   }
 
   return (
-    <Link key={name} href={href} className={linkClassName} title={mode === 'collapse' ? name : ''}>
+    <Link
+      key={name}
+      href={href}
+      className={linkClassName}
+      title={mode === 'collapse' ? name : ''}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      onFocus={onFocus}
+      onBlur={onBlur}
+    >
       {renderIcon()}
       <span
         className={cn(

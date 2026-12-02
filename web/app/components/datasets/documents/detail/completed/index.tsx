@@ -20,7 +20,7 @@ import {
   useSegmentListData,
   useSegmentSelection,
 } from './hooks'
-import { SegmentListContext, useSegmentListContext } from './segment-list-context'
+import { SegmentListContext } from './segment-list-context'
 
 const DEFAULT_LIMIT = 10
 
@@ -155,6 +155,7 @@ const Completed: FC<ICompletedProps> = ({
           childSegments={childSegmentDataHook.childSegments}
           isLoadingSegmentList={segmentListDataHook.isLoadingSegmentList}
           isLoadingChildSegmentList={childSegmentDataHook.isLoadingChildSegmentList}
+          isPlaceholderChildSegmentList={childSegmentDataHook.isPlaceholderChildSegmentList}
           currSegmentId={modalState.currSegment?.segInfo?.id}
           onClickCard={modalState.onClickCard}
           onDeleteChildChunk={childSegmentDataHook.onDeleteChildChunk}
@@ -192,6 +193,7 @@ const Completed: FC<ICompletedProps> = ({
             segmentListRef={segmentListDataHook.segmentListRef}
             embeddingAvailable={embeddingAvailable}
             isLoadingSegmentList={segmentListDataHook.isLoadingSegmentList}
+            isPlaceholderSegmentList={segmentListDataHook.isPlaceholderSegmentList}
             segments={segmentListDataHook.segments}
             onChangeSwitch={segmentListDataHook.onChangeSwitch}
             onDelete={segmentListDataHook.onDelete}
@@ -269,8 +271,5 @@ const Completed: FC<ICompletedProps> = ({
     </SegmentListContext.Provider>
   )
 }
-
-export { useSegmentListContext }
-export type { SegmentListContextValue }
 
 export default Completed

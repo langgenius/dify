@@ -47,9 +47,7 @@ const Chatbot = () => {
           'flex flex-col rounded-2xl',
           isBelowSm ? 'h-[calc(100vh-60px)] shadow-xs' : 'h-screen bg-chatbot-bg',
         )}
-        style={
-          isBelowSm ? Object.assign({}, CssTransform(theme?.backgroundHeaderColorStyle ?? '')) : {}
-        }
+        style={isBelowSm ? CssTransform(theme?.backgroundHeaderColorStyle ?? '') : {}}
       >
         <Header
           isBelowSm={isBelowSm}

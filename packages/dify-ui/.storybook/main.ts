@@ -19,7 +19,7 @@ const config: StorybookConfig = {
   docs: {
     defaultName: 'Documentation',
   },
-  async viteFinal(config) {
+  viteFinal(config) {
     return mergeConfig(config, {
       plugins: [tailwindcss()],
     })

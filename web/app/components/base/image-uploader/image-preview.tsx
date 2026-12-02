@@ -1,5 +1,6 @@
 import type { HotkeyRegistrationHandle } from '@tanstack/react-hotkeys'
 import { Dialog, DialogBackdrop, DialogPopup, DialogPortal } from '@langgenius/dify-ui/dialog'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { getHotkeyManager } from '@tanstack/react-hotkeys'
 import { noop } from 'es-toolkit/function'
@@ -16,6 +17,9 @@ type ImagePreviewProps = {
   onPrev?: () => void
   onNext?: () => void
 }
+
+const previewControlButtonClassName =
+  'border border-white/15 bg-black/75 text-text-primary-on-surface backdrop-blur-sm hover:border-white/30 hover:bg-black/90 hover:text-text-primary-on-surface'
 
 const isBase64 = (str: string): boolean => {
   try {
@@ -239,6 +243,41 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
   const openInNewTabLabel = t(($) => $['operation.openInNewTab'], { ns: 'common' })
   const cancelLabel = t(($) => $['operation.cancel'], { ns: 'common' })
 
+  const actions = [
+    {
+      key: 'copy',
+      label: copyImageLabel,
+      onClick: imageCopy,
+      iconClassName: isCopied
+        ? 'i-ri-file-copy-line size-4 text-green-400'
+        : 'i-ri-file-copy-line size-4',
+    },
+    {
+      key: 'zoomOut',
+      label: zoomOutLabel,
+      onClick: zoomOut,
+      iconClassName: 'i-ri-zoom-out-line size-4',
+    },
+    {
+      key: 'zoomIn',
+      label: zoomInLabel,
+      onClick: zoomIn,
+      iconClassName: 'i-ri-zoom-in-line size-4',
+    },
+    {
+      key: 'download',
+      label: downloadLabel,
+      onClick: downloadImage,
+      iconClassName: 'i-ri-download-cloud-2-line size-4',
+    },
+    {
+      key: 'openInNewTab',
+      label: openInNewTabLabel,
+      onClick: openInNewTab,
+      iconClassName: 'i-ri-add-box-line size-4',
+    },
+  ]
+
   return (
     <>
       <DialogBackdrop className="bg-transparent!" />
@@ -270,103 +309,42 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
             data-testid="image-preview-image"
           />
         </div>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                aria-label={copyImageLabel}
-                className="absolute inset-e-48 top-6 flex size-8 items-center justify-center rounded-lg"
-                onClick={imageCopy}
-              >
-                {isCopied ? (
-                  <span className="i-ri-file-copy-line size-4 text-green-500" aria-hidden="true" />
-                ) : (
-                  <span className="i-ri-file-copy-line size-4 text-gray-500" aria-hidden="true" />
-                )}
-              </button>
-            }
-          />
-          <TooltipContent>{copyImageLabel}</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                aria-label={zoomOutLabel}
-                className="absolute inset-e-40 top-6 flex size-8 items-center justify-center rounded-lg"
-                onClick={zoomOut}
-              >
-                <span className="i-ri-zoom-out-line size-4 text-gray-500" aria-hidden="true" />
-              </button>
-            }
-          />
-          <TooltipContent>{zoomOutLabel}</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                aria-label={zoomInLabel}
-                className="absolute inset-e-32 top-6 flex size-8 items-center justify-center rounded-lg"
-                onClick={zoomIn}
-              >
-                <span className="i-ri-zoom-in-line size-4 text-gray-500" aria-hidden="true" />
-              </button>
-            }
-          />
-          <TooltipContent>{zoomInLabel}</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                aria-label={downloadLabel}
-                className="absolute inset-e-24 top-6 flex size-8 items-center justify-center rounded-lg"
-                onClick={downloadImage}
-              >
-                <span
-                  className="i-ri-download-cloud-2-line size-4 text-gray-500"
-                  aria-hidden="true"
+        <div className="absolute inset-e-6 top-6 flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            {actions.map((action) => (
+              <Tooltip key={action.key}>
+                <TooltipTrigger
+                  render={
+                    <IconButton
+                      size="lg"
+                      aria-label={action.label}
+                      className={previewControlButtonClassName}
+                      onClick={action.onClick}
+                    >
+                      <span className={action.iconClassName} aria-hidden="true" />
+                    </IconButton>
+                  }
                 />
-              </button>
-            }
-          />
-          <TooltipContent>{downloadLabel}</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                aria-label={openInNewTabLabel}
-                className="absolute inset-e-16 top-6 flex size-8 items-center justify-center rounded-lg"
-                onClick={openInNewTab}
-              >
-                <span className="i-ri-add-box-line size-4 text-gray-500" aria-hidden="true" />
-              </button>
-            }
-          />
-          <TooltipContent>{openInNewTabLabel}</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                aria-label={cancelLabel}
-                className="absolute inset-e-6 top-6 flex h-8 w-8 items-center justify-center rounded-lg bg-white/8 backdrop-blur-[2px]"
-                onClick={onCancel}
-              >
-                <span className="i-ri-close-line size-4 text-gray-500" aria-hidden="true" />
-              </button>
-            }
-          />
-          <TooltipContent>{cancelLabel}</TooltipContent>
-        </Tooltip>
+                <TooltipContent>{action.label}</TooltipContent>
+              </Tooltip>
+            ))}
+          </div>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <IconButton
+                  size="lg"
+                  aria-label={cancelLabel}
+                  className={previewControlButtonClassName}
+                  onClick={onCancel}
+                >
+                  <span className="i-ri-close-line size-4" aria-hidden="true" />
+                </IconButton>
+              }
+            />
+            <TooltipContent>{cancelLabel}</TooltipContent>
+          </Tooltip>
+        </div>
       </DialogPopup>
     </>
   )

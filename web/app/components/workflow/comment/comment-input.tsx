@@ -137,6 +137,7 @@ export function CommentInput({
       </div>
       {/* Open while the draft lasts: it ends from Escape inside it, or from the canvas
             (see `CommentManager`), never from a press or key elsewhere on the page. */}
+      {/* oxlint-disable-next-line dify/no-always-open-overlay -- Canvas comment draft stays open while mounted and dismisses only via Escape or canvas actions. */}
       <Popover open onOpenChange={(_open, eventDetails) => eventDetails.cancel()}>
         <PopoverPortal>
           <PopoverPositioner anchor={markerRef} {...commentDraftPlacement} {...popupBounds}>
