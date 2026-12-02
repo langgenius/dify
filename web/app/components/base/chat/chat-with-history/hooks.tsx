@@ -258,14 +258,19 @@ async function cancelConversationListFetches(
   queryClient: QueryClient,
   pinnedKey: ConversationListQueryKey,
   unpinnedKey: ConversationListQueryKey,
+  options?: { cancelUncached?: boolean },
 ) {
+  // Preserve uncached initial loads unless a membership move will seed the target cache.
+  const predicate = options?.cancelUncached
+    ? undefined
+    : (query: { state: { data: unknown } }) => query.state.data !== undefined
   if (
-    queryClient.isFetching({ queryKey: pinnedKey, exact: true }) ||
-    queryClient.isFetching({ queryKey: unpinnedKey, exact: true })
+    queryClient.isFetching({ queryKey: pinnedKey, exact: true, predicate }) ||
+    queryClient.isFetching({ queryKey: unpinnedKey, exact: true, predicate })
   ) {
     await Promise.all([
-      queryClient.cancelQueries({ queryKey: pinnedKey, exact: true }),
-      queryClient.cancelQueries({ queryKey: unpinnedKey, exact: true }),
+      queryClient.cancelQueries({ queryKey: pinnedKey, exact: true, predicate }),
+      queryClient.cancelQueries({ queryKey: unpinnedKey, exact: true, predicate }),
     ])
   }
 }
@@ -765,6 +770,7 @@ export const useChatWithHistory = (
       pinnedConversationListQueryOptions.queryKey,
       conversationListQueryOptions.queryKey,
     ]) {
+      if (!queryClient.getQueryData(queryKey)) continue
       updateConversationList(
         queryClient,
         queryKey,
@@ -790,10 +796,18 @@ export const useChatWithHistory = (
     ledger.activeMutations.set(mutationId, { id: mutationId, conversationId, kind: 'membership' })
     const pinnedKey = pinnedConversationListQueryOptions.queryKey
     const unpinnedKey = conversationListQueryOptions.queryKey
+    const hasFetchingUncachedList = [pinnedKey, unpinnedKey].some((queryKey) => {
+      const state = queryClient.getQueryState(queryKey)
+      return state?.data === undefined && state?.fetchStatus === 'fetching'
+    })
+    if (hasFetchingUncachedList) ledger.needsRefresh = true
     try {
-      await cancelConversationListFetches(queryClient, pinnedKey, unpinnedKey)
+      await cancelConversationListFetches(queryClient, pinnedKey, unpinnedKey, {
+        cancelUncached: true,
+      })
     } catch (error) {
       ledger.activeMutations.delete(mutationId)
+      flushSidebarRefreshIfReady(ledger)
       throw error
     }
     let entry = ledger.conversations.get(conversationId)
@@ -829,10 +843,8 @@ export const useChatWithHistory = (
   ) => {
     const ledger = getSidebarLedger(queryClient, sidebarScopeKey)
     if (!snapshot) {
-      if (outcome === 'success') {
-        ledger.needsRefresh = true
-        flushSidebarRefreshIfReady(ledger)
-      }
+      if (outcome === 'success') ledger.needsRefresh = true
+      flushSidebarRefreshIfReady(ledger)
       return
     }
     const preEntry = ledger.conversations.get(conversationId)
@@ -999,6 +1011,7 @@ export const useChatWithHistory = (
         await cancelCurrentConversationListFetches()
       } catch (error) {
         ledger.activeMutations.delete(mutationId)
+        flushSidebarRefreshIfReady(ledger)
         throw error
       }
       const sequence = beginOptimisticSequence(

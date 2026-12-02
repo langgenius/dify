@@ -292,4 +292,168 @@ describe('dataset document status optimistic policies', () => {
       data: [{ id: 'doc-1', enabled: false, display_status: 'disabled' }],
     })
   })
+
+  it.each([
+    { nextIndexingStatus: 'completed', expectedDisplayStatus: 'available' },
+    { nextIndexingStatus: 'error', expectedDisplayStatus: 'error' },
+  ])(
+    'preserves polling progress ($nextIndexingStatus) instead of regressing display_status to indexing when archive fails',
+    async ({ nextIndexingStatus, expectedDisplayStatus }) => {
+      const { client, consoleQuery, fail, mutate } = await setup()
+      const listKey = consoleQuery.datasets.byDatasetId.documents.get.queryKey({
+        input: { params: { dataset_id: datasetId }, query: { page: 1, limit: 10 } },
+      })
+      client.setQueryData(listKey, {
+        data: [
+          createDoc('doc-1', {
+            enabled: true,
+            archived: false,
+            indexing_status: 'indexing',
+            display_status: 'indexing',
+          }),
+        ],
+        total: 1,
+        page: 1,
+        limit: 10,
+        has_more: false,
+      } as never)
+
+      const options =
+        consoleQuery.datasets.byDatasetId.documents.status.byAction.batch.patch.mutationOptions()
+      const archiveVars = {
+        params: { dataset_id: datasetId, action: 'archive' as const },
+        query: { document_id: ['doc-1'] },
+      }
+
+      const snapshot = await mutate(options, archiveVars)
+      expect(client.getQueryData(listKey)).toMatchObject({
+        data: [
+          {
+            id: 'doc-1',
+            enabled: true,
+            archived: true,
+            indexing_status: 'indexing',
+            display_status: 'indexing',
+          },
+        ],
+      })
+
+      // Simulate polling updating the cached document while archive is still in flight.
+      client.setQueryData(listKey, {
+        data: [
+          createDoc('doc-1', {
+            enabled: true,
+            archived: false,
+            indexing_status: nextIndexingStatus,
+            display_status: expectedDisplayStatus,
+          }),
+        ],
+        total: 1,
+        page: 1,
+        limit: 10,
+        has_more: false,
+      } as never)
+
+      await fail(options, new Error('Archive failed'), archiveVars, snapshot)
+
+      expect(client.getQueryData(listKey)).toMatchObject({
+        data: [
+          {
+            id: 'doc-1',
+            enabled: true,
+            archived: false,
+            indexing_status: nextIndexingStatus,
+            display_status: expectedDisplayStatus,
+          },
+        ],
+      })
+    },
+  )
+
+  it('derives disabled display_status from committed enable state and invalidates lagging sibling caches after indexing completes mid-rollback', async () => {
+    const { client, consoleQuery, fail, mutate, success } = await setup()
+    const listKey = consoleQuery.datasets.byDatasetId.documents.get.queryKey({
+      input: { params: { dataset_id: datasetId }, query: { page: 1, limit: 10 } },
+    })
+    const detailKey = consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.queryKey({
+      input: {
+        params: { dataset_id: datasetId, document_id: 'doc-1' },
+        query: { metadata: 'without' },
+      },
+    })
+    const initialDoc = createDoc('doc-1', {
+      enabled: true,
+      archived: false,
+      indexing_status: 'indexing',
+      display_status: 'indexing',
+    })
+    client.setQueryData(listKey, {
+      data: [initialDoc],
+      total: 1,
+      page: 1,
+      limit: 10,
+      has_more: false,
+    } as never)
+    client.setQueryData(detailKey, initialDoc as never)
+
+    const options =
+      consoleQuery.datasets.byDatasetId.documents.status.byAction.batch.patch.mutationOptions()
+    const disableVars = {
+      params: { dataset_id: datasetId, action: 'disable' as const },
+      query: { document_id: ['doc-1'] },
+    }
+    const archiveVars = {
+      params: { dataset_id: datasetId, action: 'archive' as const },
+      query: { document_id: ['doc-1'] },
+    }
+
+    const disableSnapshot = await mutate(options, disableVars)
+    const archiveSnapshot = await mutate(options, archiveVars)
+
+    // Polling advances only the active list cache while detail cache stays at indexing.
+    client.setQueryData(listKey, {
+      data: [
+        createDoc('doc-1', {
+          enabled: true,
+          archived: false,
+          indexing_status: 'completed',
+          display_status: 'available',
+        }),
+      ],
+      total: 1,
+      page: 1,
+      limit: 10,
+      has_more: false,
+    } as never)
+
+    await success(options, { result: 'success' }, disableVars, disableSnapshot)
+    expect(client.getQueryData(listKey)).toMatchObject({
+      data: [
+        {
+          id: 'doc-1',
+          enabled: false,
+          archived: true,
+          indexing_status: 'completed',
+          display_status: 'archived',
+        },
+      ],
+    })
+    expect(client.getQueryState(detailKey)?.isInvalidated).toBe(false)
+
+    await fail(options, new Error('Archive failed'), archiveVars, archiveSnapshot)
+
+    expect(client.getQueryData(listKey)).toMatchObject({
+      data: [
+        {
+          id: 'doc-1',
+          enabled: false,
+          archived: false,
+          indexing_status: 'completed',
+          display_status: 'disabled',
+        },
+      ],
+    })
+    expect(client.getQueryState(listKey)?.isInvalidated).toBe(false)
+    expect(client.getQueryState(detailKey)?.isInvalidated).toBe(true)
+  })
 })

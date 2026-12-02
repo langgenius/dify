@@ -6,6 +6,35 @@ export type DocumentStatusFields = {
 }
 
 const TERMINAL_STATUS_DISPLAYS = new Set(['available', 'enabled', 'disabled', 'archived'])
+const INDEXING_DISPLAY_MAP: Record<string, string> = {
+  waiting: 'queuing',
+  parsing: 'indexing',
+  cleaning: 'indexing',
+  splitting: 'indexing',
+  indexing: 'indexing',
+  paused: 'paused',
+  error: 'error',
+}
+
+/** Derives display_status from indexing_status, enabled, archived, and an existing display_status. */
+export function resolveDocumentDisplayStatus(
+  current: DocumentStatusFields,
+): string | null | undefined {
+  const normalizedDisplay = current.display_status?.toLowerCase()
+  if (current.indexing_status === 'completed')
+    return current.archived ? 'archived' : current.enabled ? 'available' : 'disabled'
+
+  if (current.indexing_status) {
+    if (current.indexing_status !== 'error' && normalizedDisplay === 'paused') return 'paused'
+    const mapped = INDEXING_DISPLAY_MAP[current.indexing_status]
+    if (mapped) return mapped
+  }
+
+  if (normalizedDisplay !== undefined && TERMINAL_STATUS_DISPLAYS.has(normalizedDisplay))
+    return current.archived ? 'archived' : current.enabled ? 'available' : 'disabled'
+
+  return current.display_status
+}
 
 /** Computes the next enabled, archived, and display_status values for a document status action. */
 export function resolveNextDocumentStatus(
@@ -30,18 +59,13 @@ export function resolveNextDocumentStatus(
       break
   }
 
-  const normalizedDisplay = current.display_status?.toLowerCase()
-  const canUpdateDisplayStatus =
-    current.indexing_status === 'completed' ||
-    (normalizedDisplay !== undefined && TERMINAL_STATUS_DISPLAYS.has(normalizedDisplay))
-
-  const display_status = canUpdateDisplayStatus
-    ? archived
-      ? 'archived'
-      : enabled
-        ? 'available'
-        : 'disabled'
-    : current.display_status
-
-  return { enabled, archived, display_status }
+  return {
+    enabled,
+    archived,
+    display_status: resolveDocumentDisplayStatus({
+      ...current,
+      enabled,
+      archived,
+    }),
+  }
 }

@@ -9,7 +9,7 @@ import type { ConsolePolicies, ConsoleQuery } from './types'
 import { hashKey } from '@tanstack/react-query'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
-import { resolveNextDocumentStatus } from '../document-status'
+import { resolveDocumentDisplayStatus, resolveNextDocumentStatus } from '../document-status'
 import { addCreatedKeyToLists } from './shared'
 
 export function datasetPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['datasets'] {
@@ -521,8 +521,16 @@ function foldActionIntoBaselines(baselines: DocumentStatusBaselineMap, action: s
 function computeProjectedDocumentStatus(
   baseline: DocumentStatusFields,
   actions: readonly PendingDocumentStatusAction[],
+  currentDoc?: DocumentStatusFields,
 ): Pick<DocumentStatusFields, 'enabled' | 'archived' | 'display_status'> {
-  let current: DocumentStatusFields = { ...baseline }
+  // Keep action-owned flags from baseline while deriving display_status from current indexing state.
+  let current: DocumentStatusFields = {
+    ...baseline,
+    ...(currentDoc !== undefined && {
+      indexing_status: currentDoc.indexing_status,
+      display_status: currentDoc.display_status,
+    }),
+  }
   for (const entry of actions) {
     current = {
       ...current,
@@ -532,7 +540,7 @@ function computeProjectedDocumentStatus(
   return {
     enabled: current.enabled,
     archived: current.archived,
-    display_status: current.display_status,
+    display_status: resolveDocumentDisplayStatus(current),
   }
 }
 
@@ -583,10 +591,36 @@ function syncDocumentStatusCaches(
   const ledger = documentStatusLedgers.get(client)
   const getDocConfig = (docId: string) => {
     const live = ledger?.get(ledgerDocKey(datasetId, docId))
-    if (live) return { baselines: live.baselinesByQueryHash, actions: live.actions }
+    if (live) return { baselines: live.baselinesByQueryHash, actions: live.actions, settled: false }
     const resolved = resolvedBaselines.get(docId)
-    if (resolved) return { baselines: resolved, actions: [] as PendingDocumentStatusAction[] }
+    if (resolved)
+      return { baselines: resolved, actions: [] as PendingDocumentStatusAction[], settled: true }
     return undefined
+  }
+
+  const changedSettledDocIds = new Set<string>()
+  const settledQueryCandidates = new Map<
+    string,
+    Array<{ queryHash: string; queryKey: QueryKey; staleIndexing: boolean }>
+  >()
+  const recordSettledCandidate = (
+    docId: string,
+    queryHash: string,
+    queryKey: QueryKey,
+    baselineIndexing: string | null | undefined,
+    currentIndexing: string | null | undefined,
+  ) => {
+    if (currentIndexing !== baselineIndexing) changedSettledDocIds.add(docId)
+    let list = settledQueryCandidates.get(docId)
+    if (!list) {
+      list = []
+      settledQueryCandidates.set(docId, list)
+    }
+    list.push({
+      queryHash,
+      queryKey,
+      staleIndexing: currentIndexing === baselineIndexing,
+    })
   }
 
   for (const queryKey of listQueryKeys) {
@@ -601,10 +635,18 @@ function syncDocumentStatusCaches(
           const config = getDocConfig(doc.id)
           const baseline = config?.baselines.get(queryHash)?.fields
           if (!baseline) return doc
+          if (config.settled)
+            recordSettledCandidate(
+              doc.id,
+              queryHash,
+              queryKey,
+              baseline.indexing_status,
+              doc.indexing_status,
+            )
           changed = true
           return {
             ...doc,
-            ...computeProjectedDocumentStatus(baseline, config.actions),
+            ...computeProjectedDocumentStatus(baseline, config.actions, doc),
           }
         })
         return changed ? { ...current, data } : current
@@ -619,11 +661,32 @@ function syncDocumentStatusCaches(
       const config = getDocConfig(current.id)
       const baseline = config?.baselines.get(queryHash)?.fields
       if (!baseline) return current
+      if (config.settled) {
+        recordSettledCandidate(
+          current.id,
+          queryHash,
+          queryKey,
+          baseline.indexing_status,
+          current.indexing_status,
+        )
+      }
       return {
         ...current,
-        ...computeProjectedDocumentStatus(baseline, config.actions),
+        ...computeProjectedDocumentStatus(baseline, config.actions, current),
       }
     })
+  }
+
+  if (changedSettledDocIds.size > 0) {
+    const staleKeys = new Map<string, QueryKey>()
+    for (const docId of changedSettledDocIds) {
+      for (const candidate of settledQueryCandidates.get(docId) ?? []) {
+        if (candidate.staleIndexing && !staleKeys.has(candidate.queryHash))
+          staleKeys.set(candidate.queryHash, candidate.queryKey)
+      }
+    }
+    if (staleKeys.size > 0)
+      void invalidateQueryKeys(client, Array.from(staleKeys.values()), { exact: true })
   }
 }
 
