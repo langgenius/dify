@@ -93,6 +93,8 @@
   "plansCommon.month": "month",
   "plansCommon.mostPopular": "Popular",
   "plansCommon.originalAnnualPrice": "Oorspronkelijke jaarprijs: ",
+  "plansCommon.planUpdateNotice.cta": "See what’s changing",
+  "plansCommon.planUpdateNotice.message": "We’re updating Dify Cloud plan features and limits starting December 14.",
   "plansCommon.priceTip": "per workspace/",
   "plansCommon.priority.priority": "Priority",
   "plansCommon.priority.standard": "Standard",

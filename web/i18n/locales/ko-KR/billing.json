@@ -93,6 +93,8 @@
   "plansCommon.month": "월",
   "plansCommon.mostPopular": "가장 인기 있는",
   "plansCommon.originalAnnualPrice": "기존 연간 요금: ",
+  "plansCommon.planUpdateNotice.cta": "변경 사항 보기",
+  "plansCommon.planUpdateNotice.message": "12월 14일부터 Dify Cloud 요금제의 기능과 이용 한도가 변경됩니다.",
   "plansCommon.priceTip": "작업 공간당/",
   "plansCommon.priority.priority": "우선",
   "plansCommon.priority.standard": "표준",
