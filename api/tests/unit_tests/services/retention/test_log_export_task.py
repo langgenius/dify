@@ -1,10 +1,8 @@
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from threading import Event
 from typing import TextIO
 from unittest.mock import call, create_autospec
-from uuid import uuid4
-from zoneinfo import ZoneInfo
 
 import pytest
 from redis.exceptions import (
@@ -22,19 +20,12 @@ from redis.exceptions import (
     TryAgainError,
 )
 
-from graphon.enums import WorkflowExecutionStatus
 from machinery.context import RequestContext
-from services.entities.log_identity import ConsoleLogIdentitySource
 from services.retention import log_export_task
 from services.retention.log_export_csv import CsvRowProgress, write_log_export_csv
-from services.retention.log_export_notification import (
-    _LOG_EXPORT_NOTIFICATION_COPY,
-    _log_export_notice_markdown,
-    log_export_download_url,
-)
+from services.retention.log_export_email import log_export_download_url
 from services.retention.log_export_storage import store_log_export_csv
 from services.retention.log_export_task import (
-    LogExportIdentityLabel,
     LogExportKind,
     LogExportLeaseBusyError,
     LogExportProgress,
@@ -42,10 +33,8 @@ from services.retention.log_export_task import (
     LogExportStatus,
     LogExportTask,
     LogExportTaskStore,
-    WorkflowLogExportTask,
 )
 from services.retention.log_export_task_cache import RedisLogExportTasks
-from services.workflow_app_log_contracts import WorkflowLogExportFilters
 from tests.helpers.unit.log_export_fixtures import LogExportRedisIo, LogExportStorageIo
 
 
@@ -139,44 +128,6 @@ def test_log_export_download_url_preserves_the_workspace_and_export_target(
         log_export_download_url(console_url, tenant_id="tenant", app_id="app", task_id="task", export_kind=export_kind)
         == expected
     )
-
-
-def test_notification_markdown_formats_workflow_filters_as_literal_text() -> None:
-    """Render Workflow filters in the account timezone, escaping values and using the actual row count."""
-    identity_id = uuid4()
-    task = WorkflowLogExportTask.pending(
-        tenant_id="tenant",
-        app_id="app",
-        requested_by="owner",
-        filters=WorkflowLogExportFilters(
-            keyword="::card [customer](https://example.com) <label>",
-            status=WorkflowExecutionStatus.SUCCEEDED,
-            created_at_after=datetime(2026, 11, 20),
-            account_ids=(str(identity_id),),
-        ),
-        identity_labels=(
-            LogExportIdentityLabel(id=identity_id, source=ConsoleLogIdentitySource.ACCOUNT, label="Review\naccount"),
-        ),
-        estimated_rows=12,
-    ).model_copy(
-        update={
-            "status": LogExportStatus.READY,
-            "progress": LogExportProgress(stage=LogExportStage.UPLOADING, rows_written=10),
-            "expires_at": datetime(2026, 11, 27, 9, 30, tzinfo=UTC),
-        }
-    )
-
-    markdown = _log_export_notice_markdown(
-        task, sources=[], timezone=ZoneInfo("Asia/Shanghai"), copy=_LOG_EXPORT_NOTIFICATION_COPY["en-US"]
-    )
-    assert markdown.split("\n\n") == [
-        r"**Time range** — From 2026\-11\-20 08\:00",
-        "**Status** — Success",
-        r"**Search** — \:\:card \[customer\]\(https\:\/\/example\.com\) &lt;label&gt;",
-        "**End user or account** — Review account",
-        "**CSV rows** — 10",
-        r"**Expires** — 2026\-11\-27 17\:30",
-    ]
 
 
 @pytest.mark.parametrize(

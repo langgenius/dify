@@ -34,8 +34,8 @@ from models import Account, Tenant, TenantAccountJoin, WorkflowAppLog, WorkflowR
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.model import AppMode, DifySetup
 from models.workflow import WorkflowAppLogCreatedFrom, WorkflowType
-from repositories.log_export_notification_repository import LogExportNotificationRepository
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
+from services.retention.log_export_email import LogExportEmailNotifications
 from services.retention.log_export_storage import open_log_export_csv, store_log_export_csv
 from services.retention.log_export_task import (
     LogExportKind,
@@ -48,6 +48,7 @@ from services.retention.workflow_run.log_export_csv import WorkflowLogCsvWriter
 from services.workflow_app_log_contracts import WorkflowLogExportFilters
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from tasks.log_export_tasks import dispatch_log_export_head, prepare_log_export_task
+from tasks.mail_log_export_task import dispatch_log_export_email
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.log_export_fixtures import LogExportRedisIo, LogExportStorageIo
 from tests.helpers.unit.model_factories import make_account, make_app
@@ -57,7 +58,7 @@ from tests.helpers.unit.model_factories import make_account, make_app
 class _Services:
     workflow_app_logs: WorkflowAppLogQueryService
     workflow_log_exports: LogExportTaskService[WorkflowLogExportFilters]
-    log_export_notification_queries: LogExportNotificationRepository
+    log_export_email_notifications: LogExportEmailNotifications
 
 
 @dataclass(frozen=True)
@@ -186,7 +187,9 @@ def export_client(
     logs = WorkflowAppLogQueryService(logs=WorkflowAppLogQueryRepository(session_factory=sqlite_session_factory))
     app.extensions["application_services"] = _Services(
         workflow_app_logs=logs,
-        log_export_notification_queries=LogExportNotificationRepository(session_factory=sqlite_session_factory),
+        log_export_email_notifications=LogExportEmailNotifications(
+            redis=redis.client, dispatch=dispatch_log_export_email
+        ),
         workflow_log_exports=LogExportTaskService(
             task_type=WorkflowLogExportTask,
             tasks=RedisLogExportTasks(

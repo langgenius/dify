@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 from celery import shared_task
 
 from extensions.ext_redis import redis_client
-from services.retention.log_export_notification import notify_log_export_ready
 from services.retention.log_export_task import LogExportKind, LogExportLeaseBusyError
 from services.retention.log_export_task_cache import iter_log_export_queue_tenants, reserve_log_export_dispatch
 
@@ -41,7 +40,7 @@ def dispatch_log_export_head(tenant_id: str, *, redis: "RedisClientWrapper") -> 
     max_retries=None,
 )
 def prepare_log_export_task(*, tenant_id: str, app_id: str, task_id: str, export_kind: str) -> None:
-    """Prepare a saved export and notify its requester after this attempt publishes the ready CSV."""
+    """Prepare a saved export and queue its email if the requester opted in."""
     from extensions.ext_application_services import application_services
 
     services = application_services()
@@ -72,12 +71,6 @@ def prepare_log_export_task(*, tenant_id: str, app_id: str, task_id: str, export
         )
     except Exception:
         logger.exception("Could not queue log export email: tenant=%s app=%s task=%s", tenant_id, app_id, task_id)
-    try:
-        notify_log_export_ready(ready_task, export_kind=kind, queries=services.log_export_notification_queries)
-    except Exception:
-        logger.exception(
-            "Could not notify requester after exporting logs: tenant=%s app=%s task=%s", tenant_id, app_id, task_id
-        )
 
 
 @shared_task(name="tasks.log_export_tasks.recover_log_export_queues", queue="retention", ignore_result=True)

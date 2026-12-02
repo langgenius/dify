@@ -103,7 +103,7 @@ from repositories.file.file_grant_repository import FileGrantRepository
 from repositories.file.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
 from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
 from repositories.installation_state_repository import InstallationStateRepository
-from repositories.log_export_notification_repository import LogExportNotificationRepository
+from repositories.log_export_email_repository import LogExportEmailRepository
 from repositories.message_repository import MessageRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
 from repositories.oauth_device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
@@ -263,7 +263,6 @@ from services.retention.agent.log_export_csv import AgentLogCsvWriter
 from services.retention.conversation.log_export_csv import ConversationLogCsvWriter
 from services.retention.log_export_command import LogExportCommandService
 from services.retention.log_export_email import LogExportEmailNotifications
-from services.retention.log_export_notification import LogExportNotificationQueries
 from services.retention.log_export_storage import open_log_export_csv, store_log_export_csv
 from services.retention.log_export_task import (
     AgentLogExportTask,
@@ -437,7 +436,7 @@ class ApplicationServices:
     conversation_log_exports: LogExportTaskService[ConsoleConversationLogFilters]
     log_export_command: LogExportCommandService
     log_export_email_notifications: LogExportEmailNotifications
-    log_export_notification_queries: LogExportNotificationQueries
+    log_export_email_repository: LogExportEmailRepository
     data_sources: DataSourceServices
     knowledge: KnowledgeServices
     app_scoped_end_users: AppScopedEndUserServices
@@ -905,7 +904,7 @@ def build_application_services(
             agents=agent_log_csv,
         ),
         log_export_email_notifications=LogExportEmailNotifications(redis=redis, dispatch=dispatch_log_export_email),
-        log_export_notification_queries=LogExportNotificationRepository(session_factory=database_client),
+        log_export_email_repository=LogExportEmailRepository(session_factory=database_client),
         accounts=account_services,
         apps=apps,
         credential_queries=credential_queries,

@@ -12,6 +12,7 @@ from extensions.ext_redis import RedisClientWrapper
 from extensions.ext_storage import storage
 from libs.datetime_utils import utc_now
 from services.retention import log_export_task_cache
+from services.retention.log_export_email import _CHANGE_EMAIL_STATE
 from tasks import log_export_tasks
 from tasks.log_export_tasks import prepare_log_export_task
 
@@ -131,7 +132,13 @@ def log_export_redis(monkeypatch: pytest.MonkeyPatch) -> Iterator[LogExportRedis
         """Permit registration when composing services, then fail if an unrelated script runs."""
         raise AssertionError("Unexpected Redis script execution in a log export test")
 
+    def read_email_preference(*, keys: list[str], args: list[str]) -> list[str]:
+        """Model exports that leave the optional email preference off."""
+        assert args[0] in {"get", "queue"}
+        return ["off"] if keys[0] in cache else []
+
     scripts = {
+        _CHANGE_EMAIL_STATE: read_email_preference,
         log_export_task_cache._SAVE_LOG_EXPORT_TASK: save,
         log_export_task_cache._READ_LOG_EXPORT_HEAD: read_head,
         log_export_task_cache._RESERVE_LOG_EXPORT_DISPATCH: reserve_dispatch,

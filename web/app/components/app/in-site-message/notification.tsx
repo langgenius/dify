@@ -1,10 +1,9 @@
 'use client'
 
 import type { InSiteMessageActionItem } from './index'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { useVisibleNotification } from '@/features/log-export/notification-visibility'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
@@ -72,7 +71,15 @@ function InSiteMessageNotification() {
   const dismissNotificationMutation = useMutation(
     consoleQuery.notification.dismiss.post.mutationOptions(),
   )
-  const notification = useVisibleNotification(locale, isCloudEdition && !hidden)
+
+  const { data } = useQuery(
+    consoleQuery.notification.get.queryOptions({
+      input: { query: { language: locale } },
+      enabled: isCloudEdition && !hidden,
+    }),
+  )
+
+  const notification = data?.notifications?.[0]
   const parsedBody = notification ? parseNotificationBody(notification.body) : null
 
   if (hidden || !isCloudEdition || !notification || !notification.notification_id) return null

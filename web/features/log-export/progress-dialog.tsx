@@ -17,12 +17,10 @@ import {
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { downloadUrl } from '@/utils/download'
-import { useObserveLogExportProgress } from './notification-visibility'
 
 export function LogExportProgressDialog({
   appName,
   open,
-  taskId,
   task,
   statusError,
   cancellation,
@@ -34,7 +32,6 @@ export function LogExportProgressDialog({
 }: {
   appName: string
   open: boolean
-  taskId: string
   task?: ConversationLogExportStatusResponse
   statusError: boolean
   cancellation?: LogExportCancellation
@@ -49,7 +46,6 @@ export function LogExportProgressDialog({
   const title = t(($) => $['export.progressTitle'], { ns: 'appLog' })
   const closeLabel = t(($) => $['operation.close'], { ns: 'common' })
   const ready = !statusError && task?.status === 'ready'
-  useObserveLogExportProgress(open ? taskId : null, ready && task.task_id === taskId)
   const failed = !statusError && task?.status === 'failed'
   const canceled = !statusError && task?.status === 'canceled'
   const active = !statusError && !ready && !failed && !canceled

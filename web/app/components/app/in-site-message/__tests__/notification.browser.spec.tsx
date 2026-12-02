@@ -1,17 +1,11 @@
-import type { ReactNode } from 'react'
 import type { consoleClient } from '@/service/console'
 import { createInstance } from 'i18next'
-import { useState } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { ConversationLogExportDialog } from '@/app/components/app/log/conversation-log-export-dialog'
-import { LogExportProgressDialog } from '@/features/log-export/progress-dialog'
-import appLogEn from '@/i18n/locales/en-US/app-log.json'
 import commonEn from '@/i18n/locales/en-US/common.json'
 import commonZh from '@/i18n/locales/zh-Hans/common.json'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createDeferred } from '@/test/deferred'
 import { setupFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/next-navigation'
 import InSiteMessageNotification from '../notification'
@@ -23,66 +17,38 @@ beforeEach(() => {
 })
 const notice = (
   body: string,
-  id = 'notice-1',
 ): Awaited<ReturnType<typeof consoleClient.notification.get>>['notifications'][number] => ({
   frequency: 'once',
   lang: 'en-US',
-  notification_id: id,
+  notification_id: 'notice-1',
   title: 'Update\\nReady',
   subtitle: 'Details\\nBelow',
   title_pic_url: '',
   body,
 })
-async function setup(edition: 'CLOUD' | 'COMMUNITY' = 'CLOUD', progress?: ReactNode) {
+async function setup(edition: 'CLOUD' | 'COMMUNITY' = 'CLOUD') {
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
-    resources: {
-      'en-US': { appLog: appLogEn, common: commonEn },
-      'zh-Hans': { common: commonZh },
-    },
+    resources: { 'en-US': { common: commonEn }, 'zh-Hans': { common: commonZh } },
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
   const { wrapper: Providers } = createConsoleQueryWrapper({
     systemFeatures: { deployment_edition: edition },
-    currentWorkspace: { plan: 'professional' },
   })
   const { NavigationProvider } = createTestNavigation({ url: pathname })
-  const content = (progress?: ReactNode) => (
+  const screen = await render(
     <NavigationProvider>
       <Providers>
         <I18nextProvider i18n={i18n}>
           <button type="button">Before notification</button>
           <InSiteMessageNotification />
-          {progress}
         </I18nextProvider>
       </Providers>
-    </NavigationProvider>
+    </NavigationProvider>,
   )
-  const screen = await render(content(progress))
-  return {
-    screen,
-    i18n,
-    rerenderProgress: (progress: ReactNode) => screen.rerender(content(progress)),
-  }
-}
-
-function ExportProgress({ taskId, ready = false }: { taskId: string; ready?: boolean }) {
-  const [open, setOpen] = useState(true)
-  return (
-    <LogExportProgressDialog
-      appName="Test app"
-      open={open}
-      taskId={taskId}
-      task={{ task_id: taskId, status: ready ? 'ready' : 'pending' }}
-      statusError={false}
-      fileUrl="/test-export.csv"
-      finalFocus={false}
-      onClose={() => setOpen(false)}
-      onRetry={() => {}}
-    />
-  )
+  return { screen, i18n }
 }
 const fake = setupFakeApi(() => ({
   console: {
@@ -224,171 +190,3 @@ it.each([
       .toHaveBeenCalledExactlyOnceWith({ body: { notification_id: 'notice-1' } })
   },
 )
-
-it('shows a queued export notice when the same progress dialog closes before Ready', async () => {
-  const taskId = crypto.randomUUID()
-  const list = createDeferred<Awaited<ReturnType<typeof consoleClient.notification.get>>>()
-  fake.console.notification.get.mockReturnValue(list.promise)
-  const { screen } = await setup('CLOUD', <ExportProgress taskId={taskId} />)
-  const progress = screen.getByRole('dialog', { name: appLogEn['export.progressTitle'] })
-  await expect.element(progress.getByText(appLogEn['export.progressQueued'])).toBeVisible()
-
-  list.resolve({
-    should_show: true,
-    notifications: [
-      {
-        ...notice(
-          JSON.stringify({
-            log_export_task_id: taskId,
-            main: [
-              String.raw`**Start date** — 2026\-01\-03 00\:00`,
-              String.raw`**Search** — \:\:card \[customer\]\(https\:\/\/example\.com\) &lt;label&gt;`,
-              '**CSV rows** — 12',
-            ].join('\n\n'),
-            actions: [
-              { action: 'link', data: '/test-export.csv', text: 'Download CSV', type: 'primary' },
-            ],
-          }),
-        ),
-        title: 'Log export complete',
-        subtitle: 'Onboarding Flow',
-      },
-      notice('Ordinary announcement', 'announcement-1'),
-    ],
-  })
-  await expect.element(screen.getByText('Ordinary announcement')).toBeVisible()
-  await expect.element(screen.getByText('Log export complete')).not.toBeInTheDocument()
-
-  await progress.getByRole('button', { name: commonEn['operation.close'] }).last().click()
-  await expect.element(screen.getByText('Log export complete')).toBeVisible()
-  await expect.element(screen.getByText('Onboarding Flow')).toBeVisible()
-  await expect.element(screen.getByText('Start date — 2026-01-03 00:00')).toBeVisible()
-  await expect
-    .element(screen.getByText('Search — ::card [customer](https://example.com) <label>'))
-    .toBeVisible()
-  await expect.element(screen.getByText('CSV rows — 12')).toBeVisible()
-  await expect
-    .element(screen.getByRole('link', { name: 'Download CSV' }))
-    .toHaveAttribute('href', '/test-export.csv')
-  expect(screen.getByRole('link').all()).toHaveLength(1)
-  expect(fake.console.notification.dismiss.post).not.toHaveBeenCalled()
-})
-
-it('keeps the seen Ready notice hidden after remount without hiding another export', async () => {
-  const taskId = crypto.randomUUID()
-  fake.console.notification.get.mockResolvedValue({
-    should_show: true,
-    notifications: [
-      notice(JSON.stringify({ main: 'Export already seen', log_export_task_id: taskId })),
-      notice(
-        JSON.stringify({
-          main: 'Another export is ready',
-          log_export_task_id: crypto.randomUUID(),
-        }),
-        'notice-2',
-      ),
-    ],
-  })
-  const { screen, rerenderProgress } = await setup('CLOUD', <ExportProgress taskId={taskId} />)
-  const progress = screen.getByRole('dialog', { name: appLogEn['export.progressTitle'] })
-  await expect.element(progress.getByText(appLogEn['export.progressQueued'])).toBeVisible()
-  await rerenderProgress(<ExportProgress taskId={taskId} ready />)
-  await expect.element(progress.getByText(appLogEn['export.progressReady'])).toBeVisible()
-  await progress.getByRole('button', { name: commonEn['operation.close'] }).last().click()
-  await expect.element(screen.getByText('Another export is ready')).toBeVisible()
-  await expect.element(screen.getByText('Export already seen')).not.toBeInTheDocument()
-  await screen.unmount()
-
-  const fresh = await setup()
-  await expect.element(fresh.screen.getByText('Another export is ready')).toBeVisible()
-  await expect.element(fresh.screen.getByText('Export already seen')).not.toBeInTheDocument()
-  expect(fake.console.notification.dismiss.post).not.toHaveBeenCalled()
-})
-
-it('refreshes notifications after leaving an active export and stops once the delayed notice arrives', async () => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-  onTestFinished(() => {
-    vi.useRealTimers()
-  })
-  const appId = crypto.randomUUID()
-  const taskId = crypto.randomUUID()
-  const requests = fake.use({
-    console: {
-      apps: {
-        byAppId: {
-          conversationLogExports: {
-            latest: { get: () => ({ task: null }) },
-            preview: { get: () => ({ counts: { conversation_count: 1, message_count: 1 } }) },
-            post: () => ({ task_id: taskId, status: 'pending' }),
-            byTaskId: { get: () => ({ task_id: taskId, status: 'pending' }) },
-          },
-        },
-      },
-    },
-  }).console.apps.byAppId.conversationLogExports
-  const status = requests.byTaskId.get
-  const { screen, rerenderProgress } = await setup(
-    'CLOUD',
-    <ConversationLogExportDialog
-      appId={appId}
-      appMode="chat"
-      appName="Test app"
-      currentQueryParams={{ period: '9' }}
-      filterOptions={{
-        periods: [{ value: '9', label: 'All time' }],
-        allowCustom: true,
-        clearedPeriod: '9',
-        annotations: [{ value: 'all', label: 'All' }],
-        hasAnnotationCount: true,
-      }}
-      identityOptions={[]}
-      planState="unrestricted"
-      timezone="UTC"
-    />,
-  )
-  await expect.poll(() => fake.console.notification.get).toHaveBeenCalledOnce()
-  await screen.getByRole('button', { name: appLogEn['export.title'] }).click()
-  await screen
-    .getByRole('dialog', { name: appLogEn['export.title'] })
-    .getByRole('button', { name: appLogEn['export.submit'] })
-    .click()
-  const progress = screen.getByRole('dialog', { name: appLogEn['export.progressTitle'] })
-  await expect.element(progress.getByText(appLogEn['export.progressQueued'])).toBeVisible()
-  await expect
-    .poll(() => status)
-    .toHaveBeenCalledWith({ params: { app_id: appId, task_id: taskId } })
-  await progress.getByRole('button', { name: commonEn['operation.close'] }).last().click()
-  await expect.element(progress).not.toBeInTheDocument()
-  await rerenderProgress(null)
-
-  const readsBeforePolling = status.mock.calls.length
-  await vi.advanceTimersByTimeAsync(10000)
-  await expect.poll(() => status).toHaveBeenCalledTimes(readsBeforePolling + 1)
-  expect(fake.console.notification.get).toHaveBeenCalledOnce()
-
-  status.mockResolvedValue({ task_id: taskId, status: 'ready' })
-  await vi.advanceTimersByTimeAsync(10000)
-  await expect.poll(() => status).toHaveBeenCalledTimes(readsBeforePolling + 2)
-  await expect
-    .poll(async () => {
-      await vi.advanceTimersByTimeAsync(5000)
-      return fake.console.notification.get
-    })
-    .toHaveBeenCalledTimes(2)
-  const exportNotice = screen.getByText('Test app export is ready')
-  await expect.element(exportNotice).not.toBeInTheDocument()
-
-  fake.console.notification.get.mockResolvedValue({
-    should_show: true,
-    notifications: [
-      notice(JSON.stringify({ log_export_task_id: taskId, main: 'Test app export is ready' })),
-    ],
-  })
-  await vi.advanceTimersByTimeAsync(5000)
-  await expect.element(exportNotice).toBeVisible()
-  const statusReads = status.mock.calls.length
-  const notificationReads = fake.console.notification.get.mock.calls.length
-  await vi.advanceTimersByTimeAsync(30000)
-  expect(status).toHaveBeenCalledTimes(statusReads)
-  expect(fake.console.notification.get).toHaveBeenCalledTimes(notificationReads)
-})
