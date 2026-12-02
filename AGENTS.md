@@ -9,6 +9,7 @@ See the [contribution guidelines](CONTRIBUTING.md#ai-assisted-contributions) for
 ## OpenSpec
 
 - Use the [Dify OpenSpec skill](.agents/skills/dify-openspec/SKILL.md) when working on OpenSpec-covered capabilities or authoring OpenSpec changes. Use it before implementing a change to observable behavior in a covered capability.
+- Product behaviour lives in `openspec/specs/<capability>/`; architecture and code rules distilled from past fixes live in [`openspec/architecture/`](openspec/architecture/README.md). When a change touches the Agent Knowledge Base (`knowledge-*` capabilities), cite the rule IDs it relies on, and when you fix a bug there, extend the evidence of the rule it broke or add a new rule.
 
 ## Repository Gotchas
 
