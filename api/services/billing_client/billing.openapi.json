@@ -4,7 +4,7 @@
     "title": "",
     "version": "0.0.1"
   },
-  "x-dify-saas-commit": "72ee562e43bd39cd8f7cf414d545efca646c27cf",
+  "x-dify-saas-commit": "0b2229b37ceb236eb80fcb494b17a25ddd75e69d",
   "paths": {
     "/v1/subscription/info": {
       "get": {
@@ -486,6 +486,36 @@
         }
       }
     },
+    "/v1/quota/workflow-max-tree-depth": {
+      "get": {
+        "tags": [
+          "BillingQuota"
+        ],
+        "description": "GetWorkflowMaxTreeDepth returns the effective tenant limit without touching the quota ledger.",
+        "operationId": "BillingQuota_GetWorkflowMaxTreeDepth",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotaGetWorkflowMaxTreeDepthReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/quota/reserve": {
       "post": {
         "tags": [
@@ -810,10 +840,19 @@
           "INVALID_TENANT_ID",
           "MISSING_ACCOUNT_ID",
           "INVALID_ACCOUNT_ID",
-          "MISSING_PREFILLED_EMAIL"
+          "MISSING_PREFILLED_EMAIL",
+          "APP_RUNS_NOT_CONFIGURED",
+          "INVALID_APP_RUNS_REQUEST",
+          "APP_RUNS_WORKSPACE_NOT_FOUND",
+          "QUOTA_RESET_IN_PROGRESS",
+          "APP_RUNS_RPM_NOT_CONFIGURED",
+          "APP_RUNS_RPM_UNAVAILABLE",
+          "APP_RUNS_RPM_READ_ONLY",
+          "WORKFLOW_DEPTH_UNAVAILABLE",
+          "WORKFLOW_DEPTH_READ_ONLY"
         ],
         "type": "string",
-        "description": "Reasons returned by the BillingQuota service: values of the proto enum dify.saas.api.billing.CommonErrorReason, plus the reasons emitted by Kratos itself: CODEC and VALIDATOR (400), UNKNOWN (500, recovered panic) and an empty string (500, unclassified error).",
+        "description": "Reasons returned by the BillingQuota service: values of the proto enums dify.saas.api.billing.CommonErrorReason and dify.saas.api.billing.BillingQuotaErrorReason, plus the reasons emitted by Kratos itself: CODEC and VALIDATOR (400), UNKNOWN (500, recovered panic) and an empty string (500, unclassified error).",
         "properties": {}
       },
       "BillingSubscriptionErrorReason": {
@@ -1366,7 +1405,8 @@
       "QuotaGetInfoReply": {
         "required": [
           "trigger_event",
-          "api_rate_limit"
+          "api_rate_limit",
+          "app_runs"
         ],
         "type": "object",
         "properties": {
@@ -1375,6 +1415,28 @@
           },
           "api_rate_limit": {
             "$ref": "#/components/schemas/QuotaFeatureInfo"
+          },
+          "app_runs": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/QuotaFeatureInfo"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "QuotaGetWorkflowMaxTreeDepthReply": {
+        "required": [
+          "limit"
+        ],
+        "type": "object",
+        "properties": {
+          "limit": {
+            "minimum": 1.0,
+            "type": "integer",
+            "description": "Maximum number of nodes per workflow branch, including the entry node.",
+            "format": "int32"
           }
         }
       },
@@ -1582,7 +1644,7 @@
         "properties": {
           "token": {
             "type": "string",
-            "description": "Verification token to pass to CreateEducationIdentity. Empty when status is `not_eligible`."
+            "description": "When status is `eligible`, pass this token to CreateEducationIdentity. Otherwise, ignore it."
           },
           "status": {
             "enum": [
@@ -1590,7 +1652,7 @@
               "not_eligible"
             ],
             "type": "string",
-            "description": "`eligible`: the account email matches an education institution domain and `token` is set.\n `not_eligible`: the account email matches no education institution domain and `token` is empty."
+            "description": "Use status to determine eligibility.\n `eligible`: the account email matches an education institution domain and `token` is set.\n `not_eligible`: the account email matches no education institution domain."
           }
         },
         "required": [

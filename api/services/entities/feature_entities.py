@@ -152,6 +152,11 @@ class FeatureModel(FeatureResponseModel):
     enable_skill: bool = True
     enable_knowledge_fs: bool = False
     enable_file_scan: bool = False
+    workflow_max_tree_depth: int | None = Field(
+        default=None,
+        gt=0,
+        description="Maximum nodes per workflow branch on Cloud; null uses the Web deployment limit.",
+    )
     workflow_collaboration_enabled: bool = False
     workflow_collaboration_upgrade_available: bool = False
     # Evaluation (including Snippet evaluation) is usable now; the upgrade flag marks Cloud Sandbox.

@@ -36,7 +36,7 @@ def test_workspace_queries_use_workspace_from_request_context() -> None:
     assert service.get_features(context) is features
     assert service.get_vector_space(context) is vector_space
     assert service.get_trial_models(context) == ["langgenius/openai/openai"]
-    gateway.get_workspace_features.assert_called_once_with("workspace_123")
+    gateway.get_workspace_features.assert_called_once_with("workspace_123", include_workflow_depth=True)
     gateway.get_vector_space.assert_called_once_with("workspace_123")
     gateway.get_trial_models.assert_called_once_with("workspace_123")
 

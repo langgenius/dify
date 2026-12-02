@@ -81,6 +81,7 @@ from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowNodeEx
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services import workflow_service as workflow_service_module
 from services.agent.retirement_service import WorkflowAgentRetirementService
+from services.billing_client import billing
 from services.errors.app import IsDraftWorkflowError, TriggerNodeLimitExceededError, WorkflowHashNotEqualError
 from services.errors.workflow_service import (
     DraftWorkflowDeletionError,
@@ -164,6 +165,45 @@ def test_publish_locks_and_refreshes_the_latest_draft_graph(
     assert published.graph_dict == new_graph
     assert draft.graph_dict == new_graph
     assert len(locking_reads) == 1
+
+
+@pytest.mark.parametrize(("limit", "allowed"), [(2, False), (3, True)])
+def test_cloud_publication_uses_the_apps_tenant_depth(
+    sqlite_session: Session,
+    sqlite_engine: _workflow_service_Engine,
+    config_overrides: Callable[..., None],
+    limit: int,
+    allowed: bool,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    app = make_app(mode=AppMode.WORKFLOW)
+    account = make_account()
+    draft = make_workflow(
+        graph={
+            "nodes": [{"id": n, "data": {"type": n}} for n in ("start", "code", "end")],
+            "edges": [{"source": "start", "target": "code"}, {"source": "code", "target": "end"}],
+        }
+    )
+    sqlite_session.add_all([app, account, draft])
+    sqlite_session.commit()
+    service = WorkflowService(sessionmaker(bind=sqlite_engine, expire_on_commit=False))
+    with (
+        patch.object(
+            billing,
+            "quota_get_workflow_max_tree_depth",
+            return_value=billing.QuotaGetWorkflowMaxTreeDepthReply(limit=limit),
+        ) as read_depth,
+        patch.object(workflow_service_module.FeatureService, "get_workspace_plan", return_value=CloudPlan.SANDBOX),
+        workflow_service_module.app_published_workflow_was_updated.muted(),
+    ):
+        if allowed:
+            published = service.publish_workflow(session=sqlite_session, app_model=app, account=account)
+            assert published.graph_dict == draft.graph_dict
+        else:
+            with pytest.raises(ValueError, match=f"{limit} nodes per workflow branch"):
+                service.publish_workflow(session=sqlite_session, app_model=app, account=account)
+            assert list(sqlite_session.scalars(select(Workflow))) == [draft]
+    read_depth.assert_called_once_with(tenant_id=app.tenant_id)
 
 
 def test_restore_locks_both_the_source_and_destination_draft(
@@ -1866,6 +1906,7 @@ class TestWorkflowServiceCases:
 
             with (
                 patch("services.workflow_service.FeatureService.get_workspace_plan", return_value=CloudPlan.SANDBOX),
+                patch("services.workflow_service.FeatureService.get_workflow_max_tree_depth", return_value=30),
                 patch("services.workflow_service.app_published_workflow_was_updated"),
             ):
                 if exceeds_limit:

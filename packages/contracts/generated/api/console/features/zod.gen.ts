@@ -136,6 +136,7 @@ export const zConsoleFeatureResponse = z.object({
   webapp_copyright_enabled: z.boolean().default(false),
   workflow_collaboration_enabled: z.boolean().default(false),
   workflow_collaboration_upgrade_available: z.boolean().default(false),
+  workflow_max_tree_depth: z.int().gt(0).nullable(),
   workspace_members: zLicenseLimitationModel.default({
     enabled: false,
     limit: 0,

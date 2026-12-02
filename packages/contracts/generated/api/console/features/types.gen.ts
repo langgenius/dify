@@ -29,6 +29,7 @@ export type ConsoleFeatureResponse = {
   webapp_copyright_enabled: boolean
   workflow_collaboration_enabled: boolean
   workflow_collaboration_upgrade_available: boolean
+  workflow_max_tree_depth: number | null
   workspace_members: LicenseLimitationModel
 }
 

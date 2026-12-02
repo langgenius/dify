@@ -139,6 +139,7 @@ from services.workflow.tool_credentials import (
     WorkflowTriggerEndUserAuthError,
     first_end_user_tool_node,
 )
+from services.workflow.tree_depth import validate_workflow_tree_depth
 from services.workflow.workflow_converter import WorkflowConverter
 from services.workflow_node_variables import get_human_input_form_variable_mapping
 from services.workflow_ref_service import WorkflowRef
@@ -886,12 +887,9 @@ class WorkflowService:
         Preconditions: the caller has admitted the App and account. Postconditions:
         the refreshed draft is locked until the caller commits or rolls back, so
         the copied graph and Agent node jobs represent the same session-policy
-        generation. Validation or entitlement failure publishes no version.
+        generation. On Cloud each branch must fit the tenant's current depth limit;
+        validation or entitlement failure publishes no version.
         """
-        draft_workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
-        if not draft_workflow:
-            raise ValueError("No valid workflow found.")
-
         workflow_kind = self._resolve_publish_workflow_kind(
             session=session,
             app_model=app_model,
@@ -899,6 +897,14 @@ class WorkflowService:
         )
         if workflow_kind == WorkflowKind.EVALUATION:
             self._require_evaluation_workflow_access(app_model.tenant_id)
+
+        # Resolve external policy before locking the draft; validate the graph we actually copy.
+        depth_limit = FeatureService.get_workflow_max_tree_depth(app_model.tenant_id)
+        draft_workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
+        if not draft_workflow:
+            raise ValueError("No valid workflow found.")
+        if depth_limit is not None:
+            validate_workflow_tree_depth(draft_workflow.graph_dict, depth_limit)
 
         validate_llm_environment_model_references(
             graph=draft_workflow.graph_dict,

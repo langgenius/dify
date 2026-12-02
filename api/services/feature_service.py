@@ -11,7 +11,7 @@ from services.billing_service import BillingService
 from services.credit_pool_service import CreditPoolBalance, CreditPoolService
 from services.enterprise.enterprise_service import EnterpriseService
 from services.entities import feature_entities
-from services.errors.billing import BillingUpstreamUnavailableError
+from services.errors.billing import BillingUpstreamInvalidResponseError, BillingUpstreamUnavailableError
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 
 logger = logging.getLogger(__name__)
@@ -60,6 +60,19 @@ class ProviderCatalogBilling:
 
 
 class FeatureService:
+    @staticmethod
+    def get_workflow_max_tree_depth(tenant_id: str) -> int | None:
+        """For an admitted workspace, return its positive Cloud depth limit or propagate a billing failure.
+
+        Other editions do not consult Billing; their editor keeps its deployment-level limit.
+        """
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return None
+        limit = billing.quota_get_workflow_max_tree_depth(tenant_id=tenant_id).limit
+        if limit < 1:
+            raise BillingUpstreamInvalidResponseError("Expected a positive workflow depth limit")
+        return limit
+
     @staticmethod
     def is_im_centrally_managed() -> bool:
         """Enterprise centrally manages IM channels and default bindings."""
