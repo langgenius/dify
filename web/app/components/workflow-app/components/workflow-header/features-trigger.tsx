@@ -19,6 +19,10 @@ import { useEdges } from 'reactflow'
 import { AppPublisher } from '@/app/components/app/app-publisher'
 import { useFeatures } from '@/app/components/base/features/hooks'
 import {
+  getNonConflictingWorkflowOutputNames,
+  getWorkflowOutputTypeConflicts,
+} from '@/app/components/tools/workflow-tool/utils'
+import {
   editorResourceAtom,
   isChatflowAtom,
   workflowAppIdentityAtom,
@@ -108,6 +112,15 @@ const FeaturesTrigger = () => {
         }))
       }),
     [nodes],
+  )
+
+  const nonConflictingOutputNames = useMemo(
+    () => getNonConflictingWorkflowOutputNames(nodes, edges),
+    [nodes, edges],
+  )
+  const outputTypeConflicts = useMemo(
+    () => getWorkflowOutputTypeConflicts(nodes, edges),
+    [nodes, edges],
   )
 
   const { handleCheckBeforePublish } = useChecklistBeforePublish()
@@ -277,6 +290,8 @@ const FeaturesTrigger = () => {
           toolPublished,
           inputs: variables,
           outputs: endVariables,
+          nonConflictingOutputNames,
+          outputTypeConflicts,
           onRefreshData: handleToolConfigureUpdate,
           onPublish,
           onPublishEvaluation: evaluationEnabled ? onPublishEvaluation : undefined,
