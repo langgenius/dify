@@ -10,11 +10,11 @@ import { createWorkflowAppStore as createWorkflowStore } from '@/app/components/
 import WorkflowMain from '@/app/components/workflow-app/components/workflow-main'
 import { useWorkflowRefreshDraft } from '@/app/components/workflow-app/hooks/use-workflow-refresh-draft'
 import { createRunningWorkflowState } from '@/app/components/workflow-app/hooks/use-workflow-run-utils'
-import { WorkflowContext } from '@/app/components/workflow/context'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
 import WorkflowWithDefaultContext, {
   WorkflowWithInnerContext,
 } from '@/app/components/workflow/index'
+import { WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import DifyBuilderComposer from '@/features/dify-builder/composer'
 import { consoleQuery } from '@/service/console'
