@@ -431,7 +431,7 @@ const Answer: FC<AnswerProps> = ({
         <More more={more} />
         {item.isError && (
           <p role="alert" className="system-sm-regular text-text-destructive">
-            {t(($) => $['api.actionFailed'], { ns: 'common' })}
+            {item.errorMessage || t(($) => $['api.actionFailed'], { ns: 'common' })}
           </p>
         )}
         {footer}

@@ -1102,6 +1102,77 @@ describe('useChat', () => {
       expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.unknown')
     })
 
+    it('shows the server reason on a failed answer and keeps the conversation the server created', async () => {
+      const onConversationComplete = vi.fn()
+      const onSendSettled = vi.fn()
+      const { result } = renderHookWithConsoleQuery(() => useChat({} as ChatConfig))
+
+      act(() => {
+        result.current.handleSend(
+          streams.sender('chat-messages'),
+          { query: 'translate', conversation_id: '' },
+          { onConversationComplete, onSendSettled },
+        )
+      })
+      const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+      await act(async () => {
+        callbacks.onError('Provider is not installed.', 'invalid_param', {
+          conversationId: 'conversation-1',
+          messageId: 'answer-1',
+        })
+        await callbacks.onCompleted(true, 'Provider is not installed.')
+      })
+
+      expect(result.current.chatList.at(-1)).toMatchObject({
+        id: 'answer-1',
+        isError: true,
+        errorMessage: 'Provider is not installed.',
+      })
+      expect(onConversationComplete).toHaveBeenCalledExactlyOnceWith('conversation-1', undefined)
+      expect(onSendSettled).toHaveBeenCalledExactlyOnceWith(true)
+    })
+
+    it('does not hand over a conversation when the request fails before the server creates one', async () => {
+      const onConversationComplete = vi.fn()
+      const { result } = renderHookWithConsoleQuery(() => useChat({} as ChatConfig))
+
+      act(() => {
+        result.current.handleSend(
+          streams.sender('chat-messages'),
+          { query: 'translate' },
+          { onConversationComplete },
+        )
+      })
+      const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+      await act(async () => {
+        callbacks.onError('Request failed')
+        await callbacks.onCompleted(true, 'Request failed')
+      })
+
+      expect(result.current.chatList.at(-1)).toMatchObject({
+        isError: true,
+        errorMessage: 'Request failed',
+      })
+      expect(onConversationComplete).not.toHaveBeenCalled()
+    })
+
+    it('does not mark a stopped answer as failed', async () => {
+      const { result } = renderHookWithConsoleQuery(() => useChat({} as ChatConfig))
+
+      act(() => {
+        result.current.handleSend(streams.sender('chat-messages'), { query: 'translate' }, {})
+      })
+      const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+      await act(async () => {
+        callbacks.onData('Partial', true, { messageId: 'answer-1', conversationId: 'c-1' })
+        await result.current.handleStop()
+        callbacks.onError('AbortError: The user aborted a request.')
+      })
+
+      expect(result.current.chatList.at(-1)?.isError).toBeFalsy()
+      expect(result.current.chatList.at(-1)?.errorMessage).toBeUndefined()
+    })
+
     it('reports a failed history refresh request with its server message', async () => {
       const onGetConversationMessages = vi
         .fn()

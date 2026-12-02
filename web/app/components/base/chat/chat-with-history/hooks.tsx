@@ -40,6 +40,7 @@ import { addFileInfos, sortAgentSorts } from '../../../tools/utils'
 import { enrichSubmittedHumanInputFormData } from '../chat/answer/human-input-content/submitted-utils'
 import {
   buildChatItemTree,
+  getHistoryAnswerError,
   getProcessedSystemVariablesFromUrlParams,
   getRawInputsFromUrlParams,
   getRawUserVariablesFromUrlParams,
@@ -131,6 +132,7 @@ function getFormattedChatList(messages: any[]) {
       humanInputFilledFormDataList,
       workflow_run_id: workflowRunId,
       more,
+      ...getHistoryAnswerError(item),
     })
   })
   return newChatList

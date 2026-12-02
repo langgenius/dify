@@ -1550,6 +1550,46 @@ describe('useChatWithHistory', () => {
       })
     })
 
+    it('marks answers the server recorded as failed with their reason', async () => {
+      mockFetchConversations.mockResolvedValue(
+        createConversationData({ data: [createConversationItem({ id: 'conversation-1' })] }),
+      )
+      mockFetchChatList.mockResolvedValue({
+        data: [
+          {
+            id: 'failed',
+            query: 'Translate',
+            answer: '',
+            message_files: [],
+            status: 'error',
+            error: 'Provider is not installed.',
+          },
+          {
+            id: 'answered',
+            parent_message_id: 'failed',
+            query: 'Again',
+            answer: 'Bonjour',
+            message_files: [],
+            status: 'normal',
+            error: null,
+          },
+        ],
+      })
+      const { result } = await renderWithClient(() => useChatWithHistory())
+
+      await waitFor(() => {
+        const failed = result.current.appPrevChatTree[0]?.children?.[0]
+        expect(failed).toMatchObject({
+          id: 'failed',
+          isError: true,
+          errorMessage: 'Provider is not installed.',
+        })
+        const answered = failed?.children?.[0]?.children?.[0]
+        expect(answered?.id).toBe('answered')
+        expect(answered?.isError).toBeUndefined()
+      })
+    })
+
     it('should parse human input payloads regardless of message status', async () => {
       const listData = createConversationData({
         data: [createConversationItem({ id: 'conversation-1' })],

@@ -309,8 +309,18 @@ function writeGeneratedConversation(
   )
 }
 
+/** Marks a history answer the server recorded as failed, with the server's reason. */
+function getHistoryAnswerError(message: {
+  status?: string | null
+  error?: string | null
+}): Pick<ChatItem, 'isError' | 'errorMessage'> {
+  if (message.status !== 'error') return {}
+  return { isError: true, errorMessage: message.error || undefined }
+}
+
 export {
   buildChatItemTree,
+  getHistoryAnswerError,
   getLastAnswer,
   getProcessedInputsFromUrlParams,
   getProcessedSystemVariablesFromUrlParams,
