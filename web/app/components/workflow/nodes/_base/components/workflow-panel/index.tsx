@@ -1,5 +1,6 @@
 import type { CSSProperties, FC, KeyboardEvent, ReactNode } from 'react'
 import type { SimpleSubscription } from '@/app/components/plugins/plugin-detail-panel/subscription-list'
+import type { TracingPanelProps } from '@/app/components/workflow/run/tracing-panel'
 import type { Node } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -45,6 +46,7 @@ import Split from '@/app/components/workflow/nodes/_base/components/split'
 import { useSetWorkflowNodePanelWidth } from '@/app/components/workflow/persistence/local-storage-options'
 import { useLogs } from '@/app/components/workflow/run/hooks'
 import SpecialResultPanel from '@/app/components/workflow/run/special-result-panel'
+import TracingPanel from '@/app/components/workflow/run/tracing-panel'
 import { useStore } from '@/app/components/workflow/store'
 import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
 import {
@@ -95,6 +97,8 @@ import {
 import ToolAuthorization from './tool-authorization'
 import { TriggerSubscription } from './trigger-subscription'
 import { TabType } from './types'
+
+const renderTracingPanel = (props: TracingPanelProps) => <TracingPanel {...props} />
 
 type BasePanelProps = {
   children: ReactNode
@@ -519,7 +523,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
         >
           <PanelWrap nodeName={data.title} onHide={hideSingleRun}>
             <div className="h-0 grow overflow-y-auto pb-4">
-              <SpecialResultPanel {...passedLogParams} />
+              <SpecialResultPanel {...passedLogParams} renderTracingPanel={renderTracingPanel} />
             </div>
           </PanelWrap>
         </div>

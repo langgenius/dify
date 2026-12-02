@@ -41,8 +41,6 @@ const { mockGet, mockPost, mockRequest } = vi.hoisted(() => ({
 }))
 
 vi.mock('@/service/base', () => ({
-  get: mockGet,
-  post: mockPost,
   request: mockRequest,
 }))
 
@@ -60,12 +58,6 @@ mockRequest.mockImplementation(
     })
   },
 )
-
-vi.mock('@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list', () => ({
-  default: () => ({
-    refreshPluginList: vi.fn(),
-  }),
-}))
 
 vi.mock('@/context/permission-state', async () => {
   const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')

@@ -1,4 +1,5 @@
 import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
+import type { LexicalEditor } from 'lexical'
 import type { AgentOutputTypeOptionValue } from './utils'
 import {
   Select,
@@ -10,17 +11,25 @@ import {
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { $getNodeByKey, $getRoot } from 'lexical'
 import { memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { $isAgentOutputBlockNode } from './node'
 import {
   AGENT_OUTPUT_NAME_PATTERN,
   AGENT_OUTPUT_TYPE_OPTIONS,
   createAgentOutputConfig,
   getAgentOutputTypeOption,
-  replaceAgentOutputName,
 } from './utils'
+
+export type CommitAgentOutputNodePayload = {
+  trimmedName: string
+  nextType: AgentOutputTypeOptionValue
+  keepEditing: boolean
+  nextOutputs: DeclaredOutputConfig[]
+  onChange?: (outputs: DeclaredOutputConfig[], prompt?: string) => void
+  onEdit?: (name: string, outputType: AgentOutputTypeOptionValue) => void
+  openTypeSelectOnEdit: boolean
+  selectAfterCommit: boolean
+}
 
 type AgentOutputBlockComponentProps = {
   nodeKey: string
@@ -32,6 +41,13 @@ type AgentOutputBlockComponentProps = {
   outputs: DeclaredOutputConfig[]
   onChange?: (outputs: DeclaredOutputConfig[], prompt?: string) => void
   onEdit?: (name: string, outputType: AgentOutputTypeOptionValue) => void
+  commitNode: (
+    editor: LexicalEditor,
+    nodeKey: string,
+    previousName: string,
+    payload: CommitAgentOutputNodePayload,
+  ) => { didCommit: boolean; nextPrompt?: string }
+  clearTypeSelectOpen: (editor: LexicalEditor, nodeKey: string) => void
 }
 
 function upsertOutput(
@@ -66,6 +82,8 @@ const AgentOutputBlockComponent = ({
   outputs,
   onChange,
   onEdit,
+  commitNode,
+  clearTypeSelectOpen,
 }: AgentOutputBlockComponentProps) => {
   const { t } = useTranslation(['workflowAgent'])
   const [editor] = useLexicalComposerContext()
@@ -119,29 +137,15 @@ const AgentOutputBlockComponent = ({
       return false
     }
 
-    let didCommit = false
-    let nextPrompt: string | undefined
-    editor.update(() => {
-      const node = $getNodeByKey(nodeKey)
-      if (!$isAgentOutputBlockNode(node)) return
-
-      const currentPrompt = $getRoot()
-        .getChildren()
-        .map((node) => node.getTextContent())
-        .join('\n')
-      node.setOutput(
-        trimmedName,
-        nextType,
-        keepEditing,
-        nextOutputs,
-        onChange,
-        onEdit,
-        false,
-        openTypeSelectOnEdit,
-      )
-      if (selectAfterCommit) node.selectNext()
-      nextPrompt = replaceAgentOutputName(currentPrompt, name, trimmedName)
-      didCommit = true
+    const { didCommit, nextPrompt } = commitNode(editor, nodeKey, name, {
+      trimmedName,
+      nextType,
+      keepEditing,
+      nextOutputs,
+      onChange,
+      onEdit,
+      openTypeSelectOnEdit,
+      selectAfterCommit,
     })
 
     if (!didCommit) return false
@@ -157,10 +161,7 @@ const AgentOutputBlockComponent = ({
     setTypeSelectOpen(open)
     if (!open) {
       skipNextBlurCommitRef.current = false
-      editor.update(() => {
-        const node = $getNodeByKey(nodeKey)
-        if ($isAgentOutputBlockNode(node)) node.setOpenTypeSelectOnEdit(false)
-      })
+      clearTypeSelectOpen(editor, nodeKey)
     }
   }
 

@@ -18,9 +18,8 @@ import ConfigParamModal from '@/app/components/base/features/new-feature-panel/a
 import AnnotationFullContent from '@/app/components/billing/annotation-full/modal'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toast } from '@/app/notifications'
-import { APP_PAGE_LIMIT } from '@/config'
+import { ANNOTATION_DEFAULT, APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
-import { updateAnnotationStatus } from '@/service/annotation'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { sleep } from '@/utils'
@@ -182,12 +181,23 @@ function Annotation({ appDetail }: AnnotationProps) {
                         setIsShowEdit(true)
                       } else {
                         try {
-                          const { job_id: jobId } = await updateAnnotationStatus(
-                            appDetail.id,
-                            AnnotationEnableStatus.disable,
-                            annotationConfig?.embedding_model,
-                            annotationConfig?.score_threshold,
-                          )
+                          const { job_id: jobId } =
+                            await consoleClient.apps.byAppId.annotationReply.byAction.post({
+                              params: {
+                                app_id: appDetail.id,
+                                action: AnnotationEnableStatus.disable,
+                              },
+                              body: {
+                                score_threshold:
+                                  annotationConfig?.score_threshold ??
+                                  ANNOTATION_DEFAULT.score_threshold,
+                                // Disabling does not use the embedding model; the API still requires the fields.
+                                embedding_provider_name:
+                                  annotationConfig?.embedding_model?.embedding_provider_name ?? '',
+                                embedding_model_name:
+                                  annotationConfig?.embedding_model?.embedding_model_name ?? '',
+                              },
+                            })
                           await ensureJobCompleted(jobId, AnnotationEnableStatus.disable)
                           await fetchAnnotationConfig()
                         } catch (error) {
@@ -274,12 +284,15 @@ function Annotation({ appDetail }: AnnotationProps) {
                 embeddingModel.embedding_provider_name !==
                   annotationConfig?.embedding_model?.embedding_provider_name
               ) {
-                const { job_id: jobId } = await updateAnnotationStatus(
-                  appDetail.id,
-                  AnnotationEnableStatus.enable,
-                  embeddingModel,
-                  score,
-                )
+                const { job_id: jobId } =
+                  await consoleClient.apps.byAppId.annotationReply.byAction.post({
+                    params: { app_id: appDetail.id, action: AnnotationEnableStatus.enable },
+                    body: {
+                      score_threshold: score,
+                      embedding_provider_name: embeddingModel.embedding_provider_name,
+                      embedding_model_name: embeddingModel.embedding_model_name,
+                    },
+                  })
                 await ensureJobCompleted(jobId, AnnotationEnableStatus.enable)
               }
               const annotationId = await fetchAnnotationConfig()

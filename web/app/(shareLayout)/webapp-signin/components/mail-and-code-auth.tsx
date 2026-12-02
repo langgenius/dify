@@ -9,7 +9,7 @@ import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { emailRegex } from '@/config'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import { sendWebAppEMailLoginCode } from '@/service/common'
+import { webAppClient } from '@/service/webapp'
 import { getClientLoginFallback } from '@/utils/login-redirect'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { basePath } from '@/utils/var'
@@ -47,7 +47,9 @@ export default function MailAndCodeAuth() {
         return
       }
       setLoading(true)
-      const ret = await sendWebAppEMailLoginCode(email, locale)
+      const ret = await webAppClient.emailCodeLogin.post({
+        body: { email, language: locale },
+      })
       if (ret.result === 'success') {
         setCountdownLeftTime(`${COUNT_DOWN_TIME_MS}`)
         const params = new URLSearchParams(searchParams)

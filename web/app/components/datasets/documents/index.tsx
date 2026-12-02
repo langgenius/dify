@@ -34,6 +34,7 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { DataSourceType } from '@/models/datasets'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { getDatasetACLCapabilities } from '@/utils/permission'
@@ -134,11 +135,11 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
   const queryClient = useQueryClient()
   const invalidDocumentList = useCallback(
     () =>
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.datasets.byDatasetId.documents.get.key({
+      invalidateQueryKeys(queryClient, [
+        consoleQuery.datasets.byDatasetId.documents.get.key({
           input: { params: { dataset_id: datasetId } },
         }),
-      }),
+      ]),
     [queryClient, datasetId],
   )
 
@@ -146,27 +147,26 @@ const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
     (operationName?: string) => {
       // Syncs run through read endpoints, which the invalidation fallback skips.
       if (operationName === 'sync') {
-        invalidDocumentList()
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.key(),
-        })
+        void invalidateQueryKeys(queryClient, [
+          consoleQuery.datasets.byDatasetId.documents.get.key({
+            input: { params: { dataset_id: datasetId } },
+          }),
+          consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.key(),
+        ])
       }
       setTimeout(() => {
         const params = { dataset_id: datasetId }
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
+        void invalidateQueryKeys(queryClient, [
+          consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.key({
             input: { params },
           }),
-        })
-        queryClient.invalidateQueries({
-          queryKey:
-            consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
-              { input: { params } },
-            ),
-        })
+          consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
+            { input: { params } },
+          ),
+        ])
       }, 5000)
     },
-    [queryClient, datasetId, invalidDocumentList],
+    [queryClient, datasetId],
   )
 
   // Metadata editing hook

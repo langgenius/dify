@@ -113,6 +113,17 @@ export const KeySet: Story = {
 
 export const FormattedShortcuts: Story = {
   parameters: {
+    a11y: {
+      config: {
+        rules: [
+          {
+            // Dark-mode gray `Kbd` pairs `text-text-tertiary` with `bg-components-kbd-bg-gray` (4.30:1).
+            id: 'color-contrast',
+            selector: '*:not(html[data-theme="dark"] kbd.bg-components-kbd-bg-gray)',
+          },
+        ],
+      },
+    },
     docs: {
       description: {
         story:

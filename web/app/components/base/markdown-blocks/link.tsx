@@ -28,7 +28,7 @@ const Link = ({ node, children, ...props }: any) => {
     return (
       <button
         type="button"
-        className={`${commonClassName} font-inherit inline appearance-none border-0 bg-transparent p-0 text-inherit`}
+        className={`${commonClassName} inline appearance-none border-0 bg-transparent p-0 text-inherit`}
         onClick={() => onSend?.(hidden_text)}
         title={node.children[0]?.value || ''}
       >

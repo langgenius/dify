@@ -363,19 +363,19 @@ export function GoldenQuestionsPanel({ actionSlot }: GoldenQuestionsPanelProps) 
                     parent
                   />
                 </td>
-                <th scope="col" className="pe-3 font-medium">
+                <th scope="col" className="pe-3">
                   {t(($) => $['qualityPage.question'], { ns: 'knowledgeSpace' })}
                 </th>
-                <th scope="col" className="pe-3 font-medium">
+                <th scope="col" className="pe-3">
                   {t(($) => $['qualityPage.statusLabel'], { ns: 'knowledgeQuality' })}
                 </th>
-                <th scope="col" className="pe-3 font-medium">
+                <th scope="col" className="pe-3">
                   {t(($) => $['qualityPage.tags'], { ns: 'knowledgeQuality' })}
                 </th>
-                <th scope="col" className="pe-3 font-medium">
+                <th scope="col" className="pe-3">
                   {t(($) => $['qualityPage.annotation'], { ns: 'knowledgeQuality' })}
                 </th>
-                <th scope="col" className="pe-3 font-medium">
+                <th scope="col" className="pe-3">
                   {t(($) => $['qualityPage.updated'], { ns: 'knowledgeQuality' })}
                 </th>
                 <td />

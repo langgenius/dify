@@ -40,18 +40,18 @@ def collect_agent_resources(
     The task stops retrying after five attempts beyond the initial delivery.
     """
 
-    # Agent retirement services also import the enqueue function in this module.
+    # The application services and Agent retirement services import this module's enqueue function.
+    from extensions.ext_application_services import application_services
     from services.agent.deletion_service import AgentDeletionService
-    from services.agent.home_snapshot_service import AgentHomeSnapshotService
-    from services.agent.workspace_service import AgentWorkspaceService
 
+    collection = application_services().agent_resource_collection
     collectors = (
-        (workspace_ids, "workspace_id", AgentWorkspaceService.collect_retired_workspace),
-        (binding_ids, "binding_id", AgentWorkspaceService.collect_retired_binding),
+        (workspace_ids, "workspace_id", collection.collect_retired_workspace),
+        (binding_ids, "binding_id", collection.collect_retired_binding),
         (
             home_snapshot_ids,
             "home_snapshot_id",
-            AgentHomeSnapshotService.collect_retired_home_snapshot,
+            collection.collect_retired_home_snapshot,
         ),
     )
     failures: list[str] = []

@@ -14,6 +14,7 @@ import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availabili
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { knowledgeFsRequestFailureMessageKey } from '../../knowledge-fs-task-error'
 import { DocumentUploadForm } from '../../upload/form'
@@ -105,22 +106,21 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
 
   const refreshDocuments = useCallback(() => {
     void Promise.allSettled([
-      queryClient.invalidateQueries({
-        predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.get.key(),
-      }),
+      invalidateQueryKeys(
+        queryClient,
+        [
+          consoleQuery.knowledgeFs.spaces.byControlSpaceId.logicalDocuments.get.key(),
+          consoleQuery.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.get.key(),
+        ],
+        {
+          predicate: (query) => queryKeyMatchesKnowledgeSpace(query.queryKey, knowledgeSpaceId),
+        },
+      ),
       ...(deploymentEdition === 'CLOUD'
         ? [
-            queryClient.invalidateQueries(
-              { queryKey: consoleQuery.features.get.key() },
-              { cancelRefetch: false },
-            ),
-            queryClient.invalidateQueries(
-              { queryKey: consoleQuery.features.vectorSpace.get.key() },
+            invalidateQueryKeys(
+              queryClient,
+              [consoleQuery.features.get.key(), consoleQuery.features.vectorSpace.get.key()],
               { cancelRefetch: false },
             ),
           ]

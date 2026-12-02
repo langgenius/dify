@@ -109,7 +109,7 @@ const UploadDropzone = ({
             ? t(($) => $['stepOne.uploader.button'], { ns: 'datasetCreation' })
             : t(($) => $['stepOne.uploader.buttonSingleFile'], { ns: 'datasetCreation' })}
           {acceptTypes.length > 0 && (
-            <FileDropTrigger className="font-inherit ms-1 inline appearance-none rounded-sm border-0 bg-transparent p-0 text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden">
+            <FileDropTrigger className="ms-1 inline appearance-none rounded-sm border-0 bg-transparent p-0 text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden">
               {t(($) => $['stepOne.uploader.browse'], { ns: 'datasetCreation' })}
             </FileDropTrigger>
           )}

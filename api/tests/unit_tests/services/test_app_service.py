@@ -24,10 +24,12 @@ from models.account import TenantAccountJoin, TenantAccountRole
 from models.agent import (
     Agent,
     AgentConfigSnapshot,
+    AgentHomeSnapshot,
     AgentIconType,
     AgentScope,
     AgentSource,
     AgentStatus,
+    AgentWorkingResourceStatus,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
@@ -885,7 +887,8 @@ class TestAgentAppType:
             )
             for index in range(2)
         ]
-        sqlite_session.add_all([referencing_workflow, workflow_binding, *workflow_agents])
+        home = AgentHomeSnapshot(tenant_id=app.tenant_id, agent_id=backing_agent.id, snapshot_ref="home-ref")
+        sqlite_session.add_all([referencing_workflow, workflow_binding, *workflow_agents, home])
         sqlite_session.commit()
         account_id = str(uuid4())
         events: list[str] = []
@@ -904,10 +907,6 @@ class TestAgentAppType:
                 "services.app_service.remove_app_and_related_data_task.delay",
                 side_effect=lambda **_kwargs: events.append("enqueue-app-cleanup"),
             ),
-            patch(
-                "services.app_service.AgentHomeSnapshotService.retire_all_for_agent",
-                return_value=["home-1"],
-            ) as mock_retire_homes,
             patch(
                 "services.app_service.AgentWorkspaceService.retire_all_for_app",
                 side_effect=lambda **_kwargs: events.append("retire-app-workspaces") or ["workspace-1"],
@@ -956,16 +955,12 @@ class TestAgentAppType:
             tenant_id=app.tenant_id,
             app_id=app.id,
         )
-        mock_retire_homes.assert_called_once_with(
-            session=sqlite_session,
-            tenant_id=app.tenant_id,
-            agent_id=backing_agent.id,
-        )
+        assert home.status is AgentWorkingResourceStatus.RETIRED
         mock_enqueue_collection.assert_called_once_with(
             tenant_id=app.tenant_id,
             workspace_ids=["workspace-1"],
             binding_ids=[],
-            home_snapshot_ids=["home-1"],
+            home_snapshot_ids=[home.id],
             purge_agent_ids=[backing_agent.id],
         )
 

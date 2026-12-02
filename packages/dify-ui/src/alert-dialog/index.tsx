@@ -159,19 +159,14 @@ function AlertDialogCancelButton({
 
 type AlertDialogConfirmButtonProps = ButtonProps
 
-function AlertDialogConfirmButton({
-  variant = 'primary',
-  tone = 'destructive',
-  className,
-  ...props
-}: AlertDialogConfirmButtonProps) {
+function AlertDialogConfirmButton(props: AlertDialogConfirmButtonProps) {
+  const { className, ...rest } =
+    props.variant === 'secondary-accent' || props.variant === 'ghost-accent'
+      ? props
+      : { ...props, variant: props.variant ?? 'primary', tone: props.tone ?? 'destructive' }
+
   return (
-    <Button
-      variant={variant}
-      tone={tone}
-      className={(state) => cn('min-w-20', resolveClassName(className, state))}
-      {...props}
-    />
+    <Button {...rest} className={(state) => cn('min-w-20', resolveClassName(className, state))} />
   )
 }
 

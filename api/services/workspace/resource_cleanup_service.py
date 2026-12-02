@@ -9,10 +9,10 @@ from collections.abc import Callable
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.workspace.resource_cleanup_repository import WorkspaceResourceCleanupRepository
-from services.agent.home_snapshot_service import AgentHomeSnapshotService
 from services.agent.workspace_service import AgentWorkspaceService
 from services.app_service import AppService
 from services.knowledge.datasets.task_gateway import dispatch_dataset_cleanup
@@ -91,7 +91,9 @@ class WorkspaceResourceCleanupService:
         workspace_ids = self._agent_resources.list_agent_workspace_ids(workspace_id)
         binding_ids = self._agent_resources.list_agent_workspace_binding_ids(workspace_id)
         with self._session_factory.begin() as session:
-            snapshot_ids = AgentHomeSnapshotService.retire_all_for_tenant(session=session, tenant_id=workspace_id)
+            snapshot_ids = AgentWorkspaceRepository(session=session).retire_home_snapshots_for_tenant(
+                tenant_id=workspace_id
+            )
             # Both retire calls skip resources that are no longer active.
             for resource_id in workspace_ids:
                 AgentWorkspaceService.retire_workspace(

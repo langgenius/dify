@@ -165,7 +165,10 @@ const namedPolicies: ConsolePolicies = {
             run: {
               post: {
                 mutationOptions: {
-                  meta: { invalidate: (variables: unknown) => !isPreviewRun(variables) },
+                  meta: {
+                    invalidate: (variables: unknown) => !isPreviewRun(variables),
+                    alsoInvalidate: ['datasets'],
+                  },
                 },
               },
             },

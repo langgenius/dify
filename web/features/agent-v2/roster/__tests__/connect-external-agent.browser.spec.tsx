@@ -9,7 +9,7 @@ import contacts from '@/i18n/locales/en-US/contacts.json'
 import { createExternalAgentCapabilities } from '@/test/console/external-agents'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { apiError, setupFakeApi } from '@/test/fake-api'
+import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/next-navigation'
 import { ConnectExternalAgent } from '../components/connect-external-agent'
 import { createExternalOperation, createExternalVerification } from './external-connection-fixture'
@@ -185,8 +185,7 @@ it('validates native endpoint/token fields and invalidates verification when con
 })
 
 it('keeps Save visually primary and blocks repeated submission while creation is pending', async () => {
-  const pending = createDeferred<ReturnType<typeof createExternalOperation>>()
-  requests.create.mockImplementationOnce(() => pending.promise)
+  const creation = hold(requests.create)
   await setup()
   await reachDetails()
   const save = dialog().getByRole('button', { name: 'Save', exact: true })
@@ -197,15 +196,16 @@ it('keeps Save visually primary and blocks repeated submission while creation is
   }
   const primaryAppearance = appearance()
   await save.click()
+  await creation.arrived
   await expect.element(save).toHaveAttribute('aria-disabled', 'true')
   await expect.element(save).toHaveFocus()
   // DIFY-3065: pending creation must retain the primary fill and label contrast.
   expect(appearance()).toEqual(primaryAppearance)
   await userEvent.keyboard('{Enter}')
-  expect(requests.create).toHaveBeenCalledTimes(1)
   expect(requests.push).not.toHaveBeenCalled()
-  pending.resolve(createExternalOperation())
+  creation.release()
   await expect.element(dialog()).not.toBeInTheDocument()
+  expect(requests.create).toHaveBeenCalledOnce()
   expect(requests.push).toHaveBeenCalledExactlyOnceWith(
     `/external-agent/${createExternalOperation().resource_id}/overview`,
   )
