@@ -29,25 +29,12 @@
       "count": 2
     }
   },
-  "web/.storybook/preview.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/__tests__/access-control/resource-pages.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
     },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "vitest/no-conditional-expect": {
       "count": 1
-    }
-  },
-  "web/__tests__/base/chat-flow.test.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
     }
   },
   "web/__tests__/billing/cloud-plan-payment-flow.test.tsx": {
@@ -113,11 +100,6 @@
       "count": 1
     }
   },
-  "web/app/(commonLayout)/app/(appDetailLayout)/[appId]/overview/time-range-picker/range-selector.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/(commonLayout)/plugins/page.tsx": {
     "no-restricted-globals": {
       "count": 1
@@ -150,11 +132,6 @@
   },
   "web/app/(shareLayout)/webapp-reset-password/page.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/(shareLayout)/webapp-signin/__tests__/login-redirect.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -253,16 +230,6 @@
       "count": 1
     }
   },
-  "web/app/components/__tests__/oauth-registration-analytics.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/access-rules-editor/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/access-rules-editor/batch-action.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -293,11 +260,6 @@
       "count": 1
     }
   },
-  "web/app/components/app-sidebar/dataset-info/__tests__/actions-menu-callbacks.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/app-sidebar/snippet-info/actions-menu.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
@@ -321,11 +283,6 @@
   "web/app/components/app/access-point/__tests__/deployed-environment-access-points.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 4
-    }
-  },
-  "web/app/components/app/access-point/built-in-access-points/trigger-card.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/app/access-point/built-in-access-points/web-app-card.tsx": {
@@ -362,16 +319,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/annotation/filter.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/annotation/header-opts/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/app/annotation/index.tsx": {
     "eslint-react/set-state-in-effect": {
       "count": 1
@@ -381,24 +328,11 @@
     },
     "typescript/no-misused-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/app/annotation/view-annotation-modal/hit-history.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/app/app-access-control/__tests__/add-member-or-group-pop.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 4
-    }
-  },
-  "web/app/components/app/app-access-control/__tests__/specific-groups-or-members.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/app/app-access-control/add-member-or-group-pop/index.tsx": {
@@ -441,21 +375,6 @@
       "count": 12
     }
   },
-  "web/app/components/app/configuration/__tests__/utils.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 11
-    }
-  },
-  "web/app/components/app/configuration/config-prompt/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/configuration/config-prompt/__tests__/simple-prompt-input-accessibility.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/app/configuration/config-prompt/advanced-prompt-input.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -463,14 +382,6 @@
   },
   "web/app/components/app/configuration/config-prompt/conversation-history/edit-modal.tsx": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/configuration/config-prompt/simple-prompt-input.tsx": {
-    "typescript/no-explicit-any": {
-      "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -508,9 +419,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 5
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/app/configuration/config/agent/agent-tools/setting-built-in-tool.tsx": {
@@ -535,16 +443,10 @@
   "web/app/components/app/configuration/config/automatic/get-automatic-res.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 4
     }
   },
   "web/app/components/app/configuration/config/automatic/instruction-editor.tsx": {
     "typescript/no-explicit-any": {
-      "count": 2
-    },
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -566,29 +468,6 @@
   "web/app/components/app/configuration/config/code-generator/get-code-generator-res.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/app/configuration/dataset-config/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/configuration/dataset-config/card-item/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/configuration/dataset-config/index.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 11
-    }
-  },
-  "web/app/components/app/configuration/dataset-config/params-config/__tests__/config-content.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/app/configuration/dataset-config/params-config/config-content.tsx": {
@@ -599,9 +478,6 @@
       "count": 1
     },
     "react-hooks/exhaustive-deps": {
-      "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -629,16 +505,8 @@
     }
   },
   "web/app/components/app/configuration/debug/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    },
     "vitest/no-conditional-expect": {
       "count": 4
-    }
-  },
-  "web/app/components/app/configuration/debug/debug-with-multiple-model/__tests__/debug-item.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/app/configuration/debug/debug-with-multiple-model/chat-item.tsx": {
@@ -651,9 +519,6 @@
   },
   "web/app/components/app/configuration/debug/debug-with-multiple-model/index.tsx": {
     "typescript/no-explicit-any": {
-      "count": 2
-    },
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -666,9 +531,6 @@
     }
   },
   "web/app/components/app/configuration/debug/debug-with-single-model/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    },
     "vitest/no-conditional-expect": {
       "count": 2
     }
@@ -686,10 +548,7 @@
   },
   "web/app/components/app/configuration/debug/hooks.tsx": {
     "typescript/no-explicit-any": {
-      "count": 3
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
+      "count": 2
     }
   },
   "web/app/components/app/configuration/debug/index.tsx": {
@@ -697,16 +556,13 @@
       "count": 1
     },
     "typescript/no-explicit-any": {
-      "count": 3
+      "count": 1
     },
     "typescript/no-floating-promises": {
       "count": 3
     },
     "typescript/no-misused-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/app/configuration/debug/types.ts": {
@@ -720,16 +576,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 3
-    }
-  },
-  "web/app/components/app/configuration/tools/__tests__/external-data-tool-modal.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/configuration/utils.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/app/create-app-dialog/app-list/index.tsx": {
@@ -753,19 +599,9 @@
       "count": 2
     }
   },
-  "web/app/components/app/log/__tests__/list-utils.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "web/app/components/app/log/__tests__/list.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 9
-    }
-  },
-  "web/app/components/app/log/__tests__/model-info.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/app/log/archived-logs-notice.tsx": {
@@ -776,11 +612,6 @@
   "web/app/components/app/log/conversation-detail.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/app/log/filter.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/app/log/index.tsx": {
@@ -811,11 +642,6 @@
   "web/app/components/app/text-generate/item/__tests__/index.hitl-v2.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 4
-    }
-  },
-  "web/app/components/app/text-generate/item/__tests__/result-tab.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/app/text-generate/item/action-groups.tsx": {
@@ -852,11 +678,6 @@
   "web/app/components/app/workflow-log/__tests__/filter.browser.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 7
-    }
-  },
-  "web/app/components/app/workflow-log/filter.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
     }
   },
   "web/app/components/app/workflow-log/index.tsx": {
@@ -944,19 +765,9 @@
       "count": 1
     }
   },
-  "web/app/components/base/amplitude/__tests__/WebAppAmplitudeProvider.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/base/analytics-consent/__tests__/cookieyes-consent-bridge.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/base/audio-btn/__tests__/audio.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/base/audio-btn/audio.ts": {
@@ -991,16 +802,6 @@
       "count": 3
     }
   },
-  "web/app/components/base/chat/__tests__/utils.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/chat/chat-with-history/__tests__/chat-wrapper.hitl-v2.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "web/app/components/base/chat/chat-with-history/__tests__/chat-wrapper.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 8
@@ -1009,9 +810,6 @@
   "web/app/components/base/chat/chat-with-history/__tests__/hooks.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 7
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     },
     "vitest/no-conditional-expect": {
       "count": 12
@@ -1059,11 +857,6 @@
       "count": 5
     }
   },
-  "web/app/components/base/chat/chat-with-history/inputs-form/__tests__/content.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "web/app/components/base/chat/chat-with-history/inputs-form/content.tsx": {
     "typescript/no-explicit-any": {
       "count": 3
@@ -1077,9 +870,6 @@
   "web/app/components/base/chat/chat/__tests__/hooks.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 99
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 6
     }
   },
   "web/app/components/base/chat/chat/__tests__/question.spec.tsx": {
@@ -1105,11 +895,6 @@
       "count": 6
     }
   },
-  "web/app/components/base/chat/chat/answer/human-input-content/__tests__/utils.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/base/chat/chat/answer/human-input-content/human-input-form.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -1132,11 +917,6 @@
   },
   "web/app/components/base/chat/chat/check-input-forms-hooks.ts": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/chat/chat/citation/__tests__/popup.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -1173,11 +953,6 @@
       "count": 2
     }
   },
-  "web/app/components/base/chat/embedded-chatbot/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
   "web/app/components/base/chat/embedded-chatbot/chat-wrapper.tsx": {
     "typescript/no-explicit-any": {
       "count": 6
@@ -1207,11 +982,6 @@
       "count": 3
     }
   },
-  "web/app/components/base/chat/embedded-chatbot/inputs-form/__tests__/content.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "web/app/components/base/chat/embedded-chatbot/inputs-form/content.tsx": {
     "typescript/no-explicit-any": {
       "count": 3
@@ -1219,9 +989,6 @@
   },
   "web/app/components/base/chat/utils.ts": {
     "typescript/no-explicit-any": {
-      "count": 2
-    },
-    "typescript/no-unnecessary-type-assertion": {
       "count": 2
     }
   },
@@ -1240,11 +1007,6 @@
       "count": 7
     }
   },
-  "web/app/components/base/features/new-feature-panel/annotation-reply/__tests__/use-annotation-config.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "web/app/components/base/features/new-feature-panel/annotation-reply/config-param-modal.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -1255,16 +1017,6 @@
       "count": 3
     },
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/features/new-feature-panel/citation.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/features/new-feature-panel/conversation-opener/__tests__/modal.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -1290,21 +1042,6 @@
   },
   "web/app/components/base/features/new-feature-panel/moderation/moderation-setting-modal.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/features/new-feature-panel/more-like-this.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/features/new-feature-panel/show-thoughts.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/features/new-feature-panel/speech-to-text.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -1339,11 +1076,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/file-uploader/hooks.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/base/file-uploader/utils.ts": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -1363,9 +1095,6 @@
     }
   },
   "web/app/components/base/form/components/field/__tests__/field-integration.browser.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "vitest/no-conditional-expect": {
       "count": 12
     }
@@ -1410,11 +1139,6 @@
       "count": 15
     }
   },
-  "web/app/components/base/icon-picker/__tests__/picker.browser.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/base/icon-picker/emoji-data.ts": {
     "no-restricted-globals": {
       "count": 1
@@ -1426,21 +1150,6 @@
     },
     "vitest/no-conditional-expect": {
       "count": 5
-    }
-  },
-  "web/app/components/base/image-uploader/__tests__/image-link-input.browser.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/base/image-uploader/__tests__/uploader.browser.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
-  "web/app/components/base/image-uploader/hooks.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/base/image-uploader/image-preview.tsx": {
@@ -1472,10 +1181,7 @@
   },
   "web/app/components/base/markdown-blocks/audio-block.tsx": {
     "typescript/no-explicit-any": {
-      "count": 5
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
+      "count": 4
     }
   },
   "web/app/components/base/markdown-blocks/code-block.tsx": {
@@ -1520,10 +1226,7 @@
   },
   "web/app/components/base/markdown-blocks/video-block.tsx": {
     "typescript/no-explicit-any": {
-      "count": 5
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
+      "count": 4
     }
   },
   "web/app/components/base/message-log-modal/index.tsx": {
@@ -1546,16 +1249,6 @@
   },
   "web/app/components/base/param-item/index.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/hooks.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/agent-output-block/__tests__/component.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -1639,19 +1332,11 @@
   "web/app/components/base/prompt-editor/plugins/shortcuts-popup-plugin/index.tsx": {
     "no-restricted-imports": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/plugins/update-block.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
-    }
-  },
-  "web/app/components/base/prompt-editor/utils.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 6
     }
   },
   "web/app/components/base/prompt-log-modal/index.tsx": {
@@ -1662,11 +1347,6 @@
   "web/app/components/base/qrcode/__tests__/index.browser.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 2
-    }
-  },
-  "web/app/components/base/search-input/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/base/video-gallery/VideoPlayer.tsx": {
@@ -1778,21 +1458,11 @@
       "count": 2
     }
   },
-  "web/app/components/datasets/common/image-uploader/hooks/use-upload.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/common/image-uploader/image-uploader-in-chunk/__tests__/upload.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 4
     },
     "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/common/retrieval-method-config/__tests__/retrieval-configs.browser.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -1851,29 +1521,14 @@
       "count": 2
     }
   },
-  "web/app/components/datasets/create/step-one/components/preview-panel.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "web/app/components/datasets/create/step-one/upgrade-card.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/create/step-two/components/inputs.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
   "web/app/components/datasets/create/step-two/hooks/use-indexing-config.ts": {
     "eslint-react/set-state-in-effect": {
       "count": 3
-    }
-  },
-  "web/app/components/datasets/create/step-two/hooks/use-segmentation-state.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/datasets/create/step-two/index.tsx": {
@@ -1904,9 +1559,6 @@
   },
   "web/app/components/datasets/create/website/firecrawl/options.tsx": {
     "typescript/no-explicit-any": {
-      "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -1954,9 +1606,6 @@
   },
   "web/app/components/datasets/create/website/watercrawl/options.tsx": {
     "typescript/no-explicit-any": {
-      "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -2009,11 +1658,6 @@
   "web/app/components/datasets/documents/create-from-pipeline/data-source/online-drive/file-list/__tests__/index.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 4
-    }
-  },
-  "web/app/components/datasets/documents/create-from-pipeline/data-source/online-drive/file-list/header/breadcrumbs/index.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/datasets/documents/create-from-pipeline/data-source/online-drive/index.tsx": {
@@ -2156,16 +1800,6 @@
       "count": 2
     }
   },
-  "web/app/components/datasets/documents/detail/completed/hooks/__tests__/use-child-segment-data.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/documents/detail/completed/hooks/__tests__/use-segment-list-data.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 5
-    }
-  },
   "web/app/components/datasets/documents/detail/completed/hooks/use-segment-list-data.ts": {
     "react-hooks/exhaustive-deps": {
       "count": 2
@@ -2193,9 +1827,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 2
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/datasets/documents/detail/embedding/__tests__/index.spec.tsx": {
@@ -2213,14 +1844,6 @@
   },
   "web/app/components/datasets/documents/detail/new-segment.tsx": {
     "typescript/no-misused-promises": {
-      "count": 2
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/documents/detail/segment-add/index.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 2
     }
   },
@@ -2306,9 +1929,6 @@
   "web/app/components/datasets/hit-testing/components/query-input/__tests__/index.spec.tsx": {
     "typescript/no-misused-promises": {
       "count": 4
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/datasets/hit-testing/components/result-item.tsx": {
@@ -2331,11 +1951,6 @@
   },
   "web/app/components/datasets/list/dataset-card/components/__tests__/operations-menu.browser.spec.tsx": {
     "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/list/dataset-card/components/dataset-card-header.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -2362,9 +1977,6 @@
   "web/app/components/datasets/metadata/edit-metadata-batch/modal.tsx": {
     "dify/no-always-open-overlay": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/datasets/metadata/hooks/use-edit-dataset-metadata.ts": {
@@ -2396,11 +2008,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/metadata/metadata-document/__tests__/document-information.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/metadata/metadata-document/__tests__/index.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 2
@@ -2418,16 +2025,6 @@
   },
   "web/app/components/datasets/rename-modal/index.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/settings/form/components/indexing-section.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/settings/form/hooks/__tests__/use-form-state.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -2461,18 +2058,8 @@
       "count": 2
     }
   },
-  "web/app/components/evaluation/components/conditions-section/condition-group.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/evaluation/components/config-actions.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/evaluation/store-utils.ts": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -2521,14 +2108,6 @@
   "web/app/components/goto-anything/__tests__/keyboard.browser.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 15
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/header/account-menu/__tests__/compliance.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/header/account-menu/compliance.tsx": {
@@ -2589,9 +2168,6 @@
     }
   },
   "web/app/components/header/account-setting/ip-policies-page/__tests__/index.browser.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "vitest/no-conditional-expect": {
       "count": 2
     }
@@ -2621,11 +2197,6 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/members-page/transfer-ownership-content/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/header/account-setting/members-page/transfer-ownership-content/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -2639,16 +2210,6 @@
   "web/app/components/header/account-setting/model-provider-page/__tests__/hooks.spec.ts": {
     "vitest/no-conditional-expect": {
       "count": 4
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/__tests__/utils.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/header/account-setting/model-provider-page/declarations.ts": {
@@ -2666,17 +2227,9 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/model-provider-page/model-auth/hooks/__tests__/use-credential-status.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-auth.ts": {
     "typescript/no-explicit-any": {
       "count": 3
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-model-form-schemas.ts": {
@@ -2688,9 +2241,6 @@
     }
   },
   "web/app/components/header/account-setting/model-provider-page/model-modal/__tests__/Form.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "vitest/no-conditional-expect": {
       "count": 7
     }
@@ -2739,16 +2289,8 @@
     }
   },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/__tests__/model-list-item.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "vitest/no-conditional-expect": {
       "count": 2
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/__tests__/model-list-test-env.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/__tests__/model-list.spec.tsx": {
@@ -2757,17 +2299,11 @@
     }
   },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/__tests__/model-load-balancing-configs.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    },
     "vitest/no-conditional-expect": {
       "count": 5
     }
   },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/__tests__/model-load-balancing-modal.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "vitest/no-conditional-expect": {
       "count": 3
     }
@@ -2785,11 +2321,6 @@
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-auth-dropdown/__tests__/dropdown-content.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 4
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-auth-dropdown/__tests__/use-activate-credential.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-auth-dropdown/credits-exhausted-alert.tsx": {
@@ -2949,16 +2480,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/card/index.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/install-plugin/__tests__/utils.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "web/app/components/plugins/install-plugin/hooks.ts": {
     "no-restricted-globals": {
       "count": 1
@@ -3050,9 +2571,6 @@
     }
   },
   "web/app/components/plugins/install-plugin/install-from-marketplace/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    },
     "vitest/no-conditional-expect": {
       "count": 2
     }
@@ -3063,9 +2581,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/plugins/install-plugin/install-from-marketplace/steps/install.tsx": {
@@ -3076,16 +2591,6 @@
   "web/app/components/plugins/marketplace/atoms.ts": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/plugins/marketplace/detail-dialog/__tests__/frame.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/marketplace/detail-dialog/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
     }
   },
   "web/app/components/plugins/marketplace/home/__tests__/home-trending.browser.spec.tsx": {
@@ -3105,11 +2610,6 @@
   },
   "web/app/components/plugins/marketplace/home/home-trending.tsx": {
     "jsx-a11y/no-static-element-interactions": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/marketplace/home/marketplace-search-autocomplete.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -3156,11 +2656,6 @@
   "web/app/components/plugins/plugin-auth/authorize/__tests__/index.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 4
-    }
-  },
-  "web/app/components/plugins/plugin-auth/authorize/add-oauth-button.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/plugins/plugin-auth/authorize/api-key-modal.tsx": {
@@ -3298,9 +2793,6 @@
   "web/app/components/plugins/plugin-detail-panel/model-selector/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/plugins/plugin-detail-panel/model-selector/tts-params-panel.tsx": {
@@ -3393,11 +2885,6 @@
       "count": 5
     }
   },
-  "web/app/components/plugins/plugin-item/__tests__/action.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/plugin-item/__tests__/index.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 5
@@ -3428,29 +2915,18 @@
       "count": 2
     }
   },
-  "web/app/components/plugins/plugin-page/filter-management/index.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/plugin-page/plugin-tasks/__tests__/index.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 3
     }
   },
   "web/app/components/plugins/plugin-page/plugin-tasks/components/__tests__/error-plugin-item.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "vitest/no-conditional-expect": {
       "count": 2
     }
   },
   "web/app/components/plugins/plugin-page/plugin-tasks/components/error-plugin-item.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -3464,14 +2940,6 @@
       "count": 1
     },
     "typescript/no-misused-promises": {
-      "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/reference-setting-modal/auto-update-setting/tool-picker.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -3520,11 +2988,6 @@
       "count": 1
     }
   },
-  "web/app/components/rag-pipeline/components/panel/input-field/field-list/field-item.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/rag-pipeline/components/panel/input-field/hooks.ts": {
     "eslint-react/set-state-in-effect": {
       "count": 1
@@ -3538,18 +3001,8 @@
       "count": 2
     }
   },
-  "web/app/components/rag-pipeline/components/panel/test-run/__tests__/header.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/rag-pipeline/components/panel/test-run/preparation/__tests__/index.spec.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/rag-pipeline/components/panel/test-run/preparation/data-source-options/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -3560,11 +3013,6 @@
   },
   "web/app/components/rag-pipeline/components/panel/test-run/preparation/document-processing/actions.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/rag-pipeline/components/panel/test-run/preparation/document-processing/hooks.ts": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -3609,11 +3057,6 @@
       "count": 1
     }
   },
-  "web/app/components/rag-pipeline/components/rag-pipeline-header/__tests__/run-mode.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "web/app/components/rag-pipeline/components/rag-pipeline-header/publisher/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -3632,39 +3075,9 @@
       "count": 1
     }
   },
-  "web/app/components/rag-pipeline/hooks/__tests__/use-DSL.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/rag-pipeline/hooks/__tests__/use-nodes-sync-draft.spec.ts": {
     "vitest/no-conditional-expect": {
       "count": 3
-    }
-  },
-  "web/app/components/rag-pipeline/hooks/__tests__/use-pipeline-init.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/rag-pipeline/hooks/__tests__/use-pipeline-refresh-draft.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/rag-pipeline/hooks/__tests__/use-pipeline-run.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/app/components/rag-pipeline/hooks/__tests__/use-pipeline-start-run.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/components/rag-pipeline/hooks/__tests__/use-update-dsl-modal.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/rag-pipeline/hooks/use-pipeline-init.ts": {
@@ -3753,11 +3166,6 @@
       "count": 3
     }
   },
-  "web/app/components/share/text-generation/result/hooks/__tests__/use-result-sender.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 7
-    }
-  },
   "web/app/components/share/text-generation/result/index.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -3767,9 +3175,6 @@
     }
   },
   "web/app/components/share/text-generation/run-once/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    },
     "vitest/no-conditional-expect": {
       "count": 7
     }
@@ -3811,11 +3216,6 @@
   },
   "web/app/components/signin/__tests__/countdown.spec.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/snippet-list/__tests__/index.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -3862,11 +3262,6 @@
       "count": 1
     }
   },
-  "web/app/components/snippets/components/snippet-sidebar.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/snippets/hooks/use-create-snippet-from-selection.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -3893,14 +3288,6 @@
   "web/app/components/tools/edit-custom-collection-modal/config-credentials.tsx": {
     "dify/no-always-open-overlay": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 4
-    }
-  },
-  "web/app/components/tools/edit-custom-collection-modal/get-schema.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/app/components/tools/edit-custom-collection-modal/index.tsx": {
@@ -3918,9 +3305,6 @@
     },
     "typescript/no-floating-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/app/components/tools/edit-custom-collection-modal/test-api.tsx": {
@@ -3994,11 +3378,6 @@
       "count": 4
     }
   },
-  "web/app/components/tools/workflow-tool/hooks/__tests__/use-configure-button.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/components/tools/workflow-tool/hooks/use-configure-button.ts": {
     "typescript/no-floating-promises": {
       "count": 4
@@ -4007,9 +3386,6 @@
   "web/app/components/tools/workflow-tool/index.tsx": {
     "dify/no-always-open-overlay": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 5
     }
   },
   "web/app/components/workflow-app/__tests__/index.spec.tsx": {
@@ -6087,16 +5463,6 @@
       "count": 1
     }
   },
-  "web/app/education/apply/__tests__/institution-field.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/app/education/apply/__tests__/page.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/app/education/apply/application-form.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
@@ -6115,26 +5481,13 @@
       "count": 2
     }
   },
-  "web/context/i18n.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "web/features/agent-v2/agent-composer/__tests__/knowledge-validation.spec.ts": {
     "vitest/no-conditional-expect": {
       "count": 1
     }
   },
-  "web/features/agent-v2/agent-composer/conversions.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/agent-detail/access/components/web-app-access-card.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -6181,26 +5534,11 @@
       "count": 14
     }
   },
-  "web/features/agent-v2/agent-editor/configuration/model-config/field.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/agent-editor/configuration/skills/use-skill-detail.ts": {
     "no-restricted-properties": {
       "count": 1
     },
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/agent-editor/configuration/tools/provider-tool/__tests__/call-limit.browser.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/agent-editor/configuration/tools/provider-tool/dialog.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -6237,16 +5575,6 @@
       "count": 1
     }
   },
-  "web/features/agent-v2/agent-editor/roster-panel.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/agent-editor/use-agent-build-draft-run.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "web/features/agent-v2/agent-editor/use-agent-configure-session-controller.ts": {
     "typescript/no-floating-promises": {
       "count": 3
@@ -6257,18 +5585,8 @@
       "count": 1
     }
   },
-  "web/features/agent-v2/agent-editor/workflow-panel.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "web/features/agent-v2/build-draft-refresh.ts": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/external-agent/invocation-trace.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -6342,11 +5660,6 @@
       "count": 1
     }
   },
-  "web/features/collaboration-demo/demo-graph.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "web/features/contacts/im-platform/__tests__/nested-dialog-backdrops.browser.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 5
@@ -6401,9 +5714,6 @@
     }
   },
   "web/features/contacts/management/__tests__/external-contact-dialog.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "vitest/no-conditional-expect": {
       "count": 2
     }
@@ -6421,11 +5731,6 @@
   "web/features/file-scan/__tests__/scanner-dialog.browser.spec.tsx": {
     "vitest/no-conditional-expect": {
       "count": 4
-    }
-  },
-  "web/features/home/__tests__/queries.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/features/home/__tests__/template-card.spec.tsx": {
@@ -6474,9 +5779,6 @@
   "web/features/new-rag/agent-access/personal-token-dialogs.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/features/new-rag/create/__tests__/page.spec.tsx": {
@@ -6492,11 +5794,6 @@
       "count": 1
     },
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/new-rag/create/permissions.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -6524,11 +5821,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/features/new-rag/documents/permission-recovery/recovery-boundary.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/features/new-rag/documents/results/surface.tsx": {
@@ -6581,11 +5873,6 @@
       "count": 1
     }
   },
-  "web/features/new-rag/retrieval/__tests__/model.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/features/new-rag/retrieval/__tests__/page.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 4
@@ -6606,32 +5893,12 @@
       "count": 2
     }
   },
-  "web/features/new-rag/settings/members.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/features/new-rag/sources/create/__tests__/connected-source-workflow.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
   "web/features/new-rag/sources/create/__tests__/page.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
     },
     "vitest/no-conditional-expect": {
       "count": 1
-    }
-  },
-  "web/features/new-rag/sources/setup/provider-options.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/features/new-rag/sources/source-edit-dialog.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/features/skills/__tests__/client.spec.ts": {
@@ -6659,16 +5926,6 @@
       "count": 4
     }
   },
-  "web/features/skills/detail/builder/panel.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/features/skills/detail/files/__tests__/file-tree-items.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/features/skills/detail/files/editor.tsx": {
     "eslint-react/set-state-in-effect": {
       "count": 14
@@ -6687,9 +5944,6 @@
       "count": 1
     },
     "typescript/no-misused-promises": {
-      "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -6719,9 +5973,6 @@
   "web/hooks/use-mitt.ts": {
     "typescript/no-explicit-any": {
       "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "web/hooks/use-query-params.spec.tsx": {
@@ -6731,9 +5982,6 @@
   },
   "web/instrumentation-client.ts": {
     "typescript/no-floating-promises": {
-      "count": 1
-    },
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -6757,28 +6005,8 @@
       "count": 5
     }
   },
-  "web/plugins/vite/i18n-analysis/graph.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "web/plugins/vite/utils.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/scripts/__tests__/bundle-analysis.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/scripts/__tests__/gen-doc-paths.spec.ts": {
     "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
-  "web/scripts/check-browser-spec-policy.ts": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -6790,11 +6018,6 @@
   "web/service/__tests__/ip-access-denied.spec.ts": {
     "vitest/no-conditional-expect": {
       "count": 3
-    }
-  },
-  "web/service/__tests__/use-plugins.spec.tsx": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "web/service/access-control/__tests__/use-app-access-control.spec.tsx": {
@@ -6813,9 +6036,6 @@
     }
   },
   "web/service/console/__tests__/dataset-document-status-policies.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 3
-    },
     "vitest/no-conditional-expect": {
       "count": 2
     }
@@ -6825,48 +6045,17 @@
       "count": 2
     }
   },
-  "web/service/console/__tests__/first-load-invalidation.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "web/service/console/__tests__/knowledge-policies.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 5
-    }
-  },
-  "web/service/console/__tests__/mutation-invalidation.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 9
-    }
-  },
-  "web/service/console/__tests__/platform-policies.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/service/console/__tests__/workflow-stop-policies.spec.ts": {
     "vitest/no-conditional-expect": {
       "count": 1
     }
   },
-  "web/service/console/__tests__/workspace-policies.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 8
-    }
-  },
   "web/service/console/__tests__/workspace-write-policies.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 9
-    },
     "vitest/no-conditional-expect": {
       "count": 1
     }
   },
   "web/service/console/client.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "vitest/no-conditional-expect": {
       "count": 5
     }
@@ -6924,11 +6113,6 @@
       "count": 2
     }
   },
-  "web/service/webapp/__tests__/webapp-query.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/service/webapp/login.spec.ts": {
     "vitest/no-conditional-expect": {
       "count": 1
@@ -6949,11 +6133,6 @@
       "count": 13
     }
   },
-  "web/utils/__tests__/create-app-tracking.spec.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "web/utils/completion-params.ts": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -6971,11 +6150,6 @@
   },
   "web/utils/mcp.ts": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/utils/object.ts": {
-    "typescript/no-unnecessary-type-assertion": {
       "count": 1
     }
   },

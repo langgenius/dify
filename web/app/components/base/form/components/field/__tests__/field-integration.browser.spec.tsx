@@ -47,7 +47,7 @@ const renderField = async (field: ReactElement, initialValue: unknown) => {
   return screen
 }
 const readValue = () =>
-  JSON.parse(page.getByRole('status', { name: 'Form values' }).element().textContent!).value
+  JSON.parse(page.getByRole('status', { name: 'Form values' }).element().textContent).value
 
 it('writes checkbox changes to the form and supports toggling twice', async () => {
   await renderField(<CheckboxField label="Enabled" />, false)

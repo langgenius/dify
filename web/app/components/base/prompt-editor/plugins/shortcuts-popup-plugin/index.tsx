@@ -40,7 +40,7 @@ type FixedPlacementState = {
 }
 
 function getWorkflowPanelAdjacentPlacement(): FixedPlacementState {
-  const rightPanel = document.querySelector('[data-workflow-right-panel]') as HTMLElement | null
+  const rightPanel = document.querySelector<HTMLElement>('[data-workflow-right-panel]')
   const rightPanelRect = rightPanel?.getBoundingClientRect()
   const rightBoundary =
     rightPanelRect && rightPanelRect.left > 0 ? rightPanelRect.left : window.innerWidth

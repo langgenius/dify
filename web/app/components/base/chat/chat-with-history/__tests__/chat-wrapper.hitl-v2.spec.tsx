@@ -1,6 +1,5 @@
-import type { ChatConfig, ChatItemInTree } from '../../types'
+import type { ChatItemInTree } from '../../types'
 import type { ChatWithHistoryContextValue } from '../context'
-import type { AppData } from '@/models/share'
 import type { RecordedStreamCall } from '@/test/stream-recorder'
 import type { HumanInputFormData } from '@/types/workflow'
 import { act, screen, waitFor } from '@testing-library/react'
@@ -101,8 +100,8 @@ const createContext = (
     mode: 'advanced-chat',
     custom_config: null,
     site: { title: 'Test Chat' },
-  } as AppData,
-  appParams: createChatConfigFixture() as ChatConfig,
+  },
+  appParams: createChatConfigFixture(),
   appMeta: { tool_icons: {} },
   currentConversationId: 'conversation-1',
   currentConversationItem: {
