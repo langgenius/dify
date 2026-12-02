@@ -10,8 +10,9 @@ import { createTestNavigation } from '@/test/next-navigation'
 import { Workflow } from '..'
 import DatasetsDetailProvider from '../datasets-detail-store/provider'
 import codeNode from '../nodes/code/default'
+import llmNode from '../nodes/llm/default'
 import Panel from '../panel'
-import { ControlMode } from '../types'
+import { BlockEnum, ControlMode, PromptRole } from '../types'
 import { createNode } from './fixtures'
 import { renderWorkflowBrowserComponent } from './workflow-browser-test-env'
 
@@ -23,12 +24,24 @@ setupFakeApi({
           comments: { get: () => ({ data: [] }), mentionUsers: { get: () => ({ users: [] }) } },
         },
         workflows: {
-          defaultWorkflowBlockConfigs: { byBlockType: { get: () => codeNode.defaultValue } },
+          defaultWorkflowBlockConfigs: {
+            byBlockType: {
+              get: ({ params }) =>
+                params.block_type === BlockEnum.LLM ? llmNode.defaultValue : codeNode.defaultValue,
+            },
+          },
           draft: { variables: { get: () => ({ items: [], total: 0 }) } },
         },
       },
     },
-    workspaces: { current: { agentProviders: { get: () => [] } } },
+    workspaces: {
+      current: {
+        agentProviders: { get: () => [] },
+        defaultModel: { get: () => ({ data: null }) },
+        modelProviders: { get: () => ({ data: [] }) },
+        models: { modelTypes: { byModelType: { get: () => ({ data: [] }) } } },
+      },
+    },
   },
 })
 
@@ -42,10 +55,17 @@ function BuilderDock({ minimumEditorWidth }: { minimumEditorWidth?: number }) {
 
 async function renderEditor({
   docked = false,
+  withLayout = docked,
+  viewportWidth = docked ? 1240 : 1400,
   nodes = [],
-}: { docked?: boolean; nodes?: Node[] } = {}) {
+}: {
+  docked?: boolean
+  withLayout?: boolean
+  viewportWidth?: number
+  nodes?: Node[]
+} = {}) {
   const { NavigationProvider } = createTestNavigation({ url: `/app/${TEST_APP_ID}/workflow` })
-  await page.viewport(docked ? 1240 : 1400, 760)
+  await page.viewport(viewportWidth, 760)
   const editor = (
     <DatasetsDetailProvider nodes={nodes}>
       <Workflow
@@ -55,7 +75,7 @@ async function renderEditor({
         sidePanel={
           <Panel
             components={{
-              right: nodes.length ? undefined : docked ? (
+              right: nodes.length ? undefined : withLayout ? (
                 <aside aria-label="Debug panel" className="relative h-full w-110">
                   <button type="button" className="absolute inset-e-2 top-2">
                     Debug inputs
@@ -75,8 +95,10 @@ async function renderEditor({
       <NuqsTestingAdapter>
         <EventEmitterContextProvider>
           <div style={{ width: '100vw', height: '100vh' }}>
-            {docked ? (
-              <WorkflowEditorLayout builderPanel={BuilderDock}>{editor}</WorkflowEditorLayout>
+            {withLayout ? (
+              <WorkflowEditorLayout builderPanel={docked ? BuilderDock : undefined}>
+                {editor}
+              </WorkflowEditorLayout>
             ) : (
               editor
             )}
@@ -179,6 +201,95 @@ it('keeps the expanded Code editor usable alongside App Builder', async () => {
   await collapse.click()
   await expect.element(expand).toBeVisible()
   await expect.element(code).toBeVisible()
+})
+
+it('keeps the expanded LLM chat prompt editor visible inside the node panel without collapsing', async () => {
+  const screen = await renderEditor({
+    withLayout: true,
+    docked: false,
+    nodes: [
+      createNode({
+        id: 'review-llm',
+        position: { x: 140, y: 140 },
+        data: {
+          ...llmNode.defaultValue,
+          type: BlockEnum.LLM,
+          title: 'Review LLM',
+          model: {
+            ...llmNode.defaultValue.model,
+            provider: 'openai',
+            name: 'gpt-4o',
+            mode: 'chat',
+          },
+          prompt_template: [
+            {
+              id: 'sys-1',
+              role: PromptRole.system,
+              text: 'You are a helpful reviewer.',
+            },
+          ],
+        },
+      }),
+    ],
+  })
+
+  await screen.getByText('Review LLM', { exact: true }).click()
+  const panel = screen.getByRole('region', { name: 'Review LLM workflow.panel.nodePanel' })
+  const settingsTabPanel = panel.getByRole('tabpanel')
+  const expand = panel.getByRole('button', { name: 'share.chat.expand' })
+  const collapse = panel.getByRole('button', { name: 'share.chat.collapse' })
+  const promptText = panel.getByText('You are a helpful reviewer.', { exact: true })
+  await expect.element(promptText).toBeVisible()
+  await expand.click()
+  await expect.element(collapse).toBeVisible()
+  await expect.element(promptText).toBeVisible()
+
+  await expect
+    .poll(() => {
+      const areaBounds = settingsTabPanel.element().getBoundingClientRect()
+      const collapseBounds = collapse.element().getBoundingClientRect()
+      const promptBounds = promptText.element().getBoundingClientRect()
+      const editorBox = promptText.element().closest<HTMLElement>('[contenteditable="true"]')
+      const editorHeight = editorBox?.parentElement?.getBoundingClientRect().height ?? 0
+      return (
+        editorHeight > 200 &&
+        collapseBounds.top >= areaBounds.top &&
+        collapseBounds.right <= areaBounds.right &&
+        promptBounds.height > 0 &&
+        promptBounds.top >= areaBounds.top &&
+        promptBounds.bottom <= areaBounds.bottom
+      )
+    })
+    .toBe(true)
+
+  await collapse.click()
+  await expect.element(expand).toBeVisible()
+  await expect.element(promptText).toBeVisible()
+})
+
+it('keeps the editor horizontally scrollable on narrow viewports when App Builder is closed', async () => {
+  const screen = await renderEditor({
+    withLayout: true,
+    docked: false,
+    viewportWidth: 800,
+  })
+  const debug = screen.getByRole('complementary', { name: 'Debug panel' })
+  const inputs = debug.getByRole('button', { name: 'Debug inputs' })
+  await expect.element(inputs).toBeVisible()
+
+  const scrollContainer =
+    document.querySelector<HTMLElement>('#workflow-container')?.parentElement?.parentElement
+  expect(scrollContainer).toBeTruthy()
+  await expect.poll(() => scrollContainer!.scrollWidth > scrollContainer!.clientWidth).toBe(true)
+
+  scrollContainer!.scrollLeft = scrollContainer!.scrollWidth - scrollContainer!.clientWidth
+  await expect
+    .poll(
+      () => inputs.element().getBoundingClientRect().right <= document.documentElement.clientWidth,
+    )
+    .toBe(true)
+  await inputs.click()
+  await expect.element(inputs).toHaveFocus()
 })
 
 it('places comments in bottom-bar padding and keeps a mode button clickable over the draft', async () => {

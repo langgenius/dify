@@ -28,16 +28,10 @@ export function WorkflowEditorLayout({
   }, [BuilderPanel])
 
   return (
-    <div
-      ref={viewportRef}
-      className={cn(
-        'flex size-full min-w-0',
-        BuilderPanel ? 'overflow-x-auto overflow-y-hidden' : 'overflow-hidden',
-      )}
-    >
+    <div ref={viewportRef} className="flex size-full min-w-0 overflow-x-auto overflow-y-hidden">
       <div
         ref={canvasRef}
-        className={cn('relative min-w-0 flex-1', BuilderPanel && '[--workflow-min-width:0px]')}
+        className={cn('relative flex-1', BuilderPanel && 'min-w-0 [--workflow-min-width:0px]')}
         style={BuilderPanel ? { minWidth: minimumEditorWidth } : undefined}
       >
         {children}

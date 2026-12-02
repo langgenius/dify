@@ -781,47 +781,45 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
           <TabsPanel
             value={TabType.settings}
             data-workflow-node-editor-area
-            className="relative flex min-h-0 flex-1 flex-col [--workflow-expanded-editor-width:auto]"
+            className="flex flex-1 flex-col overflow-y-auto"
           >
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              {needsToolAuth && (
-                <ToolAuthorization
-                  nodeId={id}
-                  providerId={data.provider_id as string}
-                  toolIcon={toolIcon}
-                  showAuthorizationTabs
-                  className="px-4 pb-2"
-                  nodeAuth={{
-                    providerName:
-                      currToolCollection?.label[language] || currToolCollection?.label.en_US,
-                    credentialId: data.credential_id,
-                    onAuthorizationItemClick: handleAuthorizationItemClick,
-                  }}
-                  pluginPayload={{
-                    provider: currToolCollection?.name || '',
-                    providerType: currToolCollection?.type,
-                    category: AuthCategory.tool,
-                    detail: currToolCollection as any,
-                  }}
-                />
-              )}
-              <div>{panelChildren}</div>
-              <Split />
-              {hasRetryNode(data.type) && <RetryOnPanel id={id} data={data} />}
-              {hasErrorHandleNode(data.type) && <ErrorHandleOnPanel id={id} data={data} />}
-              {!!availableNextBlocks.length && (
-                <div className="border-t-[0.5px] border-divider-regular p-4">
-                  <div className="mb-1 flex items-center system-sm-semibold-uppercase text-text-secondary">
-                    {t(($) => $['panel.nextStep'], { ns: 'workflow' }).toLocaleUpperCase()}
-                  </div>
-                  <div className="mb-2 system-xs-regular text-text-tertiary">
-                    {t(($) => $['panel.addNextStep'], { ns: 'workflow' })}
-                  </div>
-                  <NextStep selectedNode={selectedNode} />
+            {needsToolAuth && (
+              <ToolAuthorization
+                nodeId={id}
+                providerId={data.provider_id as string}
+                toolIcon={toolIcon}
+                showAuthorizationTabs
+                className="px-4 pb-2"
+                nodeAuth={{
+                  providerName:
+                    currToolCollection?.label[language] || currToolCollection?.label.en_US,
+                  credentialId: data.credential_id,
+                  onAuthorizationItemClick: handleAuthorizationItemClick,
+                }}
+                pluginPayload={{
+                  provider: currToolCollection?.name || '',
+                  providerType: currToolCollection?.type,
+                  category: AuthCategory.tool,
+                  detail: currToolCollection as any,
+                }}
+              />
+            )}
+            <div>{panelChildren}</div>
+            <Split />
+            {hasRetryNode(data.type) && <RetryOnPanel id={id} data={data} />}
+            {hasErrorHandleNode(data.type) && <ErrorHandleOnPanel id={id} data={data} />}
+            {!!availableNextBlocks.length && (
+              <div className="border-t-[0.5px] border-divider-regular p-4">
+                <div className="mb-1 flex items-center system-sm-semibold-uppercase text-text-secondary">
+                  {t(($) => $['panel.nextStep'], { ns: 'workflow' }).toLocaleUpperCase()}
                 </div>
-              )}
-              {readmeEntranceComponent}
-            </div>
+                <div className="mb-2 system-xs-regular text-text-tertiary">
+                  {t(($) => $['panel.addNextStep'], { ns: 'workflow' })}
+                </div>
+                <NextStep selectedNode={selectedNode} />
+              </div>
+            )}
+            {readmeEntranceComponent}
           </TabsPanel>
         )}
 
