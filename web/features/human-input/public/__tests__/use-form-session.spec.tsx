@@ -1,5 +1,6 @@
 import type { PropsWithChildren } from 'react'
 import type { HumanInputV2FormTransport } from '../types'
+import type { Locale } from '@/i18n'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { useHumanInputV2FormSession } from '../use-form-session'
@@ -161,16 +162,22 @@ describe('useHumanInputV2FormSession', () => {
       now,
       scenario: { resendAfterSeconds: 5, expiresInSeconds: 60 },
     })
-    const { result } = renderHook(() =>
-      useHumanInputV2FormSession({
-        token: 'form-token',
-        transport: firstTransport,
-        now,
-      }),
+    const firstRequestAccess = vi.spyOn(firstTransport, 'requestAccess')
+    const { result, rerender } = renderHook(
+      ({ language }: { language: Locale }) =>
+        useHumanInputV2FormSession({
+          token: 'form-token',
+          transport: firstTransport,
+          now,
+          language,
+        }),
+      { initialProps: { language: 'ja-JP' } },
     )
     await waitFor(() => expect(result.current.state.phase).toBe('awaiting-otp'))
     const firstChallenge = result.current.state.challenge!.challengeToken
     act(() => result.current.setOtpCode('123456'))
+    rerender({ language: 'zh-Hans' })
+    expect(firstRequestAccess.mock.calls.map(([, options]) => options?.language)).toEqual(['ja-JP'])
 
     currentTime += 5_000
     act(() => result.current.resendAccess())
@@ -178,6 +185,10 @@ describe('useHumanInputV2FormSession', () => {
       expect(result.current.state.challenge?.challengeToken).not.toBe(firstChallenge)
     })
     expect(result.current.state.otpCode).toBe('')
+    expect(firstRequestAccess.mock.calls.map(([, options]) => options?.language)).toEqual([
+      'ja-JP',
+      'zh-Hans',
+    ])
 
     const previousChallenge = result.current.state.challenge
     const requestAccess = vi

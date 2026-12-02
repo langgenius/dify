@@ -3,6 +3,7 @@
 import type { Field } from '@base-ui/react/field'
 import type { BaseUIComponentProps } from '@base-ui/react/internals/types'
 import type { IconButtonProps } from '../../icon-button'
+import type { DistributiveOmit } from '../../internal/distributive-omit'
 import type {
   PopoverActions,
   PopoverChangeEventDetails,
@@ -563,9 +564,6 @@ function PickerValue({ children, ...props }: PickerValueProps) {
     </span>
   )
 }
-
-// Preserve IconButton's accessible-name union when removing picker-owned props.
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 
 type PickerClearProps = DistributiveOmit<
   IconButtonProps,

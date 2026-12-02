@@ -57,6 +57,12 @@ const WRITES_NAMED_LIKE_READS = new Set<string>([
   // Retrieval tests are recorded in the dataset's query history.
   'datasets.byDatasetId.hitTesting.post',
   'datasets.byDatasetId.externalHitTesting.post',
+  // External-agent tests start or cancel invocations and change temporary file leases.
+  'externalAgents.byAgentId.testFiles.post',
+  'externalAgents.byAgentId.testFiles.pasteLink.post',
+  'externalAgents.byAgentId.testFiles.byLeaseId.delete',
+  'externalAgents.byAgentId.tests.post',
+  'externalAgents.byAgentId.tests.byInvocationId.cancel.post',
   // Preview jobs, research tasks and archive downloads are created and listed as tasks.
   'knowledgeFs.sourceProviderPreview.jobs.post',
   'knowledgeFs.sourceProviderPreview.jobs.byJobId.delete',

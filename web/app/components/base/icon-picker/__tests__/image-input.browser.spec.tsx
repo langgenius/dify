@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { page, userEvent } from 'vite-plus/test/browser'
+import { cdp, page, server, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { dropFixtureFile } from '@/test/browser-file-drag'
 import { setupFakeApi } from '@/test/fake-api'
@@ -7,6 +7,7 @@ import { createGifFile, createImageFile, readImagePixels } from '@/test/fixtures
 import { createIconPickerEnvironment } from '@/test/icon-picker'
 import { ImageIconInput } from '../image-input'
 import { IconPickerCaller } from './icon-picker-caller'
+import { uploadImage } from './upload-image'
 
 // The contract requires UUID file ids; derive a stable one from each readable key.
 const fileId = (key: string) =>
@@ -45,7 +46,7 @@ async function openPicker() {
 it('crops a decoded static image into the square bytes saved by the picker', async () => {
   await page.viewport(640, 600)
   await openPicker()
-  await page.getByTestId('image-input').upload(await createImageFile())
+  await uploadImage(await createImageFile())
   await expect.element(page.getByRole('group', { name: 'app.iconPicker.crop' })).toBeVisible()
   await expect.element(page.getByRole('slider', { name: 'app.iconPicker.zoom' })).toBeVisible()
   const save = page.getByRole('button', { name: 'app.iconPicker.ok' })
@@ -69,7 +70,7 @@ it('preserves a GIF as the original decodable file without cropping', async () =
   await page.viewport(640, 600)
   await openPicker()
   const file = createGifFile()
-  await page.getByTestId('image-input').upload(file)
+  await uploadImage(file)
   const preview = page.getByRole('img', { name: 'app.iconPicker.image' })
   await expect.element(preview).toBeVisible()
   await expect.poll(() => (preview.element() as HTMLImageElement).naturalWidth).toBe(1)
@@ -89,7 +90,7 @@ it('releases the selected resource on Cancel and opens a fresh image session', a
   // boundary: object URL release is a browser-owned image resource effect.
   const revoke = vi.spyOn(URL, 'revokeObjectURL')
   await openPicker()
-  await page.getByTestId('image-input').upload(createGifFile())
+  await uploadImage(createGifFile())
   const preview = page.getByRole('img', { name: 'app.iconPicker.image' })
   await expect.element(preview).toBeVisible()
   await expect.poll(() => (preview.element() as HTMLImageElement).naturalWidth).toBe(1)
@@ -109,9 +110,7 @@ it('releases the selected resource on Cancel and opens a fresh image session', a
 it('invalidates an unreadable image and lets a replacement be saved', async () => {
   await page.viewport(640, 600)
   await openPicker()
-  await page
-    .getByTestId('image-input')
-    .upload(new File(['broken'], 'photo.png', { type: 'image/png' }))
+  await uploadImage(new File(['broken'], 'photo.png', { type: 'image/png' }))
   await expect
     .element(page.getByRole('alert'))
     .toHaveTextContent('common.imageUploader.uploadFromComputerReadError')
@@ -119,7 +118,7 @@ it('invalidates an unreadable image and lets a replacement be saved', async () =
     .element(page.getByRole('button', { name: 'app.iconPicker.ok' }))
     .not.toBeInTheDocument()
   await expect.element(page.getByRole('button', { name: 'common.imageInput.browse' })).toBeVisible()
-  await page.getByTestId('image-input').upload(createGifFile())
+  await uploadImage(createGifFile())
   await expect.element(page.getByRole('alert')).not.toBeInTheDocument()
   await page.getByRole('button', { name: 'app.iconPicker.ok' }).click()
   await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
@@ -175,4 +174,33 @@ it('accepts an external file drop on nested content without consuming text drags
   await expect
     .element(page.getByRole('status', { name: 'Outside drop' }))
     .toHaveTextContent('Dragged text')
+})
+
+it('rejects several dropped images with the single-file count error', async () => {
+  await page.viewport(640, 600)
+  await openPicker()
+  const target = page.getByRole('button', { name: 'common.imageInput.browse' })
+  await expect.element(target).toBeVisible()
+  await target.hover()
+  const bounds = target.element().getBoundingClientRect()
+  // Supply an OS-style payload; Chromium strips Files from page-authored drag sources.
+  const fixture = `${server.config.root}/test/fixtures/media/preview.gif`
+  const data = { items: [], files: [fixture, fixture], dragOperationsMask: 1 }
+  for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
+    await cdp().send('Input.dispatchDragEvent', {
+      type,
+      x: bounds.x + bounds.width / 2,
+      y: bounds.y + bounds.height / 2,
+      data,
+    })
+  }
+  await expect
+    .element(page.getByRole('alert'))
+    .toHaveTextContent('datasetCreation.stepOne.uploader.validation.count')
+  await expect
+    .element(page.getByRole('img', { name: 'app.iconPicker.image' }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(page.getByRole('button', { name: 'app.iconPicker.ok' }))
+    .not.toBeInTheDocument()
 })

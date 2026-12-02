@@ -180,7 +180,7 @@
   "agentDetail.configure.publishBar.published": "Objavljeno",
   "agentDetail.configure.publishBar.publishedAt": "Objavljeno {{time}}",
   "agentDetail.configure.publishBar.publishing": "Objavljanje…",
-  "agentDetail.configure.publishBar.saved": "Shranjeno pred 5 min",
+  "agentDetail.configure.publishBar.saved": "Shranjeno",
   "agentDetail.configure.publishBar.savedAt": "Shranjeno {{time}}",
   "agentDetail.configure.publishBar.unpublishedChanges": "Neobjavljene spremembe",
   "agentDetail.configure.publishBar.upToDate": "Posodobljeno",

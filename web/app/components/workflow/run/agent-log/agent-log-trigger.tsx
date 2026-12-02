@@ -13,7 +13,7 @@ export function AgentLogTrigger({ nodeInfo, onShowAgentOrToolLog }: AgentLogTrig
   return (
     <button
       type="button"
-      className="w-full cursor-pointer rounded-[10px] bg-components-button-tertiary-bg text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+      className="w-full rounded-[10px] bg-components-button-tertiary-bg text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
       onClick={() => {
         onShowAgentOrToolLog({
           message_id: nodeInfo.id,
@@ -30,7 +30,7 @@ export function AgentLogTrigger({ nodeInfo, onShowAgentOrToolLog }: AgentLogTrig
         ) : (
           <div className="grow" />
         )}
-        <div className="flex shrink-0 cursor-pointer items-center px-px system-xs-regular-uppercase text-text-tertiary">
+        <div className="flex shrink-0 items-center px-px system-xs-regular-uppercase text-text-tertiary">
           {t(($) => $.detail, { ns: 'runLog' })}
           <span aria-hidden className="ms-0.5 i-ri-arrow-right-line size-3.5" />
         </div>

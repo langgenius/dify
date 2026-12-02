@@ -88,19 +88,6 @@ const InstallPluginMenu = ({
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
-  // TODO TEST INSTALL : uninstall
-  // const [pluginLists, setPluginLists] = useState<any>([])
-  // useEffect(() => {
-  //   (async () => {
-  //     const list: any = await get('workspaces/current/plugin/list')
-  //   })()
-  // })
-
-  // const handleUninstall = async (id: string) => {
-  //   const res = await post('workspaces/current/plugin/uninstall', { body: { plugin_installation_id: id } })
-  //   console.log(res)
-  // }
-
   const installMethods = useMemo<InstallMethod[]>(() => {
     const methods: InstallMethod[] = []
     if (enable_marketplace)
@@ -201,9 +188,6 @@ const InstallPluginMenu = ({
           onSuccess={noop}
         />
       )}
-      {/* {pluginLists.map((item: any) => (
-        <div key={item.id} onClick={() => handleUninstall(item.id)}>{item.name} 卸载</div>
-      ))} */}
     </>
   )
 }

@@ -19,9 +19,9 @@ dependencies = [
     "google-api-python-client>=2.201.0,<3.0.0",
     "gunicorn>=26.2.0,<27.0.0",
     "psycogreen>=1.0.2,<2.0.0",
-    "psycopg2-binary>=2.9.12,<3.0.0",
+    "psycopg2-binary>=2.9.13,<3.0.0",
     "python-socketio>=5.13.0,<6.0.0",
-    "redis[hiredis]>=7.4.0,<8.0.0",
+    "redis[hiredis]>=8.2.0,<9.0.0",
     "sendgrid>=6.12.5,<7.0.0",
     "sseclient-py>=1.8.0,<2.0.0",
     # Stable: production-proven, cap below the next major
@@ -79,8 +79,8 @@ exclude = ["providers/vdb/__pycache__", "providers/trace/__pycache__"]
 [tool.uv.sources]
 dify-agent = { path = "../dify-agent", editable = true }
 flask-restx = { git = "https://github.com/asukaminato0721/flask-restx", rev = "e44a2861b854" }
-# shortcut: pin the 0.8.0 container-type fix until a release includes graphon#344.
-graphon = { git = "https://github.com/langgenius/graphon", rev = "4fa22141774dff80e90e4dfa98ea3e6fbf0421bb" }
+# Use the upstream 0.8 compatibility commit until Dify adopts a release with external waits.
+graphon = { git = "https://github.com/langgenius/graphon", rev = "7ca07f52b603ea0bfd2170bb52d240f8829a40bf" }
 dify-vdb-alibabacloud-mysql = { workspace = true }
 dify-vdb-analyticdb = { workspace = true }
 dify-vdb-baidu = { workspace = true }

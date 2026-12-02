@@ -13,6 +13,8 @@ import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
+import { consoleQuery } from '@/service/console'
 import { getRedirectionPath } from '@/utils/app-redirection'
 import { hasOnlyAppPreviewPermission } from '@/utils/permission'
 import { formatTime } from '@/utils/time'
@@ -64,11 +66,21 @@ export const StarredAppCard = memo(
     })
     const cardClassName = cn(
       'flex h-18 min-w-0 items-center gap-3 rounded-xl px-4 py-3 outline-hidden',
-      isPreviewOnly ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
+      isPreviewOnly && 'cursor-not-allowed opacity-60',
     )
     const showPreviewOnlyAccessWarning = useCallback(() => {
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
     }, [t])
+    const intentHandlers = usePrefetchOnIntent({
+      enabled: !isPreviewOnly && Boolean(app.id),
+      onPrefetch: (prefetch) => {
+        prefetch(
+          consoleQuery.apps.byAppId.get.queryOptions({
+            input: { params: { app_id: app.id } },
+          }),
+        )
+      },
+    })
     const appNameId = useId()
     const cardContent = (
       <>
@@ -125,6 +137,7 @@ export const StarredAppCard = memo(
               data-step-by-step-tour-target={stepByStepTourCardTarget}
               data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
               className={cardClassName}
+              {...intentHandlers}
             >
               {cardContent}
             </StudioListLink>

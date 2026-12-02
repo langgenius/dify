@@ -11,6 +11,7 @@ import { Fragment, memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStoreApi } from 'reactflow'
 import Badge from '@/app/components/base/badge'
+import { createExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/defaults'
 import BlockIcon from '../block-icon'
 import { useHumanInputMigration } from '../nodes/human-input-v2/migration/context'
 import { getHumanInputCreationPolicy } from '../nodes/human-input-v2/migration/policy'
@@ -142,6 +143,9 @@ const Blocks = ({
                       version: '2',
                     })
                   }
+                  onSelectExternal={(agent) =>
+                    onSelect(BlockEnum.AgentV2, createExternalAgentWorkflowPreviewData(agent))
+                  }
                 />
               )
             }
@@ -169,7 +173,7 @@ const Blocks = ({
                       aria-describedby={describedBy || undefined}
                       aria-disabled={isHumanInputDisabled}
                       data-disabled={isHumanInputDisabled || undefined}
-                      className="group/block-row flex h-8 w-full cursor-pointer items-center rounded-lg px-3 text-start hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden data-disabled:cursor-not-allowed data-disabled:text-text-disabled data-disabled:hover:bg-transparent"
+                      className="group/block-row flex h-8 w-full items-center rounded-lg px-3 text-start hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden data-disabled:cursor-not-allowed data-disabled:text-text-disabled data-disabled:hover:bg-transparent"
                       onClick={() => {
                         if (!isHumanInputDisabled) onSelect(block.metaData.type)
                       }}

@@ -6,14 +6,18 @@ from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from clients.agent_backend.factory import create_home_snapshot_client, create_workspace_client
+from clients.agent_backend.resource_cleanup import AgentResourceCleanupGateway
 from configs import dify_config
 from enums import CloudPlan, DeploymentEdition
 from graphon.model_runtime.entities.model_entities import ModelType
 from repositories.agent.agent_app_repository import AgentAppRepository
+from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
+from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
 from repositories.knowledge_fs_app_bindings import stage_published_agent_knowledge_bindings
 from services.agent.agent_app_feature_gateway import AgentAppFeatureValidator
 from services.agent.agent_app_service import (
@@ -29,15 +33,17 @@ from services.agent.build_config_gateway import AgentBuildConfigGateway
 from services.agent.build_session_service import AgentBuildSessionService
 from services.agent.build_snapshot_gateway import AgentBuildSnapshotGateway
 from services.agent.composer_tools import list_workspace_dify_tools
+from services.agent.config_assets_store import AgentConfigFileReader
 from services.agent.config_service import AgentConfigService
 from services.agent.console_runtime import AgentConsoleRuntime
-from services.agent.home_snapshot_service import create_home_snapshot_client
 from services.agent.invite_options import AgentInviteOptionsService
+from services.agent.knowledge_gateway import AgentKnowledgeGateway
 from services.agent.knowledge_spaces import (
     authorize_composer_knowledge,
     authorize_published_agent_knowledge_bindings,
 )
 from services.agent.observability_contracts import AgentObservability
+from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.sandbox_file_gateway import AgentSandboxFileGateway, create_sandbox_client
 from services.agent.sandbox_service import AgentAppSandboxService
 from services.agent.version_service import AgentVersionService
@@ -72,6 +78,7 @@ class AgentAppServices:
     build_session: AgentBuildSessionService
     composer: AgentAppComposer
     config_assets: AgentConfigService
+    knowledge: AgentKnowledgeGateway
     runtime: AgentConsoleRuntime
 
 
@@ -94,10 +101,29 @@ def build_agent_app_repository(*, database_client: sessionmaker[Session]) -> Age
     )
 
 
+def build_agent_resource_collection_service(
+    *, database_client: sessionmaker[Session]
+) -> AgentResourceCollectionService:
+    """Wire the retired-resource store and the Agent backend cleanup client."""
+    return AgentResourceCollectionService(
+        store=AgentResourceCollectionRepository(session_factory=database_client),
+        backend=AgentResourceCleanupGateway(
+            binding_client_factory=create_workspace_client,
+            snapshot_client_factory=create_home_snapshot_client,
+        ),
+    )
+
+
 def build_agent_app_services(
-    *, database_client: sessionmaker[Session], rbac_members: MemberService, apps: AgentAppRepository
+    *,
+    database_client: sessionmaker[Session],
+    rbac_members: MemberService,
+    apps: AgentAppRepository,
+    app_generation: AppGenerateService,
+    config_files: AgentConfigFileReader,
 ) -> AgentAppServices:
-    """Wire Agent App use cases to the shared repository and their post-commit effects."""
+    """Wire Agent App use cases to the shared repositories and their post-commit effects."""
+    configs = AgentConfigRepository(session_factory=database_client)
     deletion_service = AgentAppDeletionService(store=apps, notify_deleted=notify_app_deleted)
     detail = AgentAppDetailService(
         store=apps,
@@ -126,9 +152,11 @@ def build_agent_app_services(
         runtime=AgentConsoleRuntime(
             session_factory=database_client,
             preview_enabled=FeatureService.is_agent_preview_enabled,
-            generate=AppGenerateService.generate,
+            generate=app_generation.generate,
+            collect_resources=enqueue_agent_resource_collection,
         ),
-        config_assets=AgentConfigService(session_factory=database_client),
+        config_assets=AgentConfigService(configs=configs, files=config_files),
+        knowledge=AgentKnowledgeGateway(configs=configs),
         composer=AgentAppComposer(
             store=apps,
             authorize_knowledge=partial(authorize_composer_knowledge, session_factory=database_client),

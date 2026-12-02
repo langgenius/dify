@@ -6,6 +6,7 @@ ToolReturnPart serialization execute unchanged.
 """
 
 import asyncio
+from copy import deepcopy
 import json
 from typing import Literal
 
@@ -116,10 +117,11 @@ def limit_metadata(part: ToolReturnPart) -> ToolCallLimitMetadata:
 
 
 @pytest.mark.parametrize("transport", ["plugin", "core"])
-def test_batch_limit_checks_dispatch_then_hides_exhausted_tool_but_other_tools_still_run(transport: Transport) -> None:
+def test_call_limit_denies_batch_overflow_and_later_calls_without_hiding_tools(transport: Transport) -> None:
     async def scenario() -> None:
         dispatched = []
         turns = 0
+        initial_tools = None
 
         def handler(request):
             kind, operation, arguments = request_tool(request)
@@ -127,19 +129,22 @@ def test_batch_limit_checks_dispatch_then_hides_exhausted_tool_but_other_tools_s
             return successful_response(kind, f"found {arguments['query']}")
 
         async def model(messages, info):
-            nonlocal turns
+            nonlocal initial_tools, turns
             turns += 1
-            names = {tool.name for tool in info.function_tools}
             if turns == 1:
-                assert names == {"search", "other"}
+                initial_tools = deepcopy(info.function_tools)
+                assert {tool.name for tool in initial_tools} == {"search", "other"}
                 return ModelResponse(
                     parts=[
                         ToolCallPart("search", {"query": f"query-{index}"}, tool_call_id=f"search-{index}")
                         for index in range(4)
                     ]
                 )
-            assert names == {"other"}
-            if turns == 2:
+            assert info.function_tools == initial_tools
+            if turns in (2, 3):
+                call = ToolCallPart("search", {"query": "follow-up"}, tool_call_id=f"later-{turns}")
+                return ModelResponse(parts=[call])
+            if turns == 4:
                 return ModelResponse(parts=[ToolCallPart("other", {"query": "remaining task"}, tool_call_id="other-1")])
             return ModelResponse(parts=[TextPart("completed with available data")])
 
@@ -151,17 +156,26 @@ def test_batch_limit_checks_dispatch_then_hides_exhausted_tool_but_other_tools_s
             assert result.output == "completed with available data"
             search_dispatches = [arguments for operation, arguments in dispatched if operation == "search"]
             assert len(search_dispatches) == 3
+            assert all(arguments["query"] != "follow-up" for arguments in search_dispatches)
             assert [operation for operation, _arguments in dispatched].count("export") == 1
             records = [part for part in tool_returns(result.all_messages()) if part.tool_name == "search"]
-            assert len(records) == 4
-            decisions = [limit_metadata(part) for part in records]
-            assert sorted(item.used for item in decisions if item.execution_status == "executed") == [1, 2, 3]
-            rejected = [item for item in decisions if item.execution_status == "not_executed"]
-            assert len(rejected) == 1 and rejected[0].used == rejected[0].limit == 3
-            assert rejected[0].reason == "call_limit_reached"
-            denied_record = records[decisions.index(rejected[0])]
-            assert denied_record.content["execution_status"] == "not_executed"
-            assert "was not executed" in denied_record.content["message"]
+            assert len(records) == 6
+            admitted_usage = []
+            denied_ids = set()
+            for part in records:
+                decision = limit_metadata(part)
+                if decision.execution_status == "executed":
+                    admitted_usage.append(decision.used)
+                    continue
+                denied_ids.add(part.tool_call_id)
+                assert decision.execution_status == part.content["execution_status"] == "not_executed"
+                assert decision.reason == part.content["reason"] == "call_limit_reached"
+                assert decision.used == decision.limit == 3
+                assert part.content["used"] == part.content["limit"] == 3
+                assert "was not executed" in part.content["message"]
+            assert sorted(admitted_usage) == [1, 2, 3]
+            assert len(denied_ids) == 3
+            assert {"later-2", "later-3"} <= denied_ids
 
     asyncio.run(scenario())
 
@@ -187,7 +201,7 @@ def test_invalid_model_arguments_do_not_consume_the_remaining_dispatch(transport
                         ToolCallPart("search", {"query": "valid"}, tool_call_id="valid"),
                     ]
                 )
-            assert not info.function_tools
+            assert {tool.name for tool in info.function_tools} == {"search"}
             return ModelResponse(parts=[TextPart("finished")])
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
@@ -233,7 +247,7 @@ def test_dispatched_failures_and_timeouts_remain_charged(transport: Transport, f
                         ToolCallPart("search", {"query": "retry"}, tool_call_id="retry"),
                     ]
                 )
-            assert not info.function_tools
+            assert {tool.name for tool in info.function_tools} == {"search"}
             return ModelResponse(parts=[TextPart("could not obtain external data")])
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
@@ -276,8 +290,8 @@ def test_aliases_credentials_and_transport_routes_share_the_strictest_configured
         async def model(messages, info):
             nonlocal turns
             turns += 1
+            assert {tool.name for tool in info.function_tools} == {"search_a", "search_b"}
             if turns == 1:
-                assert {tool.name for tool in info.function_tools} == {"search_a", "search_b"}
                 return ModelResponse(
                     parts=[
                         ToolCallPart("search_a", {"query": "first"}, tool_call_id="first"),
@@ -285,7 +299,6 @@ def test_aliases_credentials_and_transport_routes_share_the_strictest_configured
                         ToolCallPart("search_a", {"query": "third"}, tool_call_id="third"),
                     ]
                 )
-            assert not info.function_tools
             return ModelResponse(parts=[TextPart("finished")])
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
@@ -352,7 +365,7 @@ def test_enabling_quota_preserves_defaults_and_existing_parameter_conversions(
             turns += 1
             if turns == 1:
                 return ModelResponse(parts=[ToolCallPart("search", arguments, tool_call_id="call")])
-            assert not info.function_tools
+            assert {tool.name for tool in info.function_tools} == {"search"}
             return ModelResponse(parts=[TextPart("finished")])
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:

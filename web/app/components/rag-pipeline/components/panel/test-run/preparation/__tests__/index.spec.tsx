@@ -3,8 +3,10 @@ import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-so
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { createDataSourceStore } from '@/app/components/datasets/documents/create-from-pipeline/data-source/store'
-import { DataSourceContext } from '@/app/components/datasets/documents/create-from-pipeline/data-source/store/provider'
+import {
+  createDataSourceStore,
+  DataSourceContext,
+} from '@/app/components/datasets/documents/create-from-pipeline/data-source/store'
 import { createRagPipelineSliceSlice } from '@/app/components/rag-pipeline/store'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
@@ -256,7 +258,7 @@ const back = () =>
 const selectItem = async (id: string, user: ReturnType<typeof userEvent.setup>) => {
   if (id === 'local') {
     await user.upload(
-      screen.getByLabelText('datasetCreation.stepOne.uploader.browse'),
+      globalThis.document.querySelector<HTMLInputElement>('input[type="file"]')!,
       new File(['text'], 'guide.txt', { type: 'text/plain' }),
     )
   } else if (id === 'website') {
@@ -306,7 +308,7 @@ it('waits for upload completion before opening processing and preserves the sour
   api.upload.mockReturnValueOnce(uploading.promise)
   const { user } = await setup()
   await user.upload(
-    screen.getByLabelText('datasetCreation.stepOne.uploader.browse'),
+    globalThis.document.querySelector<HTMLInputElement>('input[type="file"]')!,
     new File(['text'], 'guide.txt', { type: 'text/plain' }),
   )
   expect(next()).toBeDisabled()

@@ -3,6 +3,7 @@ import type {
   AgentConfigSnapshotSummaryResponse,
   AgentReferencingWorkflowResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
+import type { CloudPlan } from '@dify/contracts/api/console/features/types.gen'
 import type { ComponentProps } from 'react'
 import type { Mock } from 'vite-plus/test'
 import { zAgentAppComposerResponse } from '@dify/contracts/api/console/agent/zod.gen'
@@ -19,6 +20,9 @@ import { agentComposerPromptAtom } from '@/features/agent-v2/agent-composer/stor
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
+import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createAgentFixture } from '@/test/fixtures/agent'
 import { createAppSiteFixture } from '@/test/fixtures/app'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AgentConfigurePublishBar } from '../publish-bar'
@@ -26,11 +30,19 @@ import { AgentConfigurePublishBar } from '../publish-bar'
 type PublishHandler = NonNullable<ComponentProps<typeof AgentConfigurePublishBar>['onPublish']>
 type PublishMock = Mock<PublishHandler>
 
-const restoreAccess = vi.hoisted(() => ({
-  canRestore: true,
-  plan: 'professional',
-  onUrlUpdate: vi.fn(),
-}))
+const restoreAccess = vi.hoisted(() => {
+  const onUrlUpdate = vi.fn()
+  const state: {
+    canRestore: boolean
+    plan: CloudPlan
+    onUrlUpdate: typeof onUrlUpdate
+  } = {
+    canRestore: true,
+    plan: 'professional',
+    onUrlUpdate,
+  }
+  return state
+})
 vi.mock('@/features/agent-v2/permissions', () => ({
   useAgentPermissions: () => ({ canReleaseAndVersion: restoreAccess.canRestore }),
 }))
@@ -195,19 +207,25 @@ function renderPublishBar({
       mutations: { retry: false },
     },
   })
-  queryClient.setQueryData<unknown>(consoleQuery.features.get.queryOptions({}).queryKey, {
-    billing: { subscription: { plan: restoreAccess.plan } },
-  })
+  queryClient.setQueryData(
+    consoleQuery.features.get.queryOptions({}).queryKey,
+    createFeaturesFixture({
+      billing: { subscription: { interval: '', plan: restoreAccess.plan } },
+    }),
+  )
   const { wrapper: NuqsWrapper } = createNuqsTestWrapper({ onUrlUpdate: restoreAccess.onUrlUpdate })
-  queryClient.setQueryData<unknown>(
+  queryClient.setQueryData(
     consoleQuery.agent.byAgentId.get.queryOptions({ input: { params: { agent_id: 'agent-1' } } })
       .queryKey,
-    agent,
+    createAgentFixture(agent),
   )
-  queryClient.setQueryData<unknown>(systemFeaturesQueryOptions().queryKey, {
-    deployment_edition: 'CLOUD',
-    webapp_auth: { enabled: false },
-  })
+  queryClient.setQueryData(
+    systemFeaturesQueryOptions().queryKey,
+    createSystemFeaturesFixture({
+      deployment_edition: 'CLOUD',
+      webapp_auth: { enabled: false },
+    }),
+  )
   const store = createStore()
   store.set(agentComposerPromptAtom, prompt)
   setupStore?.(store)
@@ -1066,11 +1084,11 @@ describe('AgentConfigurePublishBar', () => {
         const view = renderPublishBar({ agent: { ...readyAgent, access_ready: kind === 'first' } })
         view.onPublish.mockImplementation(async () => {
           agentDetail.data = readyAgent
-          view.queryClient.setQueryData<unknown>(
+          view.queryClient.setQueryData(
             consoleQuery.agent.byAgentId.get.queryOptions({
               input: { params: { agent_id: 'agent-1' } },
             }).queryKey,
-            readyAgent,
+            createAgentFixture(readyAgent),
           )
           return { kind, draft: view.store.get(agentComposerDraftAtom) }
         })

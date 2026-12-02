@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
-import type { FieldTitleProps } from '.'
+import type { FieldTitleProps } from './field-title'
 import { memo, useState } from 'react'
-import { FieldTitle } from '.'
+import { FieldTitle } from './field-title'
 
 export type FieldProps = {
   fieldTitleProps?: FieldTitleProps

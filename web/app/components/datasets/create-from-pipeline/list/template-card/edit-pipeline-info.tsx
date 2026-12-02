@@ -112,7 +112,7 @@ const EditPipelineInfo = ({ onClose, pipeline }: EditPipelineInfoProps) => {
           <IconPicker value={appIcon} onValueChange={handleSelectAppIcon}>
             <IconPickerTrigger
               aria-label={`${t(($) => $['operation.edit'], { ns: 'common' })} ${t(($) => $.pipelineNameAndIcon, { ns: 'datasetPipeline' })}`}
-              className="group/edit-icon relative shrink-0 cursor-pointer rounded-2xl"
+              className="group/edit-icon relative shrink-0 rounded-2xl"
             >
               <IconPickerIcon size="xxl" />
               <span

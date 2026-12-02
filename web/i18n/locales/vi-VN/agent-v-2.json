@@ -180,7 +180,7 @@
   "agentDetail.configure.publishBar.published": "Đã xuất bản",
   "agentDetail.configure.publishBar.publishedAt": "Đã xuất bản {{time}}",
   "agentDetail.configure.publishBar.publishing": "Đang xuất bản…",
-  "agentDetail.configure.publishBar.saved": "Đã lưu 5 phút trước",
+  "agentDetail.configure.publishBar.saved": "Đã lưu",
   "agentDetail.configure.publishBar.savedAt": "Đã lưu {{time}}",
   "agentDetail.configure.publishBar.unpublishedChanges": "Thay đổi chưa xuất bản",
   "agentDetail.configure.publishBar.upToDate": "Đã cập nhật",
