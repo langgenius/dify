@@ -342,20 +342,30 @@ def prepare_log_export_task[FiltersT](
     # A stale attempt can only upload to its own key.
     storage_key = f"{storage_prefix}/{task.tenant_id}/{task.app_id}/{task.task_id}/{processing.attempt}.csv"
     rows_written = 0
+    lease_lost = False
+
+    def mark_lease_lost() -> None:
+        """Signal the writer thread that another attempt or expiry ended this lease."""
+        nonlocal lease_lost
+        lease_lost = True
 
     def report_rows(count: int) -> None:
-        """Keep the writer's cumulative count for the heartbeat to publish."""
+        """Keep the writer's cumulative count for the heartbeat and stop if the lease was lost."""
         nonlocal rows_written
+        if lease_lost:
+            raise LogExportLeaseBusyError("The log export lease expired during export.")
         rows_written = count
 
     def write_owned_csv(output: TextIO) -> int:
         """Generate the CSV and publish its exact row count before starting the upload."""
         count = write_csv(context, task.app_id, filters=task.filters, output=output, report_rows=report_rows)
-        if not tasks.renew(processing, progress=LogExportProgress(stage=LogExportStage.UPLOADING, rows_written=count)):
+        if lease_lost or not tasks.renew(
+            processing, progress=LogExportProgress(stage=LogExportStage.UPLOADING, rows_written=count)
+        ):
             raise LogExportLeaseBusyError("The log export lease expired before upload.")
         return count
 
-    with _renew_export_lease(processing, tasks, read_rows=lambda: rows_written):
+    with _renew_export_lease(processing, tasks, read_rows=lambda: rows_written, on_lease_lost=mark_lease_lost):
         try:
             count = store_csv(storage_key, write_owned_csv)
         except LogExportLeaseBusyError:
@@ -387,7 +397,11 @@ def prepare_log_export_task[FiltersT](
 
 @contextmanager
 def _renew_export_lease[FiltersT](
-    task: LogExportTask[FiltersT], tasks: LogExportTaskStore[FiltersT], *, read_rows: Callable[[], int]
+    task: LogExportTask[FiltersT],
+    tasks: LogExportTaskStore[FiltersT],
+    *,
+    read_rows: Callable[[], int],
+    on_lease_lost: Callable[[], None] | None = None,
 ) -> Generator[None]:
     """Renew the lease and publish written rows until lease loss, a permanent error, or worker exit."""
     stopped = Event()
@@ -398,6 +412,8 @@ def _renew_export_lease[FiltersT](
                 count = read_rows()
                 progress = LogExportProgress(stage=LogExportStage.WRITING, rows_written=count) if count else None
                 if not tasks.renew(task, progress=progress):
+                    if on_lease_lost is not None:
+                        on_lease_lost()
                     return
             except Exception as exc:
                 logger.exception("Failed to renew log export lease: task=%s attempt=%s", task.task_id, task.attempt)

@@ -1,3 +1,5 @@
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from threading import Event
@@ -261,3 +263,65 @@ def test_create_dispatches_only_the_head_export_in_a_workspace(log_export_redis:
 
     assert dispatched == [first.tenant_id]
     assert tasks.get(tenant_id=waiting.tenant_id, app_id=waiting.app_id, task_id=waiting.task_id) == waiting
+
+
+def test_worker_aborts_csv_generation_early_when_heartbeat_loses_lease(
+    log_export_redis: LogExportRedisIo,
+    log_export_storage: LogExportStorageIo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stop reading further rows once the background lease heartbeat observes lease loss."""
+    tasks = RedisLogExportTasks(
+        redis=log_export_redis.client, task_type=LogExportTask[str], export_kind=LogExportKind.CONVERSATION
+    )
+    task = LogExportTask[str].pending(tenant_id="tenant", app_id="app", requested_by="owner", filters="all")
+    tasks.save(task)
+
+    lease_marked = Event()
+    original_renew_lease = log_export_task._renew_export_lease
+
+    @contextmanager
+    def track_lease(
+        current: LogExportTask[str],
+        store: LogExportTaskStore[str],
+        *,
+        read_rows: Callable[[], int],
+        on_lease_lost: Callable[[], None] | None = None,
+    ) -> Generator[None]:
+        def notify() -> None:
+            if on_lease_lost is not None:
+                on_lease_lost()
+            lease_marked.set()
+
+        with original_renew_lease(current, store, read_rows=read_rows, on_lease_lost=notify):
+            yield
+
+    def lose_lease_on_heartbeat(current: LogExportTask[str], *, progress: LogExportProgress | None = None) -> bool:
+        del current, progress
+        return False
+
+    monkeypatch.setattr(log_export_task, "_LOG_EXPORT_LEASE_RENEW_SECONDS", 0.01)
+    monkeypatch.setattr(log_export_task, "_renew_export_lease", track_lease)
+    monkeypatch.setattr(tasks, "renew", lose_lease_on_heartbeat)
+
+    rows_emitted = 0
+
+    def slow_write_csv(
+        _context: RequestContext, _app_id: str, /, *, filters: str, output: TextIO, report_rows: CsvRowProgress
+    ) -> int:
+        del filters, output
+        nonlocal rows_emitted
+        for count in range(1, 5):
+            rows_emitted = count
+            report_rows(count)
+            if count == 1:
+                assert lease_marked.wait(timeout=2)
+        return rows_emitted
+
+    with pytest.raises(LogExportLeaseBusyError, match="expired during export"):
+        log_export_task.prepare_log_export_task(
+            task, tasks=tasks, storage_prefix="exports", store_csv=store_log_export_csv, write_csv=slow_write_csv
+        )
+
+    assert rows_emitted == 2
+    log_export_storage.save_from_path.assert_not_called()
