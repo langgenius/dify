@@ -31,7 +31,11 @@ from models.model import AppMode, Conversation, EndUser, MessageFeedback
 from models.workflow import WorkflowRun, WorkflowType
 from repositories import conversation_repository, log_export_queries
 from repositories.conversation_repository import ConversationRepository
-from services.entities.conversation_entities import ConsoleConversationLogFilters, ConsoleConversationScope
+from services.entities.conversation_entities import (
+    ConsoleConversationLogFilters,
+    ConsoleConversationScope,
+    ConversationLogExportRow,
+)
 from services.retention.conversation.log_export_csv import ConversationLogCsvWriter
 from services.retention.log_export_storage import open_log_export_csv, store_log_export_csv
 from services.retention.log_export_task import (
@@ -660,3 +664,52 @@ def test_conversation_export_filters_bind_naive_utc_and_fallback_empty_session_i
     assert count == 1
     rows = list(csv.DictReader(StringIO(output.getvalue().removeprefix("\ufeff"))))
     assert rows[0]["end_user_id"] == "end-user-empty"
+
+
+def test_completion_csv_preserves_ascii_escapes_for_lone_surrogate_inputs() -> None:
+    created_at = datetime(2026, 2, 1, 9, 0)
+
+    class _StubSource:
+        def get_console_log_export_scope(self, context: RequestContext, app_id: str) -> ConsoleConversationScope:
+            del context, app_id
+            raise AssertionError("not used")
+
+        def iter_console_log_export_rows(
+            self, *, scope: ConsoleConversationScope, filters: ConsoleConversationLogFilters
+        ) -> list[ConversationLogExportRow]:
+            del scope, filters
+            return [
+                ConversationLogExportRow(
+                    conversation_id="conv-1",
+                    message_id="msg-1",
+                    created_at=created_at,
+                    end_user_id="user-1",
+                    account_id=None,
+                    account_name=None,
+                    user_input="",
+                    app_response="ok",
+                    feedback_rating=None,
+                    feedback_content=None,
+                    input_variables={"prompt": "bad\ud800text", "zh": "你好"},
+                    status=None,
+                )
+            ]
+
+    output = StringIO(newline="")
+    writer = ConversationLogCsvWriter(logs=_StubSource())
+    count = writer.write_scoped_csv(
+        scope=ConsoleConversationScope(
+            app_id="app-1", tenant_id="tenant-1", app_mode=AppMode.COMPLETION, timezone="UTC"
+        ),
+        filters=ConsoleConversationLogFilters(
+            keyword=None, start=None, end=None, annotation_status="all", sort_by="-created_at"
+        ),
+        output=output,
+    )
+
+    assert count == 1
+    rendered = output.getvalue()
+    # Output must be strictly UTF-8 encodable for writing to disk/object storage.
+    rendered.encode("utf-8")
+    rows = list(csv.DictReader(StringIO(rendered.removeprefix("\ufeff"))))
+    assert json.loads(rows[0]["user_input"]) == {"prompt": "bad\ud800text", "zh": "你好"}

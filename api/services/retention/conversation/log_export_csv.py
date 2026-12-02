@@ -1,7 +1,7 @@
 """Write filtered Console conversation logs with CSV columns selected by the app mode."""
 
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC
 from typing import Protocol, TextIO
 
@@ -34,6 +34,16 @@ _LOG_CSV_LAYOUTS = {
 
 class UnsupportedConversationLogExportModeError(ValueError):
     """The requested app mode has no conversation log CSV layout."""
+
+
+def _format_input_variables(values: Mapping[str, object]) -> str:
+    """Render Unicode JSON inputs, keeping ASCII escapes when text contains lone surrogates."""
+    rendered = json.dumps(values, ensure_ascii=False)
+    try:
+        rendered.encode("utf-8")
+    except UnicodeEncodeError:
+        return json.dumps(values, ensure_ascii=True)
+    return rendered
 
 
 class ConversationLogCsvSource(Protocol):
@@ -103,7 +113,7 @@ class ConversationLogCsvWriter:
                     "conversation_id": row.conversation_id,
                     "message_id": row.message_id,
                     "created_at": ensure_naive_utc(row.created_at).replace(tzinfo=UTC).isoformat(),
-                    "user_input": json.dumps(row.input_variables, ensure_ascii=False)
+                    "user_input": _format_input_variables(row.input_variables)
                     if row.input_variables
                     else row.user_input,
                     "app_response": row.app_response,
