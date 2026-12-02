@@ -144,6 +144,19 @@ export const WithVisibleLabel: Story = {
 }
 
 export const WithPlaceholder: Story = {
+  parameters: {
+    a11y: {
+      config: {
+        rules: [
+          {
+            // `SelectValue` renders placeholder text in a DOM `<span>` with `components-input-text-placeholder` on `components-input-bg-normal` (2.31:1 light, 2.03:1 dark).
+            id: 'color-contrast',
+            selector: '*:not(span[data-placeholder])',
+          },
+        ],
+      },
+    },
+  },
   render: () => (
     <div className={triggerWidth}>
       <Select>

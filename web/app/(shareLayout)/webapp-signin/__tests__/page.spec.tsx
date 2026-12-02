@@ -2,7 +2,7 @@ import { zSsoProtocol } from '@dify/contracts/api/console/system-features/zod.ge
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AccessMode } from '@/models/access-control'
-import { webAppLogout } from '@/service/common'
+import { webAppLogout } from '@/service/webapp-auth'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import WebSSOForm from '../page'
 
@@ -35,7 +35,8 @@ vi.mock('@/next/navigation', () => ({
 
 vi.mock('@/service/share', () => serviceMocks)
 
-vi.mock('@/service/common', () => ({
+vi.mock('@/service/webapp-auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/webapp-auth')>()),
   webAppLogout: vi.fn(),
 }))
 

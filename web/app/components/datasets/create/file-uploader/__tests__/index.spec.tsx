@@ -38,7 +38,9 @@ const savedFile = (name: string): FileItem => ({
   file: Object.assign(file(name), { id: `server-${name}` }),
   progress: 100,
 })
-const input = () => screen.getByLabelText('datasetCreation.stepOne.uploader.browse')
+const input = () => document.querySelector<HTMLInputElement>('input[type="file"]')!
+const browse = () =>
+  screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' })
 const preview = (name = 'Guide.pdf') =>
   screen.getByRole('button', { name: `datasetCreation.stepOne.filePreview ${name}` })
 const remove = (name = 'Guide.pdf') =>
@@ -175,7 +177,7 @@ it('restores single-file upload after removal and accepts the same file again', 
   expect(input()).not.toHaveAttribute('multiple')
   await user.upload(input(), selected)
   await waitFor(() => expect(preview()).toBeEnabled())
-  expect(screen.queryByLabelText('datasetCreation.stepOne.uploader.browse')).not.toBeInTheDocument()
+  expect(browse()).not.toBeInTheDocument()
   await user.tab()
   expect(preview()).toHaveFocus()
   await user.keyboard('{Enter}')
@@ -248,26 +250,45 @@ it('connects Browse to the file chooser and exposes supported file types', async
   const { user } = setup()
   const click = vi.spyOn(input(), 'click')
   expect(input()).toHaveAttribute('accept', '.pdf,.docx,.txt,.md')
-  await user.click(screen.getByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }))
+  await user.click(browse()!)
   expect(click).toHaveBeenCalledOnce()
 })
 
 it('does not offer Browse when no file types are supported', () => {
   setup({ formats: [] })
-  expect(
-    screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
-  ).not.toBeInTheDocument()
+  expect(browse()).not.toBeInTheDocument()
 })
 
 // Synthetic drops exercise the OS file-data contract, not native drag gesture generation.
-it.each([true, false])('uploads dropped files with batch mode %s', async (supportBatchUpload) => {
-  setup({ supportBatchUpload })
-  const dataTransfer = new DataTransfer()
-  for (const name of ['One.pdf', 'Two.pdf', 'Three.pdf']) dataTransfer.items.add(file(name))
-  fireEvent.drop(tip(), { dataTransfer })
-  await waitFor(() => expect(preview('One.pdf')).toBeEnabled())
-  expect(upload).toHaveBeenCalledTimes(supportBatchUpload ? 2 : 1)
+const dropFiles = (files: File[]) =>
+  fireEvent.drop(tip(), {
+    dataTransfer: {
+      types: ['Files'],
+      files,
+      items: files.map((item) => ({
+        kind: 'file',
+        webkitGetAsEntry: () => null,
+        getAsFile: () => item,
+      })),
+    },
+  })
+
+it('uploads dropped files up to the batch size', async () => {
+  setup()
+  dropFiles([file('One.pdf'), file('Two.pdf'), file('Three.pdf')])
+  await waitFor(() => expect(preview('Two.pdf')).toBeEnabled())
+  expect(upload).toHaveBeenCalledTimes(2)
   expect(screen.queryByText('Three.pdf')).not.toBeInTheDocument()
+})
+
+it('rejects several dropped files in single-file mode', async () => {
+  setup({ supportBatchUpload: false })
+  dropFiles([file('One.pdf'), file('Two.pdf')])
+  expect(await screen.findByText('datasetCreation.stepOne.uploader.validation.count')).toBeVisible()
+  expect(upload).not.toHaveBeenCalled()
+  dropFiles([file('One.pdf')])
+  await waitFor(() => expect(preview('One.pdf')).toBeEnabled())
+  expect(upload).toHaveBeenCalledOnce()
 })
 
 type Entry = {
@@ -299,9 +320,15 @@ it('reads all directory batches and nested files while filtering unsupported fil
     [fileEntry('invalid.exe')],
     [directoryEntry('nested', [[fileEntry('Nested.pdf')]])],
   ])
-  fireEvent.drop(tip(), { dataTransfer: { items: [{ webkitGetAsEntry: () => directory }] } })
+  fireEvent.drop(tip(), {
+    dataTransfer: {
+      types: ['Files'],
+      items: [{ kind: 'file', webkitGetAsEntry: () => directory }],
+    },
+  })
   await waitFor(() => expect(preview('Nested.pdf')).toBeEnabled())
   expect(upload).toHaveBeenCalledOnce()
+  expect(screen.getByText('datasetCreation.stepOne.uploader.validation.typeError')).toBeVisible()
   expect(screen.queryByText('invalid.exe')).not.toBeInTheDocument()
 })
 
@@ -309,7 +336,10 @@ it('ignores an empty dropped directory', async () => {
   setup()
   await act(async () =>
     fireEvent.drop(tip(), {
-      dataTransfer: { items: [{ webkitGetAsEntry: () => directoryEntry('empty', []) }] },
+      dataTransfer: {
+        types: ['Files'],
+        items: [{ kind: 'file', webkitGetAsEntry: () => directoryEntry('empty', []) }],
+      },
     }),
   )
   expect(upload).not.toHaveBeenCalled()

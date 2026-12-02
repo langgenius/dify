@@ -446,6 +446,26 @@ def test_parse_csv_dataset_preserves_node_title_scoped_references() -> None:
     assert items[0].expected_outputs == {"Answer": "world"}
 
 
+def test_parse_csv_dataset_rejects_unterminated_quote() -> None:
+    with pytest.raises(EvaluationDatasetInvalidError, match="Malformed CSV near line 3"):
+        EvaluationService._parse_dataset(
+            b'index,query,expected_output\n7,"unfinished,answer\n8,second,reference\n',
+            "dataset.csv",
+        )
+
+
+def test_parse_csv_dataset_preserves_quoted_multiline_input() -> None:
+    items = EvaluationService._parse_dataset(
+        b'index,query,expected_output\n7,"first\nsecond, with comma",answer\n8,second,reference\n',
+        "dataset.csv",
+    )
+
+    assert [(item.index, item.inputs["query"], item.expected_output) for item in items] == [
+        (7, "first\nsecond, with comma", "answer"),
+        (8, "second", "reference"),
+    ]
+
+
 def test_parse_dataset_preserves_node_title_scoped_expected_tool_calls() -> None:
     items = EvaluationService._rows_to_dataset_items(
         [

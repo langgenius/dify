@@ -112,19 +112,24 @@ const VarGroupItem: FC<Props> = ({
             <div className="flex items-center normal-case!">
               <span aria-hidden className="me-0.5 i-custom-vender-line-files-folder size-3.5" />
               {!isEditGroupName ? (
-                <div
-                  className="flex h-6 cursor-text items-center rounded-lg px-1 system-sm-semibold text-text-secondary hover:bg-gray-100"
-                  onClick={() => {
-                    if (!readOnly) setIsEditGroupName(true)
-                  }}
-                >
-                  {payload.group_name}
-                </div>
+                readOnly ? (
+                  <div className="flex h-6 items-center rounded-lg px-1 system-sm-semibold text-text-secondary">
+                    {payload.group_name}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="flex h-6 cursor-text items-center rounded-lg border-0 bg-transparent px-1 system-sm-semibold text-text-secondary hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                    onClick={() => setIsEditGroupName(true)}
+                  >
+                    {payload.group_name}
+                  </button>
+                )
               ) : (
                 <input
                   type="text"
                   disabled={readOnly}
-                  className="h-6 rounded-lg border border-gray-300 bg-white px-1 focus:outline-hidden"
+                  className="h-6 rounded-lg border border-components-input-border-active bg-components-input-bg-normal px-1 text-text-primary focus:outline-hidden"
                   // style={{
                   //   width: `${((payload.group_name?.length || 0) + 1) / 2}em`,
                   // }}

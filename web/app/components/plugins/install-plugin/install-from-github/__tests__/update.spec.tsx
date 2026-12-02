@@ -37,17 +37,14 @@ const { uploadGitHub, updateFromGitHub } = vi.hoisted(() => ({
   uploadGitHub: vi.fn(),
   updateFromGitHub: vi.fn(),
 }))
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  uploadGitHub,
-  updateFromGitHub,
-}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.plugin.upload.github.post': uploadGitHub,
+      'workspaces.current.plugin.upgrade.github.post': updateFromGitHub,
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
     }),
   }
@@ -113,17 +110,21 @@ it('updates a GitHub plugin using the selected release and the existing installa
   await user.click(await screen.findByRole('option', { name: 'plugin.difypkg' }))
   await user.click(screen.getByRole('button', { name: 'plugin.installModal.next' }))
   const install = await screen.findByRole('button', { name: 'plugin.installModal.install' })
-  expect(uploadGitHub).toHaveBeenCalledExactlyOnceWith('owner/repo', 'v2.0.0', 'plugin.difypkg')
+  expect(uploadGitHub).toHaveBeenCalledExactlyOnceWith({
+    body: { repo: 'owner/repo', version: 'v2.0.0', package: 'plugin.difypkg' },
+  })
   await user.click(install)
   await screen.findByRole('dialog', { name: 'plugin.installFromGitHub.installedSuccessfully' })
 
-  expect(updateFromGitHub).toHaveBeenCalledExactlyOnceWith(
-    'owner/repo',
-    'v2.0.0',
-    'plugin.difypkg',
-    'github-original-id',
-    'github-target-id',
-  )
+  expect(updateFromGitHub).toHaveBeenCalledExactlyOnceWith({
+    body: {
+      repo: 'owner/repo',
+      version: 'v2.0.0',
+      package: 'plugin.difypkg',
+      original_plugin_unique_identifier: 'github-original-id',
+      new_plugin_unique_identifier: 'github-target-id',
+    },
+  })
   expect(onSave).toHaveBeenCalledOnce()
   expect(onCancel).not.toHaveBeenCalled()
 })

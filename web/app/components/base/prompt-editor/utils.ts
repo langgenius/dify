@@ -277,3 +277,11 @@ export function textToEditorState(text: string) {
     },
   })
 }
+
+/**
+ * Checks whether a Lexical node type is registered on the editor without importing the node class,
+ * avoiding circular imports between node definitions and their decorated React components.
+ */
+export function hasRegisteredNodeType(editor: LexicalEditor, nodeType: string): boolean {
+  return editor._nodes.has(nodeType)
+}

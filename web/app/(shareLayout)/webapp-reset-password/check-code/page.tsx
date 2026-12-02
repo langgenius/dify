@@ -11,7 +11,7 @@ import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import { sendWebAppResetPasswordCode, verifyWebAppResetPasswordCode } from '@/service/common'
+import { webAppClient } from '@/service/webapp'
 
 export default function CheckCode() {
   const { t } = useTranslation(['login'])
@@ -36,7 +36,9 @@ export default function CheckCode() {
         return
       }
       setIsLoading(true)
-      const ret = await verifyWebAppResetPasswordCode({ email, code, token })
+      const ret = await webAppClient.forgotPassword.validity.post({
+        body: { email, code, token },
+      })
       if (ret.is_valid) {
         const params = new URLSearchParams(searchParams)
         params.set('token', encodeURIComponent(ret.token))
@@ -51,7 +53,9 @@ export default function CheckCode() {
 
   const resendCode = async () => {
     try {
-      const res = await sendWebAppResetPasswordCode(email, locale)
+      const res = await webAppClient.forgotPassword.post({
+        body: { email, language: locale },
+      })
       if (res.result === 'success') {
         const params = new URLSearchParams(searchParams)
         params.set('token', encodeURIComponent(res.data))

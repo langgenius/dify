@@ -1782,7 +1782,7 @@ class EvaluationService:
     ) -> None:
         """Stop already-resolved Agent runs after the owning DB change commits."""
         from clients.agent_backend import create_agent_backend_run_client
-        from services.agent.workspace_service import AgentWorkspaceService
+        from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
         from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
         if not checkpoints:
@@ -1812,8 +1812,7 @@ class EvaluationService:
         for binding_id in dict.fromkeys(binding_id for _, binding_id in checkpoints if binding_id):
             try:
                 with session_factory.create_session() as session:
-                    retired_binding_id = AgentWorkspaceService.retire_binding(
-                        session=session,
+                    retired_binding_id = AgentWorkspaceRepository(session=session).retire_binding(
                         tenant_id=tenant_id,
                         binding_id=binding_id,
                     )
@@ -3011,8 +3010,11 @@ class EvaluationService:
         except UnicodeDecodeError as e:
             raise EvaluationDatasetInvalidError("CSV file must be UTF-8 encoded.") from e
 
-        reader = csv.reader(io.StringIO(decoded))
-        rows = list(reader)
+        reader = csv.reader(io.StringIO(decoded, newline=""), strict=True)
+        try:
+            rows = list(reader)
+        except csv.Error as e:
+            raise EvaluationDatasetInvalidError(f"Malformed CSV near line {reader.line_num}.") from e
         if len(rows) < 2:
             raise EvaluationDatasetInvalidError("Dataset must have at least a header row and one data row.")
 

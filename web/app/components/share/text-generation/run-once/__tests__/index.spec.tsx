@@ -485,7 +485,7 @@ describe('RunOnce', () => {
       })
       onInputsChange.mockClear()
 
-      const codeEditor = screen.getByTestId('monaco-editor')
+      const codeEditor = await screen.findByTestId('monaco-editor')
       await user.click(codeEditor)
       await user.paste('{"key": "value"}')
 

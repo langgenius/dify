@@ -183,6 +183,7 @@ class WorkspaceMemberRecord(NamedTuple):
 class WorkspaceMemberPage:
     members: tuple[WorkspaceMemberRecord, ...]
     total: int
+    pending_total: int = 0
 
 
 class WorkspaceMemberRoleSubject(NamedTuple):

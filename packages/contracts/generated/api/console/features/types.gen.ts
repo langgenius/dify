@@ -8,6 +8,7 @@ export type ConsoleFeatureResponse = {
   agent_preview_enabled: boolean
   annotation_quota_limit: LimitationModel
   api_rate_limit: Quota
+  app_runs?: Quota
   apps: LimitationModel
   billing: BillingModel
   can_replace_logo: boolean

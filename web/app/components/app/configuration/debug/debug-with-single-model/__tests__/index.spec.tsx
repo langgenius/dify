@@ -313,7 +313,7 @@ it.each([
     },
   })
   const file = new File(['attachment'], name, { type: mime })
-  fireEvent.drop(screen.getByRole('textbox'), { dataTransfer: { files: [file] } })
+  fireEvent.drop(screen.getByRole('textbox'), { dataTransfer: { types: ['Files'], files: [file] } })
   await waitFor(() => expect(api.upload).toHaveBeenCalledTimes(1))
   expect(api.upload.mock.lastCall![0].body.file).toEqual(file)
   await send(user, 'Read the attachment')

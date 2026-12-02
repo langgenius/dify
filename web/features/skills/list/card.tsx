@@ -17,7 +17,7 @@ import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
@@ -31,7 +31,6 @@ import { getErrorMessage } from '@/utils/error-message'
 import { fetchSkillArchiveBlob } from '../client'
 import { getSkillErrorCode } from '../error'
 import { SkillReferencesList, SkillReferencesListSkeleton } from '../references'
-import { invalidateSkillListQueries } from './query'
 
 function SkillIcon() {
   return (
@@ -206,7 +205,6 @@ export function SkillCard({
   const { t } = useTranslation(['skill'])
   const { t: tCommon } = useTranslation(['common'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
-  const queryClient = useQueryClient()
   const router = useRouter()
   const nameId = useId()
   const descriptionId = useId()
@@ -381,7 +379,6 @@ export function SkillCard({
             skillId={skill.id}
             tags={skill.tags ?? []}
             onOpenTagManagement={onOpenTagManagement}
-            onTagsChange={() => invalidateSkillListQueries(queryClient)}
           />
         </div>
       </div>

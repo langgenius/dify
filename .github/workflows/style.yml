@@ -226,9 +226,13 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
         run: vp run lint:tss
 
-      - name: Web dead code check
+      - name: Web and packages dead code check
         working-directory: .
         run: vp run knip
+
+      - name: Web and packages circular dependency check
+        working-directory: .
+        run: vp run knip:cycles
 
       - name: Web dead code check production
         working-directory: .

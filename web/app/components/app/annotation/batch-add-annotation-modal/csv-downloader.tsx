@@ -36,10 +36,10 @@ const CSVDownload: FC = () => {
         <table className="w-full table-fixed border-separate border-spacing-0 rounded-lg border border-divider-regular text-xs">
           <thead className="text-text-tertiary">
             <tr>
-              <th className="h-9 border-b border-divider-regular ps-3 pe-2 font-[weight:inherit]">
+              <th className="h-9 border-b border-divider-regular ps-3 pe-2">
                 {t(($) => $['batchModal.question'], { ns: 'appAnnotation' })}
               </th>
-              <th className="h-9 border-b border-divider-regular ps-3 pe-2 font-[weight:inherit]">
+              <th className="h-9 border-b border-divider-regular ps-3 pe-2">
                 {t(($) => $['batchModal.answer'], { ns: 'appAnnotation' })}
               </th>
             </tr>

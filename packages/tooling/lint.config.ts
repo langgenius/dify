@@ -1296,6 +1296,7 @@ export const lintConfig = {
         '@tanstack/query/no-void-query-fn': 'error',
         '@tanstack/query/mutation-property-order': 'error',
         '@tanstack/query/prefer-query-options': 'error',
+        'dify/no-query-data-type-parameters': 'error',
         'react/exhaustive-deps': 'warn',
         'react/no-array-index-key': 'warn',
         'react/no-clone-element': 'warn',
@@ -1485,6 +1486,7 @@ export const lintConfig = {
         'web/**/*.story.{jsx,tsx}',
       ],
       rules: {
+        'dify/no-always-open-overlay': 'error',
         'dify/no-redundant-cursor-pointer': 'error',
         'dify/require-title-for-truncated-text': 'warn',
       },
@@ -1970,6 +1972,17 @@ export const lintConfig = {
       rules: {
         'dify/no-module-scope-clock': 'error',
         'dify/no-mutation-policy-bypass': 'error',
+      },
+    },
+    {
+      ...handwrittenApiScope,
+      excludeFiles: [
+        ...handwrittenApiScope.excludeFiles,
+        'web/service/query-invalidation.ts',
+        'web/service/console/mutation-invalidation.ts',
+      ],
+      rules: {
+        'dify/prefer-invalidate-query-keys': 'error',
       },
     },
     {
