@@ -1476,11 +1476,6 @@
       "count": 1
     }
   },
-  "web/app/components/tools/mcp/index.tsx": {
-    "dify/no-always-open-overlay": {
-      "count": 1
-    }
-  },
   "web/app/components/tools/types.ts": {
     "typescript/no-explicit-any": {
       "count": 4
