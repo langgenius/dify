@@ -608,15 +608,19 @@ class TestRunMethod:
         assert type(assistant.opaque_body) is type(state)
         assert [item.tool_call_id for item in requests[1] if isinstance(item, ToolPromptMessage)] == ["call-1"]
 
-    def test_run_non_streaming_no_tool_calls(self, runner: FunctionCallAgentRunner):
+    @pytest.mark.parametrize("content", ["hello", None])
+    def test_run_non_streaming_no_tool_calls(self, runner: FunctionCallAgentRunner, content: str | None) -> None:
         message = _make_message()
-        dummy_message = AssistantPromptMessage(content="hello")
+        dummy_message = AssistantPromptMessage(content=content)
         result = _result(message=dummy_message, usage=build_usage())
 
         runner.model_instance.invoke_llm.return_value = result
 
         outputs = list(runner.run(runner.session, message, "query"))
         assert len(outputs) == 1
+        assert outputs[0].delta.message.content == (content or "")
+        assert outputs[0].delta.usage == result.usage
+        assert result.message.content == content
         assert "session" not in runner.create_agent_thought.call_args.kwargs
         assert "session" not in runner.save_agent_thought.call_args.kwargs
         assert runner.model_instance.invoke_llm.call_args.kwargs["request_metadata"] == {

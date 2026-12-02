@@ -1,6 +1,7 @@
 """Persisted resume-envelope compatibility remains independent of engine layers."""
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -253,3 +254,41 @@ def test_resumption_does_not_reclassify_incomplete_external_wait(changes: dict[s
     assert restored_context.serialized_graph_runtime_state == context.serialized_graph_runtime_state
     with pytest.raises(ValidationError):
         RuntimeState.from_snapshot(restored_context.serialized_graph_runtime_state)
+
+
+@pytest.mark.parametrize(("runtime_version", "graph_version"), [("4.0", "2.0"), ("3.0", "3.0")])
+def test_resumption_scopes_legacy_wait_migration_to_known_versions(runtime_version: str, graph_version: str) -> None:
+    runtime = json.loads(_legacy_external_wait_snapshot())
+    graph = json.loads(runtime["graph_execution"])
+    graph["version"] = graph_version
+    runtime.update(version=runtime_version, graph_execution=json.dumps(graph))
+    context = _build_workflow_generate_entity_for_roundtrip()
+    context.serialized_graph_runtime_state = json.dumps(runtime)
+
+    restored = WorkflowResumptionContext.loads(context.dumps())
+
+    assert restored.serialized_graph_runtime_state == context.serialized_graph_runtime_state
+
+
+@pytest.mark.parametrize(
+    "corrupt_graph",
+    [
+        pytest.param(lambda graph: graph, id="unserialized-graph"),
+        pytest.param(lambda graph: json.dumps(graph)[:-1], id="truncated-graph"),
+        pytest.param(lambda graph: json.dumps({**graph, "pause_reasons": "external_wait"}), id="invalid-reason-list"),
+        pytest.param(lambda graph: json.dumps({**graph, "pause_reasons": ["external_wait"]}), id="invalid-reason"),
+    ],
+)
+def test_resumption_preserves_malformed_graph_for_runtime_validation(
+    corrupt_graph: Callable[[dict[str, object]], object],
+) -> None:
+    runtime = json.loads(_legacy_external_wait_snapshot())
+    runtime["graph_execution"] = corrupt_graph(json.loads(runtime["graph_execution"]))
+    context = _build_workflow_generate_entity_for_roundtrip()
+    context.serialized_graph_runtime_state = json.dumps(runtime)
+
+    restored = WorkflowResumptionContext.loads(context.dumps())
+
+    assert restored.serialized_graph_runtime_state == context.serialized_graph_runtime_state
+    with pytest.raises(ValidationError):
+        RuntimeState.from_snapshot(restored.serialized_graph_runtime_state)

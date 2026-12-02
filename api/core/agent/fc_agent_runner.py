@@ -219,8 +219,7 @@ class FunctionCallAgentRunner(BaseAgentRunner):
             else:
                 result = chunks
                 current_llm_usage = result.usage
-                if current_llm_usage:
-                    increase_usage(llm_usage, current_llm_usage)
+                increase_usage(llm_usage, current_llm_usage)
                 if result.message.content is None:
                     result = result.model_copy(update={"message": result.message.model_copy(update={"content": ""})})
                 self.queue_manager.publish(

@@ -968,11 +968,16 @@ class TestRagPipelineServiceCases:
                 "nodes": [
                     {
                         "id": "node-1",
-                        "data": {"datasource_parameters": {"url": {"value": f"{{{{#{source_node_id}.url#}}}}"}}},
+                        "data": {
+                            "datasource_parameters": {
+                                "url": {"value": f"{{{{#{source_node_id}.url#}}}}"},
+                                "label": {"value": "title"},
+                            }
+                        },
                     }
                 ]
             },
-            rag_pipeline_variables=[_rag_variable("url")],
+            rag_pipeline_variables=[_rag_variable("url"), _rag_variable("title")],
         )
         mocker.patch.object(rag_pipeline_service.service, "get_published_workflow", return_value=workflow)
 
@@ -1594,6 +1599,7 @@ class TestRagPipelineServiceCases:
                             "datasource_parameters": {
                                 "u": {"value": f"{{{{#{source_node_id}.url#}}}}"},
                                 "b": {"value": ["start", "bucket"]},
+                                "label": {"value": "keep"},
                             }
                         },
                     }
@@ -2712,6 +2718,7 @@ class TestRagPipelineServiceCases:
                             "datasource_parameters": {
                                 "a": {"value": f"{{{{#{source_node_id}.v1#}}}}"},
                                 "b": {"value": ["x", "v2"]},
+                                "label": {"value": "v3"},
                             },
                         },
                     }
@@ -2740,7 +2747,7 @@ class TestRagPipelineServiceCases:
         )
 
         assert len(result) == 1
-        assert len(result[0]["user_input_variables"]) == 2
+        assert [field["variable"] for field in result[0]["user_input_variables"]] == ["v1", "v2"]
         assert result[0]["credentials"][0]["id"] == "c1"
 
     @staticmethod
