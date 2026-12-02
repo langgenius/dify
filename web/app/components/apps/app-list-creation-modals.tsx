@@ -43,22 +43,23 @@ export function AppListCreationModals({
 
   return (
     <>
-      {dialog?.type === 'blank' &&
-        (isBuilderEnabled ? (
-          <BlankAppDialog
-            key={defaultMode}
-            defaultMode={defaultMode}
-            onClose={onClose}
-            onCreateTemplate={onOpenTemplate}
-          />
-        ) : (
+      {isBuilderEnabled ? (
+        <BlankAppDialog
+          open={dialog?.type === 'blank'}
+          defaultMode={defaultMode}
+          onClose={onClose}
+          onCreateTemplate={onOpenTemplate}
+        />
+      ) : (
+        dialog?.type === 'blank' && (
           <CreateAppModal
             show
             defaultAppMode={defaultMode}
             onClose={onClose}
             onCreateFromTemplate={onOpenTemplate}
           />
-        ))}
+        )
+      )}
       {dialog?.type === 'dsl' && (
         <CreateFromDSLModal show onClose={onClose} droppedFile={dialog.droppedFile} />
       )}

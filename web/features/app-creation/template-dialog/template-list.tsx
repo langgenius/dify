@@ -350,14 +350,13 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
           )}
         </DialogContent>
       </Dialog>
-      {showDSLConfirmModal && (
-        <DSLConfirmModal
-          versions={versions}
-          onCancel={() => setShowDSLConfirmModal(false)}
-          onConfirm={onConfirmDSL}
-          confirmLoading={isFetching}
-        />
-      )}
+      <DSLConfirmModal
+        open={showDSLConfirmModal}
+        versions={versions}
+        onCancel={() => setShowDSLConfirmModal(false)}
+        onConfirm={onConfirmDSL}
+        confirmLoading={isFetching}
+      />
       {previewApp && (
         <TryApp
           appId={previewApp.app_id}

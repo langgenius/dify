@@ -1,7 +1,7 @@
 'use client'
 
 import type { CreateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import type { PromptAppMode } from './prompt-dialog'
 import type { CreateAppTypeMenuProps } from './type-menu'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
@@ -9,7 +9,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
 import dynamic from 'next/dynamic'
-import { useRef, useState } from 'react'
+import { useImperativeHandle, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isWorkflowAppMode } from '@/app/components/apps/app-type'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
@@ -42,9 +42,10 @@ type AppCreationFlowProps = {
     error: string
   }) => ReactNode
   onCreateTemplate?: () => void
+  loadingRef?: Ref<boolean>
 }
 
-export function AppCreationFlow({ children, onCreateTemplate }: AppCreationFlowProps) {
+export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppCreationFlowProps) {
   const { t } = useTranslation(['app', 'billing', 'common'])
   const { push } = useRouter()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
@@ -69,6 +70,7 @@ export function AppCreationFlow({ children, onCreateTemplate }: AppCreationFlowP
   const [showQuota, setShowQuota] = useState(false)
   const [isCreating, setIsCreating] = useState(false)
   const creatingRef = useRef(false)
+  useImperativeHandle(loadingRef, () => isCreating, [isCreating])
   const [error, setError] = useState('')
   const isAppsFull = isCloud && !!appQuota && appQuota.limit > 0 && appQuota.size >= appQuota.limit
   const unavailable = !canCreateApp
