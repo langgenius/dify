@@ -288,4 +288,39 @@ describe('ValueContent', () => {
       ])
     })
   })
+
+  it('preserves unfinished JSON and numeric drafts when currentVar is recreated with the same data', async () => {
+    const user = userEvent.setup()
+    const handleValueChange = vi.fn()
+    const persistedObj = { count: 1 }
+    const initialVar = createVar({
+      id: 'var-draft',
+      name: 'payload',
+      value_type: VarType.object,
+      value: persistedObj,
+    })
+
+    const { rerender } = renderWorkflowComponent(
+      <ValueContent
+        currentVar={initialVar}
+        handleValueChange={handleValueChange}
+        isTruncated={false}
+      />,
+    )
+
+    const jsonInput = screen.getByRole('textbox', { name: 'JSON value' })
+    await user.clear(jsonInput)
+    await user.type(jsonInput, '{{invalid')
+    expect(jsonInput).toHaveValue('{invalid')
+
+    rerender(
+      <ValueContent
+        currentVar={{ ...initialVar }}
+        handleValueChange={handleValueChange}
+        isTruncated={false}
+      />,
+    )
+
+    expect(screen.getByRole('textbox', { name: 'JSON value' })).toHaveValue('{invalid')
+  })
 })

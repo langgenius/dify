@@ -6458,9 +6458,6 @@
     }
   },
   "web/app/components/workflow/variable-inspect/value-content.tsx": {
-    "eslint-react/set-state-in-effect": {
-      "count": 5
-    },
     "typescript/no-explicit-any": {
       "count": 4
     }

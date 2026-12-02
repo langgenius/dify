@@ -87,7 +87,10 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
   const blockType = node?.data?.type
   const isCodeBlock = blockType === BlockEnum.Code
   const canShowPromptGenerator = [BlockEnum.LLM, BlockEnum.Code].includes(blockType)
-  const llmPromptText = node?.data?.prompt_template?.text || node?.data?.prompt_template?.[0].text
+  const promptTemplate = node?.data?.prompt_template
+  const llmPromptText = Array.isArray(promptTemplate)
+    ? (promptTemplate[0]?.text ?? '')
+    : (promptTemplate?.text ?? '')
   const codeText = node?.data?.code
   const currentPrompt = useMemo(() => {
     if (!canShowPromptGenerator) return ''
