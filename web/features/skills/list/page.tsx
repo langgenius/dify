@@ -52,13 +52,12 @@ export default function SkillsPage() {
       meta: { errorToast: false },
     }),
   )
-  const skillsQuery = useInfiniteQuery({
-    ...skillsListInfiniteOptions({
+  const skillsQuery = useInfiniteQuery(
+    skillsListInfiniteOptions({
       keyword: debouncedKeyword,
       selectedTags,
     }),
-    refetchOnMount: 'always',
-  })
+  )
   const skills = skillsQuery.data?.pages.flatMap((page) => page.data ?? []) ?? []
   const { fetchNextPage, hasNextPage, isFetchingNextPage, isPending } = skillsQuery
 
