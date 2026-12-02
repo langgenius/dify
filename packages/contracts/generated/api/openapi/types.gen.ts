@@ -930,6 +930,27 @@ export type InvalidInputError = ErrorBody & {
   status: 400
 }
 
+export type JobState = {
+  answer?: string | null
+  conversation_id?: string | null
+  error?: string | null
+  hints?: Array<Hint>
+  id: string
+  message_id?: string | null
+  note?: string | null
+  outputs?: {
+    [key: string]: unknown
+  } | null
+  run_id?: string | null
+  status: JobStatus
+}
+
+export type JobStatus = 'failed' | 'paused' | 'running' | 'stopped' | 'succeeded'
+
+export type JobWaitQuery = {
+  wait_seconds?: number
+}
+
 export type JsonValue = unknown
 
 export type KnowledgeBaseListQuery = {
@@ -1482,6 +1503,8 @@ export type OpenApiErrorCode =
   | 'draft_changed'
   | 'draft_not_found'
   | 'dsl_invalid'
+  | 'end_user_auth_in_trigger_workflow'
+  | 'end_user_auth_in_workflow_tool'
   | 'env_variable_not_found'
   | 'file_extension_blocked'
   | 'file_too_large'
@@ -1490,6 +1513,8 @@ export type OpenApiErrorCode =
   | 'form_not_found'
   | 'internal_server_error'
   | 'invalid_param'
+  | 'job_not_found'
+  | 'job_not_supported'
   | 'knowledge_fs_access_denied'
   | 'knowledge_fs_conflict'
   | 'knowledge_fs_invalid_request'
@@ -1531,6 +1556,7 @@ export type OpenApiErrorCode =
   | 'skill_request_rejected'
   | 'skill_version_not_found'
   | 'skills_disabled'
+  | 'test_credentials_not_ready'
   | 'too_many_files'
   | 'too_many_requests'
   | 'trigger_workflow_service_mode_unavailable'
@@ -3349,6 +3375,57 @@ export type PostAppsByAppIdHumanInputFormsByFormTokenSubmitResponses = {
 
 export type PostAppsByAppIdHumanInputFormsByFormTokenSubmitResponse =
   PostAppsByAppIdHumanInputFormsByFormTokenSubmitResponses[keyof PostAppsByAppIdHumanInputFormsByFormTokenSubmitResponses]
+
+export type PostAppsByAppIdJobsByJobIdStopData = {
+  body?: never
+  path: {
+    app_id: string
+    job_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/jobs/{job_id}:stop'
+}
+
+export type PostAppsByAppIdJobsByJobIdStopErrors = {
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdJobsByJobIdStopError =
+  PostAppsByAppIdJobsByJobIdStopErrors[keyof PostAppsByAppIdJobsByJobIdStopErrors]
+
+export type PostAppsByAppIdJobsByJobIdStopResponses = {
+  200: JobState
+}
+
+export type PostAppsByAppIdJobsByJobIdStopResponse =
+  PostAppsByAppIdJobsByJobIdStopResponses[keyof PostAppsByAppIdJobsByJobIdStopResponses]
+
+export type GetAppsByAppIdJobsByJobIdWaitData = {
+  body?: never
+  path: {
+    app_id: string
+    job_id: string
+  }
+  query?: {
+    wait_seconds?: number
+  }
+  url: '/apps/{app_id}/jobs/{job_id}:wait'
+}
+
+export type GetAppsByAppIdJobsByJobIdWaitErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdJobsByJobIdWaitError =
+  GetAppsByAppIdJobsByJobIdWaitErrors[keyof GetAppsByAppIdJobsByJobIdWaitErrors]
+
+export type GetAppsByAppIdJobsByJobIdWaitResponses = {
+  200: JobState
+}
+
+export type GetAppsByAppIdJobsByJobIdWaitResponse =
+  GetAppsByAppIdJobsByJobIdWaitResponses[keyof GetAppsByAppIdJobsByJobIdWaitResponses]
 
 export type GetAppsByAppIdReleaseCheckData = {
   body?: never

@@ -4,9 +4,9 @@ import { act, render as renderComponent, screen, waitFor } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { WorkflowContext } from '../context'
 import { EditorResourceScope } from '../editor-resource/provider'
 import { createWorkflowStore } from '../store'
+import { WorkflowContext } from '../store/workflow'
 import { seedMentionableUsers } from './__tests__/comment-query-data'
 import { MentionInput } from './mention-input'
 

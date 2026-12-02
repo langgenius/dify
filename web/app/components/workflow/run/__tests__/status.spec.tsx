@@ -121,7 +121,9 @@ describe('Status', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent('appLog.status.succeeded')
     expect(screen.getByText('1.234s')).toBeInTheDocument()
-    expect(screen.getByText('8 Tokens')).toBeInTheDocument()
+    expect(
+      screen.getByText('agentRoster.external.overview.testRun.tokens:{"value":"8"}'),
+    ).toBeInTheDocument()
   })
 
   it('renders stopped fallbacks when time and tokens are missing', () => {
@@ -129,7 +131,9 @@ describe('Status', () => {
 
     expect(screen.getByText('appLog.status.stopped')).toBeInTheDocument()
     expect(screen.getByText('-')).toBeInTheDocument()
-    expect(screen.getByText('0 Tokens')).toBeInTheDocument()
+    expect(
+      screen.getByText('agentRoster.external.overview.testRun.tokens:{"value":"0"}'),
+    ).toBeInTheDocument()
   })
 
   it('renders failed details and the partial-success exception tip', () => {

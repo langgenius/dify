@@ -312,7 +312,7 @@ it('uploads once and includes the attachment only for the model supporting visio
     },
   })
   const file = new File(['image'], 'diagram.png', { type: 'image/png' })
-  fireEvent.drop(screen.getByRole('textbox'), { dataTransfer: { files: [file] } })
+  fireEvent.drop(screen.getByRole('textbox'), { dataTransfer: { types: ['Files'], files: [file] } })
   await waitFor(() => expect(api.upload).toHaveBeenCalledTimes(1))
   expect(api.upload.mock.lastCall![0].body.file).toEqual(file)
   await send(user, 'Describe this diagram')

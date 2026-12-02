@@ -38,6 +38,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getRequestErrorMessage } from '@/service/http-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { formatFileSize } from '@/utils/format'
 import { createRequestId } from '../../request-id'
@@ -1582,16 +1583,14 @@ function ResourceConfiguration({
           ) {
             // The import went through although its request failed, so the fallback did not
             // refresh the source and document lists.
-            await Promise.all([
-              queryClient.invalidateQueries({
-                queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key(),
-                refetchType: 'none',
-              }),
-              queryClient.invalidateQueries({
-                queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.documents.get.key(),
-                refetchType: 'none',
-              }),
-            ])
+            await invalidateQueryKeys(
+              queryClient,
+              [
+                consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key(),
+                consoleQuery.knowledgeFs.spaces.byControlSpaceId.documents.get.key(),
+              ],
+              { refetchType: 'none' },
+            )
             completeSubmission()
             return
           }

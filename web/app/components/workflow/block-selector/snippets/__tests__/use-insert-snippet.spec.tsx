@@ -54,15 +54,32 @@ vi.mock('@/service/console', async (importOriginal) => {
 
 type PublishedWorkflow = Pick<SnippetWorkflowResponse, 'graph'>
 
+const createSnippetWorkflowFixture = (workflow: PublishedWorkflow): SnippetWorkflowResponse => ({
+  conversation_variables: [],
+  created_at: 0,
+  environment_variables: [],
+  features: {},
+  graph: workflow.graph,
+  hash: 'hash-1',
+  id: 'snippet-1',
+  marked_comment: '',
+  marked_name: '',
+  rag_pipeline_variables: [],
+  tool_published: false,
+  updated_at: 0,
+  version: '1',
+})
+
 const seedPublishedWorkflow = (queryClient: QueryClient, workflow: PublishedWorkflow) => {
   const queryOptions = consoleQuery.snippets.bySnippetId.workflows.publish.get.queryOptions({
     input: {
       params: { snippet_id: 'snippet-1' },
     },
   })
+  const fullWorkflow = createSnippetWorkflowFixture(workflow)
 
-  queryClient.setQueryData<PublishedWorkflow>(queryOptions.queryKey, workflow)
-  mockGetPublishedWorkflow.mockResolvedValue(workflow)
+  queryClient.setQueryData(queryOptions.queryKey, fullWorkflow)
+  mockGetPublishedWorkflow.mockResolvedValue(fullWorkflow)
 }
 
 describe('useInsertSnippet', () => {

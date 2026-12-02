@@ -206,5 +206,4 @@ function CalendarGrid({
   /* oxlint-enable jsx-a11y/no-autofocus */
 }
 
-export { CalendarGrid, fromCalendarDate, toCalendarDate }
-export type { CalendarGridProps }
+export { CalendarGrid, toCalendarDate }

@@ -1,7 +1,7 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Field as BaseField } from '@base-ui/react/field'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
@@ -54,7 +54,7 @@ type TextareaElementProps = Omit<
 >
 
 type TextareaControlProps = ControlledTextareaProps | UncontrolledTextareaProps
-type TextareaVariantProps = VariantProps<typeof textareaVariants>
+type TextareaVariantProps = NonNullableVariantProps<typeof textareaVariants>
 type FieldControlTextareaProps = Omit<
   BaseField.Control.Props,
   'className' | 'defaultValue' | 'onValueChange' | 'render' | 'value'

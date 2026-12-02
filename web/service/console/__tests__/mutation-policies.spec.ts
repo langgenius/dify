@@ -2,7 +2,7 @@ import type { MutationFunctionContext } from '@tanstack/react-query'
 import { MutationObserver, QueryClient } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createDeferred } from '@/test/deferred'
-import { composeMutationOptions, withMutationPolicies } from '../mutation-policies'
+import { composeMutationOptions, withMutationPolicies } from '../../mutation-policies'
 
 const clients: QueryClient[] = []
 const createQueryClient = () => {

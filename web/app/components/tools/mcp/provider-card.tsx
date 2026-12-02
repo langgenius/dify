@@ -45,7 +45,7 @@ const MCPCard = ({ currentProvider, data, onEdit, onDelete, handleSelect }: Prop
         aria-haspopup="dialog"
         aria-expanded={currentProvider?.id === data.id}
         onClick={handleSelectProvider}
-        className="flex w-full cursor-pointer flex-col rounded-xl text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset"
+        className="flex w-full flex-col rounded-xl text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset"
       >
         <div className="flex shrink-0 items-center gap-3 rounded-t-xl p-4">
           <div className="shrink-0 overflow-hidden rounded-lg border-[0.5px] border-effects-icon-border">
@@ -104,8 +104,10 @@ const MCPCard = ({ currentProvider, data, onEdit, onDelete, handleSelect }: Prop
       {canManageMCP && (
         <div
           className={cn(
-            'absolute inset-e-2.5 top-2.5 z-10 hidden group-focus-within:block group-hover:block',
-            isOperationShow && 'block',
+            'absolute inset-e-2.5 top-2.5 z-10',
+            isOperationShow
+              ? 'pointer-events-auto opacity-100'
+              : 'pointer-events-none opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100',
           )}
         >
           <OperationMenu
