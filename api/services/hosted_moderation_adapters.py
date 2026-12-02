@@ -1,13 +1,20 @@
-"""Operator-owned OpenAI batch transport and Redis verdict storage for platform moderation."""
+"""Operator-owned OpenAI batch transport, RPM admission and Redis verdict storage for platform moderation."""
+
+from __future__ import annotations
 
 import hmac
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from contextvars import copy_context
+from functools import partial
 from itertools import batched
-from typing import Protocol
+from typing import TYPE_CHECKING
 
+import gevent
 import httpx
+from gevent.monkey import is_module_patched
+from gevent.util import wrap_errors
 from pydantic import BaseModel, StrictBool, ValidationError
 from redis import RedisError
 
@@ -15,7 +22,13 @@ from core.helper.ssrf_proxy import MaxRetriesExceededError, ResponseLimitError, 
 from core.tools.errors import ToolSSRFError
 from extensions.ext_redis import RedisClientWrapper
 from extensions.redis_names import serialize_redis_name
-from services.hosted_moderation_service import HostedModerationUnavailableError
+from services.hosted_moderation_service import HostedModerationCheckTimeoutError, HostedModerationUnavailableError
+
+if TYPE_CHECKING:
+    from gevent.hub import Hub
+
+    from core.helper.ssrf_proxy import SSRFProxy
+    from services.hosted_moderation_service import HostedModerationDeadline
 
 logger = logging.getLogger(__name__)
 
@@ -26,23 +39,6 @@ _CACHE_NAMESPACE = "hosted_moderation:v1"
 _CACHE_READ_BATCH = 256
 
 
-class ModerationHTTPClient(Protocol):
-    """Send a protected request without redirects and with certificate verification."""
-
-    def post(
-        self,
-        url: str,
-        *,
-        headers: Mapping[str, str],
-        json: Mapping[str, object],
-        timeout: httpx.Timeout,
-        follow_redirects: bool,
-        ssl_verify: bool,
-        max_retries: int,
-        stream_response: bool,
-    ) -> httpx.Response: ...
-
-
 class _OpenAIFlag(BaseModel):
     flagged: StrictBool
 
@@ -51,16 +47,35 @@ class _OpenAIResponse(BaseModel):
     results: list[_OpenAIFlag]
 
 
+def _in_hub_thread[T](hub: Hub, operation: Callable[[], T], unavailable: str) -> T:
+    """Run blocking I/O in the caller's context; report dispatch failure separately from an I/O error."""
+    # The hub logs uncaught worker exceptions, including potentially private connection details.
+    try:
+        result: T | Exception = hub.threadpool.apply(copy_context().run, (wrap_errors((Exception,), operation),))
+    except RuntimeError as error:
+        raise HostedModerationUnavailableError(unavailable) from error
+    if isinstance(result, Exception):
+        raise result
+    return result
+
+
 class OpenAIHostedModerationClient:
     """Classify a batch through an operator-selected OpenAI-compatible endpoint."""
 
     def __init__(
-        self, *, http_client: ModerationHTTPClient, api_key: str, base_url: str | None, organization: str | None
+        self,
+        *,
+        http_client: SSRFProxy,
+        acquire_slot_ms: Callable[[], int],
+        api_key: str,
+        base_url: str | None,
+        organization: str | None,
     ) -> None:
-        """Bind a nonempty platform key and optional endpoint settings without making requests."""
+        """Bind a platform key and a quota query (0 grants a slot, positive ms means retry) without I/O."""
         if not api_key.strip():
             raise ValueError("A platform OpenAI key is required.")
         self._http_client = http_client
+        self._acquire_slot_ms = acquire_slot_ms
         base = (base_url or _DEFAULT_OPENAI_BASE).rstrip("/")
         api_base = base if base.endswith("/v1") else f"{base}/v1"
         self._endpoint = f"{api_base}/moderations"
@@ -75,8 +90,14 @@ class OpenAIHostedModerationClient:
         """Return a dedicated HMAC key invalidated by changing credentials, endpoint, model, or schema version."""
         return self._cache_key
 
-    def moderate(self, texts: Sequence[str]) -> tuple[bool, ...]:
-        """Send a nonempty batch; translate expected transport and response failures without exposing payloads."""
+    def moderate(
+        self, texts: Sequence[str], *, deadline: HostedModerationDeadline, in_batch_worker: bool = False
+    ) -> tuple[bool, ...]:
+        """Send one admitted nonempty batch within the shared deadline. Never accept a partial or late response.
+
+        A supervised native fan-out worker retains its slot until blocking I/O ends. For an inline call,
+        only the network wait needs a hub thread on unpatched sockets; cooperative I/O is interruptible in place.
+        """
         if not texts:
             raise ValueError("A moderation batch must not be empty.")
         try:
@@ -88,12 +109,72 @@ class OpenAIHostedModerationClient:
                 "Hosted OpenAI moderation requires an HTTPS base URL without user info, query, or fragment."
             )
 
+        hub = gevent.get_hub()
+        cooperative = is_module_patched("socket")
+        waiting = True
+
+        def time_left() -> float:
+            """Refuse abandoned native work even if the enclosing caller cancelled before the check deadline."""
+            if not waiting:
+                raise HostedModerationCheckTimeoutError()
+            return deadline.require_remaining()
+
+        def acquire_once() -> int:
+            """Consume one slot or return the Redis retry delay; skip abandoned native queries."""
+            time_left()
+            try:
+                return self._acquire_slot_ms()
+            except (RedisError, RuntimeError, ValueError) as error:
+                time_left()
+                raise HostedModerationUnavailableError("Hosted moderation RPM limiter unavailable.") from error
+
+        acquire = (
+            acquire_once
+            if cooperative
+            else partial(_in_hub_thread, hub, acquire_once, "Hosted moderation admission unavailable.")
+        )
+        # Keep gevent cancellation out of third-party `except Exception` handlers during I/O.
+        timer = gevent.Timeout(time_left())
+        try:
+            with timer:
+                while delay_ms := acquire():
+                    delay = delay_ms / 1000
+                    if delay >= time_left():
+                        raise HostedModerationUnavailableError(
+                            "Hosted moderation RPM slot unavailable before the check deadline."
+                        )
+                    gevent.sleep(delay)
+
+                send = partial(self._send, str(endpoint), texts, time_left)
+                verdicts = (
+                    send()
+                    if cooperative or in_batch_worker
+                    else _in_hub_thread(hub, send, "Hosted moderation transport unavailable.")
+                )
+                time_left()
+                return verdicts
+        except gevent.Timeout as error:
+            if error is timer:
+                raise HostedModerationCheckTimeoutError() from None
+            raise
+        finally:
+            waiting = False
+
+    def _send(self, endpoint: str, texts: Sequence[str], time_left: Callable[[], float]) -> tuple[bool, ...]:
+        """Start one HTTPS POST only while time remains; bound I/O by the remaining time and close its body."""
+
+        def check_write(event: str, _info: Mapping[str, object]) -> None:
+            # A blocking pool checkout, DNS lookup or TLS handshake can finish after the caller has left.
+            if event.endswith((".send_request_headers.started", ".send_request_body.started")):
+                time_left()
+
         try:
             response = self._http_client.post(
-                str(endpoint),
+                endpoint,
                 headers=self._headers,
                 json={"model": _MODEL, "input": list(texts)},
-                timeout=httpx.Timeout(15.0, connect=3.0),
+                timeout=httpx.Timeout(time_left()),
+                extensions={"trace": check_write},
                 follow_redirects=False,
                 ssl_verify=True,
                 max_retries=0,
@@ -102,8 +183,9 @@ class OpenAIHostedModerationClient:
             if not response.is_success:
                 response.close()
                 raise HostedModerationUnavailableError(f"OpenAI moderation returned HTTP {response.status_code}.")
-            buffered = buffer_response(response, max_response_bytes=_MAX_RESPONSE_BYTES)
+            buffered = buffer_response(response, max_response_bytes=_MAX_RESPONSE_BYTES, check_deadline=time_left)
         except (httpx.RequestError, MaxRetriesExceededError, ResponseLimitError, ToolSSRFError) as error:
+            time_left()
             raise HostedModerationUnavailableError(
                 f"OpenAI moderation request failed ({type(error).__name__})."
             ) from error

@@ -1,8 +1,13 @@
 """Strict platform checks over independently classified text segments."""
 
 import logging
-from collections.abc import Iterable, Iterator, Mapping, Sequence
-from typing import Protocol
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import FIRST_COMPLETED, Executor, Future, wait
+from contextvars import copy_context
+from dataclasses import dataclass
+from itertools import islice
+from time import monotonic
+from typing import Protocol, Self
 
 from machinery.context import AppRequestContext
 from services.moderation_service import (
@@ -20,10 +25,47 @@ class HostedModerationUnavailableError(ModerationError):
     """No trustworthy verdict is available from the platform backend; the message is safe to log."""
 
 
-class HostedModerationBatchClient(Protocol):
-    """Return one verdict per exact string or raise HostedModerationUnavailableError for backend failures."""
+class HostedModerationCheckTimeoutError(HostedModerationUnavailableError):
+    """No verdict was available within the shared live-check budget."""
 
-    def moderate(self, texts: Sequence[str]) -> tuple[bool, ...]: ...
+    def __init__(self) -> None:
+        super().__init__("Hosted moderation check timed out.")
+
+
+@dataclass(frozen=True, slots=True)
+class HostedModerationDeadline:
+    """Absolute monotonic cutoff shared by every live batch of one check, never by separate stream buffers."""
+
+    expires_at: float
+
+    @classmethod
+    def after_ms(cls, timeout_ms: int) -> Self:
+        """Start one positive budget before scheduling the first uncached batch."""
+        if timeout_ms <= 0:
+            raise ValueError("Moderation check timeout must be positive.")
+        return cls(monotonic() + timeout_ms / 1000)
+
+    def remaining(self) -> float:
+        """Return nonnegative seconds suitable for a bounded wait, even after expiry."""
+        return max(0.0, self.expires_at - monotonic())
+
+    def require_remaining(self) -> float:
+        """Return positive seconds left or fail before starting work or accepting a late result."""
+        if not (remaining := self.remaining()):
+            raise HostedModerationCheckTimeoutError()
+        return remaining
+
+
+class HostedModerationBatchClient(Protocol):
+    """Return one verdict per exact string or raise HostedModerationUnavailableError for backend failures.
+
+    Independent batches may be called concurrently. The fan-out pool bounds the result wait for
+    a batch worker; for inline calls, the client itself must stop waiting at the deadline.
+    """
+
+    def moderate(
+        self, texts: Sequence[str], *, deadline: HostedModerationDeadline, in_batch_worker: bool = False
+    ) -> tuple[bool, ...]: ...
 
 
 class HostedModerationVerdictCache(Protocol):
@@ -59,6 +101,89 @@ def _batches(texts: Iterable[str], *, max_items: int, max_text_bytes: int) -> It
         yield batch
 
 
+def _classify_batch(
+    client: HostedModerationBatchClient,
+    batch: list[str],
+    deadline: HostedModerationDeadline,
+    *,
+    in_batch_worker: bool = False,
+) -> dict[str, bool]:
+    """Classify a nonempty batch only while time remains; never expose late, partial or malformed verdicts."""
+    deadline.require_remaining()
+    verdicts = client.moderate(batch, deadline=deadline, in_batch_worker=in_batch_worker)
+    deadline.require_remaining()
+    if len(verdicts) != len(batch) or any(not isinstance(flagged, bool) for flagged in verdicts):
+        raise HostedModerationUnavailableError("Hosted moderation returned invalid batch verdicts.")
+    return dict(zip(batch, verdicts, strict=True))
+
+
+@dataclass(frozen=True)
+class HostedModerationBatchPool:
+    """Borrow a worker process's shared executor for remote classification; verdict caching stays on the caller."""
+
+    executor: Executor
+    max_in_flight: int
+
+    def __post_init__(self) -> None:
+        """Require at least two slots; serial callers do not need a pool."""
+        if self.max_in_flight < 2:
+            raise ValueError("Parallel moderation requires at least two slots.")
+
+    def check(
+        self,
+        client: HostedModerationBatchClient,
+        batches: Iterator[list[str]],
+        accept: Callable[[dict[str, bool]], None],
+        deadline: HostedModerationDeadline,
+    ) -> None:
+        """Deliver timely validated batches on the caller, inline for zero or one batch.
+
+        Stop refilling on failure and collect in-flight verdicts until the shared deadline so an
+        unavailable batch cannot hide a timely rejection. No worker owns the verdict cache.
+        """
+        initial = list(islice(batches, self.max_in_flight))
+        if len(initial) < 2:
+            for batch in initial:
+                accept(_classify_batch(client, batch, deadline))
+            return
+
+        pending: set[Future[dict[str, bool]]] = set()
+        unavailable: HostedModerationUnavailableError | None = None
+
+        def submit(batch: list[str]) -> Future[dict[str, bool]]:
+            """Schedule one batch with its own copy of the caller's trace context."""
+            return self.executor.submit(
+                copy_context().run, _classify_batch, client, batch, deadline, in_batch_worker=True
+            )
+
+        try:
+            deadline.require_remaining()
+            pending.update(submit(batch) for batch in initial)
+            while pending:
+                done, pending = wait(pending, timeout=deadline.remaining(), return_when=FIRST_COMPLETED)
+                if not done:
+                    raise HostedModerationCheckTimeoutError()
+                for future in done:
+                    try:
+                        verdicts = future.result()
+                    except HostedModerationUnavailableError as error:
+                        unavailable = error
+                    else:
+                        accept(verdicts)
+                if unavailable is None:
+                    refill = list(islice(batches, len(done)))
+                    if refill and not deadline.remaining():
+                        unavailable = HostedModerationCheckTimeoutError()
+                    else:
+                        pending.update(submit(batch) for batch in refill)
+                if unavailable is not None:
+                    pending = {future for future in pending if not future.cancel()}
+            if unavailable is not None:
+                raise unavailable
+        finally:
+            wait([future for future in pending if not future.cancel()], timeout=deadline.remaining())
+
+
 class BatchedHostedModerationService:
     """Treat known rejections as final and keep unavailable verdicts distinct from approvals."""
 
@@ -67,16 +192,22 @@ class BatchedHostedModerationService:
         *,
         client: HostedModerationBatchClient | None,
         cache: HostedModerationVerdictCache | None,
+        check_timeout_ms: int,
         batch_max_items: int,
         batch_max_text_bytes: int,
+        batch_pool: HostedModerationBatchPool | None = None,
     ) -> None:
-        """Bind the client and positive batch limits without I/O; None means no credentials or cache, respectively."""
+        """Bind positive batch limits and one budget per live check without I/O; no pool keeps checks serial."""
+        if check_timeout_ms <= 0:
+            raise ValueError("Moderation check timeout must be positive.")
+        self._check_timeout_ms = check_timeout_ms
         if batch_max_items <= 0 or batch_max_text_bytes <= 0:
             raise ValueError("Moderation batch limits must be positive.")
         self._client = client
         self._cache = cache
         self._batch_max_items = batch_max_items
         self._batch_max_text_bytes = batch_max_text_bytes
+        self._batch_pool = batch_pool
 
     def check_segments(
         self,
@@ -89,9 +220,8 @@ class BatchedHostedModerationService:
     ) -> None:
         """Classify each distinct segment, or enforce only existing verdicts in cache-only mode.
 
-        Cached and live rejections are final. An unavailable live check raises
-        without writing verdicts for its batch. Cache-only mode makes no remote
-        requests and leaves misses unclassified.
+        Cached and timely live rejections are final. Cache misses share one deadline from batching through
+        response validation. Cache-only mode makes no remote requests and leaves misses unclassified.
         """
         if not context.tenant_id or rule.type != "openai_moderation":
             raise ValueError("Batch moderation requires a tenant scope and an OpenAI rule.")
@@ -113,15 +243,22 @@ class BatchedHostedModerationService:
         if self._client is None:
             raise HostedModerationUnavailableError("Hosted moderation credentials are not configured.")
 
+        deadline = HostedModerationDeadline.after_ms(self._check_timeout_ms)
         misses = (text for text in texts if cached.get(text) is not False)
-        for batch in _batches(misses, max_items=self._batch_max_items, max_text_bytes=self._batch_max_text_bytes):
-            verdicts = self._client.moderate(batch)
-            if len(verdicts) != len(batch) or any(not isinstance(flagged, bool) for flagged in verdicts):
-                raise HostedModerationUnavailableError("Hosted moderation returned invalid batch verdicts.")
+        batches = _batches(misses, max_items=self._batch_max_items, max_text_bytes=self._batch_max_text_bytes)
+
+        def accept(verdicts: dict[str, bool]) -> None:
+            """Cache only verified results in this tenant's scope and enforce any confirmed rejection."""
             if cache is not None:
-                cache.store(context.tenant_id, dict(zip(batch, verdicts, strict=True)))
-            if any(verdicts):
+                cache.store(context.tenant_id, verdicts)
+            if any(verdicts.values()):
                 self._reject(context, phase, message)
+
+        if self._batch_pool is None:
+            for batch in batches:
+                accept(_classify_batch(self._client, batch, deadline))
+        else:
+            self._batch_pool.check(self._client, batches, accept, deadline)
 
     @staticmethod
     def _reject(context: AppRequestContext, phase: ModerationPhase, message: str) -> None:
