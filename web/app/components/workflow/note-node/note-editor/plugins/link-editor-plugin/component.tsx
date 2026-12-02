@@ -30,7 +30,9 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
   const setLinkOperatorShow = useStore((s) => s.setLinkOperatorShow)
   const [url, setUrl] = useState(selectedLinkUrl)
   const floatingRef = useRef<HTMLDivElement | null>(null)
-  const urlInputRef = useRef<HTMLInputElement | null>(null)
+  const focusUrlInput = useCallback((node: HTMLInputElement | null) => {
+    node?.focus()
+  }, [])
   const handleCancelLinkEdit = useCallback(() => {
     if (!linkOperatorShow && !selectedLinkUrl) {
       handleUnlink()
@@ -65,10 +67,6 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
     if (linkAnchorElement) refs.setReference(linkAnchorElement)
   }, [linkAnchorElement, refs])
 
-  useEffect(() => {
-    if (linkAnchorElement && !linkOperatorShow) urlInputRef.current?.focus()
-  }, [linkAnchorElement, linkOperatorShow])
-
   return (
     <>
       {linkAnchorElement && elements.reference && (
@@ -89,7 +87,7 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
             {!linkOperatorShow && (
               <>
                 <input
-                  ref={urlInputRef}
+                  ref={focusUrlInput}
                   className="me-0.5 h-6 w-49 appearance-none rounded-xs bg-transparent p-1 text-[13px] text-components-input-text-filled outline-hidden"
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
