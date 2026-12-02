@@ -244,6 +244,17 @@ const defaultRestrictedProperties = [
   },
 ] satisfies NonNullable<OxlintConfig['rules']>[string]
 
+// `crypto.randomUUID` exists only in secure contexts, so it is undefined on
+// self-hosted consoles opened over plain HTTP. Matching the property alone also
+// catches `globalThis.crypto.randomUUID` and optional-call forms.
+const insecureContextRestrictedProperties = [
+  {
+    property: 'randomUUID',
+    message:
+      'crypto.randomUUID is unavailable over plain HTTP (non-secure contexts). Use `v4` from `uuid` instead.',
+  },
+]
+
 const storageRestrictedProperties = [
   'error',
   {
@@ -348,6 +359,19 @@ export const stylingContractRules = {
             '"{{className}}" duplicates or overrides the {{component}} focus indicator. The visible field owns focus; an input inside a styled group stays bare. Use ring-inset for clipped edges. A custom composite that moves the indicator needs a documented local exception.',
         },
         {
+          pattern: '^(TabsTab|TabsPanel)$',
+          allow: ['*'],
+          deny: focusIndicatorOverrides,
+          message:
+            '"{{className}}" duplicates or overrides the {{component}} focus indicator. Keep its width and color; callers may use ring-inset to avoid clipping. A different focus owner requires a documented local exception.',
+        },
+        {
+          pattern: '^TabsIndicator$',
+          allow: [],
+          message:
+            '"{{className}}" changes the tab indicator. TabsIndicator owns the active underline, its position and its motion. A different active-tab surface requires a documented local exception.',
+        },
+        {
           pattern: '^TooltipContent$',
           allow: ['flex', 'items-center', 'gap-1', 'w-*', 'max-w-*'],
           // `flex` also names a shadcn class group; allow display flex without flex sizing.
@@ -360,6 +384,41 @@ export const stylingContractRules = {
           allow: ['w-*', 'max-w-*', 'whitespace-pre-wrap'],
           message:
             '"{{className}}" is outside the InfotipContent styling contract. Use the default hint surface, spacing, typography, and wrapping from packages/dify-ui/src/infotip/index.tsx; callers may constrain width or preserve content line breaks.',
+        },
+        {
+          pattern: '^InfotipTrigger$',
+          allow: ['layout', 'text-color', 'opacity'],
+          deny: [
+            'size',
+            'w',
+            'h',
+            'min-w',
+            'max-w',
+            'min-h',
+            'max-h',
+            'inline-size',
+            'min-inline-size',
+            'max-inline-size',
+            'block-size',
+            'min-block-size',
+            'max-block-size',
+            'basis',
+            'flex',
+            'grow',
+            'shrink',
+            'aspect',
+            'scale',
+            'overflow',
+            'static',
+            '*-stretch',
+            'before:*',
+            '[width:*]',
+            '[height:*]',
+            '[inline-size:*]',
+            '[block-size:*]',
+          ],
+          message:
+            '"{{className}}" is outside the InfotipTrigger styling contract. Use its size prop for the icon and box; callers may place it, colour the icon, or fade it in.',
         },
         {
           pattern: '^Alert$',
@@ -378,6 +437,25 @@ export const stylingContractRules = {
           allow: [],
           message:
             '"{{className}}" is outside the {{component}} styling contract. The part owns its spacing and position.',
+        },
+        {
+          pattern: '^CoachmarkPopup$',
+          allow: ['min-h-*'],
+          message:
+            '"{{className}}" is outside the CoachmarkPopup styling contract. The popup owns its surface, width, spacing and focus ring; callers may only reserve a minimum height.',
+        },
+        {
+          pattern: '^CoachmarkActions$',
+          allow: ['items-*'],
+          message:
+            '"{{className}}" is outside the CoachmarkActions styling contract. The row owns its spacing and wrapping; callers may only change the cross-axis alignment.',
+        },
+        {
+          pattern:
+            '^(CoachmarkPortal|CoachmarkSpotlight|CoachmarkPositioner|CoachmarkArrow|CoachmarkTitle|CoachmarkStepLabel|CoachmarkDescription|CoachmarkClose)$',
+          allow: [],
+          message:
+            '"{{className}}" is outside the {{component}} styling contract. The part owns its appearance and position.',
         },
         {
           pattern: '^(Dialog|AlertDialog)Content$',
@@ -636,6 +714,8 @@ export const lintConfig = {
     'e2e/.auth/**',
     'e2e/cucumber-report/**',
     'packages/contracts/**',
+    // Its content mapper composes the console OpenAPI from the Python API; `type-check:contracts` covers it.
+    'packages/openapi-content-mapper/examples/repository/**',
     'web/next/**',
     'web/next-env.d.ts',
     'web/public/**',
@@ -678,7 +758,7 @@ export const lintConfig = {
     reportUnusedDisableDirectives: 'error',
     respectEslintDisableDirectives: false,
     typeAware: true,
-    typeCheck: false,
+    typeCheck: true,
   },
   settings: {
     'better-tailwindcss': {
@@ -1145,14 +1225,40 @@ export const lintConfig = {
             withinDescribe: 'it',
           },
         ],
+        'vitest/expect-expect': [
+          'error',
+          {
+            assertFunctionNames: ['expect*', 'assert*'],
+            additionalTestBlockFunctions: ['describeVisual'],
+          },
+        ],
+        'vitest/hoisted-apis-on-top': 'error',
+        'vitest/no-conditional-expect': 'error',
+        'vitest/no-duplicate-hooks': 'error',
+        'vitest/no-focused-tests': 'error',
         'vitest/no-identical-title': 'error',
         'vitest/no-import-node-test': 'error',
+        'vitest/no-standalone-expect': [
+          'error',
+          {
+            additionalTestBlockFunctions: ['describeVisual'],
+          },
+        ],
         'vitest/prefer-hooks-in-order': 'error',
         'vitest/prefer-lowercase-title': 'off',
+        'vitest/require-awaited-expect-poll': 'error',
+        'vitest/require-local-test-context-for-concurrent-snapshots': 'error',
+        'vitest/valid-describe-callback': 'error',
+        'vitest/valid-expect': [
+          'error',
+          {
+            maxArgs: 2,
+          },
+        ],
+        'vitest/valid-expect-in-promise': 'error',
         'antfu/no-top-level-await': 'off',
         'no-unused-expressions': 'off',
         'typescript/explicit-function-return-type': 'off',
-        'vitest/no-focused-tests': 'error',
       },
     },
     {
@@ -1209,19 +1315,20 @@ export const lintConfig = {
       rules: {
         'no-barrel-files/no-barrel-files': 'error',
         '@tanstack/query/exhaustive-deps': 'error',
-        '@tanstack/query/no-rest-destructuring': 'warn',
+        '@tanstack/query/no-rest-destructuring': 'error',
         '@tanstack/query/stable-query-client': 'error',
         '@tanstack/query/no-unstable-deps': 'error',
         '@tanstack/query/infinite-query-property-order': 'error',
         '@tanstack/query/no-void-query-fn': 'error',
         '@tanstack/query/mutation-property-order': 'error',
         '@tanstack/query/prefer-query-options': 'error',
-        'react/exhaustive-deps': 'warn',
+        'dify/no-query-data-type-parameters': 'error',
+        'react/exhaustive-deps': 'error',
         'react/no-array-index-key': 'warn',
         'react/no-clone-element': 'warn',
         'react/no-direct-mutation-state': 'error',
         'react/rules-of-hooks': 'error',
-        'react/jsx-no-comment-textnodes': 'warn',
+        'react/jsx-no-comment-textnodes': 'error',
         'react/only-export-components': [
           'error',
           {
@@ -1361,8 +1468,8 @@ export const lintConfig = {
         'eslint-react/jsx-no-children-prop': 'warn',
         'eslint-react/jsx-no-children-prop-with-children': 'error',
         'eslint-react/jsx-no-key-after-spread': 'error',
-        'eslint-react/jsx-no-leaked-dollar': 'warn',
-        'eslint-react/jsx-no-leaked-semicolon': 'warn',
+        'eslint-react/jsx-no-leaked-dollar': 'error',
+        'eslint-react/jsx-no-leaked-semicolon': 'error',
         'eslint-react/jsx-no-namespace': 'error',
         'eslint-react/rsc-function-definition': 'error',
         'eslint-react/dom-no-dangerously-set-innerhtml': 'warn',
@@ -1372,22 +1479,22 @@ export const lintConfig = {
         'eslint-react/dom-no-hydrate': 'error',
         'eslint-react/dom-no-render': 'error',
         'eslint-react/dom-no-render-return-value': 'error',
-        'eslint-react/dom-no-script-url': 'warn',
-        'eslint-react/dom-no-unsafe-iframe-sandbox': 'warn',
+        'eslint-react/dom-no-script-url': 'error',
+        'eslint-react/dom-no-unsafe-iframe-sandbox': 'error',
         'eslint-react/dom-no-use-form-state': 'error',
         'eslint-react/dom-no-void-elements-with-children': 'error',
-        'eslint-react/web-api-no-leaked-event-listener': 'warn',
-        'eslint-react/web-api-no-leaked-fetch': 'warn',
-        'eslint-react/web-api-no-leaked-intersection-observer': 'warn',
-        'eslint-react/web-api-no-leaked-interval': 'warn',
-        'eslint-react/web-api-no-leaked-resize-observer': 'warn',
-        'eslint-react/web-api-no-leaked-timeout': 'warn',
+        'eslint-react/web-api-no-leaked-event-listener': 'error',
+        'eslint-react/web-api-no-leaked-fetch': 'error',
+        'eslint-react/web-api-no-leaked-intersection-observer': 'error',
+        'eslint-react/web-api-no-leaked-interval': 'error',
+        'eslint-react/web-api-no-leaked-resize-observer': 'error',
+        'eslint-react/web-api-no-leaked-timeout': 'error',
         'eslint-react/naming-convention-context-name': 'warn',
         'eslint-react/naming-convention-id-name': 'warn',
         'eslint-react/naming-convention-ref-name': 'warn',
         'eslint-react/error-boundaries': 'error',
         'eslint-react/no-access-state-in-setstate': 'error',
-        'eslint-react/purity': 'warn',
+        'eslint-react/purity': 'error',
         'eslint-react/set-state-in-effect': 'error',
         'eslint-react/set-state-in-render': 'error',
         'eslint-react/static-components': 'error',
@@ -1405,6 +1512,8 @@ export const lintConfig = {
         'web/**/*.story.{jsx,tsx}',
       ],
       rules: {
+        'dify/no-always-open-overlay': 'error',
+        'dify/no-redundant-cursor-pointer': 'error',
         'dify/require-title-for-truncated-text': 'warn',
       },
     },
@@ -1456,10 +1565,43 @@ export const lintConfig = {
         'react/no-clone-element': 'warn',
         'react/no-direct-mutation-state': 'error',
         'react/rules-of-hooks': 'error',
-        'react/jsx-no-comment-textnodes': 'warn',
+        'react/jsx-no-comment-textnodes': 'error',
         'react/only-export-components': 'off',
         'eslint-react/no-context-provider': 'off',
         'eslint-react/no-use-context': 'off',
+      },
+    },
+    {
+      files: ['packages/dify-ui/**/*.{ts,cts,mts,tsx}'],
+      rules: {
+        'no-implied-eval': 'off',
+        'no-throw-literal': 'off',
+        'prefer-promise-reject-errors': 'off',
+        'typescript/await-thenable': 'error',
+        'typescript/no-array-delete': 'error',
+        'typescript/no-base-to-string': 'error',
+        'typescript/no-deprecated': 'error',
+        'typescript/no-duplicate-type-constituents': 'error',
+        'typescript/no-floating-promises': 'error',
+        'typescript/no-for-in-array': 'error',
+        'typescript/no-implied-eval': 'error',
+        'typescript/no-misused-promises': 'error',
+        'typescript/no-redundant-type-constituents': 'error',
+        'typescript/no-unnecessary-type-assertion': 'error',
+        'typescript/no-unsafe-argument': 'error',
+        'typescript/no-unsafe-assignment': 'error',
+        'typescript/no-unsafe-call': 'error',
+        'typescript/no-unsafe-enum-comparison': 'error',
+        'typescript/no-unsafe-member-access': 'error',
+        'typescript/no-unsafe-return': 'error',
+        'typescript/no-unsafe-unary-minus': 'error',
+        'typescript/only-throw-error': 'error',
+        'typescript/prefer-promise-reject-errors': 'error',
+        'typescript/require-await': 'error',
+        'typescript/restrict-plus-operands': 'error',
+        'typescript/restrict-template-expressions': 'error',
+        'typescript/switch-exhaustiveness-check': 'error',
+        'typescript/unbound-method': 'error',
       },
     },
     {
@@ -1489,6 +1631,23 @@ export const lintConfig = {
           'error',
           {
             packageJsonLocation: difyUiPackageJson,
+          },
+        ],
+      },
+    },
+    {
+      files: [
+        'packages/dify-ui/**/__tests__/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+        'packages/dify-ui/**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+        'packages/dify-ui/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+      ],
+      rules: {
+        'no-restricted-properties': [
+          ...defaultRestrictedProperties,
+          {
+            property: 'toHaveClass',
+            message:
+              'Assert observable behavior, roles, attributes, or computed state instead of CSS class names (see packages/dify-ui/docs/testing.md).',
           },
         ],
       },
@@ -1759,12 +1918,22 @@ export const lintConfig = {
         'typescript/no-import-type-side-effects': 'off',
         'typescript/dot-notation': 'off',
         'vitest/consistent-test-it': 'off',
+        'vitest/expect-expect': 'off',
+        'vitest/hoisted-apis-on-top': 'off',
+        'vitest/no-conditional-expect': 'off',
+        'vitest/no-duplicate-hooks': 'off',
+        'vitest/no-focused-tests': 'off',
         'vitest/no-identical-title': 'off',
         'vitest/no-import-node-test': 'off',
+        'vitest/no-standalone-expect': 'off',
         'vitest/prefer-hooks-in-order': 'off',
         'vitest/prefer-lowercase-title': 'off',
+        'vitest/require-awaited-expect-poll': 'off',
+        'vitest/require-local-test-context-for-concurrent-snapshots': 'off',
+        'vitest/valid-describe-callback': 'off',
+        'vitest/valid-expect': 'off',
+        'vitest/valid-expect-in-promise': 'off',
         'typescript/explicit-function-return-type': 'off',
-        'vitest/no-focused-tests': 'off',
         'for-direction': 'error',
         'no-constant-binary-expression': 'error',
         'no-constant-condition': 'error',
@@ -1819,7 +1988,11 @@ export const lintConfig = {
       ...handwrittenApiScope,
       rules: {
         'no-restricted-globals': [...defaultRestrictedGlobals, ...rawHttpGlobals],
-        'no-restricted-properties': [...defaultRestrictedProperties, ...rawHttpProperties],
+        'no-restricted-properties': [
+          ...defaultRestrictedProperties,
+          ...rawHttpProperties,
+          ...insecureContextRestrictedProperties,
+        ],
         'no-restricted-imports': [
           'error',
           {
@@ -1840,7 +2013,11 @@ export const lintConfig = {
       ],
       rules: {
         'no-restricted-globals': [...storageRestrictedGlobals, ...rawHttpGlobals],
-        'no-restricted-properties': [...storageRestrictedProperties, ...rawHttpProperties],
+        'no-restricted-properties': [
+          ...storageRestrictedProperties,
+          ...rawHttpProperties,
+          ...insecureContextRestrictedProperties,
+        ],
       },
     },
     {
@@ -1874,6 +2051,37 @@ export const lintConfig = {
       excludeFiles: [...handwrittenApiScope.excludeFiles, ...marketplaceBoundaryFiles],
       rules: {
         'dify/marketplace-boundary': 'error',
+      },
+    },
+    {
+      ...handwrittenApiScope,
+      rules: {
+        'dify/no-module-scope-clock': 'error',
+        'dify/no-mutation-policy-bypass': 'error',
+      },
+    },
+    {
+      ...handwrittenApiScope,
+      excludeFiles: [
+        ...handwrittenApiScope.excludeFiles,
+        'web/service/query-invalidation.ts',
+        'web/service/console/mutation-invalidation.ts',
+      ],
+      rules: {
+        'dify/prefer-invalidate-query-keys': 'error',
+      },
+    },
+    {
+      ...handwrittenApiScope,
+      files: ['web/app/components/{workflow,workflow-app}/**/*.{ts,tsx}'],
+      excludeFiles: [
+        ...handwrittenApiScope.excludeFiles,
+        'web/app/components/workflow/collaboration/**',
+        'web/app/components/workflow/hooks/use-collaborative-workflow.ts',
+        'web/app/components/workflow/workflow-preview/**',
+      ],
+      rules: {
+        'dify/no-raw-reactflow-graph-write': 'error',
       },
     },
   ],

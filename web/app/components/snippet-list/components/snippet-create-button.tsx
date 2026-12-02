@@ -1,7 +1,14 @@
 'use client'
 
 import { Button } from '@langgenius/dify-ui/button'
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import {
+  Menu,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CreateSnippetDialog } from '@/app/components/snippets/create-snippet-dialog'
@@ -18,15 +25,14 @@ const SnippetCreateButton = () => {
   } = useCreateSnippet()
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
   const [isImportDialogOpen, setIsImportDialogOpen] = useState(false)
-  const [isMenuOpen, setIsMenuOpen] = useState(false)
   const isSubmitting = isCreatingSnippet || createSnippetMutation.isPending
 
   if (!canCreateAndModifySnippet) return null
 
   return (
     <>
-      <Popover open={isMenuOpen} onOpenChange={setIsMenuOpen}>
-        <PopoverTrigger
+      <Menu disabled={isSubmitting}>
+        <MenuTrigger
           render={
             <Button disabled={isSubmitting}>
               <span aria-hidden className="i-ri-add-line size-4" />
@@ -35,44 +41,26 @@ const SnippetCreateButton = () => {
             </Button>
           }
         />
-        <PopoverContent
-          align="end"
-          sideOffset={6}
-          className="w-57 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-1 shadow-lg backdrop-blur-xs"
-        >
-          <PopoverTitle className="px-2 pt-2 pb-1 text-xs leading-4.5 font-medium text-text-tertiary">
-            {t(($) => $.createFrom)}
-          </PopoverTitle>
-          <button
-            type="button"
-            className="mb-1 flex w-full cursor-pointer items-center rounded-lg px-2 py-1.75 text-[13px] leading-4.5 font-medium text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary"
-            onClick={() => {
-              setIsMenuOpen(false)
-              setIsCreateDialogOpen(true)
-            }}
-          >
-            <span
-              aria-hidden
-              className="mr-2 i-custom-vender-line-files-file-plus-01 size-4 shrink-0"
-            />
-            <span>{t(($) => $.createFromBlank)}</span>
-          </button>
-          <button
-            type="button"
-            className="flex w-full cursor-pointer items-center rounded-lg px-2 py-1.75 text-[13px] leading-4.5 font-medium text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary"
-            onClick={() => {
-              setIsMenuOpen(false)
-              setIsImportDialogOpen(true)
-            }}
-          >
-            <span
-              aria-hidden
-              className="mr-2 i-custom-vender-line-files-file-arrow-01 size-4 shrink-0"
-            />
-            <span>{t(($) => $.importDSLFile)}</span>
-          </button>
-        </PopoverContent>
-      </Popover>
+        <MenuContent align="end" sideOffset={6} className="w-57">
+          <MenuGroup>
+            <MenuGroupLabel>{t(($) => $.createFrom)}</MenuGroupLabel>
+            <MenuItem className="gap-2" onClick={() => setIsCreateDialogOpen(true)}>
+              <span
+                aria-hidden
+                className="i-custom-vender-line-files-file-plus-01 size-4 shrink-0"
+              />
+              <span>{t(($) => $.createFromBlank)}</span>
+            </MenuItem>
+            <MenuItem className="gap-2" onClick={() => setIsImportDialogOpen(true)}>
+              <span
+                aria-hidden
+                className="i-custom-vender-line-files-file-arrow-01 size-4 shrink-0"
+              />
+              <span>{t(($) => $.importDSLFile)}</span>
+            </MenuItem>
+          </MenuGroup>
+        </MenuContent>
+      </Menu>
 
       {isCreateDialogOpen && (
         <CreateSnippetDialog

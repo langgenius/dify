@@ -3,10 +3,12 @@ import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext
 import { mergeRegister } from '@lexical/utils'
 import { $insertNodes, COMMAND_PRIORITY_EDITOR, createCommand } from 'lexical'
 import { memo, useEffect } from 'react'
+import { DELETE_REQUEST_URL_BLOCK_COMMAND } from './commands'
 import { $createRequestURLBlockNode, RequestURLBlockNode } from './node'
 
-export const INSERT_REQUEST_URL_BLOCK_COMMAND = createCommand('INSERT_REQUEST_URL_BLOCK_COMMAND')
-export const DELETE_REQUEST_URL_BLOCK_COMMAND = createCommand('DELETE_REQUEST_URL_BLOCK_COMMAND')
+export const INSERT_REQUEST_URL_BLOCK_COMMAND = createCommand<void>(
+  'INSERT_REQUEST_URL_BLOCK_COMMAND',
+)
 
 const RequestURLBlock = memo(({ onInsert, onDelete }: RequestURLBlockType) => {
   const [editor] = useLexicalComposerContext()

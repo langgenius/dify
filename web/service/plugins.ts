@@ -1,62 +1,21 @@
-import type { PluginInfoFromMarketPlace } from '@dify/contracts/marketplace'
-import type { Dependency, PluginManifestInMarket } from '@/app/components/plugins/types'
-import type { ConsoleClientContext } from '@/service/console'
 import { consoleClient } from '@/service/console'
-import { getMarketplace, upload } from './base'
+import { marketplaceClient } from '@/service/marketplace'
 
-export const uploadFile = async (file: File, isBundle: boolean) => {
-  const formData = new FormData()
-  formData.append(isBundle ? 'bundle' : 'pkg', file)
-  return upload(
-    {
-      xhr: new XMLHttpRequest(),
-      data: formData,
-    },
-    false,
-    `/workspaces/current/plugin/upload/${isBundle ? 'bundle' : 'pkg'}`,
-  )
-}
-
-export const updateFromGitHub = async (
-  repoUrl: string,
-  selectedVersion: string,
-  selectedPackage: string,
-  originalPlugin: string,
-  newPlugin: string,
-) => {
-  return consoleClient.workspaces.current.plugin.upgrade.github.post({
-    body: {
-      repo: repoUrl,
-      version: selectedVersion,
-      package: selectedPackage,
-      original_plugin_unique_identifier: originalPlugin,
-      new_plugin_unique_identifier: newPlugin,
-    },
-  })
-}
-
-export const uploadGitHub = async (
-  repoUrl: string,
-  selectedVersion: string,
-  selectedPackage: string,
-  context?: ConsoleClientContext,
-) => {
-  return consoleClient.workspaces.current.plugin.upload.github.post(
-    {
-      body: {
-        repo: repoUrl,
-        version: selectedVersion,
-        package: selectedPackage,
-      },
-    },
-    { context },
-  )
+export const uploadFile = async (file: File, isBundle: boolean): Promise<unknown> => {
+  // Packages can be large: the upload transport keeps the legacy XHR behavior of no client timeout.
+  const options = { context: { onUploadProgress: () => {} } }
+  return isBundle
+    ? consoleClient.workspaces.current.plugin.upload.bundle.post(
+        { body: { bundle: file } },
+        options,
+      )
+    : consoleClient.workspaces.current.plugin.upload.pkg.post({ body: { pkg: file } }, options)
 }
 
 export const fetchManifestFromMarketPlace = async (uniqueIdentifier: string) => {
-  return getMarketplace<{ data: { plugin: PluginManifestInMarket; version: { version: string } } }>(
-    `/plugins/identifier?unique_identifier=${uniqueIdentifier}`,
-  )
+  return marketplaceClient.pluginByIdentifier({
+    query: { unique_identifier: uniqueIdentifier },
+  })
 }
 
 export const fetchBundleInfoFromMarketPlace = async ({
@@ -64,19 +23,15 @@ export const fetchBundleInfoFromMarketPlace = async ({
   name,
   version,
 }: Record<string, string>) => {
-  return getMarketplace<{ data: { version: { dependencies: Dependency[] } } }>(
-    `/bundles/${org}/${name}/${version}`,
-  )
+  return marketplaceClient.bundleDetail({
+    params: { organization: org!, bundleName: name!, version: version! },
+  })
 }
 
 export const fetchPluginInfoFromMarketPlace = async ({ org, name }: Record<string, string>) => {
-  return getMarketplace<{
-    data: { plugin: PluginInfoFromMarketPlace; version: { version: string } }
-  }>(`/plugins/${org}/${name}`)
-}
-
-export const checkTaskStatus = async (taskId: string) => {
-  return consoleClient.workspaces.current.plugin.tasks.byTaskId.get({ params: { task_id: taskId } })
+  return marketplaceClient.pluginDetail({
+    params: { organization: org!, pluginName: name! },
+  })
 }
 
 export const uninstallPlugin = async (

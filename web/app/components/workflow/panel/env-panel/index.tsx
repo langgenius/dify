@@ -217,7 +217,7 @@ const useEnvPanelActions = ({
       }
       try {
         const { updateEnvironmentVariables } = await import('@/service/workflow')
-        await updateEnvironmentVariables({ appId: resource.appId, ...patch }, { silent: true })
+        await updateEnvironmentVariables({ appId: resource.appId, ...patch })
         await emitVarsAndFeaturesUpdate(syncWorkflowDraft)
         return { persisted: true }
       } catch (error) {
@@ -310,7 +310,6 @@ const useEnvPanelActions = ({
       const parameterRules = await fetchModelParameterRulesForModel(
         nextModel.provider,
         nextModel.name,
-        { silent: true },
       )
 
       return () => {
@@ -829,7 +828,7 @@ const EnvPanel = () => {
           <button
             type="button"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="flex size-6 cursor-pointer items-center justify-center"
+            className="flex size-6 items-center justify-center"
             onClick={() => setShowEnvPanel(false)}
           >
             {/* oxlint-disable-next-line dify/prefer-tailwind-icons */}

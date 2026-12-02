@@ -1,17 +1,33 @@
 import json
+from dataclasses import dataclass
 from inspect import unwrap
 from unittest.mock import Mock
 
 import pytest
 from flask import Flask
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.console.snippets import snippet_workflow_draft_variable as module
 from graphon.variables import StringSegment, StringVariable
 from models.account import Account, AccountStatus
 from models.snippet import CustomizedSnippet
 from models.workflow import Workflow, WorkflowDraftVariable
+from tests.unit_tests.services.snippet_test_utils import make_snippet_service
+
+
+@dataclass(frozen=True)
+class _SnippetApplicationServices:
+    snippets: object
+
+
+@pytest.fixture(autouse=True)
+def snippet_application_services(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    services = _SnippetApplicationServices(snippets=make_snippet_service(sqlite_session_factory))
+    monkeypatch.setattr(module, "application_services", lambda: services)
 
 
 def _make_account() -> Account:
@@ -239,6 +255,46 @@ def test_variable_patch_returns_persisted_variable_without_committing_when_no_ch
         )
 
     assert result["id"] == variable.id
+
+
+def test_variable_get_returns_decoded_persisted_value(app: Flask, sqlite_session: Session) -> None:
+    """Given a persisted snippet variable, return its decoded value through the caller's session."""
+    variable = _make_node_variable("var-1")
+    _persist_variables(sqlite_session, variable)
+    sqlite_session.expunge_all()
+    api = module.SnippetVariableApi()
+    handler = unwrap(api.get)
+
+    with app.test_request_context("/"):
+        result = handler(api, sqlite_session, _make_account(), snippet=_make_snippet(), variable_id="var-1")
+
+    assert result["id"] == "var-1"
+    assert result["value"] == "value-var-1"
+
+
+def test_variable_patch_persists_and_returns_decoded_updated_value(app: Flask, sqlite_session: Session) -> None:
+    """Given a persisted snippet variable, update its value and return the decoded result without losing the row."""
+    variable = _make_node_variable("var-1")
+    _persist_variables(sqlite_session, variable)
+    sqlite_session.expunge_all()
+    api = module.SnippetVariableApi()
+    handler = unwrap(api.patch)
+
+    with app.test_request_context("/", method="PATCH", json={"value": "updated-value"}):
+        result = handler(
+            api,
+            module.WorkflowDraftVariableUpdatePayload(value="updated-value"),
+            sqlite_session,
+            _make_account(),
+            snippet=_make_snippet(),
+            variable_id="var-1",
+        )
+
+    assert result["value"] == "updated-value"
+    sqlite_session.expire_all()
+    stored = sqlite_session.get(WorkflowDraftVariable, "var-1")
+    assert stored is not None
+    assert stored.get_value(session=sqlite_session).value == "updated-value"
 
 
 def test_variable_delete_deletes_persisted_variable(

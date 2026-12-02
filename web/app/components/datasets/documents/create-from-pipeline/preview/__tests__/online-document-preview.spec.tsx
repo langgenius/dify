@@ -6,8 +6,7 @@ import DatasetDetailContext from '@/context/dataset-detail'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
-import { createDataSourceStore } from '../../data-source/store'
-import { DataSourceContext } from '../../data-source/store/provider'
+import { createDataSourceStore, DataSourceContext } from '../../data-source/store'
 import OnlineDocumentPreview from '../online-document-preview'
 
 // Uses global react-i18next mock from web/vitest.setup.ts

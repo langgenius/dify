@@ -1,13 +1,11 @@
 'use client'
 
-import type {
-  AppPagination,
-  AppPartial,
-  GetAppsData,
-} from '@dify/contracts/api/console/apps/types.gen'
+import type { AppPagination, AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { GetSystemFeaturesResponse } from '@dify/contracts/api/console/system-features/types.gen'
 import type { RefObject } from 'react'
+import type { AppListDialogHandles } from './app-list-dialogs'
+import type { AppListQuery } from './queries'
 import {
   AlertDialog,
   AlertDialogContent,
@@ -15,13 +13,8 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  keepPreviousData,
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useSuspenseQuery,
-} from '@tanstack/react-query'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
+import { useInfiniteQuery, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeleteAppForm } from '@/app/components/app/delete-app-form'
@@ -32,21 +25,20 @@ import { consoleQuery } from '@/service/console'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { AppCard } from './app-card'
 import { AppCardSkeleton } from './app-card-skeleton'
+import { AppListDialogs } from './app-list-dialogs'
 import { APP_LIST_GRID_CLASS_NAME } from './constants'
 import Empty from './empty'
 import FirstEmptyState from './first-empty-state'
 import { useAppListTour } from './hooks/use-app-list-tour'
 import { useWorkflowOnlineUsers } from './hooks/use-workflow-online-users'
+import { appsListInfiniteOptions, appsStarredQueryOptions } from './queries'
 import { ALL_APPS_HEADING_ID, AppListSectionHeading, StarredAppList } from './starred-app-list'
 
-const STARRED_APP_LIMIT = 100
 const STEP_BY_STEP_TOUR_APP_ROW_CARD_COUNT = 4
 const emptyStarredApps: AppPartial[] = []
 
 const getPreloadDistance = (scrollContainer: Element) =>
   Math.max(160, Math.min(scrollContainer.clientHeight * 0.25, 320))
-
-type AppListQuery = NonNullable<GetAppsData['query']>
 
 type DeleteAppDialogPayload = Pick<AppPartial, 'id' | 'name'> & {
   fallbackFocus: RefObject<HTMLElement | null>
@@ -56,7 +48,6 @@ type DeleteAppDialogPayload = Pick<AppPartial, 'id' | 'name'> & {
 type AppListCatalogProps = Readonly<{
   appListQuery: AppListQuery
   canCreateApp: boolean
-  dragging: boolean
   hasActiveFilters: boolean
   onCreateBlank: () => void
   onCreateLearnDify?: (app: RecommendedAppResponse) => void
@@ -97,7 +88,6 @@ function CatalogSkeleton() {
 function AppListCatalogContent({
   appListPages,
   canCreateApp,
-  dragging,
   hasActiveFilters,
   hasNextPage,
   isFetchNextPageError,
@@ -119,8 +109,16 @@ function AppListCatalogContent({
 }: AppListCatalogContentProps) {
   const { t } = useTranslation(['app', 'common'])
   const [deleteDialog] = useState(() => createAlertDialogHandle<DeleteAppDialogPayload>())
+  const [appListDialogs] = useState<AppListDialogHandles>(() => ({
+    edit: createDialogHandle(),
+    duplicate: createDialogHandle(),
+    switchApp: createDialogHandle(),
+    exportSecrets: createAlertDialogHandle(),
+  }))
   const deletion = useMutation(
-    consoleQuery.apps.byAppId.delete.mutationOptions({ context: { silent: true } }),
+    consoleQuery.apps.byAppId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const openDeleteDialog = useCallback(
     (app: Pick<AppPartial, 'id' | 'name'>, item: HTMLLIElement | null) =>
@@ -186,6 +184,7 @@ function AppListCatalogContent({
           {starredApps.length > 0 && (
             <StarredAppList
               apps={starredApps}
+              dialogs={appListDialogs}
               onDelete={openDeleteDialog}
               stepByStepTourCardTarget={
                 shouldHighlightStarredAppRow
@@ -229,6 +228,7 @@ function AppListCatalogContent({
                   <AppCard
                     key={app.id}
                     app={app}
+                    dialogs={appListDialogs}
                     onDelete={(item) => openDeleteDialog(app, item)}
                     onlineUsers={workflowOnlineUsersMap[app.id]}
                     onOpenTagManagement={onOpenTagManagement}
@@ -304,15 +304,14 @@ function AppListCatalogContent({
       )}
 
       {canCreateApp && !showFirstEmptyState && (
-        <div
-          className={`flex items-center justify-center gap-2 py-4 ${dragging ? 'text-text-accent' : 'text-text-quaternary'}`}
-        >
+        <div className="flex items-center justify-center gap-2 py-4 text-text-quaternary group-data-dragging/dsl-drop:text-text-accent">
           <span className="i-ri-drag-drop-line size-4" />
           <span className="system-xs-regular">
             {t(($) => $['newApp.dropDSLToCreateApp'], { ns: 'app' })}
           </span>
         </div>
       )}
+      <AppListDialogs handles={appListDialogs} />
       <AlertDialog
         handle={deleteDialog}
         onOpenChange={(open, details) => {
@@ -368,7 +367,6 @@ export function AppListCatalog(props: AppListCatalogProps) {
   const {
     appListQuery,
     canCreateApp,
-    dragging,
     hasActiveFilters,
     onCreateBlank,
     onCreateLearnDify,
@@ -386,31 +384,11 @@ export function AppListCatalog(props: AppListCatalogProps) {
     }),
   )
   const appList = useInfiniteQuery(
-    consoleQuery.apps.get.infiniteOptions({
-      input: (pageParam) => ({
-        query: {
-          ...appListQuery,
-          page: Number(pageParam),
-        },
-      }),
-      getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
-      initialPageParam: 1,
-      placeholderData: keepPreviousData,
+    appsListInfiniteOptions(appListQuery, {
       refetchInterval: isCollaborationEnabled ? 10000 : false,
     }),
   )
-  const starredAppList = useQuery(
-    consoleQuery.apps.starred.get.queryOptions({
-      input: {
-        query: {
-          ...appListQuery,
-          page: 1,
-          limit: STARRED_APP_LIMIT,
-        },
-      },
-      placeholderData: keepPreviousData,
-    }),
-  )
+  const starredAppList = useQuery(appsStarredQueryOptions(appListQuery))
 
   if (appList.data === undefined && appList.error) throw appList.error
 
@@ -421,7 +399,6 @@ export function AppListCatalog(props: AppListCatalogProps) {
     <AppListCatalogContent
       appListPages={appList.data.pages}
       canCreateApp={canCreateApp}
-      dragging={dragging}
       hasActiveFilters={hasActiveFilters}
       hasNextPage={appList.hasNextPage}
       isFetchNextPageError={appList.isFetchNextPageError}

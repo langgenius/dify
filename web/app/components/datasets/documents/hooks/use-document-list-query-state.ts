@@ -2,22 +2,31 @@ import type { inferParserType } from 'nuqs'
 import type { SortType } from '@/service/datasets'
 import { createParser, parseAsString, throttle, useQueryStates } from 'nuqs'
 import { useCallback, useMemo } from 'react'
-import { sanitizeStatusValue } from '../status-filter'
+import {
+  DEFAULT_DOCUMENT_LIST_KEYWORD,
+  DEFAULT_DOCUMENT_LIST_LIMIT,
+  DEFAULT_DOCUMENT_LIST_PAGE,
+  DEFAULT_DOCUMENT_LIST_SORT,
+  DEFAULT_DOCUMENT_LIST_STATUS,
+  sanitizeStatusValue,
+} from '../status-filter'
 
 const ALLOWED_SORT_VALUES: SortType[] = ['-created_at', 'created_at', '-hit_count', 'hit_count']
 
 const sanitizeSortValue = (value?: string | null): SortType => {
-  if (!value) return '-created_at'
+  if (!value) return DEFAULT_DOCUMENT_LIST_SORT
 
-  return (ALLOWED_SORT_VALUES.includes(value as SortType) ? value : '-created_at') as SortType
+  return (
+    ALLOWED_SORT_VALUES.includes(value as SortType) ? value : DEFAULT_DOCUMENT_LIST_SORT
+  ) as SortType
 }
 
 const sanitizePageValue = (value: number): number => {
-  return Number.isInteger(value) && value > 0 ? value : 1
+  return Number.isInteger(value) && value > 0 ? value : DEFAULT_DOCUMENT_LIST_PAGE
 }
 
 const sanitizeLimitValue = (value: number): number => {
-  return Number.isInteger(value) && value > 0 && value <= 100 ? value : 10
+  return Number.isInteger(value) && value > 0 && value <= 100 ? value : DEFAULT_DOCUMENT_LIST_LIMIT
 }
 
 const parseAsPage = createParser<number>({
@@ -26,7 +35,7 @@ const parseAsPage = createParser<number>({
     return Number.isNaN(n) || n <= 0 ? null : n
   },
   serialize: (value) => value.toString(),
-}).withDefault(1)
+}).withDefault(DEFAULT_DOCUMENT_LIST_PAGE)
 
 const parseAsLimit = createParser<number>({
   parse: (value) => {
@@ -34,19 +43,19 @@ const parseAsLimit = createParser<number>({
     return Number.isNaN(n) || n <= 0 || n > 100 ? null : n
   },
   serialize: (value) => value.toString(),
-}).withDefault(10)
+}).withDefault(DEFAULT_DOCUMENT_LIST_LIMIT)
 
 const parseAsDocStatus = createParser<string>({
   parse: (value) => sanitizeStatusValue(value),
   serialize: (value) => value,
-}).withDefault('all')
+}).withDefault(DEFAULT_DOCUMENT_LIST_STATUS)
 
 const parseAsDocSort = createParser<SortType>({
   parse: (value) => sanitizeSortValue(value),
   serialize: (value) => value,
-}).withDefault('-created_at' as SortType)
+}).withDefault(DEFAULT_DOCUMENT_LIST_SORT)
 
-const parseAsKeyword = parseAsString.withDefault('')
+const parseAsKeyword = parseAsString.withDefault(DEFAULT_DOCUMENT_LIST_KEYWORD)
 
 const documentListParsers = {
   page: parseAsPage,

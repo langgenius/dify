@@ -20,7 +20,7 @@ import {
   useSegmentListData,
   useSegmentSelection,
 } from './hooks'
-import { SegmentListContext, useSegmentListContext } from './segment-list-context'
+import { SegmentListContext } from './segment-list-context'
 
 const DEFAULT_LIMIT = 10
 
@@ -108,7 +108,6 @@ const Completed: FC<ICompletedProps> = ({
     currChunkId: modalState.currChunkId,
     isFullDocMode: segmentListDataHook.isFullDocMode,
     onCloseChildSegmentDetail: modalState.onCloseChildSegmentDetail,
-    refreshChunkListDataWithDetailChanged: segmentListDataHook.markOtherStatusListsStale,
     updateSegmentInCache: segmentListDataHook.updateSegmentInCache,
   })
 
@@ -156,6 +155,7 @@ const Completed: FC<ICompletedProps> = ({
           childSegments={childSegmentDataHook.childSegments}
           isLoadingSegmentList={segmentListDataHook.isLoadingSegmentList}
           isLoadingChildSegmentList={childSegmentDataHook.isLoadingChildSegmentList}
+          isPlaceholderChildSegmentList={childSegmentDataHook.isPlaceholderChildSegmentList}
           currSegmentId={modalState.currSegment?.segInfo?.id}
           onClickCard={modalState.onClickCard}
           onDeleteChildChunk={childSegmentDataHook.onDeleteChildChunk}
@@ -193,6 +193,7 @@ const Completed: FC<ICompletedProps> = ({
             segmentListRef={segmentListDataHook.segmentListRef}
             embeddingAvailable={embeddingAvailable}
             isLoadingSegmentList={segmentListDataHook.isLoadingSegmentList}
+            isPlaceholderSegmentList={segmentListDataHook.isPlaceholderSegmentList}
             segments={segmentListDataHook.segments}
             onChangeSwitch={segmentListDataHook.onChangeSwitch}
             onDelete={segmentListDataHook.onDelete}
@@ -258,7 +259,7 @@ const Completed: FC<ICompletedProps> = ({
       {/* Batch Action Buttons */}
       {selectionState.selectedSegmentIds.length > 0 && (
         <BatchAction
-          className="absolute bottom-16 left-0 z-20"
+          className="absolute inset-s-0 bottom-16 z-20"
           selectedIds={selectionState.selectedSegmentIds}
           disabled={!canEdit}
           onBatchEnable={() => segmentListDataHook.onChangeSwitch(true, '')}
@@ -270,8 +271,5 @@ const Completed: FC<ICompletedProps> = ({
     </SegmentListContext.Provider>
   )
 }
-
-export { useSegmentListContext }
-export type { SegmentListContextValue }
 
 export default Completed

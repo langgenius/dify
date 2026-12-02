@@ -32,13 +32,7 @@ from controllers.console.wraps import (
     setup_required,
 )
 from core.entities.provider_entities import ProviderConfig
-from core.plugin.entities.plugin_daemon import CredentialType
-from core.trigger.entities.api_entities import (
-    SubscriptionBuilderApiEntity,
-    TriggerProviderApiEntity,
-    TriggerProviderSubscriptionApiEntity,
-)
-from core.trigger.entities.entities import RequestLog, SubscriptionBuilderUpdater
+from core.plugin.entities.plugin_daemon import CredentialType, PluginDaemonInnerError
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -46,6 +40,12 @@ from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
 from models.provider_ids import TriggerProviderID
+from services.trigger.api_entities import (
+    SubscriptionBuilderApiEntity,
+    TriggerProviderApiEntity,
+    TriggerProviderSubscriptionApiEntity,
+)
+from services.trigger.builder_entities import RequestLog, SubscriptionBuilderUpdater
 from services.trigger.oauth_client_service import TriggerOAuthClientChangedError as TriggerOAuthClientChanged
 from services.trigger.oauth_client_service import TriggerOAuthClientConfigError
 from services.trigger.oauth_service import (
@@ -452,7 +452,7 @@ class TriggerSubscriptionBuilderBuildApi(Resource):
         provider: str,
         subscription_builder_id: str,
     ) -> dict[str, Any]:
-        """Build a subscription instance for a trigger provider"""
+        """Build the admitted workspace draft; keep provider rejection details out of the response."""
         try:
             # Use atomic update_and_build to prevent race conditions
             application_services().triggers.builders.update_and_build_builder(
@@ -469,6 +469,9 @@ class TriggerSubscriptionBuilderBuildApi(Resource):
             return SimpleResultResponse(result="success").model_dump(mode="json")
         except TriggerSubscriptionError as error:
             _raise_subscription_error(error)
+        except PluginDaemonInnerError as error:
+            logger.warning("Trigger subscription build failed with plugin code %s", error.code)
+            raise ValueError("Trigger provider could not build the subscription.") from error
         except Exception as e:
             logger.exception("Error building provider credential", exc_info=e)
             raise ValueError(str(e)) from e

@@ -26,6 +26,7 @@ jobs:
           filters: |
             external_e2e:
               - 'e2e/features/agent-v2/**'
+              - 'openspec/specs/*/spec.md'
               - 'e2e/features/step-definitions/agent-v2/**'
               - 'e2e/features/step-definitions/common/**'
               - 'e2e/features/support/**'
@@ -39,6 +40,7 @@ jobs:
               - 'e2e/tsconfig.json'
               - 'package.json'
               - 'pnpm-lock.yaml'
+              - 'patches/**'
               - '.github/workflows/post-merge.yml'
               - '.github/workflows/web-e2e.yml'
               - '.github/actions/setup-web/**'
@@ -77,8 +79,7 @@ jobs:
               - 'api/services/entities/agent_tool_inner.py'
               - 'api/services/errors/agent_tool_inner.py'
               - 'api/services/agent/**'
-              - 'api/services/app/agent_*.py'
-              - 'api/repositories/app/agent_*.py'
+              - 'api/repositories/agent/**'
               - 'api/extensions/application_services/agent.py'
               - 'api/models/agent.py'
               - 'api/models/agent_config_entities.py'
@@ -121,6 +122,7 @@ jobs:
               - 'web/service/webapp-address.ts'
               - 'web/package.json'
               - 'pnpm-workspace.yaml'
+              - 'patches/**'
 
   external-e2e:
     name: External Runtime E2E

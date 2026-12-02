@@ -1,15 +1,24 @@
 import type { CloudSandboxPlanState } from '../cloud-sandbox-retention'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import dayjs from 'dayjs'
-import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
+import { useState } from 'react'
 import { APP_PAGE_LIMIT } from '@/config'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { runDebouncedUserInteraction } from '@/test/debounce'
+import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createReactI18nextMock } from '@/test/i18n-mock'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import Logs from '../index'
-const render = (ui: React.ReactElement) =>
-  renderWithConsoleQuery(<NuqsTestingAdapter>{ui}</NuqsTestingAdapter>)
+
+const render = (ui: React.ReactElement, searchParams = '') => {
+  const { wrapper: UrlState, onUrlUpdate } = createNuqsTestWrapper({
+    searchParams,
+    hasMemory: true,
+  })
+  return { ...renderWithConsoleQuery(<UrlState>{ui}</UrlState>), onUrlUpdate }
+}
 
 vi.mock('react-i18next', () => {
   const mock = createReactI18nextMock()
@@ -26,24 +35,10 @@ vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path: string) => `https://docs.example.com${path}`,
 }))
 
-const mockReplace = vi.fn()
 const getChatConversations = vi.fn()
 const getCompletionConversations = vi.fn()
 const mockPlanState = vi.hoisted(() => ({
   value: 'unrestricted' as CloudSandboxPlanState,
-}))
-
-let mockSearchParams = new URLSearchParams()
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({
-    replace: mockReplace,
-  }),
-  usePathname: () => '/apps/app-1/logs',
-  useSearchParams: () => ({
-    get: (key: string) => mockSearchParams.get(key),
-    toString: () => mockSearchParams.toString(),
-  }),
 }))
 
 vi.mock('../cloud-sandbox-retention', async (importOriginal) => {
@@ -60,7 +55,6 @@ vi.mock('../retention-upgrade-notice', () => ({
 
 describe('Logs', () => {
   beforeEach(() => {
-    mockSearchParams = new URLSearchParams()
     mockPlanState.value = 'unrestricted'
     getChatConversations.mockReturnValue(new Promise(() => {}))
     getCompletionConversations.mockReturnValue(new Promise(() => {}))
@@ -113,11 +107,48 @@ describe('Logs', () => {
       has_more: false,
     })
 
-    render(<Logs appDetail={createAppDetailFixture({ id: 'app-3', mode: 'chat' })} />)
+    const { onUrlUpdate } = render(
+      <Logs appDetail={createAppDetailFixture({ id: 'app-3', mode: 'chat' })} />,
+    )
 
     await user.click(await screen.findByRole('button', { name: 'Go to page 2' }))
 
-    expect(mockReplace).toHaveBeenCalledWith('/apps/app-1/logs?page=2', { scroll: false })
+    await waitFor(() =>
+      expect(onUrlUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          queryString: '?page=2',
+          options: expect.objectContaining({ shallow: true }),
+        }),
+      ),
+    )
+    expect(getChatConversations.mock.calls.at(-1)?.[0].query.page).toBe(2)
+  })
+
+  it('keeps a typed Chatflow search focused and requests the first page once the keyword settles', async () => {
+    const { onUrlUpdate } = render(
+      <Logs appDetail={createAppDetailFixture({ id: 'chatflow-search', mode: 'advanced-chat' })} />,
+      '?page=2',
+    )
+    expect(getChatConversations.mock.calls.at(-1)?.[0].query.page).toBe(2)
+    getChatConversations.mockClear()
+
+    const search = screen.getByRole('searchbox', { name: /common\.operation\.search/ })
+    await runDebouncedUserInteraction(500, async (user) => {
+      await user.type(search, 'invoice')
+      expect(search).toHaveValue('invoice')
+      expect(search).toHaveFocus()
+      expect(getChatConversations).not.toHaveBeenCalled()
+      expect(onUrlUpdate).not.toHaveBeenCalled()
+    })
+
+    expect(getChatConversations).toHaveBeenCalledTimes(1)
+    expect(getChatConversations.mock.calls[0]?.[0].query).toMatchObject({
+      page: 1,
+      keyword: 'invoice',
+    })
+    expect(onUrlUpdate).toHaveBeenCalledOnce()
+    expect(onUrlUpdate.mock.calls[0]?.[0].searchParams.has('page')).toBe(false)
+    expect(search).toHaveFocus()
   })
 
   it('should query the last 30 days when a Sandbox user selects the longest period', async () => {
@@ -148,13 +179,15 @@ describe('Logs', () => {
     expect(
       await screen.findByRole('combobox', { name: /appLog\.filter\.period\.last30days/ }),
     ).toBeInTheDocument()
-    expect(getChatConversations.mock.calls.at(-1)?.[0]).toEqual(
-      expect.objectContaining({
-        query: expect.objectContaining({
-          start: dayjs().subtract(30, 'day').startOf('day').format('YYYY-MM-DD HH:mm'),
-          end: dayjs().endOf('day').format('YYYY-MM-DD HH:mm'),
+    await waitFor(() =>
+      expect(getChatConversations.mock.calls.at(-1)?.[0]).toEqual(
+        expect.objectContaining({
+          query: expect.objectContaining({
+            start: dayjs().subtract(30, 'day').startOf('day').format('YYYY-MM-DD HH:mm'),
+            end: dayjs().endOf('day').format('YYYY-MM-DD HH:mm'),
+          }),
         }),
-      }),
+      ),
     )
   })
 
@@ -231,13 +264,15 @@ describe('Logs', () => {
       await screen.findByRole('combobox', { name: /appLog\.filter\.period\.last7days/ }),
     )
     await user.click(await screen.findByText(/appLog\.filter\.period\.allTime/))
-    expect(getChatConversations.mock.calls.at(-1)?.[0]).toEqual(
-      expect.objectContaining({
-        query: expect.not.objectContaining({
-          start: expect.anything(),
-          end: expect.anything(),
+    await waitFor(() =>
+      expect(getChatConversations.mock.calls.at(-1)?.[0]).toEqual(
+        expect.objectContaining({
+          query: expect.not.objectContaining({
+            start: expect.anything(),
+            end: expect.anything(),
+          }),
         }),
-      }),
+      ),
     )
     unrestrictedRender.unmount()
 
@@ -260,6 +295,195 @@ describe('Logs', () => {
         }),
       }),
     )
+  })
+
+  it('keeps page 1 chat logs in the DOM without skeleton flash while page 2 is pending', async () => {
+    const user = userEvent.setup()
+    const makeConversation = (id: string, name: string) => ({
+      from_source: 'api',
+      status: 'normal',
+      summary: '',
+      id,
+      name,
+      from_account_name: 'demo-user',
+      read_at: null,
+      message_count: 2,
+      user_feedback_stats: { like: 0, dislike: 0 },
+      admin_feedback_stats: { like: 0, dislike: 0 },
+      updated_at: 1710000000,
+      created_at: 1710000000,
+      annotated: false,
+    })
+    const page2Deferred = createDeferred<{
+      has_more: boolean
+      limit: number
+      page: number
+      total: number
+      data: ReturnType<typeof makeConversation>[]
+    }>()
+    getChatConversations.mockImplementation((input?: { query?: { page?: number } }) => {
+      if (input?.query?.page === 2) return page2Deferred.promise
+      return Promise.resolve({
+        has_more: true,
+        limit: APP_PAGE_LIMIT,
+        page: 1,
+        total: APP_PAGE_LIMIT + 5,
+        data: [makeConversation('conv-page-1', 'Page 1 conversation')],
+      })
+    })
+
+    render(<Logs appDetail={createAppDetailFixture({ id: 'app-paging', mode: 'chat' })} />)
+
+    expect(await screen.findByText('Page 1 conversation')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Go to page 2' }))
+    await waitFor(() =>
+      expect(getChatConversations).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: expect.objectContaining({ page: 2 }),
+        }),
+      ),
+    )
+
+    // Page 1 rows must stay rendered (no skeleton flash) while page 2 is pending.
+    expect(screen.getByText('Page 1 conversation')).toBeInTheDocument()
+    expect(screen.queryByRole('row', { busy: true })).not.toBeInTheDocument()
+    const tbody = screen.getByRole('table').querySelector('tbody')
+    expect(tbody).toHaveAttribute('aria-busy', 'true')
+    expect(tbody).toHaveClass('opacity-60')
+    expect(screen.getByRole('button', { name: 'Go to page 1' })).toBeInTheDocument()
+
+    await act(async () => {
+      page2Deferred.resolve({
+        has_more: false,
+        limit: APP_PAGE_LIMIT,
+        page: 2,
+        total: APP_PAGE_LIMIT + 5,
+        data: [makeConversation('conv-page-2', 'Page 2 conversation')],
+      })
+    })
+
+    expect(await screen.findByText('Page 2 conversation')).toBeInTheDocument()
+    expect(screen.queryByText('Page 1 conversation')).not.toBeInTheDocument()
+    expect(screen.getByRole('table').querySelector('tbody')).not.toHaveAttribute('aria-busy')
+  })
+
+  it('keeps existing chat logs visible while keyword filter request is pending', async () => {
+    const makeConversation = (id: string, name: string) => ({
+      from_source: 'api',
+      status: 'normal',
+      summary: '',
+      id,
+      name,
+      from_account_name: 'demo-user',
+      read_at: null,
+      message_count: 1,
+      user_feedback_stats: { like: 0, dislike: 0 },
+      admin_feedback_stats: { like: 0, dislike: 0 },
+      updated_at: 1710000000,
+      created_at: 1710000000,
+      annotated: false,
+    })
+    const searchDeferred = createDeferred<{
+      has_more: boolean
+      limit: number
+      page: number
+      total: number
+      data: ReturnType<typeof makeConversation>[]
+    }>()
+    getChatConversations.mockImplementation((input?: { query?: { keyword?: string } }) => {
+      if (input?.query?.keyword === 'alpha') return searchDeferred.promise
+      return Promise.resolve({
+        has_more: false,
+        limit: APP_PAGE_LIMIT,
+        page: 1,
+        total: 2,
+        data: [makeConversation('conv-initial', 'Initial chat log')],
+      })
+    })
+
+    render(<Logs appDetail={createAppDetailFixture({ id: 'app-search', mode: 'chat' })} />)
+    expect(await screen.findByText('Initial chat log')).toBeInTheDocument()
+
+    await runDebouncedUserInteraction(500, async (debouncedUser) => {
+      await debouncedUser.type(
+        screen.getByRole('searchbox', { name: 'common.operation.search' }),
+        'alpha',
+      )
+    })
+
+    await waitFor(() =>
+      expect(getChatConversations).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: expect.objectContaining({ keyword: 'alpha' }),
+        }),
+      ),
+    )
+    expect(screen.getByText('Initial chat log')).toBeInTheDocument()
+    expect(screen.queryByRole('row', { busy: true })).not.toBeInTheDocument()
+
+    await act(async () => {
+      searchDeferred.resolve({
+        has_more: false,
+        limit: APP_PAGE_LIMIT,
+        page: 1,
+        total: 1,
+        data: [makeConversation('conv-filtered', 'Alpha match log')],
+      })
+    })
+
+    expect(await screen.findByText('Alpha match log')).toBeInTheDocument()
+    expect(screen.queryByText('Initial chat log')).not.toBeInTheDocument()
+  })
+
+  it('does not retain previous app logs when switching to another appId', async () => {
+    const user = userEvent.setup()
+    getChatConversations.mockImplementation((input?: { params?: { app_id?: string } }) => {
+      if (input?.params?.app_id === 'app-two') return new Promise(() => {})
+      return Promise.resolve({
+        has_more: false,
+        limit: APP_PAGE_LIMIT,
+        page: 1,
+        total: 1,
+        data: [
+          {
+            from_source: 'api',
+            status: 'normal',
+            summary: '',
+            id: 'conv-app-1',
+            name: 'App 1 private log',
+            from_account_name: 'demo-user',
+            read_at: null,
+            message_count: 1,
+            user_feedback_stats: { like: 0, dislike: 0 },
+            admin_feedback_stats: { like: 0, dislike: 0 },
+            updated_at: 1710000000,
+            created_at: 1710000000,
+            annotated: false,
+          },
+        ],
+      })
+    })
+
+    function Harness() {
+      const [appId, setAppId] = useState('app-one')
+      return (
+        <>
+          <button type="button" onClick={() => setAppId('app-two')}>
+            Switch app
+          </button>
+          <Logs appDetail={createAppDetailFixture({ id: appId, mode: 'chat' })} />
+        </>
+      )
+    }
+
+    render(<Harness />)
+    expect(await screen.findByText('App 1 private log')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Switch app' }))
+
+    await waitFor(() => expect(screen.queryByText('App 1 private log')).not.toBeInTheDocument())
+    expect(screen.getByRole('row', { busy: true })).toBeInTheDocument()
   })
 })
 

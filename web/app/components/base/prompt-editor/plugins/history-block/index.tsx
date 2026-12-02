@@ -4,15 +4,10 @@ import { mergeRegister } from '@lexical/utils'
 import { noop } from 'es-toolkit/function'
 import { $insertNodes, COMMAND_PRIORITY_EDITOR, createCommand } from 'lexical'
 import { memo, useEffect } from 'react'
+import { DELETE_HISTORY_BLOCK_COMMAND } from './commands'
 import { $createHistoryBlockNode, HistoryBlockNode } from './node'
 
-export const INSERT_HISTORY_BLOCK_COMMAND = createCommand('INSERT_HISTORY_BLOCK_COMMAND')
-export const DELETE_HISTORY_BLOCK_COMMAND = createCommand('DELETE_HISTORY_BLOCK_COMMAND')
-
-export type RoleName = {
-  user: string
-  assistant: string
-}
+export const INSERT_HISTORY_BLOCK_COMMAND = createCommand<void>('INSERT_HISTORY_BLOCK_COMMAND')
 
 const HistoryBlock = memo(
   ({

@@ -1,14 +1,16 @@
 import type { SnippetWorkflow } from '@/types/snippet'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import isEqual from 'fast-deep-equal'
 import { useEffect, useMemo, useState } from 'react'
 import { useWorkflowStore } from '@/app/components/workflow/store'
+import { reportRequestError } from '@/app/query-error-toast'
+import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
 import {
   fetchSnippetDraftWorkflow,
-  useSnippetDefaultBlockConfigs,
-  useSnippetPublishedWorkflow,
-} from '@/service/use-snippet-workflows'
-import { buildSnippetDetailPayload, useSnippetApiDetail } from '@/service/use-snippets'
+  snippetPublishedWorkflowQueryOptions,
+} from '@/service/snippet-queries'
+import { buildSnippetDetailPayload } from '../utils/snippet-detail-payload'
 
 const normalizeNodesDefaultConfigs = (nodesDefaultConfigs: unknown) => {
   if (!nodesDefaultConfigs || typeof nodesDefaultConfigs !== 'object') return {}
@@ -48,19 +50,29 @@ type DraftWorkflowState = {
 
 export const useSnippetInit = (snippetId: string) => {
   const workflowStore = useWorkflowStore()
-  const snippetApiDetail = useSnippetApiDetail(snippetId)
+  const snippetApiDetail = useQuery(
+    consoleQuery.workspaces.current.customizedSnippets.bySnippetId.get.queryOptions({
+      input: snippetId ? { params: { snippet_id: snippetId } } : skipToken,
+    }),
+  )
   const [draftWorkflowState, setDraftWorkflowState] = useState<DraftWorkflowState>({
     snippetId: '',
     isLoaded: false,
   })
-  useSnippetDefaultBlockConfigs(snippetId, (nodesDefaultConfigs) => {
+  const defaultBlockConfigsQuery = useQuery(
+    consoleQuery.snippets.bySnippetId.workflows.defaultWorkflowBlockConfigs.get.queryOptions({
+      input: snippetId ? { params: { snippet_id: snippetId } } : skipToken,
+    }),
+  )
+  const publishedWorkflowQuery = useQuery(snippetPublishedWorkflowQueryOptions(snippetId))
+
+  useEffect(() => {
+    if (defaultBlockConfigsQuery.data === undefined) return
+
     workflowStore.setState({
-      nodesDefaultConfigs: normalizeNodesDefaultConfigs(nodesDefaultConfigs),
+      nodesDefaultConfigs: normalizeNodesDefaultConfigs(defaultBlockConfigsQuery.data),
     })
-  })
-  const publishedWorkflowQuery = useSnippetPublishedWorkflow(snippetId, (publishedWorkflow) => {
-    workflowStore.getState().setPublishedAt(publishedWorkflow.created_at)
-  })
+  }, [defaultBlockConfigsQuery.data, workflowStore])
 
   useEffect(() => {
     if (publishedWorkflowQuery.isLoading) return
@@ -91,10 +103,11 @@ export const useSnippetInit = (snippetId: string) => {
           isLoaded: true,
         })
       })
-      .catch(() => {
-        // Keep the canvas gated on unexpected draft fetch failures.
+      .catch((error: unknown) => {
+        // Keep the canvas gated on unexpected draft fetch failures and report them.
         // `fetchSnippetDraftWorkflow` resolves with undefined for 404, so this
         // branch represents a real initialization failure rather than "no draft".
+        if (!ignore) reportRequestError(error)
       })
 
     return () => {
@@ -140,7 +153,6 @@ export const useSnippetInit = (snippetId: string) => {
   ])
 
   return {
-    ...snippetApiDetail,
     data,
     isLoading:
       snippetApiDetail.isLoading || publishedWorkflowQuery.isLoading || isDraftWorkflowLoading,

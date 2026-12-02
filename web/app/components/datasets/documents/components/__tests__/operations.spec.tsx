@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import Operations from '../operations'
 
 const mockPush = vi.fn()
@@ -92,6 +93,7 @@ describe('Operations', () => {
   }
 
   const defaultProps = {
+    onRename: vi.fn(),
     embeddingAvailable: true,
     datasetId: 'dataset-1',
     detail: defaultDetail,
@@ -233,6 +235,30 @@ describe('Operations', () => {
         }),
       )
     })
+
+    it('optimistically updates switch state before request resolves and rolls back on failure', async () => {
+      const user = userEvent.setup()
+      const pendingEnable = createDeferred<{ result: 'success' }>()
+      mockEnable.mockReturnValueOnce(pendingEnable.promise)
+      render(
+        <Operations {...defaultProps} scene="list" detail={{ ...defaultDetail, enabled: false }} />,
+      )
+      const switchElement = screen.getByRole('switch', {
+        name: 'datasetDocuments.list.status.enabled: Test Document',
+      })
+      expect(switchElement).toHaveAttribute('aria-checked', 'false')
+
+      await user.click(switchElement)
+      await waitFor(() => expect(switchElement).toHaveAttribute('aria-checked', 'true'))
+
+      await act(async () => {
+        pendingEnable.reject(new Error('Switch failed'))
+      })
+
+      expect(await screen.findByText('Switch failed')).toBeInTheDocument()
+      await waitFor(() => expect(switchElement).toHaveAttribute('aria-checked', 'false'))
+      expect(mockOnUpdate).not.toHaveBeenCalled()
+    })
   })
 
   describe('settings navigation', () => {
@@ -302,6 +328,39 @@ describe('Operations', () => {
           params: { dataset_id: 'dataset-1', action: 'un_archive' },
           query: { document_id: ['doc-1'] },
         })
+      })
+    })
+
+    it('optimistically disables switch and switches action to unarchive before archive settles, rolling back on error', async () => {
+      const user = userEvent.setup()
+      const pendingArchive = createDeferred<{ result: 'success' }>()
+      mockArchive.mockReturnValueOnce(pendingArchive.promise)
+      render(<Operations {...defaultProps} scene="list" />)
+
+      await openPopover(user)
+      await user.click(
+        screen.getByRole('menuitem', { name: 'datasetDocuments.list.action.archive' }),
+      )
+
+      const getSwitch = () =>
+        screen.getByRole('switch', {
+          name: 'datasetDocuments.list.status.enabled: Test Document',
+        })
+      await waitFor(() => expect(getSwitch()).toHaveAttribute('aria-disabled', 'true'))
+
+      await openPopover(user)
+      expect(
+        screen.getByRole('menuitem', { name: 'datasetDocuments.list.action.unarchive' }),
+      ).toBeInTheDocument()
+
+      await act(async () => {
+        pendingArchive.reject(new Error('Archive failed'))
+      })
+
+      expect(await screen.findByText('Archive failed')).toBeInTheDocument()
+      await waitFor(() => {
+        expect(getSwitch()).not.toHaveAttribute('aria-disabled', 'true')
+        expect(getSwitch()).toHaveAttribute('aria-checked', 'true')
       })
     })
 

@@ -15,7 +15,7 @@ import { ActionButtons } from './common/action-buttons'
 import ChunkContent from './common/chunk-content'
 import Dot from './common/dot'
 import { SegmentIndexTag } from './common/segment-index-tag'
-import { useSegmentListContext } from './index'
+import { useSegmentListContext } from './segment-list-context'
 
 type IChildSegmentDetailProps = {
   chunkId: string
@@ -75,7 +75,7 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
       <div
         className={cn(
           'flex items-center justify-between',
-          fullScreen ? 'border border-divider-subtle py-3 pr-4 pl-6' : 'pt-3 pr-3 pl-4',
+          fullScreen ? 'border border-divider-subtle py-3 ps-6 pe-4' : 'ps-4 pe-3 pt-3',
         )}
       >
         <div className="flex flex-col">
@@ -105,7 +105,7 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
                 loading={loading}
                 isChildChunk={true}
               />
-              <Separator orientation="vertical" className="mr-2 ml-4 h-3.5" />
+              <Separator orientation="vertical" className="ms-4 me-2 h-3.5" />
             </>
           )}
           <button
@@ -113,7 +113,7 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
             aria-label={t(($) => $[fullScreen ? 'operation.zoomOut' : 'operation.zoomIn'], {
               ns: 'common',
             })}
-            className="mr-1 flex size-8 cursor-pointer items-center justify-center border-none bg-transparent p-1.5"
+            className="me-1 flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={toggleFullScreen}
           >
             {fullScreen ? (
@@ -125,7 +125,7 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
           <button
             type="button"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="flex size-8 cursor-pointer items-center justify-center border-none bg-transparent p-1.5"
+            className="flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={onCancel}
           >
             <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />

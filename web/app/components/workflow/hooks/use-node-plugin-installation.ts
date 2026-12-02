@@ -9,7 +9,8 @@ import { CollectionType } from '@/app/components/tools/types'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { getToolListQueryKey } from '@/app/components/tools/utils/tool-list-query-key'
 import { consoleQuery } from '@/service/console'
-import { useAllTriggerPlugins, useInvalidateAllTriggerPlugins } from '@/service/use-triggers'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { useStore } from '../store'
 import { BlockEnum } from '../types'
 import {
@@ -128,7 +129,7 @@ const useToolInstallation = (
   const canInstall = Boolean(data.plugin_unique_identifier) && canInstallPlugin
 
   const onInstallSuccess = useCallback(() => {
-    if (toolListQueryKey) queryClient.invalidateQueries({ queryKey: toolListQueryKey })
+    if (toolListQueryKey) void invalidateQueryKeys(queryClient, [toolListQueryKey])
   }, [queryClient, toolListQueryKey])
 
   const shouldDim = (!!collectionInfo && !isResolved) || (isResolved && !matchedCollection)
@@ -148,8 +149,8 @@ const useTriggerInstallation = (
   enabled: boolean,
   canInstallPlugin: boolean,
 ): InstallationState => {
-  const triggerPluginsQuery = useAllTriggerPlugins(enabled)
-  const invalidateTriggers = useInvalidateAllTriggerPlugins()
+  const triggerPluginsQuery = useQuery(allTriggerPluginsQueryOptions(enabled))
+  const queryClient = useQueryClient()
 
   const triggerProviders = triggerPluginsQuery.data
   const isLoading = triggerPluginsQuery.isLoading
@@ -165,8 +166,10 @@ const useTriggerInstallation = (
   const canInstall = Boolean(data.plugin_unique_identifier) && canInstallPlugin
 
   const onInstallSuccess = useCallback(() => {
-    invalidateTriggers()
-  }, [invalidateTriggers])
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }),
+    ])
+  }, [queryClient])
 
   const shouldDim = isLoading || (!isLoading && !!triggerProviders && !matchedProvider)
 
@@ -199,9 +202,7 @@ const useDataSourceInstallation = (
   const canInstall = Boolean(data.plugin_unique_identifier) && canInstallPlugin
 
   const onInstallSuccess = useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.rag.pipelines.datasourcePlugins.get.key(),
-    })
+    void invalidateQueryKeys(queryClient, [consoleQuery.rag.pipelines.datasourcePlugins.get.key()])
   }, [queryClient])
 
   const hasLoadedList = dataSourceList !== undefined

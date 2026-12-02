@@ -1,12 +1,5 @@
-import type { ModalContextState } from '@/context/modal-context'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import {
-  act,
-  fireEvent,
-  render as renderWithoutPricing,
-  screen,
-  waitFor,
-} from '@testing-library/react'
+import { QueryClient } from '@tanstack/react-query'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -14,6 +7,7 @@ import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-dat
 import { AuthHeaderPrefix, AuthType } from '@/app/components/tools/types'
 import { toast } from '@/app/notifications'
 import { parseParamsSchema } from '@/service/tools'
+import { renderWithConsoleQuery } from '@/test/console/query-data'
 import EditCustomCollectionModal from '../index'
 
 const onPricingUrlUpdate = vi.hoisted(() => vi.fn())
@@ -23,19 +17,6 @@ vi.mock('@/service/tools', () => ({
 }))
 const parseParamsSchemaMock = vi.mocked(parseParamsSchema)
 
-vi.mock('@/context/modal-context', () => ({
-  useModalContext: (): ModalContextState => ({
-    hasBlockingModalOpen: false,
-    setShowModerationSettingModal: vi.fn(),
-    setShowExternalDataToolModal: vi.fn(),
-    setShowAnnotationFullModal: vi.fn(),
-    setShowModelModal: vi.fn(),
-    setShowExternalKnowledgeAPIModal: vi.fn(),
-    setShowOpeningModal: vi.fn(),
-    setShowUpdatePluginModal: vi.fn(),
-  }),
-}))
-
 vi.mock('@/context/i18n', async () => {
   const actual = await vi.importActual<typeof import('@/context/i18n')>('@/context/i18n')
   return {
@@ -44,9 +25,9 @@ vi.mock('@/context/i18n', async () => {
   }
 })
 
-function render(...args: Parameters<typeof renderWithoutPricing>) {
+function render(...args: Parameters<typeof renderWithConsoleQuery>) {
   args[0] = <NuqsTestingAdapter onUrlUpdate={onPricingUrlUpdate}>{args[0]}</NuqsTestingAdapter>
-  return renderWithoutPricing(...args)
+  return renderWithConsoleQuery(...args)
 }
 
 describe('EditCustomCollectionModal', () => {
@@ -332,7 +313,7 @@ describe('EditCustomCollectionModal', () => {
       })
 
       await waitFor(() => {
-        expect(screen.getByText('newOp'))!.toBeInTheDocument()
+        expect(screen.getByText('newOp')).toBeInTheDocument()
       })
     })
 
@@ -379,9 +360,8 @@ describe('EditCustomCollectionModal', () => {
       const client = new QueryClient()
       client.setQueryData(emojiCatalogOptions.queryKey, [])
       render(
-        <QueryClientProvider client={client}>
-          <EditCustomCollectionModal payload={undefined} onHide={mockOnHide} onAdd={mockOnAdd} />
-        </QueryClientProvider>,
+        <EditCustomCollectionModal payload={undefined} onHide={mockOnHide} onAdd={mockOnAdd} />,
+        { queryClient: client },
       )
       await user.type(
         screen.getByPlaceholderText('tools.createTool.toolNamePlaceHolder'),
@@ -443,9 +423,9 @@ describe('EditCustomCollectionModal', () => {
     it('should display tool information in the table', () => {
       renderModal({ payload: payloadWithTools })
 
-      expect(screen.getByText('testOp'))!.toBeInTheDocument()
-      expect(screen.getByText('Test operation'))!.toBeInTheDocument()
-      expect(screen.getByText('POST'))!.toBeInTheDocument()
+      expect(screen.getByText('testOp')).toBeInTheDocument()
+      expect(screen.getByText('Test operation')).toBeInTheDocument()
+      expect(screen.getByText('POST')).toBeInTheDocument()
     })
   })
 
@@ -520,13 +500,13 @@ describe('EditCustomCollectionModal', () => {
     it('should extract path from full URL', () => {
       renderModal({ payload: payloadWithVariousUrls('https://api.example.com/users/list') })
 
-      expect(screen.getByText('/users/list'))!.toBeInTheDocument()
+      expect(screen.getByText('/users/list')).toBeInTheDocument()
     })
 
     it('should handle URL with encoded characters', () => {
       renderModal({ payload: payloadWithVariousUrls('https://api.example.com/users%20list') })
 
-      expect(screen.getByText('/users list'))!.toBeInTheDocument()
+      expect(screen.getByText('/users list')).toBeInTheDocument()
     })
 
     it('should handle invalid URL by returning the original string', () => {
@@ -534,7 +514,7 @@ describe('EditCustomCollectionModal', () => {
 
       // Should show the original string
       // Should show the original string
-      expect(screen.getByText('not-a-valid-url'))!.toBeInTheDocument()
+      expect(screen.getByText('not-a-valid-url')).toBeInTheDocument()
     })
   })
 
@@ -544,8 +524,8 @@ describe('EditCustomCollectionModal', () => {
       renderModal()
 
       const link = screen.getByText('tools.createTool.viewSchemaSpec')
-      expect(link.closest('a'))!.toHaveAttribute('href', 'https://swagger.io/specification/')
-      expect(link.closest('a'))!.toHaveAttribute('target', '_blank')
+      expect(link.closest('a')).toHaveAttribute('href', 'https://swagger.io/specification/')
+      expect(link.closest('a')).toHaveAttribute('target', '_blank')
     })
   })
 })

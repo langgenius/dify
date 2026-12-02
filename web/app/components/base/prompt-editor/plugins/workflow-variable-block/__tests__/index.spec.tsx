@@ -7,8 +7,8 @@ import {
   waitForEditorReady,
 } from '../../__tests__/test-helpers'
 import { CustomTextNode } from '../../custom-text/node'
+import { DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '../commands'
 import {
-  DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND,
   INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND,
   WorkflowVariableBlock,
   WorkflowVariableBlockNode,

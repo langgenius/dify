@@ -23,7 +23,7 @@ function AutocompleteTypeExamples() {
   const filteredItems = useAutocompleteFilteredItems<string>()
 
   // @ts-expect-error internally filtered items are read-only
-  filteredItems.push('workflow')
+  filteredItems[0] = 'workflow'
 
   return null
 }

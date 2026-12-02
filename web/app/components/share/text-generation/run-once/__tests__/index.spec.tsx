@@ -190,7 +190,7 @@ describe('RunOnce', () => {
       })
     })
 
-    expect(screen.getByText('common.imageUploader.imageUpload'))!.toBeInTheDocument()
+    expect(screen.getByText('common.imageUploader.imageUpload')).toBeInTheDocument()
   })
 
   it('should update inputs when user edits fields', async () => {
@@ -289,7 +289,7 @@ describe('RunOnce', () => {
     const stopButton = screen.getByRole('button', {
       name: 'share.generation.stopRun:{"defaultValue":"Stop Run"}',
     })
-    expect(stopButton)!.toBeDisabled()
+    expect(stopButton).toBeDisabled()
   })
 
   describe('select input type', () => {
@@ -485,7 +485,7 @@ describe('RunOnce', () => {
       })
       onInputsChange.mockClear()
 
-      const codeEditor = screen.getByTestId('monaco-editor')
+      const codeEditor = await screen.findByTestId('monaco-editor')
       await user.click(codeEditor)
       await user.paste('{"key": "value"}')
 
@@ -523,7 +523,7 @@ describe('RunOnce', () => {
         expect(onInputsChange).toHaveBeenCalled()
       })
       expect(screen.queryByText('Hidden Input')).not.toBeInTheDocument()
-      expect(screen.getByText('Visible Input'))!.toBeInTheDocument()
+      expect(screen.getByText('Visible Input')).toBeInTheDocument()
     })
 
     it('should show optional label for non-required fields', async () => {
@@ -545,7 +545,7 @@ describe('RunOnce', () => {
       await waitFor(() => {
         expect(onInputsChange).toHaveBeenCalled()
       })
-      expect(screen.getByText('workflow.panel.optional'))!.toBeInTheDocument()
+      expect(screen.getByText('workflow.panel.optional')).toBeInTheDocument()
     })
   })
 
@@ -635,7 +635,7 @@ describe('RunOnce', () => {
         expect(onInputsChange).toHaveBeenCalled()
       })
       const input = screen.getByRole('textbox', { name: 'Text Input' })
-      expect(input)!.toHaveAttribute('maxLength', '100')
+      expect(input).toHaveAttribute('maxLength', '100')
     })
   })
 })

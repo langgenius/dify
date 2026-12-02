@@ -6,7 +6,8 @@
     "check": "vp run check:cached",
     "check:fix": "vp run lint:eslint:fix && vp check --fix",
     "dev": "concurrently -k -n vinext,proxy \"vp run dify-web#dev\" \"vp run dify-web#dev:proxy\"",
-    "knip": "knip --workspace web",
+    "knip": "knip --workspace web --workspace './packages/*' --workspace '!packages/contracts' --workspace '!packages/migrate-no-unchecked-indexed-access' --treat-config-hints-as-errors --treat-tag-hints-as-errors",
+    "knip:cycles": "knip --workspace web --workspace './packages/*' --workspace '!packages/contracts' --workspace '!packages/migrate-no-unchecked-indexed-access' --cycles --reporter cycles",
     "knip:production": "knip --workspace web --production --include files",
     "knip:production-unused-check": "node ./packages/tooling/scripts/check-web-production-unused-after-knip-fix.ts",
     "prepare": "vp config",
@@ -26,7 +27,6 @@
     "@iconify-json/logos": "catalog:",
     "@iconify-json/ri": "catalog:",
     "@types/node": "catalog:",
-    "@typescript/native": "catalog:",
     "concurrently": "catalog:",
     "eslint": "catalog:",
     "knip": "catalog:",
@@ -36,7 +36,7 @@
     "vite-plus": "catalog:"
   },
   "engines": {
-    "node": "^24.22.1"
+    "node": "^24.22.3"
   },
-  "packageManager": "pnpm@12.16.1"
+  "packageManager": "pnpm@12.23.0"
 }

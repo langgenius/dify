@@ -49,6 +49,7 @@ import { hasPermission } from '@/utils/permission'
 import { HomeBanner } from '../banner/home-banner'
 import { HomeIntro } from '../home-intro'
 import { HomeShell } from '../home-shell'
+import { homeExploreAppsQueryOptions, homeRecentAppsQueryOptions } from '../queries'
 import { TemplateCard } from '../template-card'
 import { HomeRecommendations } from './recommendations'
 import { HomeTemplatesHeader } from './templates-header'
@@ -68,14 +69,7 @@ export function HomeContent() {
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const [templatesQuery, recentAppsQuery] = useSuspenseQueries({
-    queries: [
-      consoleQuery.explore.apps.get.queryOptions({
-        input: { query: { language: locale } },
-      }),
-      consoleQuery.apps.recent.get.queryOptions({
-        input: { query: { limit: 8 } },
-      }),
-    ],
+    queries: [homeExploreAppsQueryOptions(locale), homeRecentAppsQueryOptions()],
   })
   const templatesData = templatesQuery.data
   const continueWorkApps = recentAppsQuery.data.data
@@ -380,10 +374,9 @@ export function HomeContent() {
       try {
         const appDetail = await queryClient.query({
           ...consoleQuery.explore.apps.byAppId.get.queryOptions({
-            context: { silent: true },
+            meta: { errorToast: false },
             input: { params: { app_id: appId } },
           }),
-          staleTime: 0,
         })
         if (!canCreateTemplate(appDetail.mode))
           throw new Error('Template creation is not permitted')

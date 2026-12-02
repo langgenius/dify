@@ -1,7 +1,7 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { NumberField as BaseNumberField } from '@base-ui/react/number-field'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
@@ -30,10 +30,10 @@ const numberFieldGroupVariants = cva(
     },
   },
 )
-type NumberFieldSize = NonNullable<VariantProps<typeof numberFieldGroupVariants>['size']>
+type NumberFieldSize = NonNullable<NonNullableVariantProps<typeof numberFieldGroupVariants>['size']>
 
 type NumberFieldGroupProps = BaseNumberField.Group.Props &
-  VariantProps<typeof numberFieldGroupVariants>
+  NonNullableVariantProps<typeof numberFieldGroupVariants>
 
 function NumberFieldGroup({ className, size = 'medium', ...props }: NumberFieldGroupProps) {
   return (
@@ -67,7 +67,7 @@ const numberFieldInputVariants = cva(
 )
 
 type NumberFieldInputProps = Omit<BaseNumberField.Input.Props, 'size'> &
-  VariantProps<typeof numberFieldInputVariants>
+  NonNullableVariantProps<typeof numberFieldInputVariants>
 
 function NumberFieldInput({ className, size = 'medium', ...props }: NumberFieldInputProps) {
   return (
@@ -96,7 +96,7 @@ const numberFieldUnitVariants = cva(
 )
 
 type NumberFieldUnitProps = React.ComponentProps<'span'> &
-  VariantProps<typeof numberFieldUnitVariants>
+  NonNullableVariantProps<typeof numberFieldUnitVariants>
 
 function NumberFieldUnit({ className, size = 'medium', ...props }: NumberFieldUnitProps) {
   return <span className={cn(numberFieldUnitVariants({ size }), className)} {...props} />
@@ -162,7 +162,7 @@ const numberFieldControlButtonVariants = cva(
 )
 
 type NumberFieldButtonVariantProps = Omit<
-  VariantProps<typeof numberFieldControlButtonVariants>,
+  NonNullableVariantProps<typeof numberFieldControlButtonVariants>,
   'direction'
 >
 

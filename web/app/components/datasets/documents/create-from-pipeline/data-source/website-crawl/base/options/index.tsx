@@ -73,8 +73,9 @@ const Options = ({ variables, step, runDisabled, onSubmit }: OptionsProps) => {
       }}
     >
       <div className="flex items-center gap-x-1 px-4 py-2">
-        <div
-          className="flex grow cursor-pointer items-center gap-x-0.5 select-none"
+        <button
+          type="button"
+          className="flex grow items-center gap-x-0.5 text-start select-none focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
           onClick={foldToggle}
         >
           <span className="system-sm-semibold-uppercase text-text-secondary">
@@ -87,7 +88,7 @@ const Options = ({ variables, step, runDisabled, onSubmit }: OptionsProps) => {
               cn('size-4 shrink-0 text-text-quaternary', fold && '-rotate-90'),
             )}
           />
-        </div>
+        </button>
         <Button
           variant="primary"
           onClick={form.handleSubmit}

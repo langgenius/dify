@@ -12,7 +12,7 @@ vi.mock('@/context/dataset-detail', () => ({
   ) => selector({ dataset: { indexing_technique: 'high_quality', runtime_mode: 'general' } }),
 }))
 
-vi.mock('../index', () => ({
+vi.mock('../segment-list-context', () => ({
   useSegmentListContext: (selector: (state: { fullScreen: boolean }) => unknown) =>
     selector({ fullScreen: false }),
 }))

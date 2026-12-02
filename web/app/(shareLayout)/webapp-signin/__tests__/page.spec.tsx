@@ -28,13 +28,15 @@ vi.mock('@/context/web-app-context', () => ({
 }))
 
 vi.mock('@/next/navigation', () => ({
+  usePathname: () => '/webapp-signin',
   useRouter: () => ({ push: navigationMocks.push, replace: navigationMocks.replace }),
   useSearchParams: () => navigationMocks.searchParams,
 }))
 
 vi.mock('@/service/share', () => serviceMocks)
 
-vi.mock('@/service/webapp-auth', () => ({
+vi.mock('@/service/webapp-auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/webapp-auth')>()),
   webAppLogout: vi.fn(),
 }))
 

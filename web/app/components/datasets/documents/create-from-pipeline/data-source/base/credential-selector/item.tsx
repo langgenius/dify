@@ -18,14 +18,15 @@ const Item = ({ credential, isSelected, onCredentialChange }: ItemProps) => {
   }, [credential.id, onCredentialChange])
 
   return (
-    <div
-      className="flex cursor-pointer items-center gap-x-2 rounded-lg p-2 hover:bg-state-base-hover"
+    <button
+      type="button"
+      className="flex w-full items-center gap-x-2 rounded-lg p-2 text-start hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
       onClick={handleCredentialChange}
     >
       <CredentialIcon avatarUrl={avatar_url ?? undefined} name={name} size={20} />
       <span className="grow truncate system-sm-medium text-text-secondary">{name}</span>
       {isSelected && <RiCheckLine className="size-4 shrink-0 text-text-accent" />}
-    </div>
+    </button>
   )
 }
 

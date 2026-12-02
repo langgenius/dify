@@ -9,7 +9,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { RiLoader2Line } from '@remixicon/react'
 import { useCountDown } from 'ahooks'
 import * as React from 'react'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 
@@ -75,9 +75,8 @@ type IRegenerationCompletedContentProps = {
 const RegenerationCompletedContent: FC<IRegenerationCompletedContentProps> = React.memo(
   ({ onClose }) => {
     const { t } = useTranslation(['common', 'datasetDocuments'])
-    const targetTime = useRef(Date.now() + 5000)
     const [countdown] = useCountDown({
-      targetDate: targetTime.current,
+      leftTime: 5000,
       onEnd: () => {
         onClose()
       },

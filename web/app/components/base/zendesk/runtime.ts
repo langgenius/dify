@@ -1,4 +1,8 @@
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
+import type { ZendeskLocale } from './locale'
+import type { ZendeskTheme } from './theme'
+import type { ResolvedTheme } from '@/features/theme/theme'
+import { zendeskThemes } from './theme'
 
 export type ZendeskConversationField = {
   id: string
@@ -8,7 +12,7 @@ export type ZendeskConversationField = {
 type ZendeskApi = (
   command: string,
   value: string,
-  payload?: ZendeskConversationField[] | string | string[] | (() => unknown),
+  payload?: ZendeskConversationField[] | ZendeskLocale | { theme: ZendeskTheme },
   callback?: () => unknown,
 ) => void
 
@@ -32,12 +36,19 @@ type LoadDeferred = {
   resolve: () => void
 }
 
+type ZendeskReadyOptions = {
+  locale?: ZendeskLocale
+  theme?: ResolvedTheme
+}
+
 const idleSnapshot: ZendeskRuntimeSnapshot = { attempt: 0, status: 'idle' }
 
 export function createZendeskRuntime(getApi: () => ZendeskApi | undefined) {
   let snapshot = idleSnapshot
   let loadDeferred: LoadDeferred | undefined
   let openPromise: Promise<void> | undefined
+  let appliedLocale: ZendeskLocale | undefined
+  let appliedTheme: ResolvedTheme | undefined
   const listeners = new Set<() => void>()
   const pendingFields = new Map<string, ZendeskConversationField>()
   const pendingFieldsCallbacks: Array<() => unknown> = []
@@ -71,7 +82,39 @@ export function createZendeskRuntime(getApi: () => ZendeskApi | undefined) {
     deferred?.reject(error)
   }
 
-  const markReady = () => {
+  const applyTheme = (api: ZendeskApi, theme: ResolvedTheme) => {
+    if (appliedTheme === theme) return
+    try {
+      api('messenger:set', 'customization', { theme: zendeskThemes[theme] })
+      appliedTheme = theme
+    } catch (error) {
+      console.warn('Failed to apply the Zendesk theme', error)
+    }
+  }
+
+  const syncTheme = (theme: ResolvedTheme) => {
+    if (snapshot.status !== 'ready') return
+    const api = getApi()
+    if (api) applyTheme(api, theme)
+  }
+
+  const applyLocale = (api: ZendeskApi, locale: ZendeskLocale) => {
+    if (appliedLocale === locale) return
+    try {
+      api('messenger:set', 'locale', locale)
+      appliedLocale = locale
+    } catch (error) {
+      console.warn('Failed to apply the Zendesk locale', error)
+    }
+  }
+
+  const syncLocale = (locale: ZendeskLocale) => {
+    if (snapshot.status !== 'ready') return
+    const api = getApi()
+    if (api) applyLocale(api, locale)
+  }
+
+  const markReady = (options?: ZendeskReadyOptions) => {
     if (snapshot.status !== 'loading') return
 
     const api = getApi()
@@ -79,6 +122,9 @@ export function createZendeskRuntime(getApi: () => ZendeskApi | undefined) {
       rejectLoad(new Error('Zendesk loaded without exposing its client API'))
       return
     }
+
+    if (options?.theme) applyTheme(api, options.theme)
+    if (options?.locale) applyLocale(api, options.locale)
 
     const deferred = loadDeferred
     loadDeferred = undefined
@@ -140,6 +186,8 @@ export function createZendeskRuntime(getApi: () => ZendeskApi | undefined) {
     open,
     requestLoad,
     setConversationFields,
+    syncLocale,
+    syncTheme,
     subscribe: (listener: () => void) => {
       listeners.add(listener)
       return () => listeners.delete(listener)

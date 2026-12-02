@@ -11,7 +11,7 @@ import {
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { memo, useMemo, useState } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEdges } from 'reactflow'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
@@ -29,7 +29,6 @@ type WorkflowChecklistProps = {
 
 const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowChecklistProps) => {
   const { t } = useTranslation(['common', 'workflow'])
-  const [open, setOpen] = useState(false)
   const edges = useEdges<CommonEdgeType>()
   const nodes = useNodes()
   const needWarningNodes = useChecklist(nodes, edges)
@@ -53,11 +52,10 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
       handleNodeSelect(item.id)
       if (item.openInlineAgentPanel) setOpenInlineAgentPanelNodeId(item.id)
     }
-    setOpen(false)
   }
 
   return (
-    <Popover open={open} onOpenChange={(newOpen) => !disabled && setOpen(newOpen)}>
+    <Popover>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -67,7 +65,7 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
                 <button
                   type="button"
                   className={cn(
-                    'group relative ml-0.5 flex size-7 items-center justify-center rounded-md border-none bg-transparent p-0',
+                    'group relative ms-0.5 flex size-7 items-center justify-center rounded-md border-none bg-transparent p-0',
                     'data-disabled:cursor-not-allowed data-disabled:opacity-50',
                   )}
                   disabled={disabled || undefined}
@@ -80,7 +78,7 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
                     />
                   </span>
                   {!!needWarningNodes.length && (
-                    <span className="absolute -top-1.5 -right-1.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full border border-gray-100 bg-text-warning-secondary text-[11px] font-semibold text-white">
+                    <span className="absolute -inset-e-1.5 -top-1.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full border border-gray-100 bg-text-warning-secondary text-[11px] font-semibold text-white">
                       {needWarningNodes.length}
                     </span>
                   )}
@@ -100,7 +98,7 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
         <div className="overflow-y-auto" style={{ maxHeight: 'calc(2 / 3 * 100vh)' }}>
           <div className="flex flex-col gap-0.5 px-3 pt-3.5 pb-1">
             <div className="flex items-start px-1">
-              <div className="min-w-0 grow pr-8">
+              <div className="min-w-0 grow pe-8">
                 <PopoverTitle className="text-base/6 font-semibold text-text-primary">
                   {checklistLabel}
                   {needWarningNodes.length > 0 && `(${needWarningNodes.length})`}
@@ -111,7 +109,7 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
                   <IconButton
                     size="lg"
                     aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                    className="-mt-1 -mr-1 shrink-0"
+                    className="-me-1 -mt-1 shrink-0"
                   >
                     <span className="i-ri-close-line size-4" aria-hidden="true" />
                   </IconButton>

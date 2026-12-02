@@ -3,29 +3,56 @@ from __future__ import annotations
 from typing import Any, override
 
 from pydantic import model_validator
+from sqlalchemy.orm import Session
 
-from fields.base import ResponseModel
+from fields.base import ResponseModel, SessionResponseSource
+from graphon.file import File
 from graphon.file import helpers as file_helpers
-from graphon.variables.segment_group import SegmentGroup
 from graphon.variables.segments import ArrayFileSegment, FileSegment, Segment
 from models.workflow import WorkflowDraftVariable
 
 type RecursiveJSONValue = str | int | float | bool | dict[str, "RecursiveJSONValue"] | list["RecursiveJSONValue"] | None
 
 
-def _convert_values_to_json_serializable_object(value: Segment) -> RecursiveJSONValue:
+def _to_json_value(value: Any) -> RecursiveJSONValue:
+    """Serialize segments and nested file metadata without signing references or mutating values.
+
+    Other values remain subject to the response model's JSON validation.
+    """
     match value:
-        case FileSegment():
-            return value.value.model_dump()
-        case ArrayFileSegment():
-            return [item.model_dump() for item in value.value]
-        case SegmentGroup():
-            return [_convert_values_to_json_serializable_object(item) for item in value.value]
+        case Segment():
+            return _to_json_value(value.value)
+        case File():
+            return value.model_dump(mode="json")
+        case dict():
+            return {key: _to_json_value(item) for key, item in value.items()}
+        case list() | tuple():
+            return [_to_json_value(item) for item in value]
         case _:
-            return value.value
+            return value
 
 
-def _serialize_var_value(variable: WorkflowDraftVariable) -> RecursiveJSONValue:
+class WorkflowDraftVariableResponseSource(SessionResponseSource[WorkflowDraftVariable]):
+    """Expose the session-backed value decoding during response validation."""
+
+    def get_value(self) -> Segment:
+        return self._source.get_value(session=self._session)
+
+
+def draft_variable_response_source(
+    variable: WorkflowDraftVariable, *, session: Session
+) -> WorkflowDraftVariableResponseSource:
+    return WorkflowDraftVariableResponseSource(variable, session=session)
+
+
+def draft_variable_list_response_source(variable_list: Any, *, session: Session) -> dict[str, Any]:
+    """Wrap each variable in a list payload so value decoding resolves via the session."""
+    return {
+        "items": [draft_variable_response_source(variable, session=session) for variable in variable_list.variables],
+    }
+
+
+def _serialize_var_value(variable: WorkflowDraftVariableResponseSource) -> RecursiveJSONValue:
     value = variable.get_value()
     # Create a copy to avoid mutating the model's cached deserialized value.
     value = value.model_copy(deep=True)
@@ -36,7 +63,7 @@ def _serialize_var_value(variable: WorkflowDraftVariable) -> RecursiveJSONValue:
         case ArrayFileSegment():
             for file in value.value:
                 file.remote_url = file.generate_url()
-    return _convert_values_to_json_serializable_object(value)
+    return _to_json_value(value)
 
 
 class WorkflowDraftVariableFullContentResponse(ResponseModel):
@@ -105,12 +132,18 @@ class WorkflowDraftVariableResponse(WorkflowDraftVariableWithoutValueResponse):
     @classmethod
     @override
     def _from_workflow_draft_variable(cls, value: Any) -> Any:
-        if isinstance(value, WorkflowDraftVariable):
+        if isinstance(value, WorkflowDraftVariableResponseSource):
             return {
-                **_serialize_without_value(value),
+                **_serialize_without_value(value._source),
                 "value": _serialize_var_value(value),
-                "full_content": _serialize_full_content(value),
+                "full_content": _serialize_full_content(value._source),
             }
+        if isinstance(value, WorkflowDraftVariable):
+            # Decoding the value needs a database session; a bare model would fall through to
+            # from_attributes and expose the raw serialized JSON string instead of the decoded value.
+            raise TypeError(
+                "WorkflowDraftVariableResponse requires draft_variable_response_source(variable, session=...)"
+            )
         return value
 
 
