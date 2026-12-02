@@ -3,6 +3,7 @@
 import type { KnowledgeFsTidyScanResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { I18nKeysWithoutVariables } from '@/types/i18n'
 import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
 import { useTidyScans } from './use-tidy'
 
@@ -44,7 +45,10 @@ export function ScanList({
       </summary>
       {scans.isPending && <p role="status">{common(($) => $.loading)}</p>}
       {scans.isError && <p role="alert">{t(($) => $['tidy.error'])}</p>}
-      <ul className="my-3 space-y-2">
+      <ul
+        aria-busy={scans.isPlaceholderData || undefined}
+        className={cn('my-3 space-y-2', scans.isPlaceholderData && 'opacity-60 transition-opacity')}
+      >
         {scans.data?.items.map((scan) => (
           <li
             key={scan.documentId}

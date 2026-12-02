@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import {
   DEFAULT_FINDING_STATUS,
   DEFAULT_FINDING_TAB,
@@ -228,6 +229,12 @@ export function useTidyScans(
     api.scans.get.queryOptions({
       input: { params: { control_space_id: spaceId }, query: cursor ? { cursor } : {} },
       ...WATCHED,
+      placeholderData: keepPreviousDataForKey(
+        api.scans.get.key({
+          input: { params: { control_space_id: spaceId } },
+          type: 'query',
+        }),
+      ),
       refetchInterval: live && SCAN_POLL_MS,
     }),
   )

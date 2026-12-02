@@ -20,6 +20,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { APP_PAGE_LIMIT } from '@/config'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import PageTitle from '../log-annotation/page-title'
 import { ArchivedLogsNotice } from '../log/archived-logs-notice'
 import { shouldShowArchivedLogsNotice } from '../log/archived-logs-notice-utils'
@@ -86,9 +87,19 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
     ...omit(requestQueryParams, ['period', 'status']),
   }
 
-  const { data: workflowLogs, refetch: mutate } = useQuery(
+  const {
+    data: workflowLogs,
+    isPlaceholderData,
+    refetch: mutate,
+  } = useQuery(
     consoleQuery.apps.byAppId.workflowAppLogs.get.queryOptions({
       input: { params: { app_id: appDetail.id }, query },
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.apps.byAppId.workflowAppLogs.get.key({
+          input: { params: { app_id: appDetail.id } },
+          type: 'query',
+        }),
+      ),
     }),
   )
   const total = workflowLogs?.total
@@ -112,7 +123,12 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
         {total === undefined ? (
           <LoadingPlaceholder className="h-full" />
         ) : total > 0 ? (
-          <List logs={workflowLogs} appDetail={appDetail} onRefresh={mutate} />
+          <List
+            logs={workflowLogs}
+            appDetail={appDetail}
+            isPlaceholderData={isPlaceholderData}
+            onRefresh={mutate}
+          />
         ) : (
           <EmptyElement appDetail={appDetail} />
         )}
